@@ -138,6 +138,10 @@ function AppearanceSection() {
                 </div>
                 <div
                   className="mono"
+                  // A literal rather than a --text-* rung, and clear of the 10.5px
+                  // floor either way: this is a miniature of the terminal, sized so
+                  // the prompt fits the swatch. Pointing it at a rung would couple
+                  // the sample's size to a chrome role it has nothing to do with.
                   style={{ color: t.surface.terminalFg, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden" }}
                 >
                   <span style={{ color: t.ansi.brightCyan }}>~/proj</span>{" "}
@@ -148,7 +152,9 @@ function AppearanceSection() {
               <div className="row" style={{ padding: "var(--sp-1) var(--sp-2)", background: t.surface.panel }}>
                 <span style={{ color: t.surface.ink, fontSize: "var(--text-meta)" }}>{t.name}</span>
                 <div className="grow" />
-                <span style={{ color: t.surface.muted, fontSize: 10 }}>{t.appearance}</span>
+                <span style={{ color: t.surface.muted, fontSize: "var(--text-chip)" }}>
+                  {t.appearance}
+                </span>
               </div>
             </button>
           ))}
@@ -899,7 +905,7 @@ function AboutSection() {
             ["⌘,", "Settings"],
           ].map(([key, label]) => (
             <div key={key} style={{ display: "contents" }}>
-              <kbd className="mono">{key}</kbd>
+              <kbd>{key}</kbd>
               <span>{label}</span>
             </div>
           ))}

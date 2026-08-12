@@ -817,6 +817,12 @@ export function applyTheme(t: Theme, root: HTMLElement = document.documentElemen
     "--tervin-block-hover",
     s.blockHover ?? `color-mix(in srgb, ${s.panel} 92%, ${s.ink})`,
   );
+  // The selected row in an overlay list. Command History, Saved Commands and
+  // Directory Jump all sit on `panel`, so the fill has to be a step above that or
+  // the selection reads as its 2px left border alone. `raised` is already what a
+  // hovered button and a selected segment use, so a selected row now matches every
+  // other selected control instead of being a fill of its own.
+  set("--tervin-hover", s.raised);
 
   set("--tervin-terminal-bg", s.terminalBg);
   set("--tervin-terminal-fg", s.terminalFg);

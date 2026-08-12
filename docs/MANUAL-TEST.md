@@ -208,6 +208,36 @@ and this failed open on every single call until recently.
 - [ ] Threads are listed and can be reopened.
 - [ ] Settings survive: theme, font, retention.
 
+## 10b. Typefaces, with the network off
+
+The one claim in the font work that no test in this repository can make.
+`fonts.test.ts` drives a real production build and proves the emitted stylesheet
+fetches four local `woff2` and nothing else; `glyphs.test.ts` decodes those files
+and proves which characters they contain. Neither of them paints a frame. jsdom
+has no font stack and no headless browser is wired up here, so "the first frame
+is IBM Plex" is a screenshot and has to be taken by a person.
+
+Turn Wi-Fi off — fully off, not just disconnected from a network — before
+launching, so a face that was reached for remotely fails visibly rather than
+arriving in time to hide the bug.
+
+- [ ] Chrome text is IBM Plex Sans, not the system UI face. Its lowercase `a`
+      and `g`, and the flat-topped `t`, are the quickest tells against SF Pro.
+- [ ] An event tag in the inspector is IBM Plex Mono.
+- [ ] No flash of a different face at launch, and no text invisible while the
+      window is up.
+- [ ] A key cap — `⌘T` in the empty-pane message, `⇧⌘P` on the agent profile
+      header — draws its modifier symbol and its letter at the same weight and
+      cap height. Key caps deliberately use the system mono face, because no
+      bundled face has ⌘; a cap that looks like two typefaces spliced together
+      is the regression `glyphs.test.ts` exists to prevent, arriving anyway.
+- [ ] Change the terminal font in Settings. Key caps and event tags do not
+      change with it; the terminal does.
+
+**Status: not yet run.** This section was written when the fonts landed and the
+build-side evidence was gathered; the visual half is outstanding, and until
+someone ticks these boxes the claim "the app renders in Plex" is unverified.
+
 ## 11. Before distributing
 
 - [ ] Install from a real artifact, not the dev build, on a machine that has

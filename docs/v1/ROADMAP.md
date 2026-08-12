@@ -36,7 +36,11 @@ A v1.0 ships when:
 
 ## The specs, in execution order
 
-Filenames are stable; this table is the order.
+**Filenames are identifiers, not positions.** The number in a spec's filename records when
+it was written, and its slice ids key off that number, so it never changes. `22-token-baseline.md`
+runs 2nd; `20-design-pass.md` runs 20th. This table and `ORDER.json` are the only places
+execution order is recorded — if a spec's own heading appears to claim a position, the
+heading is wrong.
 
 | Order | Spec | Why it is here |
 |---|---|---|

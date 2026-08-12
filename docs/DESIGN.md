@@ -48,7 +48,14 @@ is never decoration: only state, focus, or brand.
 
 ## Type
 
-UI: **Geist** (fallback Inter, system-ui). Machine text: **JetBrains Mono**.
+UI: **IBM Plex Sans** (fallback system-ui). Event tags: **IBM Plex Mono**, which
+is bundled for that role and no other. Key caps are not in it. A macOS cap is a
+modifier symbol plus a letter, and the modifiers — ⌘ ⌥ ⌃ ⇧ ↵ ⇥ ⌫ ⌦ ← → — are
+absent from both bundled latin subsets, so a cap that named a bundled face would
+draw its letter in one typeface and its modifiers in another. Caps take the
+system mono face whole instead, and get one face for the whole string. All other
+machine text, the terminal included, renders in the mono stack from Settings,
+which Tervin does not bundle.
 
 | Size | Weight | Use |
 |---|---|---|
@@ -60,7 +67,7 @@ UI: **Geist** (fallback Inter, system-ui). Machine text: **JetBrains Mono**.
 | 12px | 400 | Secondary body |
 | 11.5px | mono | Metadata |
 | 11px | uppercase, .08em | Section labels |
-| 10.5px |: | Chips, keyboard hints |
+| 10.5px |: | Chips, event tags, keyboard hints |
 
 Terminal text 12–12.5px. Never below 10.5px anywhere, and 10.5px only for chips,
 event tags and keyboard hints.
@@ -100,7 +107,7 @@ transparent fill, 10.5px.
 
 **Dot**: 6–7px circle in the state colour. Success dots at 0.55 opacity.
 
-**Event tag**: 10px uppercase monospace, letter-spacing .04em, coloured by event
+**Event tag**: 10.5px uppercase monospace, letter-spacing .04em, coloured by event
 class. Machine vocabulary, so it looks like it.
 
 **Block** (command + output): no card. Row padding `9px 18px 11px 15px`,
@@ -204,7 +211,30 @@ controls · Body text below 12px
 
 ## Fonts in the desktop app
 
-The mockups load Geist and JetBrains Mono from Google Fonts. The shipped app
-**bundles them locally instead**: the Tauri CSP allows `font-src 'self' data:`
-only, and a desktop tool must not depend on a network round-trip to render its
-first frame. See [`ui/src/design/fonts.css`](../ui/src/design/fonts.css).
+The mockups in [`docs/reference/`](./reference/) load Geist and JetBrains Mono
+from Google Fonts. The shipped app bundles neither of those. It bundles **IBM
+Plex Sans** for the interface and **IBM Plex Mono** for event tags, as
+`woff2` taken from `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono`:
+the latin subset only, upright only, Sans at 400, 600 and 700 and Mono at 400 —
+one face for each weight something in `ui/src` renders, and none for a weight
+nothing asks for. That is four `@font-face` rules, declared in
+[`ui/src/design/fonts.css`](../ui/src/design/fonts.css) with the reason for each
+choice written above it. The built stylesheet fetches those four files from
+`/assets` and nothing else: the Tauri CSP allows `font-src 'self' data:` only,
+and a desktop tool must not depend on a network round-trip to render its first
+frame.
+
+The terminal face is not bundled, because it is not Tervin's to choose.
+`--font-mono` is overwritten at runtime from the appearance setting, whose
+default is a Nerd Font chain so that powerlevel10k and starship prompt glyphs
+render. Every family that chain names is one the user is expected to have
+installed already; an absent family is skipped silently for the next entry.
+Tervin ships none of them.
+
+Neither bundled subset covers everything the interface draws, and the gap is
+measured rather than assumed. `ui/src/design/glyphs.test.ts` decodes the `cmap`
+out of the shipped `woff2` files and holds an entry for every non-ASCII character
+in `ui/src`, saying which face draws it and, where nothing bundled does, why the
+platform's fallback is acceptable there. The one place it is not acceptable is a
+key cap, whose characters would otherwise split across two faces inside a single
+three-glyph string; that is why key caps name no bundled family at all.

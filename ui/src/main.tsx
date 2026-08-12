@@ -18,6 +18,10 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+// Faces before the rules that name them: base.css's `--font-ui` resolves to "IBM
+// Plex Sans", and a `@font-face` declared after the first element that asks for it
+// is a face the first frame paints without.
+import "./design/fonts.css";
 import "./design/base.css";
 import { clearRendererAttempt } from "./lib/renderer";
 import { uiLog } from "./lib/api";

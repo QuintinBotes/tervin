@@ -155,9 +155,7 @@ function PaneLeaf({
         >
           {/* A remote pane is labelled: a destructive command here is not the
               same action as the same command locally. */}
-          <span className="label" style={{ fontSize: 10 }}>
-            remote
-          </span>
+          <span className="label">remote</span>
         </div>
       )}
       <TerminalPane paneId={paneId} active={active} onFocus={() => onFocus(paneId)} />
