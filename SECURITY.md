@@ -121,7 +121,20 @@ the classifier just reasoned about. Every one goes through Tervin Rules first, a
 session ending kills anything it started.
 
 **No listening network port.** Tervin does not open one. The gate uses a Unix socket
-specifically to avoid it.
+specifically to avoid it. The one thing that would is the E2E feature below, which no
+build you can download has.
+
+**The E2E WebDriver server, which is not in anything that ships.** The desktop test
+suite drives the real window through `tauri-plugin-wdio-webdriver`, an HTTP server
+compiled *inside* the app that can click, type, read the DOM, and evaluate script in
+the webview. In a terminal emulator that is a shell on a port. It exists only behind
+the `e2e` Cargo feature: not in `default`, not enabled by `tauri dev` or `tauri build`,
+and turned on by `pnpm e2e:build` alone. Two tests in
+`crates/tervin-app/tests/e2e_feature_off_by_default.rs` assert both halves against
+`cargo tree` — that a default build cannot reach the plugin, and that the feature is
+what pulls it in — because the manifest edit that would undo this is one line and looks
+harmless. Build from source with `--features e2e` and you have opted into that port;
+nothing else turns it on.
 
 **Shell integration.** Tervin injects its hook via `ZDOTDIR`, `--init-file`, and
 `vendor_conf.d`: writing only inside its own directory. **It never modifies a file you
