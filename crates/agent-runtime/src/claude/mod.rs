@@ -35,9 +35,9 @@ pub mod normalize;
 pub mod transcript;
 
 use crate::runtime::{
-    AgentRuntime, AgentSession, ArbiterDecision, Attachment, Discovery, LaunchConfig,
-    LaunchedSession, PermissionArbiter, PermissionState, Result, RuntimeDiagnostic, RuntimeError,
-    SessionMetadata,
+    AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
+    LaunchConfig, LaunchedSession, PermissionArbiter, PermissionState, Result, RuntimeDiagnostic,
+    RuntimeError, SessionMetadata,
 };
 use async_trait::async_trait;
 use normalize::Normalizer;
@@ -51,6 +51,13 @@ use tervin_core::{AgentIdentity, Capabilities, CapabilityLevel, TervinEvent, Tie
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::ChildStdin;
 use tokio::sync::{mpsc, oneshot};
+
+/// What this adapter calls itself, everywhere it is asked.
+///
+/// Named once rather than written out at each use because it reaches the user: it is
+/// the actor on an approval sheet and the agent column in an audit row, and a second
+/// copy that drifted would attribute a decision to a runtime that is not running.
+pub(crate) const RUNTIME_ID: &str = "claude-code";
 
 /// Upper bound on a single protocol line.
 ///
@@ -539,11 +546,11 @@ impl ClaudeCodeRuntime {
 #[async_trait]
 impl AgentRuntime for ClaudeCodeRuntime {
     fn runtime_id(&self) -> &str {
-        "claude-code"
+        RUNTIME_ID
     }
 
     fn identity(&self) -> AgentIdentity {
-        AgentIdentity::new("claude-code", "Claude Code", Tier::Structured)
+        AgentIdentity::new(RUNTIME_ID, "Claude Code", Tier::Structured)
     }
 
     async fn discover(&self) -> Discovery {
@@ -960,7 +967,17 @@ async fn handle_inbound_control(
         let input = request.get("input").cloned().unwrap_or(Value::Null);
 
         let decision = match arbiter {
-            Some(arbiter) => arbiter.decide(thread_id, &tool_name, &input, cwd).await,
+            Some(arbiter) => {
+                arbiter
+                    .decide(ArbiterRequest {
+                        thread_id,
+                        runtime_id: RUNTIME_ID,
+                        tool_name: &tool_name,
+                        input: &input,
+                        cwd,
+                    })
+                    .await
+            }
             // No arbiter wired: deny rather than allow. An unanswered gate must
             // fail closed.
             None => ArbiterDecision::Deny {
@@ -1314,13 +1331,7 @@ mod tests {
         struct Yes;
         #[async_trait]
         impl PermissionArbiter for Yes {
-            async fn decide(
-                &self,
-                _: &tervin_core::ThreadId,
-                _: &str,
-                _: &Value,
-                _: &str,
-            ) -> ArbiterDecision {
+            async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
                 ArbiterDecision::Allow
             }
         }

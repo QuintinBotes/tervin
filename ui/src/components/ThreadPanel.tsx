@@ -328,7 +328,11 @@ export function ThreadPanel() {
       </div>
 
       {/* Timeline. */}
-      <div className="grow" style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-2)" }}>
+      <div
+        className="grow"
+        data-testid="thread-timeline"
+        style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-2)" }}
+      >
         {!thread ? (
           <div className="empty">
             Start a Thread by describing a task below. Tervin shows the plan, the
@@ -592,6 +596,7 @@ export function ThreadPanel() {
             rows={3}
             style={{ width: "100%", resize: "vertical", fontFamily: "inherit" }}
             aria-label="Prompt"
+            data-testid="thread-composer"
           />
         </div>
 
@@ -613,14 +618,19 @@ export function ThreadPanel() {
         )}
 
         <div className="row" style={{ marginTop: "var(--sp-2)" }}>
-          <span className="meta truncate grow">
+          <span className="meta truncate grow" data-testid="thread-profile-line">
             {profile ? `${profile.name} · ${profile.runtime_id}` : "No agent profile configured"}
             {/* An alias is not what runs. `opus` resolves to whichever model is
                 current, and which one that is decides what the Thread costs, so
                 once the session says what it actually got, that is shown too. */}
             {modelLine && ` · ${modelLine}`}
           </span>
-          <button className="btn btn-primary" onClick={() => void send()} disabled={busy || !prompt.trim()}>
+          <button
+            className="btn btn-primary"
+            data-testid="thread-send"
+            onClick={() => void send()}
+            disabled={busy || !prompt.trim()}
+          >
             {busy ? "Working…" : thread?.info?.running ? "Send" : "Start Thread"}
           </button>
         </div>
@@ -1172,6 +1182,10 @@ function TimelineRow({
 
   return (
     <div
+      data-testid="thread-event"
+      // The event's own name, so a scenario can assert that a particular kind of
+      // row exists rather than that some row happens to contain a string.
+      data-event-kind={kind}
       style={{
         padding: "var(--sp-1) var(--sp-2)",
         borderLeft: `2px solid ${borderForKind(kind)}`,

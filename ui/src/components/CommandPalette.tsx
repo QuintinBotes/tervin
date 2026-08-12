@@ -288,6 +288,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           }}
           placeholder="Actions, layouts, agents, history, aliases…"
           aria-label="Search commands"
+          data-testid="palette-input"
           style={{
             border: "none",
             borderBottom: "1px solid var(--tervin-line)",
@@ -309,6 +310,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
             results.map((entry, i) => (
               <button
                 key={entry.id}
+                data-testid="palette-result"
                 onMouseEnter={() => setIndex(i)}
                 onClick={runSelected}
                 className="row"

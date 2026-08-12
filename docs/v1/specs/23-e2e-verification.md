@@ -1,8 +1,10 @@
 # End-to-end verification
 
-> **Runs 3rd of 24 for the harness and behavioural coverage; the visual-regression half is
-> pinned to 21st, immediately after Paper Chrome.** The split is a constraint rather than a
-> preference — see below. The `23` in this filename is an identifier, not a position.
+> **Runs 3rd of 25 for the harness and behavioural coverage; the visual-regression half is
+> pinned to 22nd, immediately after Paper Chrome.** The split is a constraint rather than a
+> preference — see below. The `23` in this filename is an identifier, not a position, and
+> both numbers above are read from `docs/v1/ORDER.json`, which carries the visual half as
+> its own entry, `23-e2e-verification.md#visual`.
 
 ## Context
 
@@ -161,8 +163,10 @@ and did not have when it could not assert its own headline claim.
 *Exit:* a failing scenario produces a screenshot showing the state at failure.
 
 ### 23.7 — Lane 3b: visual regression, after Paper Chrome
-**Runs 21st, not 3rd.** Baselines for the surfaces that exist once the redesign has
-landed, in both Paper and Graphite, at the widths spec 09 defines.
+**Runs 22nd, not 3rd** — `ORDER.json` schedules it as its own entry,
+`23-e2e-verification.md#visual`, immediately after the design pass. Baselines for the
+surfaces that exist once the redesign has landed, in both Paper and Graphite, at the widths
+spec 09 defines.
 
 This is where the claim spec 02 could not make finally becomes mechanical: overlays have
 the corners their tokens specify, the well is the darkest surface on screen, and no text
@@ -172,6 +176,13 @@ Two rules, because a visual suite that cries wolf gets ignored and then deleted.
 threshold and an ignore-list for genuinely non-deterministic regions, both with a comment
 saying why. And a documented way to regenerate baselines that requires the diff to be
 looked at, because a one-command blind regeneration is how a visual suite stops being one.
+
+Until this lands, the absence is written where a reader meets the frames rather than only
+here: `docs/TESTING.md` says beside the capture lane that nothing compares a screenshot to
+anything, `docs/MANUAL-TEST.md` §10b says the same next to the one section that is a
+picture, and every run drops a `README.txt` into `artifacts/e2e/screenshots/` saying it
+again. A directory of PNGs left to speak for itself reads as a regression suite to anyone
+who did not write it, and that reader is holding the artefacts rather than the docs.
 
 *Exit:* changing a radius token turns the suite red and produces a diff image naming the
 surface.

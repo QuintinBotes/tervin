@@ -58,6 +58,7 @@ export function ApprovalSheet() {
       role="dialog"
       aria-modal="true"
       aria-label="Approval required"
+      data-testid="approval-sheet"
       // Focusable so the sheet itself can hold the keyboard; never in the tab
       // order, so Tab still walks the real controls.
       tabIndex={-1}
@@ -108,6 +109,7 @@ export function ApprovalSheet() {
           </label>
           <textarea
             id="approval-action"
+            data-testid="approval-action"
             className="mono selectable"
             value={command}
             onChange={(e) => setEdited(e.target.value)}
@@ -224,6 +226,7 @@ export function ApprovalSheet() {
               )}
               <button
                 className="btn"
+                data-testid="approval-approve-workspace"
                 disabled={busy}
                 title="Applies to this exact action only, not to similar ones"
                 onClick={() => void resolve({ outcome: "approve", scope: { scope: "workspace" } })}

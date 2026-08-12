@@ -216,6 +216,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   // must not be replayed if the value changes later.
   const restoreKey = useWorkspace((s) => s.panes[paneId]?.restoreKey ?? null);
   const markPaneExited = useWorkspace((s) => s.markPaneExited);
+  const setPaneCwd = useWorkspace((s) => s.setPaneCwd);
   const pushNotice = useWorkspace((s) => s.pushNotice);
   /** True while a dialog is layered over the workspace. */
   const blocked = useWorkspace(overlayOpen);
@@ -400,7 +401,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             end: { x: match.end, y: lineNumber },
           },
           text: match.text,
-          activate: () => void activateLink(match, cwd ?? ".", linkActions),
+          activate: () => void activateLink(match, paneId, linkActions),
           hover: (_e: MouseEvent, _t: string) => undefined,
           leave: () => undefined,
         }));
@@ -497,14 +498,37 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       });
     };
 
+    /**
+     * Bring the pane up: history first, then the shell.
+     *
+     * Both routes below reach here, and the latch is what makes that safe. The frame
+     * callbacks are the intended path; the `ResizeObserver` is the recovery path for a
+     * pane whose first layout measured zero — and it is also the *only* path when
+     * frame callbacks are throttled, which a window that is not on top can be.
+     *
+     * The restore used to hang off the frame callbacks alone, so in that case the pane
+     * started its shell through the observer and skipped its history entirely: a
+     * restored pane came back empty, without the line that says nothing above it is
+     * running, and the save that follows a restore then deleted the output it had not
+     * read. The latch also means a pane cannot be started twice, which two observer
+     * callbacks in quick succession could otherwise do — `startPty`'s own guard reads
+     * an id that is not set until its spawn resolves.
+     */
+    let starting = false;
+    const startPane = () => {
+      if (handles.disposed || starting) return;
+      starting = true;
+      // The shell is not made to wait on a database read completing successfully,
+      // because a slow restore must not delay a usable prompt.
+      void restoreScrollback().finally(startPty);
+    };
+
     // Two frames: one for the browser to lay the flex tree out, one for xterm to
     // attach its renderer. Only then can the terminal be measured.
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         safeFit(handles, host);
-        // Restored first, then the shell — and the shell is not made to wait on a
-        // database read, because a slow restore must not delay a usable prompt.
-        void restoreScrollback().finally(startPty);
+        startPane();
       });
     });
 
@@ -568,9 +592,28 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const observer = new ResizeObserver(() => {
       // Also the recovery path for a pane whose first layout was zero-sized: the
       // observer fires again once it has real dimensions.
-      if (safeFit(handles, host)) startPty();
+      if (safeFit(handles, host)) startPane();
     });
     observer.observe(host);
+
+    // A `cd` in this pane's shell.
+    //
+    // Handled here rather than centrally, and that is the whole point: the backend
+    // names a pane by the `PaneId` *it* generated in `pty_spawn`, while the store keys
+    // panes by the id the UI made before the shell existed. The two are different
+    // strings, so a listener that used the payload's id to look a pane up found
+    // nothing and silently did nothing — which is why a pane's directory never moved.
+    // Only the component knows both ids, which is why `pane://exited` below is here too.
+    //
+    // A remote path does not exist on this machine, so recording it as this pane's
+    // directory would point completion and the file explorer at nothing.
+    const cwdUnlisten = api.on<{ paneId: string; cwd: string; host: string | null }>(
+      "pane://cwd",
+      (payload) => {
+        if (payload.paneId !== handles.backendPaneId || payload.host) return;
+        setPaneCwd(paneId, payload.cwd);
+      },
+    );
 
     const exitUnlisten = api.on<{ paneId: string; exitCode: number | null }>(
       "pane://exited",
@@ -597,6 +640,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       resizeStickySub.dispose();
       void startedUnlisten.then((un) => un());
       term.textarea?.removeEventListener("paste", onPaste);
+      void cwdUnlisten.then((un) => un());
       void exitUnlisten.then((un) => un());
       if (handles.backendPaneId) void api.ptyClose(handles.backendPaneId).catch(() => {});
       handlesByPane.delete(paneId);
@@ -711,7 +755,6 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         <ContextMenu
           state={menu}
           paneId={paneId}
-          cwd={cwd ?? "."}
           actions={linkActions}
           onClose={() => setMenu(null)}
         />
@@ -749,13 +792,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 function ContextMenu({
   state,
   paneId,
-  cwd,
   actions,
   onClose,
 }: {
   state: ContextMenuState;
   paneId: string;
-  cwd: string;
   actions: LinkActions;
   onClose: () => void;
 }) {
@@ -778,7 +819,7 @@ function ContextMenu({
   if (state.link) {
     items.unshift({
       label: state.link.hint,
-      run: () => void activateLink(state.link!, cwd, actions),
+      run: () => void activateLink(state.link!, paneId, actions),
     });
   }
 
@@ -1012,8 +1053,23 @@ function OpenConfirmDialog({
 
 // ------------------------------------------------------------------- helpers
 
-/** Act on a recognised span. */
-async function activateLink(match: LinkMatch, cwd: string, actions: LinkActions): Promise<void> {
+/**
+ * Act on a recognised span, resolving a relative path against the pane's directory.
+ *
+ * Given the pane rather than the directory, and read from the store at the moment of
+ * the click. The directory used to be passed in, which meant each caller supplied its
+ * own: the xterm link provider is built in a mount-only effect and so captured the
+ * directory the pane was *spawned* in, while the context menu took a prop and followed
+ * `cd`. Left- and right-clicking the same underlined `widget.py` then opened two
+ * different files — and only once `pane://cwd` began updating the store, which is to
+ * say the moment the feature started working. One reader is what makes them agree.
+ */
+export async function activateLink(
+  match: LinkMatch,
+  paneId: string,
+  actions: LinkActions,
+): Promise<void> {
+  const cwd = useWorkspace.getState().panes[paneId]?.cwd ?? ".";
   const opener = await import("@tauri-apps/plugin-opener").catch(() => null);
 
   switch (match.kind) {

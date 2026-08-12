@@ -162,6 +162,7 @@ function PaneLeaf({
       {exited && (
         <div
           className="row"
+          data-testid="pane-exited"
           style={{
             flex: "none",
             padding: "var(--sp-1) var(--sp-3)",

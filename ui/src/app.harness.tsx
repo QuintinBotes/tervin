@@ -1,0 +1,191 @@
+/**
+ * Mounting the real workspace in jsdom, with nothing behind the IPC boundary.
+ *
+ * This is the second verification lane, and it is deliberately narrower than the
+ * one first sketched for it. "Vite dev server, a browser driver, no Tauri" cannot
+ * boot this app: `main.tsx` puts up a full-page failure after eight seconds saying
+ * `tauri bridge: MISSING`, and the seventy-odd `invoke` call sites behind it have
+ * no browser path. Giving them one would mean shipping a browser mode that draws a
+ * workspace with no terminal in it — a capability Tervin does not have, presented
+ * as one it does.
+ *
+ * So the app is mounted here instead, and the backend is simply absent. Nothing is
+ * stubbed to make that happen: `@tauri-apps/api` reaches through
+ * `window.__TAURI_INTERNALS__`, jsdom has no such thing, and every call rejects on
+ * its own. A backend that does not answer is a real state rather than a fake of
+ * one, and it is not the thing under test — the claims made through this harness
+ * are about keyboard scoping and layout, neither of which crosses IPC. Anything
+ * that needs a Block, a Thread or a PTY belongs in the desktop lane under
+ * `tests/e2e`, which drives the assembled application.
+ */
+
+import { act, render, type RenderResult } from "@testing-library/react";
+import App from "./App";
+import { DEFAULT_APPEARANCE, useWorkspace } from "./lib/store";
+
+/**
+ * The four things standing between jsdom and a mounted workspace.
+ *
+ * Every one of them is about the environment rather than about Tervin: two APIs
+ * jsdom does not implement, and two choices — renderer and platform — that the
+ * product already makes for itself and that jsdom would otherwise decide wrongly.
+ * Nothing here changes what the app does, only what it is running inside.
+ */
+export function installBrowserGaps(): void {
+  // `TerminalPane` observes its own box, because a pane also changes size when a
+  // sibling moves. jsdom implements no ResizeObserver at all, and constructing one
+  // throws inside the effect. It never fires here — nothing lays out — so the pane
+  // comes up through the frame-callback path instead, which is the intended one.
+  (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  };
+
+  // xterm's CoreBrowserService watches the device pixel ratio through a media
+  // query and registers with the deprecated `addListener`. jsdom has no
+  // `matchMedia` whatsoever, so this is the whole of it rather than a patch.
+  (window as unknown as { matchMedia: unknown }).matchMedia = (media: string) => ({
+    media,
+    matches: false,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  });
+
+  // jsdom has no GPU and no 2D canvas, so `webgl` and `canvas` both fail on
+  // construction. `dom` is not a test-only mode: it is the renderer Tervin ships
+  // as the last step of its own fallback ladder, and the one "Reload without GPU
+  // rendering" pins with this exact key. Pinning it here runs a path the product
+  // has rather than inventing one for the test.
+  localStorage.setItem("tervin.renderer.force", "dom");
+
+  // `matchesChord` branches on the platform, and jsdom reports an empty
+  // `navigator.platform` — the branch where the primary modifier is Control.
+  // macOS is the only platform Tervin claims, so the tests are written in ⌘ and
+  // the platform is pinned to match; otherwise they would exercise a chord
+  // resolution that no shipped build performs.
+  Object.defineProperty(window.navigator, "platform", {
+    value: "MacIntel",
+    configurable: true,
+  });
+}
+
+/**
+ * A known starting state.
+ *
+ * Zustand's store is module state, so it outlives a `cleanup()` and one test's
+ * leftovers would otherwise decide what the next one mounts into — `App` skips
+ * both session restore and its first pane when tabs already exist.
+ */
+export function resetWorkspace(): void {
+  useWorkspace.setState({
+    surface: "terminal",
+    tabs: [],
+    panes: {},
+    activeTabId: null,
+    blocks: [],
+    threads: {},
+    activeThreadId: null,
+    appearance: DEFAULT_APPEARANCE,
+    agents: null,
+    notices: [],
+    pendingApprovals: [],
+    paletteOpen: false,
+    searchOpen: false,
+    settingsOpen: false,
+    connectionsOpen: false,
+    savedCommandsOpen: false,
+    commandHistoryOpen: false,
+    directoryJumpOpen: false,
+    gitStatus: null,
+    environment: undefined,
+    listColumnWidth: 320,
+  });
+}
+
+/**
+ * The window width the app opens at.
+ *
+ * `App` reads `window.innerWidth` once for its initial state and then listens for
+ * `resize`, so a width has to be in place before the first render to test the
+ * first of those and be changed through a real event to test the second.
+ */
+export function setWindowWidth(width: number): void {
+  Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
+}
+
+/**
+ * Mount `App` and wait for startup to finish.
+ *
+ * The startup effect awaits a run of backend calls, every one of which rejects here.
+ * They are each caught inside the store, and the observable end of the sequence is a
+ * tab existing — either a restored one or the fresh one `ensureFirstPane` opens.
+ * Polled rather than slept against, so a slower machine does not turn into a flaky
+ * suite.
+ */
+export async function mountApp(): Promise<RenderResult> {
+  const view = render(<App />);
+  await act(async () => {
+    // A 50ms ceiling, which is two orders of magnitude more than the handful of
+    // microtask ticks a chain of rejected promises actually costs. It is a deadline
+    // rather than an expected duration, and passing it is not silent: the test then
+    // fails on a workspace with nothing in it, naming what is missing.
+    for (let i = 0; i < 50 && useWorkspace.getState().tabs.length === 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+  });
+  return view;
+}
+
+/**
+ * Send a key the way the window handler sees one.
+ *
+ * Dispatched on an element rather than on `window`, because the handler decides
+ * its context from `event.target` — a key aimed at `window` is inside no pane and
+ * would resolve globally whatever is on screen.
+ *
+ * What comes back is whether the keystroke *reached the element it was aimed at*,
+ * which is the invariant's own language: an unhandled key reaches the program in
+ * the pane. It is read from a listener on the target itself, so it is measured
+ * after `App`'s capture-phase handler has run and before anything the component
+ * does with the event. `defaultPrevented` is not used for this: `App` handles a key
+ * by calling `preventDefault` and `stopPropagation` together, so a consumed key
+ * never arrives — while a key it declines can still be marked handled afterwards by
+ * xterm or by the composer, which is the correct outcome and would read as
+ * "consumed" if the flag alone were believed.
+ */
+export function pressKey(
+  target: Element,
+  key: string,
+  // Command and Shift only, because those are the modifiers these tests press. Alt
+  // and Control are as real to `matchesChord`, and adding either is one line — an
+  // option nothing sets is a knob that has never been turned.
+  mods: { meta?: boolean; shift?: boolean } = {},
+): { reachedTarget: boolean } {
+  const event = new KeyboardEvent("keydown", {
+    key,
+    // `matchesChord` falls back to `code` for layouts where the printed
+    // character differs from the physical key, so a realistic one is supplied.
+    code: /^[a-z]$/.test(key) ? `Key${key.toUpperCase()}` : key,
+    metaKey: mods.meta ?? false,
+    shiftKey: mods.shift ?? false,
+    bubbles: true,
+    cancelable: true,
+  });
+
+  let reachedTarget = false;
+  const observe = () => {
+    reachedTarget = true;
+  };
+  target.addEventListener("keydown", observe);
+  act(() => {
+    target.dispatchEvent(event);
+  });
+  target.removeEventListener("keydown", observe);
+
+  return { reachedTarget };
+}

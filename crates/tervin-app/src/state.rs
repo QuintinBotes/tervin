@@ -5,7 +5,7 @@
 //! does not know what a pane is. This module is the only place they meet, which
 //! is what keeps the dependency graph a tree rather than a web.
 
-use agent_runtime::runtime::{AgentSession, ArbiterDecision, PermissionArbiter};
+use agent_runtime::runtime::{AgentSession, ArbiterDecision, ArbiterRequest, PermissionArbiter};
 use agent_runtime::{AgentProfile, ProfileConfig, RuntimeRegistry};
 use block_engine::{BlockBuilder, Store};
 use file_index::FileIndex;
@@ -359,6 +359,41 @@ fn default_project_root() -> PathBuf {
     home.unwrap_or_else(|| PathBuf::from("/"))
 }
 
+/// Tool names that mean "run this shell command", across every adapter.
+///
+/// `Bash` is Claude Code's. `execute` is what the ACP adapter passes on both of the
+/// routes an ACP agent can ask to run something — `terminal/create`, and a
+/// `session/request_permission` whose tool call carries a command line
+/// (crates/agent-runtime/src/acp/mod.rs). The adapter *derives* that name on the
+/// second route rather than forwarding the agent's own `kind`, because ACP makes
+/// `kind` optional and `delete`, `move` and `other` are all legal labels for a call
+/// that runs a command; the reasoning is at `handle_permission`.
+///
+/// Naming them here is not tidiness. Anything not on this list is rendered as
+/// `{tool} {json}` and handed to the classifier in that form, and the classifier
+/// reads `execute {"command":"rm -rf /"}` as **Low risk** — the program is
+/// `execute`, and no `rm` is ever seen. Every command an ACP agent asked Tervin to
+/// run therefore passed the gate, while the timeline beside it showed the High-risk
+/// assessment the adapter had computed from the command itself. That is the failing
+/// open that `docs/MANUAL-TEST.md` §8 exists to catch.
+const SHELL_TOOLS: [&str; 2] = ["Bash", "execute"];
+
+fn is_shell_tool(tool_name: &str) -> bool {
+    SHELL_TOOLS.contains(&tool_name)
+}
+
+/// The command line a tool call is asking to run, when it is asking to run one.
+///
+/// Keyed on the tool name rather than on the presence of a `command` field: a tool
+/// Tervin has never heard of may well carry one meaning something else entirely,
+/// and classifying an arbitrary string as a shell command would report a risk level
+/// about a command that does not exist.
+fn shell_command<'a>(tool_name: &str, input: &'a serde_json::Value) -> Option<&'a str> {
+    is_shell_tool(tool_name)
+        .then(|| input.get("command").and_then(|v| v.as_str()))
+        .flatten()
+}
+
 /// Tervin Rules acting as an agent runtime's permission arbiter.
 ///
 /// Reached only when a runtime asks Tervin before acting. Every decision is
@@ -371,39 +406,45 @@ struct TervinArbiter {
 
 #[async_trait::async_trait]
 impl PermissionArbiter for TervinArbiter {
-    async fn decide(
-        &self,
-        thread_id: &ThreadId,
-        tool_name: &str,
-        input: &serde_json::Value,
-        cwd: &str,
-    ) -> ArbiterDecision {
-        // Render the action the way the user will see it.
-        let action = match tool_name {
-            "Bash" => input
-                .get("command")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string(),
-            _ => format!(
+    async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        let ArbiterRequest {
+            thread_id,
+            runtime_id,
+            tool_name,
+            input,
+            cwd,
+        } = request;
+
+        // Render the action the way the user will see it — and, more importantly,
+        // the way the classifier has to read it. Everything below hangs off this
+        // string: `RulesEngine::evaluate` hands it to `classify`, matches policy
+        // patterns against it, and keys standing grants on it.
+        let action = match shell_command(tool_name, input) {
+            Some(command) => command.to_string(),
+            None => format!(
                 "{tool_name} {}",
                 agent_runtime::claude::normalize::summarise_tool_input(tool_name, input, cwd)
             ),
         };
 
         let kind = match tool_name {
-            "Bash" => ActionKind::Command,
+            name if is_shell_tool(name) => ActionKind::Command,
             "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => ActionKind::FileWrite,
             "WebFetch" | "WebSearch" => ActionKind::NetworkRequest,
             _ => ActionKind::ToolCall,
         };
 
-        let ctx = ActionContext::agent("claude-code", cwd, thread_id.clone(), true);
+        // The runtime that asked, not whichever one was written down first. This is
+        // the name the approval sheet shows under "Who requested this" and the agent
+        // an audit row is attributed to, and one arbiter serves every adapter — a
+        // Gemini session asking to `rm -rf` a directory must not be presented to the
+        // user as Claude Code asking.
+        let ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true);
         let decision = self.rules.evaluate(&action, kind, &ctx);
 
         let _ = self.store.append_audit(
             Some(thread_id),
-            "claude-code",
+            runtime_id,
             &action,
             "requested",
             None,
@@ -469,7 +510,145 @@ impl PermissionArbiter for TervinArbiter {
 
 #[cfg(test)]
 mod tests {
-    use super::enclosing_project;
+    use super::*;
+    use agent_runtime::runtime::PermissionArbiter;
+
+    /// The arbiter as the application wires it: the real rules engine, the default
+    /// rule set, and a real database for the audit rows.
+    ///
+    /// The store is kept alongside the arbiter because `TempDir` deletes the
+    /// directory when it drops, and an audit write into a deleted database would
+    /// make every decision look the same as a failed one.
+    fn arbiter() -> (TervinArbiter, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+        let rules = RulesEngine::new();
+        for rule in rules_engine::default_rules() {
+            rules.add_rule(rule);
+        }
+        (
+            TervinArbiter {
+                rules: Arc::new(rules),
+                store: Arc::new(store),
+            },
+            dir,
+        )
+    }
+
+    /// A request as an adapter builds one, with the fields a test does not care
+    /// about filled in. Keeps a five-field struct literal out of every case.
+    fn ask<'a>(
+        thread_id: &'a ThreadId,
+        tool_name: &'a str,
+        input: &'a serde_json::Value,
+    ) -> ArbiterRequest<'a> {
+        ArbiterRequest {
+            thread_id,
+            runtime_id: "gemini-acp",
+            tool_name,
+            input,
+            cwd: "/tmp",
+        }
+    }
+
+    #[tokio::test]
+    async fn a_command_an_acp_agent_asks_tervin_to_run_is_gated_on_the_command() {
+        // The bug this exists for. An ACP agent's request arrives as tool `execute`
+        // with the command in `command`; rendering that as `execute {"command":"rm
+        // -rf …"}` and classifying *that* returns Low, because the program the
+        // classifier sees is `execute`. The gate then allowed every command an ACP
+        // agent asked Tervin to run, while the timeline next to it showed High risk.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "rm -rf /tmp/tervin-arbiter-test" });
+        let decision = arbiter.decide(ask(&thread, "execute", &input)).await;
+
+        let ArbiterDecision::Deny { reason } = decision else {
+            panic!("`rm -rf` was allowed through the gate");
+        };
+        // The refusal has to be the agent's next instruction, not a bare "no": the
+        // agent is blocked on this string and it is what reaches the timeline.
+        assert!(
+            reason.contains("Approve it in Tervin"),
+            "the refusal should say what to do next: {reason}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_ordinary_command_from_an_acp_agent_still_runs() {
+        // The other half of the claim above. A gate that refuses everything is not a
+        // gate, and a fix that reads every tool call as a shell command would make
+        // one.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "ls -la" });
+        let decision = arbiter.decide(ask(&thread, "execute", &input)).await;
+        assert!(matches!(decision, ArbiterDecision::Allow), "{decision:?}");
+    }
+
+    #[tokio::test]
+    async fn a_tool_that_is_not_a_shell_keeps_its_own_rendering() {
+        // `command` is not a reserved word. A tool Tervin has never heard of that
+        // happens to carry one must not have its argument classified as a shell
+        // command — the risk level would be about a command nobody is running.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "rm -rf /tmp/tervin-arbiter-test" });
+        let decision = arbiter
+            .decide(ask(&thread, "mcp__deploy__run", &input))
+            .await;
+        assert!(matches!(decision, ArbiterDecision::Allow), "{decision:?}");
+    }
+
+    #[tokio::test]
+    async fn the_audit_row_names_the_runtime_that_asked() {
+        // The approval sheet reads `actor` from the request this builds, and the
+        // audit trail is what answers "who asked" after the fact. A hardcoded
+        // `claude-code` told the user that Claude Code wanted to run a command a
+        // Gemini session had asked about — a name the user is being invited to trust.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "rm -rf /tmp/tervin-arbiter-test" });
+        let _ = arbiter
+            .decide(ArbiterRequest {
+                thread_id: &thread,
+                runtime_id: "gemini-acp",
+                tool_name: "execute",
+                input: &input,
+                cwd: "/tmp",
+            })
+            .await;
+
+        let entries = arbiter.store.recent_audit(10).unwrap();
+        let requested = entries
+            .iter()
+            .find(|e| e.phase == "requested")
+            .expect("the request itself should be recorded, not only the decision");
+        assert_eq!(requested.actor, "gemini-acp");
+        assert_eq!(requested.thread_id.as_deref(), Some(thread.as_str()));
+    }
+
+    #[test]
+    fn every_shell_tool_name_is_one_an_adapter_actually_sends() {
+        // A guard against this list growing by guesswork. `Bash` is Claude Code's
+        // tool name and `execute` is what the ACP adapter passes on both routes an
+        // agent can ask to run something; both are asserted against the adapter
+        // source rather than restated, because a rename there is exactly what would
+        // silently reopen the hole.
+        let acp = include_str!("../../agent-runtime/src/acp/mod.rs");
+        assert!(
+            acp.contains(r#"conn.decide("execute""#),
+            "the ACP adapter no longer asks about `execute` for terminal/create; \
+             SHELL_TOOLS is now wrong"
+        );
+        assert!(
+            acp.contains(r#"Some(_) => "execute","#),
+            "the ACP permission route no longer derives `execute` from the command it \
+             assessed; it is back to forwarding the agent's own `kind`"
+        );
+        assert!(is_shell_tool("Bash") && is_shell_tool("execute"));
+        assert!(!is_shell_tool("Read"));
+    }
 
     /// A repo with a crate inside it, and a home directory above both.
     fn scaffold() -> tempfile::TempDir {

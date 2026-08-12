@@ -564,7 +564,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     );
     // Panes that are gone should not keep their output. Done after the save so a pane
     // still in the snapshot is never caught by it.
-    await api.scrollbackRetain(snapshot.panes.map((p) => p.id)).catch(() => {});
+    //
+    // A pane's `restoreKey` is kept alongside its own id, and that is not tidiness: a
+    // save runs shortly after a restore — the restore *is* a layout change — and a pane
+    // reads the output it is restoring from a moment later still. Retaining only the
+    // new ids deleted the row the pane was about to read, so a restore that was merely
+    // slow became a restore with nothing to show and no way back. One generation is
+    // held at most: the next restart gives each pane a new key and drops the last.
+    const live = Object.values(state.panes)
+      .map((pane) => pane.restoreKey)
+      .filter((key): key is string => Boolean(key));
+    await api
+      .scrollbackRetain([...new Set([...snapshot.panes.map((p) => p.id), ...live])])
+      .catch(() => {});
   },
 
   restoreSession: async (freshPane) => {

@@ -39,6 +39,18 @@ jobs:
         # learns to scroll past.
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Clippy, with the E2E feature on
+        # The line above resolves default features, so the `#[cfg(feature = "e2e")]`
+        # arm in tervin-app is not compiled by it — not by the tests either, since
+        # they shell out to `cargo tree` rather than building. Without this step the
+        # only thing that ever compiles the embedded WebDriver's registration is
+        # `pnpm e2e:build` on a developer's machine, and a rename upstream would land
+        # green and break the desktop suite for whoever ran it next.
+        #
+        # Scoped to the one crate that has the feature, and kept in this job so it
+        # reuses the warm rust-cache and the deps the step above already resolved.
+        run: cargo clippy -p tervin-app --features e2e --all-targets -- -D warnings
+
       - name: Tests
         # The suite drives real PTYs, real subprocesses, and real sockets, so it is
         # slower than a unit-test suite and worth the wall-clock.
@@ -67,15 +79,119 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Types
-        # The tsconfig is at the repository root and already scopes itself to ui/.
-        # `-p ui` looks for a config that is not there and fails.
-        run: pnpm exec tsc --noEmit
+        # The script, not a bare `tsc --noEmit`. There are two tsconfigs — the root
+        # one scopes itself to ui/, and tests/e2e has its own — and a bare invocation
+        # sees only the first, which is how the E2E harness went unchecked. `pnpm
+        # typecheck` chains both, so a third config is covered by editing one script
+        # rather than by remembering to edit this file too.
+        run: pnpm typecheck
 
       - name: Tests
         run: pnpm exec vitest run
 
       - name: Build
         run: pnpm exec vite build
+
+  desktop-e2e:
+    # The desktop lane: a real Tervin process, a real WKWebView, a real PTY, real
+    # SQLite, real IPC. It is the only lane that may claim a behaviour is verified end
+    # to end, and the only place the permission gate is proved against the assembled
+    # application. macos-14 because macOS is the platform Tervin is tested on and
+    # because WKWebView exists nowhere else.
+    #
+    # WHETHER THIS WORKS ON A GITHUB RUNNER HAS NOT BEEN OBSERVED, AND THAT IS WHAT
+    # THIS JOB IS FOR. Nobody has read a run of it. What is known is only that the
+    # usual obstacle does not apply: macOS ships no WKWebView driver, so `tauri-driver`
+    # cannot work here at all, and the suite instead uses a WebDriver server compiled
+    # into the app — no external driver process, and nothing that needs a display
+    # server of its own. Whether the runner gives this process a session in which a
+    # window can be created and painted is a separate question, and one nobody here can
+    # answer by reasoning about it.
+    #
+    # So read the first run rather than assuming either answer:
+    #
+    #   - It goes green having executed scenarios: the lane works in CI. Say so in
+    #     docs/TESTING.md, which today records it as local-only and unproven here.
+    #   - The window never opens: delete this job, and say *that* in docs/TESTING.md.
+    #     Do not reach for `continue-on-error` — a green job that opened no window is
+    #     the one outcome worse than having no job, because it is believed.
+    #
+    # Two things that would have made that first run unreadable are fixed rather than
+    # left for it to discover: the restart raced the WebDriver port and went red one
+    # local run in three (tests/e2e/app.ts, and app-restart.test.ts covers each branch),
+    # and a scenario that failed because the app had gone uploaded no evidence at all —
+    # it now leaves a `--no-frame.txt` saying why there is no picture. Neither has been
+    # observed on a runner either; they are named here so the first red run is read as
+    # the failure it reports rather than as one of these two.
+    runs-on: macos-14
+    # Generous enough for a cold Tauri build of the whole workspace, short enough that a
+    # window which never appears does not hold a macOS runner for the six-hour default.
+    # The run itself is about twenty seconds warm on a developer's machine.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Confirm the ACP fixture can run
+        # The same guard the `rust` job carries, for the same reason. The
+        # permission-gate scenario — the most valuable test in the product — skips
+        # itself with a printed reason when there is no working `python3`, which is
+        # correct on a contributor's machine and unacceptable here: the rest of the
+        # suite would still be green and the gate would not have been exercised at all.
+        #
+        # Run rather than located, and `command -v` would be the wrong check: macOS
+        # ships a `/usr/bin/python3` stub that exists, answers `command -v`, and then
+        # only asks for the Command Line Tools. `usablePython()` in the spec executes
+        # its candidates for that reason, so a check that merely looked would disagree
+        # with the thing it is standing in for. Before the build, so a runner without
+        # one fails in seconds instead of after a Tauri compile.
+        run: |
+          python3 -c 'import json, shlex, sys' || {
+            echo "::error::no working python3, so the permission-gate scenario would skip itself and this job would report success without ever exercising the gate"
+            exit 1
+          }
+
+      - name: The desktop lane
+        # `pnpm e2e` builds the UI, builds the binary with `--features e2e`, and runs
+        # every spec. No separate `e2e:ci` script: there is nothing CI-specific for one
+        # to do. The guard that stops a hollow run reporting success lives in
+        # `tests/e2e/wdio.conf.ts` and holds on every machine — WebdriverIO exits 0
+        # when it executed nothing, so `onComplete` fails a run whose scenario ledger
+        # is empty. A second script name would be an alias, which is a control that
+        # does nothing.
+        run: pnpm e2e
+
+      - name: What the app itself said
+        if: failure()
+        # Printed as well as uploaded. The failure this job exists to find first — a
+        # window that never opened — is one or two lines in app-stderr.log, and reading
+        # them should not require downloading a zip from the run summary.
+        run: |
+          for log in artifacts/e2e/logs/app-stdout.log artifacts/e2e/logs/app-stderr.log; do
+            echo "===== $log"
+            if [ -f "$log" ]; then tail -n 50 "$log"; else echo "(the run never created it)"; fi
+          done
+
+      - name: Screenshots, logs, and what ran
+        if: failure()
+        # A red end-to-end run with nothing to look at costs more than it saves: the
+        # screenshot is usually the fastest way to tell a broken app from a broken
+        # assertion. `artifacts/e2e/` holds the frame from every scenario, the app's own
+        # two streams, the WebDriver protocol log, and the scenario ledger.
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-e2e-artifacts
+          path: artifacts/e2e/
+          retention-days: 7
 
   bundle:
     # Proves the thing users actually install still builds. Not gated on the other

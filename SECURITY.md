@@ -120,21 +120,27 @@ command and arguments, and `sh -c` would reintroduce word splitting and globbing
 the classifier just reasoned about. Every one goes through Tervin Rules first, and a
 session ending kills anything it started.
 
-**No listening network port.** Tervin does not open one. The gate uses a Unix socket
-specifically to avoid it. The one thing that would is the E2E feature below, which no
-build you can download has.
+**No listening network port in any build you can download.** The gate uses a Unix
+socket specifically to avoid opening one, and nothing else in a default build binds an
+address. The qualifier is load-bearing rather than lawyerly: there is exactly one way
+to get a Tervin that listens, it is the E2E feature below, and you have to compile it
+yourself to have it.
 
-**The E2E WebDriver server, which is not in anything that ships.** The desktop test
-suite drives the real window through `tauri-plugin-wdio-webdriver`, an HTTP server
-compiled *inside* the app that can click, type, read the DOM, and evaluate script in
-the webview. In a terminal emulator that is a shell on a port. It exists only behind
-the `e2e` Cargo feature: not in `default`, not enabled by `tauri dev` or `tauri build`,
-and turned on by `pnpm e2e:build` alone. Two tests in
-`crates/tervin-app/tests/e2e_feature_off_by_default.rs` assert both halves against
-`cargo tree` — that a default build cannot reach the plugin, and that the feature is
-what pulls it in — because the manifest edit that would undo this is one line and looks
-harmless. Build from source with `--features e2e` and you have opted into that port;
-nothing else turns it on.
+**The E2E WebDriver server, which is that one way.** The desktop test suite drives the
+real window through `tauri-plugin-wdio-webdriver`, an HTTP server compiled *inside* the
+app that can click, type, read the DOM, and evaluate script in the webview. It binds
+`TAURI_WEBDRIVER_PORT`. In a terminal emulator that is a shell on a port, and it would
+not look like one: the app builds, launches, and behaves exactly the same. It exists
+only behind the `e2e` Cargo feature: not in `default`, not enabled by `tauri dev` or
+`tauri build`, and turned on by `pnpm e2e:build` alone. Three tests in
+`crates/tervin-app/tests/e2e_feature_off_by_default.rs` hold that line — two asking
+`cargo tree` what a build actually resolves to, with and without the feature, and one
+reading the manifest so the failure names the edit — because each edit that would undo
+it is a single line that looks harmless in review. The release workflow re-checks the
+same thing immediately before it builds either bundle. Every one of those reads the
+source; **nothing yet inspects a published `.app` and confirms the plugin is not in
+it**, which is the stronger claim and is not being made here. Build from source with
+`--features e2e` and you have opted into that port; nothing else turns it on.
 
 **Shell integration.** Tervin injects its hook via `ZDOTDIR`, `--init-file`, and
 `vendor_conf.d`: writing only inside its own directory. **It never modifies a file you

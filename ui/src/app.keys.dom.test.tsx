@@ -1,0 +1,191 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Which keys the workspace takes, and which it has to let go of.
+ *
+ * `keymap.test.ts` already proves the resolver: a chord parses, a scoped binding
+ * shadows a global one, an overlay binding only matches while an overlay is open.
+ * What has never been tested is the twenty lines in `App.tsx` that decide *which
+ * context a real keystroke is in* and *what happens when nothing implements it* —
+ * and that is where the invariant lives:
+ *
+ * > `runAction` returns a bool, and only a handled action calls `preventDefault`.
+ * > This is what keeps `vim` and `emacs` usable.
+ *
+ * A resolver that answers correctly is worth nothing if its caller consumes the key
+ * anyway, so every test below asserts on whether the keystroke *arrived* at the
+ * element it was aimed at, rather than on which branch ran.
+ *
+ * These mount the whole application, and a key aimed at a pane is aimed at xterm's
+ * own `.xterm-helper-textarea` — the element a real keystroke in Tervin lands on.
+ * That is not a detail: it is a `TEXTAREA` inside `.terminal-surface`, so the order
+ * of the two checks in `App` is what stops every key in the terminal being treated
+ * as composer input. Nothing here crosses IPC; see `app.harness.tsx` for why the
+ * backend is absent rather than mocked.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { cleanup } from "@testing-library/react";
+import {
+  installBrowserGaps,
+  mountApp,
+  pressKey,
+  resetWorkspace,
+  setWindowWidth,
+} from "./app.harness";
+import { useWorkspace } from "./lib/store";
+
+beforeAll(() => {
+  installBrowserGaps();
+  // Wide enough that no surface collapses; the width claims are made elsewhere.
+  setWindowWidth(1400);
+});
+
+beforeEach(resetWorkspace);
+
+// Unmounting matters more than usual here: `App` registers its keydown listener on
+// `window` with capture, so a surviving instance would answer the next test's keys
+// as well as its own.
+afterEach(cleanup);
+
+/**
+ * Where a keystroke in a pane actually lands.
+ *
+ * xterm puts a hidden textarea inside the surface and reads the terminal's input
+ * from it, so this is the real target rather than a stand-in for one.
+ */
+function paneInput(container: HTMLElement): Element {
+  const input = container.querySelector(".terminal-surface .xterm-helper-textarea");
+  if (!input) throw new Error("no pane rendered, so there is no terminal context to test");
+  return input;
+}
+
+describe("the context a keystroke is resolved in", () => {
+  it("reads the terminal from the element the key came from", async () => {
+    // ⌘K is bound twice: `terminal.clear` in a pane, `palette.open` everywhere
+    // else. Which one fires is decided by `target.closest(".terminal-surface")`,
+    // so this is the assertion that the pane element is what makes the difference.
+    const { container } = await mountApp();
+
+    const { reachedTarget } = pressKey(paneInput(container), "k", { meta: true });
+
+    expect(reachedTarget).toBe(false);
+    expect(useWorkspace.getState().paletteOpen).toBe(false);
+  });
+
+  it("resolves the same chord globally when it came from outside a pane", async () => {
+    // The other half. Without it the test above would still pass on a build where
+    // every key resolved as `terminal`, which would silently disable the palette.
+    const { container } = await mountApp();
+    // Prove the pane exists, so this is a decision about the target rather than
+    // about a workspace that happens to have no terminal in it.
+    paneInput(container);
+
+    const { reachedTarget } = pressKey(document.body, "k", { meta: true });
+
+    expect(reachedTarget).toBe(false);
+    expect(useWorkspace.getState().paletteOpen).toBe(true);
+  });
+
+  it("treats the pane's own textarea as a terminal rather than as a composer", async () => {
+    // `inTerminal` is checked before `tagName === "TEXTAREA"`, and it has to be:
+    // every keystroke in a terminal arrives at a textarea. Reversed, the terminal
+    // would resolve as `composer` and ⌘K would open the palette from inside vim.
+    const { container } = await mountApp();
+    const input = paneInput(container);
+    expect(input.tagName).toBe("TEXTAREA");
+
+    expect(pressKey(input, "k", { meta: true }).reachedTarget).toBe(false);
+    expect(useWorkspace.getState().paletteOpen).toBe(false);
+  });
+
+  it("gives an open overlay the keyboard even while a pane holds focus", async () => {
+    // The single guard `overlayOpen()` exists for. A pane that keeps the keyboard
+    // under a dialog means Return in an approval sheet runs a command instead of
+    // answering a question about running one.
+    const { container } = await mountApp();
+    useWorkspace.getState().setPalette(true);
+
+    const { reachedTarget } = pressKey(paneInput(container), "Escape");
+
+    expect(reachedTarget).toBe(false);
+    expect(useWorkspace.getState().paletteOpen).toBe(false);
+  });
+
+  it("leaves Escape to the pane when no overlay is open", async () => {
+    // Escape is bound in overlay context alone precisely so that this holds. It is
+    // a real keystroke programs depend on, and a terminal that swallows it cannot
+    // run vim.
+    const { container } = await mountApp();
+
+    expect(pressKey(paneInput(container), "Escape").reachedTarget).toBe(true);
+  });
+});
+
+describe("keys the workspace refuses to consume", () => {
+  it("does not swallow a chord it resolves but does not implement", async () => {
+    // ⌘G resolves to `search.next`, which `runAction` has no case for. The bool it
+    // returns is the whole mechanism: an action nobody implemented has to reach the
+    // program in the pane rather than disappearing into a matched binding.
+    const { container } = await mountApp();
+
+    expect(pressKey(paneInput(container), "g", { meta: true }).reachedTarget).toBe(true);
+  });
+
+  it("does not fire a binding for a chord carrying an extra modifier", async () => {
+    // ⇧⌘K is bound to nothing. ⌘K is bound to two things, and a resolver that
+    // ignored the extra modifier would clear the terminal here — so this is the
+    // ordinary case of a keystroke Tervin has no opinion about, which is most of
+    // them, and every one of them has to reach the program in the pane.
+    const { container } = await mountApp();
+
+    const { reachedTarget } = pressKey(paneInput(container), "k", {
+      meta: true,
+      shift: true,
+    });
+
+    expect(reachedTarget).toBe(true);
+    expect(useWorkspace.getState().paletteOpen).toBe(false);
+  });
+
+  it("leaves a selectionless copy alone, so it can still interrupt", async () => {
+    // ⌘C with nothing selected is the shell's interrupt. Intercepting it would make
+    // the most-used key in a terminal do nothing.
+    const { container } = await mountApp();
+
+    expect(pressKey(paneInput(container), "c", { meta: true }).reachedTarget).toBe(true);
+  });
+
+  it("leaves paste to the platform, which is where bracketed paste is decided", async () => {
+    // `TerminalPane` intercepts the resulting `paste` event, not the chord: the
+    // clipboard contents are what the safety check needs, and they exist only once
+    // the platform has produced them.
+    const { container } = await mountApp();
+
+    expect(pressKey(paneInput(container), "v", { meta: true }).reachedTarget).toBe(true);
+  });
+
+  it("leaves the composer's send chord to the composer", async () => {
+    // ⌘⏎ is bound in composer context and implemented in `ThreadPanel`, which needs
+    // the event to reach its textarea. The window handler resolving it and
+    // consuming it would leave the only way to send a prompt doing nothing.
+    useWorkspace.setState({ surface: "agents" });
+    const { container } = await mountApp();
+    const composer = container.querySelector("textarea");
+    expect(composer).not.toBeNull();
+
+    expect(pressKey(composer!, "Enter", { meta: true }).reachedTarget).toBe(true);
+  });
+
+  it("consumes a chord it does implement, and does the thing", async () => {
+    // The control for all of the above: a handler that consumed nothing would pass
+    // every test in this block and leave the product with no shortcuts at all.
+    const { container } = await mountApp();
+    const before = Object.keys(useWorkspace.getState().panes).length;
+
+    const { reachedTarget } = pressKey(paneInput(container), "t", { meta: true });
+
+    expect(reachedTarget).toBe(false);
+    expect(Object.keys(useWorkspace.getState().panes).length).toBe(before + 1);
+  });
+});

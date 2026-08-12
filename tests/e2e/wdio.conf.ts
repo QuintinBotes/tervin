@@ -11,20 +11,31 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  appBinaryPath,
+  appLauncherPath,
+  appPid,
+  appPidFile,
+  appStderrLog,
+  appStdoutLog,
+  artifactDir,
+  launchEnv,
+  logDir,
+  pinWindow,
+  scenarioLog,
+  screenshotDir,
+} from "./app";
+import { writeAppLauncher } from "./app-launcher";
+import { buildFixture } from "./fixture";
+import {
+  beginScenarioLedger,
+  recordScenario,
+  scenariosRun,
+  whyThisRunProvesNothing,
+} from "./scenarios";
+import { writeCaptureNotice, writeMissingFrameNote } from "./screenshots";
 
 const configDir = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(configDir, "..", "..");
-
-// Everything a run leaves behind lands under one directory, which .gitignore
-// covers whole. A screenshot of a developer's window is not a repository artefact.
-const artifactDir = path.join(repoRoot, "artifacts", "e2e");
-const screenshotDir = path.join(artifactDir, "screenshots");
-const logDir = path.join(artifactDir, "logs");
-
-// Overridable so a bisect or a release-candidate check can point at another build
-// without editing this file; the default is what `pnpm e2e:build` produces.
-const appBinaryPath =
-  process.env.TERVIN_E2E_BINARY ?? path.join(repoRoot, "target", "debug", "tervin");
 
 // A throwaway HOME, so a run reads and writes its own workspace.sqlite3 rather
 // than the developer's. Tervin resolves every path it persists to from the
@@ -38,14 +49,145 @@ const profileHome =
   process.env.TERVIN_E2E_HOME ?? fs.mkdtempSync(path.join(os.tmpdir(), "tervin-e2e-"));
 process.env.TERVIN_E2E_HOME = profileHome;
 
+/**
+ * The specs to run, in the order they are run in.
+ *
+ * A directory listing rather than a hand-kept list, so a spec added later is picked
+ * up rather than silently never run — with one exception made explicit: the spec that
+ * restarts the application goes last. Every other scenario expects a live window it
+ * did not have to build, and a restart that failed halfway would take all of them
+ * with it, turning one broken thing into a page of red that says nothing about which.
+ */
+const RESTARTS_THE_APP = "persistence.e2e.ts";
+function specsInOrder(): string[] {
+  const files = fs
+    .readdirSync(configDir)
+    .filter((name) => name.endsWith(".e2e.ts"))
+    .sort();
+  const rest = files.filter((name) => name !== RESTARTS_THE_APP);
+  const last = files.filter((name) => name === RESTARTS_THE_APP);
+  return [...rest, ...last].map((name) => path.join(configDir, name));
+}
+
+/**
+ * Drop log files left by an earlier run.
+ *
+ * WebdriverIO names a worker's log after its spec and its worker id, and the id
+ * moves when the spec order does, so last week's `settings-font.e2e-0-0.log` sits
+ * next to today's `settings-font.e2e-0-1.log` looking exactly as current. By mtime
+ * rather than by wiping the directory: the launcher's own log file is opened before
+ * this config is loaded, and deleting it would leave the logger writing to a file
+ * nobody can find.
+ */
+function removeStaleLogs(): void {
+  const startedAt = Date.now() - process.uptime() * 1000;
+  for (const entry of fs.readdirSync(logDir)) {
+    const file = path.join(logDir, entry);
+    if (fs.statSync(file).mtimeMs < startedAt) fs.rmSync(file, { force: true });
+  }
+}
+
+/**
+ * Kill an application this harness left running.
+ *
+ * `persistence.e2e.ts` starts a second app process to test surviving a restart, and
+ * that one belongs to a worker rather than to the service — so the service's own
+ * teardown cannot see it, and a crashed run leaves a Tervin window on screen holding
+ * the WebDriver port the next run needs. `appPid` checks the process before returning
+ * it, so a recycled id cannot make this signal something unrelated.
+ */
+function killLeftoverApp(when: string): void {
+  const pid = appPid();
+  if (pid !== null) {
+    console.log(`[e2e] stopping a running Tervin ${when} (pid ${pid})`);
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      // It exited between the check and here, which is the outcome wanted anyway.
+    }
+  }
+  fs.rmSync(appPidFile, { force: true });
+}
+
+// This file is loaded by the launcher process and then again by every worker it
+// forks; `WDIO_WORKER_ID` is set only in a worker (@wdio/local-runner). The
+// distinction is load-bearing here, because the app is already running by the time
+// a worker loads this file: clearing the artefacts there would erase the startup
+// output that explains a window which never appeared.
+//
+// Done at module scope rather than in `onPrepare` because the service spawns the app
+// from its own `onPrepare`, and nothing guarantees which of the two runs first.
+if (!process.env.WDIO_WORKER_ID) {
+  fs.mkdirSync(logDir, { recursive: true });
+  killLeftoverApp("left behind by an earlier run");
+  // Emptied rather than added to. A screenshot left by the previous run is
+  // indistinguishable from this run's evidence, and a green run that still shows a
+  // `--failed` frame reads as a red one.
+  fs.rmSync(screenshotDir, { recursive: true, force: true });
+  removeStaleLogs();
+  fs.writeFileSync(appStdoutLog, "");
+  fs.writeFileSync(appStderrLog, "");
+  // After the sweep above, so this run's ledger is not taken for a stale one — and it
+  // has to be empty before the first worker starts, because a count carried over from
+  // the previous run is exactly the false green `onComplete` exists to refuse.
+  beginScenarioLedger(scenarioLog);
+  writeAppLauncher({
+    scriptPath: appLauncherPath,
+    binaryPath: appBinaryPath,
+    stdoutLog: appStdoutLog,
+    stderrLog: appStderrLog,
+    pidFile: appPidFile,
+  });
+}
+// In every process: the worker is what saves the screenshots, and `saveScreenshot`
+// does not create the directory it is handed.
+fs.mkdirSync(screenshotDir, { recursive: true });
+fs.mkdirSync(logDir, { recursive: true });
+// Launcher only, and after the sweep above rather than before it, so the note describes
+// this run's frames and is not itself deleted with last run's. A worker rewriting it
+// would be a second copy of the same sentence racing the first for nothing.
+if (!process.env.WDIO_WORKER_ID) writeCaptureNotice(screenshotDir);
+
 /** Filesystem-safe name for a test title, so a screenshot can be found by eye. */
 function slug(title: string): string {
   return title.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 80);
 }
 
+/**
+ * Save the window as it stands, under `name`.
+ *
+ * Never throws. A window that has already crashed cannot be photographed, and
+ * letting that surface as the test's error would replace a real assertion failure
+ * with a screenshot failure — the second-worst outcome after having no picture.
+ *
+ * Having no picture is the worst outcome, so it does not happen silently. The only
+ * failure this suite has actually produced is the application dying, and a screenshot
+ * goes through the WebDriver server inside it: `saveScreenshot` then returns
+ * ECONNREFUSED and writes nothing. The `if: failure()` artefact upload shipped a
+ * bundle of passing frames and nothing for the scenario that went red. A note under
+ * the same name is left instead — never a placeholder image, which would be a picture
+ * claiming to show a window nobody saw.
+ */
+async function capture(name: string): Promise<void> {
+  const file = path.join(screenshotDir, `${name}.png`);
+  try {
+    await browser.saveScreenshot(file);
+    console.log(`[e2e] screenshot: ${file}`);
+  } catch (e) {
+    const pid = appPid();
+    const note = writeMissingFrameNote(
+      screenshotDir,
+      name,
+      (e as Error).message,
+      pid === null ? "not running" : `running (pid ${pid})`,
+    );
+    console.log(`[e2e] no screenshot (${name}): ${(e as Error).message}; wrote ${note}`);
+  }
+}
+
 export const config: WebdriverIO.Config = {
   runner: "local",
-  specs: [path.join(configDir, "*.e2e.ts")],
+  specs: specsInOrder(),
 
   // One window at a time. The app owns a PTY, a SQLite file, and a WebDriver port;
   // a second instance would contend for all three.
@@ -57,13 +199,21 @@ export const config: WebdriverIO.Config = {
     [
       "@wdio/tauri-service",
       {
-        appBinaryPath,
+        // The generated shim, not the binary: the service spawns whatever this names
+        // and keeps both of its pipes to itself, so the shim is the only place the
+        // app's output can be forked off to a file. It `exec`s the real binary, so
+        // the process the service signals at teardown is still the app.
+        appBinaryPath: appLauncherPath,
         // Explicit rather than inferred, so the failure when the binary was built
         // without `--features e2e` reads as "embedded server never came up" instead
         // of the service quietly looking for a tauri-driver that macOS cannot have.
         driverProvider: "embedded",
-        // Merged over process.env when the app is spawned.
-        env: { HOME: profileHome },
+        // Merged over process.env when the app is spawned; see `launchEnv`.
+        env: launchEnv(profileHome),
+        // Still on, and not made redundant by the files above: these put the lines
+        // the service could parse into the protocol log, where they sit in order
+        // against the WebDriver commands that provoked them. The files keep what the
+        // parser drops. Reading a failure usually takes both.
         captureBackendLogs: true,
         captureFrontendLogs: true,
       },
@@ -85,52 +235,103 @@ export const config: WebdriverIO.Config = {
 
   mochaOpts: {
     ui: "bdd",
-    timeout: 120_000,
+    // Long enough for the one scenario that stops the application and starts it
+    // again: a debug build takes most of a minute to come back up, and that has to
+    // fit inside the test that asked for it.
+    timeout: 180_000,
   },
 
   onPrepare() {
-    fs.mkdirSync(screenshotDir, { recursive: true });
-    fs.mkdirSync(logDir, { recursive: true });
+    // Before any worker starts, because the profile is what the app opens: the
+    // database this writes already names the project, so the app never reaches the
+    // inference that would otherwise root it in Tervin's own checkout. See fixture.ts.
+    const fixture = buildFixture(profileHome);
+
     // Printed because the profile is a temporary directory: when a test asserts
     // against persisted state, this is the only way to find what it wrote.
     console.log(`[e2e] app binary   : ${appBinaryPath}`);
-    console.log(`[e2e] test profile : ${profileHome}`);
+    console.log(`[e2e] test profile : ${fixture.home}`);
+    console.log(`[e2e] fixture repo : ${fixture.repo}`);
     console.log(`[e2e] artifacts    : ${artifactDir}`);
+    // Named individually rather than left to be found: the point of this slice is
+    // that a red run has three things to read, and a path you have to go looking for
+    // is one nobody reads.
+    console.log(`[e2e] screenshots  : ${screenshotDir}`);
+    console.log(`[e2e] app stdout   : ${appStdoutLog}`);
+    console.log(`[e2e] app stderr   : ${appStderrLog}`);
   },
 
-  /**
-   * Turn off the service's per-command window-focus recovery.
-   *
-   * `@wdio/tauri-service` re-checks which window should receive input before every
-   * `findElement`, `$`, `$$` and `elementClick`, by asking the app for its window
-   * states over the plugin's eval channel. That channel is only reachable when the
-   * frontend imports `@wdio/tauri-plugin`, which Tervin deliberately does not — a
-   * shipped bundle must not carry an automation shim. So the query cannot ever
-   * succeed: it waits out its own five-second deadline, twice, and every selector
-   * costs ten seconds. The run then fails on the mocha timeout rather than on
-   * anything the app did.
-   *
-   * Tervin has exactly one window, so there is no focus to recover in the first
-   * place. The service treats an explicit `switchToWindow` as user intent and stops
-   * overriding it for the rest of the session, which is what this no-op switch buys.
-   */
+  /** Turn off the service's per-command window-focus recovery. See `pinWindow`. */
   async before() {
-    await browser.switchToWindow(await browser.getWindowHandle());
+    await pinWindow();
   },
 
   /**
-   * A failure that leaves no picture behind costs another full run to diagnose.
+   * Every scenario leaves a frame behind, not only a failing one.
+   *
+   * A failure that leaves no picture costs another full run to diagnose, and that is
+   * the obvious half. The other half is that a *passing* run's frames are the only
+   * record of what the app actually looked like at a commit — which is what spec 02
+   * needed and did not have when it could not assert its own headline claim from
+   * jsdom. The outcome is in the filename, so a red run's evidence is still one
+   * `ls artifacts/e2e/screenshots` away.
    */
   async afterTest(test, _context, result) {
+    // Written down before the screenshot, and not derived from one afterwards: a
+    // capture against a window that has already gone silently leaves no file, and a
+    // count taken from the directory would then report a scenario that ran as one that
+    // did not. Mocha calls this hook for a test it actually ran and for no other, which
+    // is the exact thing `onComplete` needs to know.
+    const outcome = result.passed ? "passed" : "failed";
+    recordScenario(scenarioLog, outcome, `${test.parent} > ${test.title}`);
+    await capture(`${slug(test.parent)}--${slug(test.title)}--${outcome}`);
+  },
+
+  /**
+   * A hook that throws produces no `afterTest` at all — mocha abandons the tests it
+   * guarded — so the one failure with no picture would be the `before` that waits for
+   * the workspace to render. Failures only: a passing hook's frame is the next
+   * test's opening frame, and a duplicate is not evidence.
+   */
+  async afterHook(test, _context, result) {
     if (result.passed) return;
-    const file = path.join(screenshotDir, `${slug(test.parent)}--${slug(test.title)}.png`);
-    try {
-      await browser.saveScreenshot(file);
-      console.log(`[e2e] screenshot: ${file}`);
-    } catch (e) {
-      // Never mask the assertion failure with a screenshot failure — a window that
-      // has already crashed cannot be photographed, and that is itself the evidence.
-      console.log(`[e2e] screenshot failed: ${(e as Error).message}`);
+    await capture(`${slug(test.parent)}--${slug(test.title)}--hook-failed`);
+  },
+
+  /**
+   * Stop an application a spec started, then refuse to report a run that did nothing.
+   *
+   * The service kills the process *it* spawned. After `persistence.e2e.ts` that
+   * process is long dead and the live one belongs to a worker that has since exited,
+   * so without this a green run would end by leaving a Tervin window on the screen.
+   * It happens first, unconditionally, because the guard below can end this run and a
+   * window left on screen holds the WebDriver port the next one needs.
+   *
+   * The guard is what makes the CI job worth having: WebdriverIO exits 0 when it
+   * executed nothing, and a job that opened no window must go red rather than stand in
+   * the status list claiming the desktop lane ran. Throwing here is the mechanism —
+   * `@wdio/cli` scores a rejected `onComplete` as 1 and returns that instead of the
+   * run's own exit code, which is a claim about someone else's software and so was
+   * checked by making it happen rather than by reading it.
+   */
+  onComplete() {
+    killLeftoverApp("this run started");
+
+    const nothingHappened = whyThisRunProvesNothing(scenarioLog);
+    if (nothingHappened) {
+      // Printed *and* thrown, which is not belt and braces: `outputDir` redirects
+      // WebdriverIO's own logger to a file, so the error raised below lands in
+      // `logs/wdio.log` and never on the terminal. Measured, not assumed — the first
+      // run of this control ended with `Command failed with exit code 1` and no reason
+      // anywhere a CI job's log would show it.
+      console.error(`[e2e] ${nothingHappened}`);
+      throw new Error(nothingHappened);
     }
+
+    // Printed so the number the guard counted can be read against the number the spec
+    // reporter printed. They are counted by different code from different events, and
+    // a guard that quietly counts something other than scenarios would otherwise be
+    // indistinguishable from one that works.
+    console.log(`[e2e] scenarios executed: ${scenariosRun(scenarioLog).length} (${scenarioLog})`);
   },
 };

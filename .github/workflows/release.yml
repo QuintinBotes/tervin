@@ -75,6 +75,36 @@ jobs:
           cargo test --workspace
           pnpm exec vitest run
 
+      - name: No WebDriver server in what ships
+        # `tauri-plugin-wdio-webdriver` serves W3C WebDriver from inside the running
+        # app: it can click, type and evaluate script in the window. In a terminal that
+        # runs shell commands, shipping it is remote code execution wearing a test
+        # harness. It is behind the `e2e` Cargo feature and `pnpm e2e:build` is the only
+        # thing that turns it on.
+        #
+        # `cargo test --workspace` above already asserts this — see
+        # crates/tervin-app/tests/e2e_feature_off_by_default.rs. This step is here
+        # anyway, and is not decoration. It runs in the release job immediately before
+        # the build, so it survives the test step being narrowed, and a feature
+        # defaulted on would otherwise fail that step as a *compile* error in an
+        # unrelated-looking crate — `e2e` pulls in `tauri/custom-protocol`, which wants
+        # a built frontend this job has not produced yet. Red either way; only one of
+        # them says why.
+        run: |
+          set -euo pipefail
+          TREE="$(cargo tree -p tervin-app -e normal)"
+          # Prove the tree is the real one before trusting what is missing from it.
+          # Empty output would otherwise read as a clean bill of health.
+          grep -q "tauri v2" <<<"$TREE" || {
+            echo "::error::cargo tree printed no dependencies for tervin-app, so its silence about the WebDriver plugin proves nothing"
+            exit 1
+          }
+          if grep -i wdio <<<"$TREE"; then
+            echo "::error::the WebDriver plugin is reachable from a default build, so this release would ship a terminal that can be scripted over a port. Keep the dependency optional and keep `e2e` out of every default feature list."
+            exit 1
+          fi
+          echo "no WebDriver plugin in the default dependency graph"
+
       - name: Decide whether to sign
         # `certcheck`, not `sign`, because the step below is `signing` and two ids that
         # differ by one letter is how the wrong one gets referenced later.

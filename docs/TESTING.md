@@ -7,7 +7,7 @@
 Every command below was run on a clean checkout before being written down. None of it is
 copied from memory.
 
-**The thing worth understanding first:** 999 tests pass, and that is not the same as the
+**The thing worth understanding first:** 1,201 tests pass, and that is not the same as the
 product being correct. Tervin is a GUI driving real PTYs. The suite deliberately avoids
 mocking the thing under test, which is why it catches a great deal, but a test cannot tell
 you whether the terminal *feels* right, whether an agent Thread reads clearly, or whether a
@@ -41,14 +41,23 @@ What you need, with the versions this was verified against:
 Run all of it. Roughly two minutes cold, well under one warm.
 
 ```sh
-cargo test --workspace --no-fail-fast    # 680 tests
-pnpm exec vitest run                     # 319 tests
+cargo test --workspace --no-fail-fast    # 756 tests
+pnpm exec vitest run                     # 445 tests
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p tervin-app --features e2e --all-targets -- -D warnings
 cargo fmt --all -- --check
-pnpm exec tsc --noEmit
+pnpm typecheck
 ```
 
-Expected, verified on a clean checkout at v0.1.0:
+Two of those lines look redundant and are not. `--workspace` resolves default features, so
+the `#[cfg(feature = "e2e")]` arm that registers the embedded WebDriver is not compiled by
+the line above it — only by the one naming the feature. And `pnpm typecheck` runs tsc twice,
+once for the root config and once for `tests/e2e`, because a bare `tsc --noEmit` reads the
+root config alone and would leave the E2E harness compiled by nothing.
+
+The counts on those two lines are the current tree's. The older figure is kept because a
+total that only ever moves up is the point of the paragraph below it — verified on a clean
+checkout at v0.1.0:
 
 ```
 rust: 680 passed, 0 failed
@@ -57,13 +66,19 @@ Test Files  9 passed (9)
 ```
 
 Measured again on the current tree, which has gained the capability-surface, production-panic,
-pane-agent-detection and design-token files since:
+pane-agent-detection, design-token, CI-coverage, e2e-launcher, mounted-application and
+scenario-ledger files since:
 
 ```
-rust: 746 passed, 0 failed, 0 ignored
-Test Files  17 passed (17)
-     Tests  398 passed (398)
+rust: 756 passed, 0 failed, 0 ignored
+Test Files  25 passed (25)
+     Tests  445 passed (445)
 ```
+
+Both figures were measured on the tree that added the ACP permission-route tests, the
+arbiter's audit-actor test, the restart-failure tests and the terminal-link resolution
+tests. Measured with `--no-fail-fast`, which is the only way the Rust number means what
+it says — see below.
 
 If any number is *lower* than that, something is wrong: a suite has been skipped or a file
 failed to load. A silently smaller total is the failure mode that caught me out during
@@ -100,6 +115,36 @@ This is not a mocked suite, which is why it is worth running:
   the UI, and a generated fixture both sides assert against means neither can drift
   silently. Verified by breaking each side in turn and confirming the test fails.
 
+### The application itself, mounted in jsdom
+
+Two files in that suite mount `App` — the whole workspace, its real components, the real
+keymap, the real Zustand store — with nothing behind the IPC boundary:
+
+- `ui/src/app.keys.dom.test.tsx` asserts which keys the workspace takes and which reach
+  the program in the pane. The invariant is that `runAction` returns a bool and only a
+  handled action calls `preventDefault`, so what is measured is whether the keystroke
+  *arrived* at xterm's own `.xterm-helper-textarea` — where a real one lands — rather
+  than which branch ran.
+- `ui/src/app.layout.dom.test.tsx` asserts collapse-never-squeeze one pixel either side
+  of the 860px threshold, in both directions and through a real `resize` event, plus the
+  empty terminal surface.
+
+**Nothing is mocked, and that is the whole arrangement.** `@tauri-apps/api` reaches
+through `window.__TAURI_INTERNALS__`, which jsdom does not have, so every `invoke`
+rejects by itself: a backend that does not answer is a real state rather than a fake of
+one, and neither claim above crosses the boundary anyway.
+
+**What this cannot claim.** It is not a browser and it is not the product. jsdom has no
+GPU, no 2D canvas and no layout, so xterm comes up on the DOM renderer with a zero-sized
+screen and nothing here can say what a frame looks like or that a shell ever started.
+Anything needing a Block, a Thread, a PTY or a pixel belongs in the desktop lane below.
+`ui/src/app.harness.tsx` holds the four gaps jsdom leaves and the reason for each.
+
+It runs inside `pnpm exec vitest run`, which the ubuntu CI job already runs, and needs no
+display server and no Tauri build. There is deliberately no separate script for it: a
+second name covering a subset of the suite has to be kept in step by hand, and would
+quietly stop covering files added after it was written.
+
 ### The one test that needs a real Claude Code
 
 The permission gate has a live test that is skipped by default because it invokes the real
@@ -113,6 +158,13 @@ This is the test that proves the `PreToolUse` hook genuinely blocks a tool rathe
 politely ignored. If you only run one thing from this document, and you have `claude`
 installed, run this.
 
+It is no longer the only end-to-end coverage of the gate, and it is no longer the only
+coverage that matters. `tests/e2e/permission-gate.e2e.ts` (below) makes the same claim
+against the assembled application through ACP, which needs no account and therefore
+actually gets run. What stays exclusive to this one is the *hook* route: Claude Code
+decides its own permissions and Tervin reaches it through `PreToolUse`, so nothing about
+that mechanism is exercised by the ACP path.
+
 ### Benchmarks
 
 ```sh
@@ -123,17 +175,31 @@ Three targets: `osc_scan` (terminal-core), `fuzzy_match` (file-index), `classify
 (rules-engine). Numbers and the budgets they are measured against are in
 [PERFORMANCE.md](PERFORMANCE.md). Expect a few minutes.
 
-### Local desktop end-to-end tests
+### Desktop end-to-end tests
 
 These drive the real window: a real Tervin process, a real WKWebView, real clicks and
-keystrokes. They are slower than everything above — budget one to three minutes per
-spec — so they are not part of the suite in §2 and have to be asked for.
+keystrokes. They are not part of the suite in §2 and have to be asked for; the whole
+run takes about twenty seconds warm, on top of the build.
 
-**What is here today is the harness and one scenario**, the terminal font, which is
-enough to prove the lane works end to end and not enough to prove anything about the
-product. `MANUAL-TEST.md` is still the coverage of record; nothing in it has been
-automated yet. There is no headless browser lane and no CI job — these run locally on
-macOS, on request, or they do not run.
+**What is here today is the harness, the fixture, and seven specs.** Two of them are
+the lane proving itself — the terminal font and the workspace a run starts from — and
+five are claims about the product: the permission gate, a pane being a clean shell that
+does not eat your first character, the three pickers filling the pane without running
+anything, a restart keeping its Blocks and restoring its panes, and two ways of
+breaking Tervin from outside. `MANUAL-TEST.md` remains the coverage of record for
+everything else, and both documents now say per item which ones these cover. There is
+no headless browser lane; what §2 gained instead is the application mounted in jsdom,
+which is a smaller claim and is scoped above. Whether these run in CI is an open
+question with a job attached to it — see **In CI, and what nobody has watched yet**
+below.
+
+**The specs share one application, and that has consequences.** wdio starts it once, so
+a scenario that leaves an overlay open takes the keyboard away from every pane for the
+rest of the run — `settings-font.e2e.ts` closes its panel in an `after` hook for exactly
+that reason, and a spec that fails halfway should close what it opened. `persistence`
+runs last because it is the only one that restarts the app; `specsInOrder` in
+`wdio.conf.ts` reads the directory and moves it to the end rather than keeping a
+hand-written list, so a spec added later is still picked up.
 
 **Prerequisites.** macOS, the Rust toolchain, and `pnpm install`. Nothing else: macOS
 has no WKWebView driver, so `tauri-driver` cannot work here, and the suite instead uses
@@ -155,27 +221,272 @@ compiled is simply not under test, and the run goes green telling you nothing.
 That feature is also the whole security story — it is what pulls in the WebDriver server
 *and* sets `tauri/custom-protocol`. A release build never enables it, so a shipped
 Tervin carries no socket that can script the window.
-`crates/tervin-app/tests/e2e_feature_off_by_default.rs` asserts both directions on every
-`cargo test` run, and you can confirm it by hand:
+`crates/tervin-app/tests/e2e_feature_off_by_default.rs` holds that on every `cargo test`
+run: two tests ask real `cargo tree` what a build resolves to with and without the
+feature, and a third reads `Cargo.toml` so that a `default` list naming `e2e`, or a
+dependency that stopped being `optional`, fails with the edit named rather than with a
+dependency graph to read. `.github/workflows/release.yml` runs the same `cargo tree`
+check as its own step immediately before it builds either bundle. You can confirm it by
+hand:
 
 ```sh
 cargo tree -p tervin-app -e normal | grep wdio        # nothing
 cargo tree -p tervin-app -e normal --features e2e | grep wdio
 ```
 
-The app under test runs against a throwaway `HOME` created per run, so a test writes
-its own `workspace.sqlite3` and never touches your real profile. The path is printed at
-the start of the run.
+**The workspace a run drives is built, not inherited.** `tests/e2e/fixture.ts` makes a
+throwaway `HOME` per run, and inside it a small git repository — real history, a dirty
+tracked file, an untracked file, one genuinely failing test — plus a
+`workspace.sqlite3` whose `last_project_root` already names that repository. Both
+paths are printed at the start of the run, and the profile survives it, so you can
+open what a scenario saw.
 
-**Failure artefacts** land under `artifacts/e2e/`, which is git-ignored whole:
-`screenshots/` gets a PNG named for the failing test, `logs/` gets the WebDriver command
-log and the app's own stdout. The screenshot is usually the fastest way to tell a broken
-app from a broken assertion.
+The seeded row is doing real work. `@wdio/tauri-service` spawns the app with no
+working directory of its own, so it inherits wdio's — this repository — and without
+that row `AppState::new` walks up from it and roots the project at the Tervin
+checkout, then indexes it. That is the thing `MANUAL-TEST.md` tells you never to point
+test material at, and it makes every result depend on your working tree.
+
+The environment the app is launched with is pinned for the same reason: `HOME` and
+`SHELL` are set, and variables that survive a change of `HOME` — `ZDOTDIR`, the `XDG_`
+paths, `SSH_AUTH_SOCK`, and everything under `TERVIN_`, `CLAUDE_`, `ANTHROPIC_`,
+`npm_` and `PNPM_` — are removed rather than emptied. `PATH` is deliberately
+inherited; the app has to find `git` and `zsh`. The reasoning for each entry is in
+`tests/e2e/wdio.conf.ts`.
+
+`tests/e2e/project-fixture.e2e.ts` asserts all of this through real IPC, so a
+regression in the fixture fails there rather than showing up later as an intermittent
+scenario somewhere else. Setting `TERVIN_E2E_HOME` points the profile somewhere you
+choose; it is rebuilt from scratch on every run, and a directory with contents the
+harness did not write is refused rather than emptied.
+
+**The permission gate is the one that matters.** `tests/e2e/permission-gate.e2e.ts` is
+`MANUAL-TEST.md` §8 — Tervin's central claim, the one that failed open on every call
+until recently — as something a machine runs. It registers an ACP agent by typing its
+command line into Settings, asks it to `rm -rf` a directory, and asserts what the
+product claims rather than that the gate ran: **the directory is still on disk**, no
+Block exists for the command, no `command.started` reached the timeline, and the
+agent's own message repeats back the reason Tervin refused it. Then it approves the
+held request in the sheet, has the agent retry, and watches the same command run.
+
+The agent is `tests/e2e/fixtures/acp-agent.py`: a real agent speaking the Agent Client
+Protocol over a real pipe, needing no account, running whatever a prompt says after
+`run `. It is the standalone sibling of the one embedded in
+`crates/agent-runtime/tests/acp_session.rs` — on disk rather than in a string, so the
+*application* can be pointed at it. The spec skips itself, with a printed reason, on a
+machine with no working `python3`; `/usr/bin/python3` existing is not enough, since
+macOS ships a stub that only asks for the Command Line Tools.
+
+The negative control worth repeating after touching any of it: make
+`TervinArbiter::decide` return `ArbiterDecision::Allow` unconditionally, and the run
+must go red on `expect(fs.existsSync(SENTINEL_FILE)).toBe(true)` — the assertion that
+the command did not happen — rather than on a missing message.
+
+That scenario drives the composer's agent through the **command palette** rather than
+the profile `<select>` beside it, and that is a driver limitation with teeth.
+WebdriverIO implements `selectByAttribute` as a click on the `<option>`; WKWebView
+accepts the click, answers success, and changes nothing — no selection moves, no
+`change` event fires, React never hears. The first run of that scenario passed the call
+and then silently launched the *default* profile, which is the real `claude` CLI. If you
+need a native `<select>` in a scenario, expect the same and use a keyboard route.
+
+**Typing into a terminal has a second one, and it is worse.** `browser.keys` cannot be
+used against a pane: `tauri-plugin-wdio-webdriver` implements a key action by dispatching
+a synthetic `keydown` **and then** appending the character to the focused element's value
+and dispatching an `input` event, and xterm answers both — so every character reaches the
+shell twice. Measured rather than reasoned: `echo probe-one` typed that way arrived as
+`eecchhoo proobbee-oonnee`, and the Block recorded it. `tests/e2e/pane.ts` types through
+`elementSendKeys` on xterm's own helper textarea instead, which takes one of those two
+routes, and every scenario that touches a pane goes through it.
+
+**What a pane did is read back from its Block, not from the screen.** The Block's command
+text is the *shell's* report of the line it was handed, which is the only evidence that
+says whether the bytes arrived whole — and xterm draws to a canvas here, so there is no
+text to scrape anyway. The one claim that is genuinely about the screen, the
+restored-session line, is read out of the pane's serialised buffer through
+`scrollback_load`: the same bytes the app itself saves and writes back.
+
+**`persistence.e2e.ts` restarts the application**, which the service offers no way to do —
+it spawns the app once from its own `onPrepare` and keeps the handle. So the generated
+launcher writes the app's process id to `artifacts/e2e/app.pid`, and `tests/e2e/app.ts`
+uses it to stop the app, start another with the same environment on the same WebDriver
+port, and point the existing session at it with `reloadSession`. Two things follow. The
+run's teardown kills whatever that file names, because the process a worker started
+outlives the worker and would otherwise hold the port the next run needs. And the stop is
+a `SIGTERM`: no `pagehide` reaches the webview, so the store's flush-on-close never runs
+and the scenario proves the save had already landed before stopping anything.
+
+**The restart was the one flaky thing in this suite, and this is what was done about it.**
+Two consecutive `pnpm e2e` runs on the same machine did not agree: one run in three went
+red on both restart scenarios, with the relaunched app up and indexing but its WebDriver
+server never bound. `startApp` polled a URL for sixty seconds and then reported a timeout
+with no cause, so every occurrence cost a hand diagnosis from three log files. Three
+things changed in `tests/e2e/app.ts`, and `tests/e2e/app-restart.test.ts` drives each
+against real subprocesses and a real socket:
+
+- The port is waited on rather than assumed free. The embedded plugin does not retry a
+  failed bind — it logs and gives up — so a process that wins the race to start and
+  loses the race for the port becomes a window nothing can drive.
+- A start that fails says which of the three ways it failed: the process died (and with
+  what status), it came up and could not bind, or it was still starting when the clock
+  ran out and its plugin had not initialised.
+- A failed start is retried exactly once, and both attempts are printed. Losing a race
+  with the operating system is not a claim about Tervin; failing the same way twice is,
+  and the second failure is fatal and carries both reasons plus the tail of the app's
+  own two streams.
+
+**Not yet re-observed over repeated runs.** The change is reasoned from the failure's
+signature and each branch is tested, but nobody has since watched three consecutive full
+runs agree. Until someone has, treat the restart as the first suspect for an
+intermittently red desktop lane.
+
+**Every run leaves artefacts**, not only a failing one, under `artifacts/e2e/` — which
+is git-ignored whole:
+
+- `screenshots/` gets one PNG per scenario, named `<suite>--<test>--passed.png` or
+  `--failed.png`. A frame from a green run is the only record of what the app looked
+  like at a commit, which is exactly what spec 02 needed and did not have when it could
+  not assert its own headline claim from jsdom. A hook that throws produces no
+  `afterTest` at all, so those are caught separately and land as `--hook-failed.png`.
+  **No test reads any of them back**, and the directory carries a `README.txt` saying
+  so, written by the run that fills it. See *Screenshots are captured, not compared*
+  below for why not, and what a visual suite would need.
+  A scenario with no frame leaves `<suite>--<test>--<outcome>--no-frame.txt` in its
+  place, naming the error and whether the app was still running. A screenshot is taken
+  through the WebDriver server *inside* the application, so the failure this suite
+  actually produces — the app going away — is the one that cannot be photographed, and
+  it used to leave nothing at all: a red run uploaded a bundle of passing frames and no
+  statement that the failing scenario could not have one. The note is never a `.png`,
+  because a placeholder image is a picture claiming to show a window nobody saw.
+- `logs/app-stdout.log` and `logs/app-stderr.log` are the app's own two streams. Tervin's
+  `tracing` output goes to stdout and a panic goes to stderr, so a run that dies during
+  startup says why in the second file.
+- `logs/<spec>-0-0.log` is the WebDriver command log, with the app lines the service
+  could parse interleaved against the commands that provoked them.
+- `logs/scenarios.log` is one line per scenario the run actually executed, written by
+  the workers as they finish and read back by the launcher. It is the run's answer to
+  "did anything happen at all", and the guard below is built on it.
+
+The screenshots, the app's two streams and the ledger are all emptied at the start of a
+run: an artefact from last week is indistinguishable from this one's, a green run that
+still shows a `--failed` frame reads as a red one, and a ledger carried over would let a
+run that executed nothing pass the guard below on last week's scenarios. The stale
+WebDriver logs go with them, by modification time, because the launcher's own log file
+is already open by the time the config loads.
+
+The app's streams need a shim to reach a file at all: `@wdio/tauri-service` spawns the
+binary itself and keeps both pipes, so `tests/e2e/app-launcher.ts` writes a small script
+that `tee`s each stream and then `exec`s the binary — `exec` so the process the service
+signals at teardown is still the app, and not a shell in front of it that would leave a
+window behind. `tests/e2e/app-launcher.test.ts` runs that generated script against a real
+process and asserts both halves.
+
+The screenshot is usually the fastest way to tell a broken app from a broken assertion.
+
+**Screenshots are captured, not compared.** There are no baselines in this repository, no
+image diff, and no assertion anywhere that reads a PNG. A frame is evidence for a person —
+what you look at when a scenario fails, and the only record of what the window held at a
+commit. It is not a regression test. If a surface changes colour, loses its border, or
+draws a label two pixels smaller, every run above still goes green and no artefact will
+tell you unless you open it and look. Verified rather than assumed: the only `.png` in the
+harness is the one `wdio.conf.ts` writes, and there is no image-diff dependency in the
+lockfile.
+
+That is a deferral rather than an oversight, and the reason is that a baseline is keyed to
+what the app *looks like*, which is the thing about to change wholesale. The design pass
+lands late on the road to 1.0 and replaces both themes, the typeface and the zone geometry;
+the specs between here and it add surfaces and delete an entire information architecture. A
+baseline captured today would be regenerated by nearly every spec in between, and one
+regenerated that often stops being a test: a diff nobody reads is approved by reflex, which
+trains its readers to accept changes rather than look at them.
+
+What it would take, none of which exists yet: the surfaces stop moving; baselines in both
+themes at the widths the layout branches on, which today is one threshold at 860px whose
+two arrangements are tested for which of them runs rather than for how either looks; a
+comparison threshold and an ignore-list for the genuinely non-deterministic regions — a
+caret's blink phase, a clock, a PTY's first frame — each carrying a written reason; and a
+documented way to regenerate a baseline that puts the diff in front of someone, because a
+one-command blind regeneration is how a visual suite stops being one. Then the claim spec
+02 could not make from jsdom becomes mechanical: an overlay has the corners its tokens
+specify, and the terminal well is the darkest surface on screen, each read off a rendered
+frame instead of a token file.
+
+It is scheduled rather than merely intended: `docs/v1/specs/23-e2e-verification.md` §23.7,
+which `docs/v1/ORDER.json` carries as its own entry — `23-e2e-verification.md#visual`, 22nd
+of 25, immediately after the design pass. Until that lands, read
+`artifacts/e2e/screenshots/` as photographs of a run. They prove a window opened and show
+what was in it; they say nothing about whether it was right.
+
+The directory says as much for itself. `tests/e2e/screenshots.ts` writes the `README.txt`
+the launcher drops beside the frames — after the sweep that empties them, so it describes
+this run rather than being deleted along with the last one — because the person most
+likely to mistake a folder of pictures for a visual suite is the one running `ls` in it
+rather than the one reading this. `tests/e2e/screenshots.test.ts` holds both the wording
+and the wiring: remove the call from `wdio.conf.ts` and it goes red.
+
+**In CI, and what nobody has watched yet.**
+`.github/workflows/ci.yml` has a `desktop-e2e` job on `macos-14` that runs `pnpm e2e`.
+**No run of it has been read.** It was written, and the guards below were exercised
+locally, but nobody has yet seen a GitHub-hosted runner open this window — so this
+document does not claim the desktop lane is covered in CI, and until someone reads a
+run you should treat it the way it has always been treated: it runs on macOS, on
+request, or it does not run.
+
+What is known is only that the usual obstacle does not apply. macOS ships no WKWebView
+driver, so `tauri-driver` cannot work here at all; the suite instead drives a WebDriver
+server compiled into the app, which needs no driver process and no display server of
+its own. Whether a runner gives that process a session in which a window can be created
+and painted is a different question, and not one this project can answer by reasoning
+about it. The job's comment says what to do with either answer, and *neither* answer is
+`continue-on-error`: a green job that opened no window is worse than no job.
+
+Two guards, because the failure being designed against is a job that reports success
+having tested nothing.
+
+- **A run that executed no scenario fails.** WebdriverIO exits 0 when every suite skips
+  itself, or when no spec matches the filter it was given. `onComplete` in
+  `wdio.conf.ts` reads the scenario ledger and throws when it is empty, which
+  `@wdio/cli` scores as exit 1. Not CI-only: a run that executed nothing proves nothing
+  anywhere. The control, worth repeating after touching it — force `usablePython()` in
+  `permission-gate.e2e.ts` to return `null` and run that spec alone. With the guard the
+  run prints the reason and exits 1; with the throw removed the identical run reports
+  `Spec Files: 1 passed` and exits 0, which is the false green in question.
+- **A runner without a working `python3` fails before the build.** The permission-gate
+  scenario skips itself with a printed reason when it cannot run the ACP agent, which
+  is right on a contributor's machine and unacceptable in CI: the rest of the suite
+  would still be green and Tervin's central claim would not have been exercised. The
+  step runs `python3 -c 'import json, shlex, sys'` rather than `command -v python3`,
+  because macOS ships a `/usr/bin/python3` stub that answers `command -v` and then only
+  asks for the Command Line Tools.
+
+On failure the job prints the app's own two streams into the job log — the failure it
+exists to find first is one line in `app-stderr.log` — and uploads the whole of
+`artifacts/e2e/` as `desktop-e2e-artifacts`. The negative control for that half: rename
+one `data-testid` in a spec, and the run goes red with
+`settings-terminal-font--…--failed.png` in `screenshots/`, showing the panel open and
+the element the selector missed. That control was run locally and not through the job.
+It covers the case where the window is still there; when the app itself has gone the
+upload carries a `--no-frame.txt` for the failing scenario instead of a picture, which
+is the honest artefact and not the same evidence.
+
+**There is no `e2e:ci` script**, and `pnpm e2e:headless` does not exist either. The job
+runs `pnpm e2e`; the guard that makes a hollow run red lives in the harness and holds on
+every machine, so a CI-only script would be an alias for one that already exists. Lane 2
+is in the same position for the same reason: the application mounted in jsdom runs
+inside `pnpm exec vitest run`, which the ubuntu `ui` job already runs, and a second name
+covering a hand-listed subset would quietly stop covering files added after it.
 
 **Adding selectors.** E2E finds controls by `data-testid`, lowercase kebab case, named
 for intent rather than markup — `save-settings-button`, not `btn-primary-2`. Add one to
 the control in `ui/src` when a scenario needs it, and only then; they are not decoration.
 Never select by CSS class, visible text, or position, and never click coordinates.
+
+**Calling IPC directly** is right only when the claim is about state the interface does
+not show — the project root the app resolved before the first frame is one, and adding
+a control to display it so a test could read it would be adding a control for a test.
+`project-fixture.e2e.ts` does it through `window.__TAURI_INTERNALS__.invoke`, which is
+the same call `ui/src/lib/api.ts` makes underneath rather than a back door. Anything a
+user can see should be asserted the way a user sees it.
 
 **Debugging a report.** In Claude Code, `/debug-tauri <symptom>` runs the loop
 deliberately: classify the layer, reproduce with the narrowest spec, read the screenshot
@@ -232,10 +543,32 @@ shasum -a 256 -c SHA256SUMS.txt
 
 ## 4. The manual checklist
 
-Nothing here is covered by the automated suite. Each item says what to do and what correct
-looks like, so a wrong result is unambiguous.
+Each item says what to do and what correct looks like, so a wrong result is unambiguous.
+
+This section used to open with "nothing here is covered by the automated suite", and that
+is no longer true. Eleven of these boxes are now driven against the real window by
+`pnpm e2e`, and they are marked `[x]` with the spec that covers them. **Everything else
+still needs you**, and each of those says why it is still yours rather than leaving you to
+guess — usually a real Claude account, a real remote host, or a judgement about what is on
+screen. Where a whole subsection has one reason, it is stated once under the heading.
+
+What the desktop lane covers here:
+
+| Spec | Boxes |
+| --- | --- |
+| `terminal-pane.e2e.ts` | a clean shell, and the first character of what you type |
+| `pickers.e2e.ts` | §4.5, all three pickers: Enter fills the pane and does not run |
+| `persistence.e2e.ts` | §4.2 across a relaunch; §4.3 layout, directory and the restored line |
+| `failure-modes.e2e.ts` | §4.8's two causable cases: a missing agent binary, a `kill -9`'d shell |
+| `permission-gate.e2e.ts` | §4.4's central claim, for an ACP agent |
+| `project-fixture.e2e.ts` | the workspace a run drives, asserted before anything else runs |
 
 ### 4.1 The terminal is a real terminal
+
+*Manual throughout: every box here is a picture — a redraw, an alignment, a prompt
+framework's glyphs. `crates/terminal-core` drives real `vim`, `less` and `zsh` through
+real PTYs and asserts on the bytes, which is the half a machine can judge; whether the
+result looks right on screen is the half it cannot.*
 
 - [ ] `vim`, then edit and `:q`. Cursor, colours and redraw all correct.
 - [ ] `htop` or `top`. Full-screen redraw is smooth and resizing the pane reflows it.
@@ -247,31 +580,56 @@ looks like, so a wrong result is unambiguous.
 
 ### 4.2 Blocks
 
-- [ ] Run `ls`. A Block appears with exit 0.
-- [ ] Run `false`. It appears as failed.
-- [ ] Run `cargo test` in a Rust project. Test counts are parsed and shown.
+- [x] Run `ls`. A Block appears with exit 0. *(automated: every scenario that types into a
+      pane asserts the Block carries the exact command and its exit code.)*
+- [ ] Run `false`. It appears as failed. *Manual: the suite asserts exit 0 on commands it
+      expects to succeed; nothing yet runs a failing one and reads the row.*
+- [ ] Run `cargo test` in a Rust project. Test counts are parsed and shown. *Manual: the
+      parser has its own tests in `block-engine`; that the count reaches the row is not
+      driven from the lane.*
 - [ ] Run something that prints an error with a file and line. The path is clickable.
-- [ ] Bookmark a Block, then find it again in History.
-- [ ] Search History for a command from an hour ago.
-- [ ] **Then quit and relaunch.** The Blocks are still there. This is the one that proves
-      persistence rather than in-memory state.
+      *Manual: clicking it opens an editor, which is another application.*
+- [ ] Bookmark a Block, then find it again in History. *Manual: unwritten rather than
+      unwritable — both sides cross IPC.*
+- [ ] Search History for a command from an hour ago. *Manual: as above, and the interesting
+      case is a corpus older than one run.*
+- [x] **Then quit and relaunch.** The Blocks are still there. This is the one that proves
+      persistence rather than in-memory state. *(automated: `persistence.e2e.ts` stops the
+      process, starts another against the same profile, and asserts the same Block row —
+      same id, same exit code — is there. It stops the app with `SIGTERM`, so ⌘Q's own
+      flush-on-close path is still yours.)*
 
 ### 4.3 Session restore
 
-- [ ] Split into three panes, `cd` somewhere different in each, quit, relaunch.
-- [ ] Layout, directories and recent output all return.
-- [ ] Each pane shows *"restored from your last session; nothing above is running"*. If that
-      line is missing, that is a bug: a restored screen must never look live.
+- [ ] Split into three panes, `cd` somewhere different in each, quit, relaunch. *Partly
+      automated: one pane, not three. Splitting is what makes this worth doing by hand —
+      and note the known defect in `MANUAL-TEST.md`, that opening a pane restarts the
+      shells already open.*
+- [x] Layout, directories and recent output all return. *(automated: the pane comes back in
+      the directory it was left in — asserted from a command's own `cwd`, not a label —
+      with the output that was above it.)*
+- [x] Each pane shows *"restored from your last session; nothing above is running"*. If that
+      line is missing, that is a bug: a restored screen must never look live. *(automated,
+      and the negative control is documented: deleting the line from `TerminalPane.tsx`
+      turns `persistence.e2e.ts` red.)*
 - [ ] Settings, turn restore off. It says it deleted what was saved. Relaunch gives one
-      empty pane.
+      empty pane. *Manual: unwritten. The scenario would have to leave the setting off for
+      whatever ran next, and the lane shares one application.*
 
 ### 4.4 Agents, and the honesty claims
+
+*Manual unless marked: needs a real Claude account. The gate itself does not — see the
+`permission-gate.e2e.ts` entry below and §2's description of it.*
 
 - [ ] Agents surface, pick Claude Code, send a prompt. Events stream into the Thread.
 - [ ] The capability strip states whether Tervin can gate the session. Read it. It should say
       Tervin only ever adds a refusal and never approves on the runtime's behalf.
-- [ ] Ask the agent to run something a Tervin Rule forbids. **It should be stopped before it
-      runs**, not after. This is the central claim of the whole product.
+- [x] Ask the agent to run something a Tervin Rule forbids. **It should be stopped before it
+      runs**, not after. This is the central claim of the whole product. *(automated for an
+      ACP agent: `permission-gate.e2e.ts` asserts the directory it asked to delete is still
+      on disk and no Block exists. Claude Code decides its own permissions through a
+      `PreToolUse` hook, which is a different mechanism — that route is covered only by
+      `TERVIN_LIVE_CLAUDE=1` and by doing it here.)*
 - [ ] A command the agent runs appears as a Block, marked `agent`.
 - [ ] With Claude Code, that Block shows **no exit code**, and says *"no exit status
       reported"*. That is correct: Claude Code reports success or failure and never a status,
@@ -298,14 +656,29 @@ looks like, so a wrong result is unambiguous.
 
 ### 4.5 The pickers
 
-- [ ] ⌘J after visiting a few directories. Ranked by how often and how recently.
-- [ ] ⌘R. Every command you have run. One that failed last time is flagged.
-- [ ] ⌘⇧S, save `echo {{name}}`, use it. You are asked for `name` and shown the filled line.
-- [ ] In all three: **Enter fills the pane and does not run.** Verify by pressing Enter and
-      confirming nothing executed until you pressed Return again.
-- [ ] ⌘K palette finds actions, panes and Blocks.
+- [x] ⌘J after visiting a few directories. *(automated: a directory the pane was actually in
+      is offered and taken.)* Ranked by how often and how recently — *the ranking itself is
+      manual, and it takes a history longer than one run to judge.*
+- [x] ⌘R. Every command you have run. *(automated.)* One that failed last time is flagged —
+      *manual: the suite runs commands that succeed.*
+- [x] ⌘⇧S, save `echo {{name}}`, use it. You are asked for `name` and shown the filled line.
+      *(automated: saved through the panel, filled in, and sent.)*
+- [x] In all three: **Enter fills the pane and does not run.** Verify by pressing Enter and
+      confirming nothing executed until you pressed Return again. *(automated: each
+      scenario asserts no Block exists, then presses Return in the pane and asserts the
+      Block that appears carries exactly the line the picker put there.)*
+- [ ] ⌘K palette finds actions, panes and Blocks. *Partly automated as a side effect:
+      `permission-gate.e2e.ts` and `failure-modes.e2e.ts` switch agent profile through the
+      palette, so it opens, filters and runs an action. Panes and Blocks are not searched
+      by any scenario.*
 
 ### 4.6 Connections
+
+*Manual throughout: needs a real `~/.ssh/config`, a real host, and a key in a real agent.
+The e2e lane deliberately removes `SSH_AUTH_SOCK` and points `HOME` at a throwaway profile
+with no SSH configuration in it, precisely so a developer's own hosts cannot change what a
+run does. `session-manager` covers the config parsing and reachability against a real TCP
+listener and a real closed port.*
 
 - [ ] ⌘⇧O. Your `~/.ssh/config` hosts are listed.
 - [ ] A host whose key is not in the agent shows **key not loaded**. Check with `ssh-add -l`.
@@ -315,6 +688,12 @@ looks like, so a wrong result is unambiguous.
 - [ ] Open an SSH host. The pane connects and is marked remote.
 
 ### 4.7 The smaller things
+
+*Manual throughout: each of these is a judgement about what is on screen — whether a header
+is in the way, whether a theme is legible, whether a tab strip overlaps. Frames from every
+scenario land in `artifacts/e2e/screenshots/` and are worth a look, but a picture is
+evidence for you rather than an assertion: nothing in the suite compares one frame to
+another, and §2 says what a visual suite would need and where it is scheduled.*
 
 - [ ] Scroll three screens up in a long build log. A header pins the command that produced
       it. Scroll back down and it disappears.
@@ -329,14 +708,23 @@ looks like, so a wrong result is unambiguous.
 
 ### 4.8 Things that should fail gracefully
 
-Worth doing, because this is where most software is careless:
+Worth doing, because this is where most software is careless. Two of the five can be caused
+from a test — an action rather than a differently-built machine — and those two are:
 
-- [ ] Point an agent profile at a binary that does not exist. It should say which binary,
-      not throw.
-- [ ] Kill a pane's shell from outside (`kill -9`). The pane reports it exited.
+- [x] Point an agent profile at a binary that does not exist. It should say which binary,
+      not throw. *(automated: `failure-modes.e2e.ts` asserts the binary is named twice, when
+      the profile is added and again when a Thread on it fails to start, and that the
+      composer is still there afterwards.)*
+- [x] Kill a pane's shell from outside (`kill -9`). The pane reports it exited. *(automated:
+      the pid comes from the shell itself, so nothing else can be signalled by mistake.)*
 - [ ] Open Tervin in a directory that is not a git repository. Review says so; nothing errors.
+      *Manual: the lane's fixture is a git repository on purpose, since everything else
+      asserts against its history.*
 - [ ] Open it in a very large repository. It stays responsive while the index builds.
-- [ ] Revoke network access, then use an agent. The failure explains itself.
+      *Manual: "responsive" is a judgement, and a large repository is a machine you have
+      rather than an action you take.*
+- [ ] Revoke network access, then use an agent. The failure explains itself. *Manual: the
+      lane does not control your network, and an agent that needs one needs an account.*
 
 ---
 

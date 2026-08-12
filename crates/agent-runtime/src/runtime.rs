@@ -302,6 +302,23 @@ pub struct RuntimeDiagnostic {
     pub at: tervin_core::Timestamp,
 }
 
+/// What a runtime is asking permission for.
+///
+/// A struct rather than five positional arguments, three of which would be `&str`.
+/// The arbiter turns `runtime_id` into the name the approval sheet shows and the
+/// audit log records, and `tool_name` into whether this is a shell command at all —
+/// so a transposition of the two would name the wrong agent and classify the wrong
+/// thing, and neither would fail to compile.
+pub struct ArbiterRequest<'a> {
+    pub thread_id: &'a ThreadId,
+    /// Which runtime is asking. Not a fixed string: one arbiter serves every
+    /// adapter, and the user is being asked to trust a named agent.
+    pub runtime_id: &'a str,
+    pub tool_name: &'a str,
+    pub input: &'a serde_json::Value,
+    pub cwd: &'a str,
+}
+
 /// Consulted when a runtime asks Tervin for permission before acting.
 ///
 /// Only some runtimes can ask. Where one can, Tervin Rules become a real gate;
@@ -309,13 +326,7 @@ pub struct RuntimeDiagnostic {
 /// as provider-native. The distinction is never blurred.
 #[async_trait]
 pub trait PermissionArbiter: Send + Sync {
-    async fn decide(
-        &self,
-        thread_id: &ThreadId,
-        tool_name: &str,
-        input: &serde_json::Value,
-        cwd: &str,
-    ) -> ArbiterDecision;
+    async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision;
 }
 
 #[derive(Debug, Clone)]

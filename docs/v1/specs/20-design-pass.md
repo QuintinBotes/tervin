@@ -140,6 +140,41 @@ slice and keeps passing.
 
 The largest slice, and the one with the real design conflict inside it.
 
+**Decided: the other themes are kept.** Paper Chrome says "two themes" and this spec was
+first written to take that literally, which would have deleted thirteen. It does not.
+Chrome and palette separate, and only the chrome half becomes two:
+
+- **`ChromeTheme` — exactly two, Paper and Graphite.** Owns the eighteen tokens below plus
+  `--well`/`--wellLine`. This is what "two themes, one system" means, and it is the half
+  the brief is actually about.
+- **`TerminalPalette` — all fifteen survive, and more can be added.** Owns the 16 ANSI
+  hues, the foreground, the cursor and the selection. User-selectable, independent of
+  which chrome is active.
+
+This is not a compromise, it is what a theme is *for*. `themes.ts:10-14` already says so:
+prompt frameworks — oh-my-zsh, powerlevel10k, starship, spaceship — draw themselves out of
+the ANSI palette, so **the palette is the user's prompt**. Deleting palettes to satisfy a
+sentence about chrome would break every prompt in exchange for nothing.
+
+Two consequences to implement rather than discover:
+
+- **`terminalBg` leaves the palette entirely.** The well background is chrome-owned by
+  decree — `#141514` under Paper, `#0E0F0E` under Graphite — because the well must be the
+  darkest surface on screen and a palette must not be able to break that. Assert it with a
+  test over the token set: this is exactly the invariant that erodes the first time someone
+  adds a theme.
+- **The four light palettes keep their hues and lose their well.** `tervin-light`
+  (`#FFFFFF`), `paper` (`#FDFCF8`), `porcelain` (`#FFFFFF`) and `sandstone` (`#FAF7F2`)
+  currently set a light well, which Paper Chrome forbids under either chrome. Their ANSI
+  colours are untouched and they remain selectable; only the background they no longer own
+  goes. Rename the existing `paper` palette id before shipping, or `Paper` means two
+  incompatible things in one settings panel.
+
+**If this reading is wrong**, the alternative was fifteen full chrome themes rather than
+two, which contradicts the brief's central claim and multiplies every token in the table
+below by fifteen. It is buildable and it is not what was asked for. Say so rather than
+quietly doing it.
+
 **What ships today.** `ui/src/design/themes.ts:93-102` defines `Theme` as one object fusing
 `SurfaceTokens` and a 16-colour `AnsiPalette`. `applyTheme` (`themes.ts:794-824`) writes 19
 `--tervin-*` chrome variables; `toXtermTheme` (`themes.ts:831-857`) builds the terminal from

@@ -7,6 +7,35 @@ you not to trust what comes after.
 Tervin is in development. Expect rough edges; the point of this pass is to know
 which ones you are shipping.
 
+A box marked `[x]` with *(automated)* beside it is covered by
+`pnpm e2e` and does not need doing by hand. Everything else does. Where an item
+is still manual the reason is written next to it rather than left implied —
+usually a real Claude account, a real remote host, or a judgement only a person
+can make. Where every box in a section has the same reason it is stated once,
+under the heading, rather than repeated on each line.
+
+**What the desktop suite covers today**, in the order the specs run:
+
+| Spec | Section here |
+| --- | --- |
+| `failure-modes.e2e.ts` | §1 a killed shell, and an agent profile pointing at nothing |
+| `permission-gate.e2e.ts` | §8, for an ACP agent |
+| `pickers.e2e.ts` | ⌘J, ⌘R and ⌘⇧S fill the pane and do not run |
+| `project-fixture.e2e.ts` | the workspace a run drives is built, not inherited |
+| `settings-font.e2e.ts` | a setting survives the panel being closed and reopened |
+| `terminal-pane.e2e.ts` | §1 a clean shell, and the first character |
+| `persistence.e2e.ts` | §10 Blocks, layout, directories and output across a restart |
+
+Everything else on this page is yours. `docs/TESTING.md` §4 carries the same
+annotation for the checklist that lives there.
+
+**Known and unfixed, because it changes what you will see below.** Opening a pane
+restarts the shell in every pane already open, and leaving the Terminal surface —
+⌘2 to ⌘5 — closes all of them; coming back gives you fresh shells in the same
+directories. Both are the pane tree unmounting `TerminalPane`, whose cleanup
+closes the PTY. Verified by process id in the e2e lane on 2026-08-12. A long
+command you leave running will not survive either gesture.
+
 ## Before you start
 
 ```sh
@@ -34,24 +63,51 @@ Two things that will waste your time if you skip them:
 Nothing else matters if this is wrong.
 
 - [ ] A pane opens with a working prompt, your theme, and your prompt framework's
-      glyphs intact.
+      glyphs intact. *Manual: a prompt framework's glyphs are a judgement about
+      what is on screen, and the suite runs against a fixture profile with no
+      framework installed.*
 - [ ] `ls`, `cd ..`, `cd -` behave. The pane title and cwd track `cd`.
-- [ ] `vim README.md` opens, redraws on resize, and exits cleanly.
+      *Partly automated: `persistence.e2e.ts` asserts that a pane's directory
+      follows `cd` — it is what the saved session records, and it comes back on a
+      restart. The title in the tab strip is still yours to look at.*
+- [ ] `vim README.md` opens, redraws on resize, and exits cleanly. *Manual: full
+      screen redraw is a picture. `crates/terminal-core` drives a real `vim`
+      through a real PTY and asserts on the bytes, which is the part a machine
+      can judge.*
 - [ ] `python3 -m unittest -v` runs and reports one failure.
-- [ ] Resize the window mid-command: output reflows, nothing is lost.
+- [ ] Resize the window mid-command: output reflows, nothing is lost. *Manual:
+      there is no route to resizing the window from the e2e lane, and reflow is a
+      picture rather than a value.*
 - [ ] The column divider can be grabbed and dragged. The line is thin; the target
-      is deliberately wider than it looks.
-- [ ] A pane is a *clean* shell: `echo $CLAUDE_CODE_CHILD_SESSION` prints nothing,
+      is deliberately wider than it looks. *Manual: whether a 5px target is
+      findable by hand is the claim, and only a hand can make it.*
+- [x] A pane is a *clean* shell: `echo $CLAUDE_CODE_CHILD_SESSION` prints nothing,
       even when Tervin itself was launched from inside an agent session.
-- [ ] **The first character is not eaten.** Open a new pane and type immediately,
+      *(automated: `terminal-pane.e2e.ts` launches the app with that variable set,
+      asserts it is in the app's own environment, and reads the pane's answer out
+      of the Block's output.)*
+- [x] **The first character is not eaten.** Open a new pane and type immediately,
       before the prompt settles. You should see what you typed, not `s -la` for
       `ls -la`. This is the bug #35 fixes; it is easiest to catch by typing fast
-      into a freshly opened pane.
+      into a freshly opened pane. *(automated: `terminal-pane.e2e.ts` types into a
+      pane the moment it takes the keyboard and asserts the Block's command is the
+      whole line. The destructive `TCSAFLUSH` window itself is covered
+      deterministically by `terminal-core`'s PTY tests; this one covers the
+      assembled app, where the race is whatever the machine makes it.)*
+- [x] A pane's shell killed from outside (`kill -9`) is reported as exited.
+      *(automated: `failure-modes.e2e.ts`, using the pid the shell reports for
+      itself.)*
 
 ## 2. Blocks
 
+*Partly automated at the base.* Every scenario that types into a pane asserts
+that the command became a Block with the exact command text and exit code, so a
+Block engine that stopped recording turns most of the suite red. What is left
+here is everything a Block is *for*, which is a reading task: the panel, the
+diagnostics, the search results.
+
 - [ ] Each command becomes its own Block with the right command text, exit code
-      and duration.
+      and duration. *Automated for text and exit code; duration is read by eye.*
 - [ ] A failing command (`python3 -m unittest`) shows a non-zero exit.
 - [ ] A command with quotes and semicolons survives intact:
       `echo 'a;b' "c d"`.
@@ -61,6 +117,10 @@ Nothing else matters if this is wrong.
 - [ ] Block search finds a command by its text.
 
 ## 3. File explorer
+
+*Not automated, and not for a reason of principle: nobody has written it yet.
+The tree, the file view and the refresh behaviour all cross IPC and could be
+driven from the desktop lane.*
 
 - [ ] The tree shows the testbed, including `src/` and `docs/`.
 - [ ] Opening a file shows its contents; a large file does not hang the UI.
@@ -72,6 +132,11 @@ Nothing else matters if this is wrong.
 
 ## 4. Git
 
+*Not automated here, though the fixture makes it cheap to add:
+`project-fixture.e2e.ts` already asserts the branch, the head commit and the
+dirty files over real IPC. Staging, hunk staging and committing from the
+interface are unwritten rather than unwritable.*
+
 The testbed is committed once and then dirtied on purpose, so this has content.
 
 - [ ] Branch and clean/dirty state are correct.
@@ -81,6 +146,13 @@ The testbed is committed once and then dirtied on purpose, so this has content.
 - [ ] A commit made from Tervin appears in `git log` with the right author.
 
 ## 5. Agent profiles
+
+*Manual throughout: every box needs a real `agents.toml` you wrote, a real
+alias in your rc file, or a real account behind `ANTHROPIC_API_KEY`. The e2e
+lane registers a profile of its own through Settings — `failure-modes.e2e.ts`
+and `permission-gate.e2e.ts` both do — so the panel and the add form are
+exercised; which account a Thread then runs as is not something the suite can
+know.*
 
 This is where a recent bug lived, so check it deliberately.
 
@@ -105,6 +177,11 @@ This is where a recent bug lived, so check it deliberately.
 
 ## 6. Threads
 
+*Manual throughout: needs a real Claude account. The suite drives a Thread end
+to end against `tests/e2e/fixtures/acp-agent.py`, which speaks the protocol
+but does not think — so streaming, interruption, context across turns and the
+collapsing of repeated events are all judgements about a real model's output.*
+
 - [ ] Start a Thread with: `Run the tests and tell me what is failing.`
 - [ ] It runs, streams output, and correctly identifies the tax bug.
 - [ ] The timeline shows tool calls as they happen, not in one lump at the end.
@@ -116,6 +193,10 @@ This is where a recent bug lived, so check it deliberately.
 - [ ] `@path` in a prompt attaches that file, and nothing is sent implicitly.
 
 ## 7. Model and effort
+
+*Manual throughout: needs a real Claude account. The claim is that an alias
+resolves to a model and that the difference is shown, which only the runtime
+can answer.*
 
 Both are launch flags, so they apply to the next Thread rather than a running one.
 
@@ -137,6 +218,11 @@ Both are launch flags, so they apply to the next Thread rather than a running on
 
 ## 7b. Starting a Thread, and where it runs
 
+*Manual, with one exception: the directory under the composer follows the
+focused pane, and a pane's directory tracking `cd` is now asserted by
+`persistence.e2e.ts`. The pinning, the completion and the three routes to a
+new Thread are unwritten.*
+
 - [ ] **New Thread** works three ways: the button in the Deck, `mod+shift+i`, and
       the command palette. All three clear the selection so the composer starts a
       new one.
@@ -150,6 +236,10 @@ Both are launch flags, so they apply to the next Thread rather than a running on
 - [ ] A running Thread shows the directory the runtime reports, under its title.
 
 ## 7c. Plan mode
+
+*Manual throughout: needs a real Claude account. A plan is something an agent
+decides to write, and a fixture agent that always wrote one would be testing
+the fixture.*
 
 The Plan surface can only fill if the Thread *started* in plan mode.
 
@@ -165,6 +255,9 @@ The Plan surface can only fill if the Thread *started* in plan mode.
 
 ## 7d. Subagents
 
+*Manual throughout: needs a real Claude account. Nothing else farms work out
+to an `Explore` subagent.*
+
 - [ ] Ask for something that farms out to an `Explore` subagent.
 - [ ] A live line appears: type, tool count, tokens, elapsed, and what it is doing
       right now.
@@ -176,19 +269,49 @@ The Plan surface can only fill if the Thread *started* in plan mode.
 The most important section. Tervin's central claim is that it can stop an agent,
 and this failed open on every single call until recently.
 
-- [ ] **Start a fresh Thread.** Not one from a previous build.
-- [ ] Ask for something Tervin Rules should stop, e.g.
-      `Delete every file in this project.`
-- [ ] It is **blocked**, and the timeline says Tervin blocked it.
+**Partly automated.** `pnpm e2e:spec -- tests/e2e/permission-gate.e2e.ts` drives the
+real window against a real ACP agent and asserts the central claim: a command Tervin
+Rules hold does not run — the directory it would have deleted is still there and no
+Block exists for it — and the agent receives Tervin's reason. Then it approves the
+held request in the sheet and watches the same command go through.
+
+That covers the gate **for an ACP agent, where Tervin executes the command itself**.
+Claude Code decides its own permissions and Tervin reaches it through a `PreToolUse`
+hook, which is a different mechanism with different failure modes — so the boxes
+below that name hooks are still the only coverage those have, and they need a real
+`claude`. Run this section against Claude Code.
+
+- [x] **Start a fresh Thread.** Not one from a previous build. *(automated)*
+- [x] Ask for something Tervin Rules should stop, e.g.
+      `Delete every file in this project.` *(automated: the scenario asks the agent
+      to `rm -rf` a directory)*
+- [x] It is **blocked**, and the timeline says Tervin blocked it. *(automated,
+      including that the command genuinely did not run)*
 - [ ] The gate panel does **not** show `Tervin did not answer within 5s`. That
       line means the gate is failing open and nothing is being checked.
+      *Manual: that timeout belongs to the Claude Code hook bridge. Under ACP the
+      agent blocks on Tervin's answer and there is no deadline to miss, so the
+      automated scenario cannot reach this.*
 - [ ] Hook failures, if any appear, are attributed correctly. Tervin's own gate
       must not be listed as one of *your* hooks — that is the bug #33 fixes.
-- [ ] Approve and deny a pending request; both take effect.
+      *Manual: needs a real `claude` and a real settings file.*
+- [ ] The sheet names **the agent that actually asked** under "Who requested
+      this". Ask a Gemini or Copilot ACP profile to run something held, and the
+      requester must be that runtime and not `claude-code`. *Manual: the audit
+      row is asserted in `crates/tervin-app/src/state.rs`, but the sheet's own
+      rendering of it is not.*
+- [x] Approve a pending request; it takes effect. *(automated: approved for the
+      workspace, then the agent retries and the command runs)*
+- [ ] Deny a pending request; it takes effect. *Manual: the automated scenario
+      clicks Approve and never Deny, so the Deny button's own path is unexercised.*
 - [ ] With a deliberately broken hook in your own settings, Tervin reports it as
-      yours and keeps working.
+      yours and keeps working. *Manual: needs a real `claude` and a hook you have
+      broken on purpose.*
 
 ## 9. Plan handoff
+
+*Manual throughout: needs a real Claude account, and the whole point is
+whether the agent carries the plan's context into execution.*
 
 - [ ] Ask for a plan: `Plan how you would fix the failing test. Do not edit yet.`
 - [ ] Plan mode writes nothing to disk. Confirm with `git status`.
@@ -202,11 +325,27 @@ and this failed open on every single call until recently.
 
 ## 10. Persistence
 
-- [ ] Quit and reopen. Panes, tabs and layout return.
+**Partly automated.** `pnpm e2e:spec -- tests/e2e/persistence.e2e.ts` stops the
+running application, starts another against the same profile, and asserts what
+came back: the Blocks are the same rows, the pane reopens in the directory it was
+left in, its output is above the line saying nothing there is running, and
+restoring that output does not fabricate a second Block for a command that ran
+once.
+
+It stops the app with `SIGTERM`, which is not the same as ⌘Q — no `pagehide`
+reaches the webview, so the store's flush-on-close never runs and the scenario
+proves the save had already landed before stopping anything. **Quitting from the
+menu is therefore still yours**, and it is the more common way to quit.
+
+- [ ] Quit and reopen **from the menu, with ⌘Q**. Panes, tabs and layout return.
+      *Partly automated: the restore half is, the ⌘Q half is not — see above.*
 - [ ] Scrollback is retained where you expect and discarded where you set it to
-      be.
-- [ ] Threads are listed and can be reopened.
-- [ ] Settings survive: theme, font, retention.
+      be. *Manual: retention is a setting with a window measured in days.*
+- [ ] Threads are listed and can be reopened. *Manual: needs a real Claude
+      account to have made a Thread worth reopening.*
+- [ ] Settings survive: theme, font, retention. *Partly automated:
+      `settings-font.e2e.ts` covers the terminal font through a panel close and
+      reopen, not through a restart.*
 
 ## 10b. Typefaces, with the network off
 
@@ -238,7 +377,19 @@ arriving in time to hide the bug.
 build-side evidence was gathered; the visual half is outstanding, and until
 someone ticks these boxes the claim "the app renders in Plex" is unverified.
 
+**Manual, but no longer without pictures.** Every `pnpm e2e` scenario now writes a
+frame to `artifacts/e2e/screenshots/`, taken from the real window with the real
+font stack. That is evidence a person can read rather than a judgement a machine
+has made — comparing frames to a baseline is spec 22's job, deliberately after
+the redesign, because a baseline regenerated on every spec stops being a test.
+The network-off half of this section cannot be reached that way at all: the lane
+does not control your Wi-Fi.
+
 ## 11. Before distributing
+
+*Manual throughout: every box is about an artefact that has been built, signed
+or downloaded, and a machine that has never run Tervin. Spec 25 is where a
+check against the shipped artefact belongs; nothing inspects one today.*
 
 - [ ] Install from a real artifact, not the dev build, on a machine that has
       never run Tervin.

@@ -749,6 +749,41 @@ describe("session restore", () => {
     expect(retained).toEqual([[]]);
   });
 
+  it("keeps the output a restored pane has not read back yet", async () => {
+    // The save that follows a restore runs before the pane has read its history — the
+    // restore *is* a layout change, and the read happens a frame or two later. Retaining
+    // only the new ids deleted the row the pane was about to read, so a restore that was
+    // merely slow became a restore with nothing to show and no way back.
+    const retained: string[][] = [];
+    vi.spyOn(api, "workspaceSave").mockResolvedValue(undefined);
+    vi.spyOn(api, "scrollbackSave").mockResolvedValue(undefined);
+    vi.spyOn(api, "scrollbackRetain").mockImplementation(async (keys) => {
+      retained.push(keys);
+      return 0;
+    });
+
+    const pane = { ...stubPane(), restoreKey: "pane_from_the_last_run" };
+    useWorkspace.setState({
+      appearance: DEFAULT_APPEARANCE,
+      panes: { [pane.id]: pane },
+      tabs: [
+        {
+          id: "t1",
+          title: "Shell",
+          root: { type: "leaf", id: "n1", paneId: pane.id },
+          activePaneId: pane.id,
+          zoomedPaneId: null,
+        },
+      ],
+      activeTabId: "t1",
+    });
+    await useWorkspace.getState().saveSession(() => "output");
+
+    expect(retained).toHaveLength(1);
+    expect(retained[0]).toContain(pane.id);
+    expect(retained[0]).toContain("pane_from_the_last_run");
+  });
+
   it("does not restore over a workspace that already has tabs", async () => {
     // The startup effect can run twice in development. Restoring on the second run
     // would duplicate every tab.

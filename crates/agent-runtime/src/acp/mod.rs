@@ -36,9 +36,9 @@ pub mod normalize;
 pub mod protocol;
 
 use crate::runtime::{
-    AgentRuntime, AgentSession, ArbiterDecision, Attachment, Discovery, LaunchConfig,
-    LaunchedSession, McpServerState, PermissionArbiter, PermissionState, Result, RuntimeDiagnostic,
-    RuntimeError, SessionMetadata,
+    AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
+    LaunchConfig, LaunchedSession, McpServerState, PermissionArbiter, PermissionState, Result,
+    RuntimeDiagnostic, RuntimeError, SessionMetadata,
 };
 use async_trait::async_trait;
 use normalize::Normalizer;
@@ -865,7 +865,13 @@ impl Conn {
         match &self.arbiter {
             Some(arbiter) => {
                 arbiter
-                    .decide(&self.shared.thread_id, tool, input, &self.shared.cwd)
+                    .decide(ArbiterRequest {
+                        thread_id: &self.shared.thread_id,
+                        runtime_id: &self.shared.runtime_id,
+                        tool_name: tool,
+                        input,
+                        cwd: &self.shared.cwd,
+                    })
                     .await
             }
             None => ArbiterDecision::Deny {
@@ -1316,15 +1322,14 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
         return;
     };
 
+    let command = request.raw_input.get("command").and_then(Value::as_str);
+
     // The action as the user will read it, and as the grant is keyed on.
-    let action = request
-        .raw_input
-        .get("command")
-        .and_then(Value::as_str)
+    let action = command
         .map(String::from)
         .unwrap_or_else(|| request.title.clone());
 
-    let mut risk = match request.raw_input.get("command").and_then(Value::as_str) {
+    let mut risk = match command {
         Some(command) => rules_engine::classify(command, &conn.shared.cwd),
         None => tervin_core::RiskAssessment::benign(),
     };
@@ -1338,7 +1343,21 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
         .awaiting_permission(&action, risk);
     conn.shared.emit(events);
 
-    let decision = conn.decide(&request.kind, &request.raw_input).await;
+    // The gate has to be asked about what the assessment above was computed from.
+    // `kind` is the wrong thing to hand it: ACP makes the field optional, so
+    // `parse_permission_request` defaults a missing one to `other`, and `delete`,
+    // `move` and `other` are all legal labels for a tool call that runs a command.
+    // Any of those reaches the arbiter as a tool name it does not know, which renders
+    // the action as `other {"command":"rm -rf …"}` — a program called `other`, which
+    // classifies Low and is allowed, next to a timeline row saying High risk and
+    // `enforceable = true`. A tool call carrying a command line is an execution
+    // whatever the agent labelled it; deciding otherwise here would mean showing an
+    // assessment Tervin had no intention of enforcing.
+    let tool = match command {
+        Some(_) => "execute",
+        None => request.kind.as_str(),
+    };
+    let decision = conn.decide(tool, &request.raw_input).await;
 
     let (allow, reason) = match &decision {
         ArbiterDecision::Allow => (true, "Allowed by Tervin Rules".to_string()),

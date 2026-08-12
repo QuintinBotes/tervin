@@ -75,13 +75,20 @@ do not click coordinates.
 
 ## 4. Gather evidence, and say which layer it indicts
 
-A failed run leaves artefacts. Read them before forming a theory:
+Every run leaves artefacts, and they are all from *this* run — the directory is cleared
+at the start of one. Read them before forming a theory:
 
 ```sh
-ls artifacts/e2e/screenshots/               # the window at the moment it failed
+ls artifacts/e2e/screenshots/               # one frame per scenario; --failed is yours
 tail -80 artifacts/e2e/logs/<spec>-0-0.log  # WebDriver commands, and backend lines
+cat artifacts/e2e/logs/app-stderr.log       # the app's own stderr: panics, and main's
+tail -40 artifacts/e2e/logs/app-stdout.log  # the app's `tracing` output
 tail -40 artifacts/e2e/logs/wdio.log        # the launcher: app spawn, driver startup
 ```
+
+A passing scenario is photographed too, so the frame before the one that failed is
+usually also on disk — and a `--hook-failed` frame means a `before` gave up, in which
+case none of the tests it guarded ran at all.
 
 The screenshot is the fastest way to tell "the app is wrong" from "the assertion is
 wrong" — those are different bugs with different fixes. Collect whatever applies:

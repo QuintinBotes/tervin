@@ -159,13 +159,10 @@ export default function App() {
         void store().refreshBlocks();
         void store().refreshGit();
       }),
-      // A pane changed directory. Nothing listened to this before, which is why a
-      // pane's directory never updated after it was spawned.
-      api.on<{ paneId: string; cwd: string; host: string | null }>("pane://cwd", (p) => {
-        // A remote path does not exist locally, so recording it as this pane's directory
-        // would make completion and the file explorer point at nothing.
-        if (!p.host) store().setPaneCwd(p.paneId, p.cwd);
-      }),
+      // `pane://cwd` is deliberately not here. It names a pane by the id the *backend*
+      // generated in `pty_spawn`, which is not the id the store keys panes by, so a
+      // lookup from here finds nothing and quietly does nothing — the pane's directory
+      // never moved. `TerminalPane` holds both ids and subscribes there instead.
       api.on<{ selection: string; text: string }>("clipboard://requested", (p) => {
         store().pushNotice(
           `A program asked to write ${p.text.length} characters to the clipboard. Tervin did not allow it automatically.`,
@@ -1094,6 +1091,7 @@ function Notices() {
       {s.notices.map((notice, i) => (
         <div
           key={notice}
+          data-testid="notice"
           className="row"
           style={{
             padding: "var(--sp-2) var(--sp-6)",
@@ -1105,7 +1103,11 @@ function Notices() {
           <span className="grow selectable" style={{ textWrap: "pretty" }}>
             {notice}
           </span>
-          <button className="btn btn-xs btn-ghost" onClick={() => s.dismissNotice(i)}>
+          <button
+            className="btn btn-xs btn-ghost"
+            data-testid="notice-dismiss"
+            onClick={() => s.dismissNotice(i)}
+          >
             Dismiss
           </button>
         </div>

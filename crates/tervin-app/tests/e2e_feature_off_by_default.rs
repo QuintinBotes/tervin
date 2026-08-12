@@ -20,6 +20,11 @@
 //! a test that only proves absence would keep passing if the plugin were removed
 //! entirely and the E2E suite quietly stopped being able to run.
 //!
+//! The third test reads the manifest anyway, and is not the same claim restated. The
+//! two above resolve to nothing when cargo cannot be run — the rule about tests that
+//! need an absent binary — and cargo tree reports only that the plugin *is* reachable,
+//! not which of the two edits made it so. This one always runs and names the line.
+//!
 //! `docs/v1/specs/23-e2e-verification.md` requires this check by name, and spec 22's
 //! security sweep re-checks it against the shipped artefact rather than the source —
 //! which is the stronger claim, and the one this test does not make.
@@ -102,4 +107,97 @@ fn the_e2e_feature_is_what_pulls_the_webdriver_plugin_in() {
          tests/e2e drives the app through that plugin's embedded server, so without it \
          `pnpm e2e` builds a binary with no way in and every selector times out."
     );
+}
+
+/// The raw text of `key` inside the `[table]` section of a manifest, with a bracketed
+/// or braced value collected across the lines it spans.
+///
+/// Hand-rolled rather than pulled from `toml`, which is not otherwise a dependency of
+/// this crate — and a security check whose failure mode is a parser upgrade is worse
+/// than one that reads the bytes. It handles the two shapes the manifest actually
+/// uses, an inline table and an array; anything else here would be untested code.
+fn manifest_value(manifest: &str, table: &str, key: &str) -> Option<String> {
+    let header = format!("[{table}]");
+    let mut in_table = false;
+    let mut lines = manifest.lines();
+
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            in_table = trimmed == header;
+            continue;
+        }
+        if !in_table {
+            continue;
+        }
+        let Some(rest) = trimmed.strip_prefix(key) else {
+            continue;
+        };
+        let Some(mut value) = rest.trim_start().strip_prefix('=').map(str::to_string) else {
+            // `key` was a prefix of some other key, e.g. `default-run` for `default`.
+            continue;
+        };
+        // A value that opens a bracket or brace continues until it closes again, so
+        // `default = [\n "e2e",\n]` is read as one value rather than as an empty one.
+        while depth(&value) > 0 {
+            match lines.next() {
+                Some(next) => {
+                    value.push('\n');
+                    value.push_str(next);
+                }
+                None => break,
+            }
+        }
+        return Some(value);
+    }
+    None
+}
+
+/// How many brackets and braces in `text` are still open.
+fn depth(text: &str) -> usize {
+    let opened = text.chars().filter(|&c| c == '[' || c == '{').count();
+    let closed = text.chars().filter(|&c| c == ']' || c == '}').count();
+    opened.saturating_sub(closed)
+}
+
+#[test]
+fn the_manifest_keeps_the_webdriver_plugin_optional_and_out_of_default() {
+    let manifest_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let manifest = std::fs::read_to_string(&manifest_path)
+        .unwrap_or_else(|e| panic!("cannot read {}: {e}", manifest_path.display()));
+
+    let declaration = manifest_value(&manifest, "dependencies", PLUGIN).unwrap_or_else(|| {
+        panic!(
+            "{PLUGIN} is not in the [dependencies] table of {}. Either it was removed, \
+             in which case delete this file and the E2E suite together, or it moved to \
+             a `[target.'cfg(…)'.dependencies]` table — which is the arrangement the \
+             comment beside it warns about, because Cargo does not evaluate \
+             `debug_assertions` there and links the crate into the release build \
+             anyway. A feature is the only condition that holds.",
+            manifest_path.display()
+        )
+    });
+
+    assert!(
+        declaration.contains("optional = true"),
+        "{PLUGIN} is no longer `optional = true` in {}, so every build of tervin-app \
+         now links an HTTP server that can script the window of a terminal. Restore \
+         `optional = true` and let the `e2e` feature pull it in.\n  found: {}",
+        manifest_path.display(),
+        declaration.trim()
+    );
+
+    // No `default` key at all is the current state and the correct one. The assertion
+    // is about what a `default` list may say, not about it existing.
+    if let Some(default) = manifest_value(&manifest, "features", "default") {
+        assert!(
+            !default.contains("e2e") && !default.contains(PLUGIN),
+            "the `default` feature of tervin-app enables e2e, which pulls in {PLUGIN} \
+             — a WebDriver server inside a terminal that runs shell commands. Every \
+             `cargo build`, `tauri dev` and `tauri build` would carry it. Take it out \
+             of `default`; `pnpm e2e:build` passes `--features e2e` explicitly.\n  \
+             found: default ={}",
+            default.trim_end()
+        );
+    }
 }

@@ -805,12 +805,14 @@ function AddAcpAgent() {
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <input
           style={{ width: 150 }}
+          data-testid="add-acp-name"
           placeholder="Name"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <input
           className="mono grow"
+          data-testid="add-acp-command"
           style={{ minWidth: 220 }}
           placeholder="gemini --experimental-acp"
           value={command}
@@ -819,12 +821,21 @@ function AddAcpAgent() {
             if (e.key === "Enter" && canAdd) void add();
           }}
         />
-        <button className="btn btn-primary" disabled={!canAdd} onClick={() => void add()}>
+        <button
+          className="btn btn-primary"
+          data-testid="add-acp-submit"
+          disabled={!canAdd}
+          onClick={() => void add()}
+        >
           {busy ? "Adding…" : "Add"}
         </button>
       </div>
       {result && (
-        <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
+        <div
+          className="meta"
+          data-testid="add-acp-result"
+          style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}
+        >
           {result}
         </div>
       )}

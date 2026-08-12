@@ -124,6 +124,7 @@ export function SavedCommands() {
     <Overlay onClose={close} label="Saved commands">
       <input
         ref={inputRef}
+        data-testid="saved-commands-input"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
@@ -172,6 +173,7 @@ export function SavedCommands() {
           shown.map((view, i) => (
             <div
               key={view.id}
+              data-testid="saved-commands-result"
               className="block-row"
               role="button"
               tabIndex={-1}
@@ -234,10 +236,14 @@ export function SavedCommands() {
         <span className="meta grow">
           Enter fills the command into the pane; it does not run it.
         </span>
-        <button className="btn btn-xs" onClick={() => setMode({ kind: "new" })}>
+        <button
+          className="btn btn-xs"
+          data-testid="saved-commands-new"
+          onClick={() => setMode({ kind: "new" })}
+        >
           Save a command
         </button>
-        <button className="btn btn-xs" onClick={close}>
+        <button className="btn btn-xs" data-testid="saved-commands-close" onClick={close}>
           Close
         </button>
       </div>
@@ -328,6 +334,7 @@ function FillForm({
             <span className="meta">{p.name}</span>
             <input
               ref={i === 0 ? firstRef : undefined}
+              data-testid={`saved-command-value-${p.name}`}
               value={values[p.name] ?? ""}
               onChange={(e) => setValues((v) => ({ ...v, [p.name]: e.target.value }))}
               onKeyDown={(e) => {
@@ -386,7 +393,7 @@ function FillForm({
         <button className="btn btn-xs" onClick={onCancel}>
           Back
         </button>
-        <button className="btn btn-xs" onClick={() => onSubmit(entries)}>
+        <button className="btn btn-xs" data-testid="saved-command-fill" onClick={() => onSubmit(entries)}>
           Fill in the pane
         </button>
       </div>
@@ -426,7 +433,13 @@ function NewForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: () => v
       <div className="col grow" style={{ padding: "var(--sp-3)", gap: "var(--sp-2)", overflow: "auto" }}>
         <label className="col" style={{ gap: 4 }}>
           <span className="meta">Name</span>
-          <input ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} />
+          <input
+            ref={nameRef}
+            data-testid="saved-command-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            spellCheck={false}
+          />
         </label>
         <label className="col" style={{ gap: 4 }}>
           <span className="meta">
@@ -434,6 +447,7 @@ function NewForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: () => v
             <code>{"{{like_this:default}}"}</code>
           </span>
           <textarea
+            data-testid="saved-command-template"
             value={template}
             onChange={(e) => setTemplate(e.target.value)}
             rows={3}
@@ -464,7 +478,12 @@ function NewForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: () => v
         <button className="btn btn-xs" onClick={onCancel}>
           Back
         </button>
-        <button className="btn btn-xs" onClick={save} disabled={!name.trim() || !template.trim()}>
+        <button
+          className="btn btn-xs"
+          data-testid="saved-command-save"
+          onClick={save}
+          disabled={!name.trim() || !template.trim()}
+        >
           Save
         </button>
       </div>

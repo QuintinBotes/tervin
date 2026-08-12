@@ -141,6 +141,7 @@ export function DirectoryJump() {
       >
         <input
           ref={inputRef}
+          data-testid="directory-jump-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
@@ -170,6 +171,7 @@ export function DirectoryJump() {
             hits.map((hit, i) => (
               <div
                 key={hit.path}
+                data-testid="directory-jump-result"
                 className="block-row"
                 role="button"
                 tabIndex={-1}
@@ -236,7 +238,7 @@ export function DirectoryJump() {
             Ranked by how often you go there and how recently — then by what you typed.
             Enter fills in <code>cd</code>; it does not run it.
           </span>
-          <button className="btn btn-xs" onClick={close}>
+          <button className="btn btn-xs" data-testid="directory-jump-close" onClick={close}>
             Close
           </button>
         </div>

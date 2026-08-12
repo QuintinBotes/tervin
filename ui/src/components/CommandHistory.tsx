@@ -106,6 +106,7 @@ export function CommandHistory() {
       >
         <input
           ref={inputRef}
+          data-testid="command-history-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -148,6 +149,7 @@ export function CommandHistory() {
             hits.map((hit, i) => (
               <div
                 key={hit.command}
+                data-testid="command-history-result"
                 className="block-row"
                 role="button"
                 tabIndex={-1}
@@ -213,7 +215,7 @@ export function CommandHistory() {
               {project} only
             </button>
           )}
-          <button className="btn btn-xs" onClick={close}>
+          <button className="btn btn-xs" data-testid="command-history-close" onClick={close}>
             Close
           </button>
         </div>

@@ -1,0 +1,111 @@
+/**
+ * Two ways of breaking Tervin from outside, and what it should say about each.
+ *
+ * `docs/TESTING.md` §4.8 opens with *"worth doing, because this is where most software
+ * is careless"* and lists five. Two of them can be caused deterministically from a
+ * test: an agent profile pointing at a binary that is not there, and a pane's shell
+ * killed from outside. The other three — a directory that is not a git repository, a
+ * very large repository, and revoked network access — need a machine set up
+ * differently rather than an action taken, and stay in the manual pass with the reason
+ * written beside them.
+ *
+ * The claim in both cases is the same one, and it is a claim about *words*: Tervin
+ * says which binary, and Tervin says the process exited. Failing silently and failing
+ * loudly are both failures; naming the thing that broke is what separates a product
+ * from a stack trace.
+ *
+ * Local only: the agent binary named here does not exist, and the only process
+ * signalled is a shell this spec started and then closes.
+ */
+import { registerAcpAgent, ask, openAgentsSurface, selectAgentProfile } from "./agents";
+import { waitForWorkspace } from "./ipc";
+import { Key } from "webdriverio";
+import {
+  blockOutput,
+  newPane,
+  openTerminalSurface,
+  paneCount,
+  runInPane,
+  waitForBlock,
+} from "./pane";
+
+/** Unique per run, so a re-run inside one profile registers a new profile. */
+const RUN = Date.now().toString(36);
+
+/** A path that does not exist, under a directory that does not exist either. */
+const MISSING_BINARY = `/nonexistent/tervin-missing-agent-${RUN}`;
+const AGENT_NAME = `Missing agent ${RUN}`;
+
+/** Everything the notice rail is saying, as one string. */
+async function notices(): Promise<string> {
+  const rows = await $$('[data-testid="notice"]').map((row) => row.getText());
+  return rows.join("\n");
+}
+
+describe("Something that is not there", () => {
+  before(async () => {
+    await waitForWorkspace();
+  });
+
+  it("names the binary an agent profile points at, rather than throwing", async () => {
+    // Registering it is allowed: a profile for an agent you have not installed yet is
+    // a reasonable thing to have. Saying nothing about it would not be.
+    const added = await registerAcpAgent(AGENT_NAME, MISSING_BINARY);
+    expect(added).toContain(MISSING_BINARY);
+    expect(added).toContain("not found on PATH");
+
+    await openAgentsSurface();
+    await selectAgentProfile(AGENT_NAME);
+    await ask("Say hello.");
+
+    // And again at the point it actually matters. The composer is still there and the
+    // window is still usable — the failure is a sentence, not a broken surface.
+    await browser.waitUntil(async () => (await notices()).includes(MISSING_BINARY), {
+      timeout: 30_000,
+      timeoutMsg: `starting a Thread on a missing binary never named ${MISSING_BINARY}`,
+    });
+    expect(await notices()).toContain("was not found on PATH");
+    await expect($('[data-testid="thread-composer"]')).toBeDisplayed();
+
+    // Dismissed so the next spec's screenshots are of the app rather than of this.
+    while (await $('[data-testid="notice-dismiss"]').isExisting()) {
+      await $('[data-testid="notice-dismiss"]').click();
+    }
+  });
+
+  it("says a pane's shell has exited when it is killed from outside", async () => {
+    await openTerminalSurface();
+    // In a pane of its own: this one ends up dead, and closing it is the last step.
+    await newPane();
+    const panes = await paneCount();
+
+    // The shell's own answer for its process id, rather than a guess from `ps`: `$$`
+    // is expanded by the shell that is about to be killed, so the number cannot name
+    // some other zsh belonging to the developer.
+    const command = `echo shell-pid=$$`;
+    await runInPane(command);
+    const block = await waitForBlock(command);
+    const reported = /shell-pid=(\d+)/.exec(await blockOutput(block.id));
+    expect(reported).not.toBeNull();
+
+    // SIGKILL rather than SIGTERM, because the point is the *ungraceful* case: no
+    // chance to run an exit trap, no goodbye to the pty, nothing but a closed fd on
+    // Tervin's side. That is what a `kill -9` from another terminal looks like.
+    process.kill(Number(reported![1]), "SIGKILL");
+
+    const exited = await $('[data-testid="pane-exited"]');
+    await exited.waitForDisplayed({
+      timeout: 30_000,
+      timeoutMsg: "a pane whose shell was killed never said the process had exited",
+    });
+    expect(await exited.getText()).toContain("Process exited");
+
+    // The pane stays until it is closed, which is what the line says to do — a pane
+    // that vanished would take its output with it.
+    await browser.keys([Key.Command, "w"]);
+    await browser.waitUntil(async () => (await paneCount()) === panes - 1, {
+      timeout: 20_000,
+      timeoutMsg: "⌘W did not close the pane whose shell had exited",
+    });
+  });
+});
