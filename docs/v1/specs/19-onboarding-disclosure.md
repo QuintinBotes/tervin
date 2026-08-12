@@ -58,6 +58,21 @@ already discovers these and keeps accounts apart), VS Code settings, iTerm2 and
 Terminal.app preferences, shell and prompt, `~/.ssh/config` hosts, tmux and zellij
 sessions, agents on the machine.
 
+**Import the existing ANSI palette, not just the font.** Tervin ships fifteen palettes and
+reads none of the user's, so someone arriving with a tuned terminal has to find the
+nearest match by eye and will not find it. The 16 colours are readable from iTerm2's
+`com.googlecode.iterm2.plist`, Terminal.app's `com.apple.Terminal.plist`, and Ghostty's
+and Alacritty's config files.
+
+This matters more than it sounds, and `themes.ts:10-14` says why: prompt frameworks —
+oh-my-zsh, powerlevel10k, starship, spaceship — draw themselves out of the ANSI palette,
+so the palette *is* the user's prompt. A kphoen prompt is `$fg[red]`, `$fg[magenta]`,
+`$fg[blue]` and `$fg[green]`; get the palette wrong and their prompt is wrong, however
+good the chrome looks.
+
+Import it as a `TerminalPalette` under the spec 20.4 split, so it survives independently
+of which chrome theme is chosen — and offer it, never adopt it silently.
+
 **Nothing may be claimed that was not observed.** "6 added" must be six real folders. A
 source that is absent is not shown at all rather than shown as zero.
 

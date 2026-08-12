@@ -13,28 +13,83 @@
 use block_engine::{BlockBuilder, BlockEvent, BlockStatus};
 use shell_integration::{InjectionMode, Shell};
 use std::sync::mpsc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use terminal_core::{PtyConfig, PtyEvent, ShellSignal};
 use tervin_core::{PaneId, SessionId};
 
 /// Generous, because a login shell sources the user's rc files — which on a real
-/// machine can mean a version manager and a completion framework.
+/// machine can mean a version manager and a completion framework. It bounds waiting
+/// for a prompt as well as waiting for a Block, because those are the same question
+/// asked twice and this file used to answer them on two different clocks.
+///
+/// The second clock was five seconds. When the first prompt did not arrive inside
+/// it, a *timeout* was recorded as the answer "this shell does not report prompts",
+/// and from there commands were typed into a shell nobody had observed to be ready.
+/// `wait_for_prompt` below explains what zsh does to input typed that early: it
+/// discards it. The visible result was an empty Block list and a failure that read
+/// as if the pipeline were broken, in a different test each run.
+///
+/// That clock did not *cause* the slow shells — [`ONE_SHELL_AT_A_TIME`] has what
+/// did, and shells that lose there sit for far longer than five seconds. What the
+/// clock did was turn a slow shell into a lie about the product. Both had to go.
+///
+/// The measured first prompt is 485ms with nothing else running, so this is roughly
+/// sixty times the cost of the thing being waited for. It is only ever reached when
+/// something is actually wrong, and [`Ready`] is what keeps that case from being
+/// read as data.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-/// How long after `133;A` to treat a shell that sends no `133;B` as ready.
+/// How long after `133;A` to treat a shell that sends **no** `133;B` as ready.
+///
+/// Offered only to a shell whose injection cannot produce the exact marker, which
+/// here means bash and not zsh. That distinction is load-bearing rather than tidy:
+/// zsh writes `133;A` from the prompt expansion and `133;B` from the line editor's
+/// init hook, and it is the line editor that flushes already-typed input. Accepting
+/// `133;A` plus three hundred milliseconds for zsh is the same bet a fixed sleep
+/// was, placed three hundred milliseconds later — and on a loaded machine the gap
+/// between the two markers is exactly what stretches.
 const PROMPT_SETTLE: Duration = Duration::from_millis(300);
 
-/// Longest to wait for a prompt before deciding this shell does not report them.
+/// What waiting for a prompt established.
 ///
-/// Bounded separately from [`TIMEOUT`] because it is a different question. Waiting
-/// the full timeout for a signal that is never coming is what turned this file from
-/// a 32-second run into a 90-second one.
-const PROMPT_WAIT: Duration = Duration::from_secs(5);
+/// These three were one `bool`, and collapsing them is what made this file flaky:
+/// `false` meant both "this shell does not report prompts" and "the stopwatch ran
+/// out", and only the first of those is an answer.
+enum Ready {
+    /// A prompt marker arrived. The shell has drawn and is reading.
+    Prompt,
+    /// The session ended. Nothing further will arrive.
+    Gone,
+    /// Nothing arrived within [`TIMEOUT`]. The shell's state is unknown.
+    Unknown,
+}
 
-/// Fallback spacing for a shell that reports no prompts, as this file used
-/// throughout before it learned to wait for one.
-const BLIND_SETTLE: Duration = Duration::from_millis(400);
+/// One shell at a time, across every test in this file.
+///
+/// Each of them starts a **login** zsh, which sources the user's real rc files —
+/// that is the claim, and a shell with no user configuration would not be the shell
+/// worth testing. Those files are not the test's to control, and they are not safe
+/// to run eight times at once.
+///
+/// Measured here, under `cargo test --workspace` on a machine whose `.zshrc` loads
+/// oh-my-zsh: six of eight concurrent shells drew a prompt in well under a second
+/// and two sat for **thirty seconds flat** without emitting `133;A` at all. Not
+/// slow — stopped. That is the shape the flake always had: a different test each
+/// run, always with no Blocks, always passing when run alone.
+///
+/// The obvious mechanism is `compinit` contending on one `~/.zcompdump`, which
+/// oh-my-zsh runs on every login, but that was not proven and is written here as
+/// the suspect rather than the finding. What is certain is that the shells were
+/// concurrent and that removing the concurrency removed the failure.
+///
+/// So the contention is removed rather than the configuration. Serial is also what
+/// the tests describe: a person opens a pane, not eight. The cost is the sum rather
+/// than the maximum, which on this file is seconds.
+///
+/// A poisoned lock is taken anyway. The test that panicked has already failed, and
+/// turning that into seven more failures hides which one broke.
+static ONE_SHELL_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// A scratch directory that cleans itself up.
 struct Scratch(std::path::PathBuf);
@@ -66,6 +121,10 @@ impl Drop for Scratch {
 
 /// Run commands in an injected shell and collect the Blocks that form.
 fn blocks_from(shell_program: &str, shell: Shell, commands: &[&str]) -> Vec<block_engine::Block> {
+    let _serial = ONE_SHELL_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+
     let scratch = Scratch::new("inject");
     let spill = Scratch::new("spill");
 
@@ -109,22 +168,51 @@ fn blocks_from(shell_program: &str, shell: Shell, commands: &[&str]) -> Vec<bloc
     // takes. One command at a time, each typed into a drawn prompt, so each forms
     // its own Block.
     //
-    // A shell that does not report prompts at all — bash 3.2, which macOS still
-    // ships — is asked once and then left alone, because asking again only buys
-    // another wait for an answer that is not coming.
-    let mut reports_prompts = wait_for_prompt(&rx, &mut builder, &mut finished);
+    // Nothing is ever typed into a shell that has not been observed ready. That is
+    // the whole repair: a command sent early is not delayed, it is eaten, and the
+    // run then reports an empty Block list — an accusation against the pipeline for
+    // something the harness did.
+    //
+    // The exact marker is demanded wherever it exists. `133;B` is the shell saying
+    // it is reading; `133;A` only says it has begun drawing, and for zsh the gap
+    // between them is the window in which input is discarded. bash never sends
+    // `133;B` in this configuration, so it is the one shell allowed the weaker
+    // signal — see [`PROMPT_SETTLE`].
+    let settle_on_start = !matches!(shell, Shell::Zsh);
+
+    let mut ready = wait_for_prompt(&rx, &mut builder, &mut finished, settle_on_start);
+    let mut typed = 0usize;
     for command in commands {
-        session.write(command.as_bytes()).expect("write failed");
-        if reports_prompts {
-            reports_prompts = wait_for_prompt(&rx, &mut builder, &mut finished);
-        } else {
-            std::thread::sleep(BLIND_SETTLE);
+        if !matches!(ready, Ready::Prompt) {
+            break;
         }
+        session.write(command.as_bytes()).expect("write failed");
+        typed += 1;
+        ready = wait_for_prompt(&rx, &mut builder, &mut finished, settle_on_start);
     }
 
+    // Said out loud rather than folded into whichever assertion fails next. The
+    // tests' own messages — "injection did not reach the shell" — describe the
+    // symptom without saying that nothing was ever typed, and how many commands
+    // actually reached the shell is the first thing a reader needs.
+    match ready {
+        Ready::Prompt => {}
+        Ready::Gone => eprintln!(
+            "note: {shell_program} exited after {typed} of {} commands",
+            commands.len()
+        ),
+        Ready::Unknown => eprintln!(
+            "note: {shell_program} reported no prompt within {TIMEOUT:?}; \
+             {typed} of {} commands were sent",
+            commands.len()
+        ),
+    }
+
+    // Only as many Blocks as there were commands typed. Waiting out the full timeout
+    // for Blocks nobody asked for turns a broken shell into a minute of silence.
     let deadline = Instant::now() + TIMEOUT;
 
-    while Instant::now() < deadline && finished.len() < commands.len() {
+    while Instant::now() < deadline && finished.len() < typed {
         match rx.recv_timeout(Duration::from_millis(250)) {
             Ok(PtyEvent::Chunk(chunk)) => {
                 for event in builder.consume(&chunk) {
@@ -173,8 +261,9 @@ fn wait_for_prompt(
     rx: &mpsc::Receiver<PtyEvent>,
     builder: &mut BlockBuilder,
     finished: &mut Vec<block_engine::Block>,
-) -> bool {
-    let deadline = Instant::now() + PROMPT_WAIT;
+    settle_on_start: bool,
+) -> Ready {
+    let deadline = Instant::now() + TIMEOUT;
     let mut prompt_started: Option<Instant> = None;
 
     while Instant::now() < deadline {
@@ -197,21 +286,22 @@ fn wait_for_prompt(
                     }
                 }
                 if ready {
-                    return true;
+                    return Ready::Prompt;
                 }
             }
-            Ok(PtyEvent::Exited { .. }) => return false,
+            Ok(PtyEvent::Exited { .. }) => return Ready::Gone,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return false,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Ready::Gone,
         }
 
         // A shell that announced a prompt but sends no `133;B` still told us
-        // something. Take it, once it has had a moment to finish drawing.
-        if prompt_started.is_some_and(|t| t.elapsed() >= PROMPT_SETTLE) {
-            return true;
+        // something. Take it, once it has had a moment to finish drawing — and only
+        // from a shell that has no `133;B` to give.
+        if settle_on_start && prompt_started.is_some_and(|t| t.elapsed() >= PROMPT_SETTLE) {
+            return Ready::Prompt;
         }
     }
-    false
+    Ready::Unknown
 }
 
 /// Small helper so the sink closure stays readable at the call site.

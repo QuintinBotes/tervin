@@ -41,8 +41,8 @@ What you need, with the versions this was verified against:
 Run all of it. Roughly two minutes cold, well under one warm.
 
 ```sh
-cargo test --workspace          # 680 tests
-pnpm exec vitest run            # 319 tests
+cargo test --workspace --no-fail-fast    # 680 tests
+pnpm exec vitest run                     # 319 tests
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 pnpm exec tsc --noEmit
@@ -56,10 +56,26 @@ Test Files  9 passed (9)
      Tests  319 passed (319)
 ```
 
+Measured again on the current tree, which has gained the capability-surface, production-panic,
+pane-agent-detection and design-token files since:
+
+```
+rust: 746 passed, 0 failed, 0 ignored
+Test Files  17 passed (17)
+     Tests  398 passed (398)
+```
+
 If any number is *lower* than that, something is wrong: a suite has been skipped or a file
 failed to load. A silently smaller total is the failure mode that caught me out during
 development, when a merge dropped a whole `describe` block and every remaining test still
 passed.
+
+`--no-fail-fast` is on that line for the same reason, and it is not optional if the suite is
+being used as a gate. Without it `cargo test` stops at the first binary that fails and never
+runs the rest: a single failure in `blocks_end_to_end` left four binaries unexecuted and
+reported 729 tests where the true total was 746. The count reads as a smaller suite rather
+than as an interrupted one, which is the identical trap arriving through the runner instead
+of through a dropped file.
 
 ### What these tests actually exercise
 

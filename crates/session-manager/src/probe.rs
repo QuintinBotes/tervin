@@ -211,15 +211,40 @@ mod tests {
 
     #[test]
     fn a_closed_port_reads_as_refused_rather_than_as_a_timeout() {
-        // Bound then dropped, so the port is almost certainly closed and nothing is
-        // listening. A refusal and a silence mean different things to a user: refused
-        // means the host answered.
-        let port = {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            listener.local_addr().unwrap().port()
+        // Bound then dropped, so nothing is listening on it. A refusal and a silence
+        // mean different things to a user: refused means the host answered.
+        let released_port = || {
+            let port = {
+                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                listener.local_addr().unwrap().port()
+            };
+            probe_tcp("127.0.0.1", port, Duration::from_millis(500))
         };
 
-        let result = probe_tcp("127.0.0.1", port, Duration::from_millis(500));
+        // Three attempts rather than one, because a released ephemeral port is not a
+        // port that is guaranteed to stay closed. The number comes out of 49152-65535,
+        // which every other socket on the machine also draws from, and once it is
+        // released anything may take it — including the listener the test above binds
+        // on another test thread.
+        //
+        // Measured rather than reasoned: this failed with `Open { connect_ms: 0 }` on
+        // roughly one run in ten under the default thread count, and not once in
+        // twenty runs at `--test-threads=1`, so whatever takes the port is concurrent
+        // with this test. A hundred consecutive runs have passed since the retry. The
+        // exact mechanism was not pinned down — an immediate rebind by the sibling
+        // test is the obvious candidate but measured at 0 in 2000 tries on this
+        // kernel, so it is written here as an open question rather than a conclusion.
+        //
+        // Retry rather than a fixed port: hard-coding a number is a bet that nothing
+        // on the developer's machine listens there, which is the worse bet.
+        let mut result = released_port();
+        for _ in 0..2 {
+            if !matches!(result, Reachability::Open { .. }) {
+                break;
+            }
+            result = released_port();
+        }
+
         assert!(
             matches!(result, Reachability::Refused | Reachability::Timeout),
             "expected a refusal or a timeout, got {result:?}"

@@ -17,7 +17,9 @@ npm install
 npm run app              # dev app, hot reload (tauri dev)
 npm run app:build        # .app and .dmg
 
-cargo test --workspace   # Rust tests, including real PTYs and real subprocesses
+# Rust tests, including real PTYs and real subprocesses. `--no-fail-fast` because
+# without it one failing binary stops the run and understates the total.
+cargo test --workspace --no-fail-fast
 npx vitest run           # UI tests
 npm run typecheck        # tsc --noEmit
 cargo fmt && cargo clippy
