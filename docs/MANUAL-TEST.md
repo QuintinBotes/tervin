@@ -97,6 +97,119 @@ Nothing else matters if this is wrong.
 - [x] A pane's shell killed from outside (`kill -9`) is reported as exited.
       *(automated: `failure-modes.e2e.ts`, using the pid the shell reports for
       itself.)*
+- [ ] `printf '\a'` in the focused pane draws a hairline round it that fades
+      within a fifth of a second. It is the accent line, not red, and the terminal
+      grid does not shift by a pixel while it is up. *Manual: the byte's journey is
+      automated at both ends — `pty_roundtrip.rs` proves the BEL survives the PTY,
+      `app.bell.dom.test.tsx` proves a real xterm's `onBell` marks the pane — but
+      whether a 180ms hairline is noticeable and not annoying is a picture.*
+- [ ] Split the pane, focus one half, and `printf '\a'` in the other. The tab gets
+      an amber dot; clicking that tab, or the pane that rang, clears it. *Automated
+      in jsdom; here it is a check that the dot is findable at 5px.*
+- [ ] Run `sleep 10; printf '\a'` in the focused pane and go to **History** while it
+      counts down. When it rings, the tab takes the amber dot even though the pane
+      that rang is the one the tab is focused on — the border pulse it would
+      otherwise have answered with is being drawn behind History, where nobody can
+      see it. Coming back to the terminal clears the dot. *Automated in jsdom;
+      manual because the whole claim is about what is visible on screen.*
+- [ ] Switch **Audible bell** on in Settings and ring again: one short tone, at the
+      system output volume, per bell. Switch it off and hear nothing. *Manual:
+      jsdom makes no sound, so the automated test only proves the decision to play.*
+- [ ] With **Reduce motion** on in macOS Accessibility, the border still appears
+      and disappears — it simply does not fade. *Manual: the guard that makes this
+      true is asserted statically in `design/bell-pulse.test.ts`; whether the
+      WebView honours the preference is the system's answer, not Tervin's.*
+- [ ] Run `sleep 30` in a pane and press `⇧⌘W`. Tervin asks before closing and
+      names `sleep 30`; **Cancel** leaves the tab, its panes and the command alone —
+      check with `ps` that the process is still there. *Automated in jsdom over the
+      real `block://started` path (`app.tabclose.dom.test.tsx`); manual because only
+      a real shell can show the process survived the question.*
+- [ ] Open a pane Tervin could not install its hook into — it raises a notice saying
+      so when the shell starts, which is the same sentence to look for here — and
+      press `⇧⌘W`. It says whether anything is running there **was not observed** and
+      quotes that sentence back. It must not say the tab is idle: Tervin has no
+      process table, and an empty running list in such a pane is an absence of
+      evidence rather than evidence of absence.
+- [ ] Hover a tab in the strip: a `✕` appears on that tab alone and the strip does
+      not shift by a pixel. Click it on a *background* tab — that tab closes and the
+      one you were on stays selected. *Automated in jsdom; here it is a check that a
+      14px target beside a title is findable by hand.*
+- [ ] `printf '\033]0;build\007'` retitles the tab, and pressing Return at the
+      prompt puts the old title back — a prompt framework rewrites the title on
+      every draw, which is the case the de-duplication in `builder.rs` exists for.
+      With a bare `sh`, which sets no title at all, the tab stays "Shell". *Manual:
+      what your own prompt chooses to call the window is your configuration's
+      answer, not Tervin's. The path is automated at both ends —
+      `blocks_end_to_end.rs` proves a real zsh's OSC 0 reaches the builder over a
+      real PTY, `app.tabtitle.dom.test.tsx` proves the event names the right tab.*
+- [ ] Double-click that tab, type `deploy`, press Return. The next
+      `printf '\033]0;build\007'` leaves it reading `deploy`. Quit and relaunch:
+      still `deploy`, still pinned. Double-click again, clear the field, press
+      Return — the tab goes back to following its pane. *Manual for the restart:
+      the round trip through the snapshot is unit-tested in `session.test.ts`, but
+      only a real quit exercises the debounced save on the way out.*
+- [ ] Split a tab and let both panes title themselves differently (`vim` in one,
+      a prompt in the other). The strip shows the *focused* pane's title and
+      changes as you move between them with `⌘]`.
+- [ ] With three tabs open, drag the first past the second. A 2px accent line
+      appears on the edge the tab will land against, and moves to the other edge as
+      you cross the target's midpoint. *Manual because only a real WebView starts a
+      real drag: the jsdom lane dispatches drag events directly, which proves the
+      handlers and the axis but not that pressing and moving on a tab begins a drag
+      at all. Do this on a **left** strip as well (Settings → Tab bar → Left) — the
+      line is then on the top or bottom edge, and that is the arrangement a hand
+      test on a top strip never reaches.*
+- [ ] `⌘⌥←` and `⌘⌥→` move the selected tab one place and keep it selected. At
+      either end, pressing again does nothing rather than sending the tab to the
+      other end. Quit with the tabs in a deliberate order and relaunch: same order,
+      same tab in front. *Manual for the restart, for the reason the rename above
+      gives — only a real quit exercises the save on the way out.*
+- [ ] Run `pbcopy <<< before` so the clipboard holds something known, then
+      `printf '\033]52;c;%s\007' "$(printf hello | base64)"`. A row appears naming
+      the host and `5 bytes` and showing `hello`. Press **Deny** and run `pbpaste`:
+      still `before`. Do it again and press **Allow**: `pbpaste` says `hello`.
+      *Manual because this is the only lane with a system clipboard in it — the
+      jsdom tests assert which text was handed to `navigator.clipboard`, which is
+      one layer short of the pasteboard actually changing.*
+- [ ] Repeat the write with **Always allow from this machine** ticked, then send a
+      third write. It lands with no row, and the rail says so once rather than
+      silently. Open Settings → Tervin Rules: the host is listed with a **Forget**
+      beside it. Quit, relaunch, write again — still no prompt. Press Forget and
+      write once more — the question is back.
+- [ ] `ssh` into another machine from a pane (or any host whose OSC 7 differs) and
+      send the same write. It prompts, naming *that* host, even though this machine
+      is already allowed. An answer given about one machine must not travel to
+      another on the strength of the pane it was given in.
+- [ ] `printf '\033]52;c;?\007'` puts a notice in the rail saying Tervin never
+      answers a clipboard read, and the shell prompt returns with nothing pasted
+      into it. There is no Allow anywhere for this one, by design. *The "nothing
+      goes back" half is automated over a real PTY in `pty_roundtrip.rs`; what this
+      adds is that no stray bytes land on the command line.*
+- [ ] Settings → Appearance → **Terminal renderer** says `Drawing with WebGL.` on a
+      machine with a working GPU. *Manual because this is the one claim jsdom cannot
+      make: it has no GPU and no 2D context, so every automated run of this field
+      ends at the DOM renderer. What the jsdom lane does prove is the harder half —
+      that the field reports what actually attached rather than what was chosen,
+      asserted by pinning `canvas` where canvas cannot attach and watching it say
+      DOM.*
+- [ ] Split that pane twice and restart. Every pane still says WebGL and no
+      step-down sentence appears anywhere. *Both halves of a split mount in one React
+      commit and each asks which renderer to use, so this is where a marker that
+      could not name the run that wrote it turned a split into a recorded GPU crash
+      — after which the field reported a crash that never happened, permanently.*
+- [ ] Stage a crash the app cannot tell from a real one: in the Web Inspector on a
+      running Tervin, run
+      `localStorage.setItem("tervin.renderer.attempt","webgl")`, then quit and
+      relaunch. The rail says the previous run stopped responding while using webgl
+      and that Tervin has switched to canvas; Settings → Appearance says the same and
+      offers **Try the fast renderer again**. Press it, quit, relaunch: back to
+      `Drawing with WebGL.`, and the sentence is gone. *The marker is the whole
+      mechanism, so writing it is the same state a GPU crash leaves behind — which is
+      as close as this can be got without a driver that actually falls over.*
+- [ ] Pin **DOM** in that field and open a new tab. The new pane draws with the DOM
+      renderer while the pane already open keeps WebGL, and the field then names both.
+      Scroll a long `find /` in each: the difference is visible, which is the point of
+      the control existing at all.
 
 ## 2. Blocks
 
@@ -113,8 +226,38 @@ diagnostics, the search results.
       `echo 'a;b' "c d"`.
 - [ ] A large burst stays whole: `for i in $(seq 1 5000); do echo line-$i; done`
       then check both ends are present.
-- [ ] Bookmark, tag and note a Block. They persist across a restart.
+- [ ] Bookmark a Block. It survives a restart. *Tags and notes are stored on a Block
+      and searched over, and nothing in the interface writes either one yet — so the
+      tag filter in History has an empty vocabulary and nothing here to check.*
 - [ ] Block search finds a command by its text.
+- [ ] After a few commands with long output, `⌘↑` moves back one command per
+      press and `⌘↓` forward, stopping at the oldest and newest rather than
+      wrapping. *Automated over real xterm markers in jsdom; what is manual is
+      how close the marker lands to the prompt against a real shell, since it is
+      placed when the Block event arrives rather than when the OSC was written.*
+- [ ] In a pane opened on a program rather than a shell — or a shell Tervin has
+      no hook for — `⌘↑` says once that commands here are not being captured,
+      and pressing it again does not stack a second notice.
+- [ ] Run `sleep 30 && echo done`, open a second tab, and switch to it. The first
+      tab's dot turns teal within a second and its tooltip names the command; the
+      command is still going when you switch back, rather than having been killed
+      by leaving. *Automated in jsdom against the real event path; what is manual
+      is that a real `sleep` survives, which no test in the UI lane can observe.*
+- [ ] While it runs, go to **History**. A "Running" group sits above the finished
+      Blocks with the command and a counter that ticks; the header says
+      "N blocks · 1 running". When it completes, the row moves down into the
+      finished list, and the first tab's dot goes from teal to a full-strength green
+      whose tooltip reads `Finished (succeeded): sleep 30 && echo done`. Switch to
+      that tab: the dot drops back to the dimmed resting green. Run
+      `sleep 5; exit 1` the same way and the mark is red instead.
+- [ ] With `sleep 30` still running, `kill -9` the pane's shell from another
+      terminal. The running row and the tab mark both clear — the command is not
+      left pinned as running for the rest of the session.
+- [ ] Open eight or ten tabs, each with a pane, and watch for a renderer notice.
+      Every tab's terminal is mounted now, so each holds a WebGL context and a
+      browser drops the oldest somewhere around sixteen; a pane that loses one
+      falls back to the DOM renderer and stays correct. *Not automated: jsdom has
+      no GPU, and the fallback ladder is pinned to `dom` there.*
 
 ## 3. File explorer
 

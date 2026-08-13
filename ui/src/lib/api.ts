@@ -4,6 +4,14 @@
  * Every call the UI makes goes through here, so the boundary has exactly one
  * definition and a rename in Rust breaks the build rather than failing at
  * runtime. The types mirror the `serde` shapes on the other side.
+ *
+ * This is deliberately *not* a mirror of every registered Tauri command. A wrapper
+ * exists when something calls it and is deleted when nothing does — fourteen were
+ * removed at once after each had sat here uncalled long enough for a survey to read
+ * the file and conclude the feature existed. Restoring one is a single line against
+ * a command that is still registered; keeping it against no caller is how a list of
+ * function names becomes a claim about what Tervin can do. `exports.reachable.test.ts`
+ * is what holds the line.
  */
 
 import { invoke, Channel } from "@tauri-apps/api/core";
@@ -593,6 +601,39 @@ export interface ObservedThread {
   resume_id: string | null;
 }
 
+/**
+ * `clipboard://requested` — a program in a pane asked to write the system clipboard
+ * through OSC 52.
+ *
+ * Named by the pane id `pty_spawn` returned, not the one the store keys panes by, so
+ * this is filtered inside `TerminalPane` like `pane://cwd` rather than centrally.
+ * `host` is whatever OSC 7 last said about that pane, or `local`; it is what an
+ * "always allow" answer is remembered about, because the pane travels to another
+ * machine the moment someone types `ssh` and the grant must not travel with it.
+ */
+export interface ClipboardWriteRequest {
+  paneId: string;
+  host: string;
+  /** The OSC 52 selection target: `c` for the clipboard, `p` for the X primary. */
+  selection: string;
+  /** The bytes as text, lossily decoded — a clipboard write is text. */
+  text: string;
+  /** Length in bytes, which is not `text.length` once the payload is not ASCII. */
+  bytes: number;
+}
+
+/**
+ * `clipboard://read-refused` — a program asked to *read* the system clipboard.
+ *
+ * Tervin never answers one, and this event is the entirety of what happens instead:
+ * there is no field here that could become a reply.
+ */
+export interface ClipboardReadRefusal {
+  paneId: string;
+  host: string;
+  selection: string;
+}
+
 export interface SpawnRequest {
   cwd?: string | null;
   cols: number;
@@ -601,7 +642,6 @@ export interface SpawnRequest {
   args?: string[];
   env?: [string, string][];
   thread_id?: string | null;
-  title?: string | null;
 }
 
 export interface SpawnResponse {
@@ -648,20 +688,11 @@ export const ptyClose = (paneId: string) => invoke<void>("pty_close", { paneId }
 export const blocksQuery = (filter: BlockFilter) =>
   invoke<BlockSummary[]>("blocks_query", { filter });
 
-export const blockGet = (blockId: string) =>
-  invoke<Block | null>("block_get", { blockId });
-
 /** Full output, already stripped of escape sequences by the same routine as the preview. */
 export const blockOutput = (blockId: string) => invoke<string>("block_output", { blockId });
 
 export const blockSetBookmark = (blockId: string, bookmarked: boolean) =>
   invoke<void>("block_set_bookmark", { blockId, bookmarked });
-
-export const blockSetTags = (blockId: string, tags: string[]) =>
-  invoke<void>("block_set_tags", { blockId, tags });
-
-export const blockSetNote = (blockId: string, note: string | null) =>
-  invoke<void>("block_set_note", { blockId, note });
 
 export const blockTagsAll = () => invoke<string[]>("block_tags_all");
 
@@ -726,10 +757,6 @@ export const gitStatus = (path?: string) =>
 export const gitDiff = (mode: DiffMode, path?: string) =>
   invoke<FileDiff[]>("git_diff", { mode, path: path ?? null });
 
-export const gitBranches = () => invoke<unknown[]>("git_branches");
-
-export const gitLog = (limit: number) => invoke<unknown[]>("git_log", { limit });
-
 export const gitStage = (paths: string[]) => invoke<void>("git_stage", { paths });
 
 export const gitUnstage = (paths: string[]) => invoke<void>("git_unstage", { paths });
@@ -747,20 +774,12 @@ export const gitApplyHunks = (
 export const rulesList = () => invoke<PolicyRule[]>("rules_list");
 export const rulesPending = () => invoke<ApprovalRequest[]>("rules_pending");
 
-export const rulesEvaluate = (command: string, cwd?: string) =>
-  invoke<{ decision: Decision; expansion: Expansion | null }>("rules_evaluate", {
-    command,
-    cwd: cwd ?? null,
-  });
-
 export const rulesResolve = (requestId: string, outcome: Record<string, unknown>) =>
   invoke<{ result: string; command: string | null }>("rules_resolve", {
     requestId,
     outcome,
   });
 
-export const rulesAdd = (rule: PolicyRule) => invoke<void>("rules_add", { rule });
-export const rulesRemove = (id: string) => invoke<boolean>("rules_remove", { id });
 export const auditRecent = (limit: number) =>
   invoke<AuditRecord[]>("audit_recent", { limit });
 
@@ -870,10 +889,6 @@ export const threadInfo = (threadId: string) =>
 export const threadEvents = (threadId: string, limit: number) =>
   invoke<TervinEvent[]>("thread_events", { threadId, limit });
 
-export const threadsList = (limit: number) => invoke<unknown[]>("threads_list", { limit });
-
-export const threadStop = (threadId: string) => invoke<void>("thread_stop", { threadId });
-
 // ------------------------------------------------------ environment & settings
 
 export const environment = () => invoke<ShellEnvironment>("environment");
@@ -885,9 +900,6 @@ export const shellIntegrationUninstall = (shell: string) =>
   invoke<boolean>("shell_integration_uninstall", { shell });
 
 export const aliasesReload = () => invoke<ShellAliases>("aliases_reload");
-
-export const aliasExpand = (command: string) =>
-  invoke<Expansion>("alias_expand", { command });
 
 export const settingsGet = (key: string) =>
   invoke<string | null>("settings_get", { key });
@@ -1176,9 +1188,6 @@ export const pathComplete = (
     limit,
   });
 
-export const pathIndexStatus = () => invoke<IndexStatus>("path_index_status");
-export const pathIndexRebuild = () => invoke<IndexStatus>("path_index_rebuild");
-
 /**
  * Find the `@` that starts a path reference before the cursor.
  *
@@ -1241,7 +1250,3 @@ export function on<T>(event: string, handler: (payload: T) => void): Promise<Unl
     return () => {};
   });
 }
-
-/** True when running inside the Tauri shell rather than a plain browser tab. */
-export const isDesktop = (): boolean =>
-  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;

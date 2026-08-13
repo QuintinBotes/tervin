@@ -82,6 +82,7 @@ export function ConnectionsPanel() {
         threadId: null,
         exited: false,
         exitCode: null,
+        bell: false,
         program: spec.program,
         args: spec.args,
         env: spec.env,

@@ -10,10 +10,20 @@
  * quarter-megabyte per row across the IPC boundary.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
+import { useWorkspace, type RunningBlock } from "../lib/store";
 import { writeToPane } from "./TerminalPane";
+
+/**
+ * How often the elapsed times in the Running group are redrawn, in milliseconds.
+ *
+ * One second, because that is the resolution the times are shown at — a faster tick
+ * would repaint identical text, and a slower one would show a stale number for longer
+ * than it takes to notice. The interval exists only while something is running, so an
+ * idle workspace has no timer at all: this is a clock, not an animation.
+ */
+const ELAPSED_TICK_MS = 1000;
 
 interface Props {
   /**
@@ -44,6 +54,24 @@ export function BlocksPanel({ failuresOnly = false }: Props) {
     [s.blocks, failuresOnly],
   );
 
+  /**
+   * What is running right now, newest first.
+   *
+   * Not from `s.blocks`: that list is a SQLite query and a Block is only written when
+   * it finishes, so nothing in it is ever running. These come from the live registry
+   * that the panes feed, which is the only place a running command exists.
+   *
+   * Hidden under "failures only" — a command that has not finished has no outcome to
+   * fail, and showing it under that filter would answer a different question.
+   */
+  const running = useMemo(
+    () =>
+      failuresOnly
+        ? []
+        : Object.values(s.runningBlocks).sort((a, b) => b.startedAt - a.startedAt),
+    [s.runningBlocks, failuresOnly],
+  );
+
   async function expand(block: api.BlockSummary) {
     if (expanded === block.id) {
       setExpanded(null);
@@ -63,12 +91,30 @@ export function BlocksPanel({ failuresOnly = false }: Props) {
   return (
     <div className="col" style={{ minHeight: 0, height: "100%" }}>
       <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+        {running.length > 0 && (
+          <>
+            <div className="panel-header">
+              <span className="label">Running</span>
+              <span className="meta">
+                {running.length === 1 ? "1 command" : `${running.length} commands`}
+              </span>
+            </div>
+            {running.map((r) => (
+              <RunningRow key={r.blockId} running={r} />
+            ))}
+          </>
+        )}
+
         {blocks.length === 0 ? (
-          <div className="empty">
-            No Blocks yet. A Block is created for each command you run, once shell
-            integration is installed — Settings → Shell integration shows the one
-            line it adds and why.
-          </div>
+          // Only when there is genuinely nothing: a running command is a Block, so this
+          // sentence under a Running group would be a contradiction on one screen.
+          running.length === 0 && (
+            <div className="empty">
+              No Blocks yet. A Block is created for each command you run, once shell
+              integration is installed — Settings → Shell integration shows the one
+              line it adds and why.
+            </div>
+          )
         ) : (
           blocks.map((block) => (
             <BlockRow
@@ -80,6 +126,62 @@ export function BlocksPanel({ failuresOnly = false }: Props) {
             />
           ))
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A command that has not finished.
+ *
+ * Deliberately not a `BlockRow` with fields left empty. A running command has no exit
+ * code, no duration, no error count and no output total — every one of those is
+ * unknown rather than zero, and a row that renders "exit 0 · 0ms" for them would be
+ * inventing an outcome for something that has not had one. What it does have is a
+ * command, a pane, and how long it has been going.
+ */
+function RunningRow({ running }: { running: RunningBlock }) {
+  const pane = useWorkspace((s) => s.panes[running.paneId]);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const handle = setInterval(() => setNow(Date.now()), ELAPSED_TICK_MS);
+    return () => clearInterval(handle);
+  }, []);
+
+  return (
+    <div className="block-row">
+      <div
+        className="row"
+        style={{ padding: "9px 18px 11px 15px", gap: 9, alignItems: "baseline" }}
+      >
+        <span
+          className="dot dot-teal"
+          title="running"
+          style={{ transform: "translateY(-1px)" }}
+        />
+        <code
+          className="mono truncate grow"
+          title={running.command || undefined}
+          style={{ fontSize: "var(--text-control)" }}
+        >
+          {running.command || "(no command recorded)"}
+        </code>
+        {/* Where it is running, not what the pane is called. Pane titles are all
+            "Shell" until something retitles them, and a column of identical chips
+            distinguishes nothing — the directory is what tells two `npm test` rows
+            apart today. */}
+        {pane && (
+          <span className="chip truncate" title={pane.cwd} style={{ maxWidth: 180 }}>
+            {pane.cwd.split("/").filter(Boolean).pop() ?? pane.cwd}
+          </span>
+        )}
+        <span
+          className="mono dim tabular"
+          style={{ whiteSpace: "nowrap", flex: "0 0 auto", fontSize: "var(--text-meta)" }}
+        >
+          {formatElapsed(now - running.startedAt)}
+        </span>
       </div>
     </div>
   );
@@ -300,6 +402,22 @@ export function formatDuration(ms: number): string {
   const minutes = Math.floor(ms / 60_000);
   const seconds = Math.round((ms % 60_000) / 1000);
   return `${minutes}m ${seconds}s`;
+}
+
+/**
+ * How long a running command has been going.
+ *
+ * Whole seconds, unlike `formatDuration`'s tenths: this is redrawn once a second, and a
+ * fractional part would either be stale for most of its life or invite a faster tick to
+ * keep it honest. Negative is clamped to zero rather than shown — a clock that stepped
+ * backwards would otherwise render "-1s".
+ */
+function formatElapsed(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
 export function formatBytes(bytes: number): string {

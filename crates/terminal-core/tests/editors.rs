@@ -194,9 +194,13 @@ fn vim_survives_a_resize() {
 }
 
 #[test]
-fn vim_enables_mouse_reporting_when_asked() {
-    // Mouse reporting decides whether a click goes to the program or starts a
-    // selection, so Tervin has to observe the mode rather than guess.
+fn vim_turning_the_mouse_on_does_not_disturb_the_screen_state() {
+    // `:set mouse=a` emits a run of DEC private modes Tervin decodes none of — 1000,
+    // 1002, 1003, 1006 — because nothing above this crate reads them: xterm owns the
+    // pointer inside a pane and answers that question locally. What must not happen is
+    // the skipping costing a mode that *is* load-bearing, so this asserts the alternate
+    // screen is still the state the scanner reports afterwards. Get that wrong and Block
+    // capture resumes inside vim, storing a screenful of redraws as a command's output.
     if !have("vim") {
         return;
     }
@@ -206,15 +210,18 @@ fn vim_enables_mouse_reporting_when_asked() {
 
     vim.send(b"\x1b");
     vim.send(b":set mouse=a\r");
+    // Something to pump: the assertion is about what the mode run left behind, and the
+    // session only reads chunks while it is waiting for one.
+    vim.send(b"ihello\x1b");
+    vim.wait_for(|s| s.text.contains("hello"));
 
-    let saw = vim.wait_for(|s| s.saw_mode(PrivateMode::MouseReporting, true));
-
+    let still_alt = vim.alt_screen;
     vim.send(b"\x1b");
     vim.send(b":q!\r");
 
     assert!(
-        saw,
-        "mouse reporting was never observed. Modes: {:?}",
+        still_alt,
+        "the alternate screen was lost across the mouse modes. Modes: {:?}",
         vim.modes
     );
 }

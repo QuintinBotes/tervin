@@ -221,8 +221,12 @@ function replaceLeaf(
  * Called after every structural change rather than trusting each operation to
  * maintain them, because the failure mode — invisible single-child splits that
  * silently break dragging — is hard to notice and harder to trace.
+ *
+ * Not exported: every operation in this module already calls it, so an outside caller
+ * would be normalising a tree that is normalised. Export it again the moment something
+ * builds a tree by hand.
  */
-export function normalise(node: PaneNode): PaneNode {
+function normalise(node: PaneNode): PaneNode {
   if (node.type === "leaf") return node;
 
   const children: PaneNode[] = [];

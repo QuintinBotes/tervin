@@ -317,7 +317,7 @@ const INVENTORY: Record<string, { bundled: boolean; note: string }> = {
   // ---- key caps: absent from both bundled faces, and the reason --font-keycap exists
   "⌘": { bundled: false, note: "Command. Drawn by the system mono face via --font-keycap; see base.css. No bundled face has any modifier symbol, which is why a key cap names none." },
   "⇧": { bundled: false, note: "Shift. Same face and same reason as Command." },
-  "⌥": { bundled: false, note: "Option. In formatChord's table; no binding renders it today." },
+  "⌥": { bundled: false, note: "Option. In formatChord's table, and rendered by the two tab-move chords — ⌥⌘← and ⌥⌘→ — which are the only bindings that use it." },
   "⌃": { bundled: false, note: "Control. In formatChord's table; rendered for a ctrl-only chord." },
   "↵": { bundled: false, note: "Return, from formatChord and from the palette's own hint string." },
   "⇥": { bundled: false, note: "Tab, from formatChord. Absent from SF Mono as well, so it falls to Menlo — recorded in base.css rather than left to be discovered." },
@@ -332,7 +332,7 @@ const INVENTORY: Record<string, { bundled: boolean; note: string }> = {
   "▸": { bundled: false, note: "Disclosure triangle, closed. Same column, same reason." },
   "⋯": { bundled: false, note: "Overflow menu button. Alone in its button, so nothing is beside it to mismatch." },
   "✓": { bundled: false, note: "The selected agent profile. Alone in its span." },
-  "✕": { bundled: false, note: "Close, in the search overlay. Alone in its button." },
+  "✕": { bundled: false, note: "Close: the search overlay's button, where it is alone, and each tab's close affordance, where it sits after a title in the same line. The title is Plex Mono and this is not, so the two are measured together — it is given a fixed 14px slot so the fallback's advance cannot move the tab beside it." },
   "─": { bundled: false, note: "Written into xterm as a session-restore rule, so it is terminal content in the user's own mono face and never touches a bundled one." },
   "❯": { bundled: false, note: "Prompt caret in the theme swatch, a miniature of a terminal, drawn in .mono — the user's face, not a bundled one." },
 

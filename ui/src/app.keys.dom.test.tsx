@@ -25,7 +25,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { act, cleanup } from "@testing-library/react";
 import {
   installBrowserGaps,
   mountApp,
@@ -165,6 +165,27 @@ describe("keys the workspace refuses to consume", () => {
     expect(pressKey(paneInput(container), "v", { meta: true }).reachedTarget).toBe(true);
   });
 
+  it("checks_the_paste_the_platform_delivers_rather_than_the_chord", async () => {
+    // The other half of the test above, and the reason handing ⌘V back is safe rather
+    // than merely convenient. A multi-line paste with bracketed paste off runs every
+    // line the instant it lands, so a route that reached the shell unchecked would be
+    // the most dangerous thing in the pane. The event is dispatched at the element the
+    // webview delivers a real paste to, which is where the guard is installed.
+    const { container } = await mountApp();
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: () => "git status\nrm -rf build\n" },
+    });
+
+    act(() => {
+      paneInput(container).dispatchEvent(event);
+    });
+
+    // Held, not sent: xterm never sees the event, and the question is on screen.
+    expect(event.defaultPrevented).toBe(true);
+    expect(container.querySelector('[aria-label="Confirm paste"]')).not.toBeNull();
+  });
+
   it("leaves the composer's send chord to the composer", async () => {
     // ⌘⏎ is bound in composer context and implemented in `ThreadPanel`, which needs
     // the event to reach its textarea. The window handler resolving it and
@@ -175,6 +196,66 @@ describe("keys the workspace refuses to consume", () => {
     expect(composer).not.toBeNull();
 
     expect(pressKey(composer!, "Enter", { meta: true }).reachedTarget).toBe(true);
+  });
+
+  it("closes the whole tab on ⇧⌘W, not just the pane the key came from", async () => {
+    // The gap ⌘W could not fill: it removes one pane, so a tab with a split in it
+    // survives the chord. ⇧⌘W is the tab, panes and all. Nothing here is running and
+    // no shell answered — `pty_spawn` has no backend in this lane — so there is
+    // nothing to ask about and the tab goes straight away.
+    const { container } = await mountApp();
+    await act(async () => {
+      const store = useWorkspace.getState();
+      store.splitFocusedPane("row", {
+        id: "pane-sibling",
+        title: "Shell",
+        cwd: ".",
+        threadId: null,
+        exited: false,
+        exitCode: null,
+        bell: false,
+      });
+    });
+    expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(2);
+
+    const { reachedTarget } = pressKey(paneInput(container), "w", {
+      meta: true,
+      shift: true,
+    });
+
+    expect(reachedTarget).toBe(false);
+    expect(useWorkspace.getState().tabs).toEqual([]);
+    expect(useWorkspace.getState().panes).toEqual({});
+    // The workspace is still usable rather than in a state with a selected tab that
+    // does not exist, and it says what to press.
+    expect(container.textContent).toContain("No panes open");
+  });
+
+  it("still closes one pane on ⌘W, and the tab only because it was its last", async () => {
+    // The control for the test above. ⇧⌘W would have passed it by being ⌘W, and the
+    // binding that was already there has to keep meaning what it meant.
+    const { container } = await mountApp();
+    await act(async () => {
+      useWorkspace.getState().splitFocusedPane("row", {
+        id: "pane-sibling",
+        title: "Shell",
+        cwd: ".",
+        threadId: null,
+        exited: false,
+        exitCode: null,
+        bell: false,
+      });
+    });
+
+    expect(pressKey(paneInput(container), "w", { meta: true }).reachedTarget).toBe(false);
+
+    expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1);
+    expect(useWorkspace.getState().tabs).toHaveLength(1);
+
+    expect(pressKey(paneInput(container), "w", { meta: true }).reachedTarget).toBe(false);
+
+    expect(useWorkspace.getState().panes).toEqual({});
+    expect(useWorkspace.getState().tabs).toEqual([]);
   });
 
   it("consumes a chord it does implement, and does the thing", async () => {

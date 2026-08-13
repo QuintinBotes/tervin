@@ -119,12 +119,24 @@ impl Drop for Scratch {
     }
 }
 
-/// Run commands in an injected shell and collect the Blocks that form.
-fn blocks_from(shell_program: &str, shell: Shell, commands: &[&str]) -> Vec<block_engine::Block> {
-    let _serial = ONE_SHELL_AT_A_TIME
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+/// A real, injected shell plus everything needed to read Blocks out of it.
+///
+/// **Destructure every field by name.** `Scratch` deletes its directory on drop, and
+/// the injected `ZDOTDIR` has to outlive the shell reading from it — so `..` here does
+/// not ignore the last two fields, it removes the shell's configuration out from under
+/// it. Written down because it has already happened once: every zsh in this file then
+/// started a login shell with no injection and sat for the full timeout without ever
+/// drawing a prompt, which reads exactly like a broken pipeline.
+struct Injected {
+    session: terminal_core::PtySession,
+    rx: mpsc::Receiver<PtyEvent>,
+    builder: BlockBuilder,
+    zdotdir: Scratch,
+    spill: Scratch,
+}
 
+/// Open an unconfigured shell with automatic injection, exactly as a pane does.
+fn injected_shell(shell_program: &str, shell: Shell) -> Injected {
     let scratch = Scratch::new("inject");
     let spill = Scratch::new("spill");
 
@@ -155,12 +167,37 @@ fn blocks_from(shell_program: &str, shell: Shell, commands: &[&str]) -> Vec<bloc
     let (tx, rx) = mpsc::channel::<PtyEvent>();
     let session = spawn_session(config, tx);
 
-    let mut builder = BlockBuilder::new(
+    let builder = BlockBuilder::new(
         pane,
         SessionId::new(),
         std::env::temp_dir().display().to_string(),
         spill.path().to_path_buf(),
     );
+
+    Injected {
+        session,
+        rx,
+        builder,
+        zdotdir: scratch,
+        spill,
+    }
+}
+
+/// Run commands in an injected shell and collect the Blocks that form.
+fn blocks_from(shell_program: &str, shell: Shell, commands: &[&str]) -> Vec<block_engine::Block> {
+    let _serial = ONE_SHELL_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    // Named, not `..`: the two directories are guards, and dropping them here would
+    // delete the shell's injected configuration before it reads it.
+    let Injected {
+        session,
+        rx,
+        mut builder,
+        zdotdir: _zdotdir,
+        spill: _spill,
+    } = injected_shell(shell_program, shell);
 
     let mut finished: Vec<block_engine::Block> = Vec::new();
 
@@ -349,6 +386,193 @@ fn an_unconfigured_zsh_produces_blocks_after_injection() {
     );
     // The marker bytes themselves must not be in the output.
     assert!(!block.output.inline_text().contains("133;"));
+}
+
+/// How long to watch a command that should not finish.
+///
+/// The claim is a negative one — no `Finished` while the command is still going — and a
+/// negative claim is only as strong as the window it is made over. Two seconds is
+/// roughly a hundred times the gap between `Started` and `Finished` for a command that
+/// really does end (measured at 17ms for a later prompt in this file), and it keeps a
+/// test that has to hold a shell open from costing the suite half a minute.
+const STILL_RUNNING_WINDOW: Duration = Duration::from_secs(2);
+
+#[test]
+fn a_command_that_has_not_finished_is_announced_as_started_and_left_open() {
+    // The state the whole "background block" idea rests on, and it had never been
+    // observed against a real shell: a Block that exists, is named, and has no
+    // completion behind it. Everything the UI shows as running is this event and
+    // nothing else — a Block is only written to SQLite when it ends, so if `Started`
+    // did not arrive, or arrived without the command text, the running list would be
+    // empty or anonymous and no test would have said so.
+    if !have("zsh") {
+        return;
+    }
+    let _serial = ONE_SHELL_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    // Named, not `..` — see [`Injected`].
+    let Injected {
+        session,
+        rx,
+        mut builder,
+        zdotdir: _zdotdir,
+        spill: _spill,
+    } = injected_shell("zsh", Shell::Zsh);
+
+    let mut finished: Vec<block_engine::Block> = Vec::new();
+    assert!(
+        matches!(
+            wait_for_prompt(&rx, &mut builder, &mut finished, false),
+            Ready::Prompt
+        ),
+        "zsh never reported a prompt; nothing was typed"
+    );
+
+    session.write(b"sleep 30\n").expect("write failed");
+
+    let mut started: Vec<block_engine::Block> = Vec::new();
+    let deadline = Instant::now() + STILL_RUNNING_WINDOW;
+    while Instant::now() < deadline {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(PtyEvent::Chunk(chunk)) => {
+                for event in builder.consume(&chunk) {
+                    match event {
+                        BlockEvent::Started(block) => started.push(block),
+                        BlockEvent::Finished(block) => finished.push(block),
+                        _ => {}
+                    }
+                }
+            }
+            Ok(PtyEvent::Exited { .. }) => panic!("the shell exited while sleeping"),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+
+    let sleeping = started
+        .iter()
+        .find(|b| b.command == "sleep 30")
+        .unwrap_or_else(|| {
+            panic!(
+                "no Started event for the command: {:?}",
+                started.iter().map(|b| &b.command).collect::<Vec<_>>()
+            )
+        });
+    assert_eq!(sleeping.status, BlockStatus::Running);
+    assert_eq!(sleeping.exit_code, None);
+    assert!(
+        !finished.iter().any(|b| b.command == "sleep 30"),
+        "the command was reported finished while it was still sleeping"
+    );
+
+    // And the other half of the claim: killing the shell out from under an open
+    // command closes it, rather than leaving a Block that says "running" forever.
+    // This is `kill -9` on the pane's shell, which is a thing that happens.
+    session.kill().expect("could not kill the shell");
+    let exit = loop {
+        match rx.recv_timeout(TIMEOUT) {
+            Ok(PtyEvent::Exited { exit_code, .. }) => break exit_code,
+            Ok(PtyEvent::Chunk(_)) => {}
+            Err(_) => panic!("the shell never reported its exit"),
+        }
+    };
+
+    let closed = builder
+        .on_session_end(exit)
+        .into_iter()
+        .find_map(|event| match event {
+            BlockEvent::Finished(block) => Some(block),
+            _ => None,
+        })
+        .expect("the open Block was not closed when the shell died");
+    assert_eq!(closed.command, "sleep 30");
+    // No longer running is the claim the UI depends on: a registry fed by these events
+    // has nothing else to tell it the command is over.
+    assert_ne!(closed.status, BlockStatus::Running);
+    // The status the *shell* died with, not one invented for the command. Nothing
+    // observed `sleep 30`'s own outcome — it never had one — so this reports what did
+    // happen and lets `BlockStatus::from_exit_code` classify it. A killed shell reaches
+    // here with a status; a shell that ends without one arrives as `None`, and the
+    // builder's own unit test covers that it becomes `Unknown` rather than a guess.
+    assert_eq!(closed.exit_code, exit);
+}
+
+/// How long to watch for a title after asking a real shell to print one.
+///
+/// A positive claim, unlike [`STILL_RUNNING_WINDOW`], so this is only ever a ceiling:
+/// the sequence is written by `printf` and arrives in the next read. Three seconds is
+/// far past that and short enough that a shell which never printed it fails quickly.
+const TITLE_WINDOW: Duration = Duration::from_secs(3);
+
+#[test]
+fn a_title_a_real_shell_prints_reaches_the_pane_as_an_event() {
+    // OSC 0 was parsed into `ShellSignal::Title` and then dropped by the only thing
+    // that ever saw it, so a shell announcing its title spoke into nothing. This is the
+    // whole path — real zsh, real PTY, the escape tap, the builder — because the unit
+    // test that covers de-duplication feeds the builder bytes a test wrote, and the
+    // question a test cannot answer that way is whether a shell's own sequence survives
+    // being read off a pty in whatever pieces the kernel hands over.
+    //
+    // Only the arrival is asserted here. How *many* events a real shell produces is not
+    // this test's to claim: an injected zsh sources the user's own configuration, and a
+    // prompt that retitles the window on every draw is a normal thing for it to do —
+    // which is exactly why the builder de-duplicates, and why that claim is made
+    // against controlled input in `builder.rs` instead.
+    if !have("zsh") {
+        return;
+    }
+    let _serial = ONE_SHELL_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    // Named, not `..` — see [`Injected`].
+    let Injected {
+        session,
+        rx,
+        mut builder,
+        zdotdir: _zdotdir,
+        spill: _spill,
+    } = injected_shell("zsh", Shell::Zsh);
+
+    let mut finished: Vec<block_engine::Block> = Vec::new();
+    assert!(
+        matches!(
+            wait_for_prompt(&rx, &mut builder, &mut finished, false),
+            Ready::Prompt
+        ),
+        "zsh never reported a prompt; nothing was typed"
+    );
+
+    // Unlikely to be anything a prompt would choose for itself, so finding it proves it
+    // came from here rather than from the user's configuration.
+    session
+        .write(b"printf '\\033]0;tervin-osc-title\\007'\n")
+        .expect("write failed");
+
+    let mut titles: Vec<String> = Vec::new();
+    let deadline = Instant::now() + TITLE_WINDOW;
+    while Instant::now() < deadline && !titles.iter().any(|t| t == "tervin-osc-title") {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(PtyEvent::Chunk(chunk)) => {
+                for event in builder.consume(&chunk) {
+                    if let BlockEvent::TitleChanged { title, .. } = event {
+                        titles.push(title);
+                    }
+                }
+            }
+            Ok(PtyEvent::Exited { .. }) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    let _ = session.kill();
+
+    assert!(
+        titles.iter().any(|t| t == "tervin-osc-title"),
+        "the shell's OSC 0 never reached the builder; titles seen: {titles:?}"
+    );
 }
 
 #[test]

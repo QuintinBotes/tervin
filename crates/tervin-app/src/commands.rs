@@ -151,7 +151,6 @@ pub struct SpawnRequest {
     pub env: Vec<(String, String)>,
     /// Attribute this pane's Blocks to a Thread.
     pub thread_id: Option<String>,
-    pub title: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -250,7 +249,6 @@ pub async fn pty_spawn(
         PaneState {
             builder,
             thread_id: request.thread_id.clone().map(ThreadId::from_external),
-            title: request.title.clone().unwrap_or_else(|| "Shell".to_string()),
         },
     );
 
@@ -457,6 +455,19 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 });
             }
 
+            BlockEvent::TitleChanged { pane_id, title } => {
+                // Shaped like `pane://cwd` and for the same reason: the pane component
+                // is the only place that knows both this id — the one `pty_spawn` made
+                // — and the id the UI gave the pane before its shell existed.
+                //
+                // Already de-duplicated by the builder, so one of these is one real
+                // change rather than another prompt redraw.
+                let _ = app.emit(
+                    "pane://title",
+                    serde_json::json!({ "paneId": pane_id.as_str(), "title": title }),
+                );
+            }
+
             BlockEvent::NotificationRequested {
                 pane_id,
                 title,
@@ -475,15 +486,47 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 );
             }
 
-            BlockEvent::ClipboardRequested { selection, bytes } => {
+            BlockEvent::ClipboardRequested {
+                pane_id,
+                host,
+                selection,
+                bytes,
+            } => {
                 // Surfaced, never performed here: a remote host must not be able
                 // to take the local clipboard without the user seeing it.
+                //
+                // Named by pane for the reason `pane://cwd` is — the pane component is
+                // the one place that holds both this id and the one the UI gave the
+                // pane — and by host because that is what an answer is remembered
+                // about. `text` is lossy on purpose: a clipboard write is text, and a
+                // sequence that is not valid UTF-8 is still something the person
+                // deciding should be shown rather than an error they cannot act on.
                 let _ = app.emit(
                     "clipboard://requested",
                     serde_json::json!({
+                        "paneId": pane_id.as_str(),
+                        "host": host,
                         "selection": selection,
                         "text": String::from_utf8_lossy(&bytes),
                         "bytes": bytes.len(),
+                    }),
+                );
+            }
+
+            BlockEvent::ClipboardReadRefused {
+                pane_id,
+                host,
+                selection,
+            } => {
+                // The whole of Tervin's response to an OSC 52 read: say so. Nothing is
+                // written back to the pane, here or anywhere — answering would hand the
+                // local clipboard to whatever asked, which over SSH is another machine.
+                let _ = app.emit(
+                    "clipboard://read-refused",
+                    serde_json::json!({
+                        "paneId": pane_id.as_str(),
+                        "host": host,
+                        "selection": selection,
                     }),
                 );
             }

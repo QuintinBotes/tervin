@@ -24,6 +24,12 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 struct Collected {
     text: String,
     signals: Vec<ShellSignal>,
+    /// Requests the program made that the terminal is expected to answer.
+    ///
+    /// Collected because an empty list is itself a claim: this is the only channel a
+    /// reply to the program travels on, so "Tervin sent nothing back" is exactly
+    /// "nothing arrived here".
+    queries: Vec<terminal_core::TerminalQuery>,
 }
 
 /// Run `program` in a PTY, write `input`, and collect until `done` is satisfied.
@@ -56,6 +62,7 @@ fn run(program: &str, args: &[&str], input: &[&str], done: impl Fn(&str) -> bool
     let mut collected = Collected {
         text: String::new(),
         signals: Vec::new(),
+        queries: Vec::new(),
     };
     let deadline = Instant::now() + TIMEOUT;
 
@@ -68,6 +75,7 @@ fn run(program: &str, args: &[&str], input: &[&str], done: impl Fn(&str) -> bool
                 collected
                     .signals
                     .extend(chunk.signals.into_iter().map(|s| s.signal));
+                collected.queries.extend(chunk.queries);
                 if done(&collected.text) {
                     break;
                 }
@@ -278,6 +286,92 @@ fn shell_integration_markers_survive_the_round_trip() {
         command.as_deref(),
         Some("echo hi"),
         "the base64 command did not decode"
+    );
+}
+
+#[test]
+fn a_bell_byte_reaches_the_renderer_untouched() {
+    // The bell is the one control character Tervin deliberately does not act on here.
+    // Everything else the tap recognises — OSC 133, OSC 7, OSC 0/2, OSC 52 — is lifted
+    // out of the stream and delivered as a `ShellSignal`, so it would be reasonable to
+    // assume BEL is consumed the same way. It is not, and the renderer is where it has
+    // to arrive: xterm owns `onBell`, and a byte swallowed down here would leave the
+    // visual bell wired to an event that never fires.
+    //
+    // `plain` is what makes this a claim about a *bare* BEL rather than about any 0x07
+    // in the stream: it walks OSC and DCS sequences past their terminator, and shell
+    // integration terminates every one of its own markers with 0x07. Asserting on the
+    // raw text would be satisfied by a marker the tap was about to remove anyway.
+    let script = format!("printf '\\a'; echo {}\n", only_in_output("BELL-DONE"));
+    let collected = run("/bin/sh", &[], &[&script], |text| {
+        text.contains("BELL-DONE")
+    });
+
+    // Not the shell's own echo of the line: a PTY echoes `printf '\a'` as the eight
+    // characters that were typed, backslash and `a` among them, and never as 0x07.
+    let text = plain(&collected.text);
+    assert!(
+        text.contains("BELL-DONE"),
+        "the command never ran, so nothing rang:\n{text:?}"
+    );
+    assert!(
+        text.contains('\u{7}'),
+        "the bell was consumed before it reached the frontend path:\n{text:?}"
+    );
+}
+
+#[test]
+fn an_osc_52_write_becomes_a_request_and_an_osc_52_read_gets_no_answer() {
+    // Both halves of OSC 52 in one real stream, because the two are one sequence and a
+    // parser that gets the split wrong gets it wrong here rather than in isolation.
+    //
+    // The write is surfaced as a request carrying the decoded bytes — the terminal does
+    // not touch the clipboard, which is a decision for someone who can see who is
+    // asking. The read is surfaced as a refusal and answered with nothing at all: a
+    // reply would put this machine's clipboard into a program that may be running on
+    // another one.
+    let script = format!(
+        concat!(
+            r#"printf '\033]52;c;aGVsbG8=\007';"#,
+            r#"printf '\033]52;c;?\007';"#,
+            "echo {}\n",
+        ),
+        only_in_output("CLIP-DONE"),
+    );
+    let collected = run("/bin/sh", &[], &[&script], |text| {
+        text.contains("CLIP-DONE")
+    });
+
+    assert!(
+        plain(&collected.text).contains("CLIP-DONE"),
+        "the script never ran, so nothing asked for the clipboard:\n{:?}",
+        collected.text
+    );
+    assert!(
+        collected.signals.iter().any(|s| matches!(
+            s,
+            ShellSignal::ClipboardWriteRequested { selection, bytes }
+                if selection == "c" && bytes == b"hello"
+        )),
+        "the write did not survive the round trip: {:?}",
+        collected.signals
+    );
+    assert!(
+        collected.signals.iter().any(|s| matches!(
+            s,
+            ShellSignal::ClipboardReadRequested { selection } if selection == "c"
+        )),
+        "the read was dropped rather than refused out loud: {:?}",
+        collected.signals
+    );
+
+    // The claim the rest of this is in aid of. `queries` is the one list a consumer
+    // answers the program from; nothing else in Tervin writes to a pane on the
+    // program's behalf. An OSC 52 read leaves it empty, so there is no reply to send.
+    assert!(
+        collected.queries.is_empty(),
+        "an OSC 52 read produced something for the terminal to answer: {:?}",
+        collected.queries
     );
 }
 

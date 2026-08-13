@@ -265,34 +265,6 @@ export function findLinks(line: string): LinkMatch[] {
 }
 
 /**
- * Expand a selection outward to a meaningful unit.
- *
- * Double-clicking a path should select the whole path, not the fragment between
- * two dots. Word separators are configurable because what counts as one token
- * differs between prose and a shell command line.
- */
-export function expandSelection(
-  line: string,
-  index: number,
-  separators = ' \t()[]{}\'"`,;<>|&',
-): { start: number; end: number } {
-  if (index < 0 || index >= line.length) return { start: index, end: index };
-
-  // A link under the cursor wins: it is already the meaningful unit.
-  const link = findLinks(line).find((l) => index >= l.start && index < l.end);
-  if (link) return { start: link.start, end: link.end };
-
-  const isSeparator = (ch: string) => separators.includes(ch);
-  if (isSeparator(line[index]!)) return { start: index, end: index + 1 };
-
-  let start = index;
-  let end = index;
-  while (start > 0 && !isSeparator(line[start - 1]!)) start--;
-  while (end < line.length && !isSeparator(line[end]!)) end++;
-  return { start, end };
-}
-
-/**
  * Whether pasted text needs confirmation before it reaches the shell.
  *
  * The danger is not length, it is newlines: a shell executes each line as it

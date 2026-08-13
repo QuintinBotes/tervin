@@ -37,8 +37,8 @@ function twoTabs(): SnapshotSource {
   return {
     activeTabId: "t2",
     tabs: [
-      { id: "t1", title: "work", root: b, activePaneId: "p2" },
-      { id: "t2", title: "logs", root: leaf("p3"), activePaneId: "p3" },
+      { id: "t1", title: "work", titlePinned: false, root: b, activePaneId: "p2" },
+      { id: "t2", title: "logs", titlePinned: false, root: leaf("p3"), activePaneId: "p3" },
     ],
     panes: {
       p1: pane("p1"),
@@ -126,7 +126,13 @@ describe("buildSnapshot", () => {
   it("survives a tab that has no pane tree yet", () => {
     // The state between creating a tab and opening its first pane.
     const state = twoTabs();
-    state.tabs.push({ id: "t3", title: "new", root: null, activePaneId: null });
+    state.tabs.push({
+      id: "t3",
+      title: "new",
+      titlePinned: false,
+      root: null,
+      activePaneId: null,
+    });
     expect(() => buildSnapshot(state, WHEN)).not.toThrow();
     expect(buildSnapshot(state, WHEN).tabs).toHaveLength(2);
   });
@@ -196,6 +202,51 @@ describe("parseSnapshot", () => {
     const parsed = parseSnapshot(JSON.stringify(snapshot))!;
     expect(parsed.tabs).toHaveLength(1);
     expect(parsed.panes).toHaveLength(1);
+  });
+
+  it("reads a snapshot written before tabs could be renamed as unpinned", () => {
+    // `SESSION_VERSION` deliberately did not move when `titlePinned` was added: a file
+    // that never recorded a pin is not a file that means something else, and refusing it
+    // would cost someone their whole layout over one absent boolean. Anything that is
+    // not the literal `true` the writer emits reads as no pin, which is the recoverable
+    // answer — a tab that follows its pane can be renamed again in one gesture, while a
+    // tab wrongly pinned looks broken.
+    const older = {
+      version: 1,
+      tabs: [{ title: "work", tree: serialise(leaf("p1")), activePaneId: "p1" }],
+      panes: [{ id: "p1" }],
+    };
+    expect(parseSnapshot(JSON.stringify(older))!.tabs[0]!.titlePinned).toBeUndefined();
+
+    for (const wrong of ["true", 1, {}, null]) {
+      const bent = {
+        ...older,
+        tabs: [{ ...older.tabs[0]!, titlePinned: wrong }],
+      };
+      const parsed = parseSnapshot(JSON.stringify(bent))!;
+      expect(parsed.tabs).toHaveLength(1);
+      expect(parsed.tabs[0]!.titlePinned).toBeUndefined();
+    }
+  });
+
+  it("carries a pinned title through save, load and restore", () => {
+    // The whole point of the pin: a name someone typed has to still be there, and still
+    // be immune to the next OSC 0, after quitting and relaunching.
+    const state = twoTabs();
+    state.tabs[0]!.title = "deploy";
+    state.tabs[0]!.titlePinned = true;
+
+    const written = JSON.stringify(buildSnapshot(state, WHEN));
+    // Absent rather than false on the unpinned tab, so a workspace nobody has renamed
+    // adds nothing to the file.
+    expect(JSON.parse(written).tabs[1]!.titlePinned).toBeUndefined();
+
+    const parsed = parseSnapshot(written)!;
+    expect(parsed.tabs[0]!).toMatchObject({ title: "deploy", titlePinned: true });
+
+    const plan = planRestore(parsed, fresh);
+    expect(plan.tabs[0]!).toMatchObject({ title: "deploy", titlePinned: true });
+    expect(plan.tabs[1]!.titlePinned).toBe(false);
   });
 
   it("brings an out-of-range active index back into range", () => {

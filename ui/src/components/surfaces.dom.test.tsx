@@ -75,6 +75,7 @@ function stubPane() {
     threadId: null,
     exited: false,
     exitCode: null,
+    bell: false,
   };
 }
 
@@ -85,6 +86,8 @@ beforeEach(() => {
   // one pass for the wrong reason.
   useWorkspace.setState({
     blocks: [],
+    runningBlocks: {},
+    finishedBlocks: {},
     threads: {},
     activeThreadId: null,
     tabs: [],
@@ -225,6 +228,7 @@ describe("the Thread's working directory", () => {
           threadId: null,
           exited: false,
           exitCode: null,
+          bell: false,
         },
       },
     });
@@ -533,6 +537,69 @@ describe("BlocksPanel", () => {
     });
     expect(() => render(<BlocksPanel />)).not.toThrow();
   });
+
+  // The shape this panel had never rendered. Every row in `blocks` came from SQLite and
+  // every one of those has finished, so until the live registry existed there was no
+  // path through the panel that drew a command still going.
+  it("shows_a_running_command_with_no_outcome_it_has_not_had", () => {
+    useWorkspace.setState({
+      runningBlocks: {
+        blk_live: {
+          blockId: "blk_live",
+          paneId: "pane_1",
+          command: "sleep 30 && echo done",
+          startedAt: Date.now() - 12_000,
+        },
+      },
+    });
+    const { container } = render(<BlocksPanel />);
+
+    expect(container.textContent).toContain("sleep 30 && echo done");
+    expect(container.textContent).toContain("12s");
+    // No outcome, because there is not one yet. A zero here would be an invented
+    // success for a command that has not returned.
+    expect(container.textContent).not.toContain("exit");
+    expect(container.textContent).not.toContain("ms");
+    // And the empty-state sentence must not sit under a row that contradicts it.
+    expect(container.textContent).not.toContain("No Blocks yet");
+  });
+
+  it("keeps_running_commands_above_the_ones_that_finished", () => {
+    useWorkspace.setState({
+      blocks: [block({ command: "finished-command" })],
+      runningBlocks: {
+        blk_live: {
+          blockId: "blk_live",
+          paneId: "pane_1",
+          command: "running-command",
+          startedAt: Date.now(),
+        },
+      },
+    });
+    const { container } = render(<BlocksPanel />);
+    const text = container.textContent ?? "";
+    expect(text.indexOf("running-command")).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf("running-command")).toBeLessThan(text.indexOf("finished-command"));
+  });
+
+  it("leaves_running_commands_out_of_a_list_narrowed_to_failures", () => {
+    // A command that has not finished cannot have failed. Listing it under "failures
+    // only" would answer a question nobody asked.
+    useWorkspace.setState({
+      blocks: [block({ command: "bad-command", status: "failed", exit_code: 1 })],
+      runningBlocks: {
+        blk_live: {
+          blockId: "blk_live",
+          paneId: "pane_1",
+          command: "running-command",
+          startedAt: Date.now(),
+        },
+      },
+    });
+    const { container } = render(<BlocksPanel failuresOnly />);
+    expect(container.textContent).toContain("bad-command");
+    expect(container.textContent).not.toContain("running-command");
+  });
 });
 
 describe("ThreadPanel", () => {
@@ -770,6 +837,7 @@ describe("session restore", () => {
         {
           id: "t1",
           title: "Shell",
+          titlePinned: false,
           root: { type: "leaf", id: "n1", paneId: pane.id },
           activePaneId: pane.id,
           zoomedPaneId: null,
@@ -790,7 +858,16 @@ describe("session restore", () => {
     vi.spyOn(api, "workspaceLoad").mockResolvedValue(null);
     useWorkspace.setState({
       appearance: DEFAULT_APPEARANCE,
-      tabs: [{ id: "t1", title: "existing", root: null, activePaneId: null, zoomedPaneId: null }],
+      tabs: [
+        {
+          id: "t1",
+          title: "existing",
+          titlePinned: false,
+          root: null,
+          activePaneId: null,
+          zoomedPaneId: null,
+        },
+      ],
     });
     expect(await useWorkspace.getState().restoreSession(() => stubPane())).toBe(false);
   });
@@ -1467,5 +1544,55 @@ describe("agent profiles in Settings", () => {
     expect(container.textContent).toContain("CLAUDE_CONFIG_DIR=~/.claude-work");
     expect(container.textContent).not.toContain("from environment");
     expect(container.textContent).not.toContain("Tervin does not store its value");
+  });
+});
+
+describe("clipboard permissions in Settings", () => {
+  /** Open Settings on the Tervin Rules section, the way a user reaches it. */
+  function rulesSection() {
+    vi.spyOn(api, "rulesList").mockResolvedValue([]);
+    vi.spyOn(api, "auditRecent").mockResolvedValue([]);
+    const view = render(<SettingsPanel />);
+    fireEvent.click(view.getByRole("button", { name: "Tervin Rules" }));
+    return view;
+  }
+
+  it("offers Ask and Deny, and refuses to offer a blanket Allow", () => {
+    // The absence is the feature. An Allow here would cover every pane and every host
+    // at once, including the remote one OSC 52 most often arrives from — which is the
+    // situation the question exists for. The hint has to say that, or the missing
+    // option reads as an oversight somebody will helpfully add.
+    const { container } = rulesSection();
+
+    expect(container.textContent).toContain("Ask each time");
+    expect(container.textContent).toContain("Deny, and say so");
+    expect(container.textContent).toContain("There is deliberately no Allow here");
+    expect(
+      [...container.querySelectorAll("button")].some((b) => b.textContent === "Allow"),
+    ).toBe(false);
+  });
+
+  it("asks each time until told otherwise", () => {
+    expect(DEFAULT_APPEARANCE.clipboardWrites).toBe("ask");
+  });
+
+  it("lists a remembered host and takes the standing permission back", () => {
+    // Without this control, "Always allow from …" is a permanent grant with no way out
+    // — the dead-end control DESIGN.md rejects, in the one place where the dead end is
+    // a permission rather than a preference.
+    useWorkspace.setState({ clipboardAllowedHosts: ["build-server-07"] });
+    const { container, getByRole } = rulesSection();
+
+    expect(container.textContent).toContain("build-server-07");
+    fireEvent.click(getByRole("button", { name: "Forget" }));
+
+    expect(useWorkspace.getState().clipboardAllowedHosts).toEqual([]);
+    expect(container.textContent).not.toContain("build-server-07");
+  });
+
+  it("says what the empty list would hold rather than showing an empty box", () => {
+    useWorkspace.setState({ clipboardAllowedHosts: [] });
+    const { container } = rulesSection();
+    expect(container.textContent).toContain("No host is allowed without asking");
   });
 });

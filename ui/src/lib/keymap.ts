@@ -68,6 +68,21 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "pane.swap", label: "Swap pane with next", keys: "mod+shift+]", when: "global" },
   { id: "pane.duplicate", label: "Duplicate pane", keys: "mod+shift+t", when: "global" },
   { id: "tab.new", label: "New tab", keys: "mod+shift+n", when: "global" },
+  // ⇧⌘W rather than ⌘W, which is Close pane above. ⌘W already ends a single-pane tab
+  // by way of removing its only pane, so a second global ⌘W would be a conflict rather
+  // than a fallback — and the thing that had no chord at all is the tab holding several
+  // panes. ⇧⌘W is close-window in iTerm2 and Ghostty, which is the nearest existing
+  // convention for "the whole container, not the part of it you are standing in".
+  { id: "tab.close", label: "Close tab", keys: "mod+shift+w", when: "global" },
+  // The arrows point along the strip, whichever side it is on, so the labels say
+  // "earlier" and "later" rather than left and right: a vertical strip runs top to
+  // bottom and a label naming a direction would be wrong on half the arrangements.
+  //
+  // ⌥ is not used by any other binding, and it has to be here: ⌘← and ⌘→ without it are
+  // line-start and line-end in every readline shell, and taking those would break the
+  // two keys people use most inside a command they are editing.
+  { id: "tab.move.prev", label: "Move tab earlier", keys: "mod+alt+left", when: "global" },
+  { id: "tab.move.next", label: "Move tab later", keys: "mod+alt+right", when: "global" },
 
   // Overlays.
   { id: "palette.open", label: "Command palette", keys: "mod+k", when: "global" },
@@ -114,8 +129,15 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "composer.send", label: "Send to agent", keys: "mod+enter", when: "composer" },
 
   // Terminal.
-  { id: "terminal.copy", label: "Copy", keys: "mod+c", when: "terminal" },
-  { id: "terminal.paste", label: "Paste", keys: "mod+v", when: "terminal" },
+  //
+  // ⌘C and ⌘V are deliberately absent. They were listed here for a while, resolving to
+  // two ids `runAction` has no case for and falling through to the platform — which is
+  // the right *behaviour* and the wrong way to write it down: a binding that reaches
+  // nothing reads, to the next person, as a feature with a bug in it. Both belong to the
+  // webview. ⌘C intercepted would stop being the shell's interrupt when there is no
+  // selection, and ⌘V is where the platform produces the clipboard contents; the safety
+  // check runs on the `paste` event those contents arrive in, inside `TerminalPane`,
+  // which is the only point where there is anything to check.
   { id: "terminal.selectAll", label: "Select all", keys: "mod+a", when: "terminal" },
   { id: "terminal.clear", label: "Clear terminal", keys: "mod+k", when: "terminal" },
   { id: "terminal.zoomIn", label: "Increase font size", keys: "mod+=", when: "global" },

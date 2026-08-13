@@ -8,8 +8,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
-import { describeError, useWorkspace } from "../lib/store";
+import { describeError, describeHost, useWorkspace } from "../lib/store";
 import { ProjectInstructions } from "./ProjectInstructions";
+import { attachedRenderers } from "./TerminalPane";
+import {
+  forceRenderer,
+  pinnedRenderer,
+  rendererFellBack,
+  resetRendererFallback,
+  type RendererMode,
+} from "../lib/renderer";
 import { THEMES } from "../design/themes";
 
 type Section = "appearance" | "shell" | "agents" | "rules" | "about";
@@ -211,7 +219,10 @@ function AppearanceSection() {
             fontFamily: a.fontFamily,
             fontSize: a.fontSize,
             lineHeight: a.lineHeight,
-            fontVariantLigatures: a.ligatures ? "common-ligatures" : "none",
+            // Pinned off, overriding the `.mono` rule: the grid is drawn cell by
+            // cell by xterm, which does no ligature shaping. A preview showing
+            // => as one glyph would promise a terminal that cannot deliver it.
+            fontVariantLigatures: "none",
           }}
         >
           {"0Oo1lI |=> != >= <= --> ~/proj       日本語 🚀"}
@@ -256,12 +267,6 @@ function AppearanceSection() {
 
       <div className="col" style={{ gap: "var(--sp-2)" }}>
         <Toggle
-          checked={a.ligatures}
-          onChange={(ligatures) => s.setAppearance({ ligatures })}
-          label="Font ligatures"
-          hint="Renders => and != as single glyphs, where the font provides them."
-        />
-        <Toggle
           checked={a.cursorBlink}
           onChange={(cursorBlink) => s.setAppearance({ cursorBlink })}
           label="Blinking cursor"
@@ -271,7 +276,50 @@ function AppearanceSection() {
           onChange={(copyOnSelect) => s.setAppearance({ copyOnSelect })}
           label="Copy on select"
         />
+        <Toggle
+          checked={a.visualBell}
+          onChange={(visualBell) => s.setAppearance({ visualBell })}
+          label="Visual bell"
+          hint="A program's bell marks the pane border for a moment, and marks the tab when it rang somewhere other than the pane you are in."
+        />
+        <Toggle
+          checked={a.audibleBell}
+          onChange={(audibleBell) => s.setAppearance({ audibleBell })}
+          label="Audible bell"
+          hint="Plays a short tone at your system output volume. Off by default because a shell rings on every ambiguous completion."
+        />
       </div>
+
+      <Field
+        label="Ligatures in the interface"
+        hint="Applies to Tervin's own monospaced text — Blocks, diffs, command lines in the Deck and the palette. It does not reach the terminal grid, which xterm draws one cell at a time with no ligature shaping; that stays unligated whatever this says."
+      >
+        <Toggle
+          checked={a.ligatures}
+          onChange={(ligatures) => s.setAppearance({ ligatures })}
+          label={a.ligatures ? "On for interface text" : "Off"}
+          hint="Renders => and != as single glyphs, where the font provides them."
+        />
+        <div
+          className="mono"
+          data-testid="interface-ligature-preview"
+          style={{
+            padding: "var(--sp-2)",
+            border: "1px solid var(--tervin-line)",
+            borderRadius: "var(--radius-sm)",
+            // Restates what `.mono` already inherits, rather than relying on it:
+            // the preview three fields up pins the same property *off*, and two
+            // `.mono` boxes disagreeing is only readable if both say which way
+            // they go. Bound to the variable itself, never to `a.ligatures`, so a
+            // preview cannot come to disagree with the interface it previews.
+            fontVariantLigatures: "var(--mono-ligatures)",
+          }}
+        >
+          {"|=> != >= <= --> ~/proj"}
+        </div>
+      </Field>
+
+      <RendererField />
 
       <Field
         label="Reopen last session"
@@ -411,6 +459,139 @@ function AppearanceSection() {
         </div>
       </Field>
     </div>
+  );
+}
+
+/** How a renderer mode is written in prose, since "webgl" is a key and not a name. */
+const RENDERER_NAMES: Record<RendererMode, string> = {
+  webgl: "WebGL",
+  canvas: "canvas",
+  dom: "DOM",
+};
+
+/**
+ * Which renderer is drawing, and the way back up the fallback ladder.
+ *
+ * The ladder itself has always worked — `chooseRenderer`, `markRendererAttempt` and
+ * `clearRendererAttempt` are wired into the pane and into startup. What had no caller
+ * anywhere was the other half: `rendererFellBack` to say a step down happened,
+ * `resetRendererFallback` to undo it, and `forceRenderer` to pin. So a machine that
+ * crashed once stayed on the slow renderer permanently, with nothing on screen saying
+ * so and nothing to press. That is the dead-end control DESIGN.md rejects, and this is
+ * the one place in the product where the user genuinely cannot tell from the outside:
+ * a slow terminal looks the same whichever renderer drew it.
+ *
+ * Read imperatively on mount rather than held in the store. All of it lives in
+ * `localStorage` because it has to survive a process that died, and the panel is a modal
+ * that is mounted fresh each time it opens — so "on mount" is "now".
+ */
+function RendererField() {
+  const s = useWorkspace();
+  const [pinned, setPinned] = useState<RendererMode | null>(() => pinnedRenderer());
+  const [fellBack, setFellBack] = useState(() => rendererFellBack());
+  // Measured, not chosen: `chooseRenderer` says what was attempted, and addon
+  // construction can still fail underneath it.
+  const inUse = attachedRenderers();
+
+  return (
+    <Field
+      label="Terminal renderer"
+      hint="xterm draws the grid through WebGL, a 2D canvas, or the DOM. WebGL is what holds a streaming build log at frame rate; the other two are slower and equally correct. A GPU driver can take the whole web content process down without raising anything JavaScript can catch, so Tervin records which renderer it is attempting before it starts one — a record still there at the next launch means the previous run did not survive it, and Tervin steps down a rung."
+    >
+      <div className="meta" data-testid="renderer-in-use" style={{ textWrap: "pretty" }}>
+        {inUse.length === 0
+          ? "No pane has attached a renderer yet, so there is nothing to report."
+          : inUse.length === 1
+            ? `Drawing with ${RENDERER_NAMES[inUse[0]!]}.`
+            : // Not a defensive branch: a pane whose WebGL context is lost drops to the
+              // DOM renderer on its own while its siblings carry on.
+              `Panes are drawing with ${inUse.map((m) => RENDERER_NAMES[m]).join(" and ")}. A pane falls to the DOM renderer on its own when its WebGL context is lost.`}
+      </div>
+
+      {fellBack && (
+        <div
+          className="col"
+          data-testid="renderer-fell-back"
+          style={{
+            gap: "var(--sp-2)",
+            padding: "var(--sp-2)",
+            border: "1px solid var(--tervin-line)",
+            borderRadius: "var(--radius-sm)",
+          }}
+        >
+          <span style={{ textWrap: "pretty" }}>
+            {fellBack.from
+              ? `A previous run stopped responding while using ${RENDERER_NAMES[fellBack.from]}, so Tervin stepped down to ${RENDERER_NAMES[fellBack.to]} and has stayed there since.`
+              : // No origin recorded: an install carried across an update, before the
+                // step's starting rung was written down. Naming a guess would be worse.
+                `A previous run stopped responding, so Tervin stepped down to ${RENDERER_NAMES[fellBack.to]} and has stayed there since. Which renderer it stepped down from was not recorded.`}
+          </span>
+          <div className="row" style={{ gap: "var(--sp-2)" }}>
+            <button
+              className="btn"
+              data-testid="renderer-retry-fast"
+              onClick={() => {
+                resetRendererFallback();
+                setFellBack(rendererFellBack());
+                // Said rather than left to be noticed, because nothing on screen changes:
+                // the panes already open keep the renderer they attached.
+                //
+                // And a pin outranks the record it just cleared, so with one in force
+                // this button genuinely does not change which renderer the next pane
+                // opens with. Saying that is the difference between a control and a
+                // control that lies about its own effect.
+                s.pushNotice(
+                  pinned
+                    ? `The fallback record has been cleared, but the renderer is still pinned to ${RENDERER_NAMES[pinned]}. Choose Automatic below to let Tervin try WebGL again.`
+                    : "The fallback record has been cleared. Panes opened from now on try WebGL again; the ones already open keep the renderer they attached.",
+                );
+              }}
+            >
+              Try the fast renderer again
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <span className="meta" style={{ width: 90 }}>
+          Use
+        </span>
+        {(
+          [
+            [null, "Automatic", "WebGL, stepping down on its own if a run does not survive it."],
+            ["webgl", "WebGL", "The fastest, and the one that can take the window down with it."],
+            ["canvas", "Canvas", "A 2D canvas. Slower than WebGL, faster than the DOM."],
+            ["dom", "DOM", "xterm's built-in renderer. The slowest and the one with no GPU in the path."],
+          ] as const
+        ).map(([mode, label, hint]) => (
+          <button
+            key={label}
+            className="btn"
+            title={hint}
+            data-testid={`renderer-pin-${mode ?? "auto"}`}
+            onClick={() => {
+              forceRenderer(mode);
+              setPinned(mode);
+              // `forceRenderer(null)` clears the fallback record too, so the panel must
+              // re-read it rather than keep showing a step that no longer applies.
+              setFellBack(rendererFellBack());
+              s.pushNotice(
+                mode
+                  ? `Renderer pinned to ${RENDERER_NAMES[mode]}. Panes opened from now on use it; the ones already open keep the renderer they attached.`
+                  : "Renderer choice returned to automatic, and any record of an earlier step down has been cleared.",
+              );
+            }}
+            style={{
+              borderColor: pinned === mode ? "var(--tervin-accent)" : undefined,
+              color: pinned === mode ? "var(--tervin-accent)" : undefined,
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </Field>
   );
 }
 
@@ -844,6 +1025,7 @@ function AddAcpAgent() {
 }
 
 function RulesSection() {
+  const s = useWorkspace();
   const [rules, setRules] = useState<api.PolicyRule[]>([]);
   const [audit, setAudit] = useState<api.AuditRecord[]>([]);
 
@@ -854,6 +1036,66 @@ function RulesSection() {
 
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
+      <Field
+        label="Clipboard writes from programs"
+        hint="A program in a pane can ask for the system clipboard with OSC 52, and over SSH that program is on another machine. Ask puts the request in the notice rail with the host named and the first line of what it wants to write. There is deliberately no Allow here: a blanket answer would cover every pane and every host at once, which is the situation the question exists for. An always-allow is answered about one named machine, below. The host is whatever the shell reported through OSC 7, so an ssh session with no shell integration on the far side is remembered as this machine rather than as itself."
+      >
+        <div className="row" style={{ gap: "var(--sp-2)" }}>
+          {(
+            [
+              ["ask", "Ask each time"],
+              ["deny", "Deny, and say so"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              className="btn"
+              onClick={() => s.setAppearance({ clipboardWrites: value })}
+              style={{
+                borderColor:
+                  s.appearance.clipboardWrites === value ? "var(--tervin-accent)" : undefined,
+                color: s.appearance.clipboardWrites === value ? "var(--tervin-accent)" : undefined,
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* The undo for "Always allow from …". Without it the checkbox in the rail is a
+            permanent grant with no way back, which is the dead-end control DESIGN.md
+            rejects — so the list is here whether or not it has anything in it, and says
+            what it would hold. */}
+        <div
+          style={{
+            border: "1px solid var(--tervin-line)",
+            borderRadius: "var(--radius-sm)",
+            marginTop: "var(--sp-2)",
+          }}
+        >
+          {s.clipboardAllowedHosts.length === 0 ? (
+            <div className="empty">
+              No host is allowed without asking. Ticking “Always allow” on a request adds one here.
+            </div>
+          ) : (
+            s.clipboardAllowedHosts.map((host) => (
+              <div
+                key={host}
+                className="row"
+                style={{ padding: "var(--sp-2)", gap: "var(--sp-2)" }}
+              >
+                <span className="dot dot-amber" />
+                <code className="mono grow truncate selectable">{describeHost(host)}</code>
+                <span className="meta">writes without asking</span>
+                <button className="btn btn-xs" onClick={() => s.forgetClipboardHost(host)}>
+                  Forget
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </Field>
+
       <Field
         label="Policy rules"
         hint="Tervin owns approvals, whichever agent is acting. An approval is keyed to the exact action: approving `rm -rf build` never approves `rm -rf /`."

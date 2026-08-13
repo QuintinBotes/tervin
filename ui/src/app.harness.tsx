@@ -57,10 +57,10 @@ export function installBrowserGaps(): void {
   });
 
   // jsdom has no GPU and no 2D canvas, so `webgl` and `canvas` both fail on
-  // construction. `dom` is not a test-only mode: it is the renderer Tervin ships
-  // as the last step of its own fallback ladder, and the one "Reload without GPU
-  // rendering" pins with this exact key. Pinning it here runs a path the product
-  // has rather than inventing one for the test.
+  // construction. `dom` is not a test-only mode: it is the renderer Tervin ships as the
+  // last step of its own fallback ladder, and this is the exact key Settings →
+  // Appearance → "Terminal renderer" writes when a renderer is pinned there. Pinning it
+  // here runs a path the product has rather than inventing one for the test.
   localStorage.setItem("tervin.renderer.force", "dom");
 
   // `matchesChord` branches on the platform, and jsdom reports an empty
@@ -87,7 +87,12 @@ export function resetWorkspace(): void {
     tabs: [],
     panes: {},
     activeTabId: null,
+    pendingTabClose: null,
     blocks: [],
+    runningBlocks: {},
+    finishedBlocks: {},
+    clipboardRequests: [],
+    clipboardAllowedHosts: [],
     threads: {},
     activeThreadId: null,
     appearance: DEFAULT_APPEARANCE,
@@ -161,10 +166,10 @@ export async function mountApp(): Promise<RenderResult> {
 export function pressKey(
   target: Element,
   key: string,
-  // Command and Shift only, because those are the modifiers these tests press. Alt
-  // and Control are as real to `matchesChord`, and adding either is one line — an
-  // option nothing sets is a knob that has never been turned.
-  mods: { meta?: boolean; shift?: boolean } = {},
+  // Command, Shift and Option, because those are the modifiers these tests press.
+  // Control is as real to `matchesChord`, and adding it is one line — an option
+  // nothing sets is a knob that has never been turned.
+  mods: { meta?: boolean; shift?: boolean; alt?: boolean } = {},
 ): { reachedTarget: boolean } {
   const event = new KeyboardEvent("keydown", {
     key,
@@ -173,6 +178,7 @@ export function pressKey(
     code: /^[a-z]$/.test(key) ? `Key${key.toUpperCase()}` : key,
     metaKey: mods.meta ?? false,
     shiftKey: mods.shift ?? false,
+    altKey: mods.alt ?? false,
     bubbles: true,
     cancelable: true,
   });

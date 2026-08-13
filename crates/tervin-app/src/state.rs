@@ -19,11 +19,17 @@ use terminal_core::TerminalRegistry;
 use tervin_core::{PaneId, ThreadId};
 
 /// Per-pane bookkeeping the terminal layer does not own.
+///
+/// A pane's title is deliberately not here. It was, written at spawn from a field no
+/// caller ever set and read by nothing, so it described a pane's title in the sense
+/// that "Shell" describes every pane. The title a pane actually wears comes from
+/// OSC 0/2 and belongs to the tab strip that draws it; it reaches the UI as
+/// `pane://title` and is not mirrored here, because a second copy that nothing reads
+/// is the thing that was wrong with the first one.
 pub struct PaneState {
     pub builder: BlockBuilder,
     /// Set when this pane hosts an agent rather than a user shell.
     pub thread_id: Option<ThreadId>,
-    pub title: String,
 }
 
 /// A live agent Thread.

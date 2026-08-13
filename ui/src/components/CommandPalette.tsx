@@ -70,6 +70,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       threadId: null,
       exited: false,
       exitCode: null,
+      bell: false,
     });
     // Discoverable here as well as in the Deck, because until now the only way to
     // start a Thread was to notice the Send button had renamed itself.

@@ -43,7 +43,27 @@ pub enum BlockEvent {
     ///
     /// Surfaced rather than performed: honouring it blindly would let anything
     /// running — including a process on a remote host — take the local clipboard.
-    ClipboardRequested { selection: String, bytes: Vec<u8> },
+    ///
+    /// The pane and the host travel with it because between them they *are* the
+    /// question. A write arriving over SSH is a different decision from one a local
+    /// script made, and an answer worth keeping is an answer about a named machine —
+    /// neither of which could be asked when the event carried only the bytes.
+    ClipboardRequested {
+        pane_id: PaneId,
+        host: String,
+        selection: String,
+        bytes: Vec<u8>,
+    },
+    /// A program asked to *read* the system clipboard via OSC 52.
+    ///
+    /// Carried so the refusal can be shown rather than being silent. Tervin never
+    /// answers a clipboard read, and this event is the only thing that happens as a
+    /// result: there is deliberately no field here a consumer could reply with.
+    ClipboardReadRefused {
+        pane_id: PaneId,
+        host: String,
+        selection: String,
+    },
     /// An agent running inside the pane reported its own lifecycle.
     ///
     /// Carried through the Block engine because it arrives in the same byte stream
@@ -63,7 +83,33 @@ pub enum BlockEvent {
         title: String,
         body: String,
     },
+    /// The program in the pane named itself via OSC 0 or OSC 2.
+    ///
+    /// Not a Block, and carried here for the same reason as `AgentActivity`: it arrives
+    /// in the pane's byte stream and the builder is the one thing that already sees
+    /// every signal. The pane id travels with it because a title only means anything
+    /// once you know which pane is wearing it.
+    ///
+    /// Emitted only when the title actually changed — see `last_title`.
+    TitleChanged { pane_id: PaneId, title: String },
 }
+
+/// Longest title carried through, in characters.
+///
+/// The OSC scanner accepts a 64KB payload, which is the right bound for a sequence
+/// that might be a base64 clipboard write and the wrong one for something a tab strip
+/// shows about twenty characters of. A title long enough to fill this is a program
+/// misusing the sequence, and keeping the rest would cost an IPC message and a store
+/// entry per change for characters nothing will ever draw. Truncated on a character
+/// boundary so the result is still a string.
+const MAX_TITLE_CHARS: usize = 256;
+
+/// What a pane running on this machine is called.
+///
+/// A name rather than an `Option<String>` because it travels to the UI as the identity a
+/// clipboard answer is remembered against, and "no host" is not something a permission
+/// can be keyed to. `describeHost` in the workspace turns it back into "this machine".
+const LOCAL_HOST: &str = "local";
 
 /// Where the builder is in the prompt/command cycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +162,12 @@ pub struct BlockBuilder {
     /// recognise, these bytes were marker and must be dropped; if it turns out to
     /// be something else, they were real output and get flushed.
     marker_carry: Vec<u8>,
+    /// The last title announced for this pane, so an unchanged one stays quiet.
+    ///
+    /// zsh's default prompt rewrites the title before every prompt and again before
+    /// every command, almost always with the same string. Unfiltered, that is an IPC
+    /// message and a store write per prompt redraw saying nothing changed.
+    last_title: Option<String>,
 
     spill_dir: PathBuf,
     max_spill: u64,
@@ -131,7 +183,7 @@ impl BlockBuilder {
         Self {
             pane_id,
             session_id,
-            host: "local".to_string(),
+            host: LOCAL_HOST.to_string(),
             cwd: cwd.into(),
             shell: None,
             project: None,
@@ -143,6 +195,7 @@ impl BlockBuilder {
             alternate_screen: false,
             alt_screen_bytes: 0,
             marker_carry: Vec::new(),
+            last_title: None,
             spill_dir: spill_dir.into(),
             max_spill: DEFAULT_MAX_SPILL,
         }
@@ -280,9 +333,16 @@ impl BlockBuilder {
 
             ShellSignal::Cwd { host, path } => {
                 self.cwd = path.clone();
-                if let Some(h) = host {
-                    self.host = h.clone();
-                }
+                // Assigned on every OSC 7, including the ones naming no remote host.
+                // `None` means this machine — `remote_host` returns it for the local
+                // hostname and for `localhost` — and reading that as "unchanged" left a
+                // pane stuck on the last host it had ever visited for the rest of its
+                // life. That was cosmetic while the host only decorated a finished Block.
+                // It stopped being cosmetic when a clipboard grant started being keyed to
+                // it: `exit` from an SSH session, and a local script's OSC 52 write was
+                // covered by a decision the user made about a build server, and announced
+                // as having come from one.
+                self.host = host.clone().unwrap_or_else(|| LOCAL_HOST.to_string());
                 if self.phase == Phase::Unsynced {
                     self.phase = Phase::AtPrompt;
                 }
@@ -326,8 +386,25 @@ impl BlockBuilder {
 
             ShellSignal::ClipboardWriteRequested { selection, bytes } => {
                 events.push(BlockEvent::ClipboardRequested {
+                    pane_id: self.pane_id.clone(),
+                    // Whatever OSC 7 last said about this pane, or `local` if it never
+                    // said anything — so the answer is remembered about the machine the
+                    // program is actually running on rather than about the pane, which
+                    // travels somewhere else the moment someone types `ssh`.
+                    host: self.host.clone(),
                     selection: selection.clone(),
                     bytes: bytes.clone(),
+                });
+            }
+
+            ShellSignal::ClipboardReadRequested { selection } => {
+                // No reply is prepared here or anywhere else. The event exists so the
+                // refusal reaches a person; the program is left unanswered, which is
+                // what OSC 52 reads get and what they will keep getting.
+                events.push(BlockEvent::ClipboardReadRefused {
+                    pane_id: self.pane_id.clone(),
+                    host: self.host.clone(),
+                    selection: selection.clone(),
                 });
             }
 
@@ -350,8 +427,25 @@ impl BlockBuilder {
                 });
             }
 
-            // Titles are the shell's business, not a Block's.
-            ShellSignal::Title { .. } | ShellSignal::Hyperlink { .. } => {}
+            ShellSignal::Title { title } => {
+                // Deliberately does not touch Block state: a title says what the
+                // program calls itself, not that anything ran. It is forwarded rather
+                // than dropped because the pane's tab is the only place a terminal
+                // title has ever been shown, and nothing else in the pipeline sees it.
+                let title: String = title.chars().take(MAX_TITLE_CHARS).collect();
+                if self.last_title.as_deref() != Some(title.as_str()) {
+                    self.last_title = Some(title.clone());
+                    events.push(BlockEvent::TitleChanged {
+                        pane_id: self.pane_id.clone(),
+                        title,
+                    });
+                }
+            }
+
+            // A hyperlink is an attribute of the text being drawn. The renderer has
+            // already applied it by the time this arrives, and a Block has nothing to
+            // add to it.
+            ShellSignal::Hyperlink { .. } => {}
         }
     }
 
@@ -730,6 +824,100 @@ mod tests {
         assert_eq!(finished.host, "mac");
     }
 
+    /// Every title this consumption announced, in order.
+    fn titles(events: &[BlockEvent]) -> Vec<String> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                BlockEvent::TitleChanged { title, .. } => Some(title.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_unchanged_title_is_announced_once_and_a_changed_one_again() {
+        let (mut b, pane) = builder();
+
+        // Both spellings, because OSC 0 sets icon *and* window title while OSC 2 sets
+        // only the window title — the shell picks one and Tervin shows the same tab
+        // either way.
+        assert_eq!(
+            titles(&b.consume(&chunk(&pane, b"\x1b]0;build\x07"))),
+            ["build"]
+        );
+
+        // The reason this filter exists: zsh's default prompt rewrites the title before
+        // every prompt and again before every command, nearly always with the string it
+        // just wrote. Announced each time, that is an IPC message per prompt redraw
+        // reporting no change.
+        assert!(
+            titles(&b.consume(&chunk(&pane, b"\x1b]0;build\x07"))).is_empty(),
+            "the same title announced twice"
+        );
+        assert!(
+            titles(&b.consume(&chunk(&pane, b"\x1b]2;build\x07"))).is_empty(),
+            "OSC 2 re-announced a title OSC 0 had already set"
+        );
+
+        assert_eq!(
+            titles(&b.consume(&chunk(&pane, b"\x1b]0;deploy\x07"))),
+            ["deploy"]
+        );
+        // And back again: de-duplication is against the last title, not a set of every
+        // title ever seen, or a shell alternating between two would go quiet.
+        assert_eq!(
+            titles(&b.consume(&chunk(&pane, b"\x1b]0;build\x07"))),
+            ["build"]
+        );
+    }
+
+    #[test]
+    fn a_title_does_not_open_or_close_a_block() {
+        // The title arm used to drop the signal entirely, and the risk in forwarding it
+        // is that it starts participating in the prompt/command cycle. A shell titles
+        // itself in the middle of a running command; if that were treated as a boundary
+        // the command's output would be cut in half.
+        let (mut b, pane) = builder();
+        let events = b.consume(&chunk(
+            &pane,
+            format!(
+                "\x1b]7373;cmd={}\x07\x1b]133;C\x07before\x1b]0;make\x07after\x1b]133;D;0\x07",
+                b64("make")
+            )
+            .as_bytes(),
+        ));
+
+        assert_eq!(titles(&events), ["make"]);
+        let finished = events
+            .iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(b) => Some(b),
+                _ => None,
+            })
+            .expect("no Finished event");
+        assert_eq!(finished.output.inline, b"beforeafter");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(e, BlockEvent::Started(_)))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_title_longer_than_a_tab_can_show_is_cut_on_a_character_boundary() {
+        // 64KB is what the OSC scanner accepts, and holding that per pane for something
+        // a tab strip shows twenty characters of is a cost with no reader.
+        let (mut b, pane) = builder();
+        let long = "é".repeat(MAX_TITLE_CHARS + 40);
+        let events = b.consume(&chunk(&pane, format!("\x1b]0;{long}\x07").as_bytes()));
+        let announced = titles(&events);
+        assert_eq!(announced.len(), 1);
+        assert_eq!(announced[0].chars().count(), MAX_TITLE_CHARS);
+    }
+
     #[test]
     fn surfaces_clipboard_writes_instead_of_performing_them() {
         let (mut b, pane) = builder();
@@ -738,6 +926,72 @@ mod tests {
             e,
             BlockEvent::ClipboardRequested { bytes, .. } if bytes == b"secret"
         )));
+    }
+
+    #[test]
+    fn a_clipboard_write_says_which_pane_and_which_machine_asked() {
+        // The answer is a decision about one program on one machine, and neither could
+        // be named while the event carried only the bytes: every request looked the
+        // same, so an answer could not be remembered and a write arriving over SSH read
+        // exactly like one from a local script.
+        let (mut b, pane) = builder();
+
+        let local = b.consume(&chunk(&pane, b"\x1b]52;c;bG9jYWw=\x07"));
+        assert!(local.iter().any(|e| matches!(
+            e,
+            BlockEvent::ClipboardRequested { pane_id, host, .. }
+                if pane_id == &pane && host == "local"
+        )));
+
+        // Same pane, after an OSC 7 saying its shell is somewhere else. The host on the
+        // request has to follow, or an answer given about this machine would silently
+        // cover a remote one.
+        b.consume(&chunk(&pane, b"\x1b]7;file://build-server-07/srv\x07"));
+        let remote = b.consume(&chunk(&pane, b"\x1b]52;c;cmVtb3Rl\x07"));
+        assert!(remote.iter().any(|e| matches!(
+            e,
+            BlockEvent::ClipboardRequested { host, .. } if host == "build-server-07"
+        )));
+    }
+
+    #[test]
+    fn a_pane_that_leaves_an_ssh_session_asks_as_this_machine_again() {
+        // The half that was missing, and it is the dangerous half. `remote_host` answers
+        // `None` for the local machine, and the builder only assigned on `Some` — so a
+        // pane that had ever run `ssh` kept that hostname for the rest of its life. After
+        // `exit`, a local script's OSC 52 write was covered by an "always allow" the user
+        // had granted to a build server, and the rail named the build server while
+        // describing something that happened here. Both halves are wrong on their own.
+        let (mut b, pane) = builder();
+        b.consume(&chunk(&pane, b"\x1b]7;file://build-server-07/srv\x07"));
+
+        // `exit`: the local shell redraws its prompt and reports where it is. zsh sends
+        // the hostname, which `remote_host` recognises as this machine and drops.
+        b.consume(&chunk(&pane, b"\x1b]7;file://localhost/Users/dev\x07"));
+        let local = b.consume(&chunk(&pane, b"\x1b]52;c;bG9jYWw=\x07"));
+
+        assert!(local.iter().any(|e| matches!(
+            e,
+            BlockEvent::ClipboardRequested { host, .. } if host == "local"
+        )));
+    }
+
+    #[test]
+    fn a_clipboard_read_is_reported_as_refused_rather_than_dropped() {
+        let (mut b, pane) = builder();
+        let events = b.consume(&chunk(&pane, b"\x1b]52;c;?\x07"));
+
+        // Reported, so someone can be told why the program is waiting…
+        assert!(events.iter().any(|e| matches!(
+            e,
+            BlockEvent::ClipboardReadRefused { pane_id, selection, .. }
+                if pane_id == &pane && selection == "c"
+        )));
+        // …and never turned into a write, which is the shape that would put the local
+        // clipboard's contents on a path towards the program that asked for them.
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, BlockEvent::ClipboardRequested { .. })));
     }
 
     #[test]

@@ -28,18 +28,24 @@ import { open } from "@tauri-apps/plugin-dialog";
 import {
   activeThreadCount,
   describeError,
+  describeHost,
   overlayOpen,
+  runningInPanes,
+  tabDisplayTitle,
   threadsAwaitingPlan,
   threadsNeedingUser,
   useWorkspace,
+  type ClipboardRequest,
   type Surface,
+  type TabClose,
 } from "./lib/store";
 import { applyTheme, findTheme } from "./design/themes";
 import { listPanes, serialise as serialisePaneTree } from "./lib/panes";
 import { Keymap, formatChord } from "./lib/keymap";
 import {
   clearPane,
-  scrollPane,
+  goToBlock,
+  paneObservability,
   selectAllInPane,
   serialisePane,
 } from "./components/TerminalPane";
@@ -52,6 +58,9 @@ import { ApprovalSheet } from "./components/ApprovalSheet";
 import { CommandPalette } from "./components/CommandPalette";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { AgentDeck } from "./components/AgentDeck";
+// The tab strip's finished marker and a Block's own row have to agree about what
+// "failed" looks like, so they read the status through the same function.
+import { toneForStatus } from "./components/BlocksPanel";
 import { PlanSurface } from "./components/PlanSurface";
 import { HistorySurface } from "./components/HistorySurface";
 import { FileExplorer } from "./components/FileExplorer";
@@ -155,7 +164,14 @@ export default function App() {
           [p.title, p.body].filter(Boolean).join(" — ") || "A program sent a notification.",
         );
       }),
-      api.on<unknown>("block://finished", () => {
+      // Named by Block id rather than by pane, which is why this one can live here: the
+      // running registry is keyed the same way, so no pane-id translation is needed.
+      // The row moves from the live list to the queried one on the same event.
+      api.on<api.BlockSummary>("block://finished", (block) => {
+        // The status travels with the id because the tab this finished in may not be the
+        // one on screen, and then the marker left behind is the only thing saying how the
+        // command went until someone goes back to look at it.
+        store().noteBlockFinished(block.id, block.status);
         void store().refreshBlocks();
         void store().refreshGit();
       }),
@@ -163,11 +179,11 @@ export default function App() {
       // generated in `pty_spawn`, which is not the id the store keys panes by, so a
       // lookup from here finds nothing and quietly does nothing — the pane's directory
       // never moved. `TerminalPane` holds both ids and subscribes there instead.
-      api.on<{ selection: string; text: string }>("clipboard://requested", (p) => {
-        store().pushNotice(
-          `A program asked to write ${p.text.length} characters to the clipboard. Tervin did not allow it automatically.`,
-        );
-      }),
+      // `clipboard://requested` and `clipboard://read-refused` are deliberately not here
+      // either, and for the same reason as `pane://cwd`: both name a pane by the
+      // backend's id. They used to land here as a notice saying Tervin "did not allow it
+      // automatically", with nothing anywhere that could allow it — a question with no
+      // answer. `TerminalPane` subscribes to them now and the rail asks properly.
     ];
     return () => subs.forEach((sub) => void sub.then((un) => un()));
   }, []);
@@ -180,7 +196,15 @@ export default function App() {
   const layoutKey = useWorkspace((st) =>
     JSON.stringify([
       st.activeTabId,
-      st.tabs.map((t) => [t.id, t.title, t.root && serialisePaneTree(t.root), t.activePaneId]),
+      // `titlePinned` is watched as well as `title`: dropping a pin leaves the title
+      // string untouched, so without it the one change that matters would not be saved.
+      st.tabs.map((t) => [
+        t.id,
+        t.title,
+        t.titlePinned,
+        t.root && serialisePaneTree(t.root),
+        t.activePaneId,
+      ]),
       Object.values(st.panes).map((p) => [p.id, p.cwd, p.program]),
     ]),
   );
@@ -222,13 +246,12 @@ export default function App() {
             ? "composer"
             : "global";
 
+      // Copy and paste are among the chords this answers `null` for: they are the
+      // platform's, and `keymap.ts` says why. There were two special cases here for
+      // them, which resolved a binding and then declined to act on it — a longer way of
+      // arriving where an unbound chord already arrives.
       const action = keymap.resolve(e, context);
       if (!action) return;
-
-      // Copy and paste stay with the browser: intercepting ⌘C would stop it
-      // sending SIGINT when there is no selection.
-      if (action === "terminal.copy" && !window.getSelection()?.toString()) return;
-      if (action === "terminal.paste") return;
 
       const tab = store.tabs.find((t) => t.id === store.activeTabId);
       // Only a handled action consumes the key. Anything else falls through to
@@ -251,10 +274,23 @@ export default function App() {
   return (
     <div className="col" style={{ height: "100%", background: "var(--tervin-bg)" }}>
       <TopBar keymap={keymap} waitingCount={waiting.length} />
-      {s.notices.length > 0 && <Notices />}
+      {(s.notices.length > 0 || s.clipboardRequests.length > 0) && <Notices />}
 
       <div className="grow" style={{ display: "flex", minHeight: 0, minWidth: 0 }}>
-        {s.surface === "terminal" && <TerminalSurface />}
+        {/* Hidden, never unmounted. Every other surface is conditional; this one cannot
+            be, because unmounting a `TerminalPane` closes its PTY — so looking at
+            History used to kill the command you went there to read about. A command
+            that dies when you look away is not a background command. */}
+        <div
+          style={{
+            display: s.surface === "terminal" ? "flex" : "none",
+            flex: 1,
+            minWidth: 0,
+            minHeight: 0,
+          }}
+        >
+          <TerminalSurface visible={s.surface === "terminal"} />
+        </div>
         {s.surface === "plan" && <PlanSurface narrow={narrow} />}
         {s.surface === "agents" && <AgentsSurface narrow={narrow} />}
         {s.surface === "review" && <ReviewSurface narrow={narrow} />}
@@ -272,18 +308,172 @@ export default function App() {
       {s.commandHistoryOpen && <CommandHistory />}
       {s.directoryJumpOpen && <DirectoryJump />}
       {s.pendingApprovals.length > 0 && <ApprovalSheet />}
+      {s.pendingTabClose && <TabCloseDialog pending={s.pendingTabClose} />}
+    </div>
+  );
+}
+
+/**
+ * The question asked before a tab takes its panes with it.
+ *
+ * Two sections, because the two facts are not the same kind of fact and merging them
+ * would make one of them a lie. What was seen running is named exactly — the command
+ * text, as recorded — and what could not be seen is described as not having been seen,
+ * in the pane's own words about why. Neither is a claim that a process exists right now:
+ * Tervin has no process table, only the command starts a shell told it about.
+ */
+function TabCloseDialog({ pending }: { pending: TabClose }) {
+  const s = useWorkspace();
+  const dismiss = () => s.setPendingTabClose(null);
+
+  return (
+    <div
+      className="overlay-scrim"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Confirm closing a tab"
+      onClick={dismiss}
+      style={{ display: "grid", placeItems: "center", padding: "var(--sp-9)" }}
+    >
+      <div
+        className="overlay-surface col"
+        onClick={(e) => e.stopPropagation()}
+        style={{ width: "min(560px, 96vw)", maxHeight: "70vh" }}
+      >
+        <div
+          className="row"
+          style={{
+            padding: "var(--sp-5) var(--sp-7)",
+            borderBottom: "1px solid var(--tervin-line)",
+          }}
+        >
+          <span className="dot dot-amber" />
+          <strong style={{ fontSize: "var(--text-subsection)" }}>
+            Close “{pending.title}”?
+          </strong>
+        </div>
+
+        <div style={{ padding: "var(--sp-7)", overflow: "auto" }}>
+          {pending.running.length > 0 && (
+            <>
+              <p className="meta" style={{ margin: 0, textWrap: "pretty" }}>
+                {pending.running.length === 1
+                  ? "One command started in this tab and has not finished:"
+                  : `${pending.running.length} commands started in this tab and have not finished:`}
+              </p>
+              <pre
+                className="mono selectable"
+                style={{
+                  margin: "var(--sp-5) 0 0",
+                  padding: "var(--sp-4)",
+                  background: "var(--tervin-bg)",
+                  border: "1px solid var(--tervin-line)",
+                  borderRadius: "var(--radius-control)",
+                  maxHeight: 180,
+                  overflow: "auto",
+                  fontSize: "var(--font-mono-size)",
+                  whiteSpace: "pre-wrap",
+                  wordBreak: "break-word",
+                }}
+              >
+                {pending.running.join("\n")}
+              </pre>
+            </>
+          )}
+
+          {pending.unobserved.length > 0 && (
+            <>
+              <p
+                className="meta"
+                style={{
+                  margin: pending.running.length > 0 ? "var(--sp-5) 0 0" : 0,
+                  textWrap: "pretty",
+                }}
+              >
+                Whether anything is still running in this tab was not observed. A pane
+                here runs a shell Tervin has no hook for, so a command in it leaves no
+                record either way.
+              </p>
+              {pending.unobserved.map((reason) => (
+                <p
+                  key={reason}
+                  className="meta dim"
+                  style={{ margin: "var(--sp-3) 0 0", textWrap: "pretty" }}
+                >
+                  {reason}
+                </p>
+              ))}
+            </>
+          )}
+        </div>
+
+        <div
+          className="row"
+          style={{
+            padding: "var(--sp-5) var(--sp-7)",
+            borderTop: "1px solid var(--tervin-line)",
+          }}
+        >
+          <span className="meta grow">Closing the tab ends its shells.</span>
+          {/* Focus starts on Cancel, as it does for a path outside the project: the
+              dialog is here because closing may cost something, and the answer that
+              costs it must not be one Return away. */}
+          <button className="btn" onClick={dismiss} autoFocus>
+            Cancel
+          </button>
+          <button className="btn btn-danger" onClick={() => s.closeTab(pending.tabId)}>
+            Close tab
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
 
 // ----------------------------------------------------------------- surfaces
 
-/** Terminal: tab strip plus the pane tree. One column, full width. */
-function TerminalSurface() {
+/**
+ * Terminal: tab strip plus the pane tree. One column, full width.
+ *
+ * **A tab's panes mount the first time it is shown, and are never unmounted again.**
+ * This is not a rendering optimisation missed — it is the opposite, and it is what
+ * makes a background command possible at all. `TerminalPane`'s cleanup closes the PTY,
+ * so a tab rendered only while selected loses its shell the moment you switch away: a
+ * build started in one tab was killed by moving to another, and the Blocks list could
+ * never hold a running row because reaching it unmounted the pane that was running.
+ *
+ * Mounting is deferred to first view rather than done for every tab up front, and the
+ * reason is measured rather than theoretical: concurrent login shells contend badly on
+ * a real machine — `crates/tervin-app/tests/blocks_end_to_end.rs` has eight of them,
+ * two of which sat for thirty seconds without drawing a prompt. Restoring twelve tabs
+ * must not begin with twelve `zsh -l` at once, and a tab nobody has opened has nothing
+ * running to preserve.
+ *
+ * The cost of what does stay mounted is real and worth naming: N terminals hold N
+ * scrollback buffers and N renderer contexts, and a browser drops the oldest WebGL
+ * context somewhere around sixteen. `TerminalPane` already survives that — it disposes
+ * the addon on context loss and falls back to the DOM renderer for that pane.
+ *
+ * `display: none` rather than an off-screen position, so a hidden pane measures zero,
+ * `safeFit` declines to resize it, and its shell is never told about a size change it
+ * cannot see. `ResizeObserver` fires again when the box comes back, which is the fit.
+ */
+function TerminalSurface({ visible }: { visible: boolean }) {
   const s = useWorkspace();
-  const activeTab = s.tabs.find((t) => t.id === s.activeTabId);
   const { tabBarPosition, explorerVisible, explorerSide } = s.appearance;
   const tabsVertical = tabBarPosition === "left" || tabBarPosition === "right";
+  const activeTab = s.tabs.find((t) => t.id === s.activeTabId);
+
+  // Tabs that have been on screen. A ref rather than state, and written during render
+  // rather than in an effect, because it must be true *for this render*: deciding it
+  // afterwards would leave a newly selected tab blank for a frame while its terminal
+  // mounted. Writing it is idempotent, so a double-invoked render changes nothing.
+  const everShown = useRef(new Set<string>());
+  if (visible && s.activeTabId) everShown.current.add(s.activeTabId);
+  // A closed tab's id is never coming back — pane and tab ids are generated per run.
+  for (const id of everShown.current) {
+    if (!s.tabs.some((t) => t.id === id)) everShown.current.delete(id);
+  }
 
   const panes = (
     <div
@@ -300,19 +490,33 @@ function TerminalSurface() {
       }}
     >
       {s.searchOpen && <SearchOverlay paneId={activeTab?.activePaneId ?? null} />}
-      {!activeTab?.root ? (
+      {!activeTab?.root && (
         <div className="empty">
           No panes open. <kbd>{formatChord("mod+t")}</kbd> opens a shell.
         </div>
-      ) : (
-        <PaneTree
-          node={activeTab.root}
-          activePaneId={activeTab.activePaneId}
-          zoomedPaneId={activeTab.zoomedPaneId}
-          onFocus={s.setActivePane}
-          onResize={s.resizeFocusedSplit}
-        />
       )}
+      {s.tabs.map((tab) => {
+        if (!tab.root || !everShown.current.has(tab.id)) return null;
+        const shown = visible && tab.id === s.activeTabId;
+        return (
+          <div
+            key={tab.id}
+            style={{ display: shown ? "flex" : "none", flex: 1, minWidth: 0, minHeight: 0 }}
+          >
+            <PaneTree
+              node={tab.root}
+              // Null for a tab nobody is looking at, and for every tab while another
+              // surface is up. `TerminalPane` calls `term.focus()` on the active pane,
+              // and a hidden pane taking focus would send what you type in the History
+              // search box to a shell.
+              activePaneId={shown ? tab.activePaneId : null}
+              zoomedPaneId={tab.zoomedPaneId}
+              onFocus={s.setActivePane}
+              onResize={s.resizeFocusedSplit}
+            />
+          </div>
+        );
+      })}
     </div>
   );
 
@@ -867,8 +1071,87 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
   );
 }
 
+/**
+ * The drag payload's type.
+ *
+ * A private type rather than `text/plain`, so a tab dragged out of the window and let go
+ * over another application's text field cannot paste anything into it. Nothing reads the
+ * payload back — see the drag handler for why it is written at all.
+ */
+const TAB_DRAG_TYPE = "application/x-tervin-tab";
+
+/**
+ * Which half of a tab the pointer is over.
+ *
+ * The axis follows the strip rather than the screen: a left or right strip stacks its
+ * tabs top to bottom, so the question there is whether the pointer is above the tab's
+ * middle, not whether it is left of it. Reading the wrong axis puts the insertion line on
+ * an edge the drop will not use, and it does so only in the two arrangements a hand test
+ * on a top strip never reaches.
+ */
+function onLeadingHalf(
+  clientX: number,
+  clientY: number,
+  box: DOMRect,
+  vertical: boolean,
+): boolean {
+  return vertical ? clientY < box.top + box.height / 2 : clientX < box.left + box.width / 2;
+}
+
+/**
+ * Where a tab dropped against `target` ends up.
+ *
+ * The gap the pointer is aiming at is an index into the strip as it stands, while
+ * `moveTab` takes an index into the strip with the dragged tab already lifted out — so a
+ * tab moving towards the end lands one place earlier than the gap it was dropped into.
+ * Getting this wrong does not fail loudly: it drops the tab one short of where it was
+ * released, in one direction only.
+ */
+function dropIndex(from: number, target: number, before: boolean): number {
+  const insertAt = before ? target : target + 1;
+  return from < insertAt ? insertAt - 1 : insertAt;
+}
+
+/** The insertion line: 2px on the leading or trailing edge, along the strip's own axis. */
+function insertionLine(before: boolean, vertical: boolean): string {
+  const offset = before ? "2px" : "-2px";
+  return vertical
+    ? `inset 0 ${offset} 0 0 var(--tervin-accent)`
+    : `inset ${offset} 0 0 0 var(--tervin-accent)`;
+}
+
 function TabStrip() {
   const s = useWorkspace();
+  // The tab the pointer or the keyboard is on, which is the only one that shows its ✕.
+  // Local state rather than CSS, because these styles are inline and a hover rule cannot
+  // be written in a style attribute.
+  const [hovered, setHovered] = useState<string | null>(null);
+  // The tab a drop is currently aimed at, and which side of it. The only thing drawn from
+  // it is a line: no ghost card, no lift, no scaling. A tab is 26px tall, and one that
+  // grows while it moves covers the two tabs the drop is being aimed between.
+  const [dropAt, setDropAt] = useState<{ tabId: string; before: boolean } | null>(null);
+  // The tab being dragged. A ref rather than the drag payload, because `dragover` — where
+  // the insertion line is decided — is not allowed to read the payload at all; only
+  // `drop` is. Nothing outside this window can start one of these drags, so a ref is not
+  // a shortcut around a case that exists.
+  const dragging = useRef<string | null>(null);
+  // The tab being renamed, and what has been typed into it so far. Held here rather than
+  // in the store because it is not workspace state: an abandoned rename should leave no
+  // trace, and nothing outside this strip can act on a half-typed name.
+  const [renaming, setRenaming] = useState<{ tabId: string; value: string } | null>(null);
+  // Escape has to un-commit a rename that blur is about to commit, and blur fires after
+  // the state update that removes the input. A ref, because the blur handler reads it in
+  // the same tick and a state write would not be visible yet.
+  const abandoned = useRef(false);
+
+  /** Take what was typed, or discard it. */
+  function endRename(commit: boolean): void {
+    const current = renaming;
+    setRenaming(null);
+    if (!current || !commit) return;
+    s.renameTab(current.tabId, current.value);
+  }
+
   if (s.tabs.length === 0) return null;
 
   const position = s.appearance.tabBarPosition;
@@ -925,12 +1208,167 @@ function TabStrip() {
         const selected = tab.id === s.activeTabId;
         const panes = tab.root ? listPanes(tab.root) : [];
         const anyExited = panes.some((id) => s.panes[id]?.exited);
+        const anyBell = panes.some((id) => s.panes[id]?.bell);
+        const running = runningInPanes(s, panes);
+        // One per tab: the marker has one slot, and with a split the first pane to report
+        // is as good an answer as any — both are in the tab the user is being sent to.
+        const finished = panes.map((id) => s.finishedBlocks[id]).find(Boolean);
+        const shown = tabDisplayTitle(tab, s.panes);
+
+        // The field replaces the tab rather than sitting inside it. A `<button>` may
+        // not contain interactive content — the same rule the ✕ below is a `<span>`
+        // for — and a text field inside a control that answers Space by activating is
+        // the case where what the browser builds from it stops being a detail.
+        if (renaming?.tabId === tab.id) {
+          return (
+            <div
+              key={tab.id}
+              className="row"
+              style={{
+                height: "var(--tabstrip-h)",
+                // The same box the tab occupies, so committing or cancelling does not
+                // shuffle every tab after it sideways.
+                padding: vertical ? "0 var(--sp-3)" : "0 11px",
+                flex: "none",
+                minWidth: 0,
+                borderBottom: vertical ? undefined : "1px solid transparent",
+                background: "var(--tervin-block-hover)",
+              }}
+            >
+              <input
+                className="mono"
+                value={renaming.value}
+                // Focused and selected on arrival, so the name can simply be typed
+                // over. Guarded, because this runs on every render of an open field
+                // and re-selecting under the caret would make it unusable.
+                ref={(el) => {
+                  if (el && document.activeElement !== el) {
+                    el.focus();
+                    el.select();
+                  }
+                }}
+                aria-label="Tab name"
+                // The only place the two rules can be stated: a tab strip has no room
+                // for a hint, and a rename that pinned with no way back would be a
+                // control that cannot be undone.
+                title="Return to rename, Escape to cancel. An empty name goes back to following the pane's own title."
+                onChange={(e) => setRenaming({ tabId: tab.id, value: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    endRename(true);
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    abandoned.current = true;
+                    endRename(false);
+                  }
+                  // Everything else stays with the field. `App`'s own listener is on
+                  // `window` with capture and has already decided this is not a chord.
+                  e.stopPropagation();
+                }}
+                // Committed rather than discarded, because clicking away from a field
+                // you have just typed into is not usually a decision to lose it.
+                onBlur={() => {
+                  if (!abandoned.current) endRename(true);
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  background: "var(--tervin-bg)",
+                  border: "1px solid var(--tervin-accent)",
+                  borderRadius: 2,
+                  color: "var(--tervin-ink)",
+                  // The face comes from `.mono`, which carries the ligature setting
+                  // too. Only the size is set here: a form control inherits neither
+                  // from the strip around it.
+                  fontSize: "var(--text-meta)",
+                  padding: "0 3px",
+                  height: "calc(var(--tabstrip-h) - 8px)",
+                }}
+              />
+            </div>
+          );
+        }
+
         return (
           <button
             key={tab.id}
             role="tab"
             aria-selected={selected}
             onClick={() => s.setActiveTab(tab.id)}
+            draggable
+            onDragStart={(e) => {
+              dragging.current = tab.id;
+              // Written but never read back — the drop reads `dragging` above. It is
+              // written because Gecko refuses to begin a drag whose payload is empty,
+              // and read defensively because a synthetic drag event carries no
+              // `DataTransfer` at all.
+              e.dataTransfer?.setData(TAB_DRAG_TYPE, tab.id);
+              if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+            }}
+            onDragOver={(e) => {
+              // A drag that did not start in this strip is not a tab move. Left alone,
+              // it keeps the browser's own default, which is to refuse the drop.
+              if (!dragging.current) return;
+              // `dragover` defaults to rejecting the drop, so this is what makes the
+              // strip a drop target at all rather than a cosmetic preventDefault.
+              e.preventDefault();
+              const before = onLeadingHalf(
+                e.clientX,
+                e.clientY,
+                e.currentTarget.getBoundingClientRect(),
+                vertical,
+              );
+              // Guarded: `dragover` fires continuously while the pointer is still, and
+              // an unconditional write would rerender the whole strip per event.
+              setDropAt((at) =>
+                at?.tabId === tab.id && at.before === before ? at : { tabId: tab.id, before },
+              );
+            }}
+            onDragLeave={() => setDropAt((at) => (at?.tabId === tab.id ? null : at))}
+            onDrop={(e) => {
+              const from = s.tabs.findIndex((t) => t.id === dragging.current);
+              // The drop consumes the drag. `dragend` clears this too, and has to: a drag
+              // released outside the strip never produces a drop.
+              dragging.current = null;
+              setDropAt(null);
+              if (from === -1) return;
+              e.preventDefault();
+              const before = onLeadingHalf(
+                e.clientX,
+                e.clientY,
+                e.currentTarget.getBoundingClientRect(),
+                vertical,
+              );
+              s.moveTab(
+                s.tabs[from]!.id,
+                dropIndex(
+                  from,
+                  s.tabs.findIndex((t) => t.id === tab.id),
+                  before,
+                ),
+              );
+            }}
+            // Cleared here as well as on drop, because a drag abandoned outside the strip
+            // ends with no drop at all and would otherwise leave the line drawn on a tab
+            // nothing is being dragged towards.
+            onDragEnd={() => {
+              dragging.current = null;
+              setDropAt(null);
+            }}
+            // The single click underneath still runs, and should: double-clicking a
+            // background tab moves to it and then renames it, which is the order the
+            // two things want to happen in anyway.
+            onDoubleClick={() => {
+              abandoned.current = false;
+              // Seeded with what the tab currently reads, so renaming a tab that is
+              // wearing its pane's title starts from that title rather than from blank.
+              setRenaming({ tabId: tab.id, value: shown });
+            }}
+            onMouseEnter={() => setHovered(tab.id)}
+            onMouseLeave={() => setHovered((id) => (id === tab.id ? null : id))}
+            onFocus={() => setHovered(tab.id)}
+            onBlur={() => setHovered((id) => (id === tab.id ? null : id))}
             className="row"
             style={{
               height: "var(--tabstrip-h)",
@@ -957,13 +1395,58 @@ function TabStrip() {
               fontFamily: "var(--font-mono)",
               fontSize: "var(--text-meta)",
               justifyContent: "flex-start",
+              // Where the drop would land. An inset shadow rather than a border, because
+              // a border changes the box the tab is laid out in and every tab after it
+              // would shift while the pointer moved — the same reason the bell draws its
+              // pulse this way.
+              boxShadow:
+                dropAt?.tabId === tab.id ? insertionLine(dropAt.before, vertical) : undefined,
             }}
           >
+            {/* One slot, four things it can say, in the order they need answering.
+                A bell outranks the rest: it is a program asking for someone now, and it
+                is cleared by selecting the tab. A running command outranks a finish,
+                which outranks an exit — the exit is a state the tab will stay in and can
+                be read whenever, while the running one changes under you and the finish
+                is news. Green is the resting state.
+
+                The finished rung takes the Block's own status colour, undimmed, so the
+                tab and the row in History cannot say different things about the same
+                command. It is cleared the same way the bell is: by putting the pane where
+                it happened back on screen. */}
             <span
-              className={`dot ${anyExited ? "dot-muted" : "dot-green"}`}
+              className={`dot ${
+                anyBell
+                  ? "dot-amber"
+                  : running.length > 0
+                    ? "dot-teal"
+                    : finished
+                      ? `dot-${toneForStatus(finished.status)} dot-unread`
+                      : anyExited
+                        ? "dot-muted"
+                        : "dot-green"
+              }`}
               style={{ width: 5, height: 5, flex: "0 0 5px" }}
+              title={
+                anyBell
+                  ? "A pane in this tab rang the bell"
+                  : running.length > 1
+                    ? `${running.length} commands still running, oldest: ${running[0]!.command}`
+                    : running.length === 1
+                      ? `Still running: ${running[0]!.command}`
+                      : finished
+                        ? `Finished (${finished.status}): ${finished.command}`
+                        : undefined
+              }
             />
-            <span className="truncate">{tab.title}</span>
+            <span
+              className="truncate"
+              // Named in full on hover, because the strip truncates and a pinned name is
+              // one someone chose.
+              title={tab.titlePinned ? `${shown} · renamed` : shown}
+            >
+              {shown}
+            </span>
             {/* Only when split, and marked as a count: a bare number after the title
                 reads as part of the name, which made a new pane look like a rename. */}
             {panes.length > 1 && (
@@ -971,6 +1454,46 @@ function TabStrip() {
                 ·{panes.length}
               </span>
             )}
+            {/* A span rather than a button, because the tab is already a button and a
+                button inside a button is invalid HTML — React warns, and what the
+                browser builds from it is its own guess.
+
+                `stopPropagation` is the whole behaviour: without it the click reaches
+                the tab underneath and selects the tab on its way to closing it, so
+                closing a background tab would first move the workspace to it. */}
+            <span
+              role="button"
+              tabIndex={-1}
+              aria-label={`Close ${shown}`}
+              // The chord is named only on the selected tab, because that is the tab it
+              // closes. Offering it beside a background tab's ✕ would read as a second
+              // way to do what the pointer is about to do, and it is not one.
+              title={selected ? `Close tab · ${formatChord("mod+shift+w")}` : "Close tab"}
+              data-tab-close
+              onClick={(e) => {
+                e.stopPropagation();
+                requestCloseTab(tab.id);
+              }}
+              style={{
+                flex: "none",
+                marginLeft: "auto",
+                paddingLeft: 4,
+                // Held open whether or not the ✕ is showing, so a tab does not change
+                // width on hover and shuffle every tab after it sideways.
+                width: 14,
+                // Twenty tabs each wearing a cross is a row of crosses rather than a
+                // row of tabs. The selected one keeps it because that is the tab the
+                // pointer is heading for anyway.
+                visibility: selected || hovered === tab.id ? "visible" : "hidden",
+                color: "var(--tervin-muted)",
+                // A span's cursor is the text caret and a button's is the arrow. This is
+                // a control, so it takes the arrow; base.css carries its hover, which an
+                // inline style cannot express.
+                cursor: "default",
+              }}
+            >
+              ✕
+            </span>
           </button>
         );
       })}
@@ -1084,10 +1607,142 @@ function StatusRail() {
   );
 }
 
+/**
+ * Longest clipboard payload shown in a request row, in characters.
+ *
+ * Enough to recognise a path, a token or a command — which is what makes the question
+ * answerable rather than a guess — and short enough that a program writing a megabyte
+ * does not push the workspace off the bottom of the window. The whole payload goes to
+ * the clipboard on Allow; this is only what is drawn.
+ */
+const CLIPBOARD_PREVIEW_CHARS = 96;
+
+/** One line of what a program wants to put on the clipboard. */
+function clipboardPreview(text: string): string {
+  // Control characters are replaced rather than dropped: a payload that is one long
+  // escape sequence should look like something, not like an empty request.
+  const flat = text.replace(/\p{Cc}/gu, " ");
+  return flat.length > CLIPBOARD_PREVIEW_CHARS
+    ? `${flat.slice(0, CLIPBOARD_PREVIEW_CHARS)}…`
+    : flat;
+}
+
+/**
+ * What Tervin would actually do with a selection target it does not have.
+ *
+ * OSC 52 can name `p`, the X primary selection, which macOS does not have at all.
+ * Allowing one of those writes to the ordinary clipboard, which is not what the program
+ * asked for — so the row says so instead of quietly substituting one for the other.
+ * An empty target is the sequence's own default and is left unremarked.
+ */
+function clipboardTargetNote(selection: string): string | null {
+  if (selection === "" || selection.includes("c")) return null;
+  return `The program named selection “${selection}”, not the clipboard; macOS has only one clipboard, so allowing this writes there instead.`;
+}
+
+/**
+ * What "this machine" is actually worth as a claim.
+ *
+ * The host is whatever OSC 7 reported, and `local` means *nothing said otherwise* — not
+ * *observed to be here*. An `ssh` into a box with no shell integration on the far side
+ * emits OSC 52 through the tunnel and reports no host at all, so it arrives looking
+ * exactly like a local script. That matters most at the checkbox, because it is the
+ * difference between a standing answer about this laptop and one that also covers
+ * whatever that laptop is currently logged in to. Said here rather than buried in
+ * Settings: this is where the answer is given.
+ *
+ * A named remote host needs no caveat — something reported it, which is the evidence.
+ */
+function clipboardHostCaveat(host: string): string | null {
+  if (host !== "local") return null;
+  return "No host was reported for this pane. An ssh session whose far side has no shell integration reports none either, so it counts as this machine.";
+}
+
+/**
+ * A program's clipboard write, as a question with two answers.
+ *
+ * `remember` is component state rather than store state because it belongs to this row
+ * on screen and to nothing else: it is read once, at the moment Allow is pressed, and a
+ * request that is denied or disappears leaves nothing behind.
+ */
+function ClipboardRequestRow({ request }: { request: ClipboardRequest }) {
+  const answer = useWorkspace((s) => s.answerClipboardRequest);
+  const [remember, setRemember] = useState(false);
+  const where = describeHost(request.host);
+  const targetNote = clipboardTargetNote(request.selection);
+  const caveat = clipboardHostCaveat(request.host);
+
+  return (
+    <div
+      data-testid="clipboard-request"
+      className="row"
+      style={{
+        padding: "var(--sp-2) var(--sp-6)",
+        background: "var(--tervin-block-hover)",
+        fontSize: "var(--text-meta)",
+        gap: "var(--sp-2)",
+        flexWrap: "wrap",
+      }}
+    >
+      <span className="dot dot-amber" />
+      <span
+        className="col grow"
+        style={{ textWrap: "pretty", minWidth: 240, gap: "var(--sp-1)" }}
+      >
+        <span>
+          A program on {where} asked to write {request.bytes} bytes to the clipboard.
+          {targetNote ? ` ${targetNote}` : ""}{" "}
+          <code className="mono selectable" data-testid="clipboard-preview">
+            {clipboardPreview(request.text)}
+          </code>
+        </span>
+        {caveat && <span className="meta">{caveat}</span>}
+      </span>
+      <label className="row" style={{ gap: "var(--sp-1)", cursor: "pointer" }}>
+        <input
+          type="checkbox"
+          data-testid="clipboard-remember"
+          checked={remember}
+          onChange={(e) => setRemember(e.target.checked)}
+        />
+        <span>Always allow from {where}</span>
+      </label>
+      {/* Neither button is styled as the expected one: this is a question about giving a
+          program something, and a primary-coloured Allow is a recommendation Tervin is
+          not in a position to make.
+
+          Deny passes `false`, not `remember`. A ticked box and a pressed Deny contradict
+          each other, and the contradiction is settled by the button — nobody grants a
+          standing permission by refusing to use it. The store enforces the same rule on
+          its own side; this is so the call site cannot be read the other way. */}
+      <button
+        className="btn btn-xs"
+        data-testid="clipboard-deny"
+        onClick={() => answer(request.id, false, false)}
+      >
+        Deny
+      </button>
+      <button
+        className="btn btn-xs"
+        data-testid="clipboard-allow"
+        onClick={() => answer(request.id, true, remember)}
+      >
+        Allow
+      </button>
+    </div>
+  );
+}
+
 function Notices() {
   const s = useWorkspace();
   return (
     <div style={{ flex: "none", borderBottom: "1px solid var(--tervin-raised)" }}>
+      {/* Above the notices, because these are the only rows that ask something. A
+          question sitting under three dismissible sentences is a question that gets
+          missed, and an unanswered clipboard request is a program still waiting. */}
+      {s.clipboardRequests.map((request) => (
+        <ClipboardRequestRow key={request.id} request={request} />
+      ))}
       {s.notices.map((notice, i) => (
         <div
           key={notice}
@@ -1128,7 +1783,52 @@ function makePane(cwd?: string) {
     threadId: null,
     exited: false,
     exitCode: null,
+    bell: false,
   };
+}
+
+/**
+ * Close a tab, asking first when Tervin has something to say about what is in it.
+ *
+ * Closes outright when there is nothing to report, which is the common case: a tab of
+ * idle prompts should not need a dialog to go away, and a confirmation that always
+ * appears is one people learn to dismiss without reading.
+ *
+ * The two things worth asking about are different in kind, and the dialog keeps them
+ * apart. A command seen start and not seen end is an observation. A pane running a shell
+ * Tervin has no hook for is the absence of any observation at all — the correct thing to
+ * say there is that it was not looked at, rather than a silence that reads as "nothing
+ * is running".
+ */
+function requestCloseTab(tabId: string): void {
+  const s = useWorkspace.getState();
+  const tab = s.tabs.find((t) => t.id === tabId);
+  if (!tab) return;
+
+  const paneIds = tab.root ? listPanes(tab.root) : [];
+  const running = runningInPanes(s, paneIds).map((r) => r.command);
+  // Deduplicated: four panes on the same hookless shell is one fact about the tab, and
+  // saying it four times makes the dialog look like it found four problems.
+  const unobserved = [
+    ...new Set(
+      paneIds
+        .map(paneObservability)
+        .flatMap((o) => (o.kind === "unobserved" ? [o.reason] : [])),
+    ),
+  ];
+
+  if (running.length === 0 && unobserved.length === 0) {
+    s.closeTab(tabId);
+    return;
+  }
+  // The name on the strip, not the tab's own: a dialog that asked about "Shell" while
+  // the tab in front of it read "build" would be asking about a different tab.
+  s.setPendingTabClose({
+    tabId,
+    title: tabDisplayTitle(tab, s.panes),
+    running,
+    unobserved,
+  });
 }
 
 /**
@@ -1157,6 +1857,27 @@ function runAction(action: string, pane: string | null): boolean {
     case "pane.close":
       if (pane) s.removePane(pane);
       return true;
+    // The tab and everything in it, which ⌘W above cannot express: it removes one pane,
+    // and a tab with panes left keeps them. Handled even when there is no tab to close —
+    // there is no shell to hand ⇧⌘W to either.
+    case "tab.close":
+      if (s.activeTabId) requestCloseTab(s.activeTabId);
+      return true;
+    // The tab moves and the selection stays on it, so pressing ⌘⌥→ three times moves one
+    // tab three places. Acting on the tab at the new index instead would move a different
+    // tab on every press, which looks like a shuffle rather than a move.
+    //
+    // Handled at either end as well, for the reason ⇧⌘W is handled with no tab: the chord
+    // is bound, and a bound chord that sometimes reaches the shell instead sends ⌘⌥→ into
+    // whatever is running there, which is not a better answer than doing nothing.
+    case "tab.move.prev":
+    case "tab.move.next": {
+      const index = s.tabs.findIndex((t) => t.id === s.activeTabId);
+      if (index >= 0) {
+        s.moveTab(s.tabs[index]!.id, index + (action === "tab.move.next" ? 1 : -1));
+      }
+      return true;
+    }
     case "pane.focus.next":
       s.focusAdjacentPane(true);
       return true;
@@ -1196,6 +1917,10 @@ function runAction(action: string, pane: string | null): boolean {
       s.setPalette(false);
       s.setSearch(false);
       s.setSettings(false);
+      // Escape is the cancel. Left out, the close question would keep `overlayOpen`
+      // true — the terminal has given up the keyboard, so the one key that reliably
+      // dismisses a dialog would be consumed here and do nothing.
+      s.setPendingTabClose(null);
       return true;
 
     case "settings.open":
@@ -1256,12 +1981,30 @@ function runAction(action: string, pane: string | null): boolean {
     case "terminal.selectAll":
       if (pane) selectAllInPane(pane);
       return true;
+    // Movement between recorded command starts, not a scroll of a fixed distance.
+    // These used to move ten lines, which is navigation only for as long as no command
+    // prints more than ten lines — and a pane with no shell integration has no command
+    // starts at all, so it says so once rather than scrolling and calling it a jump.
+    //
+    // Handled either way: the outcome decides what is said, never whether the keystroke
+    // is consumed, and letting ⌘↑ through to the shell as well would send it a cursor
+    // key the user did not press.
     case "block.prev":
-      if (pane) scrollPane(pane, -10);
+    case "block.next": {
+      if (!pane) return true;
+      const outcome = goToBlock(pane, action === "block.next");
+      if (outcome.kind === "no-integration") {
+        // The pane's own sentence, which is also the one it raised when the shell
+        // started — so `pushNotice` recognises it and the answer stays at one entry.
+        s.pushNotice(outcome.reason);
+      } else if (outcome.kind === "no-marks") {
+        s.pushNotice(
+          "No command boundaries have been recorded in this pane yet, so there is nothing to move between.",
+        );
+      }
+      // `at-end` says nothing: the first or last command is already on screen.
       return true;
-    case "block.next":
-      if (pane) scrollPane(pane, 10);
-      return true;
+    }
 
     case "terminal.zoomIn":
       s.setAppearance({ fontSize: Math.min(s.appearance.fontSize + 1, 32) });

@@ -123,8 +123,14 @@ Block useless and the database large.
 
 `crates/terminal-core/tests/editors.rs` drives real `vim -u NONE -N` and real `less`:
 alternate-screen enter and leave, editing and writing an actual file, surviving a
-resize, enabling mouse reporting on `:set mouse=a`, Escape reaching the program, and
-correct geometry. Nothing is scripted: the binaries decide whether it passes.
+resize, keeping the screen state across the mode run `:set mouse=a` emits, Escape
+reaching the program, and correct geometry. Nothing is scripted: the binaries decide
+whether it passes.
+
+Mouse reporting itself is not decoded. Tervin tracked it for a while and nothing above
+`terminal-core` ever read it — xterm owns the pointer inside a pane, routes the click to
+the program itself, and reports the tracking mode to the UI directly — so what the PTY
+pump carried was a second copy of an answer with no question attached.
 
 ## Blocks
 

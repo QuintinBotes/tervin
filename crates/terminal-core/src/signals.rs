@@ -46,6 +46,14 @@ pub enum ShellSignal {
     /// Deliberately surfaced as a request rather than performed here: a remote
     /// host must not silently take the local clipboard.
     ClipboardWriteRequested { selection: String, bytes: Vec<u8> },
+    /// OSC 52 with `?` — the program asked to *read* the system clipboard.
+    ///
+    /// Recognised so the refusal can be said out loud. Tervin never answers one:
+    /// replying would hand the local clipboard to whatever asked, including a process
+    /// on a remote host. Nothing downstream can turn this into an answer — a reply to
+    /// the program is a `TerminalQuery`, and this is deliberately not one — so the
+    /// signal exists only to be reported, never to be honoured.
+    ClipboardReadRequested { selection: String },
     /// OSC 7373 — Tervin metadata for the current command.
     Meta { meta: CommandMeta },
     /// OSC 777;notify — a desktop notification request.
@@ -297,9 +305,11 @@ fn parse_osc52(rest: &[u8]) -> Option<ShellSignal> {
     let selection = String::from_utf8_lossy(parts[0]).to_string();
     let b64 = std::str::from_utf8(parts[1]).ok()?;
     // `?` is a read request, which Tervin never answers: replying would leak the
-    // local clipboard to whatever is running, including a remote host.
+    // local clipboard to whatever is running, including a remote host. Named rather
+    // than dropped — a refusal nobody is told about is indistinguishable from the
+    // sequence not being understood, and only one of those two is true here.
     if b64 == "?" {
-        return None;
+        return Some(ShellSignal::ClipboardReadRequested { selection });
     }
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(b64.trim())
@@ -557,10 +567,36 @@ mod tests {
     }
 
     #[test]
-    fn ignores_clipboard_read_requests() {
-        // Answering OSC 52 `?` would hand the local clipboard to whatever asked,
-        // including a remote host. Tervin never replies.
-        assert_eq!(parse(b"52;c;?"), None);
+    fn a_clipboard_read_is_named_as_a_refusal_and_never_answered() {
+        // Two claims, and the second is the one that matters.
+        //
+        // The read is recognised, so the refusal can be stated. It used to parse to
+        // `None`, which made a request Tervin deliberately declines look exactly like a
+        // sequence it had not understood — and the program went on waiting for a reply
+        // nobody had told the user about.
+        assert_eq!(
+            parse(b"52;c;?"),
+            Some(ShellSignal::ClipboardReadRequested {
+                selection: "c".to_string()
+            })
+        );
+        assert!(!matches!(
+            parse(b"52;c;?"),
+            Some(ShellSignal::ClipboardWriteRequested { .. })
+        ));
+
+        // And nothing goes back down the pty. A reply to the program is a
+        // `TerminalQuery` — the only thing the scanner collects for a caller to answer —
+        // and an OSC 52 read leaves that list empty, so there is no answer for any
+        // consumer to send. The colour-scheme query is scanned beside it because an
+        // assertion that a list is empty is worth nothing unless the list can fill.
+        let mut refused = crate::osc::OscScanner::new();
+        refused.feed(b"\x1b]52;c;?\x07");
+        assert!(refused.queries().is_empty());
+
+        let mut answerable = crate::osc::OscScanner::new();
+        answerable.feed(b"\x1b[?996n");
+        assert!(!answerable.queries().is_empty());
     }
 
     #[test]

@@ -505,6 +505,16 @@ select:focus {
 .dot-red { background: var(--tervin-red); }
 .dot-muted { background: var(--tervin-muted); }
 
+/*
+ * A result nobody has read yet — a command that finished in a tab the user was not
+ * looking at.
+ *
+ * Undoes the dimming above, and must stay after `.dot-green` to do it: both selectors
+ * carry the same weight, so the later rule is what wins. The dimming exists because a
+ * green dot is the *resting* state of a tab, which is the one thing this is not.
+ */
+.dot-unread { opacity: 1; }
+
 .tone-teal { color: var(--tervin-accent); }
 .tone-green { color: var(--tervin-green); }
 .tone-amber { color: var(--tervin-amber); }
@@ -775,4 +785,66 @@ kbd {
 
 .xterm .xterm-viewport {
   scrollbar-width: thin;
+}
+
+/* ---------------------------------------------------------------- bell */
+
+/*
+ * The visual bell.
+ *
+ * `data-bell` is set by `TerminalPane` for `BELL_PULSE_MS` and removed again; the
+ * attribute owns the timing, and everything here is what it looks like while it is on.
+ *
+ * An inset shadow rather than a border or an outline. A border changes the box, and the
+ * box is what xterm measures its grid from — a one-pixel border appearing for a fifth of
+ * a second would reflow the terminal and tell the shell it had been resized, twice. An
+ * outline would sit outside the pane and overlap its neighbour's.
+ *
+ * The colour is the accent, which is the same line the focused pane already draws. A
+ * bell is not an error and must not borrow the red that means one.
+ */
+.terminal-surface[data-bell] {
+  box-shadow: inset 0 0 0 1px var(--tervin-accent);
+}
+
+/*
+ * The fade, and why it is guarded rather than left to the blanket rule above.
+ *
+ * The `prefers-reduced-motion: reduce` block sets `animation-duration: 0.01ms`, which
+ * for a fade whose final keyframe is a *transparent* border would finish in one frame
+ * and leave nothing to see. The mark would then be timed by the attribute alone — which
+ * is exactly what the rule above provides, and why the animation lives here instead:
+ * under reduced motion the border simply holds for the same 180ms and then goes.
+ *
+ * 180ms mirrors `BELL_PULSE_MS` in `TerminalPane.tsx`, which is the authority.
+ * `app.bell.dom.test.tsx` fails if the two disagree: an animation outlasting the
+ * attribute would snap the border back to full strength on its way out.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .terminal-surface[data-bell] {
+    animation: bell-pulse 180ms ease-out 1;
+  }
+}
+
+@keyframes bell-pulse {
+  from {
+    box-shadow: inset 0 0 0 1px var(--tervin-accent);
+  }
+  to {
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+}
+
+/* ------------------------------------------------------------- tab close */
+
+/*
+ * The ✕ on a tab.
+ *
+ * Here rather than beside the rest of the tab's styles, which are inline in `App.tsx`:
+ * a style attribute cannot express a hover, and a control that does not change under
+ * the pointer reads as decoration. Whether it is shown at all is decided in App — that
+ * depends on which tab is selected, which CSS cannot see.
+ */
+[data-tab-close]:hover {
+  color: var(--tervin-ink);
 }

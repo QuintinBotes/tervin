@@ -87,11 +87,6 @@ pub enum PrivateMode {
     BracketedPaste,
     /// 1004 — focus reporting.
     FocusReporting,
-    /// 1000 / 1002 / 1003 / 1006 — mouse reporting.
-    ///
-    /// Tracked so a click can be routed to the program rather than starting a
-    /// selection.
-    MouseReporting,
     /// 2031 — colour-scheme change notification.
     ///
     /// An application asks to be told when the terminal's background goes light or
@@ -392,8 +387,12 @@ impl OscScanner {
                 2026 => PrivateMode::SynchronizedOutput,
                 2004 => PrivateMode::BracketedPaste,
                 1004 => PrivateMode::FocusReporting,
-                1000 | 1002 | 1003 | 1006 => PrivateMode::MouseReporting,
                 2031 => PrivateMode::ColorSchemeUpdates,
+                // Mouse reporting — 1000, 1002, 1003, 1006 — is deliberately not among
+                // these. It was tracked here and read by nothing above this crate: xterm
+                // owns the pointer inside a pane, routes a click to the program on its
+                // own, and tells the UI the tracking mode directly, so a second copy of
+                // the answer arriving through the PTY pump had no question to answer.
                 _ => continue,
             };
             self.mode_changes.push(ModeChange {
@@ -624,6 +623,20 @@ mod tests {
         let mut s = OscScanner::new();
         s.feed_indexed(b"\x1b[?9999h");
         assert!(s.mode_changes().is_empty());
+    }
+
+    #[test]
+    fn mouse_reporting_is_skipped_without_taking_its_neighbours_with_it() {
+        // Every full-screen program sets these — `vim` on `:set mouse=a`, `htop` on
+        // start — usually in the same sequence as the alternate screen. Not decoding
+        // them has to mean "no mode change", never "stop reading this sequence": a
+        // consumer that missed 1049 here would keep capturing a screenful of redraws
+        // into a Block.
+        let mut s = OscScanner::new();
+        s.feed_indexed(b"\x1b[?1000;1006;1049h");
+
+        let modes: Vec<PrivateMode> = s.mode_changes().iter().map(|c| c.mode).collect();
+        assert_eq!(modes, vec![PrivateMode::AlternateScreen]);
     }
 
     #[test]

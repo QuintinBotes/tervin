@@ -22,7 +22,7 @@
  * survive being wrong.
  */
 
-import { deserialise, leaf, listPanes, serialise, type PaneNode } from "./panes";
+import { deserialise, listPanes, serialise, type PaneNode } from "./panes";
 
 /** The current snapshot format. Bumped when a change would misread an old file. */
 export const SESSION_VERSION = 1;
@@ -44,6 +44,16 @@ export interface SavedPane {
 
 export interface SavedTab {
   title: string;
+  /**
+   * True when the title was typed rather than taken from the program in the pane.
+   *
+   * Optional, and written only when set. A snapshot from before tabs could be renamed
+   * has no such field, and reading its absence as "not pinned" is the correct reading
+   * of a file that never recorded a pin — which is why `SESSION_VERSION` does not move
+   * for this. The alternative, refusing to restore the layout at all, would lose four
+   * panes over a boolean.
+   */
+  titlePinned?: boolean;
   /** The split tree, as `panes.serialise` writes it. */
   tree: string;
   activePaneId: string | null;
@@ -62,6 +72,7 @@ export interface SnapshotSource {
   tabs: Array<{
     id: string;
     title: string;
+    titlePinned: boolean;
     root: PaneNode | null;
     activePaneId: string | null;
   }>;
@@ -109,6 +120,9 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
     ids.forEach((id) => kept.add(id));
     tabs.push({
       title: tab.title,
+      // Written only when true, for the same reason `program` and `remote` are: a
+      // snapshot of tabs nobody has renamed stays small and readable.
+      ...(tab.titlePinned ? { titlePinned: true } : {}),
       tree: serialise(pruned),
       activePaneId:
         tab.activePaneId && ids.includes(tab.activePaneId) ? tab.activePaneId : (ids[0] ?? null),
@@ -188,6 +202,11 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
       if (typeof t.tree !== "string") continue;
       tabs.push({
         title: typeof t.title === "string" && t.title ? t.title : "Shell",
+        // `=== true` rather than a truthiness test: this file is read from disk on
+        // every launch and is exactly the kind of input that arrives wrong. Anything
+        // that is not the boolean the writer wrote means no pin was recorded, and a
+        // tab that follows its pane is the recoverable end of that.
+        ...(t.titlePinned === true ? { titlePinned: true } : {}),
         tree: t.tree,
         activePaneId: typeof t.activePaneId === "string" ? t.activePaneId : null,
       });
@@ -218,6 +237,7 @@ export interface RestoredPane extends SavedPane {
 
 export interface RestoredTab {
   title: string;
+  titlePinned: boolean;
   root: PaneNode;
   activePaneId: string | null;
   paneIds: string[];
@@ -267,6 +287,7 @@ export function planRestore(
     const activeSaved = tab.activePaneId ? created.get(tab.activePaneId) : undefined;
     tabs.push({
       title: tab.title,
+      titlePinned: tab.titlePinned === true,
       root,
       activePaneId:
         activeSaved && idsInTab.includes(activeSaved.newId)
@@ -286,9 +307,4 @@ export function planRestore(
     panes,
     activeTabIndex: Math.min(Math.max(0, snapshot.activeTabIndex), Math.max(0, tabs.length - 1)),
   };
-}
-
-/** A single-pane tab, for the fallback when there is nothing to restore. */
-export function singlePaneTab(paneId: string, title: string): RestoredTab {
-  return { title, root: leaf(paneId), activePaneId: paneId, paneIds: [paneId] };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expandSelection, findLinks, pasteNeedsConfirmation } from "./links";
+import { findLinks, pasteNeedsConfirmation } from "./links";
 
 const kinds = (line: string) => findLinks(line).map((l) => l.kind);
 const texts = (line: string) => findLinks(line).map((l) => l.text);
@@ -119,38 +119,6 @@ describe("findLinks", () => {
     expect(findLinks("")).toHaveLength(0);
     // Beyond the scan cap the line still renders; it just carries no links.
     expect(findLinks("a/b.rs ".repeat(2000))).toHaveLength(0);
-  });
-});
-
-describe("expandSelection", () => {
-  it("expands to a whole path rather than a dotted fragment", () => {
-    const line = "edit crates/auth/src/token.rs now";
-    const index = line.indexOf("token");
-    const { start, end } = expandSelection(line, index);
-    expect(line.slice(start, end)).toBe("crates/auth/src/token.rs");
-  });
-
-  it("expands to a whole url", () => {
-    const line = "open https://example.com/a/b?c=1 please";
-    const { start, end } = expandSelection(line, line.indexOf("example"));
-    expect(line.slice(start, end)).toBe("https://example.com/a/b?c=1");
-  });
-
-  it("expands to a word when there is no link", () => {
-    const line = "the quick brown fox";
-    const { start, end } = expandSelection(line, line.indexOf("quick"));
-    expect(line.slice(start, end)).toBe("quick");
-  });
-
-  it("selects a single separator when the cursor is on one", () => {
-    const line = "a b";
-    expect(expandSelection(line, 1)).toEqual({ start: 1, end: 2 });
-  });
-
-  it("is safe at the boundaries", () => {
-    expect(expandSelection("abc", -1)).toEqual({ start: -1, end: -1 });
-    expect(expandSelection("abc", 99)).toEqual({ start: 99, end: 99 });
-    expect(expandSelection("", 0)).toEqual({ start: 0, end: 0 });
   });
 });
 

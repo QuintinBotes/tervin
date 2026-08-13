@@ -46,9 +46,14 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
   const [tags, setTags] = useState<string[]>([]);
 
   const blockCount = s.blocks.length;
+  const runningCount = Object.keys(s.runningBlocks).length;
 
   // The tag vocabulary comes from what has actually been tagged. Offering a fixed set
-  // would invite tags nobody uses.
+  // would invite tags nobody uses — and today it comes back empty, because nothing in
+  // the interface writes a tag yet: the column, the query and `block_set_tags` are all
+  // real, and the control that would call it has not been built. So this row renders
+  // nothing on a fresh install, which is the honest rendering of an empty vocabulary and
+  // not a filter that has stopped working.
   useEffect(() => {
     void api.blockTagsAll().then(setTags).catch(() => {});
   }, [blockCount]);
@@ -106,9 +111,20 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
           <div className="panel-header">
             <span className="label">Commands</span>
             <span className="meta truncate grow">
-              {s.blocks.length === 0
-                ? "Nothing captured yet"
-                : `${s.blocks.length} block${s.blocks.length === 1 ? "" : "s"}`}
+              {/* The running count is named separately rather than added in. A Block is
+                  written when it finishes, so a running command is in neither the query
+                  nor the number it produced — folding it into one total would make the
+                  header disagree with the rows underneath it. */}
+              {[
+                s.blocks.length === 0
+                  ? runningCount === 0
+                    ? "Nothing captured yet"
+                    : null
+                  : `${s.blocks.length} block${s.blocks.length === 1 ? "" : "s"}`,
+                runningCount > 0 ? `${runningCount} running` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
           </div>
 

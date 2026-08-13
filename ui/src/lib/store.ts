@@ -62,12 +62,38 @@ export type InspectorTab =
 /** A pane in the terminal canvas. */
 export interface Pane {
   id: string;
+  /**
+   * What this pane was opened as — "Shell", or the host of an SSH session.
+   *
+   * Fixed at creation and saved with the session. It is the label, not the title: what
+   * the program *currently* calls itself is `oscTitle`.
+   */
   title: string;
+  /**
+   * The name the program in this pane gave itself, via OSC 0 or OSC 2.
+   *
+   * Absent until something in the pane sets one, and absent again when a program
+   * clears it — which is not the same as a program naming itself the empty string, and
+   * is why the tab falls back to its own name rather than going blank.
+   *
+   * Deliberately not in `SavedPane`, for the reason `bell` is not: it belongs to a
+   * process that will not exist after a restart, and restoring it would have a fresh
+   * shell wearing the name of a dead one until it happened to set its own.
+   */
+  oscTitle?: string;
   cwd: string;
   /** Set when this pane hosts an agent rather than a shell. */
   threadId: string | null;
   exited: boolean;
   exitCode: number | null;
+  /**
+   * Something in this pane rang the terminal bell while the pane was not focused.
+   *
+   * Attention, not history: it is set by `markPaneBell` and cleared the moment the
+   * pane or its tab is selected, and it is deliberately absent from `SavedPane` —
+   * a bell that rang before the last quit is not something to come back to.
+   */
+  bell: boolean;
   /**
    * Program to run instead of the user's shell.
    *
@@ -101,12 +127,148 @@ export interface Pane {
  */
 export interface Tab {
   id: string;
+  /**
+   * The tab's own name: what it is called when nothing in it says otherwise, and what
+   * it is called permanently once `titlePinned` is set.
+   */
   title: string;
+  /**
+   * Someone typed this tab's name, so no program may change it.
+   *
+   * Persisted, because a rename that survives until the next launch and then quietly
+   * reverts is worse than no rename at all. Cleared by renaming to an empty name,
+   * which is the only way back to following the panes.
+   */
+  titlePinned: boolean;
   /** Null only between creating a tab and opening its first pane. */
   root: PaneNode | null;
   activePaneId: string | null;
   /** Set when one pane is zoomed to fill the tab. */
   zoomedPaneId: string | null;
+}
+
+/**
+ * What a tab is called on screen.
+ *
+ * Three sources, in the order they win. A pinned name is the user's and outranks
+ * everything. Otherwise the tab wears the title of the pane it is focused on — following
+ * focus rather than picking a winner, because in a split two shells retitle themselves
+ * independently and a tab that showed whichever spoke last would flicker between them.
+ * Failing both, the tab's own name, which is what a pane that has never named itself
+ * leaves it with.
+ */
+export function tabDisplayTitle(tab: Tab, panes: Record<string, Pane>): string {
+  if (tab.titlePinned) return tab.title;
+  const active = tab.activePaneId ? panes[tab.activePaneId] : undefined;
+  return active?.oscTitle ?? tab.title;
+}
+
+/**
+ * A command Tervin has seen start and has not seen end.
+ *
+ * Live state, never persisted and never read back from the database. A Block is only
+ * written on completion — deliberately, because a row saying "running" that outlives
+ * the process that was running is a lie the next launch cannot detect — so this is the
+ * only place a running command exists, and it exists for exactly as long as Tervin can
+ * still observe the pane it is in.
+ */
+export interface RunningBlock {
+  /** The Block id, which is what `block://finished` names. */
+  blockId: string;
+  /** The *store's* pane id, resolved by the pane that saw the event. */
+  paneId: string;
+  command: string;
+  /** `Date.now()` when the start arrived, for elapsed time. */
+  startedAt: number;
+}
+
+/**
+ * A command that finished somewhere the user was not looking.
+ *
+ * Also live state. It exists between the finish arriving and the pane being shown, which
+ * is the window in which nothing else in the workspace would say the command is over.
+ */
+export interface FinishedBlock {
+  blockId: string;
+  /** The *store's* pane id, carried over from the running entry this replaced. */
+  paneId: string;
+  command: string;
+  /**
+   * What the Block engine concluded, passed straight through.
+   *
+   * Not re-derived from an exit code here: the tab's marker and the Block's own row have
+   * to agree, and two places deciding what "failed" means is how they stop agreeing.
+   */
+  status: api.BlockStatus;
+}
+
+/**
+ * A program's OSC 52 clipboard write, waiting on an answer.
+ *
+ * Held as its own list rather than as a notice, because a notice is a sentence and this
+ * is a question: it needs two buttons and a way to remember the answer. The bytes are
+ * already here, so answering it needs no round trip to the backend — the write is
+ * `navigator.clipboard.writeText`, performed only once someone has said yes.
+ */
+export interface ClipboardRequest {
+  /** This request, so an answer names one row rather than an index that has moved. */
+  id: string;
+  /** The *store's* pane id, resolved by the pane that saw the event. */
+  paneId: string;
+  /** Whatever OSC 7 last said about that pane's shell, or `local`. */
+  host: string;
+  /** The OSC 52 selection target: `c` for the clipboard, `p` for the X primary. */
+  selection: string;
+  text: string;
+  /** Length in bytes, which stops being `text.length` as soon as the payload is not ASCII. */
+  bytes: number;
+}
+
+/**
+ * Pending clipboard questions kept at once.
+ *
+ * A program in a loop can emit OSC 52 as fast as it can write, and an unbounded list
+ * would push the whole workspace off the bottom of the window. The oldest goes when the
+ * cap is reached, which is the safe direction: a request that was never answered wrote
+ * nothing, so dropping it denies it. Eight because the rail is a few rows before it
+ * stops being a rail, and nobody answers a ninth question about the same program.
+ */
+const MAX_CLIPBOARD_REQUESTS = 8;
+
+/** Settings key holding the hosts whose clipboard writes were answered "always". */
+const CLIPBOARD_HOSTS_KEY = "clipboardAllowedHosts";
+
+/**
+ * How to name a host in a sentence.
+ *
+ * The builder writes `local` when OSC 7 never said otherwise, and "always allow from
+ * local" reads like the name of a machine somebody has. The rest are real hostnames and
+ * are said as they arrived.
+ */
+export function describeHost(host: string): string {
+  return host === "local" ? "this machine" : host;
+}
+
+/**
+ * A tab close waiting on an answer, and the evidence that made it worth asking.
+ *
+ * A snapshot rather than a live view. The question was raised for a reason, and a
+ * reason that rewrites itself while the dialog is up — a command finishing a second
+ * after the question appeared — would leave the user answering something they were
+ * never asked.
+ *
+ * The two lists are different kinds of statement and are shown as such. `running` is
+ * something Tervin saw: a command started in this tab and no end for it. `unobserved`
+ * is the absence of a way to see at all, which is not the same as seeing nothing.
+ */
+export interface TabClose {
+  tabId: string;
+  /** The tab's title as it read when the question was asked. */
+  title: string;
+  /** Commands seen start in this tab and not seen end, oldest first. */
+  running: string[];
+  /** Once per distinct reason a pane here cannot be observed, in that pane's own words. */
+  unobserved: string[];
 }
 
 /** Typography and terminal behaviour, persisted to the workspace database. */
@@ -119,6 +281,33 @@ export interface Appearance {
   cursorStyle: "block" | "underline" | "bar";
   cursorBlink: boolean;
   copyOnSelect: boolean;
+  /**
+   * Show a program's bell: a pulse on the pane border, and a marker on the tab when
+   * the pane that rang was not the focused one.
+   *
+   * On by default. A bell is a program asking for attention — `read` waiting on input,
+   * a build finishing, a completion with nothing to complete — and a terminal that
+   * discards it silently is losing a message the program deliberately sent.
+   */
+  visualBell: boolean;
+  /**
+   * Play a short tone on the bell.
+   *
+   * Off by default, and that is not timidity: a shell rings on every ambiguous
+   * completion, so an audible bell on by default would make ordinary typing beep.
+   * Someone who wants it knows they want it.
+   */
+  audibleBell: boolean;
+  /**
+   * What happens when a program asks to write the system clipboard through OSC 52.
+   *
+   * `ask` by default, and there is deliberately no third value. An `allow` here would
+   * hand the clipboard to anything running in any pane — including a process on a
+   * remote host, which is the case OSC 52 exists for and the one the refusal was
+   * written for. An "always allow" answered about a named machine is a decision
+   * somebody made about that machine; a global default is not, so it is not offered.
+   */
+  clipboardWrites: "ask" | "deny";
   /** Blocks are shown as structured units, or the pane runs continuous. */
   blocksEnabled: boolean;
   /** Lines of live scrollback held per pane. */
@@ -188,6 +377,9 @@ export const DEFAULT_APPEARANCE: Appearance = {
   cursorStyle: "block",
   cursorBlink: true,
   copyOnSelect: false,
+  visualBell: true,
+  audibleBell: false,
+  clipboardWrites: "ask",
   blocksEnabled: true,
   scrollback: 10_000,
   wordSeparators: " ()[]{}',\"`;<>",
@@ -200,6 +392,56 @@ export const DEFAULT_APPEARANCE: Appearance = {
   newButtonAction: "tab",
   restoreSession: true,
 };
+
+/**
+ * Clear the bell marker on the named panes.
+ *
+ * Returns the same object when nothing was marked, which is the overwhelmingly common
+ * case: every click on a pane and every tab selection runs through here, and a new
+ * `panes` object each time would rerender every pane in the workspace for nothing.
+ */
+function withoutBell(
+  panes: Record<string, Pane>,
+  paneIds: string[],
+): Record<string, Pane> {
+  const marked = paneIds.filter((id) => panes[id]?.bell);
+  if (marked.length === 0) return panes;
+  const next = { ...panes };
+  for (const id of marked) next[id] = { ...next[id]!, bell: false };
+  return next;
+}
+
+/** Drop the finished-command markers for the named panes. Same identity rule as above. */
+function withoutFinished(
+  finished: Record<string, FinishedBlock>,
+  paneIds: string[],
+): Record<string, FinishedBlock> {
+  const marked = paneIds.filter((id) => finished[id]);
+  if (marked.length === 0) return finished;
+  const next = { ...finished };
+  for (const id of marked) delete next[id];
+  return next;
+}
+
+/**
+ * The panes the user can actually see right now.
+ *
+ * Empty unless the terminal surface is the one on screen. Panes stay mounted behind
+ * History, Plan, Agents and Review — hidden rather than unmounted, because unmounting one
+ * closes its PTY and a command that dies when you look away is not a background command —
+ * so "mounted" stopped being the same question as "visible", and every marker that exists
+ * to say *you cannot see this* has to ask the second one.
+ */
+function visiblePanes(state: WorkspaceState): string[] {
+  if (state.surface !== "terminal") return [];
+  const tab = state.tabs.find((t) => t.id === state.activeTabId);
+  // A zoom hides this tab's other panes and is not subtracted here, so a marker for one
+  // of them can be answered by a tab the user cannot actually see the pane in. Left that
+  // way on purpose: `setActiveTab` clears a whole tab's markers for the same reason, and
+  // splitting the two rules apart would mean a sibling's dot staying lit on the tab in
+  // front of the user with no way to reach it except unzooming.
+  return tab?.root ? listPanes(tab.root) : [];
+}
 
 /**
  * Whether anything is layered over the workspace.
@@ -218,6 +460,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.savedCommandsOpen ||
     state.commandHistoryOpen ||
     state.directoryJumpOpen ||
+    state.pendingTabClose !== null ||
     state.pendingApprovals.length > 0
   );
 }
@@ -243,6 +486,14 @@ interface WorkspaceState {
   tabs: Tab[];
   panes: Record<string, Pane>;
   activeTabId: string | null;
+  /**
+   * A tab whose close is waiting on an answer, or null.
+   *
+   * Held here rather than in `App`'s own state because both routes to it are outside
+   * React's tree: the ✕ in the strip and `runAction`, which the window key handler
+   * calls with nothing but the store.
+   */
+  pendingTabClose: TabClose | null;
 
   // data
   appearance: Appearance;
@@ -250,6 +501,39 @@ interface WorkspaceState {
   gitStatus: api.RepoStatus | null;
   blocks: api.BlockSummary[];
   blockFilter: api.BlockFilter;
+  /**
+   * Commands still running, keyed by Block id.
+   *
+   * Separate from `blocks` rather than merged into it, because the two have different
+   * lifetimes and different truth conditions: `blocks` is a query result from SQLite and
+   * every row in it is finished, while this is a live registry that only holds what a
+   * mounted pane is still watching.
+   */
+  runningBlocks: Record<string, RunningBlock>;
+  /**
+   * Commands that finished while their pane was not on screen, keyed by pane id.
+   *
+   * The other half of backgrounding a command: a tab that only marks itself while the
+   * work is in flight goes back to looking untouched the moment it finishes, so the only
+   * way to learn the result is to return and look — which is the trip that backgrounding
+   * it was supposed to save.
+   *
+   * One entry per pane, latest wins. The tab strip has a single marker per tab and the
+   * newest result is the one that has not been read; a queue of them would be a list with
+   * nowhere to render it.
+   */
+  finishedBlocks: Record<string, FinishedBlock>;
+  /** Clipboard writes waiting on an answer, oldest first. */
+  clipboardRequests: ClipboardRequest[];
+  /**
+   * Hosts whose clipboard writes were answered "always allow". Persisted.
+   *
+   * A list of named machines rather than a global switch, and that is the whole design:
+   * a blanket allow would hand the clipboard to anything running anywhere, including
+   * the remote host this sequence most often arrives from. Ticking a box about
+   * `build-server-07` is a decision someone made about `build-server-07`.
+   */
+  clipboardAllowedHosts: string[];
   agents: api.AgentsOverview | null;
   /** Null until discovery answers, and stays null if it never does. */
   agentsDiscovery: api.AgentsDiscovery | null;
@@ -358,6 +642,30 @@ interface WorkspaceActions {
   setActivePane: (paneId: string) => void;
   addTab: () => string;
   setActiveTab: (tabId: string) => void;
+  /**
+   * Close a tab and every pane in it.
+   *
+   * Unconditional: whether to ask first is a question about what Tervin can see in the
+   * tab, and it is answered by the caller — `requestCloseTab` in `App.tsx` — so that this
+   * stays the one way a tab actually goes away, whichever route asked for it.
+   */
+  closeTab: (tabId: string) => void;
+  /**
+   * Move a tab to a position in the strip.
+   *
+   * The array is the order, and it is the only copy of it: `TabStrip` maps over `tabs`,
+   * `buildSnapshot` walks the same array, and the saved active index is a `findIndex`
+   * into it. So splicing here is the whole of a reorder — including the part that
+   * survives a restart — with no second ordering to keep in step.
+   *
+   * `toIndex` is clamped rather than rejected, because both callers compute an index
+   * that can fall outside: a drop past the last tab, and a keyboard move at either end.
+   * Clamping is what makes the chord stop at the end of the strip instead of wrapping,
+   * which would move a tab the length of the strip on one keystroke.
+   */
+  moveTab: (tabId: string, toIndex: number) => void;
+  /** Raise or dismiss the close question. Null dismisses; the tab stays. */
+  setPendingTabClose: (pending: TabClose | null) => void;
   /** Split the focused pane, returning the id the new pane should use. */
   splitFocusedPane: (direction: SplitDirection, newPane: Pane) => void;
   resizeFocusedSplit: (splitId: string, dividerIndex: number, delta: number) => void;
@@ -366,6 +674,15 @@ interface WorkspaceActions {
   toggleZoom: () => void;
   markPaneExited: (paneId: string, exitCode: number | null) => void;
   /**
+   * A pane rang the bell.
+   *
+   * The decision about whether that deserves a marker is made here rather than in the
+   * pane, because the pane knows it is unfocused but not whether its tab is the one on
+   * screen — and a bell in the pane the user is already watching needs no second
+   * signal, it has just pulsed its own border.
+   */
+  markPaneBell: (paneId: string) => void;
+  /**
    * A pane changed directory.
    *
    * The backend has emitted `pane://cwd` since Blocks existed and nothing listened, so a
@@ -373,6 +690,25 @@ interface WorkspaceActions {
    * the wrong directory in a session, and made per-pane completion impossible.
    */
   setPaneCwd: (paneId: string, cwd: string) => void;
+  /**
+   * The program in a pane named itself, through OSC 0 or OSC 2.
+   *
+   * `paneId` is the store's, not the backend's — see `noteBlockStarted` below for why
+   * that distinction has already cost this codebase a working feature.
+   *
+   * An empty title clears the name rather than setting a blank one: a program that
+   * writes `\033]0;\007` is putting the title back, not renaming the tab to nothing.
+   */
+  setPaneTitle: (paneId: string, title: string) => void;
+  /**
+   * Name a tab, and pin the name.
+   *
+   * Pinning is the point: an unpinned tab follows whatever the program in its pane
+   * calls itself, so a rename that did not pin would survive until the next prompt.
+   * An empty name is the way back — it drops the pin and the tab follows its panes
+   * again, which is otherwise a state with no route out of it.
+   */
+  renameTab: (tabId: string, title: string) => void;
 
   setAppearance: (patch: Partial<Appearance>) => void;
   loadAppearance: () => Promise<void>;
@@ -380,6 +716,62 @@ interface WorkspaceActions {
   refreshEnvironment: () => Promise<void>;
   refreshGit: () => Promise<void>;
   refreshBlocks: (filter?: api.BlockFilter) => Promise<void>;
+  /**
+   * A command started in a pane.
+   *
+   * `paneId` is the store's, not the backend's: the two are different strings, and only
+   * the pane component holds both. Passing the wrong one would register a running Block
+   * against a pane that does not exist, and the tab would never be marked.
+   */
+  noteBlockStarted: (paneId: string, blockId: string, command: string) => void;
+  /**
+   * A command ended, however it ended. The persisted row is what carries it from here.
+   *
+   * `status` is the Block engine's verdict, taken from the event rather than worked out
+   * again: it is what the tab's marker reports while the pane it happened in is out of
+   * sight, and a second opinion about the same command is a second opinion to disagree.
+   */
+  noteBlockFinished: (blockId: string, status: api.BlockStatus) => void;
+  /**
+   * Forget everything this pane had running.
+   *
+   * Called when its shell exits and when its terminal goes away, because both mean the
+   * same thing: Tervin can no longer see what that command is doing. Without this a pane
+   * killed mid-command would show it running for the rest of the session.
+   */
+  clearRunningBlocks: (paneId: string) => void;
+
+  /**
+   * A program asked to write the system clipboard.
+   *
+   * Decides between the three outcomes rather than always queueing: the setting may say
+   * deny, the host may already have been answered "always", and only what is left is a
+   * question. All three say what happened — a clipboard that changes with no trace, and
+   * a request refused in silence, are both worse than a line in the rail.
+   *
+   * `paneId` is the store's, resolved by the pane that saw the event, for the same
+   * reason `noteBlockStarted` takes the store's.
+   */
+  requestClipboardWrite: (request: Omit<ClipboardRequest, "id">) => void;
+  /**
+   * Answer one request, and optionally remember the answer for its host.
+   *
+   * `remember` only ever records an allow. There is no remembered deny, because a
+   * remembered deny and the `deny` setting are the same thing said twice, and the
+   * setting is the one with a control that can undo it.
+   */
+  answerClipboardRequest: (id: string, allow: boolean, remember: boolean) => void;
+  /** Drop a host's standing permission. The undo for "always allow", without which it is a grant with no exit. */
+  forgetClipboardHost: (host: string) => void;
+  /**
+   * Say that a clipboard *read* was refused.
+   *
+   * Not a request, and never rendered as one: there is no answer to offer. Tervin does
+   * not reply to OSC 52 reads at all, and this exists so the program's silence has a
+   * stated reason instead of looking like a terminal that did not understand.
+   */
+  noteClipboardReadRefused: (host: string) => void;
+
   refreshAgents: () => Promise<void>;
   refreshApprovals: () => Promise<void>;
   setActiveProfile: (id: string) => void;
@@ -436,6 +828,30 @@ interface WorkspaceActions {
 const APPEARANCE_KEY = "appearance";
 
 /**
+ * Put text on the system clipboard, having been told to, and say whether it landed.
+ *
+ * One function, so the two routes here — a request answered by hand, and one from a host
+ * that was already answered "always" — cannot drift into doing different things.
+ *
+ * The answer is the point. A webview refuses `writeText` while its window is not focused,
+ * which is precisely the situation an OSC 52 write from a background build arrives in, so
+ * "a program asked" and "the clipboard changed" are two different facts. This was
+ * fire-and-forget, and the rail asserted the second one having only observed the first.
+ */
+async function writeSystemClipboard(text: string): Promise<boolean> {
+  const clipboard = navigator.clipboard;
+  // Absent where the webview never exposed one. Awaiting the `undefined` that
+  // `clipboard?.writeText(…)` returns would resolve, and read as a write that worked.
+  if (!clipboard) return false;
+  try {
+    await clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Tell the backend whether the current theme is dark, so programs in a pane can be
  * answered and, if they asked, told when it changes.
  *
@@ -459,8 +875,10 @@ const nextTabId = () => `tab-${++tabCounter}`;
  *
  * Cuts at a word boundary rather than mid-word, and collapses whitespace so a
  * pasted multi-line prompt does not become a title with newlines in it.
+ *
+ * Not exported: the one caller is the Thread title below.
  */
-export function summarise(text: string, max: number): string {
+function summarise(text: string, max: number): string {
   const flat = text.replace(/\s+/g, " ").trim();
   if (flat.length <= max) return flat;
   const cut = flat.slice(0, max);
@@ -485,12 +903,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   tabs: [],
   panes: {},
   activeTabId: null,
+  pendingTabClose: null,
 
   appearance: DEFAULT_APPEARANCE,
   environment: null,
   gitStatus: null,
   blocks: [],
   blockFilter: { limit: 200 },
+  runningBlocks: {},
+  finishedBlocks: {},
+  clipboardRequests: [],
+  clipboardAllowedHosts: [],
   agents: null,
   agentsDiscovery: null,
   activeModel: "",
@@ -510,7 +933,22 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   // ---------------------------------------------------------------- layout
 
-  setSurface: (surface) => set({ surface }),
+  setSurface: (surface) =>
+    set((s) => {
+      // Coming back to the panes answers the markers that were only there because the
+      // panes could not be seen — the same answer selecting a tab gives, arriving through
+      // the other door. Without this a bell rung while History was open could only be
+      // cleared by clicking a tab that was already selected.
+      //
+      // Asked of the state as it is about to be, so it is the same question the marking
+      // code asks rather than a second copy of it that can drift.
+      const shown = visiblePanes({ ...s, surface });
+      return {
+        surface,
+        panes: withoutBell(s.panes, shown),
+        finishedBlocks: withoutFinished(s.finishedBlocks, shown),
+      };
+    }),
 
   setListColumnWidth: (width) => {
     // Clamped so a drag can never leave the list unusable or the detail pane
@@ -613,6 +1051,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     const tabs: Tab[] = plan.tabs.map((tab) => ({
       id: nextTabId(),
       title: tab.title,
+      titlePinned: tab.titlePinned,
       root: tab.root,
       activePaneId: tab.activePaneId,
       zoomedPaneId: null,
@@ -633,6 +1072,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           {
             id,
             title: pane.title,
+            titlePinned: false,
             root: leaf(pane.id),
             activePaneId: pane.id,
             zoomedPaneId: null,
@@ -655,6 +1095,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         tabs.push({
           id,
           title: pane.title,
+          titlePinned: false,
           root: leaf(pane.id),
           activePaneId: pane.id,
           zoomedPaneId: null,
@@ -681,6 +1122,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     set((s) => {
       const panes = { ...s.panes };
       delete panes[paneId];
+      // A pane that no longer exists cannot be observed, so nothing it started can still
+      // be reported as running. The pane component clears this too, on unmount; doing it
+      // here as well means the store stays consistent without depending on the order
+      // React happens to tear things down in.
+      const runningBlocks = Object.fromEntries(
+        Object.entries(s.runningBlocks).filter(([, r]) => r.paneId !== paneId),
+      );
+      // A result kept for a pane that is gone can never be shown or answered: the tab it
+      // would have marked no longer contains that pane.
+      const finishedBlocks = withoutFinished(s.finishedBlocks, [paneId]);
+      // For the same reason, and one more: the row names a pane the user can no longer
+      // look at to decide, so the question has stopped being answerable. Leaving it
+      // would offer an Allow button for a program that has already gone.
+      const clipboardRequests = s.clipboardRequests.filter((r) => r.paneId !== paneId);
 
       const tabs = s.tabs
         .map((tab) => {
@@ -702,6 +1157,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return {
         panes,
         tabs,
+        runningBlocks,
+        finishedBlocks,
+        clipboardRequests,
+        // A question about a tab that has just gone cannot be answered, and leaving it
+        // set would keep `overlayOpen` true with nothing on screen — the terminal would
+        // give up the keyboard to a dialog nobody can see.
+        pendingTabClose:
+          s.pendingTabClose && !tabs.some((t) => t.id === s.pendingTabClose!.tabId)
+            ? null
+            : s.pendingTabClose,
         activeTabId: tabs.some((t) => t.id === s.activeTabId)
           ? s.activeTabId
           : (tabs[0]?.id ?? null),
@@ -718,6 +1183,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       activeTabId:
         s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId))?.id ??
         s.activeTabId,
+      // Looking at the pane is the acknowledgement. Only this one: a sibling that rang
+      // while you were elsewhere is still unread.
+      panes: withoutBell(s.panes, [paneId]),
     })),
 
   addTab: () => {
@@ -725,14 +1193,87 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     set((s) => ({
       tabs: [
         ...s.tabs,
-        { id, title: "Shell", root: null, activePaneId: null, zoomedPaneId: null },
+        {
+          id,
+          title: "Shell",
+          titlePinned: false,
+          root: null,
+          activePaneId: null,
+          zoomedPaneId: null,
+        },
       ],
       activeTabId: id,
     }));
     return id;
   },
 
-  setActiveTab: (activeTabId) => set({ activeTabId }),
+  closeTab: (tabId) =>
+    set((s) => {
+      const tab = s.tabs.find((t) => t.id === tabId);
+      if (!tab) return {};
+
+      // The panes go with it, and they have to go from here: dropping the tab is what
+      // unmounts them, `TerminalPane`'s cleanup closes the PTY on unmount, and a pane
+      // record left behind would then describe a shell that has already ended — visible
+      // to the status rail and saved into the next session.
+      const ids = tab.root ? listPanes(tab.root) : [];
+      const panes = { ...s.panes };
+      for (const id of ids) delete panes[id];
+      const runningBlocks = Object.fromEntries(
+        Object.entries(s.runningBlocks).filter(([, r]) => !ids.includes(r.paneId)),
+      );
+
+      const tabs = s.tabs.filter((t) => t.id !== tabId);
+      return {
+        tabs,
+        panes,
+        runningBlocks,
+        // Whatever raised the question, it has been answered by the tab going away.
+        pendingTabClose: s.pendingTabClose?.tabId === tabId ? null : s.pendingTabClose,
+        // The same fallback `removePane` uses: keep the selection when it survived, take
+        // the first tab when it did not, and null when there are none left — which is the
+        // empty state, not a broken one.
+        activeTabId: tabs.some((t) => t.id === s.activeTabId)
+          ? s.activeTabId
+          : (tabs[0]?.id ?? null),
+      };
+    }),
+
+  moveTab: (tabId, toIndex) =>
+    set((s) => {
+      const from = s.tabs.findIndex((t) => t.id === tabId);
+      if (from === -1) return {};
+      const to = Math.min(Math.max(toIndex, 0), s.tabs.length - 1);
+      // A move to where it already is would still hand back a new array, and every tab
+      // in the strip would rerender for a drop that changed nothing.
+      if (to === from) return {};
+      const tabs = [...s.tabs];
+      const [moved] = tabs.splice(from, 1);
+      tabs.splice(to, 0, moved!);
+      // `activeTabId` is deliberately untouched: moving the tab you are working in must
+      // not move you out of it, and moving a background tab must not pull you into it.
+      return { tabs };
+    }),
+
+  setPendingTabClose: (pendingTabClose) => set({ pendingTabClose }),
+
+  setActiveTab: (activeTabId) =>
+    set((s) => {
+      const tab = s.tabs.find((t) => t.id === activeTabId);
+      // Every pane in the tab, not just its active one: the marker was on the tab, so
+      // selecting the tab is what answers it. Leaving a split sibling marked would keep
+      // the dot lit on the tab the user is already looking at.
+      //
+      // And only when selecting it puts those panes on screen. Clicking a tab while
+      // History is up does not show its terminal, so answering the marker there would
+      // throw away the one thing saying a program rang or a command ended.
+      const shown = s.surface === "terminal" && tab?.root ? listPanes(tab.root) : [];
+      return {
+        activeTabId,
+        panes: withoutBell(s.panes, shown),
+        finishedBlocks: withoutFinished(s.finishedBlocks, shown),
+      };
+    }),
 
   splitFocusedPane: (direction, newPane) =>
     set((s) => {
@@ -818,6 +1359,24 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return { panes: { ...s.panes, [paneId]: { ...pane, exited: true, exitCode } } };
     }),
 
+  markPaneBell: (paneId) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane || pane.bell) return {};
+      const activeTab = s.tabs.find((t) => t.id === s.activeTabId);
+      // The pane the user is watching has already answered with its border. Marking its
+      // tab as well would put a dot on the tab that is open, which says nothing.
+      //
+      // "Watching" is two conditions, not one. The border pulse is drawn inside the
+      // terminal surface, and that surface is hidden rather than unmounted while History,
+      // Plan, Agents or Review is up — so a bell rung then pulsed a border in a
+      // `display: none` subtree, and this guard suppressed the tab marker on top of it.
+      // The ring left no trace anywhere, which is precisely what a terminal must not do
+      // with a message a program deliberately sent.
+      if (visiblePanes(s).includes(paneId) && activeTab?.activePaneId === paneId) return {};
+      return { panes: { ...s.panes, [paneId]: { ...pane, bell: true } } };
+    }),
+
   setPaneCwd: (paneId, cwd) =>
     set((s) => {
       const pane = s.panes[paneId];
@@ -825,6 +1384,36 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // returning a new object each time would rerender every pane.
       if (!pane || pane.cwd === cwd) return {};
       return { panes: { ...s.panes, [paneId]: { ...pane, cwd } } };
+    }),
+
+  setPaneTitle: (paneId, title) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      // Undefined rather than "": a cleared title sends the tab back to its own name,
+      // and an empty string would leave a tab with nothing written on it.
+      const next = title.trim() ? title : undefined;
+      // The builder already drops a repeat, so this is the second line of defence
+      // rather than the first — but a pane that switched back to a title it had held
+      // before still arrives here as a change, and rerendering every pane for a string
+      // that did not move is what the guard on `setPaneCwd` exists to avoid.
+      if (!pane || pane.oscTitle === next) return {};
+      return { panes: { ...s.panes, [paneId]: { ...pane, oscTitle: next } } };
+    }),
+
+  renameTab: (tabId, title) =>
+    set((s) => {
+      const named = title.trim();
+      return {
+        tabs: s.tabs.map((tab) =>
+          tab.id !== tabId
+            ? tab
+            : named
+              ? { ...tab, title: named, titlePinned: true }
+              : // The name it had is kept as the fallback, so an unpinned tab with no
+                // pane title still reads as something rather than as nothing.
+                { ...tab, titlePinned: false },
+        ),
+      };
     }),
 
   // ------------------------------------------------------------- appearance
@@ -840,19 +1429,38 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   loadAppearance: async () => {
     try {
+      // A guard rather than the early return this used to be. Everything below is
+      // stored under its own key, so returning here because nobody had changed a font
+      // size meant a workspace on default appearance never got its column width or its
+      // clipboard answers back — a remembered permission that quietly forgets itself on
+      // some profiles and not others is worse than one that was never offered.
       const raw = await api.settingsGet(APPEARANCE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as Partial<Appearance>;
-      const appearance = { ...DEFAULT_APPEARANCE, ...parsed };
-      set({ appearance });
-      // Told at startup as well as on change: a program that asks before the first theme
-      // change would otherwise be answered with the default rather than the real theme.
-      reportColorScheme(appearance.themeId);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<Appearance>;
+        const appearance = { ...DEFAULT_APPEARANCE, ...parsed };
+        set({ appearance });
+        // Told at startup as well as on change: a program that asks before the first
+        // theme change would otherwise be answered with the default rather than the
+        // real theme.
+        reportColorScheme(appearance.themeId);
+      }
 
       const width = await api.settingsGet("listColumnWidth");
       const parsedWidth = width ? Number(width) : NaN;
       if (Number.isFinite(parsedWidth)) {
         set({ listColumnWidth: Math.max(220, Math.min(parsedWidth, 640)) });
+      }
+
+      const hosts = await api.settingsGet(CLIPBOARD_HOSTS_KEY);
+      if (hosts) {
+        const parsedHosts: unknown = JSON.parse(hosts);
+        // Checked element by element rather than cast. This list decides whether a
+        // program's clipboard write happens without asking, so a settings file that has
+        // been edited by hand — or written by an older build — must not be able to put
+        // something unrecognisable into it and have it compared against a hostname.
+        if (Array.isArray(parsedHosts)) {
+          set({ clipboardAllowedHosts: parsedHosts.filter((h) => typeof h === "string") });
+        }
       }
     } catch {
       // Corrupt settings fall back to defaults rather than failing startup.
@@ -890,6 +1498,144 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       get().pushNotice(describeError(e));
     }
   },
+
+  noteBlockStarted: (paneId, blockId, command) =>
+    set((s) => ({
+      runningBlocks: {
+        ...s.runningBlocks,
+        [blockId]: { blockId, paneId, command, startedAt: Date.now() },
+      },
+    })),
+
+  noteBlockFinished: (blockId, status) =>
+    set((s) => {
+      // The overwhelmingly common finish is for a Block this never saw start — every
+      // command run before the pane subscribed, and every one in a pane whose terminal
+      // has since gone. Returning the same object keeps that case free of a rerender.
+      const ran = s.runningBlocks[blockId];
+      if (!ran) return {};
+      const runningBlocks = { ...s.runningBlocks };
+      delete runningBlocks[blockId];
+
+      // Nothing to mark when the pane is on screen: the shell has just printed the
+      // result where the user is already looking. Everywhere else the marker is the
+      // whole point — the tab dropped straight back to its resting state when the
+      // command ended, so a tab that had been working for thirty seconds became
+      // indistinguishable from one that had never run anything.
+      if (visiblePanes(s).includes(ran.paneId)) return { runningBlocks };
+      return {
+        runningBlocks,
+        finishedBlocks: {
+          ...s.finishedBlocks,
+          [ran.paneId]: {
+            blockId,
+            paneId: ran.paneId,
+            command: ran.command,
+            status,
+          },
+        },
+      };
+    }),
+
+  clearRunningBlocks: (paneId) =>
+    set((s) => {
+      const ids = Object.keys(s.runningBlocks).filter(
+        (id) => s.runningBlocks[id]!.paneId === paneId,
+      );
+      if (ids.length === 0) return {};
+      const runningBlocks = { ...s.runningBlocks };
+      for (const id of ids) delete runningBlocks[id];
+      return { runningBlocks };
+    }),
+
+  // --------------------------------------------------------------- clipboard
+
+  requestClipboardWrite: (request) => {
+    const state = get();
+    const where = describeHost(request.host);
+
+    if (state.appearance.clipboardWrites === "deny") {
+      state.pushNotice(
+        `A program on ${where} asked to write ${request.bytes} bytes to the clipboard. Clipboard writes are set to Deny, so nothing was written.`,
+      );
+      return;
+    }
+
+    if (state.clipboardAllowedHosts.includes(request.host)) {
+      // Said after the write rather than alongside it, and saying which of the two things
+      // happened. The clipboard changing without anyone touching it has to be reported —
+      // this line is also the only route to the control that undoes the standing answer —
+      // but a refused write reported as a successful one leaves someone about to paste
+      // something that is not there.
+      //
+      // One sentence per host: `pushNotice` drops a repeat, so a program writing in a
+      // loop stays at one entry rather than filling the rail.
+      void writeSystemClipboard(request.text).then((written) => {
+        get().pushNotice(
+          written
+            ? `A program on ${where} wrote to the clipboard. You chose to always allow this host — Settings → Tervin Rules undoes that.`
+            : `A program on ${where} asked to write ${request.bytes} bytes to the clipboard, and you had allowed this host — but the system refused the write, so the clipboard is unchanged. A webview cannot write to it while its window is not focused.`,
+        );
+      });
+      return;
+    }
+
+    set((s) => {
+      const queued = [
+        ...s.clipboardRequests,
+        { ...request, id: crypto.randomUUID() },
+      ];
+      return {
+        clipboardRequests: queued.slice(-MAX_CLIPBOARD_REQUESTS),
+      };
+    });
+  },
+
+  answerClipboardRequest: (id, allow, remember) => {
+    const request = get().clipboardRequests.find((r) => r.id === id);
+    // Gone already — the pane closed, or the cap dropped it. Nothing was written for
+    // it, which is the answer a request that fell off the list has always had.
+    if (!request) return;
+
+    set((s) => ({ clipboardRequests: s.clipboardRequests.filter((r) => r.id !== id) }));
+    if (!allow) return;
+
+    // Silent when it works: the question was on screen a moment ago and Allow was
+    // pressed, so a notice saying the answer was carried out is noise. A refusal is the
+    // opposite — nothing on screen would otherwise contradict the belief that the payload
+    // is on the pasteboard, and the next paste is where that gets discovered.
+    void writeSystemClipboard(request.text).then((written) => {
+      if (written) return;
+      get().pushNotice(
+        `The clipboard write from ${describeHost(request.host)} was allowed, but the system refused it, so the clipboard is unchanged. A webview cannot write to it while its window is not focused.`,
+      );
+    });
+    if (!remember) return;
+
+    set((s) => {
+      if (s.clipboardAllowedHosts.includes(request.host)) return {};
+      const clipboardAllowedHosts = [...s.clipboardAllowedHosts, request.host];
+      void api
+        .settingsSet(CLIPBOARD_HOSTS_KEY, JSON.stringify(clipboardAllowedHosts))
+        .catch(() => {});
+      return { clipboardAllowedHosts };
+    });
+  },
+
+  forgetClipboardHost: (host) =>
+    set((s) => {
+      if (!s.clipboardAllowedHosts.includes(host)) return {};
+      const clipboardAllowedHosts = s.clipboardAllowedHosts.filter((h) => h !== host);
+      void api
+        .settingsSet(CLIPBOARD_HOSTS_KEY, JSON.stringify(clipboardAllowedHosts))
+        .catch(() => {});
+      return { clipboardAllowedHosts };
+    }),
+
+  noteClipboardReadRefused: (host) =>
+    get().pushNotice(
+      `A program on ${describeHost(host)} asked to read the clipboard. Tervin never answers a clipboard read: the reply goes back to the program, which over SSH is another machine.`,
+    ),
 
   refreshAgents: async () => {
     // Two calls, deliberately not one. What the user configured is read from disk and
@@ -1145,16 +1891,6 @@ export function describeError(error: unknown): string {
   return String(error);
 }
 
-/** Panes belonging to a tab, in focus order. */
-export function panesOfTab(state: WorkspaceState, tabId: string | null): Pane[] {
-  if (!tabId) return [];
-  const tab = state.tabs.find((t) => t.id === tabId);
-  if (!tab?.root) return [];
-  return listPanes(tab.root)
-    .map((id) => state.panes[id])
-    .filter((p): p is Pane => Boolean(p));
-}
-
 /** Threads that are actively working, which is what the Deck counts. */
 export function activeThreadCount(state: WorkspaceState): number {
   const working: api.ThreadState[] = [
@@ -1184,6 +1920,21 @@ export function threadsAwaitingPlan(state: WorkspaceState): ThreadView[] {
     if (t.state !== "waiting_for_permission") return false;
     return t.events.some((e) => e.payload.type === "plan.proposed");
   });
+}
+
+/**
+ * Commands still running in the named panes, oldest first.
+ *
+ * Oldest first because that is the one worth naming when a tab has several: it is the
+ * one that has been going long enough to have been forgotten.
+ */
+export function runningInPanes(
+  state: WorkspaceState,
+  paneIds: string[],
+): RunningBlock[] {
+  return Object.values(state.runningBlocks)
+    .filter((r) => paneIds.includes(r.paneId))
+    .sort((a, b) => a.startedAt - b.startedAt);
 }
 
 export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {

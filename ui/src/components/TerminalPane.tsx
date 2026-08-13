@@ -13,11 +13,14 @@
  * app unusable exactly when the user most needs to watch output.
  *
  * What this component adds on top of xterm is the behaviour a terminal is
- * expected to have but xterm deliberately leaves to its host: smart selection,
- * paste safety, copy-on-select, a context menu, and search.
+ * expected to have but xterm deliberately leaves to its host: paste safety,
+ * copy-on-select, a context menu, search, and the link provider below.
+ * Selection itself is xterm's, configured through `wordSeparator` — Tervin
+ * chooses what counts as a word, it does not implement the selecting.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { nextMarkLine } from "../lib/blocknav";
 import { stickyCommandFor } from "../lib/sticky";
 import { Terminal, type ILink, type IMarker, type IViewportRange } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -32,7 +35,12 @@ import "@xterm/xterm/css/xterm.css";
 import * as api from "../lib/api";
 import { describeError, overlayOpen, useWorkspace, type Appearance } from "../lib/store";
 import { findLinks, pasteNeedsConfirmation, type LinkMatch } from "../lib/links";
-import { chooseRenderer, markRendererAttempt } from "../lib/renderer";
+import {
+  chooseRenderer,
+  clearRendererAttempt,
+  markRendererAttempt,
+  type RendererMode,
+} from "../lib/renderer";
 import { findTheme, toXtermTheme } from "../design/themes";
 
 interface Props {
@@ -48,11 +56,128 @@ interface Handles {
   search: SearchAddon;
   /** Turns the live buffer back into terminal output, for session restore. */
   serialize: SerializeAddon;
+  /**
+   * One entry per command start, in the order they were recorded.
+   *
+   * Markers are xterm's own: they move with reflow and dispose themselves when their
+   * line is trimmed out of scrollback, which is exactly the bookkeeping this would
+   * otherwise have to do by hand and get wrong.
+   *
+   * Here rather than in the mount effect's closure, because ⌘↑ and ⌘↓ arrive through
+   * `runAction`, outside React entirely — the same reason `term` and `search` are here.
+   */
+  marks: { marker: IMarker; command: string }[];
+  /**
+   * Why this pane will never record a command boundary, in the words it already used,
+   * or null.
+   *
+   * Null covers two different states — integration is installed, and the shell has not
+   * answered yet — and they must not be reported as one: a pane that has not answered
+   * has no evidence either way, so it is not told that Blocks are off.
+   */
+  noBlocksReason: string | null;
+  /**
+   * The renderer this pane attached — not the one `chooseRenderer` asked for.
+   *
+   * The two differ whenever addon activation throws, which is what happens on a machine
+   * with no usable GPU, and they stop agreeing again later when a WebGL context is lost
+   * and the pane drops to xterm's built-in DOM renderer. Settings reports this rather
+   * than the choice, because "WebGL is selected" and "WebGL is drawing" are different
+   * claims and only the second is worth showing.
+   *
+   * "Attached" is as far as this goes: the addon took the terminal without throwing. It
+   * is not a claim that a frame was painted — that is what the attempt marker is for,
+   * and it is deliberately a separate mechanism because a driver can take the process
+   * down with no exception for anything here to catch.
+   */
+  renderer: RendererMode;
   backendPaneId: string | null;
   disposed: boolean;
 }
 
 const handlesByPane = new Map<string, Handles>();
+
+/**
+ * How long the pane border stays marked after a bell, in milliseconds.
+ *
+ * 180ms is roughly eleven frames at 60Hz: long enough to register in peripheral
+ * vision while looking at another pane, and short enough that a shell ringing once
+ * per ambiguous completion — which is what a bell mostly is in practice — does not
+ * leave the border permanently lit.
+ *
+ * `base.css` fades the mark over the same span. That duration is written there as a
+ * literal and checked against this one by `design/bell-pulse.test.ts`, because an
+ * animation outlasting the attribute would snap the border back mid-fade.
+ */
+const BELL_PULSE_MS = 180;
+
+/**
+ * How long the audible bell sounds, in seconds.
+ *
+ * A bell is a notification, not a sound effect. 90ms is past the ~50ms where a tone
+ * stops reading as a click and well short of anything that could be described as a
+ * chime.
+ */
+const BELL_TONE_SECONDS = 0.09;
+
+/**
+ * One audio context for the process, built the first time a bell is actually heard.
+ *
+ * Not per pane and not at startup: a context opens a hardware output stream, WebKit
+ * caps how many a page may have, and a workspace that has never sounded a bell should
+ * not be holding an audio device open at all.
+ */
+let bellAudio: AudioContext | null = null;
+
+/**
+ * Sound the bell.
+ *
+ * Synthesised rather than shipped as an asset. A file would have to be fetched or
+ * inlined, and the fetch is the part that matters: this codebase does not add network
+ * paths, and a `data:` URI large enough to hold a tone is worse than fifteen lines of
+ * oscillator. Nothing leaves the machine either way.
+ *
+ * Silent — not an error — where there is no Web Audio at all. That is jsdom, and it is
+ * also a webview with audio disabled by policy; in both, the visual bell is still the
+ * thing carrying the message.
+ */
+function soundBell(): void {
+  try {
+    const Ctor =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!Ctor) return;
+    bellAudio ??= new Ctor();
+    const ctx = bellAudio;
+    // A context created before the user has interacted with the page starts suspended
+    // and stays that way until asked; by the time a shell can ring, they have.
+    if (ctx.state === "suspended") void ctx.resume();
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    // 880Hz — A5. High enough to be heard over a fan and a keyboard, low enough not to
+    // be piercing, and a pure tone so it cannot be mistaken for a system alert.
+    osc.frequency.value = 880;
+    // Ramped in and out rather than switched. A sine gated with square edges clicks at
+    // both ends, and the click is louder than the tone.
+    //
+    // Peaks at 0.06 of full scale, about -24dBFS. The system output volume is the
+    // control the user already has for this; the bell's own job is to sit below
+    // anything else the machine might be playing rather than to compete with it.
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.06, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + BELL_TONE_SECONDS);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + BELL_TONE_SECONDS);
+  } catch {
+    // Audio is additive. A context that refuses to build must not take the visual bell
+    // down with it, and a bell is not worth a notice.
+  }
+}
 
 /**
  * Resize the terminal to its container, safely.
@@ -158,8 +283,100 @@ export function selectAllInPane(paneId: string): void {
   handlesByPane.get(paneId)?.term.selectAll();
 }
 
-export function scrollPane(paneId: string, lines: number): void {
-  handlesByPane.get(paneId)?.term.scrollLines(lines);
+/** What a move between command starts did, and what the user should be told about it. */
+export type BlockNavOutcome =
+  /** The viewport now begins at a recorded command. */
+  | { kind: "moved" }
+  /** There are commands to move between, but none past the viewport in that direction. */
+  | { kind: "at-end" }
+  /** Nothing has been recorded in this pane yet, and something still might be. */
+  | { kind: "no-marks" }
+  /** Nothing will be recorded: this pane's shell runs without Tervin's hook. */
+  | { kind: "no-integration"; reason: string };
+
+/**
+ * Move the viewport to the previous or next command start.
+ *
+ * The target is a marker's line, and a marker is registered when the Block engine
+ * reports the command started — so it names the row output began on rather than the row
+ * the command was typed on, and it is as close to the command as this pane can honestly
+ * get. `sticky.ts` reads the same lines the same way, so the header and the keystroke
+ * agree about where a command begins even when both are a row out.
+ *
+ * Returns rather than notifies. Whether an outcome deserves a notice is a question
+ * about the workspace — one notice for the pane, not one per keystroke — and that
+ * belongs with the caller that owns the notice list.
+ */
+export function goToBlock(paneId: string, forward: boolean): BlockNavOutcome {
+  const handles = handlesByPane.get(paneId);
+  // No terminal is mounted for this pane, so nothing has been recorded in it. Reported
+  // as an empty pane rather than as a missing hook: there is no evidence of either.
+  if (!handles || handles.disposed) return { kind: "no-marks" };
+
+  const lines = handles.marks.map((m) => m.marker.line);
+  const target = nextMarkLine(lines, handles.term.buffer.active.viewportY, forward);
+  if (target !== null) {
+    handles.term.scrollToLine(target);
+    return { kind: "moved" };
+  }
+
+  // Live markers, just none in that direction: the user is at the first or last command
+  // and the screen already says so.
+  if (lines.some((line) => line >= 0)) return { kind: "at-end" };
+
+  return handles.noBlocksReason
+    ? { kind: "no-integration", reason: handles.noBlocksReason }
+    : { kind: "no-marks" };
+}
+
+/** Whether Tervin would have seen a command start in this pane. */
+export type PaneObservability =
+  /** A shell is running with Tervin's hook installed: a command start leaves a record. */
+  | { kind: "observed" }
+  /** A shell is running without it, so a command running there leaves no trace at all. */
+  | { kind: "unobserved"; reason: string }
+  /** No shell has started here yet, so there is nothing to have missed. */
+  | { kind: "no-shell" };
+
+/**
+ * What this pane can honestly say about whether something is still running in it.
+ *
+ * Command starts are all Tervin has. There is no foreground-process knowledge anywhere
+ * in the product — no `tcgetpgrp`, no process table — so the honest question is not
+ * "is a process running" but "would this pane have seen one start", and the answer has
+ * three values rather than two.
+ *
+ * `backendPaneId` is what separates the last two, and it is exact rather than
+ * approximate: the spawn's `.then` sets it and reads `integration_installed` in the same
+ * callback, so an id means the shell has answered and a null one means no shell has
+ * started — a pane whose spawn is still in flight, whose spawn failed, or that has never
+ * been on screen. None of those can be running a command the user typed.
+ */
+export function paneObservability(paneId: string): PaneObservability {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed || !handles.backendPaneId) return { kind: "no-shell" };
+  return handles.noBlocksReason
+    ? { kind: "unobserved", reason: handles.noBlocksReason }
+    : { kind: "observed" };
+}
+
+/**
+ * Which renderers the live panes are actually drawing with.
+ *
+ * Distinct modes, read from the panes that exist right now rather than from a record
+ * that would have to be cleaned up — a disposed pane is already out of the map. Usually
+ * one entry; two is a real state rather than a defensive one, because a pane that loses
+ * its WebGL context drops to the DOM renderer on its own while its siblings do not.
+ *
+ * Empty before the first pane has mounted, which is the only honest answer then:
+ * `chooseRenderer` says what would be attempted, not what survived attempting it.
+ */
+export function attachedRenderers(): RendererMode[] {
+  const seen = new Set<RendererMode>();
+  for (const handles of handlesByPane.values()) {
+    if (!handles.disposed) seen.add(handles.renderer);
+  }
+  return [...seen];
 }
 
 /** Whether the pane is showing a full-screen program. */
@@ -205,6 +422,9 @@ interface LinkActions {
 
 export function TerminalPane({ paneId, active, onFocus }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  // The bordered element, which is the terminal's container rather than xterm's own
+  // host: marking the host would put the line inside the padding, across the output.
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
   const appearance = useWorkspace((s) => s.appearance);
   const cwd = useWorkspace((s) => s.panes[paneId]?.cwd);
   const threadId = useWorkspace((s) => s.panes[paneId]?.threadId ?? null);
@@ -216,7 +436,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   // must not be replayed if the value changes later.
   const restoreKey = useWorkspace((s) => s.panes[paneId]?.restoreKey ?? null);
   const markPaneExited = useWorkspace((s) => s.markPaneExited);
+  const markPaneBell = useWorkspace((s) => s.markPaneBell);
   const setPaneCwd = useWorkspace((s) => s.setPaneCwd);
+  const setPaneTitle = useWorkspace((s) => s.setPaneTitle);
+  const noteBlockStarted = useWorkspace((s) => s.noteBlockStarted);
+  const clearRunningBlocks = useWorkspace((s) => s.clearRunningBlocks);
+  const requestClipboardWrite = useWorkspace((s) => s.requestClipboardWrite);
+  const noteClipboardReadRefused = useWorkspace((s) => s.noteClipboardReadRefused);
   const pushNotice = useWorkspace((s) => s.pushNotice);
   /** True while a dialog is layered over the workspace. */
   const blocked = useWorkspace(overlayOpen);
@@ -273,8 +499,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       wordSeparator: a.wordSeparators,
       // Announce output to assistive technology.
       screenReaderMode: a.screenReaderMode,
-      fontLigatures: a.ligatures,
-    } as ConstructorParameters<typeof Terminal>[0]);
+    });
 
     const fit = new FitAddon();
     const search = new SearchAddon();
@@ -286,11 +511,26 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = "11";
 
+    // Renderer selection.
+    //
+    // WebGL is what keeps a streaming log at frame rate, but it drives a real GPU
+    // driver from inside a system webview and can take the whole web content
+    // process down with it — a failure no `catch` here can see, because there is
+    // no exception, just a dead process and a blank window.
+    //
+    // So the attempt is recorded durably, below, before anything is constructed. If
+    // this run never paints, the next launch reads that record and steps down to a
+    // safer renderer. See lib/renderer for the full reasoning.
+    //
+    // Asked once and held: the image addon below turns on the same answer, and two
+    // calls would read as two independent decisions to anyone changing either.
+    const { mode: rendererMode, reason: rendererReason } = chooseRenderer();
+
     // Sixel and iTerm2 inline images. Skipped on the DOM renderer, where the
     // addon has no canvas to composite into and is the likely crash suspect
     // anyway if we got here by falling back.
     try {
-      if (chooseRenderer().mode !== "dom") term.loadAddon(
+      if (rendererMode !== "dom") term.loadAddon(
         new ImageAddon({
           // Bounded, because a program can emit images faster than they are
           // scrolled away and this is a per-pane cost.
@@ -321,29 +561,32 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       );
     }
 
-    // Renderer selection.
-    //
-    // WebGL is what keeps a streaming log at frame rate, but it drives a real GPU
-    // driver from inside a system webview and can take the whole web content
-    // process down with it — a failure no `catch` here can see, because there is
-    // no exception, just a dead process and a blank window.
-    //
-    // So the attempt is recorded durably first. If this run never paints, the
-    // next launch reads that record and steps down to a safer renderer. See
-    // lib/renderer for the full reasoning.
-    const { mode: rendererMode, reason: rendererReason } = chooseRenderer();
     markRendererAttempt(rendererMode);
+
+    // What is drawing, as opposed to what was asked for. Starts at the renderer that
+    // needs no addon, so a failure on every branch below leaves it stating the truth
+    // rather than the intent.
+    let attached: RendererMode = "dom";
 
     if (rendererMode === "webgl") {
       try {
         const webgl = new WebglAddon();
         // Context loss is recoverable and distinct from a crash: drop the addon
         // and let the DOM renderer take over for this pane.
-        webgl.onContextLoss(() => webgl.dispose());
+        webgl.onContextLoss(() => {
+          webgl.dispose();
+          // The pane keeps drawing, through xterm's built-in renderer — so what it is
+          // using has changed and Settings must stop saying WebGL. Read back out of
+          // the map rather than closed over, because `handles` is built below this.
+          const live = handlesByPane.get(paneId);
+          if (live) live.renderer = "dom";
+        });
         term.loadAddon(webgl);
+        attached = "webgl";
       } catch {
         try {
           term.loadAddon(new CanvasAddon());
+          attached = "canvas";
         } catch {
           // The DOM renderer stays active: slower, still correct.
         }
@@ -351,6 +594,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     } else if (rendererMode === "canvas") {
       try {
         term.loadAddon(new CanvasAddon());
+        attached = "canvas";
       } catch {
         // As above.
       }
@@ -361,17 +605,16 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       pushNotice(rendererReason);
     }
 
-    // One marker per command start, so the viewport can be mapped back to a command.
-    // Markers are xterm's own: they move with reflow and dispose themselves when their
-    // line is trimmed out of scrollback, which is exactly the bookkeeping this would
-    // otherwise have to do by hand and get wrong.
-    const marks: { marker: IMarker; command: string }[] = [];
-
     const handles: Handles = {
       term,
       fit,
       search,
       serialize,
+      // One marker per command start, so the viewport can be mapped back to a command —
+      // by the sticky header below and by ⌘↑/⌘↓ from outside.
+      marks: [],
+      noBlocksReason: null,
+      renderer: attached,
       backendPaneId: null,
       disposed: false,
     };
@@ -431,6 +674,39 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (selection) void navigator.clipboard.writeText(selection).catch(() => {});
     });
 
+    // ------------------------------------------------------------------- bell
+    //
+    // xterm parses the BEL and does nothing with it beyond firing this; the byte
+    // itself reaches here untouched from the PTY, which `pty_roundtrip.rs` asserts.
+    //
+    // The attribute is toggled directly rather than held in React state. A bell is a
+    // discrete event and this is the one thing in a pane that changes on the scale of
+    // a frame — a `useState` here would rerender the pane, and its whole subtree,
+    // twice per ring.
+    let bellTimer: number | null = null;
+    const bellSub = term.onBell(() => {
+      if (handles.disposed) return;
+      const a = appearanceRef.current;
+      if (a.audibleBell) soundBell();
+      if (!a.visualBell) return;
+
+      const surface = surfaceRef.current;
+      if (surface) {
+        surface.setAttribute("data-bell", "");
+        // Restarted, not stacked: a program ringing three times in quick succession
+        // should leave one mark that outlives the last ring, not three timers racing
+        // to clear an attribute the others still want.
+        if (bellTimer !== null) clearTimeout(bellTimer);
+        bellTimer = window.setTimeout(() => {
+          bellTimer = null;
+          surface.removeAttribute("data-bell");
+        }, BELL_PULSE_MS);
+      }
+      // The store decides whether this deserves a marker on the tab; the pane knows it
+      // rang but not whether anyone is looking at it.
+      markPaneBell(paneId);
+    });
+
     // ------------------------------------------------------------- PTY wiring
     //
     // Deferred to after the first layout: the shell is told its size once, at
@@ -485,12 +761,16 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // Integration is injected automatically, so this only fires when it
         // genuinely could not be — and then it says why.
         if (!response.integration_installed) {
-          pushNotice(
+          // Kept as well as shown, because ⌘↑ and ⌘↓ have to be able to answer the same
+          // question later. Stored as the finished sentence rather than the parts, so
+          // the two paths raise one identical notice that `pushNotice` de-duplicates
+          // instead of two that say the same thing differently.
+          handles.noBlocksReason =
             response.integration_note ??
-              `Commands in this pane will not be captured as Blocks: Tervin has no shell hook for ${
-                response.shell ?? "this shell"
-              }.`,
-          );
+            `Commands in this pane will not be captured as Blocks: Tervin has no shell hook for ${
+              response.shell ?? "this shell"
+            }.`;
+          pushNotice(handles.noBlocksReason);
         }
       })
       .catch((e) => {
@@ -528,6 +808,19 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         safeFit(handles, host);
+        // This pane's renderer attached and drew, so the attempt it recorded above has
+        // been survived. `main.tsx` clears the one the *first* pane sets, two frames
+        // after mount — which was the whole of it, so a pane opened later (a new tab an
+        // hour in) left its marker behind, and the next launch read that as a crash and
+        // stepped down to a slower renderer that nothing had gone wrong with. The pane
+        // that writes the marker is the one that can say it survived.
+        //
+        // There is one key for the whole app, so two panes coming up in the same pair of
+        // frames can have the first's clear cover the second's mark. That window is two
+        // frames wide and the cost of losing it is one missed step-down on a machine that
+        // is about to crash again on the next launch anyway; a marker per pane would close
+        // it, and is a larger change than this.
+        clearRendererAttempt();
         startPane();
       });
     });
@@ -537,7 +830,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (handles.disposed) return;
       setSticky(
         stickyCommandFor(
-          marks.map((m) => ({ line: m.marker.line, command: m.command })),
+          handles.marks.map((m) => ({ line: m.marker.line, command: m.command })),
           term.buffer.active.viewportY,
           term.buffer.active.type === "alternate",
         ),
@@ -551,6 +844,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 
     const startedUnlisten = api.on<api.BlockSummary>("block://started", (block) => {
       if (handles.disposed || block.pane_id !== handles.backendPaneId) return;
+      // The one place both pane ids are known, which is why the running registry is fed
+      // from here rather than from App: `block.pane_id` is the id the *backend* made in
+      // `pty_spawn`, and the store keys panes by the id the UI made before the shell
+      // existed. A registry keyed by the wrong one marks no tab and lists no row.
+      //
+      // Outside the write callback below, because the registry does not care where the
+      // command landed on screen — only that it started, which is now.
+      noteBlockStarted(paneId, block.id, block.command);
       // Registered inside a write callback, not immediately. `term.write` is buffered, so
       // at the moment this event arrives the bytes that moved the cursor to the command's
       // line may not have been applied yet, and the marker would land a line or two off.
@@ -558,14 +859,16 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         if (handles.disposed) return;
         const marker = term.registerMarker(0);
         if (!marker) return;
-        marks.push({ marker, command: block.command });
+        handles.marks.push({ marker, command: block.command });
         marker.onDispose(() => {
-          const i = marks.findIndex((m) => m.marker === marker);
-          if (i >= 0) marks.splice(i, 1);
+          const i = handles.marks.findIndex((m) => m.marker === marker);
+          if (i >= 0) handles.marks.splice(i, 1);
         });
         // Bounded independently of xterm's own disposal, so a session that never scrolls
         // cannot accumulate markers without limit.
-        if (marks.length > 500) marks.splice(0, marks.length - 500);
+        if (handles.marks.length > 500) {
+          handles.marks.splice(0, handles.marks.length - 500);
+        }
       });
     });
 
@@ -615,11 +918,62 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       },
     );
 
+    // The program in this pane naming itself, through OSC 0 or OSC 2.
+    //
+    // Here for the reason spelled out above `pane://cwd`, which is the only reason:
+    // the payload names the pane by the backend's id and the store keys panes by the
+    // UI's, and this component is the one place that holds both. Already de-duplicated
+    // by the Block builder, so this fires on a real change rather than on every prompt.
+    const titleUnlisten = api.on<{ paneId: string; title: string }>(
+      "pane://title",
+      (payload) => {
+        if (payload.paneId !== handles.backendPaneId) return;
+        setPaneTitle(paneId, payload.title);
+      },
+    );
+
+    // A program in this pane asking to write the system clipboard, through OSC 52.
+    //
+    // Here for the reason `pane://cwd` is — the payload names the backend's pane id and
+    // the store keys panes by the UI's — and for one more that matters to this event in
+    // particular: the question is about *this* pane's program, so a request raised by a
+    // pane that has gone should never be answerable, and a listener that lives with the
+    // pane is what makes that true without any extra bookkeeping.
+    const clipboardUnlisten = api.on<api.ClipboardWriteRequest>(
+      "clipboard://requested",
+      (payload) => {
+        if (payload.paneId !== handles.backendPaneId) return;
+        requestClipboardWrite({
+          paneId,
+          host: payload.host,
+          selection: payload.selection,
+          text: payload.text,
+          bytes: payload.bytes,
+        });
+      },
+    );
+
+    // And a program asking to *read* it, which is refused every time. Surfaced rather
+    // than dropped so the program's wait has a stated reason; nothing is sent back.
+    const clipboardReadUnlisten = api.on<api.ClipboardReadRefusal>(
+      "clipboard://read-refused",
+      (payload) => {
+        if (payload.paneId !== handles.backendPaneId) return;
+        noteClipboardReadRefused(payload.host);
+      },
+    );
+
     const exitUnlisten = api.on<{ paneId: string; exitCode: number | null }>(
       "pane://exited",
       (payload) => {
         if (payload.paneId !== handles.backendPaneId) return;
         markPaneExited(paneId, payload.exitCode);
+        // The backend closes an open Block through `on_session_end`, so `block://finished`
+        // is on its way — but a shell killed from outside can lose the race, and a pane
+        // whose Block never opened has nothing coming at all. Either way the command in
+        // this pane is not running, and saying so here costs nothing when the finish
+        // arrives as well.
+        clearRunningBlocks(paneId);
         term.writeln(
           `\r\n\x1b[90m[process exited${
             payload.exitCode === null ? "" : ` with status ${payload.exitCode}`
@@ -633,6 +987,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       observer.disconnect();
       linkDisposable.dispose();
       selectionSub.dispose();
+      bellSub.dispose();
+      // The element is about to go; a timer left running would clear an attribute on a
+      // detached node, which is harmless, and would hold the node until it fired, which
+      // is not.
+      if (bellTimer !== null) clearTimeout(bellTimer);
       dataSub.dispose();
       binarySub.dispose();
       resizeSub.dispose();
@@ -641,8 +1000,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       void startedUnlisten.then((un) => un());
       term.textarea?.removeEventListener("paste", onPaste);
       void cwdUnlisten.then((un) => un());
+      void titleUnlisten.then((un) => un());
+      void clipboardUnlisten.then((un) => un());
+      void clipboardReadUnlisten.then((un) => un());
       void exitUnlisten.then((un) => un());
       if (handles.backendPaneId) void api.ptyClose(handles.backendPaneId).catch(() => {});
+      // The close above kills the shell, and the `pane://exited` that follows arrives
+      // after this listener is gone. Nothing this pane started is still observable.
+      clearRunningBlocks(paneId);
       handlesByPane.delete(paneId);
       term.dispose();
       // Belt and braces: dispose is not guaranteed to detach the element.
@@ -672,10 +1037,16 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   useEffect(() => {
     const term = handlesByPane.get(paneId)?.term;
     if (!term) return;
-    if (blocked) {
-      term.blur();
-    } else if (active) {
+    if (active && !blocked) {
       term.focus();
+    } else {
+      // Explicitly given up rather than left to the browser. A pane now stays mounted
+      // when its tab is hidden and when another surface is up, and `active` going false
+      // is the only signal that arrives in every one of those cases. Relying on
+      // `display: none` to drop focus would make typing in the History search box a
+      // question about which engine is underneath. Blurring something that does not
+      // hold focus is a no-op, so this costs nothing in the ordinary pane switch.
+      term.blur();
     }
   }, [active, blocked, paneId]);
 
@@ -702,6 +1073,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 
   return (
     <div
+      ref={surfaceRef}
       className="terminal-surface grow"
       style={{
         background: "var(--tervin-terminal-bg)",

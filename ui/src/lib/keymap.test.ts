@@ -164,6 +164,39 @@ describe("Keymap", () => {
     expect(new Keymap().conflicts()).toEqual([]);
   });
 
+  it("keeps closing a pane and closing its tab on different chords", () => {
+    // ⌘W closes one pane, and a single-pane tab goes with it because a tab with no
+    // panes is not a tab. ⇧⌘W closes the tab itself, panes and all. Two chords rather
+    // than one: a second global ⌘W would be a conflict the resolver settles by list
+    // order, which a user cannot see, and the destructive one should not be the chord
+    // already in everyone's fingers for the smaller thing.
+    onApple();
+    const map = new Keymap();
+    expect(map.keysFor("pane.close")).toBe("⌘W");
+    expect(map.keysFor("tab.close")).toBe("⇧⌘W");
+    expect(map.conflicts()).toEqual([]);
+  });
+
+  it("moves a tab on the option arrows and leaves the bare ones to the shell", () => {
+    // ⌘← and ⌘→ are line-start and line-end in every readline shell, which is why the
+    // move chords carry ⌥: taking the bare pair would break the two keys most used
+    // inside a command being edited, and the resolver would swallow them silently.
+    onApple();
+    const map = new Keymap();
+    expect(map.keysFor("tab.move.prev")).toBe("⌥⌘←");
+    expect(map.keysFor("tab.move.next")).toBe("⌥⌘→");
+
+    const bare = key("ArrowLeft", { meta: true, code: "ArrowLeft" });
+    expect(map.resolve(bare, "terminal")).toBeNull();
+    expect(map.resolve(bare, "global")).toBeNull();
+
+    expect(
+      map.resolve(key("ArrowRight", { meta: true, alt: true, code: "ArrowRight" }), "terminal"),
+    ).toBe("tab.move.next");
+    // ⌥ is used by nothing else, so this is the claim that adding it took nothing away.
+    expect(map.conflicts()).toEqual([]);
+  });
+
   it("ships defaults that all parse", () => {
     expect(new Keymap().invalid).toEqual([]);
   });

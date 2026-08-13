@@ -40,6 +40,7 @@ beforeEach(() => {
         threadId: null,
         exited: false,
         exitCode: null,
+        bell: false,
       },
     },
   });
