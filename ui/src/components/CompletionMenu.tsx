@@ -32,7 +32,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
-import { describeError, useWorkspace, type CompletionSubject } from "../lib/store";
+import { describeError, errorCode, useWorkspace, type CompletionSubject } from "../lib/store";
 import { writeToPane } from "./TerminalPane";
 
 /**
@@ -73,7 +73,9 @@ export function insertionFor(line: string, candidate: string): string {
 type Answer =
   | { kind: "asking" }
   | { kind: "answered"; result: api.ShellCompletions }
-  | { kind: "failed"; message: string };
+  // The code travels with the message because one of the four describes the shell
+  // rather than the attempt — see `api.COMPLETION_UNSUPPORTED` and `EmptyReason`.
+  | { kind: "failed"; message: string; code: string | null };
 
 export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
   const setCompletionMenu = useWorkspace((s) => s.setCompletionMenu);
@@ -110,7 +112,7 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
       })
       .catch((e) => {
         if (cancelled) return;
-        setAnswer({ kind: "failed", message: describeError(e) });
+        setAnswer({ kind: "failed", message: describeError(e), code: errorCode(e) });
       });
     return () => {
       cancelled = true;
@@ -342,12 +344,22 @@ function EmptyReason({ subject, answer }: { subject: CompletionSubject; answer: 
     return <>Nothing is typed at the prompt. Type part of a command, then press again.</>;
   }
   if (answer.kind === "asking") return <>Asking your shell…</>;
-  // Not "your shell was not asked", which is true of only one of the four failures
-  // that arrive here. A timeout and an unreadable reply are both shells that *were*
-  // asked, and the second is one that answered — telling a user their shell was never
-  // consulted when it was would send them to fix the wrong thing. What all four have
-  // in common is that Tervin has no answer, so that is what the sentence claims.
-  if (answer.kind === "failed") return <>Tervin could not complete this line: {answer.message}</>;
+  if (answer.kind === "failed") {
+    // The one failure that is not about this line. `completion_unsupported` means the
+    // shell Tervin had already resolved was not there when the driver went to run it —
+    // so the reason is shown verbatim, as a fact about the setup that ends by naming
+    // what still completes, rather than wrapped in a sentence that blames a line
+    // nothing was ever asked about. It is *not* the shell-with-no-driver case: that
+    // arrives as a successful answer whose support level is `unsupported`, and the
+    // branch below the failures draws it. See `api.COMPLETION_UNSUPPORTED`.
+    if (answer.code === api.COMPLETION_UNSUPPORTED) return <>{answer.message}</>;
+    // Not "your shell was not asked", which is true of only one of the four failures
+    // that arrive here. A timeout and an unreadable reply are both shells that *were*
+    // asked, and the second is one that answered — telling a user their shell was never
+    // consulted when it was would send them to fix the wrong thing. What the rest have
+    // in common is that Tervin has no answer, so that is what the sentence claims.
+    return <>Tervin could not complete this line: {answer.message}</>;
+  }
 
   const support = answer.result.support;
   if (support.level === "partial" || support.level === "unsupported") {

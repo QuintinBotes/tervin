@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * The one setting in Tervin that lets it run the user's programs.
+ * The one setting in Tervin that lets it run the user's programs, and the one row that
+ * admits it cannot complete at all.
  *
  * Completion normally asks the user's own shell, and asking costs nothing but time.
  * `--help` parsing is the exception: turning it on means Tervin executes a binary out
@@ -9,6 +10,11 @@
  * a default for exactly that reason, so what is asserted here is the refusal — a fresh
  * profile reads off, nothing is written until the user writes it, and the copy beside
  * the switch states the cost rather than describing the feature.
+ *
+ * The second half is 03.6: a shell there is no driver for is stated on a surface rather
+ * than only inside the menu, so a nushell user who never presses ⌘E is still told — and
+ * stated *once*, which on this side of the IPC boundary means a dismissal has to survive
+ * the next reread of the environment, something this section's own buttons perform.
  *
  * The settings database is the only thing stubbed, the same two spies
  * `settings.keybindings.dom.test.tsx` uses: `settingsGet` answers from a map that starts
@@ -22,6 +28,26 @@ import { SettingsPanel } from "./SettingsPanel";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 
+/** The environment as `commands::environment` reports it, with the shells left out. */
+function environment(completion: api.UndrivableShell | null): api.ShellEnvironment {
+  return {
+    shell: "/usr/local/bin/nu",
+    integration: [],
+    aliases: {
+      aliases: {},
+      functions: [],
+      global_aliases: {},
+      shell: "/usr/local/bin/nu",
+      notes: [],
+      enumerated: true,
+    },
+    project_root: "/Users/dev/Projects/tervin",
+    home: "/Users/dev",
+    notices: [],
+    completion,
+  };
+}
+
 /** Settings written, by key, most recent last. */
 let saved: [string, string][];
 /** What the settings database answers with. Empty is a fresh profile. */
@@ -30,6 +56,11 @@ let stored: Record<string, string>;
 beforeEach(() => {
   saved = [];
   stored = {};
+  // An environment left behind by one test would decide what the next one draws, and
+  // the row under test here is the one that renders only when there is a shortfall.
+  // The notice lists go with it: a dismissal that escaped would suppress the very line
+  // the test after it is waiting for, and it would do it without drawing anything.
+  useWorkspace.setState({ environment: undefined, notices: [], dismissedNotices: [] });
   vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
     saved.push([key, value]);
     stored[key] = value;
@@ -126,6 +157,96 @@ describe("--help parsing in Settings", () => {
       expect(toggle(await shellSection()).checked).toBe(false);
       cleanup();
     }
+  });
+
+  it("states_a_shell_it_cannot_drive_by_name_and_by_reason", async () => {
+    // 03.6, on the surface that exists. The backend sends the two halves apart because
+    // they are drawn apart — the shell where the integration rows put theirs, the reason
+    // in the column beside it — so both are asserted, and the reason is asserted to be
+    // the sentence the Rust side wrote rather than one this component composed.
+    const reason =
+      "Tervin has no completion driver for this shell — it drives zsh, bash and fish. " +
+      "Path and command history still complete.";
+    useWorkspace.setState({ environment: environment({ shell: "nushell", reason }) });
+
+    const view = await shellSection();
+    const row = view.getByTestId("completion-support");
+
+    expect(row.textContent).toContain("nushell");
+    expect(row.textContent).toContain(reason);
+    // Not a dead end: whatever the reason says, it has to end somewhere other than "no".
+    expect(reason.length).toBeGreaterThan(0);
+    expect(row.textContent).toContain("still complete");
+    // And nothing to press. There is no action a user can take about a shell Tervin has
+    // no driver for, and a disabled control would be the silent dead end DESIGN.md
+    // rejects — the row is the whole statement.
+    expect(row.querySelector("button")).toBeNull();
+  });
+
+  it("does_not_hand_back_a_notice_the_user_dismissed_when_the_environment_is_reread", async () => {
+    // The half of "said once" that lives on this side of the IPC boundary. Every other
+    // backend notice describes something that went wrong once, so nobody noticed that
+    // `refreshEnvironment` re-takes whatever the backend still holds; the completion
+    // degradation is the first that is *permanently* true, and this whole section is
+    // full of buttons that reread the environment.
+    //
+    // So the path is driven rather than described: dismiss, then press Remove on a
+    // shell-integration row. A rail that showed the sentence again here would show it
+    // again on every install, every alias reload and every project opened, for the rest
+    // of the session — which is the toast-per-keystroke 03.6 rules out, arriving
+    // through the other door.
+    const notice =
+      "Completion: nushell — Tervin has no completion driver for this shell — it " +
+      "drives zsh, bash and fish. Path and command history still complete.";
+    const reported: api.ShellEnvironment = {
+      ...environment({
+        shell: "nushell",
+        reason:
+          "Tervin has no completion driver for this shell — it drives zsh, bash and " +
+          "fish. Path and command history still complete.",
+      }),
+      integration: [
+        {
+          shell: "zsh",
+          script_written: true,
+          script_path: "/Users/dev/Library/Application Support/tervin/shell/tervin.zsh",
+          installed: true,
+          rc_path: "/Users/dev/.zshrc",
+          proposed_line: "source ~/.config/tervin/shell/tervin.zsh",
+          mechanism: "source_line",
+        },
+      ],
+      notices: [notice],
+    };
+    // The backend keeps saying it, because it is still true. That is the record
+    // `AppState::startup_notices` is, and it is not what decides whether the rail
+    // draws the line.
+    vi.spyOn(api, "environment").mockResolvedValue(reported);
+    // True: the line was there and was taken out. What happens next is the reread.
+    vi.spyOn(api, "shellIntegrationUninstall").mockResolvedValue(true);
+    useWorkspace.setState({ environment: reported, notices: [notice] });
+
+    act(() => useWorkspace.getState().dismissNotice(0));
+    expect(useWorkspace.getState().notices).toEqual([]);
+
+    const view = await shellSection();
+    fireEvent.click(view.getByRole("button", { name: "Remove" }));
+
+    await waitFor(() => expect(api.environment).toHaveBeenCalled());
+    expect(useWorkspace.getState().notices).toEqual([]);
+  });
+
+  it("says_nothing_about_completion_for_a_shell_there_is_a_driver_for", async () => {
+    // The other half, and the one the honesty rule turns on: a row reading "supported"
+    // because zsh is on the path would be a capability claimed from configuration.
+    // Whether the shell has anything registered is only known once one has been asked,
+    // so until then this section says nothing at all.
+    useWorkspace.setState({ environment: environment(null) });
+
+    const view = await shellSection();
+
+    expect(view.queryByTestId("completion-support")).toBeNull();
+    expect(view.container.textContent).not.toContain("no completion driver");
   });
 
   it("goes_back_to_off_when_the_write_fails", async () => {

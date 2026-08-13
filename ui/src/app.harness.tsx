@@ -104,6 +104,9 @@ export function resetWorkspace(): void {
     appearance: DEFAULT_APPEARANCE,
     agents: null,
     notices: [],
+    // A dismissal left behind by one test would suppress the notice the next one is
+    // asserting, and it would do it silently — the rail simply never draws the line.
+    dismissedNotices: [],
     pendingApprovals: [],
     paletteOpen: false,
     searchOpen: false,

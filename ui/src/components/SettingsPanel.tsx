@@ -1139,6 +1139,37 @@ function ShellSection() {
             )}
           </div>
         ))}
+        {/* The completion degradation, stated once and stated here.
+
+            A shell Tervin has no driver for is a standing fact about this machine, so it
+            belongs on a surface rather than in a message that appears while typing: the
+            backend records the same sentence in the notice rail, de-duplicated, and this
+            is the version a user who never opens the completion menu can still read.
+            There is no control, because there is nothing to do — the row is the whole
+            statement, and the reason ends by naming what still completes.
+
+            Only the shortfall is drawn. zsh, bash and fish render no row at all: saying
+            "supported" because a driver exists would be a capability claimed from
+            configuration, and whether a shell has anything registered is only known
+            after one has been asked.
+
+            `21-new-surfaces.md` 21.8 builds Bridge as a Settings tab and puts capability
+            degradations in it. That slice should MOVE this row rather than add its own —
+            two places stating the same degradation is how one of them goes stale — and
+            the fact it needs is already here: `environment().completion`. */}
+        {env?.completion && (
+          <div
+            className="row"
+            data-testid="completion-support"
+            style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
+          >
+            <span className="dot dot-muted" />
+            <span style={{ width: 96, flex: "none" }}>Completion</span>
+            <span className="meta grow selectable">
+              {env.completion.shell} — {env.completion.reason}
+            </span>
+          </div>
+        )}
       </Field>
 
       <Field

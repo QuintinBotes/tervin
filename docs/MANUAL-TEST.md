@@ -391,6 +391,34 @@ menu opening or like a hang is a judgement only a real one supports.
 - [ ] Press **Escape**. The panel closes and the pane has the keyboard back — type and
       confirm the characters land in the shell.
 
+### A shell Tervin cannot drive, said once
+
+*Automated as far as the shell name.* `an_undrivable_shell_is_reported_once_however_often_completion_is_asked`
+drives twenty prefixes under `/usr/local/bin/nu` and asserts one notice, and
+`settings.completion.dom.test.tsx` asserts the row states the shell and its reason and
+that dismissing the notice survives a reread of the environment. What no test does is run
+Tervin under a real nushell — the shell is named rather than set, because writing `$SHELL`
+into a process that is spawning children is a data race — so the join is here.
+
+- [ ] With `$SHELL` pointing at a shell Tervin has no driver for (nushell, PowerShell),
+      open Tervin and go to **Settings → Shell integration** without touching a pane.
+      The last row reads `Completion  nushell — Tervin has no completion driver for this
+      shell …`, and it ends by saying path and command history still complete. There is
+      nothing to press, because there is nothing to do.
+- [ ] Look at the notice rail. The same sentence is there **once**.
+- [ ] Now type in a pane and press **⌘E** twenty times on different prefixes. The panel
+      states the same reason each time, and the notice rail still holds one line. *A
+      second copy means the sentence stopped being a pure function of the shell and its
+      reason — see `UndrivableShell::notice`.*
+- [ ] Press **Dismiss** on that notice, then press **Install** or **Remove** on any
+      shell-integration row and open a different project. The notice does **not** come
+      back. *The backend keeps holding the sentence, because it is still true — this is
+      the half `store.ts`'s `dismissedNotices` decides, and without it "once" becomes
+      once per button press for the rest of the session.*
+- [ ] `@`-complete a path and press **↑** through command history in the same pane. Both
+      still work; that is what the reason claims, and it is the half of completion that
+      never needed a shell.
+
 ### `--help` parsing, which is the one thing here that runs a program
 
 Off unless you turn it on, in **Settings → Shell integration → Flag completion from

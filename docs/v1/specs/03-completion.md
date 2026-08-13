@@ -391,39 +391,91 @@ terminal buffer in jsdom — and `docs/MANUAL-TEST.md` §1e carries the join, al
 question jsdom cannot ask at all, which is whether half a second feels like a menu opening
 or like a hang.
 
-### 03.6 — Degradation, said once — **not done**
-A shell Tervin cannot drive degrades silently to today's behaviour **and says so once in
-the Bridge panel** — that is the §3.2 exit criterion verbatim. Not a toast per keystroke.
+### 03.6 — Degradation, said once — **done, on a surface that exists**
+A shell Tervin cannot drive degrades silently to today's behaviour **and says so once**.
+Not a toast per keystroke.
 
-*Exit:* running under an unsupported shell produces exactly one Bridge notice.
+**The exit criterion named a panel that does not exist.** §3.2 said "once in the Bridge
+panel", and there is no Bridge panel in `ui/src/components/` — `21-new-surfaces.md`
+§21.8 is explicit that the rail is gone, that the panel three specs are waiting for
+"does not exist and will not", and that Bridge is built there as a **Settings tab**,
+satisfying all three. Spec 21 is 23rd in `ORDER.json` against this spec's 7th, so the
+fact is built here and stated on the surface that exists today: a row in
+Settings → Shell integration, and one notice. Both files carry a comment saying spec 21
+should *move* the row into the Bridge tab rather than add a second one.
 
-**Not built.** Stated here rather than left to be inferred from a missing marker, because
-every other slice in this spec carries one and the absence would otherwise read as an
-oversight in the list rather than as a gap in the product.
+**The fact.** `CompletionCache::complete_as_shell` now returns a `CompletionAnswer` —
+the completions, and the `UndrivableShell` when there was no driver to ask. It comes out
+of the one place that resolved the shell rather than being resolved again above it, which
+is what `completion.rs` split resolving from asking for: the surface that states the
+degradation needs the shell *by name*, and a second resolve would be a second chance to
+disagree with the answer it is describing. Nothing is upgraded by configuration: a `zsh`
+on `PATH` still yields `Supported` only where a listing actually arrived, and the row
+draws only the shortfall — zsh, bash and fish produce no row at all, because "a driver
+exists" is not "your shell has something to offer".
 
-The half that exists is the backend distinction 03.3 landed for it:
-`commands::shell_complete` returns `completion_unsupported`, `completion_timeout`,
-`completion_failed` and — since the 03.2 repair — `completion_unreadable`, as four codes
-precisely so this slice could say something about the first and nothing about the second.
-**Nothing branches on them.** `completion_unsupported` has no reader anywhere in `ui/src`;
-the menu shows whichever message arrived and does not tell the codes apart. There is no
-Bridge notice, and nothing holds a "said once" flag.
-`UndrivableShell::notice()` — the sentence such a notice would carry — has no caller
-outside its own unit test, which is stated in the type's own comment so a reader does not
-have to grep to find it out.
+**Said once.** `AppState::shell_completions` records `UndrivableShell::notice()` on every
+request, and `AppState::notice` refuses a string it already holds — so "once" is a
+property of the recording rather than of a flag someone has to remember to set. That is
+why the sentence has to stay a pure function of the shell and its reason: a line, a count
+or a timestamp in it would be a different string every keystroke.
+`commands::environment` states the same fact structurally (`completion` on
+`ShellEnvironment`, two fields, drawn apart) and records the same notice, so a nushell
+user who never presses ⌘E is told at startup rather than never.
 
-What an unsupported shell produces today is a sentence inside the menu itself:
-`EmptyReason`'s `Tervin could not complete this line: …`, rendered on every ⌘E. That is
-not the toast-per-keystroke this slice rules out, but it is not the Bridge notice either —
-it is visible only to someone who opened the menu, and §3.2 asks for the degradation to be
-stated to a user who never does. Until this lands, half of the spec-level exit criterion
-is unmet: `git ` and `git commit -` are sourced from the shell, and the saying-so is not
-there.
+**The other half of "once" is the UI's**, and it was missed at first. `startup_notices`
+is a *record* of what Tervin has decided to say this run, not a queue: it keeps holding
+the sentence because the sentence keeps being true, and `commands::environment` is called
+by every shell-integration install, every alias reload and every project opened. A rail
+that re-took whatever the backend still held therefore undid a dismissal on the next
+button press — invisible while every backend notice described something that had gone
+wrong once, and permanent for the first one that is always true. `store.ts` keeps
+`dismissedNotices` and filters the merge against it; nothing is signalled back to Rust,
+because a user having read a sentence does not make it untrue.
 
-One thing the repair did land for the user this slice is about: with `--help` parsing
-turned on, a shell Tervin cannot drive now reaches the fallback. It did not before — the
-arm that ran it was in a function nothing in the product called — so the setting did
-nothing for exactly the people it was written for. See 03.4 and 03.7.
+**`completion_unsupported` now has a reader, and it is not the reader for the case above.**
+The shell-with-no-driver case never produces that code: `complete_as_shell` answers it
+with `Ok` and a `ShellCompletions` whose support level is `Unsupported`, which the menu
+already drew from the reason, and that arm has to keep returning `Ok` because it is the
+one place the `--help` fallback runs for the users it was written for — returning `Err`
+there to make the code cover it would silently re-break the 03.2 repair. What the code
+does cover is the narrow failure `CompletionError::Unsupported`'s own doc describes:
+`completion_shell` found a zsh and the driver could not find the same binary a moment
+later, which needs a search path that changed underneath the two calls. `CompletionMenu`
+prints that reason verbatim rather than prefixing "Tervin could not complete this line",
+because nothing about the line failed; the other three codes keep the wrapper, since they
+describe an attempt. The three `CompletionError::Unsupported` reasons in the drivers
+gained the "Path and command history still complete." clause the `UndrivableShell`
+reasons already had, since the menu now shows them as whole sentences.
+
+*Exit, met:* `an_undrivable_shell_is_reported_once_however_often_completion_is_asked`
+(in `tests/completion_notice.rs`, which has a process to itself because it redirects
+`HOME` to build a real `AppState` and `HOME` is process-wide) drives twenty prefixes of
+one line through the body of `shell_complete` under `/usr/local/bin/nu`, asserts each
+answers empty and `Unsupported` rather than erroring, and asserts `startup_notices` holds
+exactly one line about completion — then drives a real zsh through the same method and
+asserts the count stays one.
+Two mutations were run: putting the line into the notice turns it red at 20 against 1, and
+dropping the shell from the Settings row turns
+`states_a_shell_it_cannot_drive_by_name_and_by_reason` red.
+`says_nothing_about_completion_for_a_shell_there_is_a_driver_for` holds the other half.
+`does_not_hand_back_a_notice_the_user_dismissed_when_the_environment_is_reread` drives the
+UI half: dismiss, then press **Remove** on a shell-integration row, and the rail stays
+empty. In the menu,
+`says_a_shell_with_no_driver_was_never_asked_rather_than_that_the_line_failed` pins the
+case a nushell user actually hits — a resolved answer, not a rejection — and
+`does_not_blame_the_line_when_the_shell_it_resolved_was_gone_before_it_ran` pins the code.
+
+What is *not* claimed: no automated test runs Tervin under a real nushell. The shell is
+named rather than set, for the reason the tests below give — writing `$SHELL` into the
+process while other threads spawn children off it is a data race, not a test — so what is
+proven is every layer from `completion_shell_named` outwards, with the resolution itself
+tested against strings in `shell-integration`.
+
+One thing the 03.2 repair landed for the user this slice is about: with `--help` parsing
+turned on, a shell Tervin cannot drive reaches the fallback. It did not before — the arm
+that ran it was in a function nothing in the product called — so the setting did nothing
+for exactly the people it was written for. See 03.4 and 03.7.
 
 ### 03.7 — `--help` parsing as opt-in — **done**
 `crates/shell-integration/src/help_parse.rs`, off unless the user turns it on in
@@ -497,26 +549,20 @@ flags. A small surface showing what a command will do before `Return` is a Warp 
 item that costs little on top of this spec. Add it if 03.1–03.7 land clean; drop it if
 they do not.
 
-**They did not. 03.6 did not land, so this was dropped unbuilt**, on its own condition
-rather than on a judgement about whether it was worth building. It remains worth
-building; it is not blocked on anything except the slice above it.
+**It was dropped unbuilt when 03.6 was still missing**, on its own condition rather than
+on a judgement about whether it was worth building. 03.6 has since landed, so the
+condition no longer blocks it — and it is still unbuilt, said here so the absence reads as
+a decision rather than as an oversight. Nothing else blocks it either.
 
-The condition was checked against the tree rather than against the "done" markers. Seven
-of the eight slices landed and their tests are green here:
-`cargo test -p tervin-app -- completion` (6) and
-`pnpm exec vitest run app.completion settings.completion` (13). 03.6 is absent in code,
-not merely unmarked: `completion_unsupported` exists as a code and has no reader in
-`ui/src`, `UndrivableShell::notice()` has no caller outside its own test, and there is no
-Bridge notice for either to reach.
-
-**Why an optional parity surface is the wrong thing to add on top of that gap**, beyond
+**Why an optional parity surface was the wrong thing to add on top of that gap**, beyond
 the spec saying so. The inspector's whole content is a claim about what the shell and the
 classifier make of a line. 03.6 is the slice that admits when the shell was never asked at
 all. Adding a surface that narrates a parse while the admission that there was no parse is
 still missing makes Tervin look *more* capable exactly where it is least, which is the
 honesty rule read backwards. The order matters: state the absence first, then decorate.
+The absence is now stated, in Settings and in one notice.
 
-**For whoever picks this up after 03.6.** Two constraints, so they are not rediscovered.
+**For whoever picks this up.** Two constraints, so they are not rediscovered.
 It must show the classifier's own parse, not a re-parse written for display — a second
 parser would eventually disagree with the one that gates execution, and the disagreement
 would be invisible in the one place a user is deciding whether to press Return. And it
@@ -542,3 +588,9 @@ TERVIN_COMP_DEBUG=1 pnpm app   # then type `git commit -` and press ⌘E
 Exit criteria for the spec, from §3.2: *"`git ` offers subcommands, `git commit -` offers
 flags, both sourced from the shell. A shell Tervin cannot drive degrades silently to
 today's behaviour and says so once in the Bridge panel."*
+
+Met, with one correction that is 03.6's: **there is no Bridge panel, and the saying-so is
+in Settings → Shell integration and in one startup notice.** `21-new-surfaces.md` §21.8
+builds Bridge as a Settings tab sixteen specs later and says the criteria waiting on the
+panel are satisfied by the tab; that slice moves this row into it rather than building a
+second statement of the same fact.

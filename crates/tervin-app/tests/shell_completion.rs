@@ -14,6 +14,13 @@
 //! no shell — expiry, eviction, and what belongs in the key — is unit-tested beside
 //! the type in `state.rs`.
 //!
+//! **Nothing in this file writes to the process environment**, and the seams that make
+//! that possible — `complete_on_path`, `complete_as_shell` — exist for it: every test
+//! here is spawning children, and a `setenv` on one thread while another is copying
+//! `environ` into a `fork` is a data race rather than a test. The one 03.6 claim that
+//! needs a whole `AppState`, and so a redirected `HOME`, lives in `completion_notice.rs`
+//! and has a process to itself for exactly that reason.
+//!
 //! Observed here on zsh 5.9, git 2.50.1, macOS: a cold `git commit -` takes 500–700
 //! ms and the cached answer to the same question comes back in 30–80 µs, which is
 //! four orders of magnitude and comfortably inside one 60 Hz frame. Those are this
@@ -91,7 +98,7 @@ mod completion {
         // with an empty list would pass; without the second, one that answered the
         // second question from a different key would.
         assert!(
-            !first.candidates.is_empty(),
+            !first.completions.candidates.is_empty(),
             "the shell offered nothing for `git commit -`, so nothing was cached"
         );
         assert_eq!(first, second, "the cached answer is not the one on file");
@@ -128,10 +135,10 @@ mod completion {
         // The child really did run under the path it was handed: an answer this size
         // is only possible if zsh found git where the new path said it was.
         assert!(
-            !new.candidates.is_empty(),
+            !new.completions.candidates.is_empty(),
             "the shell offered nothing once it was told its own search path"
         );
-        assert!(!old.candidates.is_empty());
+        assert!(!old.completions.candidates.is_empty());
 
         // Asking twice under the new path is a hit, so the re-ask above was
         // invalidation and not a cache that never worked.
@@ -246,7 +253,8 @@ mod completion {
             )
             .expect("a shell with no driver is an answer, not an error");
 
-        let values: Vec<&str> = answer.candidates.iter().map(|c| c.value.as_str()).collect();
+        let candidates = &answer.completions.candidates;
+        let values: Vec<&str> = candidates.iter().map(|c| c.value.as_str()).collect();
         assert_eq!(
             values,
             ["--dry-run", "--drop-all"],
@@ -257,10 +265,20 @@ mod completion {
         // different claims about the same list.
         assert!(
             answer
+                .completions
                 .help_program
                 .as_deref()
                 .is_some_and(|p| p.ends_with("tervin-help-probe")),
             "the answer does not name what was executed: {answer:?}"
+        );
+        // And the shell that could not be driven comes back beside the answer rather
+        // than only inside its reason. It is what the notice names, and a caller that
+        // had to cut the shell back out of a sentence written for a human would be a
+        // second parser of that sentence.
+        assert_eq!(
+            answer.undrivable.as_ref().map(|u| u.shell.as_str()),
+            Some("nushell"),
+            "{answer:?}"
         );
         // No shell was driven to get here, which is the other half: the cost of this
         // path is one `--help`, not a pty that could not have answered anyway.
@@ -288,15 +306,20 @@ mod completion {
             )
             .expect("a shell with no driver is an answer, not an error");
 
-        assert!(answer.candidates.is_empty(), "{answer:?}");
+        assert!(answer.completions.candidates.is_empty(), "{answer:?}");
         assert_eq!(
-            answer.help_program, None,
+            answer.completions.help_program, None,
             "a program was started: {answer:?}"
         );
         // And the user still reads why, rather than reading nothing: this reason is the
         // only sentence about completion a nushell user is shown, so what it has to end
         // with is asserted rather than its wording.
-        let note = answer.support.note().unwrap_or_default().to_string();
+        let note = answer
+            .completions
+            .support
+            .note()
+            .unwrap_or_default()
+            .to_string();
         assert!(note.contains("Path and command history"), "{answer:?}");
         for driven in ["zsh", "bash", "fish"] {
             assert!(note.contains(driven), "{driven} is unnamed: {answer:?}");

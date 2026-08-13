@@ -12,7 +12,7 @@ use file_index::FileIndex;
 use git_service::GitService;
 use parking_lot::{Mutex, RwLock};
 use rules_engine::{ActionContext, ActionKind, Decision, RulesEngine};
-use shell_integration::completion::{self, CompletionError, ShellCompletions};
+use shell_integration::completion::{self, CompletionError, ShellCompletions, UndrivableShell};
 use shell_integration::HelpParsing;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -82,15 +82,44 @@ impl Default for ColorSchemeState {
 ///   other pane's completion behind this one, and the second answer overwrites the
 ///   first. Single-flighting needs a caller that can actually produce the overlap;
 ///   03.5 is where that is known.
-/// - **Failures are not remembered.** A timeout is not an answer, and filing one
-///   would turn a single slow reply into ten seconds of confident silence. A shell
-///   that keeps failing is 03.6's subject.
+/// - **Failures are not remembered, and neither is a shell with no driver.** A timeout
+///   is not an answer, and filing one would turn a single slow reply into ten seconds of
+///   confident silence. The no-driver case is not filed either, for the opposite reason:
+///   nothing was asked, and resolving that costs a few `stat` calls rather than a shell.
+///   It is worth *saying* once, which is [`AppState::shell_completions`]'s job and not
+///   this type's — a cache knows what the shell answered, not what the user has been
+///   told.
 #[derive(Default)]
 pub struct CompletionCache {
     entries: RwLock<HashMap<CompletionKey, CompletionEntry>>,
     /// Shells actually started, counted so the claim this type exists to make can be
     /// asserted rather than assumed. See [`CompletionCache::spawns`].
     spawns: AtomicUsize,
+}
+
+/// One completion request answered — and, when nothing could be asked, what could not.
+///
+/// Two fields rather than the answer alone because the shell there is no driver for is
+/// wanted *by name* and not only by reason: `AppState::notice` writes one sentence
+/// naming it, and Settings puts it in a column of its own. Deriving either from the
+/// answer's `reason` would mean parsing a sentence written for a human.
+///
+/// It travels out of the cache rather than being resolved again above it. The resolution
+/// is what decided both halves — which shell was asked, and whether one could be — so a
+/// caller that resolved a second time to name the shell would be a second chance to
+/// disagree with the answer it is describing. `completion.rs` splits resolving from
+/// asking for exactly this: whoever states the degradation needs the [`UndrivableShell`]
+/// itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletionAnswer {
+    /// The candidates, and how much of an answer they are.
+    pub completions: ShellCompletions,
+    /// The shell there is no driver for, when that is why there are no candidates.
+    ///
+    /// `None` whenever a shell was actually driven, including when it was driven and
+    /// offered nothing — that is an answer about the user's completion system, and this
+    /// field is only ever a fact about Tervin.
+    pub undrivable: Option<UndrivableShell>,
 }
 
 /// What decides the answer, and therefore what an answer is filed under.
@@ -183,7 +212,7 @@ impl CompletionCache {
         cwd: &Path,
         help: HelpParsing,
         timeout: Duration,
-    ) -> Result<ShellCompletions, CompletionError> {
+    ) -> Result<CompletionAnswer, CompletionError> {
         self.complete_on_path(line, cwd, &current_search_path(), help, timeout)
     }
 
@@ -202,7 +231,7 @@ impl CompletionCache {
         search_path: &str,
         help: HelpParsing,
         timeout: Duration,
-    ) -> Result<ShellCompletions, CompletionError> {
+    ) -> Result<CompletionAnswer, CompletionError> {
         self.complete_as_shell(
             &std::env::var("SHELL").unwrap_or_default(),
             line,
@@ -229,24 +258,43 @@ impl CompletionCache {
         search_path: &str,
         help: HelpParsing,
         timeout: Duration,
-    ) -> Result<ShellCompletions, CompletionError> {
+    ) -> Result<CompletionAnswer, CompletionError> {
         // Resolved before anything starts, so "there is no shell to drive" costs a
         // few `stat` calls rather than a pty and a timeout.
         match completion::completion_shell_named(shell_program, search_path) {
-            Ok(shell) => self.complete_with(&shell, line, cwd, search_path, help, timeout),
+            Ok(shell) => self
+                .complete_with(&shell, line, cwd, search_path, help, timeout)
+                .map(|completions| CompletionAnswer {
+                    completions,
+                    undrivable: None,
+                }),
             // Nothing was asked, so there is nothing to file — and nothing was asked is
             // precisely the condition the `--help` fallback exists for, so it is
             // consulted here rather than skipped. It used to be skipped: this arm
             // returned the reason directly, and the one place that ran the fallback for
             // a shell with no driver was a function nothing in the product called, so
             // the setting did nothing for the users it was written for.
-            Err(undrivable) => Ok(completion::no_driver_completions(
-                &undrivable,
-                line,
-                cwd,
-                search_path,
-                help,
-            )),
+            //
+            // **`Ok`, and it has to stay `Ok`.** The temptation is to return
+            // `Err(CompletionError::Unsupported)` here, because the code it maps to is
+            // spelled `completion_unsupported` and this is the unsupported shell. It is
+            // not that error — `CompletionError::Unsupported`'s own doc says so, and it
+            // means a driver whose binary vanished between resolving and running — and
+            // an `Err` would leave the line above unreached, taking the fallback away
+            // from the users it was just given back to. The shortfall travels in
+            // `support`, which every other shortfall already travels in.
+            Err(undrivable) => Ok(CompletionAnswer {
+                completions: completion::no_driver_completions(
+                    &undrivable,
+                    line,
+                    cwd,
+                    search_path,
+                    help,
+                ),
+                // Handed back rather than dropped: this is the only place the shell that
+                // could not be driven is known by name, and 03.6's notice names it.
+                undrivable: Some(undrivable),
+            }),
         }
     }
 
@@ -593,6 +641,72 @@ impl AppState {
             Some("off") => shell_integration::InjectionMode::Off,
             _ => shell_integration::InjectionMode::Automatic,
         }
+    }
+
+    /// What the user's own shell offers for `line`, with the degradation said once.
+    ///
+    /// The body of [`crate::commands::shell_complete`], less the Tauri wrapper and the
+    /// stored `--help` setting the wrapper reads. It is a method rather than inline
+    /// there because "one notice however many keystrokes" is a claim about state, and
+    /// the only way to assert it is to hold the state and ask it afterwards.
+    ///
+    /// `shell_program` is passed rather than read from `$SHELL` for the reason the
+    /// layers below give: a test that needs a shell with no driver would otherwise have
+    /// to write `$SHELL` into the process environment while other threads are spawning
+    /// children off it, which is a data race and not a test.
+    ///
+    /// The notice is recorded here and not in [`CompletionCache`], which files answers
+    /// and knows nothing about what the user has been told; and it is recorded on every
+    /// request rather than on the first, because [`Self::notice`] is what makes it once.
+    pub fn shell_completions(
+        &self,
+        shell_program: &str,
+        line: &str,
+        cwd: &Path,
+        help: HelpParsing,
+        timeout: Duration,
+    ) -> Result<ShellCompletions, CompletionError> {
+        let answer = self.completions.complete_as_shell(
+            shell_program,
+            line,
+            cwd,
+            &current_search_path(),
+            help,
+            timeout,
+        )?;
+        if let Some(undrivable) = &answer.undrivable {
+            self.notice(undrivable.notice());
+        }
+        Ok(answer.completions)
+    }
+
+    /// The shell there is no completion driver for, when the user runs one.
+    ///
+    /// Read by `commands::environment` so Settings can state the degradation to someone
+    /// who never opens the completion menu — which is the half of §3.2's criterion the
+    /// menu's own sentence cannot meet. Recording as it reads is deliberate: the two
+    /// callers say the same sentence, [`Self::notice`] keeps it to one line, and a
+    /// reader that had to be paired with a writer at every call site would eventually
+    /// be called without one.
+    ///
+    /// This resolves `$SHELL` rather than observing a completion, and that direction is
+    /// the honest one: "there is no driver for nu" is a fact about Tervin's own code and
+    /// needs no evidence, while `Supported` still comes only from a listing that
+    /// actually arrived. Nothing here upgrades anything.
+    ///
+    /// **`commands::environment` is called by a great deal more than startup** — every
+    /// shell-integration install, every alias reload, every project opened — and this
+    /// records unconditionally on each one, which is safe here only because
+    /// [`Self::notice`] refuses a string it already holds. The other half of "once" is
+    /// the UI's: `startup_notices` is a record and not a queue, so a rail that re-took
+    /// every sentence the backend still holds would undo a dismissal on the next press
+    /// of any button in Settings. `store.ts`'s `dismissedNotices` is what keeps it
+    /// dismissed; nothing is signalled back here, because a user having read a sentence
+    /// does not make it untrue.
+    pub fn completion_degradation(&self) -> Option<UndrivableShell> {
+        let undrivable = completion::completion_shell(&current_search_path()).err()?;
+        self.notice(undrivable.notice());
+        Some(undrivable)
     }
 
     /// Record something the user should be told, once.

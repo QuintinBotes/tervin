@@ -1668,26 +1668,41 @@ pub struct ShellEnvironment {
     pub project_root: String,
     pub home: Option<String>,
     pub notices: Vec<String>,
+    /// The shell there is no completion driver for, when the user runs one.
+    ///
+    /// `None` for zsh, bash and fish, and that absence is deliberate: a row saying a
+    /// driver exists would be a capability claimed from configuration, and whether the
+    /// shell has anything to offer is only known once one has been asked. Only the
+    /// shortfall is stated here, which is the direction the honesty rule allows without
+    /// evidence.
+    pub completion: Option<shell_integration::UndrivableShell>,
 }
 
 #[tauri::command]
 pub async fn environment(state: State<'_, Arc<AppState>>) -> Result<ShellEnvironment> {
     let dir = tervin_core::paths::shell_dir();
     let project_root = state.project_root().display().to_string();
-    let notices = state.startup_notices.read().clone();
+    let app = state.inner().clone();
 
     blocking(move || {
         let integration = shell_integration::ALL_SHELLS
             .into_iter()
             .map(|s| shell_integration::status(s, &dir))
             .collect();
+        // Resolved inside the blocking pool because it stats the search path for a
+        // shell binary, and recorded as it is read — so the notice exists for a user
+        // who opens Tervin under nushell and never presses ⌘E. Read before the notices
+        // are copied, or the line it just wrote would not be in the list it returns
+        // until the next refresh.
+        let completion = app.completion_degradation();
         Ok(ShellEnvironment {
             shell: Shell::from_env(),
             integration,
             aliases: crate::aliases_snapshot(),
             project_root,
             home: dirs::home_dir().map(|p| p.display().to_string()),
-            notices,
+            notices: app.startup_notices.read().clone(),
+            completion,
         })
     })
     .await
@@ -1868,6 +1883,13 @@ pub async fn path_complete(
 /// note says which, so the UI is never left showing an empty menu with no account of
 /// why it is empty.
 ///
+/// A shell there is no driver for is also **stated once outside the menu**, which is
+/// 03.6: [`AppState::shell_completions`] records the sentence in `startup_notices`,
+/// which refuses a string it already holds, so typing against an undrivable shell all
+/// afternoon leaves one line rather than one per keystroke. The same fact is a row in
+/// Settings → Shell integration, from [`environment`], for the user who never opens the
+/// menu at all.
+///
 /// Nothing here is guessed: the answer is whatever the user's own shell already knows.
 /// It is slow — 180–510 ms under zsh, which needs a pty, an interactive shell and a
 /// `compinit` — so it goes through the blocking pool, and the cache behind it is what
@@ -1885,8 +1907,7 @@ pub async fn shell_complete(
     line: String,
     cwd: Option<String>,
 ) -> Result<shell_integration::ShellCompletions> {
-    let completions = Arc::clone(&state.completions);
-    let store = state.store.clone();
+    let app = state.inner().clone();
     let project = state.project_root();
     blocking(move || {
         // An empty string is a pane that has not learned its directory yet, not a
@@ -1899,16 +1920,19 @@ pub async fn shell_complete(
         // A row that cannot be read is a row that is not there, and both mean off. The
         // failure mode of guessing the other way is that a database error starts
         // running the user's binaries.
-        let stored = store.kv_get(HELP_PARSING_KEY).ok().flatten();
+        let stored = app.store.kv_get(HELP_PARSING_KEY).ok().flatten();
         let help = HelpParsing::from_setting(stored.as_deref());
-        completions
-            .complete(
-                &line,
-                &cwd,
-                help,
-                shell_integration::completion::DEFAULT_TIMEOUT,
-            )
-            .map_err(completion_error)
+        app.shell_completions(
+            // The user's own shell, read here rather than inside the state so the value
+            // that decided the answer is the one this request was made under. Everything
+            // below takes it as an argument for the same reason.
+            &std::env::var("SHELL").unwrap_or_default(),
+            &line,
+            &cwd,
+            help,
+            shell_integration::completion::DEFAULT_TIMEOUT,
+        )
+        .map_err(completion_error)
     })
     .await
 }
@@ -1927,10 +1951,16 @@ pub const HELP_PARSING_KEY: &str = "completion.help_parsing";
 
 /// A completion failure, with a code the UI can tell the cases apart by.
 ///
-/// The distinction is the whole of slice 03.6: a shell Tervin cannot drive is a
-/// permanent fact worth saying once, while a shell that ran out of time is one slow
-/// answer and worth saying nothing about. Collapsing them into one message would make
-/// Tervin report the user's shell as unsupported on the strength of a busy machine.
+/// The distinction is 03.6's: a shell Tervin cannot drive is a standing fact worth
+/// saying once, while a shell that ran out of time is one slow answer and worth saying
+/// nothing about. Collapsing them into one message would make Tervin report the user's
+/// shell as unsupported on the strength of a busy machine.
+///
+/// `completion_unsupported` is read in `CompletionMenu.tsx`, which drops the
+/// "could not complete this line" phrasing for it — nothing about the line failed, and
+/// the next keystroke will read the same — and keeps it for the three codes that
+/// describe an attempt. The standing version of that statement is the notice and the
+/// Settings row; this is the per-request one.
 ///
 /// None of the four is an empty answer, and that is what this function is really for:
 /// a failure that arrived as `Ok(no candidates)` would be drawn as "your shell was

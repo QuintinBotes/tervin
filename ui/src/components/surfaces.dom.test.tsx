@@ -1137,6 +1137,10 @@ describe("CommandHistory", () => {
         project_root: "/Users/dev/Projects/tervin",
         home: "/Users/dev",
         notices: [],
+        // A zsh has a driver, so there is no completion degradation to state. Null is
+        // "there is a driver", never "completion works" — the second is only knowable
+        // once a shell has actually been asked.
+        completion: null,
       },
     });
     render(<CommandHistory />);
@@ -1734,6 +1738,62 @@ describe("the completion menu's three ways of having nothing", () => {
       const shown = container.querySelector('[data-testid="completion-empty"]')?.textContent ?? "";
       expect(shown).toContain("zsh answered");
       expect(shown).not.toContain("not asked");
+      expect(shown).not.toContain("offered nothing");
+    });
+  });
+
+  it("does_not_blame_the_line_when_the_shell_it_resolved_was_gone_before_it_ran", async () => {
+    // `completion_unsupported` is the one code of the four that describes the shell
+    // rather than the attempt. `completion_shell` found a zsh and `zsh_completions`
+    // could not find the same binary a moment later, which takes a search path that
+    // changed underneath the two calls — so nothing about the line failed, and
+    // "Tervin could not complete this line" would send the user to look at what they
+    // typed. The reason, which ends by naming what still completes, is the whole of
+    // what is shown.
+    //
+    // The case this is *not* is the one below: a shell there is no driver for never
+    // produces this code at all.
+    vi.spyOn(api, "shellComplete").mockRejectedValue({
+      code: "completion_unsupported",
+      message:
+        "no zsh was found on the search path or in $SHELL. Path and command history " +
+        "still complete.",
+    });
+
+    const { container } = menuFor({ paneId: "pane_1", line: "git commit -", cwd: "/proj" });
+
+    await waitFor(() => {
+      const shown = container.querySelector('[data-testid="completion-empty"]')?.textContent ?? "";
+      expect(shown).toContain("no zsh was found");
+      expect(shown).toContain("Path and command history still complete");
+      expect(shown).not.toContain("could not complete this line");
+    });
+  });
+
+  it("says_a_shell_with_no_driver_was_never_asked_rather_than_that_the_line_failed", async () => {
+    // The case a nushell or PowerShell user actually hits, and it arrives as a
+    // *successful* answer: `CompletionCache::complete_as_shell` returns `Ok` with an
+    // `unsupported` support level, because that arm is also the one place the `--help`
+    // fallback can run for them. So this is pinned against the shape the backend really
+    // sends — a resolved promise, not a rejection — and what it must not produce is the
+    // "could not complete this line" wrapper, which would report a standing fact about
+    // this machine as something that went wrong while they were typing.
+    const reason =
+      "Tervin has no completion driver for this shell — it drives zsh, bash and fish. " +
+      "Path and command history still complete.";
+    vi.spyOn(api, "shellComplete").mockResolvedValue({
+      candidates: [],
+      support: { level: "unsupported", reason },
+      help_program: null,
+    });
+
+    const { container } = menuFor({ paneId: "pane_1", line: "git commit -", cwd: "/proj" });
+
+    await waitFor(() => {
+      const shown = container.querySelector('[data-testid="completion-empty"]')?.textContent ?? "";
+      expect(shown).toBe(reason);
+      expect(shown).not.toContain("could not complete this line");
+      // And not the sentence for a shell that *was* asked: nothing was.
       expect(shown).not.toContain("offered nothing");
     });
   });

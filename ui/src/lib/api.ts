@@ -589,6 +589,21 @@ export interface IntegrationStatus {
   mechanism: "source_line" | "vendor_autoload";
 }
 
+/**
+ * A shell Tervin has no completion driver for, and what still completes without one.
+ *
+ * Two fields rather than a sentence because the two halves are drawn apart: Settings
+ * puts `shell` in the same column the integration rows put theirs in, and `reason` in
+ * the wide one beside it. The Rust side builds the joined sentence itself, for the
+ * notice — see `UndrivableShell::notice` — so nothing here reassembles one.
+ */
+export interface UndrivableShell {
+  /** The shell as the user would name it: `nushell`, `PowerShell`. */
+  shell: string;
+  /** Why it was not asked, and what completes anyway. Never a bare "not supported". */
+  reason: string;
+}
+
 export interface ShellEnvironment {
   shell: string | null;
   integration: IntegrationStatus[];
@@ -596,6 +611,14 @@ export interface ShellEnvironment {
   project_root: string;
   home: string | null;
   notices: string[];
+  /**
+   * The completion degradation, when there is one — null for zsh, bash and fish.
+   *
+   * Null is not "completion works": it is "there is a driver for this shell", which is
+   * all that can be known without asking one. Whether the shell has anything registered
+   * is `ShellCompletions.support`, and that is only true of a line that was completed.
+   */
+  completion: UndrivableShell | null;
 }
 
 export interface CommandError {
@@ -969,6 +992,29 @@ export interface ShellCompletions {
  */
 export const shellComplete = (line: string, cwd: string | null) =>
   invoke<ShellCompletions>("shell_complete", { line, cwd });
+
+/**
+ * The `shell_complete` failure that means the shell it resolved was gone before it ran.
+ *
+ * **Not the shell-with-no-driver case.** A nushell or PowerShell user, or one with
+ * `$SHELL` unset, never reaches this code at all: `CompletionCache::complete_as_shell`
+ * answers that with `Ok` and a `ShellCompletions` whose `support.level` is
+ * `unsupported`, so the menu draws it from the reason like every other shortfall, and
+ * the Settings row and the notice state the standing version. That arm returns `Ok`
+ * on purpose — it is the one place the `--help` fallback can run for the users it was
+ * written for — so making this code carry that case would mean returning `Err` from it
+ * and silently taking the fallback away from them again.
+ *
+ * What it does mean: `completion_shell` found a `zsh` (or a bash, or a fish) and the
+ * driver could not find the same binary a moment later, which needs a search path or a
+ * filesystem that changed between the two resolutions. `commands.rs` returns four codes
+ * and the other three describe the *attempt*: it timed out, the driver could not read
+ * the reply, the pty or the process failed. This one describes the shell that was
+ * supposed to answer, so `CompletionMenu` shows its reason verbatim — a whole sentence
+ * ending in what still completes — instead of prefixing "could not complete this line",
+ * which would blame a line that nothing was ever asked about.
+ */
+export const COMPLETION_UNSUPPORTED = "completion_unsupported";
 
 /**
  * Where the user's answer about `--help` parsing is kept.

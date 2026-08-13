@@ -732,6 +732,27 @@ interface WorkspaceState {
   connections: api.Connections | null;
 
   notices: string[];
+
+  /**
+   * Notices the user has already dismissed, so the backend's list cannot re-deliver one.
+   *
+   * `commands::environment` returns everything Tervin has decided is worth saying this
+   * run, and it keeps returning it — the list is a record, not a queue, so that someone
+   * who opens the panel later still reads why a config file failed to parse. Dismissal
+   * is the user saying they have read one, and it happens here; without this the next
+   * `refreshEnvironment` would see a sentence missing from `notices` and put it back.
+   *
+   * That was invisible while every backend notice described something that had gone
+   * wrong once. The completion degradation is the first that is permanently true — a
+   * nushell user has it on every call — so dismissing it and then pressing **Install**
+   * on a shell-integration row brought it straight back, and would have done for the
+   * rest of the session.
+   *
+   * Kept apart from `notices` rather than tombstoned inside it, so the rail renders the
+   * list it is given. Bounded by the number of distinct sentences Tervin can produce,
+   * which is small and does not grow with use.
+   */
+  dismissedNotices: string[];
 }
 
 /** A Thread as the UI holds it: identity, live state, and its timeline. */
@@ -1068,6 +1089,14 @@ interface WorkspaceActions {
    * being shared before it leaves the machine.
    */
   setHandoff: (prompt: string | null) => void;
+  /**
+   * Take a notice off the rail, and stop the backend's list from re-delivering it.
+   *
+   * By index because the rail renders by index; the sentence at that index is what is
+   * remembered. Deliberately not a signal to the backend: `startup_notices` is the
+   * record of what Tervin decided to say this run, and a user having read one does not
+   * make it untrue.
+   */
   dismissNotice: (index: number) => void;
 
   /**
@@ -1190,6 +1219,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   stagedAttachments: [],
   connections: null,
   notices: [],
+  dismissedNotices: [],
 
   // ---------------------------------------------------------------- layout
 
@@ -1910,9 +1940,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   refreshEnvironment: async () => {
     try {
       const environment = await api.environment();
+      // Filtered against what has been dismissed as well as against what is on screen.
+      // The backend keeps every sentence it has decided to say this run and returns the
+      // whole list every time, so "already shown" is not the same question as "still
+      // showing" — and this call happens whenever a shell integration is installed, an
+      // alias list is reloaded, or a project is opened. See `dismissedNotices`.
       set((s) => ({
         environment,
-        notices: [...s.notices, ...environment.notices.filter((n) => !s.notices.includes(n))],
+        notices: [
+          ...s.notices,
+          ...environment.notices.filter(
+            (n) => !s.notices.includes(n) && !s.dismissedNotices.includes(n),
+          ),
+        ],
       }));
     } catch (e) {
       get().pushNotice(describeError(e));
@@ -2316,7 +2356,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     set((s) => (s.notices.includes(message) ? {} : { notices: [...s.notices, message] })),
 
   dismissNotice: (index) =>
-    set((s) => ({ notices: s.notices.filter((_, i) => i !== index) })),
+    set((s) => {
+      const dismissed = s.notices[index];
+      return {
+        notices: s.notices.filter((_, i) => i !== index),
+        // Remembered by its text, because that is what the backend list is keyed by:
+        // `AppState::notice` refuses a string it already holds, so the sentence is the
+        // identity on both sides and nothing else is available to match on.
+        dismissedNotices:
+          dismissed === undefined || s.dismissedNotices.includes(dismissed)
+            ? s.dismissedNotices
+            : [...s.dismissedNotices, dismissed],
+      };
+    }),
 }));
 
 /** Render an IPC error as one readable sentence. */
@@ -2345,6 +2397,21 @@ export function describeError(error: unknown): string {
     return String((error as { message: unknown }).message);
   }
   return String(error);
+}
+
+/**
+ * The `CommandError` code a rejected `invoke` carries, when it carries one.
+ *
+ * Null rather than a placeholder for everything else — a thrown `TypeError` from the
+ * bridge itself has no code, and a caller that branches on one must not be handed a
+ * string that looks like a backend answer.
+ */
+export function errorCode(error: unknown): string | null {
+  if (error && typeof error === "object" && "code" in error) {
+    const code = (error as { code: unknown }).code;
+    return typeof code === "string" ? code : null;
+  }
+  return null;
 }
 
 /** Threads that are actively working, which is what the Deck counts. */

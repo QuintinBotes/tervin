@@ -221,17 +221,22 @@ impl ShellCompletions {
 ///
 /// Two fields rather than one sentence because the two halves are wanted separately.
 /// The completion menu is answering a question just asked and shows the reason alone;
-/// a surface that lists this beside the shells whose integration is installed wants the
-/// shell in a column of its own. A single string would have to be taken apart again by
-/// whichever of them needed the halves.
+/// the surface that lists this beside the shells whose integration is installed wants
+/// the shell in a column of its own. A single string would have to be taken apart again
+/// by whichever of them needed the halves.
 ///
-/// **Nothing outside the completion menu states this yet, and that is the gap 03.6
-/// names.** `21-new-surfaces.md` §21.8 puts Bridge in Settings and says a capability
-/// degradation is stated there once rather than as a toast per keystroke; Bridge does
-/// not exist, no row in the *Shell integration* section carries this, and
-/// [`Self::notice`] has no caller but its own test. So a nushell user who never presses
-/// ⌘E is never told — which is the half of §3.2's exit criterion that is still open,
-/// written here rather than left for the next reader to rediscover by grepping.
+/// **Where this is said, and where it moves to.** [`Self::notice`] is recorded in
+/// `AppState::startup_notices`, which de-duplicates by exact string, so twenty
+/// keystrokes against an undrivable shell leave one line rather than twenty — that is
+/// 03.6's "said once", and it is a property of the recording rather than of a flag
+/// anyone has to remember to set. The pair is also drawn as a row in Settings → Shell
+/// integration, reached by `commands::environment`, so a nushell user who never presses
+/// ⌘E is still told. `21-new-surfaces.md` §21.8 builds Bridge as a Settings tab and says
+/// a capability degradation belongs there; that slice should **move** this row rather
+/// than add a second one, since two surfaces stating the same degradation is how one of
+/// them goes stale. 03.6's exit criterion named a Bridge panel that did not exist and
+/// still does not; §21.8 is explicit that the three specs waiting on it are satisfied by
+/// the tab, and sixteen specs separate the two.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct UndrivableShell {
     /// The shell as the user would name it: `nushell`, `PowerShell`.
@@ -244,12 +249,15 @@ pub struct UndrivableShell {
 }
 
 impl UndrivableShell {
-    /// The one sentence this is worth saying, once — written, and not yet drawn.
+    /// The one sentence this is worth saying, once.
     ///
-    /// Built here rather than at whichever call site eventually shows it, so that the
-    /// notice and the row beside it cannot drift: they are the same fact in two shapes.
-    /// Its only caller today is the test that pins the sentence. That is the state of
-    /// 03.6 and not an oversight; see the type comment above.
+    /// Built here rather than at whichever call site shows it, so that the notice and
+    /// the row beside it cannot drift: they are the same fact in two shapes.
+    ///
+    /// A pure function of the two fields, and it has to stay one. "Once" is enforced by
+    /// `AppState::notice` refusing a string it already holds, so a sentence carrying a
+    /// timestamp, a line, or a count would be a different string every keystroke and the
+    /// de-duplication would silently stop working.
     pub fn notice(&self) -> String {
         format!("Completion: {} — {}", self.shell, self.reason)
     }
@@ -276,6 +284,12 @@ pub enum CompletionError {
     /// a `zsh` and the driver then could not: a search path that changed underneath
     /// the two calls. It carries a reason because a bare variant would leave the
     /// caller to invent one.
+    ///
+    /// The reason is a whole sentence ending in what still completes, for the same
+    /// reason [`UndrivableShell::reason`] is: the menu prints it verbatim — this is the
+    /// one failure code it does not wrap in "could not complete this line", because
+    /// nothing about the line failed — and a fragment would leave the user at a dead end
+    /// with no idea that path and history completion are unaffected.
     #[error("{reason}")]
     Unsupported { reason: String },
     #[error("the shell did not answer in time")]
@@ -628,7 +642,10 @@ pub fn zsh_completions(
     timeout: Duration,
 ) -> Result<Vec<ShellCompletion>, CompletionError> {
     let zsh = zsh_program(search_path).ok_or_else(|| {
-        CompletionError::unsupported("no zsh was found on the search path or in $SHELL")
+        CompletionError::unsupported(
+            "no zsh was found on the search path or in $SHELL. Path and command \
+             history still complete.",
+        )
     })?;
 
     let pty = portable_pty::native_pty_system();
@@ -1027,7 +1044,10 @@ pub fn fish_completions(
     timeout: Duration,
 ) -> Result<ShellCompletions, CompletionError> {
     let fish = fish_program(search_path).ok_or_else(|| {
-        CompletionError::unsupported("no fish was found on the search path or in $SHELL")
+        CompletionError::unsupported(
+            "no fish was found on the search path or in $SHELL. Path and command \
+             history still complete.",
+        )
     })?;
 
     let mut cmd = Command::new(fish);
@@ -1175,7 +1195,10 @@ pub fn bash_completions(
     timeout: Duration,
 ) -> Result<ShellCompletions, CompletionError> {
     let bash = bash_program(search_path).ok_or_else(|| {
-        CompletionError::unsupported("no bash was found on the search path or in $SHELL")
+        CompletionError::unsupported(
+            "no bash was found on the search path or in $SHELL. Path and command \
+             history still complete.",
+        )
     })?;
 
     // bash registers completions against a command name, so there is nothing to look
@@ -1402,8 +1425,11 @@ mod tests {
         // The exact sentence, written out rather than assembled here: a test that
         // builds the string the same way the code does asserts nothing about it.
         //
-        // Nothing draws this yet — see `UndrivableShell` — so what this pins is the
-        // wording a surface will inherit, not something on screen today.
+        // This is the string `AppState::notice` de-duplicates on, so it is also what
+        // makes "said once" mean anything: two spellings of the same fact would be two
+        // notices. `tervin-app`'s
+        // `an_undrivable_shell_is_reported_once_however_often_completion_is_asked`
+        // holds the other end.
         let undrivable = completion_shell_named("/usr/local/bin/nu", "/usr/bin:/bin")
             .expect_err("nushell has no driver");
         assert_eq!(
