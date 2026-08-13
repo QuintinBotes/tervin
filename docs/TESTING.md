@@ -99,6 +99,12 @@ This is not a mocked suite, which is why it is worth running:
 - **Real PTYs driving real programs.** The terminal tests spawn actual `vim` and `less` and
   assert on what comes back, so a change that breaks a full-screen program fails here rather
   than in your hands.
+- **Real `nu` and real `pwsh`** for the shell hooks that ship for them
+  (`shell-integration/tests/real_shells.rs`). Reading a hook back only proves what is
+  written in it, which for nushell was actively misleading: nushell emits OSC 133 itself,
+  so a hook containing those marks would have been sending a second copy of every prompt
+  boundary. The tests type a command into the real binary and read the signals off the
+  escape tap. A machine without one of the shells skips that test rather than failing.
 - **Real temporary git repositories** for the git service, not a fake.
 - **A real Python ACP agent over a real pipe** for the ACP adapter.
 - **A hand-written chunked-SSE server** for the local-model adapter, because a mocked HTTP
@@ -109,6 +115,15 @@ This is not a mocked suite, which is why it is worth running:
 - **Real generated SSH keys** for the agent-key fingerprint comparison, because a fixture
   cannot prove `ssh-keygen` and `ssh-add` agree on a fingerprint.
 - **A database built with the old schema**, then opened with current code, for the migration.
+- **A real `AppState` over a real config directory** for config reload
+  (`tervin-app/tests/config_reload.rs`). It opens a database, reads `agents.toml` and
+  `mcp.json` at startup, starts the real watcher thread, and then edits those files on
+  disk. `HOME` is pointed at a temporary directory so this is the developer's real code
+  path without being the developer's real configuration. What it is for: a reload that
+  used the *startup* loader answers a half-typed line by substituting a bootstrap, so the
+  malformed case asserts the live profiles are byte-identical to what they were rather
+  than merely that something was reported. Verified by making the failure path bootstrap
+  and confirming that one test — and only that one — fails.
 - **The shipped `claude` binary itself** for the instruction-file readership table. Which
   files a runtime reads is a claim about someone else's software, so it was read out of the
   binary rather than taken from documentation. The table then exists twice, in Rust and in
@@ -117,8 +132,8 @@ This is not a mocked suite, which is why it is worth running:
 
 ### The application itself, mounted in jsdom
 
-Two files in that suite mount `App` — the whole workspace, its real components, the real
-keymap, the real Zustand store — with nothing behind the IPC boundary:
+Several files in that suite mount `App` — the whole workspace, its real components, the
+real keymap, the real Zustand store — with nothing behind the IPC boundary:
 
 - `ui/src/app.keys.dom.test.tsx` asserts which keys the workspace takes and which reach
   the program in the pane. The invariant is that `runAction` returns a bool and only a
@@ -128,11 +143,20 @@ keymap, the real Zustand store — with nothing behind the IPC boundary:
 - `ui/src/app.layout.dom.test.tsx` asserts collapse-never-squeeze one pixel either side
   of the 860px threshold, in both directions and through a real `resize` event, plus the
   empty terminal surface.
+- `ui/src/app.panemove.dom.test.tsx` asserts that a pane's shell outlives the component
+  drawing it. Splitting, closing a sibling, swapping, zooming and detaching to a new tab
+  each move a pane through the React element tree, which unmounts and rebuilds it — and
+  `TerminalPane`'s unmount is where the PTY is closed. What is measured is that
+  `api.ptyClose` was not called, that the same terminal object is still on the page with
+  its scrollback, and that input still reaches the same backend pane. Detaching out of a
+  three-pane tab adds the layout half: the split the pane came out of collapses instead
+  of wrapping its one survivor, and both panes that stay keep their own shells.
 
-**Nothing is mocked, and that is the whole arrangement.** `@tauri-apps/api` reaches
+**Almost nothing is mocked, and that is the whole arrangement.** `@tauri-apps/api` reaches
 through `window.__TAURI_INTERNALS__`, which jsdom does not have, so every `invoke`
 rejects by itself: a backend that does not answer is a real state rather than a fake of
-one, and neither claim above crosses the boundary anyway.
+one, and the first two claims above do not cross the boundary anyway. The third does, and
+stubs exactly the four PTY calls it asserts on — a pane with no shell could not lose one.
 
 **What this cannot claim.** It is not a browser and it is not the product. jsdom has no
 GPU, no 2D canvas and no layout, so xterm comes up on the DOM renderer with a zero-sized
@@ -602,9 +626,10 @@ result looks right on screen is the half it cannot.*
 ### 4.3 Session restore
 
 - [ ] Split into three panes, `cd` somewhere different in each, quit, relaunch. *Partly
-      automated: one pane, not three. Splitting is what makes this worth doing by hand —
-      and note the known defect in `MANUAL-TEST.md`, that opening a pane restarts the
-      shells already open.*
+      automated: one pane, not three. Splitting is what makes this worth doing by hand.
+      The defect that used to sit under it — opening a pane restarted the shells already
+      open — is fixed and covered by `app.panemove.dom.test.tsx`; `MANUAL-TEST.md` says
+      what was and was not re-verified.*
 - [x] Layout, directories and recent output all return. *(automated: the pane comes back in
       the directory it was left in — asserted from a command's own `cwd`, not a label —
       with the output that was above it.)*
@@ -686,6 +711,30 @@ listener and a real closed port.*
       SSH does not report round-trip time.
 - [ ] A host behind `ProxyJump` says **not checkable**, not unreachable.
 - [ ] Open an SSH host. The pane connects and is marked remote.
+- [x] Press *name* on a host, call it something that is not its alias, and Save. It appears
+      under **Saved connections**, the row previews `ssh -t <alias>`, and opening it starts
+      that command with your name on the tab. *(automated in two halves:
+      `crates/tervin-app/tests/connection_profiles.rs` saves through a real SQLite store,
+      closes it, reopens it and asserts the label and the command survived — which is what
+      "survives a restart" means; `connections.saved.dom.test.tsx` asserts the pane opens
+      the command the row previewed, character for character. Still worth doing by hand
+      once against a real host.)*
+- [ ] Naming an SSH host offers no directory field, and says why: the session starts where
+      the far side puts you. Naming a *shell* does offer one, and the pane opens there.
+- [x] Kill an SSH session from the far side — `pkill -u $USER sshd` on the host, or simply
+      `exit`. The pane says **Disconnected** with the status `ssh` reported, and
+      **Reconnect** starts a *new* shell rather than claiming the old one is back.
+      *(automated: `terminal-reconnect.dom.test.tsx` drives the real `pane://exited` event
+      into a real pane and asserts both the copy and that the second spawn is the same
+      command. What it cannot check is the far side actually being gone, which is the
+      whole reason the copy says so.)*
+- [ ] *(automated — `session-manager` and `shell-integration/tests/real_shells.rs`)* A shell
+      no test has ever driven says **Blocks unverified**, and its tooltip says what the hook
+      is meant to do and that nobody has watched it do it. fish and PowerShell are both this
+      case, for the same reason: neither is installed on any machine that has run this
+      suite. Neither says "not supported", which would be a claim in the other direction —
+      the hook is injected, and what comes back is simply unknown. `sh` is *not* this case
+      any more: `real_shells.rs` drives the real `/bin/sh` and the row says what was seen.
 
 ### 4.7 The smaller things
 
@@ -698,7 +747,23 @@ another, and §2 says what a visual suite would need and where it is scheduled.*
 - [ ] Scroll three screens up in a long build log. A header pins the command that produced
       it. Scroll back down and it disappears.
 - [ ] Open `vim`. The header does not appear over it.
-- [ ] Paste a multi-line command. You are warned before it runs.
+- [x] Paste a multi-line command. You are warned before it runs. *(automated:
+      `terminal-paste.dom.test.tsx` mounts a real pane and dispatches a real paste event,
+      and asserts on what reached the PTY rather than on the dialog — "before it runs" was
+      the half that was false, because xterm's own paste handler ran first and sent the
+      text while the warning was still being rendered. Still worth doing by hand once:
+      jsdom is not the WebView.)*
+- [x] Option-click inside a path in output — `src/main.rs:42:8` from a `cargo` error will
+      do. The whole location is selected, not the word under the pointer; Option-click in
+      ordinary prose takes the word, and in the empty space past the end of a line takes
+      the line. Right-click the same path and the menu offers **Select path**, which is
+      the route for anyone who does not know the chord. *(automated:
+      `terminal-select.dom.test.tsx` mounts a real pane, prints the line through the PTY
+      callback and reads the answer back with `selectionInPane`. Worth doing by hand
+      because jsdom performs no layout, so the test supplies the pane's geometry and the
+      one thing it cannot check is that the cell under a real pointer is the cell that
+      gets expanded. Double-click by word and triple-click by line are xterm's own and
+      unchanged.)*
 - [ ] Switch theme while `vim` or a TUI is running. A program that subscribes to colour-scheme
       changes restyles itself.
 - [ ] Settings, all 15 themes. Every one is legible, including the light ones.

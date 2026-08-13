@@ -118,7 +118,11 @@ terminal on latency or memory. This is a **real, structural disadvantage** and s
 stated rather than benchmarked away. §3.7 covers what can be done without a rewrite.
 
 **Also missing:** kitty keyboard protocol (xterm.js does not implement it), kitty graphics
-protocol, live-reloading text config, and a scrollback ceiling anywhere near 25M lines.
+protocol, and a scrollback ceiling anywhere near 25M lines. Live-reloading *text* config is
+half-answered rather than missing: appearance is not a file at all — it is SQLite behind a
+live-previewing UI, so there is nothing there to reload — while the two files Tervin does
+keep on disk, `agents.toml` and `mcp.json`, are watched and re-read on change, and a file
+that stops parsing is reported without discarding the configuration in use.
 
 ### kitty: the protocol author
 

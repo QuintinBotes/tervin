@@ -133,6 +133,18 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       category: "Workspace",
       run: () => s.swapFocusedPane(),
     });
+    out.push({
+      id: "pane.detach",
+      label: "Detach pane to new tab",
+      category: "Workspace",
+      hint: "⌥⌘T",
+      run: () => {
+        // The focused pane of the active tab, which is the pane every other entry here
+        // acts on. `detachPane` answers for itself when there is nothing to move.
+        const paneId = s.tabs.find((t) => t.id === s.activeTabId)?.activePaneId;
+        if (paneId) s.detachPane(paneId);
+      },
+    });
     // Surfaces, so every one is reachable from the keyboard.
     const surfaces: [Surface, string][] = [
       ["terminal", "Terminal"],

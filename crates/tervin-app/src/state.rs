@@ -74,13 +74,23 @@ pub struct AppState {
     /// Tervin Rules as a permission arbiter, kept so an adapter registered later
     /// gets the same gate as the ones present at startup.
     arbiter: RwLock<Option<Arc<dyn PermissionArbiter>>>,
+    /// The agent profiles in force.
+    ///
+    /// Loaded from `agents.toml` at startup, rewritten by Settings, and replaced by
+    /// [`crate::config_watch`] when the file changes under a running Tervin — but only
+    /// ever by a file that parsed. A failed reload leaves this exactly as it was.
     pub profiles: RwLock<ProfileConfig>,
     pub threads: RwLock<HashMap<ThreadId, ThreadRuntime>>,
     /// Directory large Block outputs spill to.
     pub spill_dir: PathBuf,
     /// The project the workspace is currently pointed at.
     pub project_root: Mutex<PathBuf>,
-    /// Warnings raised during startup, surfaced once in the UI.
+    /// Warnings the user should see, surfaced once each in the UI.
+    ///
+    /// Named for startup because that is where they began, and no longer only from
+    /// there: a config file that stops parsing while Tervin runs adds one here too, so
+    /// the reason is still available to anyone who opens the panel later rather than
+    /// only in the instant the event was emitted.
     pub startup_notices: RwLock<Vec<String>>,
     /// Agents the user started themselves in a pane, which Tervin observes but
     /// cannot drive.
@@ -268,8 +278,17 @@ impl AppState {
         }
     }
 
+    /// Record something the user should be told, once.
+    ///
+    /// The same sentence twice says nothing the first one did not, and this list is
+    /// no longer only written at startup: a config file that keeps failing to parse
+    /// produces the identical message on every save until it is fixed.
     pub fn notice(&self, message: impl Into<String>) {
-        self.startup_notices.write().push(message.into());
+        let message = message.into();
+        let mut notices = self.startup_notices.write();
+        if !notices.contains(&message) {
+            notices.push(message);
+        }
     }
 }
 

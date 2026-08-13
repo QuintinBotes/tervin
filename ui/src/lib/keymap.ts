@@ -67,6 +67,9 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "pane.focus.prev", label: "Focus previous pane", keys: "mod+[", when: "global" },
   { id: "pane.swap", label: "Swap pane with next", keys: "mod+shift+]", when: "global" },
   { id: "pane.duplicate", label: "Duplicate pane", keys: "mod+shift+t", when: "global" },
+  // ⌥⌘T beside ⇧⌘T on purpose: both take the focused pane and give you a second place to
+  // work, and the pair is easier to remember than two unrelated chords would be.
+  { id: "pane.detach", label: "Detach pane to new tab", keys: "mod+alt+t", when: "global" },
   { id: "tab.new", label: "New tab", keys: "mod+shift+n", when: "global" },
   // ⇧⌘W rather than ⌘W, which is Close pane above. ⌘W already ends a single-pane tab
   // by way of removing its only pane, so a second global ⌘W would be a conflict rather

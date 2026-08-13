@@ -112,6 +112,36 @@ export function closePane(root: PaneNode, paneId: string): PaneNode | null {
   });
 }
 
+/** What a detach hands back: the tree the pane left, and the pane. */
+export interface DetachedPane {
+  /** Normalised, and `null` when the pane was the only one in the tree. */
+  remaining: PaneNode | null;
+  /** The leaf that was in the tree — the same node, not a rebuilt one. */
+  detached: PaneNode;
+}
+
+/**
+ * Take a pane out of the tree and hand it back.
+ *
+ * `closePane` removes a leaf and normalises what is left, but says nothing about what
+ * went, because a closed pane has nowhere to go. A pane being *moved* is still running,
+ * so the caller needs the leaf itself to plant in another tree.
+ *
+ * It lives here rather than at the call site for the reason `normalise` is private: the
+ * two invariants are this module's to keep, and a caller assembling a close and a
+ * hand-built leaf is a caller maintaining them by hand. Carrying the node across rather
+ * than building a fresh one also makes what is handed back provably what was removed —
+ * a caller cannot plant a pane the tree never held.
+ *
+ * `null` when the pane is not in this tree, for the same reason: there is no leaf to hand
+ * back, and inventing one would put a pane into a layout that never contained it.
+ */
+export function detachPane(root: PaneNode, paneId: string): DetachedPane | null {
+  const detached = findLeaf(root, paneId);
+  if (!detached) return null;
+  return { remaining: closePane(root, paneId), detached };
+}
+
 /** Exchange two panes' positions, keeping the layout otherwise identical. */
 export function swapPanes(root: PaneNode, a: string, b: string): PaneNode {
   if (a === b) return root;
@@ -195,6 +225,16 @@ export function parentOf(root: PaneNode, paneId: string): PaneNode | null {
   }
   for (const child of root.children) {
     const found = parentOf(child, paneId);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The leaf holding `paneId`, or null when the tree does not contain it. */
+function findLeaf(node: PaneNode, paneId: string): PaneNode | null {
+  if (node.type === "leaf") return node.paneId === paneId ? node : null;
+  for (const child of node.children) {
+    const found = findLeaf(child, paneId);
     if (found) return found;
   }
   return null;

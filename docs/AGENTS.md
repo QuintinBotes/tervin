@@ -160,6 +160,17 @@ silently changing an agent's available tools is not something a terminal should 
 
 Set `"disabled": true` to turn a server off without losing its configuration.
 
+Editing `mcp.json` needs no relaunch, and needs no reload either: every ACP session reads
+the file as it starts, so a change is in force for the next session. What Tervin adds by
+watching it is *when you find out it is broken* — a file that stops parsing is reported at
+the save, rather than by a session an hour later that turns out to have no tools. It does
+not change a session already running.
+
+`agents.toml` is the other half and behaves differently, because Tervin holds it in memory:
+an edit replaces the profile list while Tervin runs. A file that does not parse is reported
+and the profiles already loaded stay in use — a half-typed line never costs you your
+configuration.
+
 ## Handing work between agents
 
 **Hand off** on a Thread turns its recorded work into a briefing another agent can

@@ -13,9 +13,15 @@
  *  - **Dragging is tracked on `window`, not the handle.** A fast drag outsends
  *    pointer events to the handle element, and the divider would stick.
  *
- * A zoomed pane is rendered alone rather than by resizing its siblings to nothing:
- * xterm reflows on every resize, so animating panes to zero would reflow every
- * shell in the tab.
+ * A zoomed pane is not rendered *alone*: the tree renders as it always does and the
+ * branches without the zoomed pane in them are hidden with `display: none`, exactly as
+ * `TerminalSurface` hides the tabs you are not looking at. Two reasons, and the second is
+ * the load-bearing one. Siblings keep their boxes, so nothing is animated to zero and
+ * only the zoomed pane reflows. And they keep their *components*: rendering the zoomed
+ * pane by itself unmounted every other pane in the tab, and `TerminalPane`'s unmount
+ * closes the PTY — so ⇧⌘↵ ended every other shell in the tab and un-zooming started
+ * fresh ones in their place, losing whatever was running. A hidden pane measures zero, and
+ * `safeFit` declines to resize it: the `ResizeObserver` fits it when the box comes back.
  */
 
 import { useCallback, useEffect, useRef } from "react";
@@ -30,7 +36,7 @@ import { TerminalPane } from "./TerminalPane";
 interface Props {
   node: PaneNode;
   activePaneId: string | null;
-  /** Set when one pane is zoomed; only that pane renders. */
+  /** Set when one pane is zoomed; the rest of the tab is hidden, not unmounted. */
   zoomedPaneId: string | null;
   onFocus: (paneId: string) => void;
   onResize: (splitId: string, dividerIndex: number, delta: number) => void;
@@ -43,20 +49,9 @@ export function PaneTree({
   onFocus,
   onResize,
 }: Props) {
-  // A zoomed pane replaces the whole tree, which is also why zooming costs one
-  // reflow rather than one per pane.
-  if (zoomedPaneId) {
-    const exists = listPanes(node).includes(zoomedPaneId);
-    if (exists) {
-      return (
-        <PaneLeaf
-          paneId={zoomedPaneId}
-          active={activePaneId === zoomedPaneId}
-          onFocus={onFocus}
-        />
-      );
-    }
-  }
+  // A zoom naming a pane that is not in this tree is not a zoom — it belongs to another
+  // tab, or to a pane that has since closed.
+  const zoomed = zoomedPaneId && listPanes(node).includes(zoomedPaneId) ? zoomedPaneId : null;
 
   if (node.type === "leaf") {
     return (
@@ -81,37 +76,46 @@ export function PaneTree({
         minHeight: 0,
       }}
     >
-      {node.children.map((child, index) => (
-        <div key={child.id} style={{ display: "contents" }}>
-          {index > 0 && (
-            <Divider
-              direction={node.direction}
-              onDrag={(delta) => onResize(node.id, index - 1, delta)}
-            />
-          )}
-          <div
-            style={{
-              // Basis carries the ratio; grow stays at 0 so content cannot
-              // influence a pane's size.
-              flexGrow: 0,
-              flexShrink: 1,
-              flexBasis: `${(node.sizes[index] ?? 1 / node.children.length) * 100}%`,
-              display: "flex",
-              minWidth: 0,
-              minHeight: 0,
-              overflow: "hidden",
-            }}
-          >
-            <PaneTree
-              node={child}
-              activePaneId={activePaneId}
-              zoomedPaneId={null}
-              onFocus={onFocus}
-              onResize={onResize}
-            />
+      {node.children.map((child, index) => {
+        // The one branch that leads to the zoomed pane takes the whole split; the rest
+        // are hidden rather than removed, so their shells keep running.
+        const holdsZoom = zoomed !== null && listPanes(child).includes(zoomed);
+        return (
+          <div key={child.id} style={{ display: "contents" }}>
+            {/* Nothing to drag while one pane fills the split. */}
+            {index > 0 && zoomed === null && (
+              <Divider
+                direction={node.direction}
+                onDrag={(delta) => onResize(node.id, index - 1, delta)}
+              />
+            )}
+            <div
+              style={{
+                // Basis carries the ratio; grow stays at 0 so content cannot
+                // influence a pane's size. The zoomed branch is the exception: it grows
+                // into the space the hidden ones have given up.
+                flexGrow: holdsZoom ? 1 : 0,
+                flexShrink: 1,
+                flexBasis: holdsZoom
+                  ? "auto"
+                  : `${(node.sizes[index] ?? 1 / node.children.length) * 100}%`,
+                display: zoomed !== null && !holdsZoom ? "none" : "flex",
+                minWidth: 0,
+                minHeight: 0,
+                overflow: "hidden",
+              }}
+            >
+              <PaneTree
+                node={child}
+                activePaneId={activePaneId}
+                zoomedPaneId={zoomed}
+                onFocus={onFocus}
+                onResize={onResize}
+              />
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

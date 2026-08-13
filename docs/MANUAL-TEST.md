@@ -29,12 +29,19 @@ under the heading, rather than repeated on each line.
 Everything else on this page is yours. `docs/TESTING.md` §4 carries the same
 annotation for the checklist that lives there.
 
-**Known and unfixed, because it changes what you will see below.** Opening a pane
-restarts the shell in every pane already open, and leaving the Terminal surface —
-⌘2 to ⌘5 — closes all of them; coming back gives you fresh shells in the same
-directories. Both are the pane tree unmounting `TerminalPane`, whose cleanup
-closes the PTY. Verified by process id in the e2e lane on 2026-08-12. A long
-command you leave running will not survive either gesture.
+**Was known and unfixed, and is now fixed — read this before trusting an older
+note.** Opening a pane used to restart the shell in every pane already open, and
+leaving the Terminal surface — ⌘2 to ⌘5 — used to close all of them; both were the
+pane tree unmounting `TerminalPane`, whose cleanup closes the PTY. The surface half
+was fixed by rendering the terminal surface hidden rather than conditionally
+(`App.tsx`, "Hidden, never unmounted"). The pane-tree half is fixed by
+`lib/panemove.ts`: a reshape now marks the panes it is about to re-parent, the
+teardown closes a PTY only when the workspace has really dropped the pane, and a
+zoom hides the other panes instead of unmounting them. Split, close-a-sibling,
+swap, zoom and detach are each covered by `app.panemove.dom.test.tsx`, which fails
+on all five with the mark disabled. **Not re-run since:** the process-id check in
+the e2e lane that produced the original note. If you are testing by hand, that is
+worth a minute — `echo $$` in a pane, split, and read it again.
 
 ## Before you start
 
@@ -151,6 +158,16 @@ Nothing else matters if this is wrong.
 - [ ] Split a tab and let both panes title themselves differently (`vim` in one,
       a prompt in the other). The strip shows the *focused* pane's title and
       changes as you move between them with `⌘]`.
+- [ ] Start something long in one half of a split — `python3 -m http.server`, or
+      just `echo $$` and remember the number. Now ⌘D, ⇧⌘] to swap, ⇧⌘↵ to zoom and
+      back, and finally `⌥⌘T` to detach it. Same process, same scrollback, all the
+      way through; the detached pane arrives in a tab of its own beside the one it
+      left, and the pane it left behind fills the tab again. *The lifecycle is
+      automated in `app.panemove.dom.test.tsx`, which drives the same five gestures
+      and asserts no PTY was closed. What only a real run can show is the picture:
+      jsdom has no GPU, so a pane re-attaching under the **WebGL** renderer has
+      never been observed — watch for a pane that comes back blank or stops
+      redrawing, and check Settings → Appearance → Terminal renderer afterwards.*
 - [ ] With three tabs open, drag the first past the second. A 2px accent line
       appears on the edge the tab will land against, and moves to the other edge as
       you cross the target's midpoint. *Manual because only a real WebView starts a
@@ -185,6 +202,19 @@ Nothing else matters if this is wrong.
       into it. There is no Allow anywhere for this one, by design. *The "nothing
       goes back" half is automated over a real PTY in `pty_roundtrip.rs`; what this
       adds is that no stray bytes land on the command line.*
+- [ ] Run something that prints a location — `cargo check` in a broken crate, or just
+      `echo 'see src/main.rs:42:8 here'` — and Option-click inside the path. The whole
+      `src/main.rs:42:8` is selected rather than the word under the pointer, and the
+      terminal still takes your next keystroke. Option-click `here` and you get the word;
+      Option-click in the empty space past the end of the line and you get the line.
+      Double-click and triple-click are unchanged. Right-click the path: the menu offers
+      **Select path**. *Automated in jsdom over a real xterm buffer
+      (`terminal-select.dom.test.tsx`), and manual for the one part jsdom cannot have:
+      it performs no layout, so the test hands the pane its geometry, and only a real
+      window can show that the cell under the pointer is the cell that expands. Try it in
+      a pane you have scrolled back in, and with a wide-character line — a row of CJK
+      makes each cell two columns wide and the expansion lands short, which the link
+      underlines do too.*
 - [ ] Settings → Appearance → **Terminal renderer** says `Drawing with WebGL.` on a
       machine with a working GPU. *Manual because this is the one claim jsdom cannot
       make: it has no GPU and no 2D context, so every automated run of this field
@@ -317,6 +347,18 @@ This is where a recent bug lived, so check it deliberately.
       shell Tervin was launched from, refuses and names the variable. Export it,
       relaunch Tervin, and the Thread starts.
 - [ ] `ls -l` on `agents.toml` and `mcp.json` shows `-rw-------`.
+- [ ] With Tervin running, add a profile to `agents.toml` **in your own editor** and
+      save. Within about a second the new profile is in Settings → Agents and in the
+      composer's picker, with no relaunch. Then break the file — delete a `]` — and
+      save: the rail says it could not be parsed, names the line, and says the
+      profiles already loaded are still in use. **The list must not change.** Fix it
+      and the rail says it parses again.
+      *The reload itself is covered by `tervin-app/tests/config_reload.rs`, which
+      writes the files with one `write` each. This box exists for the half that
+      cannot: a real editor's save pattern. `vim` with `backupcopy=no`, VS Code and
+      `emacs` each write a temporary file and rename it over the original, and the
+      watcher polls, so the instant where the path does not exist is one it can land
+      on.*
 
 ## 6. Threads
 

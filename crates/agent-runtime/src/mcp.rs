@@ -23,7 +23,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// One MCP server, as every client spells it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,7 +40,10 @@ pub struct McpServer {
 }
 
 /// The on-disk set.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+///
+/// `PartialEq` so a reload can tell a file that now says something different from a
+/// file that was merely written to.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct McpConfig {
     #[serde(default, rename = "mcpServers")]
     pub servers: BTreeMap<String, McpServer>,
@@ -62,19 +65,34 @@ impl McpConfig {
     /// simply did nothing.
     pub fn load() -> (Self, Option<String>) {
         let path = Self::path();
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            return (Self::default(), None);
-        };
-        match serde_json::from_str::<Self>(&text) {
+        match Self::read(&path) {
             Ok(config) => (config, None),
-            Err(e) => (
-                Self::default(),
-                Some(format!(
-                    "{} could not be parsed, so no MCP servers were passed to agents: {e}",
-                    path.display()
-                )),
-            ),
+            // No file yet is not a fault: the first run writes the example.
+            Err(_) if !path.exists() => (Self::default(), None),
+            Err(e) => (Self::default(), Some(e)),
         }
+    }
+
+    /// Read and parse one `mcp.json`, with no fallback.
+    ///
+    /// Separate from [`Self::load`] for the same reason as
+    /// [`crate::ProfileConfig::read`]: a caller that already has a working value needs
+    /// the error rather than a substitute.
+    ///
+    /// The message says what a broken file costs, because for this file the cost is not
+    /// obvious. Every ACP session reads `mcp.json` when it starts, so a file that stops
+    /// parsing does not disturb a session already running and does silently remove every
+    /// tool from the next one.
+    pub fn read(path: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
+        serde_json::from_str::<Self>(&text).map_err(|e| {
+            format!(
+                "{} could not be parsed: {e}. A new agent session starts with no MCP \
+                 servers until it does.",
+                path.display()
+            )
+        })
     }
 
     /// Servers that should actually be started.

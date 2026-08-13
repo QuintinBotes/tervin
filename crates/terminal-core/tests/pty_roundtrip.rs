@@ -11,7 +11,7 @@
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use terminal_core::{PtyConfig, PtyEvent, PtySession, ShellSignal};
+use terminal_core::{PrivateMode, PtyChunk, PtyConfig, PtyEvent, PtySession, ShellSignal};
 use tervin_core::PaneId;
 
 /// How long to wait for a shell to produce expected output.
@@ -30,6 +30,14 @@ struct Collected {
     /// reply to the program travels on, so "Tervin sent nothing back" is exactly
     /// "nothing arrived here".
     queries: Vec<terminal_core::TerminalQuery>,
+    /// Every chunk, in the order the pump emitted it.
+    ///
+    /// Kept whole as well as flattened, because two things about a chunk are only
+    /// visible while it is still a chunk: which read a mode change arrived on, and
+    /// whether its offset points at the right place in *those* bytes. Flattening
+    /// first would answer both questions with a number that no longer indexes
+    /// anything.
+    chunks: Vec<PtyChunk>,
 }
 
 /// Run `program` in a PTY, write `input`, and collect until `done` is satisfied.
@@ -63,6 +71,7 @@ fn run(program: &str, args: &[&str], input: &[&str], done: impl Fn(&str) -> bool
         text: String::new(),
         signals: Vec::new(),
         queries: Vec::new(),
+        chunks: Vec::new(),
     };
     let deadline = Instant::now() + TIMEOUT;
 
@@ -74,8 +83,9 @@ fn run(program: &str, args: &[&str], input: &[&str], done: impl Fn(&str) -> bool
                     .push_str(&String::from_utf8_lossy(&chunk.bytes));
                 collected
                     .signals
-                    .extend(chunk.signals.into_iter().map(|s| s.signal));
-                collected.queries.extend(chunk.queries);
+                    .extend(chunk.signals.iter().map(|s| s.signal.clone()));
+                collected.queries.extend(chunk.queries.iter().copied());
+                collected.chunks.push(chunk);
                 if done(&collected.text) {
                     break;
                 }
@@ -217,6 +227,164 @@ fn input_written_the_instant_a_pane_opens_is_not_eaten() {
     assert!(
         !text.contains("cho tervin-first-byte-intact"),
         "the leading character was eaten before the shell could read it:\n{text}"
+    );
+}
+
+#[test]
+fn a_multi_line_write_before_the_gate_opens_runs_every_line_in_order() {
+    // The test above proves one line survives the window the input gate exists for.
+    // A paste is the case that window was never asked about: it is a single `write`
+    // carrying a whole body, and it is exactly what a restored session or an agent
+    // replays into a pane the instant it opens.
+    //
+    // The gate holds input in one buffer and releases it under the same lock `write`
+    // takes, so there is no path by which the first half goes early and the rest goes
+    // late. That is the claim; a partial or reordered release would land here as a
+    // missing marker or as two markers the wrong way round, which is a failure the
+    // shell reports as nothing at all.
+    //
+    // zsh rather than `/bin/sh`, because ZLE is what makes the window exist: it is
+    // the `tcsetattr(TCSAFLUSH)` on line-editor startup that discards queued input.
+    let one = only_in_output("paste-gate-one");
+    let two = only_in_output("paste-gate-two");
+    let three = only_in_output("paste-gate-three");
+    let body = format!("echo {one}\necho {two}\necho {three}\n");
+    let collected = run("zsh", &[], &[&body], |text| {
+        text.contains("paste-gate-three")
+    });
+    let text = plain(&collected.text);
+
+    let first = text.find("paste-gate-one");
+    let second = text.find("paste-gate-two");
+    let third = text.find("paste-gate-three");
+    assert!(
+        first.is_some() && second.is_some() && third.is_some(),
+        "a line of the paste never ran: one={first:?} two={second:?} three={third:?}\n{text}"
+    );
+    assert!(
+        first < second && second < third,
+        "the paste ran out of order:\n{text}"
+    );
+    // The signature of a half-eaten release, and the reason the whole-body case is
+    // worth its own test: a body flushed mid-line loses a character at the seam
+    // rather than a whole line, so every marker could still be present.
+    assert!(
+        !text.contains("cho paste-gate-"),
+        "part of the paste was written before the line editor was ready:\n{text}"
+    );
+}
+
+#[test]
+fn a_two_line_paste_into_a_shell_without_bracketed_paste_runs_both_commands() {
+    // The evidence behind a sentence Tervin shows the user. `pasteNeedsConfirmation`
+    // in `ui/src/lib/links.ts` warns that "without bracketed paste the shell runs
+    // each one as it arrives" — a claim about a real shell that nothing demonstrated,
+    // and a warning is only honest if the thing it warns about happens.
+    //
+    // One `write` holding both lines, because that is the shape of a paste: the
+    // newline is in the middle of the transfer, not between two of them.
+    let one = only_in_output("paste-runs-one");
+    let two = only_in_output("paste-runs-two");
+    let pasted = format!("echo {one}\necho {two}\n");
+    let collected = run("/bin/sh", &[], &[&pasted], |text| {
+        text.contains("paste-runs-two")
+    });
+    let text = plain(&collected.text);
+
+    // Stated rather than assumed. `/bin/sh` is chosen for being the shell that does
+    // not turn bracketed paste on, and if that ever stops being true this test would
+    // otherwise keep passing while proving something else.
+    let bracketed = collected
+        .chunks
+        .iter()
+        .flat_map(|c| c.mode_changes.iter())
+        .any(|c| c.mode == PrivateMode::BracketedPaste && c.enabled);
+    assert!(
+        !bracketed,
+        "this shell enabled bracketed paste, so the paste was framed and the \
+         hazard under test did not exist"
+    );
+
+    let first = text.find("paste-runs-one");
+    let second = text.find("paste-runs-two");
+    assert!(
+        first.is_some() && second.is_some(),
+        "a line of an unframed two-line paste did not run: \
+         one={first:?} two={second:?}\n{text}"
+    );
+    assert!(
+        first < second,
+        "the two lines ran, but not in the pasted order:\n{text}"
+    );
+}
+
+#[test]
+fn bracketed_paste_switched_on_mid_session_is_seen_in_a_later_read() {
+    // Half of the paste-safety answer. The other half is not here, and saying which
+    // is which matters more than the assertion below.
+    //
+    // The gate is in the UI: `TerminalPane.tsx` asks xterm, through
+    // `term.modes.bracketedPasteMode`, and that is the value
+    // `pasteNeedsConfirmation` decides on. Nothing in this crate is read for that
+    // decision. What this crate owns is the scanner, and the scanner's hard case is
+    // a mode that arrives long after the pane opened — a program enabling bracketed
+    // paste on a read of its own, hundreds of reads in, with unrelated output before
+    // it. A scanner that only looked at the first read, or that lost its state
+    // between reads, would still pass every unit test in `osc.rs` and be wrong here.
+    let settled = only_in_output("before-bracketed-paste");
+    let ready = only_in_output("after-bracketed-paste");
+    // The sleep is what forces a chunk boundary between the two: the pump flushes on
+    // its own idle interval, so a full second guarantees the mode change is scanned
+    // on a different read from the output before it.
+    let script = format!("echo {settled}; sleep 1; printf '\\033[?2004h'; echo {ready}\n");
+    let collected = run("/bin/sh", &[], &[&script], |text| {
+        text.contains("after-bracketed-paste")
+    });
+
+    let settled_at = collected
+        .chunks
+        .iter()
+        .position(|c| String::from_utf8_lossy(&c.bytes).contains("before-bracketed-paste"))
+        .expect("the script never produced its first line");
+    let enabled_at = collected
+        .chunks
+        .iter()
+        .position(|c| {
+            c.mode_changes
+                .iter()
+                .any(|m| m.mode == PrivateMode::BracketedPaste && m.enabled)
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "bracketed paste was never reported. Modes seen: {:?}",
+                collected
+                    .chunks
+                    .iter()
+                    .flat_map(|c| c.mode_changes.iter())
+                    .collect::<Vec<_>>()
+            )
+        });
+
+    assert!(
+        enabled_at > settled_at,
+        "the mode arrived on the same read as the output before it, so nothing here \
+         says the scanner survives a later one (output chunk {settled_at}, mode chunk {enabled_at})"
+    );
+
+    // The offset has to index the chunk it was reported on, not the session. A
+    // consumer cutting output at `end_offset` uses it against these bytes, and an
+    // offset rebased onto the wrong batch would slice output at an arbitrary point.
+    let chunk = &collected.chunks[enabled_at];
+    let change = chunk
+        .mode_changes
+        .iter()
+        .find(|m| m.mode == PrivateMode::BracketedPaste && m.enabled)
+        .expect("found above");
+    assert!(
+        chunk.bytes[..change.end_offset].ends_with(b"\x1b[?2004h"),
+        "end_offset {} does not sit one past the sequence in its own chunk: {:?}",
+        change.end_offset,
+        String::from_utf8_lossy(&chunk.bytes)
     );
 }
 

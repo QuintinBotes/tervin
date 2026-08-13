@@ -266,7 +266,12 @@ impl AgentProfile {
 }
 
 /// The on-disk profile set.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+///
+/// `PartialEq` so a reload can ask whether the file now says something *different*
+/// rather than merely that it was written. Tervin writes this file itself from
+/// Settings, and a watcher that acted on every write would answer the user's own save
+/// with a reload of the value they just saved.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProfileConfig {
     /// Profile id used when none is chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -286,23 +291,41 @@ impl ProfileConfig {
     ///
     /// A malformed file is reported rather than silently replaced, so a typo
     /// never quietly discards a user's configuration.
+    ///
+    /// This answers the *startup* question — "what should Tervin begin with" — where a
+    /// bootstrap is the only answer available. It is the wrong answer once something is
+    /// already running, which is why [`Self::read`] exists beside it.
     pub fn load() -> (Self, Option<String>) {
         let path = Self::path();
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            return (Self::bootstrap(), None);
-        };
-        match toml::from_str::<Self>(&text) {
-            Ok(mut config) => {
-                if config.profiles.is_empty() {
-                    config.profiles.push(AgentProfile::default_claude());
-                }
-                (config, None)
-            }
-            Err(e) => (
-                Self::bootstrap(),
-                Some(format!("{} could not be parsed: {e}", path.display())),
-            ),
+        match Self::read(&path) {
+            Ok(config) => (config, None),
+            // No file yet is not a fault: the first run writes one.
+            Err(_) if !path.exists() => (Self::bootstrap(), None),
+            Err(e) => (Self::bootstrap(), Some(e)),
         }
+    }
+
+    /// Read and parse one profile file, with no fallback of any kind.
+    ///
+    /// [`Self::load`] turns a malformed file into a bootstrap because at startup there
+    /// is nothing else to run with. A *reload* has something else — the profiles that
+    /// were working a second ago — and substituting a bootstrap there would discard a
+    /// user's whole configuration the moment they saved a half-typed line. So this
+    /// hands back the parser's own error, with the file named, and leaves the choice of
+    /// what to keep to the caller.
+    ///
+    /// An empty `[[profile]]` list still yields the default profile, exactly as `load`
+    /// does. Startup and reload must not disagree about what an empty file means, or
+    /// the picker would hold one agent until the file was next touched and none after.
+    pub fn read(path: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
+        let mut config = toml::from_str::<Self>(&text)
+            .map_err(|e| format!("{} could not be parsed: {e}", path.display()))?;
+        if config.profiles.is_empty() {
+            config.profiles.push(AgentProfile::default_claude());
+        }
+        Ok(config)
     }
 
     /// A starting configuration, including any profiles discoverable from an

@@ -348,6 +348,29 @@ export interface AgentsOverview {
   mcp_path: string;
 }
 
+/**
+ * A configuration file changed on disk and was re-read.
+ *
+ * Arrives on `config://reloaded`. `agents.toml` and `mcp.json` are edited by hand,
+ * and until this existed an edit did nothing until the next launch.
+ */
+export interface ConfigReloaded {
+  file: "profiles" | "mcp";
+  /** Already abbreviated by the host. The real location differs by platform. */
+  path: string;
+  /**
+   * Whether the new contents are in force.
+   *
+   * False means the file did not parse and what Tervin was already using is unchanged,
+   * so there is nothing to refetch — see the handler in `App.tsx`. It is also false for
+   * `mcp.json`, which nothing holds in memory: every agent session reads that file when
+   * it starts, so a reload there reports rather than replaces.
+   */
+  applied: boolean;
+  /** A sentence for the notice rail, when there is something a person needs to know. */
+  notice: string | null;
+}
+
 /** What Tervin found installed. Arrives later than {@link AgentsOverview}, or not at all. */
 export interface AgentsDiscovery {
   discovered: Discovery[];
@@ -551,12 +574,19 @@ export interface ShellAliases {
 }
 
 export interface IntegrationStatus {
-  shell: "zsh" | "bash" | "fish" | "power_shell";
+  shell: "zsh" | "bash" | "fish" | "power_shell" | "nushell";
   script_written: boolean;
   script_path: string;
   installed: boolean;
   rc_path: string | null;
+  /**
+   * The line a manual install would add — or, for `vendor_autoload`, the file it
+   * would write. `mechanism` is what tells the two apart; the string alone
+   * cannot, and reading it as a line for nushell would describe an install
+   * Tervin does not perform.
+   */
   proposed_line: string;
+  mechanism: "source_line" | "vendor_autoload";
 }
 
 export interface ShellEnvironment {
@@ -1055,7 +1085,24 @@ export interface ShellProfile {
   args: string[];
   env: [string, string][];
   cwd: string | null;
-  supports_integration: boolean;
+  integration: ShellIntegration;
+}
+
+/**
+ * What Tervin can report from a shell, and why.
+ *
+ * The note is always present and is meant to be shown as written. It replaced a
+ * boolean, which rendered "most of a Block arrives" and "Tervin cannot read this
+ * shell at all" as the same chip.
+ *
+ * `unverified` is not a weaker `partial`. It is the absence of a claim: a hook is
+ * injected, nothing has ever watched what comes back, and saying so is the only
+ * honest thing available. fish and PowerShell are both this, because neither is
+ * installed on any machine that has run Tervin's tests.
+ */
+export interface ShellIntegration {
+  level: "observed" | "partial" | "unverified" | "no_integration";
+  note: string;
 }
 
 export interface SshHostInfo {
@@ -1154,6 +1201,43 @@ export const connections = () => invoke<Connections>("connections");
 
 export const connectionLaunchSpec = (kind: SessionKind, cwd?: string) =>
   invoke<LaunchSpec>("connection_launch_spec", { kind, cwd: cwd ?? null });
+
+/**
+ * A connection the user has named. Mirrors `session_manager::ConnectionProfile`.
+ *
+ * The label is Tervin's own and is not the SSH alias — that stays inside `kind`,
+ * because `ssh` reads the same config Tervin read and re-passing a host, user or
+ * port from a copy taken at save time diverges the moment a `Match` block applies.
+ * There is nothing secret here and there never will be.
+ */
+export interface ConnectionProfile {
+  id: string;
+  label: string;
+  kind: SessionKind;
+  /** Only for the kinds that let Tervin choose; the backend refuses the others. */
+  cwd?: string | null;
+}
+
+export interface SavedConnection {
+  profile: ConnectionProfile;
+  /** What it runs, resolved now — so a row cannot preview one command and open another. */
+  spec: LaunchSpec;
+  remote: boolean;
+}
+
+export interface SavedConnections {
+  profiles: SavedConnection[];
+  /** A sentence per stored row this version could not read. Shown as written. */
+  unreadable: string[];
+}
+
+export const connectionProfiles = () => invoke<SavedConnections>("connection_profiles");
+
+export const connectionProfileSave = (profile: ConnectionProfile) =>
+  invoke<SavedConnections>("connection_profile_save", { profile });
+
+export const connectionProfileDelete = (id: string) =>
+  invoke<SavedConnections>("connection_profile_delete", { id });
 
 // ------------------------------------------------------------ path index
 

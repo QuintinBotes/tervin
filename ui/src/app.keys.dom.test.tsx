@@ -33,7 +33,7 @@ import {
   resetWorkspace,
   setWindowWidth,
 } from "./app.harness";
-import { useWorkspace } from "./lib/store";
+import { useWorkspace, type Pane } from "./lib/store";
 
 beforeAll(() => {
   installBrowserGaps();
@@ -268,5 +268,127 @@ describe("keys the workspace refuses to consume", () => {
 
     expect(reachedTarget).toBe(false);
     expect(Object.keys(useWorkspace.getState().panes).length).toBe(before + 1);
+  });
+});
+
+/**
+ * ⇧⌘T, which has to produce the pane it says it produces.
+ *
+ * These are the only tests in this file that assert on what a chord *made*, rather
+ * than on where the keystroke went. They belong here anyway: the chord is the only
+ * route to `pane.duplicate` — the palette does not dispatch keymap actions — so the
+ * key press is the product's own path to it rather than a way of reaching a function.
+ */
+describe("duplicating a pane", () => {
+  /** Give the pane ⇧⌘T will act on the profile it is supposed to carry. */
+  function seedActivePane(fields: Partial<Pane>): string {
+    const paneId = useWorkspace.getState().tabs[0]?.activePaneId;
+    if (!paneId) throw new Error("mountApp left no pane, so there is none to duplicate");
+    act(() => {
+      useWorkspace.setState((s) => ({
+        panes: { ...s.panes, [paneId]: { ...s.panes[paneId]!, ...fields } },
+      }));
+    });
+    return paneId;
+  }
+
+  /** The pane the split just made, which is the one it left focused. */
+  function duplicate(sourceId: string): Pane {
+    const s = useWorkspace.getState();
+    const activeId = s.tabs[0]?.activePaneId;
+    expect(Object.keys(s.panes)).toHaveLength(2);
+    expect(activeId).not.toBe(sourceId);
+    return s.panes[activeId!]!;
+  }
+
+  it("opens another ssh session, rather than a local shell wearing its name", async () => {
+    // The defect this covers, in full: duplicate built its pane with `makePane`, which
+    // sets id, title, cwd and nothing else. `program`, `args`, `env` and `remote` are
+    // the entire difference between an `ssh prod` pane and a login shell, so ⇧⌘T on a
+    // remote pane opened a local one called "Shell" and said nothing about it.
+    const { container } = await mountApp();
+    const sourceId = seedActivePane({
+      title: "prod",
+      cwd: "/srv/app",
+      program: "ssh",
+      args: ["prod"],
+      env: [["LC_ALL", "C"]],
+      remote: true,
+      threadId: "thread-under-way",
+      oscTitle: "vim README.md",
+      bell: true,
+      exited: true,
+      exitCode: 130,
+      restoreKey: "pane_from_the_last_run",
+    });
+
+    const { reachedTarget } = pressKey(paneInput(container), "t", {
+      meta: true,
+      shift: true,
+    });
+    expect(reachedTarget).toBe(false);
+
+    const copy = duplicate(sourceId);
+    expect(copy.program).toBe("ssh");
+    expect(copy.args).toEqual(["prod"]);
+    expect(copy.env).toEqual([["LC_ALL", "C"]]);
+    expect(copy.cwd).toBe("/srv/app");
+    expect(copy.remote).toBe(true);
+    expect(copy.title).toBe("prod");
+
+    // A Thread is one agent session. Attributing a second pane to it would have both
+    // panes' Blocks counted against it by `builder.set_thread`.
+    expect(copy.threadId).toBeNull();
+    // Saved output belongs to the pane it was recorded for; a shared key would have
+    // this pane print scrollback no process of its own ever wrote.
+    expect(copy.restoreKey).toBeUndefined();
+    // And everything describing a process this pane does not have yet.
+    expect(copy.oscTitle).toBeUndefined();
+    expect(copy.bell).toBe(false);
+    expect(copy.exited).toBe(false);
+    expect(copy.exitCode).toBeNull();
+
+    // The pane it copied is untouched — this is a duplicate, not a move.
+    const source = useWorkspace.getState().panes[sourceId]!;
+    expect(source.threadId).toBe("thread-under-way");
+    expect(source.program).toBe("ssh");
+  });
+
+  it("still opens a plain shell when the pane it duplicates is a plain shell", async () => {
+    // The control. Copying the source record wholesale would pass the test above while
+    // dragging a `program` onto every ordinary duplicate, and the common case is a
+    // pane that has none: absent means "the user's login shell", and a copy that
+    // invented a value here would launch something the original never ran.
+    const { container } = await mountApp();
+    const sourceId = seedActivePane({ cwd: "/work/tervin" });
+
+    pressKey(paneInput(container), "t", { meta: true, shift: true });
+
+    const copy = duplicate(sourceId);
+    expect(copy.title).toBe("Shell");
+    expect(copy.cwd).toBe("/work/tervin");
+    expect(copy.program).toBeUndefined();
+    expect(copy.args).toBeUndefined();
+    expect(copy.env).toBeUndefined();
+    expect(copy.remote).toBeUndefined();
+    expect(copy.threadId).toBeNull();
+  });
+
+  it("declines the chord when there is no pane to duplicate", async () => {
+    // ⌘W until the workspace is empty, which is a state the product reaches — it draws
+    // "No panes open" there. Duplicate has no source then, and the tempting fallback of
+    // opening a fresh shell in the project root would be ⌘T answering another chord's
+    // name. Declining leaves the workspace as it was rather than adding a pane no tab
+    // owns, which is what splitting with no active tab produces.
+    const { container } = await mountApp();
+    pressKey(paneInput(container), "w", { meta: true });
+    expect(useWorkspace.getState().panes).toEqual({});
+
+    const { reachedTarget } = pressKey(document.body, "t", { meta: true, shift: true });
+
+    expect(reachedTarget).toBe(true);
+    expect(useWorkspace.getState().panes).toEqual({});
+    expect(useWorkspace.getState().tabs).toEqual([]);
+    expect(container.textContent).toContain("No panes open");
   });
 });

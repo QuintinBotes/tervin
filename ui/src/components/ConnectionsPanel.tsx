@@ -9,16 +9,47 @@
  *
  * Every row shows the command it will run before it runs. A connection is an
  * outward action, and "what is about to happen" should never be a surprise.
+ *
+ * Saved connections are the one list here that is Tervin's own. A name, a kind and
+ * — where Tervin is the one choosing it — a directory; no host, no user, no port
+ * and nothing secret. What is deliberately absent is written down in
+ * `session_manager::ConnectionProfile`, because a field added here later would look
+ * like an oversight rather than a decision.
  */
 
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 
+/** A connection being named, before it is saved. */
+interface Naming {
+  /** The id of the profile being edited, or a fresh one for a new connection. */
+  id: string;
+  kind: api.SessionKind;
+  label: string;
+  /**
+   * Whether a directory reaches this kind of session.
+   *
+   * Observed rather than assumed: the backend is asked to resolve the connection
+   * *with* a directory, and this is whether the directory came back in the command
+   * it built. An `ssh` session starts where the remote login shell puts you, so
+   * offering the field there would be a control that does nothing.
+   */
+  honoursCwd: boolean;
+  cwd: string;
+  /** The command it will run, shown while it is being named. */
+  preview: string;
+}
+
 export function ConnectionsPanel() {
   const s = useWorkspace();
   const [preview, setPreview] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  // Tervin's own list, which unlike everything else here is stored rather than
+  // discovered. Null until the first read answers.
+  const [saved, setSaved] = useState<api.SavedConnections | null>(null);
+  const [savedError, setSavedError] = useState<string | null>(null);
+  const [naming, setNaming] = useState<Naming | null>(null);
   // Per host, and only when asked. A config can name a hundred machines across several
   // networks; probing them all on open would be a port scan of the user's own
   // infrastructure — slow, noisy in someone's logs, and a conversation with their
@@ -51,6 +82,17 @@ export function ConnectionsPanel() {
   }, []);
 
   useEffect(() => {
+    api
+      .connectionProfiles()
+      .then(setSaved)
+      // Unlike the agent, this failing is not ordinary: the user saved these and
+      // would otherwise notice only that they are missing. Shown in the group it
+      // belongs to rather than as a workspace notice, because it is a fact about
+      // this list and not about the session.
+      .catch((e) => setSavedError(describeError(e)));
+  }, []);
+
+  useEffect(() => {
     if (!s.connections) void s.refreshConnections();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -75,23 +117,81 @@ export function ConnectionsPanel() {
     setBusy(true);
     try {
       const spec = await api.connectionLaunchSpec(kind);
-      s.addPane({
-        id: crypto.randomUUID(),
-        title,
-        cwd: spec.cwd ?? s.environment?.project_root ?? ".",
-        threadId: null,
-        exited: false,
-        exitCode: null,
-        bell: false,
-        program: spec.program,
-        args: spec.args,
-        env: spec.env,
-        remote: kind.kind === "ssh" || kind.kind === "serial",
-      });
+      openSpec(spec, title, kind.kind === "ssh" || kind.kind === "serial");
     } catch (e) {
       s.pushNotice(describeError(e));
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Put a resolved command in a pane. The one place a connection becomes a pane. */
+  function openSpec(spec: api.LaunchSpec, title: string, remote: boolean) {
+    s.addPane({
+      id: crypto.randomUUID(),
+      title,
+      cwd: spec.cwd ?? s.environment?.project_root ?? ".",
+      threadId: null,
+      exited: false,
+      exitCode: null,
+      bell: false,
+      program: spec.program,
+      args: spec.args,
+      env: spec.env,
+      remote,
+    });
+  }
+
+  /**
+   * Begin naming a connection.
+   *
+   * The launch spec is fetched with a directory in it, because that is how the form
+   * learns whether this kind of session has one to set — see `Naming.honoursCwd`.
+   * The same call produces the preview, so the form shows the command before the
+   * name is even typed.
+   */
+  async function startNaming(kind: api.SessionKind, suggestion: string, id?: string) {
+    const probe = s.environment?.project_root ?? ".";
+    try {
+      const spec = await api.connectionLaunchSpec(kind, probe);
+      const honoursCwd = spec.cwd === probe;
+      setNaming({
+        id: id ?? crypto.randomUUID(),
+        kind,
+        label: suggestion,
+        honoursCwd,
+        cwd: honoursCwd ? probe : "",
+        preview: [spec.program, ...spec.args].join(" "),
+      });
+    } catch (e) {
+      s.pushNotice(describeError(e));
+    }
+  }
+
+  async function saveNaming() {
+    if (!naming) return;
+    try {
+      // A blank name and a directory the session would ignore are both refused by
+      // the backend, with the reason. Answered there rather than by a disabled
+      // button, so the refusal is a sentence instead of a control that does nothing.
+      const next = await api.connectionProfileSave({
+        id: naming.id,
+        label: naming.label.trim(),
+        kind: naming.kind,
+        cwd: naming.honoursCwd && naming.cwd.trim() ? naming.cwd.trim() : null,
+      });
+      setSaved(next);
+      setNaming(null);
+    } catch (e) {
+      s.pushNotice(describeError(e));
+    }
+  }
+
+  async function forget(id: string) {
+    try {
+      setSaved(await api.connectionProfileDelete(id));
+    } catch (e) {
+      s.pushNotice(describeError(e));
     }
   }
 
@@ -102,6 +202,73 @@ export function ConnectionsPanel() {
   return (
     <div className="col" style={{ minHeight: 0 }}>
       <Group
+        label="Saved connections"
+        hint="Your own names for the connections you use. The name is Tervin's — naming a host here does not change ~/.ssh/config, and nothing secret is stored."
+      >
+        {savedError && (
+          <div className="meta tone-amber" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
+            {savedError}
+          </div>
+        )}
+        {/* Verbatim from the backend: a row it could not read is named, kept, and
+            not offered — saying nothing would make the list quietly incomplete. */}
+        {saved?.unreadable.map((warning) => (
+          <div key={warning} className="meta tone-amber" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
+            {warning}
+          </div>
+        ))}
+        {naming && (
+          <NameEditor
+            naming={naming}
+            onChange={setNaming}
+            onSave={() => void saveNaming()}
+            onCancel={() => setNaming(null)}
+          />
+        )}
+        {saved?.profiles.map((entry) => (
+          <Row
+            key={entry.profile.id}
+            title={entry.profile.label}
+            detail={entry.spec.description}
+            // Resolved by the backend on every read, so the row cannot preview one
+            // command and open another.
+            preview={[entry.spec.program, ...entry.spec.args].join(" ")}
+            trailing={
+              <>
+                <button
+                  className="btn btn-xs btn-ghost"
+                  title="Change this connection's name"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void startNaming(entry.profile.kind, entry.profile.label, entry.profile.id);
+                  }}
+                >
+                  rename
+                </button>
+                <button
+                  className="btn btn-xs btn-ghost"
+                  title="Forget this saved connection. The host itself is untouched."
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void forget(entry.profile.id);
+                  }}
+                >
+                  forget
+                </button>
+              </>
+            }
+            onOpen={() => openSpec(entry.spec, entry.profile.label, entry.remote)}
+            disabled={busy}
+          />
+        ))}
+        {saved && saved.profiles.length === 0 && !naming && (
+          <div className="meta" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
+            None yet. Use “name” on any connection below.
+          </div>
+        )}
+      </Group>
+
+      <Group
         label="Shells"
         hint="Your installed shells. Tervin runs them as login shells, so your prompt, aliases and plugins are untouched."
       >
@@ -110,16 +277,11 @@ export function ConnectionsPanel() {
             key={shell.program}
             title={shell.name}
             detail={shell.program}
-            trailing={
-              shell.supports_integration ? undefined : (
-                <span className="chip" title="Tervin's shell hook does not support this shell">
-                  no Blocks
-                </span>
-              )
-            }
+            trailing={<IntegrationChip integration={shell.integration} />}
             preview={preview[`shell:${shell.id}`]}
             onHover={() => void showPreview(`shell:${shell.id}`, { kind: "shell", profile_id: shell.id })}
             onOpen={() => void open({ kind: "shell", profile_id: shell.id }, shell.name)}
+            onName={() => void startNaming({ kind: "shell", profile_id: shell.id }, shell.name)}
             disabled={busy}
           />
         ))}
@@ -173,6 +335,7 @@ export function ConnectionsPanel() {
             preview={preview[`ssh:${host.alias}`]}
             onHover={() => void showPreview(`ssh:${host.alias}`, { kind: "ssh", alias: host.alias })}
             onOpen={() => void open({ kind: "ssh", alias: host.alias }, host.alias)}
+            onName={() => void startNaming({ kind: "ssh", alias: host.alias }, host.alias)}
             disabled={busy}
           />
         ))}
@@ -203,6 +366,12 @@ export function ConnectionsPanel() {
                   session.name,
                 )
               }
+              onName={() =>
+                void startNaming(
+                  { kind: "multiplexer", program: session.program, session: session.name },
+                  session.name,
+                )
+              }
               disabled={busy}
             />
           ))}
@@ -210,7 +379,7 @@ export function ConnectionsPanel() {
       )}
 
       {c.serial.length > 0 && (
-        <SerialGroup devices={c.serial} onOpen={open} busy={busy} />
+        <SerialGroup devices={c.serial} onOpen={open} onName={startNaming} busy={busy} />
       )}
 
       {c.wsl.length > 0 && (
@@ -228,6 +397,7 @@ export function ConnectionsPanel() {
                 })
               }
               onOpen={() => void open({ kind: "wsl", distribution: distro.name }, distro.name)}
+              onName={() => void startNaming({ kind: "wsl", distribution: distro.name }, distro.name)}
               disabled={busy}
             />
           ))}
@@ -251,10 +421,12 @@ export function ConnectionsPanel() {
 function SerialGroup({
   devices,
   onOpen,
+  onName,
   busy,
 }: {
   devices: api.SerialDevice[];
   onOpen: (kind: api.SessionKind, title: string) => void;
+  onName: (kind: api.SessionKind, suggestion: string) => void;
   busy: boolean;
 }) {
   const [baud, setBaud] = useState(115200);
@@ -277,6 +449,9 @@ function SerialGroup({
           title={device.label}
           detail={device.path}
           onOpen={() => onOpen({ kind: "serial", device: device.path, baud }, device.label)}
+          // The baud rate is part of the connection, so the profile is named with
+          // whatever is selected above rather than with a default it never used.
+          onName={() => onName({ kind: "serial", device: device.path, baud }, device.label)}
           disabled={busy}
         />
       ))}
@@ -313,6 +488,7 @@ function Row({
   preview,
   onHover,
   onOpen,
+  onName,
   disabled,
 }: {
   title: string;
@@ -321,6 +497,8 @@ function Row({
   preview?: string;
   onHover?: () => void;
   onOpen: () => void;
+  /** Offered where a connection can be given a name of the user's own. */
+  onName?: () => void;
   disabled?: boolean;
 }) {
   return (
@@ -339,11 +517,102 @@ function Row({
           {title}
         </span>
         {trailing}
+        {onName && (
+          <button
+            className="btn btn-xs btn-ghost"
+            title="Give this connection a name of your own, kept by Tervin"
+            onClick={(e) => {
+              // The row itself opens the connection; this is a different action on
+              // the same row and must not do both.
+              e.stopPropagation();
+              onName();
+            }}
+          >
+            name
+          </button>
+        )}
       </div>
       <span className="mono meta truncate" style={{ textAlign: "left" }}>
         {preview ?? detail}
       </span>
     </button>
+  );
+}
+
+/**
+ * Naming a connection.
+ *
+ * The command is shown while the name is being typed, for the same reason every
+ * other row here shows one: what is about to be saved should not be a surprise.
+ *
+ * The directory field appears only for the kinds that have one — which is decided
+ * by asking the backend to resolve the connection with a directory and seeing
+ * whether it came back, not by a list of kinds kept here. When it does not appear,
+ * the reason is written where the field would have been: an absence with no
+ * explanation reads as a missing feature.
+ */
+function NameEditor({
+  naming,
+  onChange,
+  onSave,
+  onCancel,
+}: {
+  naming: Naming;
+  onChange: (naming: Naming) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      className="col"
+      style={{
+        gap: "var(--sp-3)",
+        padding: "var(--sp-4) var(--sp-6)",
+        borderBottom: "1px solid var(--tervin-line)",
+      }}
+    >
+      <div className="row" style={{ gap: "var(--sp-3)" }}>
+        <input
+          aria-label="Connection name"
+          placeholder="Name"
+          value={naming.label}
+          autoFocus
+          onChange={(e) => onChange({ ...naming, label: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onSave();
+            if (e.key === "Escape") onCancel();
+          }}
+          style={{ flex: 1, minWidth: 0 }}
+        />
+        <button className="btn btn-sm btn-primary" onClick={onSave}>
+          Save
+        </button>
+        <button className="btn btn-sm" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+
+      {naming.honoursCwd ? (
+        <div className="row" style={{ gap: "var(--sp-3)" }}>
+          <span className="meta">Starts in</span>
+          <input
+            aria-label="Working directory"
+            value={naming.cwd}
+            onChange={(e) => onChange({ ...naming, cwd: e.target.value })}
+            style={{ flex: 1, minWidth: 0 }}
+          />
+        </div>
+      ) : (
+        <span className="meta" style={{ textWrap: "pretty" }}>
+          This session starts wherever the other end puts you, so Tervin does not set a
+          directory for it.
+        </span>
+      )}
+
+      <span className="mono meta truncate" title={`Runs: ${naming.preview}`}>
+        Runs: {naming.preview}
+      </span>
+    </div>
   );
 }
 
@@ -417,6 +686,45 @@ function ReachabilityChip({
       return (
         <span className="chip" title={state.reason}>
           not checkable
+        </span>
+      );
+  }
+}
+
+/**
+ * What Tervin reports from a shell.
+ *
+ * The note comes from the backend and is shown as written, rather than being mapped back
+ * onto a sentence chosen here. That mapping is what the old boolean did: nushell reported
+ * prompt boundaries, exit status and working directory, and the panel said "no Blocks"
+ * about it, because a bool had nowhere for the rest of the sentence to go.
+ *
+ * A fully observed shell gets no chip, on the same principle as `KeyChip`: labelling every
+ * working row "fine" is what hides the one that is not.
+ */
+function IntegrationChip({ integration }: { integration: api.ShellIntegration }) {
+  switch (integration.level) {
+    case "observed":
+      return null;
+    case "partial":
+      return (
+        <span className="chip" title={integration.note}>
+          some Blocks
+        </span>
+      );
+    // Deliberately not "some Blocks", and deliberately not silence. Tervin does
+    // not know whether Blocks form in this shell — nothing has ever started it —
+    // and a row that says nothing is a row that says everything is fine.
+    case "unverified":
+      return (
+        <span className="chip" title={integration.note}>
+          Blocks unverified
+        </span>
+      );
+    case "no_integration":
+      return (
+        <span className="chip tone-amber" title={integration.note}>
+          no Blocks
         </span>
       );
   }

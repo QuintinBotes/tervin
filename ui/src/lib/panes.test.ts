@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   closePane,
+  detachPane,
   deserialise,
   evenSizes,
   leaf,
@@ -30,6 +31,17 @@ function assertSizesSumToOne(node: PaneNode) {
   expect(total).toBeCloseTo(1, 6);
   expect(node.sizes).toHaveLength(node.children.length);
   node.children.forEach(assertSizesSumToOne);
+}
+
+/**
+ * A split wrapping one child is invisible on screen and breaks dragging, so it is the
+ * failure `normalise` exists for — and `shape` renders it as `(a)`, which is easy to read
+ * past. Checked as structure rather than as a string.
+ */
+function assertNoLoneSplit(node: PaneNode) {
+  if (node.type === "leaf") return;
+  expect(node.children.length).toBeGreaterThan(1);
+  node.children.forEach(assertNoLoneSplit);
 }
 
 describe("splitting", () => {
@@ -115,6 +127,79 @@ describe("closing", () => {
   it("closing an unknown pane changes nothing", () => {
     const tree = splitPane(leaf("a"), "a", "row", "b");
     expect(shape(closePane(tree, "zzz")!)).toBe("(a | b)");
+  });
+});
+
+describe("detaching", () => {
+  it("hands back the pane and normalises the layout it left", () => {
+    // The spec's case: a pane out of the stacked half of `a | (b / c)`. The column that
+    // held it has one child left and must collapse, or the tab that stays keeps a split
+    // nothing can be dragged in.
+    let tree = splitPane(leaf("a"), "a", "row", "b");
+    tree = splitPane(tree, "b", "column", "c");
+    expect(shape(tree)).toBe("(a | (b / c))");
+
+    const moved = detachPane(tree, "b")!;
+
+    expect(shape(moved.remaining!)).toBe("(a | c)");
+    assertNoLoneSplit(moved.remaining!);
+    assertSizesSumToOne(moved.remaining!);
+    // One pane arrives, not a split carrying the shape it came out of.
+    expect(moved.detached.type).toBe("leaf");
+    expect(listPanes(moved.detached)).toEqual(["b"]);
+  });
+
+  it("hands back the node that was in the tree, not a rebuilt one", () => {
+    // The pane is moving, not closing and reopening: nothing about it changed, so the
+    // value handed back is the one that was removed. It is also what makes the operation
+    // unable to produce a pane the tree never held.
+    let tree = splitPane(leaf("a"), "a", "row", "b");
+    tree = splitPane(tree, "b", "column", "c");
+    const before = parentOf(tree, "c")!;
+    if (before.type !== "split") throw new Error("expected a split");
+    const leafForC = before.children.find(
+      (child) => child.type === "leaf" && child.paneId === "c",
+    )!;
+
+    expect(detachPane(tree, "c")!.detached).toBe(leafForC);
+  });
+
+  it("leaves the tree it was given untouched", () => {
+    // The store keeps the pre-detach tree to mark the panes whose components are about
+    // to be rebuilt, and reads it after the state change. A mutating detach would have
+    // it marking the tree it produced.
+    let tree = splitPane(leaf("a"), "a", "row", "b");
+    tree = splitPane(tree, "b", "row", "c");
+
+    detachPane(tree, "b");
+
+    expect(shape(tree)).toBe("(a | b | c)");
+    expect(listPanes(tree)).toEqual(["a", "b", "c"]);
+  });
+
+  it("redistributes the detached pane's space across the panes that stay", () => {
+    let tree = splitPane(leaf("a"), "a", "row", "b");
+    tree = splitPane(tree, "b", "row", "c");
+    const moved = detachPane(tree, "a")!;
+    expect(shape(moved.remaining!)).toBe("(b | c)");
+    assertSizesSumToOne(moved.remaining!);
+  });
+
+  it("reports an empty tree when the pane was the only one in it", () => {
+    // The tree-level truth. The store refuses this case higher up for a different
+    // reason — the tab would come back under a new id, having lost its name and its
+    // place in the strip — but a tree with nothing left in it is `null`, as it is for
+    // a close.
+    const moved = detachPane(leaf("a"), "a")!;
+    expect(moved.remaining).toBeNull();
+    expect(listPanes(moved.detached)).toEqual(["a"]);
+  });
+
+  it("declines a pane the tree does not contain", () => {
+    // There is no leaf to hand back. Inventing one would put a pane into a tab that
+    // never held it, and the caller would have no way to tell.
+    const tree = splitPane(leaf("a"), "a", "row", "b");
+    expect(detachPane(tree, "zzz")).toBeNull();
   });
 });
 

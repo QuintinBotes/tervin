@@ -86,6 +86,26 @@ impl SessionKind {
     pub fn is_remote(&self) -> bool {
         matches!(self, Self::Ssh { .. } | Self::Serial { .. })
     }
+
+    /// Whether a directory handed to [`resolve`] reaches the program.
+    ///
+    /// It does for the three kinds Tervin starts itself, and it does not for the
+    /// three it hands to another program that decides where the session begins:
+    /// `ssh` lands wherever the remote login shell puts you and a local path
+    /// almost certainly does not exist on that machine; `tmux attach` and
+    /// `zellij attach` return to a session that already has a directory; a serial
+    /// device has none at all.
+    ///
+    /// This exists so a saved connection cannot carry a directory nobody applies.
+    /// `resolve` is the authority and `a_kind_that_says_it_honours_a_directory_passes_it_on`
+    /// checks this answer against it for every variant rather than trusting the
+    /// list to stay in step.
+    pub fn honours_cwd(&self) -> bool {
+        matches!(
+            self,
+            Self::Shell { .. } | Self::Wsl { .. } | Self::Command { .. }
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,8 +149,61 @@ pub struct ShellProfile {
     pub env: Vec<(String, String)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
-    /// Whether Tervin's shell-integration hook can report from this shell.
-    pub supports_integration: bool,
+    /// What Tervin can report from this shell, and why.
+    pub integration: ShellIntegration,
+}
+
+/// How completely Tervin reports from a shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IntegrationLevel {
+    /// Every signal a Block is made of arrives, and a test has watched it happen.
+    ///
+    /// Never set from the existence of a hook file. `shell-integration`'s
+    /// `tests/real_shells.rs` and `tervin-app`'s `blocks_end_to_end.rs` drive the
+    /// real binaries; a shell no test has driven does not get this level.
+    /// `only_the_shells_a_test_drives_are_called_observed` is where the two lists
+    /// are held against each other.
+    Observed,
+    /// Blocks form, but something a Block would normally carry does not arrive.
+    ///
+    /// Also earned by observation: to know that one signal is missing you have to
+    /// have watched the others turn up.
+    Partial,
+    /// A hook is injected and nothing has ever watched what comes back.
+    ///
+    /// The level that had nowhere to go before, and its absence is what pushed
+    /// fish and PowerShell into [`Self::Observed`] on the strength of a hook file
+    /// existing. Neither is installed on any machine that has run this suite, so
+    /// the honest answer is not a smaller claim than the others — it is no claim,
+    /// said out loud. The note carries what the hook is *meant* to do and the fact
+    /// that nobody has seen it do it.
+    Unverified,
+    /// Tervin hosts the shell and reports nothing structured from it.
+    NoIntegration,
+}
+
+/// What Tervin can report from one shell, with the reason attached.
+///
+/// The note is not optional at any level, which is the point of the type. This
+/// replaced a bare `bool`, and the bool is what let nushell sit in the shell list
+/// labelled "no Blocks" for the whole life of the project while nushell was
+/// emitting OSC 133 the entire time: there was nowhere for "actually, it reports
+/// most of it" to be written down, so it was not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShellIntegration {
+    pub level: IntegrationLevel,
+    /// What the user gets, and what they do not. Rendered verbatim.
+    pub note: String,
+}
+
+impl ShellIntegration {
+    fn new(level: IntegrationLevel, note: &str) -> Self {
+        Self {
+            level,
+            note: note.to_string(),
+        }
+    }
 }
 
 impl ShellProfile {
@@ -151,13 +224,91 @@ impl ShellProfile {
 /// prompt apply. A terminal that quietly runs a non-login shell produces a
 /// different `PATH` from the user's other terminals, which is a confusing bug to
 /// chase.
-const KNOWN_SHELLS: &[(&str, &str, &[&str], bool)] = &[
-    ("zsh", "zsh", &["-l"], true),
-    ("bash", "bash", &["-l"], true),
-    ("fish", "fish", &["-l"], true),
-    ("nu", "nushell", &[], false),
-    ("pwsh", "PowerShell", &["-NoLogo"], true),
-    ("sh", "sh", &["-l"], true),
+///
+/// The fourth column is what Tervin reports from the shell and why. Each note is
+/// a description of an observation, not of a config file — see the level's own
+/// documentation for which test did the observing, and
+/// [`IntegrationLevel::Unverified`] for the two rows where the honest answer is
+/// that nothing did.
+///
+/// No note names a git branch, and that is deliberate rather than an omission.
+/// Branch reporting exists in three of the hooks and is opt-in in all three —
+/// `tervin.zsh`, `tervin.bash` and `tervin.fish` each return early unless
+/// `TERVIN_REPORT_GIT` is `1` — and nothing in Tervin exports that variable. Four
+/// of these notes used to promise a branch that is therefore always absent, and
+/// its absence was then given as the reason nushell and PowerShell ranked below
+/// the rest. `no_shell_promises_a_git_branch_no_hook_reports_by_default` keeps it
+/// out.
+const KNOWN_SHELLS: &[(&str, &str, &[&str], IntegrationLevel, &str)] = &[
+    (
+        "zsh",
+        "zsh",
+        &["-l"],
+        IntegrationLevel::Observed,
+        "Prompt boundaries, the exact command, exit status, duration and working directory. \
+         Loaded through a generated ZDOTDIR; your own configuration runs first.",
+    ),
+    (
+        "bash",
+        "bash",
+        &["-l"],
+        IntegrationLevel::Observed,
+        "Prompt boundaries, the exact command, exit status, duration and working directory. \
+         Loaded with --init-file; your own configuration runs first.",
+    ),
+    // fish is not installed on any machine that has run this suite. The one fish
+    // test asserts that a file was written into vendor_conf.d and that
+    // XDG_DATA_DIRS points at it, which is a claim about injection, not about what
+    // fish emits afterwards.
+    (
+        "fish",
+        "fish",
+        &["-l"],
+        IntegrationLevel::Unverified,
+        "Tervin writes its hook into vendor_conf.d, fish's own extension point, and the hook asks \
+         for prompt boundaries, the exact command, exit status and working directory. No test has \
+         driven fish, so none of that has been watched arriving.",
+    ),
+    // nushell reports OSC 133 and OSC 7 itself; Tervin's hook adds only the
+    // submitted command line. Observed against nushell 0.114.1 in
+    // `shell-integration/tests/real_shells.rs`, which reads all four back off a
+    // real PTY.
+    (
+        "nu",
+        "nushell",
+        &[],
+        IntegrationLevel::Observed,
+        "Prompt boundaries, the exact command, exit status, duration and working directory. \
+         nushell draws the boundaries itself and Tervin's hook adds only the command text, so \
+         nothing of yours is replaced.",
+    ),
+    // Read from `tervin.ps1` rather than seen: PowerShell has no pre-execution
+    // hook, so the hook reads the command back out of history when the next prompt
+    // is drawn, which puts the command, its start and its exit status together at
+    // completion. Nothing has run it.
+    (
+        "pwsh",
+        "PowerShell",
+        &["-NoLogo"],
+        IntegrationLevel::Unverified,
+        "The hook loads after your own profile, and by its construction a Block should carry the \
+         exact command, exit status and working directory, appearing when its command finishes \
+         rather than while it runs — PowerShell has no pre-execution hook. Nothing has run it: no \
+         machine testing Tervin has had PowerShell installed.",
+    ),
+    // /bin/sh on macOS is bash, which starts in POSIX mode under that name and
+    // reads $ENV instead of --init-file. Observed in
+    // `shell-integration/tests/real_shells.rs`, which drives the real /bin/sh and
+    // skips where it is not bash.
+    (
+        "sh",
+        "sh",
+        &["-l"],
+        IntegrationLevel::Observed,
+        "Prompt boundaries, the exact command, exit status, duration and working directory. A bash \
+         started as sh ignores --init-file, so the hook arrives through $ENV instead; an sh that \
+         is not bash loads nothing and Blocks fall back to prompt heuristics.",
+    ),
 ];
 
 /// Common install locations, searched in addition to `PATH`.
@@ -190,10 +341,10 @@ pub fn discover_shells() -> Vec<ShellProfile> {
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             return;
         };
-        let Some((id, name, args, integration)) = KNOWN_SHELLS
+        let Some((id, name, args, level, note)) = KNOWN_SHELLS
             .iter()
             .find(|(known, ..)| *known == stem)
-            .map(|(id, name, args, integration)| (*id, *name, *args, *integration))
+            .map(|(id, name, args, level, note)| (*id, *name, *args, *level, *note))
         else {
             return;
         };
@@ -206,7 +357,7 @@ pub fn discover_shells() -> Vec<ShellProfile> {
             args: args.iter().map(|s| s.to_string()).collect(),
             env: Vec::new(),
             cwd: None,
-            supports_integration: integration,
+            integration: ShellIntegration::new(level, note),
         });
     };
 
@@ -260,7 +411,15 @@ pub fn default_shell() -> ShellProfile {
             args: vec!["-l".to_string()],
             env: Vec::new(),
             cwd: None,
-            supports_integration: true,
+            // The fallback is reached only when `$SHELL` names something not in
+            // `KNOWN_SHELLS`, so by construction nothing has been observed about
+            // it. Claiming integration here is exactly the upgrade-by-assumption
+            // the honesty rule forbids.
+            integration: ShellIntegration::new(
+                IntegrationLevel::NoIntegration,
+                "Tervin has not exercised this shell, so it reports nothing structured from it. \
+                 Blocks fall back to heuristic prompt detection.",
+            ),
         })
 }
 
@@ -510,6 +669,81 @@ pub fn resolve(kind: &SessionKind, shells: &[ShellProfile], cwd: Option<String>)
     }
 }
 
+/// A connection the user has given a name to.
+///
+/// Tervin's own layer over the machine's lists rather than a second copy of them.
+/// Three decisions are worth stating, because each one is a thing this type
+/// deliberately does not hold:
+///
+/// **No host, user or port.** [`ssh::SshHost::ssh_args`] passes the alias alone on
+/// purpose — `ssh` reads the same `~/.ssh/config` Tervin read, so re-passing `-p`
+/// and `-l` from a snapshot taken when the profile was saved diverges the moment a
+/// `Match` block applies, and the divergence is invisible until it connects
+/// somewhere the user did not mean.
+///
+/// **No credentials.** Nothing here is secret, and nothing here ever will be: what
+/// key a host names is read from the user's config when it is needed, and the key
+/// itself stays in their agent.
+///
+/// **No appearance.** A terminal profile — colours, font, cursor — is a separate
+/// thing that Tervin does not have yet, and a field saved now would be a promise
+/// this type could not keep.
+///
+/// The label is the whole point: it is Tervin's name for the connection and is not
+/// the SSH alias. `prod` in `~/.ssh/config` can be "Production (eu-west)" here
+/// without the config being touched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionProfile {
+    /// Stable across renames, so the label is free to change.
+    pub id: String,
+    /// What the user calls this connection.
+    pub label: String,
+    pub kind: SessionKind,
+    /// Where the session starts, for the kinds that let Tervin choose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+}
+
+impl ConnectionProfile {
+    /// Why this profile cannot be saved as it stands, in words for the user.
+    ///
+    /// The directory rule is the one that matters: a `cwd` on a kind that ignores
+    /// it would be a field the user filled in, Tervin stored, and nothing ever
+    /// applied — which is the silent-disabled-control failure with a database
+    /// behind it. Refused at the point of saving, with the reason, rather than
+    /// accepted and quietly dropped.
+    pub fn problem(&self) -> Option<String> {
+        if self.id.trim().is_empty() {
+            return Some("A saved connection needs an id.".to_string());
+        }
+        if self.label.trim().is_empty() {
+            return Some(
+                "A saved connection needs a name. It is the name Tervin shows; it does not \
+                 change your SSH config."
+                    .to_string(),
+            );
+        }
+        if self.cwd.is_some() && !self.kind.honours_cwd() {
+            return Some(format!(
+                "Tervin cannot choose the directory for {}: the session starts wherever the \
+                 other end puts you. Save it without one.",
+                self.kind.label()
+            ));
+        }
+        None
+    }
+
+    /// What this profile runs, resolved now rather than when it was saved.
+    ///
+    /// Resolved on every read for the same reason the host is not stored: a shell
+    /// that moved between Homebrew and `/usr/bin`, or an alias whose config
+    /// changed, should change what the row previews — not silently run the old
+    /// answer.
+    pub fn to_launch(&self, shells: &[ShellProfile]) -> LaunchSpec {
+        resolve(&self.kind, shells, self.cwd.clone())
+    }
+}
+
 /// Everything Tervin can offer to connect to, gathered once.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Connections {
@@ -593,6 +827,107 @@ mod tests {
                 shell.args.iter().any(|a| a == "-l"),
                 "{} should be a login shell",
                 shell.id
+            );
+        }
+    }
+
+    #[test]
+    fn every_shell_says_what_it_reports_rather_than_only_whether_it_does() {
+        // The note is the product here. A level on its own tells a user nothing
+        // they can act on, and "not supported" is the phrasing the honesty rule
+        // names specifically as the wrong answer.
+        for (id, .., note) in KNOWN_SHELLS {
+            assert!(
+                note.len() > 40,
+                "{id} has no usable integration note: {note:?}"
+            );
+            assert!(
+                !note.to_ascii_lowercase().contains("not supported"),
+                "{id} says 'not supported' instead of what the user gets: {note:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn nushell_is_not_ranked_below_the_others_for_a_field_none_of_them_report() {
+        // nushell emitted OSC 133 all along; the old `bool` had nowhere to say so
+        // and rendered it identically to a shell Tervin cannot read at all. The
+        // replacement then ranked it below zsh anyway, on the grounds that its
+        // Blocks carry no git branch — which is true of every shell here, because
+        // nothing exports `TERVIN_REPORT_GIT`. Ranking on a difference that does
+        // not exist is the same error the bool made, spelled differently.
+        //
+        // Every signal is checked against `shell-integration`'s real-PTY
+        // observation, so if nushell stops reporting one of them that test fails
+        // first.
+        let (.., level, note) = KNOWN_SHELLS
+            .iter()
+            .find(|(id, ..)| *id == "nu")
+            .expect("nushell is not in the known shells");
+        assert_eq!(*level, IntegrationLevel::Observed);
+        // The one thing worth saying about nushell specifically: its hook is small
+        // because the shell already does most of the work.
+        assert!(
+            note.contains("draws the boundaries itself"),
+            "the note does not say where the boundaries come from: {note:?}"
+        );
+    }
+
+    #[test]
+    fn powershell_is_not_claimed_to_work_when_nothing_has_ever_run_its_hook() {
+        // `tervin.ps1` has never been executed. `real_shells.rs` has a test for it
+        // that has only ever printed "skipping: PowerShell is not installed", and
+        // the level said `Partial` — a claim that Blocks form and one named thing
+        // is missing, which is more than anyone knows.
+        let (.., level, note) = KNOWN_SHELLS
+            .iter()
+            .find(|(id, ..)| *id == "pwsh")
+            .expect("PowerShell is not in the known shells");
+        assert_eq!(*level, IntegrationLevel::Unverified);
+        assert!(
+            note.contains("Nothing has run it"),
+            "the note does not admit the hook is unrun: {note:?}"
+        );
+    }
+
+    #[test]
+    fn only_the_shells_a_test_drives_are_called_observed() {
+        // Not a restatement of the table. This list is the set of shells some test
+        // in this workspace actually starts and reads signals back from:
+        // `shell-integration/tests/real_shells.rs` drives `nu` and `/bin/sh`, and
+        // `tervin-app/tests/blocks_end_to_end.rs` drives `zsh` and `bash`.
+        //
+        // The failure it exists to catch has already happened twice. fish and `sh`
+        // were both `Observed` with nothing behind them, and `sh` turned out to
+        // emit nothing at all: a bash invoked under that name starts in POSIX mode
+        // and never reads the `--init-file` the hook was riding on.
+        const DRIVEN_BY_A_TEST: &[&str] = &["zsh", "bash", "nu", "sh"];
+
+        for (id, .., level, _) in KNOWN_SHELLS {
+            let claimed = *level == IntegrationLevel::Observed;
+            let driven = DRIVEN_BY_A_TEST.contains(id);
+            assert_eq!(
+                claimed, driven,
+                "{id} is Observed={claimed} but driven by a test={driven}; add the test or drop \
+                 the level"
+            );
+        }
+    }
+
+    #[test]
+    fn no_shell_promises_a_git_branch_no_hook_reports_by_default() {
+        // Branch reporting is opt-in in all three hooks that have it — `tervin.zsh`,
+        // `tervin.bash` and `tervin.fish` each return early unless
+        // `TERVIN_REPORT_GIT` is `1` — and nothing in Tervin exports that variable.
+        // So no Block from any shell carries a branch.
+        //
+        // Four notes promised one anyway, and the promise did more damage than a
+        // stray sentence: the *absence* of that always-absent field was the stated
+        // reason nushell and PowerShell were ranked below the rest.
+        for (id, .., note) in KNOWN_SHELLS {
+            assert!(
+                !note.to_ascii_lowercase().contains("branch"),
+                "{id} mentions a git branch, which no shell reports by default: {note:?}"
             );
         }
     }
@@ -723,6 +1058,149 @@ mod tests {
         );
         assert!(!spec.program.is_empty());
         assert_eq!(spec.cwd.as_deref(), Some("/tmp"));
+    }
+
+    /// Every variant, so a kind added later has to appear here to compile past
+    /// the exhaustive match below.
+    fn every_kind() -> Vec<SessionKind> {
+        vec![
+            SessionKind::Shell {
+                profile_id: "zsh".into(),
+            },
+            SessionKind::Ssh {
+                alias: "prod".into(),
+            },
+            SessionKind::Multiplexer {
+                program: MultiplexerKind::Tmux,
+                session: "work".into(),
+            },
+            SessionKind::Serial {
+                device: "/dev/cu.usbserial".into(),
+                baud: 115200,
+            },
+            SessionKind::Wsl {
+                distribution: "Ubuntu".into(),
+            },
+            SessionKind::Command {
+                program: "/usr/bin/aider".into(),
+                args: vec![],
+            },
+        ]
+    }
+
+    #[test]
+    fn a_kind_that_says_it_honours_a_directory_passes_it_on() {
+        // `honours_cwd` is what stops a saved connection carrying a directory
+        // nothing applies, so it has to agree with the function that actually
+        // builds the command rather than with a list someone kept in step by hand.
+        for kind in every_kind() {
+            let spec = resolve(&kind, &[], Some("/tmp/somewhere".to_string()));
+            assert_eq!(
+                kind.honours_cwd(),
+                spec.cwd.as_deref() == Some("/tmp/somewhere"),
+                "{kind:?} says honours_cwd() == {} but resolve produced cwd {:?}",
+                kind.honours_cwd(),
+                spec.cwd
+            );
+        }
+        // And the list is not vacuously true in either direction.
+        assert!(every_kind().iter().any(SessionKind::honours_cwd));
+        assert!(every_kind().iter().any(|k| !k.honours_cwd()));
+    }
+
+    #[test]
+    fn a_named_connection_keeps_its_own_label_and_launches_the_alias() {
+        // The label is Tervin's and the alias is the config's; conflating them is
+        // what makes a rename edit `~/.ssh/config`.
+        let profile = ConnectionProfile {
+            id: "cp_1".into(),
+            label: "Production (eu-west)".into(),
+            kind: SessionKind::Ssh {
+                alias: "prod".into(),
+            },
+            cwd: None,
+        };
+        assert_eq!(profile.problem(), None);
+
+        let spec = profile.to_launch(&[]);
+        assert_eq!(spec.program, "ssh");
+        assert_eq!(spec.args, vec!["-t".to_string(), "prod".to_string()]);
+        // The name never reaches the command line: `ssh` would look it up as a host.
+        assert!(
+            !spec.args.iter().any(|a| a.contains("Production")),
+            "the label leaked into the command: {spec:?}"
+        );
+    }
+
+    #[test]
+    fn a_saved_connection_never_carries_a_host_user_or_port_of_its_own() {
+        // Copying them out of the config at save time is the bug this shape exists
+        // to prevent: `ssh` re-reads the same file, and a `Match` block applying
+        // later makes the copy point somewhere else entirely.
+        let json = serde_json::to_string(&ConnectionProfile {
+            id: "cp_1".into(),
+            label: "Production".into(),
+            kind: SessionKind::Ssh {
+                alias: "prod".into(),
+            },
+            cwd: None,
+        })
+        .expect("a profile serialises");
+        for field in ["hostname", "\"user\"", "\"port\"", "identity"] {
+            assert!(
+                !json.contains(field),
+                "a saved connection must not record {field}: {json}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_directory_cannot_be_saved_on_a_connection_that_would_ignore_it() {
+        let profile = ConnectionProfile {
+            id: "cp_1".into(),
+            label: "Production".into(),
+            kind: SessionKind::Ssh {
+                alias: "prod".into(),
+            },
+            cwd: Some("/Users/me/work".into()),
+        };
+        let problem = profile
+            .problem()
+            .expect("a directory ssh cannot apply must be refused, not stored");
+        // Says what to do, not only that something is wrong.
+        assert!(problem.contains("Save it without one"), "{problem}");
+        assert!(problem.contains("prod"), "{problem}");
+    }
+
+    #[test]
+    fn a_connection_with_no_name_is_refused_rather_than_saved_blank() {
+        let profile = ConnectionProfile {
+            id: "cp_1".into(),
+            label: "   ".into(),
+            kind: SessionKind::Shell {
+                profile_id: "zsh".into(),
+            },
+            cwd: None,
+        };
+        let problem = profile.problem().expect("a blank name is refused");
+        assert!(problem.contains("name"), "{problem}");
+    }
+
+    #[test]
+    fn a_local_connection_starts_in_the_directory_it_was_saved_with() {
+        let profile = ConnectionProfile {
+            id: "cp_2".into(),
+            label: "API service".into(),
+            kind: SessionKind::Shell {
+                profile_id: "zsh".into(),
+            },
+            cwd: Some("/Users/me/work/api".into()),
+        };
+        assert_eq!(profile.problem(), None);
+        assert_eq!(
+            profile.to_launch(&[]).cwd.as_deref(),
+            Some("/Users/me/work/api")
+        );
     }
 
     #[test]

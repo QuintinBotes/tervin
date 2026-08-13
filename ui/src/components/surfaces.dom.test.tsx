@@ -1228,7 +1228,7 @@ describe("ConnectionsPanel", () => {
             args: ["-l"],
             env: [],
             cwd: null,
-            supports_integration: true,
+            integration: { level: "observed", note: "Prompt boundaries, the exact command." },
           },
         ],
         // A `Host *.internal` entry is not connectable — every field but the alias is
@@ -1275,6 +1275,71 @@ describe("ConnectionsPanel", () => {
     expect(container.textContent).toContain("work");
     // A warning about a config it could not fully read must not be swallowed.
     expect(container.textContent).toContain("Include");
+  });
+
+  it("shows a partly-integrated shell's own note rather than a fixed sentence", () => {
+    // The claim the old boolean could not make. nushell reports prompt
+    // boundaries, exit status and working directory and is missing only the git
+    // branch, and the panel has to be able to say exactly that — the note is
+    // written by the backend that observed it, so the panel must not paraphrase.
+    const note =
+      "Blocks form live, with the exact command, exit status and working directory. " +
+      "Git branch is not reported.";
+    useWorkspace.setState({
+      connections: {
+        shells: [
+          {
+            id: "nu",
+            name: "nushell",
+            program: "/opt/homebrew/bin/nu",
+            args: [],
+            env: [],
+            cwd: null,
+            integration: { level: "partial", note },
+          },
+        ],
+        ssh_hosts: [],
+        ssh_warnings: [],
+        multiplexers: [],
+        serial: [],
+        wsl: [],
+      },
+    });
+    const { container } = render(<ConnectionsPanel />);
+
+    const chip = container.querySelector(".chip");
+    expect(chip).not.toBeNull();
+    // Verbatim, not summarised.
+    expect(chip?.getAttribute("title")).toBe(note);
+    // And it must not be the answer given to a shell Tervin cannot read at all.
+    expect(chip?.textContent).not.toContain("no Blocks");
+  });
+
+  it("says nothing at all about a shell whose integration was observed working", () => {
+    // A chip on every row is how the one row that needs attention gets lost.
+    useWorkspace.setState({
+      connections: {
+        shells: [
+          {
+            id: "zsh",
+            name: "zsh",
+            program: "/bin/zsh",
+            args: ["-l"],
+            env: [],
+            cwd: null,
+            integration: { level: "observed", note: "Everything a Block is made of." },
+          },
+        ],
+        ssh_hosts: [],
+        ssh_warnings: [],
+        multiplexers: [],
+        serial: [],
+        wsl: [],
+      },
+    });
+    const { container } = render(<ConnectionsPanel />);
+    expect(container.textContent).toContain("zsh");
+    expect(container.querySelector(".chip")).toBeNull();
   });
 });
 

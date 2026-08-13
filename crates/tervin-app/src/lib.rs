@@ -24,12 +24,15 @@
 
 pub mod agent_blocks;
 pub mod commands;
+pub mod config_watch;
+pub mod connection_profiles;
 pub mod pane_agents;
 pub mod state;
 
 use parking_lot::RwLock;
 use shell_integration::ShellAliases;
 use std::sync::{Arc, LazyLock};
+use tauri::Emitter;
 
 /// Cached shell aliases.
 ///
@@ -83,10 +86,32 @@ pub fn run() -> anyhow::Result<()> {
     #[cfg(feature = "e2e")]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
 
+    // Watch the two hand-edited config files. Started here rather than in
+    // `AppState::new` because it needs somewhere to send what it finds, and the handle
+    // that can reach the window only exists once Tauri has one.
+    let watch_state = Arc::clone(&state);
+
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::clone(&state))
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            config_watch::spawn(
+                watch_state,
+                config_watch::WatchedConfigs::new(
+                    agent_runtime::ProfileConfig::path(),
+                    agent_runtime::McpConfig::path(),
+                ),
+                config_watch::POLL_INTERVAL,
+                move |event| {
+                    // Dropped rather than logged when the window is gone: the only
+                    // failure this can have is that there is nothing left to tell.
+                    let _ = handle.emit(config_watch::RELOADED_EVENT, event);
+                },
+            );
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             // terminal
             commands::pty_spawn,
@@ -168,6 +193,9 @@ pub fn run() -> anyhow::Result<()> {
             // connections
             commands::connections,
             commands::connection_launch_spec,
+            commands::connection_profiles,
+            commands::connection_profile_save,
+            commands::connection_profile_delete,
             commands::ssh_probe,
             commands::ssh_key_status,
         ])

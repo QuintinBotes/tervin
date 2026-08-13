@@ -3,9 +3,18 @@ name = "shell-integration"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Optional shell hooks (zsh, bash, fish, PowerShell) reporting prompt boundaries, commands, exit status, duration, cwd, and git context."
+description = "Optional shell hooks (zsh, bash, fish, PowerShell, nushell) reporting prompt boundaries, commands, exit status, duration, cwd, and git context."
 
 [dependencies]
 dirs = "6.0.0"
 serde.workspace = true
 thiserror.workspace = true
+
+# Tests only. A hook is a claim about what a real shell emits, which cannot be
+# checked by reading the file back — it needs a PTY and the escape-sequence tap
+# that reads one. The dependency runs downward (terminal-core knows nothing about
+# this crate), so it adds no cycle and nothing to the shipped binary.
+[dev-dependencies]
+terminal-core.workspace = true
+tervin-core.workspace = true
+base64.workspace = true

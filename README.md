@@ -303,8 +303,11 @@ What is deliberately incomplete, and tracked rather than hidden:
 - **CLI flag completions**: the largest remaining gap against Warp. The design question is
   open, not the implementation: shipping spec data, executing `--help`, and asking the
   user's shell all have real costs, and picking wrong is worse than waiting.
-- **SSH latency and reconnect indicators.** SSH exposes no round-trip time, so a number
-  here would be a measurement of something else wearing a latency label.
+- **An SSH latency number.** SSH exposes no round-trip time, so a number here would be a
+  measurement of something else wearing a latency label. What Tervin does report is what it
+  observes: a pane whose `ssh` exits says **Disconnected** with the status it was given, and
+  Reconnect runs the command again — which starts a new shell on the host and says so,
+  because the previous one and everything in it have ended.
 - **Linux and Windows.** Not claimed, because not exercised.
 
 The commit history is the honest record: several commits exist because a test caught the

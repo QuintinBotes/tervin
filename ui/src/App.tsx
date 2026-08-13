@@ -36,6 +36,7 @@ import {
   threadsNeedingUser,
   useWorkspace,
   type ClipboardRequest,
+  type Pane,
   type Surface,
   type TabClose,
 } from "./lib/store";
@@ -156,6 +157,14 @@ export default function App() {
       // An agent someone started in a pane. Arrives before that Thread's events,
       // which are dropped for a Thread the UI has not been told about.
       api.on<api.ObservedThread>("thread://observed", (thread) => store().observeThread(thread)),
+      // `agents.toml` or `mcp.json` changed under the running app. The host has already
+      // decided what to keep — a file that does not parse leaves the configuration in
+      // force and arrives here with `applied: false` — so this refetches only when
+      // something actually moved, and otherwise just says what happened.
+      api.on<api.ConfigReloaded>("config://reloaded", (p) => {
+        if (p.notice) store().pushNotice(p.notice);
+        if (p.file === "profiles" && p.applied) void store().refreshAgentProfiles();
+      }),
       api.on<{ title: string; body: string }>("pane://notification", (p) => {
         // Shown in Tervin's own notice rail rather than raised as a system
         // notification: a process asking for one is not the same as the person
@@ -1788,6 +1797,40 @@ function makePane(cwd?: string) {
 }
 
 /**
+ * A second pane running what an existing one runs.
+ *
+ * Built from the source record rather than through `makePane`, because a pane is more
+ * than a directory. `program`, `args`, `env` and `remote` are what make it an SSH
+ * session, a tmux attach, a serial device or a Tier 3 agent pane, and a duplicate that
+ * dropped them opened a local login shell labelled "Shell" — an action naming itself
+ * duplicate and quietly giving you something else.
+ *
+ * What is left behind is left behind on purpose:
+ *
+ * - `threadId`, because a Thread is one agent session. Two panes attributed to it would
+ *   have both panes' Blocks counted against the same Thread by `builder.set_thread`.
+ * - `restoreKey`, which points at scrollback saved for a pane from the last run. A copy
+ *   of it would have this pane adopt output no process of its own ever wrote.
+ * - `oscTitle`, `bell`, `exited` and `exitCode`, which describe a process that does not
+ *   exist here yet. The new pane starts unnamed, unrung, and running.
+ */
+function duplicateOf(source: Pane): Pane {
+  return {
+    id: crypto.randomUUID(),
+    title: source.title,
+    cwd: source.cwd,
+    threadId: null,
+    exited: false,
+    exitCode: null,
+    bell: false,
+    program: source.program,
+    args: source.args,
+    env: source.env,
+    remote: source.remote,
+  };
+}
+
+/**
  * Close a tab, asking first when Tervin has something to say about what is in it.
  *
  * Closes outright when there is nothing to report, which is the common case: a tab of
@@ -1892,9 +1935,21 @@ function runAction(action: string, pane: string | null): boolean {
       return true;
     case "pane.duplicate": {
       const current = pane ? s.panes[pane] : undefined;
-      s.splitFocusedPane("row", makePane(current?.cwd));
+      // Nothing focused is nothing to duplicate, and the alternative — a fresh shell in
+      // the project root — is ⌘T wearing this chord's name. Declined rather than done
+      // silently; with no pane there is no program the key could have reached anyway,
+      // so falling through costs nothing.
+      if (!current) return false;
+      s.splitFocusedPane("row", duplicateOf(current));
       return true;
     }
+    // The pane keeps its shell, its scrollback and its Blocks; only where it is drawn
+    // changes. Handled even when the store declines — it declines by saying why, and a
+    // chord that sometimes reached the shell instead would send ⌥⌘T into whatever is
+    // running there.
+    case "pane.detach":
+      if (pane) s.detachPane(pane);
+      return true;
 
     // Deselects rather than creating anything. A Thread exists once it is started
     // with a prompt, so this puts the composer back into the state where sending

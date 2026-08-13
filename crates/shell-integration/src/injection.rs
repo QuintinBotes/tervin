@@ -12,8 +12,22 @@
 //! |---|---|
 //! | zsh | `ZDOTDIR` pointed at a generated directory whose rc files source the user's own, then the hook |
 //! | bash | `--init-file` with a wrapper that sources the user's own rc, then the hook |
+//! | sh | `$ENV`, because a bash started under that name is in POSIX mode and reads nothing else |
 //! | fish | `XDG_DATA_DIRS` extended so fish finds the hook in `vendor_conf.d`, its documented extension point |
 //! | PowerShell | `-NoExit -Command` after the profile has loaded |
+//! | nushell | `NU_VENDOR_AUTOLOAD_DIR` pointed at a generated vendor autoload directory |
+//!
+//! `sh` has no row of its own in [`Shell`] — [`Shell::detect`] maps it onto
+//! [`Shell::Bash`], because on macOS `/bin/sh` *is* bash — so both of its
+//! mechanisms come out of [`prepare_bash`], which is also where the two are told
+//! apart.
+//!
+//! nushell is the one shell here whose mechanism can be occupied. `--config` and
+//! `--env-config` *replace* the user's files rather than layering on them, so
+//! neither is usable; `NU_VENDOR_AUTOLOAD_DIR` layers correctly but names exactly
+//! one directory, and a user who has already set it would lose whatever it points
+//! at. Tervin declines in that case rather than taking it over — see
+//! [`prepare_nushell`].
 //!
 //! ## The rule that governs all of it
 //!
@@ -45,6 +59,20 @@ pub enum InjectionMode {
 pub struct Injection {
     /// Arguments inserted before the shell's own.
     pub args: Vec<String>,
+    /// Arguments that must follow the shell's own.
+    ///
+    /// PowerShell's `-Command` is documented to consume the entire rest of the
+    /// command line, so anything placed after it becomes an argument to the
+    /// command rather than a flag to the shell. Prepending it would hand every
+    /// flag a pwsh pane is launched with — `-NoLogo` among them — to the sourced
+    /// hook, and nothing would report an error, because `. 'hook' -NoLogo` is a
+    /// perfectly valid thing to run.
+    ///
+    /// Not observed: no machine that has run this suite has had PowerShell
+    /// installed. The ordering follows PowerShell's documentation for `-Command`,
+    /// and `powershells_own_flags_survive_the_command_that_loads_the_hook` checks
+    /// the argument list Tervin builds rather than what pwsh does with it.
+    pub trailing_args: Vec<String>,
     /// Environment to set. An empty value means "unset".
     pub env: Vec<(String, String)>,
     /// Why integration is unavailable, when it is. Shown rather than swallowed.
@@ -61,7 +89,19 @@ impl Injection {
 
     /// Whether the hook will load.
     pub fn is_active(&self) -> bool {
-        self.unavailable.is_none() && (!self.args.is_empty() || !self.env.is_empty())
+        self.unavailable.is_none()
+            && (!self.args.is_empty() || !self.trailing_args.is_empty() || !self.env.is_empty())
+    }
+
+    /// The full argument list for a shell whose own arguments are `shell_args`.
+    ///
+    /// The one place the ordering rule lives, so a caller cannot get it wrong by
+    /// concatenating in the obvious order.
+    pub fn apply_args(&self, shell_args: &[String]) -> Vec<String> {
+        let mut out = self.args.clone();
+        out.extend(shell_args.iter().cloned());
+        out.extend(self.trailing_args.iter().cloned());
+        out
     }
 }
 
@@ -84,6 +124,7 @@ pub fn prepare(shell: Shell, dir: &Path, mode: InjectionMode) -> Injection {
         Shell::Bash => prepare_bash(dir, &script),
         Shell::Fish => prepare_fish(dir, shell),
         Shell::PowerShell => prepare_powershell(&script),
+        Shell::Nushell => prepare_nushell(dir, shell),
     }
 }
 
@@ -167,6 +208,7 @@ fi
 
     Injection {
         args: Vec::new(),
+        trailing_args: Vec::new(),
         env: vec![
             ("ZDOTDIR".to_string(), zdotdir.display().to_string()),
             ("TERVIN_USER_ZDOTDIR".to_string(), user_zdotdir),
@@ -175,11 +217,26 @@ fi
     }
 }
 
-/// bash: `--init-file`.
+/// bash: `--init-file`, plus `$ENV` for a bash that was started as `sh`.
 ///
-/// This replaces the file bash would read for an interactive shell, so the
-/// wrapper has to source the user's own rc itself. Both `.bash_profile` and
+/// `--init-file` replaces the file bash would read for an interactive shell, so
+/// the wrapper has to source the user's own rc itself. Both `.bash_profile` and
 /// `.bashrc` are considered, in the order bash would.
+///
+/// The second mechanism is not redundancy. `Shell::detect` maps `sh` onto this
+/// shell because `/bin/sh` on macOS *is* bash — but bash started under the name
+/// `sh` enters POSIX startup mode, and a POSIX-mode bash does not read
+/// `--init-file` or `--rcfile` at all. It reads `$ENV`. Observed on this machine
+/// with bash 3.2.57: `/bin/bash --init-file F -i` runs `F`, and
+/// `/bin/sh --init-file F -i -l` — the exact argument list [`Injection::apply_args`]
+/// produces for an `sh` pane — silently ignores it and drops straight to a prompt.
+/// So an `sh` pane emitted no prompt marks, no command text and no exit statuses,
+/// while the Connections panel showed it as a shell Tervin reports from in full.
+///
+/// Setting both costs nothing: an interactive bash that is *not* in POSIX mode
+/// ignores `$ENV`, so a `bash` pane loads the hook through `--init-file` exactly
+/// as before, and the hook's own `__tervin_loaded` guard makes a double source a
+/// no-op in any case.
 fn prepare_bash(dir: &Path, script: &Path) -> Injection {
     let wrapper = dir.join("tervin-bash-init.sh");
     let body = format!(
@@ -216,6 +273,35 @@ fi
         return Injection::unavailable(format!("Could not write the bash init file: {e}"));
     }
 
+    // What `$ENV` points at, for the `sh` case above.
+    //
+    // Deliberately not the `--init-file` wrapper. A POSIX `sh` reads `/etc/profile`
+    // and `~/.profile` by itself before it expands `$ENV`, so the user's startup
+    // files have already run by the time this is read; sourcing `.bash_profile`
+    // here as well would run part of their setup twice.
+    //
+    // The `$BASH_VERSION` guard is what makes setting `$ENV` safe rather than
+    // clever. `$ENV` is read by every POSIX interactive shell, not only by bash,
+    // and `tervin.bash` opens with `[[ ... ]]` and installs a DEBUG trap — a
+    // `/bin/sh` that is dash or ash would print a parse error on every single
+    // shell it starts. Only bash sets `$BASH_VERSION`, so on any other `sh` this
+    // file is one test that fails and nothing else.
+    let posix_env = dir.join("tervin-posix-env.sh");
+    let posix_body = format!(
+        r#"# Generated by Tervin. Do not edit; it is rewritten on every launch.
+#
+# Read through $ENV, which is how a POSIX-mode shell — bash invoked as `sh` —
+# loads a startup file. Your own /etc/profile and ~/.profile have already run.
+
+[ -n "$BASH_VERSION" ] && [ -f "{script}" ] && . "{script}"
+"#,
+        script = script.display()
+    );
+
+    if let Err(e) = std::fs::write(&posix_env, posix_body) {
+        return Injection::unavailable(format!("Could not write the sh startup file: {e}"));
+    }
+
     Injection {
         // `--init-file` only applies to an interactive shell, so `-i` is required
         // for it to be read at all.
@@ -224,7 +310,8 @@ fi
             wrapper.display().to_string(),
             "-i".to_string(),
         ],
-        env: Vec::new(),
+        trailing_args: Vec::new(),
+        env: vec![("ENV".to_string(), posix_env.display().to_string())],
         unavailable: None,
     }
 }
@@ -254,15 +341,24 @@ fn prepare_fish(dir: &Path, shell: Shell) -> Injection {
 
     Injection {
         args: Vec::new(),
+        trailing_args: Vec::new(),
         env: vec![("XDG_DATA_DIRS".to_string(), combined)],
         unavailable: None,
     }
 }
 
 /// PowerShell: `-NoExit -Command`, which runs after the profile has loaded.
+///
+/// Trailing, not leading. PowerShell documents `-Command` as taking everything
+/// after it as the command to run, so putting it first would turn the shell's own
+/// flags into arguments of the sourced script.
+///
+/// Read from PowerShell's documentation, not run: see [`Injection::trailing_args`]
+/// for what this has and has not been checked against.
 fn prepare_powershell(script: &Path) -> Injection {
     Injection {
-        args: vec![
+        args: Vec::new(),
+        trailing_args: vec![
             "-NoExit".to_string(),
             "-Command".to_string(),
             format!(". '{}'", script.display()),
@@ -270,6 +366,65 @@ fn prepare_powershell(script: &Path) -> Injection {
         env: Vec::new(),
         unavailable: None,
     }
+}
+
+/// nushell: `NU_VENDOR_AUTOLOAD_DIR`, its documented vendor extension point.
+///
+/// nushell appends this directory to the vendor autoload list rather than
+/// replacing it, and reads it *after* the user's own `config.nu` — so the hook
+/// sees the final `$env.config` and can append to hooks the user installed
+/// instead of clobbering them.
+///
+/// The one thing this mechanism cannot do is share. nushell reads the variable as
+/// a single path, not a `:`-separated list, so setting it when the user already
+/// has would silently stop their own vendor directory from loading. That is a
+/// capability Tervin does not have, and it says so rather than trading their
+/// configuration for its own.
+fn prepare_nushell(dir: &Path, shell: Shell) -> Injection {
+    if let Some(reason) =
+        nushell_slot_taken(std::env::var("NU_VENDOR_AUTOLOAD_DIR").ok().as_deref())
+    {
+        return Injection::unavailable(reason);
+    }
+
+    let vendor = dir.join("nushell").join("vendor").join("autoload");
+    if let Err(e) = std::fs::create_dir_all(&vendor) {
+        return Injection::unavailable(format!(
+            "Could not create a vendor autoload directory: {e}"
+        ));
+    }
+    if let Err(e) = std::fs::write(vendor.join(shell.script_name()), shell.script()) {
+        return Injection::unavailable(format!("Could not write the nushell hook: {e}"));
+    }
+
+    Injection {
+        args: Vec::new(),
+        trailing_args: Vec::new(),
+        env: vec![(
+            "NU_VENDOR_AUTOLOAD_DIR".to_string(),
+            vendor.display().to_string(),
+        )],
+        unavailable: None,
+    }
+}
+
+/// Why Tervin will not use `NU_VENDOR_AUTOLOAD_DIR`, when it will not.
+///
+/// Split out from [`prepare_nushell`] so it can be tested without writing to the
+/// process environment. A test that did would not only be testing the wrong
+/// thing, it would change the answer for every other test running beside it —
+/// which is exactly what happened when this was written inline.
+pub fn nushell_slot_taken(existing: Option<&str>) -> Option<String> {
+    let existing = existing?.trim();
+    if existing.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "NU_VENDOR_AUTOLOAD_DIR is already set to {existing}. nushell reads it as one directory \
+         rather than a list, so Tervin will not take it over. Blocks still form — nushell reports \
+         prompt boundaries itself — but without the exact command text. Install the hook from \
+         Settings to add it to nushell's own autoload directory instead."
+    ))
 }
 
 /// Where the generated zsh `ZDOTDIR` lives, for the settings pane to show.
@@ -390,6 +545,37 @@ mod tests {
     }
 
     #[test]
+    fn a_bash_started_as_sh_is_reached_through_env_rather_than_init_file() {
+        // A POSIX-mode bash reads neither `--init-file` nor `--rcfile`, so for the
+        // `sh` row in Connections the argument list is decoration and `$ENV` is the
+        // whole mechanism. `real_shells.rs` drives the actual `/bin/sh`; this is
+        // the claim that the file it needs is written and pointed at.
+        let dir = tmp();
+        let injection = prepare(Shell::Bash, &dir, InjectionMode::Automatic);
+
+        let env: std::collections::HashMap<_, _> = injection.env.clone().into_iter().collect();
+        let posix = env.get("ENV").expect("ENV was not set");
+        assert!(
+            std::path::Path::new(posix).exists(),
+            "{posix} was not written"
+        );
+
+        let body = std::fs::read_to_string(posix).expect("could not read the sh startup file");
+        assert!(
+            body.contains("tervin.bash"),
+            "the sh startup file does not load the hook: {body}"
+        );
+        // Without this guard, a `/bin/sh` that is dash or ash would try to parse a
+        // bash script on every interactive shell the user starts.
+        assert!(
+            body.contains("BASH_VERSION"),
+            "the sh startup file is not guarded to bash: {body}"
+        );
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn fish_uses_its_own_vendor_extension_point() {
         // fish is designed for this, so no wrapper and no override is needed.
         let dir = tmp();
@@ -410,10 +596,61 @@ mod tests {
     fn powershell_runs_the_hook_after_the_profile() {
         let dir = tmp();
         let injection = prepare(Shell::PowerShell, &dir, InjectionMode::Automatic);
-        assert!(injection.args.iter().any(|a| a == "-NoExit"));
-        assert!(injection.args.iter().any(|a| a.contains("tervin.ps1")));
+        assert!(injection.trailing_args.iter().any(|a| a == "-NoExit"));
+        assert!(injection
+            .trailing_args
+            .iter()
+            .any(|a| a.contains("tervin.ps1")));
         // -NoProfile would skip the user's profile entirely.
-        assert!(!injection.args.iter().any(|a| a == "-NoProfile"));
+        assert!(!injection.trailing_args.iter().any(|a| a == "-NoProfile"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn powershells_own_flags_survive_the_command_that_loads_the_hook() {
+        // `-Command` is documented to take the whole rest of the command line, so
+        // putting it first would turn every flag the profile specified into an
+        // argument of the sourced script — and silently, because
+        // `. 'hook' -NoLogo` is a valid thing to run.
+        //
+        // A claim about the list Tervin builds, which is all this can be: no
+        // machine that has run this suite has had pwsh on it.
+        let dir = tmp();
+        let injection = prepare(Shell::PowerShell, &dir, InjectionMode::Automatic);
+        let args = injection.apply_args(&["-NoLogo".to_string()]);
+
+        let no_logo = args
+            .iter()
+            .position(|a| a == "-NoLogo")
+            .expect("the shell's own flag was dropped");
+        let command = args
+            .iter()
+            .position(|a| a == "-Command")
+            .expect("the hook is not loaded at all");
+        assert!(
+            no_logo < command,
+            "-Command precedes the shell's own flags and will swallow them: {args:?}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn nushell_uses_its_vendor_directory_and_leaves_the_users_config_alone() {
+        let dir = tmp();
+        let injection = prepare(Shell::Nushell, &dir, InjectionMode::Automatic);
+        assert!(injection.is_active());
+        assert!(dir.join("nushell/vendor/autoload/tervin.nu").exists());
+
+        let env: std::collections::HashMap<_, _> = injection.env.clone().into_iter().collect();
+        let vendor = env
+            .get("NU_VENDOR_AUTOLOAD_DIR")
+            .expect("NU_VENDOR_AUTOLOAD_DIR not set");
+        assert!(vendor.starts_with(&dir.display().to_string()));
+        // nushell reads its config before any autoload file, so there is nothing
+        // to source first and no argument to pass.
+        assert!(injection.args.is_empty());
+        assert!(injection.trailing_args.is_empty());
+
         std::fs::remove_dir_all(&dir).ok();
     }
 

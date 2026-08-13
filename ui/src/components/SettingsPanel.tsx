@@ -616,7 +616,7 @@ function ShellSection() {
     <div className="col" style={{ gap: "var(--sp-5)" }}>
       <Field
         label="Shell integration"
-        hint="Optional. Tervin works without it, but with it every command becomes a Block carrying its exact text, exit status, duration, and working directory. Tervin only ever appends one fenced line, and backs the file up first."
+        hint="Optional. Tervin works without it, but with it every command becomes a Block carrying its exact text, exit status, duration, and working directory. Tervin appends one fenced line and backs the file up first — except for nushell, which loads whole files from its own autoload directory, so nothing you own is edited at all."
       >
         {(env?.integration ?? []).map((status) => (
           <div
@@ -630,7 +630,17 @@ function ShellSection() {
           >
             <span className={`dot ${status.installed ? "dot-green" : "dot-muted"}`} />
             <span style={{ width: 96 }}>{status.shell}</span>
-            <code className="mono meta truncate grow selectable" title={status.proposed_line}>
+            <code
+              className="mono meta truncate grow selectable"
+              // For nushell the proposed string is a destination, not a line, so
+              // the tooltip has to say which — a path shown where a line belongs
+              // reads as a line the user is about to have added to a file.
+              title={
+                status.mechanism === "vendor_autoload"
+                  ? `Tervin writes this file. Nothing you own is edited: ${status.proposed_line}`
+                  : status.proposed_line
+              }
+            >
               {status.installed ? status.rc_path : status.proposed_line}
             </code>
             {status.installed ? (
@@ -769,8 +779,15 @@ function AgentsSection() {
           {/* The real path, from the backend: it differs by platform, and naming the
               wrong one sends the user looking somewhere that does not exist. */}
           Profiles live in <code className="mono">{agents?.profiles_path ?? "the Tervin config directory"}</code>.
+          Edits to that file are picked up while Tervin runs; one that does not parse is
+          reported and the profiles already loaded stay in use.
+          {" "}
+          {/* Said separately because the two files reload differently, and one sentence
+              covering both would claim for `mcp.json` something only `agents.toml` does.
+              Nothing holds `mcp.json` in memory — every ACP session reads it itself. */}
           MCP servers for ACP agents live in{" "}
-          <code className="mono">{agents?.mcp_path ?? "mcp.json"}</code>.
+          <code className="mono">{agents?.mcp_path ?? "mcp.json"}</code>. Each agent
+          session reads that file as it starts, so an edit reaches the next session.
         </div>
       </Field>
 

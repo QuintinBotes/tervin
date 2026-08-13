@@ -12,6 +12,7 @@ import * as api from "./api";
 import { DEFAULT_THEME_ID, findTheme } from "../design/themes";
 import {
   closePane as closePaneNode,
+  detachPane as detachPaneNode,
   leaf,
   listPanes,
   nextPane as nextPaneOf,
@@ -22,6 +23,7 @@ import {
   type PaneNode,
   type SplitDirection,
 } from "./panes";
+import { beginPaneMove } from "./panemove";
 import {
   buildSnapshot,
   parseSnapshot,
@@ -86,6 +88,18 @@ export interface Pane {
   threadId: string | null;
   exited: boolean;
   exitCode: number | null;
+  /**
+   * Tervin has asked for a session in this pane and has not been answered yet.
+   *
+   * A fact about Tervin's own action, which is the only thing it can honestly
+   * report here: there is no such thing as "reconnecting" to an SSH session, so
+   * this is not a connection state. It is set when a spawn is sent and cleared
+   * when that spawn answers, either way.
+   *
+   * Deliberately absent from `SavedPane`, for the reason `bell` is: it describes a
+   * request made by a process that will not exist after a restart.
+   */
+  connecting?: boolean;
   /**
    * Something in this pane rang the terminal bell while the pane was not focused.
    *
@@ -424,6 +438,26 @@ function withoutFinished(
 }
 
 /**
+ * A tab's tree is about to change shape, so every pane in it may be re-parented.
+ *
+ * `PaneTree` mirrors the tree in React elements, so a reshape moves panes through the
+ * element tree — a leaf becoming a split, a two-way split collapsing back to a leaf, two
+ * leaves exchanging pane ids. React cannot carry a component across a move like that: it
+ * unmounts the old one and mounts a new one, and `TerminalPane`'s unmount is where the
+ * PTY is closed. Splitting a pane therefore used to kill the shell it was splitting and
+ * hand back a fresh one, silently, with the scrollback gone.
+ *
+ * Marking is deliberately generous — the whole tab, including panes that turn out not to
+ * move and the pane being removed — because over-marking cannot do harm: the teardown
+ * also requires the pane's record to still exist, and a pane that is really gone has had
+ * its record deleted by the action that removed it. Under-marking closes a shell.
+ */
+function markReshape(root: PaneNode | null | undefined): void {
+  if (!root) return;
+  for (const paneId of listPanes(root)) beginPaneMove(paneId);
+}
+
+/**
  * The panes the user can actually see right now.
  *
  * Empty unless the terminal surface is the one on screen. Panes stay mounted behind
@@ -671,8 +705,37 @@ interface WorkspaceActions {
   resizeFocusedSplit: (splitId: string, dividerIndex: number, delta: number) => void;
   focusAdjacentPane: (forward: boolean) => void;
   swapFocusedPane: () => void;
+  /**
+   * Move a pane out of its split and into a tab of its own.
+   *
+   * The pane keeps running: this is a change of where it is drawn, not of what is in it.
+   * `beginPaneMove` is what makes that true — the pane unmounts under one tab and mounts
+   * under another, and without the mark its teardown would close the shell.
+   *
+   * Returns whether the pane moved. It does not when the pane is the only one in its
+   * tab, which is a state the user can see and act on, so it says so rather than doing
+   * nothing quietly.
+   */
+  detachPane: (paneId: string) => boolean;
   toggleZoom: () => void;
   markPaneExited: (paneId: string, exitCode: number | null) => void;
+  /**
+   * A spawn for this pane is in flight, or is not any more.
+   *
+   * The honest half of reconnection. Tervin cannot resume an SSH session — the
+   * far-side shell and everything in it ended when `ssh` did — so what it reports
+   * while a Reconnect is running is not a connection state but its own: it has
+   * asked for a new session and has not been answered.
+   */
+  setPaneConnecting: (paneId: string, connecting: boolean) => void;
+  /**
+   * A shell answered in this pane.
+   *
+   * Clears the exit that a Reconnect was answering, so a pane that has come back
+   * stops saying it is disconnected. Called on every spawn rather than only on a
+   * reconnect, so there is one place where "a session is running here" is recorded.
+   */
+  markPaneRunning: (paneId: string) => void;
   /**
    * A pane rang the bell.
    *
@@ -773,6 +836,15 @@ interface WorkspaceActions {
   noteClipboardReadRefused: (host: string) => void;
 
   refreshAgents: () => Promise<void>;
+  /**
+   * Re-read the configured profiles, and nothing else.
+   *
+   * Split out for `config://reloaded`: `agents.toml` changing says nothing about what
+   * is *installed*, and running discovery on every save would spawn a subprocess per
+   * agent because somebody edited a line. Resolves to whether the read succeeded, which
+   * is what {@link refreshAgents} branches on.
+   */
+  refreshAgentProfiles: () => Promise<boolean>;
   refreshApprovals: () => Promise<void>;
   setActiveProfile: (id: string) => void;
   setActiveModel: (model: string) => void;
@@ -1083,7 +1155,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       };
     }),
 
-  addPane: (pane, tabId) =>
+  addPane: (pane, tabId) => {
+    // Same reshape as a split, by the same route: this lands beside the focused pane.
+    markReshape(get().tabs.find((t) => t.id === (tabId ?? get().activeTabId))?.root);
     set((s) => {
       const targetId = tabId ?? s.activeTabId;
       const tabs = [...s.tabs];
@@ -1116,9 +1190,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       }
 
       return { tabs, activeTabId, panes: { ...s.panes, [pane.id]: pane } };
-    }),
+    });
+  },
 
-  removePane: (paneId) =>
+  removePane: (paneId) => {
+    // Removing one side of a two-way split collapses it, and the pane that survives ends
+    // up one level higher in the tree than it was — a new component, and a dead shell
+    // without this. The pane being removed is marked too and is unaffected: its record
+    // goes below, and the teardown requires both.
+    markReshape(get().tabs.find((t) => t.root && listPanes(t.root).includes(paneId))?.root);
     set((s) => {
       const panes = { ...s.panes };
       delete panes[paneId];
@@ -1171,7 +1251,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           ? s.activeTabId
           : (tabs[0]?.id ?? null),
       };
-    }),
+    });
+  },
 
   setActivePane: (paneId) =>
     set((s) => ({
@@ -1275,7 +1356,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       };
     }),
 
-  splitFocusedPane: (direction, newPane) =>
+  splitFocusedPane: (direction, newPane) => {
+    // The pane being split moves from the top of the tab's tree into a split, which is a
+    // different place in the element tree and therefore a new component.
+    markReshape(get().tabs.find((t) => t.id === get().activeTabId)?.root);
     set((s) => {
       const tab = s.tabs.find((t) => t.id === s.activeTabId);
       if (!tab?.root || !tab.activePaneId) {
@@ -1303,7 +1387,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         ),
         panes: { ...s.panes, [newPane.id]: newPane },
       };
-    }),
+    });
+  },
 
   resizeFocusedSplit: (splitId, dividerIndex, delta) =>
     set((s) => ({
@@ -1327,7 +1412,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       };
     }),
 
-  swapFocusedPane: () =>
+  swapFocusedPane: () => {
+    // A swap exchanges two leaves' pane ids, so each of the two components keeps its
+    // place and changes which pane it draws. `TerminalPane`'s effect is keyed on the pane
+    // id, so both sides tear down and build again — the same loss by a different route.
+    markReshape(get().tabs.find((t) => t.id === get().activeTabId)?.root);
     set((s) => {
       const tab = s.tabs.find((t) => t.id === s.activeTabId);
       if (!tab?.root || !tab.activePaneId) return {};
@@ -1338,7 +1427,76 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           t.id === tab.id ? { ...t, root: swapPanes(t.root!, t.activePaneId!, next) } : t,
         ),
       };
-    }),
+    });
+  },
+
+  detachPane: (paneId) => {
+    const s = get();
+    const from = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+    if (!from?.root) return false;
+    if (listPanes(from.root).length < 2) {
+      // Moving the only pane in a tab produces the same tab under a different id, having
+      // thrown away its name and its position in the strip. Said rather than ignored: a
+      // bound chord that does nothing at all reads as a broken feature.
+      get().pushNotice("Nothing to detach: this pane is the only one in its tab.");
+      return false;
+    }
+
+    const index = s.tabs.findIndex((t) => t.id === from.id);
+    // One operation rather than a close beside a hand-built leaf: `detachPane` normalises
+    // what stays — so one side of a two-way split leaves a leaf rather than a split
+    // wrapping a single child — and hands back the pane's own node, so the tab that
+    // receives it cannot be given a pane the tree it came from did not hold.
+    const moved = detachPaneNode(from.root, paneId);
+    // `from` was found by searching for this pane, so the tree does hold it.
+    if (!moved) return false;
+    const remaining = moved.remaining ? listPanes(moved.remaining) : [];
+    const tabs = [...s.tabs];
+    tabs[index] = {
+      ...from,
+      root: moved.remaining,
+      activePaneId: from.activePaneId === paneId ? (remaining[0] ?? null) : from.activePaneId,
+      // A zoom on a pane that has left has nothing to show.
+      zoomedPaneId: from.zoomedPaneId === paneId ? null : from.zoomedPaneId,
+    };
+    // Beside the tab it came out of, which is where it was a moment ago. Appending to
+    // the end of the strip would put it as far from its siblings as the strip allows.
+    tabs.splice(index + 1, 0, {
+      id: nextTabId(),
+      // The pane's own name rather than "Shell": a detached `ssh prod` pane should not
+      // arrive in a tab claiming to be a local shell. An unpinned tab still follows the
+      // pane's title afterwards.
+      title: s.panes[paneId]?.title ?? "Shell",
+      titlePinned: false,
+      root: moved.detached,
+      activePaneId: paneId,
+      zoomedPaneId: null,
+    });
+
+    // Before the state change, because the state change is what unmounts the pane: the
+    // teardown that follows reads this mark to decide whether the shell is ending or
+    // only moving. The whole tab, not just the pane that leaves — the split it comes out
+    // of collapses behind it, which re-parents the panes that stay.
+    markReshape(from.root);
+    // The pane record is deliberately untouched — including `runningBlocks`, because a
+    // command that was running before the move is still running after it.
+    //
+    // The surface comes with it, and that is not a courtesy. `TerminalSurface` mounts
+    // only tabs it has had on screen, so a tab created while Agents, Plan, Review or
+    // History is up is a tab nothing renders — and ⌥⌘T is bound globally and sits in
+    // the palette, so it fires from all of them. The pane would unmount with `moving`
+    // set, keeping its PTY alive correctly, and then no component would mount to
+    // re-register what the teardown disposed: `pane://exited`, `pane://cwd`,
+    // `pane://title`, `clipboard://requested`, `clipboard://read-refused` and
+    // `block://started`. An exit arriving in that window was simply lost, and the tab
+    // came back later drawn as a live shell with a command still running in it.
+    set({ tabs, activeTabId: tabs[index + 1]!.id });
+    // Through the action rather than by setting the field, so the markers a hidden
+    // pane collected are answered the same way they are on every other route back
+    // to the panes.
+    get().setSurface("terminal");
+    return true;
+  },
 
   toggleZoom: () =>
     set((s) => ({
@@ -1356,7 +1514,34 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     set((s) => {
       const pane = s.panes[paneId];
       if (!pane) return {};
-      return { panes: { ...s.panes, [paneId]: { ...pane, exited: true, exitCode } } };
+      // `connecting` is cleared here as well as on the answer, because an exit *is*
+      // an answer: a spawn that produced a shell which immediately ended has been
+      // answered, and a pane left saying "Connecting" would be waiting for something
+      // that has already happened.
+      return {
+        panes: { ...s.panes, [paneId]: { ...pane, exited: true, exitCode, connecting: false } },
+      };
+    }),
+
+  setPaneConnecting: (paneId, connecting) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane || (pane.connecting ?? false) === connecting) return {};
+      return { panes: { ...s.panes, [paneId]: { ...pane, connecting } } };
+    }),
+
+  markPaneRunning: (paneId) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      // Unchanged is the common case — every first spawn arrives here — and a new
+      // object each time would rerender the pane and its subtree for nothing.
+      if (!pane || (!pane.exited && !pane.connecting && pane.exitCode === null)) return {};
+      return {
+        panes: {
+          ...s.panes,
+          [paneId]: { ...pane, exited: false, exitCode: null, connecting: false },
+        },
+      };
     }),
 
   markPaneBell: (paneId) =>
@@ -1637,22 +1822,40 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       `A program on ${describeHost(host)} asked to read the clipboard. Tervin never answers a clipboard read: the reply goes back to the program, which over SSH is another machine.`,
     ),
 
+  refreshAgentProfiles: async () => {
+    try {
+      const agents = await api.agentsOverview();
+      set((s) => {
+        // A selection survives only if the file still has that profile. `agents.toml`
+        // can now be edited while one is selected, and a selection naming a profile
+        // that is gone would be sent to `thread_start` and refused there — with the
+        // picker still showing the name, which is the worst version of it.
+        const kept =
+          s.activeProfileId && agents.profiles.some((p) => p.id === s.activeProfileId)
+            ? s.activeProfileId
+            : null;
+        const activeProfileId =
+          kept ?? agents.default_profile ?? agents.profiles[0]?.id ?? null;
+        // Landing on a different profile can mean landing on a different runtime, whose
+        // model and effort names need not mean anything to it. Cleared for the same
+        // reason `setActiveProfile` clears them.
+        return activeProfileId === s.activeProfileId
+          ? { agents }
+          : { agents, activeProfileId, activeModel: "", activeEffort: "", activeMode: "" };
+      });
+      return true;
+    } catch (e) {
+      get().pushNotice(describeError(e));
+      return false;
+    }
+  },
+
   refreshAgents: async () => {
     // Two calls, deliberately not one. What the user configured is read from disk and
     // is on screen before anything is probed; what is installed takes a subprocess per
     // agent and may be slow or fail. Fetched together, one failed probe took the
     // profiles down with it and the user was told they had none.
-    try {
-      const agents = await api.agentsOverview();
-      set((s) => ({
-        agents,
-        activeProfileId:
-          s.activeProfileId ?? agents.default_profile ?? agents.profiles[0]?.id ?? null,
-      }));
-    } catch (e) {
-      get().pushNotice(describeError(e));
-      return;
-    }
+    if (!(await get().refreshAgentProfiles())) return;
 
     try {
       set({ agentsDiscovery: await api.agentsDiscovery() });

@@ -49,7 +49,14 @@ appearance. What it lacks is the file-based half: `agents.toml` and `mcp.json` a
 startup and not watched. Edit either and nothing happens until relaunch.
 
 Watch both, reload on change, report a parse failure rather than silently keeping the old
-value — the existing pattern at `profile.rs:797`.
+value — the existing pattern is `ProfileConfig::load()` in `profile.rs`, which returns
+`(Self, Option<String>)`, and `McpConfig::load()` in `mcp.rs`, which returns the same
+shape. (This line named `profile.rs:797`, which is inside `mod tests`.)
+
+Note what that pattern does *not* give you: both fall back to a default on a parse
+failure, which is right at startup and wrong on reload — it would replace a working
+configuration with a bootstrap the moment somebody saved a half-typed line. The reload
+path needs a read with no fallback.
 
 *Exit:* editing `agents.toml` while running updates the profile list, and a malformed
 edit reports without discarding the working configuration.
@@ -59,6 +66,26 @@ edit reports without discarding the working configuration.
 `~/.ssh/config` with key status and `ssh -O check` control-master state. What is missing
 is Tervin's own layer on top: a named profile (host + user + directory + shell + terminal
 profile), a human label distinct from the SSH alias, and an explicit reconnecting state.
+
+Two corrections to the field list above, both decided while building it.
+
+**Host and user are not stored.** `SshHost::ssh_args` passes the alias alone on purpose:
+`ssh` reads the same `~/.ssh/config` Tervin read, so re-passing `-p`/`-l` from a snapshot
+taken at save time diverges the moment a `Match` block applies — invisibly, until it
+connects somewhere the user did not mean. A profile is a label, a `SessionKind` and, where
+Tervin is the one choosing it, a directory. **Terminal profile** is left out because it
+does not exist yet: it is COMPETITIVE-SPEC §3.6 and belongs to spec 09, and a field saved
+now would be a promise this type could not keep. The directory is refused outright for the
+kinds that would ignore it — `ssh`, serial, multiplexer attach — rather than stored and
+silently dropped.
+
+**Reconnection is not a connection state.** Tervin cannot resume an SSH session: the
+far-side shell and everything in it ended with `ssh`. `Reachability` is a probe result and
+must not be re-labelled as one either — it answers "does the port answer", which is a
+different question from "is this pane attached to anything". What Tervin observes is the
+exit, so the honest states are *Disconnected*, carrying the status `pane://exited`
+reported, and *Connecting*, which is a fact about Tervin's own spawn being in flight. The
+copy says a new shell is started; it never says the old one was restored.
 
 Stays refused: a latency number. `README.md` and §5 both record why — SSH exposes no
 round-trip time, so a number here would be a measurement of something else wearing a

@@ -485,6 +485,62 @@ describe("a tab that has never been opened", () => {
   });
 });
 
+describe("detaching a pane while another surface is up", () => {
+  it("keeps_the_pane_rendered_so_its_shells_events_still_arrive", async () => {
+    // ⌥⌘T is bound globally and sits in the palette, so it fires from Agents, Plan,
+    // Review and History as readily as from the terminal. `detachPane` puts the pane
+    // in a brand-new tab and selects it — and `TerminalSurface` mounts only tabs it
+    // has had on screen, which a tab created behind another surface never has.
+    //
+    // The pane therefore unmounted with `moving` set, correctly keeping its PTY alive,
+    // and nothing mounted to re-register what the teardown disposed: `pane://exited`,
+    // `pane://cwd`, `pane://title`, `clipboard://requested`, `clipboard://read-refused`
+    // and `block://started`. An exit arriving in that window was dropped on the floor,
+    // and the tab came back later drawn as a live shell with a command still running
+    // against a process that had ended.
+    //
+    // Asserted through the exit rather than through the surface, because "the surface
+    // switched" is a claim about a field and this is a claim about the shell.
+    backend();
+    await mountApp();
+    await panesReady(1);
+    const first = useWorkspace.getState().tabs[0]!.activePaneId!;
+
+    // A second pane in the same tab: detaching the only pane in a tab is refused.
+    await act(async () => useWorkspace.getState().splitFocusedPane("row", secondPane()));
+    await panesReady(2);
+    const second = secondPane().id;
+
+    await act(async () => useWorkspace.getState().setSurface("history"));
+    await settle();
+    await emit("block://started", started({ pane_id: `backend-${SECOND_TAB_PANE}` }));
+    expect(Object.keys(useWorkspace.getState().runningBlocks)).toHaveLength(1);
+
+    await act(async () => useWorkspace.getState().detachPane(second));
+    await settle();
+
+    // It moved, and it moved into a tab something renders.
+    const s = useWorkspace.getState();
+    expect(s.tabs).toHaveLength(2);
+    expect(s.tabs[1]!.activePaneId).toBe(second);
+    expect(document.querySelector(`[data-pane="${second}"] .xterm`)).not.toBeNull();
+    // The shell was moved, not ended — the same claim `app.panemove` makes, restated
+    // here because a fix that switched surface by remounting would break it.
+    expect(closed).toEqual([]);
+
+    // The event the old behaviour lost. Delivered through the real subscription, so a
+    // pane that never re-registered simply is not listening and nothing happens.
+    await emit("pane://exited", { paneId: `backend-${SECOND_TAB_PANE}`, exitCode: 137 });
+
+    expect(useWorkspace.getState().panes[second]?.exited).toBe(true);
+    expect(useWorkspace.getState().panes[second]?.exitCode).toBe(137);
+    // And the command it was running stops being reported, because nothing is running it.
+    expect(useWorkspace.getState().runningBlocks).toEqual({});
+    // The pane that stayed behind is untouched by any of it.
+    expect(useWorkspace.getState().panes[first]?.exited).toBe(false);
+  });
+});
+
 describe("closing the pane a command was running in", () => {
   it("stops_reporting_it_because_nothing_can_watch_it_any_more", async () => {
     backend();

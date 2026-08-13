@@ -61,6 +61,10 @@
 //! - [`rules_evaluate`] — `cwd` is classified as a string and recorded in the audit.
 //! - [`connection_launch_spec`] — `cwd` is copied into the returned spec, which is
 //!   shown to the user and becomes real only if it comes back through `pty_spawn`.
+//! - [`connection_profile_save`] — the `cwd` on a saved connection is stored as JSON
+//!   in the settings table and, on the way back out, copied into a launch spec
+//!   exactly as above. It is refused outright for the kinds that would ignore it,
+//!   which is a check about honesty rather than about containment.
 //! - [`scrollback_save`] — `cwd` is stored as a column.
 //! - [`forget_directory`] — deletes the row with that key.
 //! - [`recent_directories`] — takes a query, not a path. It does stat the paths it
@@ -219,11 +223,10 @@ pub async fn pty_spawn(
                 integration_note = Some(reason.clone());
             } else if injection.is_active() {
                 integration_active = true;
-                // Injection args come first: `--init-file` must precede the
-                // shell's own arguments.
-                let mut args = injection.args;
-                args.extend(config.args.clone());
-                config.args = args;
+                // `apply_args` owns the ordering: `--init-file` has to precede
+                // the shell's own arguments and PowerShell's `-Command` has to
+                // follow them, because it consumes everything after itself.
+                config.args = injection.apply_args(&config.args);
                 config.env.extend(injection.env);
             }
         }
@@ -1742,6 +1745,55 @@ pub async fn connection_launch_spec(
     .await
 }
 
+/// The connections the user has named.
+///
+/// Each comes back with the command it would run *now*, resolved through the same
+/// `session-manager` call the previews and the launch use, so a row cannot show one
+/// command and open another.
+#[tauri::command]
+pub async fn connection_profiles(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::connection_profiles::SavedConnections> {
+    let store = state.store.clone();
+    blocking(move || {
+        let shells = session_manager::discover_shells();
+        crate::connection_profiles::load(&store, &shells).map_err(CommandError::from)
+    })
+    .await
+}
+
+/// Name a connection, or rename the one with this id.
+///
+/// Errors carry the reason as a sentence for the user — an unnamed connection, or a
+/// directory the session would ignore — rather than a code the UI would have to
+/// translate.
+#[tauri::command]
+pub async fn connection_profile_save(
+    state: State<'_, Arc<AppState>>,
+    profile: session_manager::ConnectionProfile,
+) -> Result<crate::connection_profiles::SavedConnections> {
+    let store = state.store.clone();
+    blocking(move || {
+        let shells = session_manager::discover_shells();
+        crate::connection_profiles::save(&store, profile, &shells)
+            .map_err(|e| CommandError::new("invalid", e))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn connection_profile_delete(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> Result<crate::connection_profiles::SavedConnections> {
+    let store = state.store.clone();
+    blocking(move || {
+        let shells = session_manager::discover_shells();
+        crate::connection_profiles::delete(&store, &id, &shells).map_err(CommandError::from)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn shell_integration_install(shell: Shell) -> Result<shell_integration::InstallOutcome> {
     let dir = tervin_core::paths::shell_dir();
@@ -2876,6 +2928,11 @@ mod tests {
             "crates/tervin-app/src/commands.rs",
         ),
         ("Attachment", "path", "crates/agent-runtime/src/runtime.rs"),
+        (
+            "ConnectionProfile",
+            "cwd",
+            "crates/session-manager/src/lib.rs",
+        ),
         (
             "AgentProfile",
             "binary",
