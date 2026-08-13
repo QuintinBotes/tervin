@@ -130,8 +130,10 @@ Originated the kitty graphics and keyboard protocols, now adopted by Ghostty, We
 others. Python "kittens" as an extension system. Built-in tiling layouts. Broadcast input to
 all panes. An SSH kitten that copies terminfo to the remote host automatically.
 
-**Gaps:** the two protocols, broadcast input, a scriptable extension system, and the
-terminfo-copying SSH trick, which quietly fixes one of the most common remote annoyances.
+**Gaps:** the two protocols, broadcast input, and a scriptable extension system. The
+terminfo-copying SSH trick quietly fixes one of the most common remote annoyances and was on
+this list until §3.3 asked what it would fix here: kitty needs it because it advertises
+`TERM=xterm-kitty`, and Tervin advertises `xterm-256color`, which every host already knows.
 
 ### WezTerm: the multiplexer
 
@@ -340,6 +342,45 @@ to (a) offer to install the hook on a remote host on first connect, with the dif
 consent required, and (b) detect subshell entry from OSC 7 and re-emit integration where the
 new shell allows it. Where neither is possible, the pane says Blocks are unavailable and why,
 which is the existing pattern.
+
+**What was built.** All three parts exist, and the remote install is consented and fenced
+rather than invisible: a pane whose prompt has gone quiet inside `ssh` or `docker exec` shows
+the entire install script before a byte is sent — including a pane that *is* an SSH session,
+which has no local shell to bracket anything and so states where its prompt went from the
+command it was launched with. **Install** types one line — the script
+base64-encoded into `printf … | base64 -d | sh` — into the prompt the user is already sitting
+at. No second connection is opened, nothing is cached, and no passphrase is asked for beyond
+the one their own `ssh` already asked. On the far side it writes Tervin's own hook into a
+directory Tervin owns and one fenced region into the startup file, after copying it; the
+uninstall is *shown* with a Copy button rather than run, because Tervin opens no connection of
+its own. The answer is remembered per destination, with **Never for this host** and a Forget
+beside it. A Block records the host OSC 7 named, and History grows a control to filter by it —
+only once there are two hosts to choose between, since one machine has nothing to choose.
+`ui/src/app.remote-install.dom.test.tsx` drives the offer, the three answers and the memory;
+`crates/shell-integration/tests/remote_install.rs` runs the script against a real filesystem
+and types the line at real zsh, fish and nushell prompts; the host vocabulary, the filter and
+the threshold are driven over a real SQLite store and a real DOM. **Nobody has run the join**:
+no test opens an SSH connection or starts a container, so *that a real remote Block carries a
+real remote name* is the one claim here with nothing behind it, and the end-to-end box in
+`docs/MANUAL-TEST.md` §2 is unticked.
+
+**Two assumptions in *Approach* turned out to be wrong, and the code says so.** Subshell
+entry is not detectable from OSC 7 — entering SSH or a container emits no OSC 7 and no OSC
+133 — so the boundary is read from the submitted command line the hook already reports;
+ARCHITECTURE.md, "A pane's integration state is read from the command line", is why that is
+a decision rather than a convenience. And `nvm use` and a venv `activate` need no re-emission
+at all: they change the shell that is already running, so the hook that is loaded stays
+loaded. What loses the hook is a *second shell process*, and which ones lose it is measured
+against the real binaries rather than reasoned about — `Shell::hook_reaches_a_nested_shell`
+records the answers, including a nested `sh` that keeps reporting where a nested `bash` does
+not.
+
+**Terminfo carriage was considered and not built.** kitty's kitten copies terminfo because
+kitty advertises `TERM=xterm-kitty`, an entry a remote host has no reason to have. Tervin
+advertises `xterm-256color` (`terminal-core/src/pty.rs`, read back out of a real child by
+`tervin_identifies_itself_to_the_child`), which is in every terminfo database that ships. There
+is no annoyance here to fix quietly, and building it would put a second file on someone's
+machine under a consent given for something else.
 
 ### 3.4 tmux control mode
 `P2.` Render a remote tmux session's windows and panes as native Tervin tabs and splits, as
@@ -596,9 +637,9 @@ Tervin *is*.
 **Then: the differentiator.** The portable Context Bundle, both directions, with import from
 a cloud agent's PR being the part nobody else has (§4.3). Local models as real actors (§4.6).
 
-**Alongside: parity polish.** Blocks over SSH (§3.3), triggers (§3.5), tmux control mode
-(§3.4), `.tervin/` as a committed workspace (§4.4), vi-mode scrollback and broadcast input
-(§3.6).
+**Alongside: parity polish.** Blocks over SSH (§3.3 — built, and never yet run against a real
+host or a real container), triggers (§3.5), tmux control mode (§3.4), `.tervin/` as a
+committed workspace (§4.4), vi-mode scrollback and broadcast input (§3.6).
 
 **Later, or never.** Floating panes, layout artefacts, history sync, the MCP server, instant
 replay. Each is defensible; none changes the argument for using Tervin.

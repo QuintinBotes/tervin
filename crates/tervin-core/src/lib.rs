@@ -43,6 +43,27 @@ pub use thread::{AgentIdentity, ThreadState};
 /// comparable between terminal, git, and agent sources.
 pub type Timestamp = chrono::DateTime<chrono::Utc>;
 
+/// The environment variable that tells a shell on a remote host it is inside a
+/// Tervin pane.
+///
+/// `TERM_PROGRAM` cannot do this job. It is set on the local `ssh` process, and
+/// `sshd` builds the remote environment from the user's login files rather than
+/// from the client's — so it never arrives, and every hook opens by returning
+/// unless it says `Tervin`.
+///
+/// The name is not decorative. `sshd` ships with `AcceptEnv LANG LC_*` on Debian,
+/// Ubuntu, Fedora and macOS, and refuses everything else by default, so an `LC_`
+/// name is the one channel that exists without asking the user to edit
+/// `sshd_config`. It is not a locale category, so `setlocale` ignores it.
+///
+/// It lives here because two crates have to agree on it and neither can see the
+/// other: `session-manager` sends it with the `ssh` command it builds, and
+/// `shell-integration` writes the line that reads it into the remote shell's
+/// startup file. A copy in each would drift into silence — the hook would simply
+/// never load, and the pane would go on truthfully reporting that no Blocks are
+/// forming.
+pub const SSH_INTEGRATION_MARKER: &str = "LC_TERVIN";
+
 pub fn now() -> Timestamp {
     chrono::Utc::now()
 }

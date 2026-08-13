@@ -408,6 +408,92 @@ fn prepare_nushell(dir: &Path, shell: Shell) -> Injection {
     }
 }
 
+/// What happens to integration in a *second* shell started at an injected
+/// pane's prompt.
+///
+/// Three states rather than a `bool`, for the reason the honesty rule gives:
+/// "nobody has watched" is a real answer and it is not the same answer as "no".
+/// The notes are not decoration either — a shell that loses the hook can usually
+/// be given it back in one line, and which line, or why there is none, is the
+/// whole of what a reader needs here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NestedReach {
+    /// The nested shell was observed loading the hook by itself and reporting
+    /// the command line typed at its own prompt.
+    Inherited,
+    /// The nested shell was observed drawing a prompt and reporting nothing.
+    /// The note says what stopped it.
+    Lost(&'static str),
+    /// Nobody has run it. The note says why not.
+    Unobserved(&'static str),
+}
+
+impl Shell {
+    /// Whether the hook survives into a shell started from an injected prompt.
+    ///
+    /// The mechanism decides, and the mechanisms are not alike: an environment
+    /// variable is inherited by every child, and an argument to the launch
+    /// command is inherited by nothing. This is why `nvm use 20` never needed
+    /// anything — it changes the shell that is already running — while typing
+    /// `zsh` ends Blocks in that pane until the hook is read again.
+    ///
+    /// Like [`Shell::marks_emitted_by_the_shell`], this list is an observation
+    /// and not a configuration: `tests/real_shells.rs` starts the second shell
+    /// for real and fails if any of it stops being true.
+    pub fn hook_reaches_a_nested_shell(&self) -> NestedReach {
+        match self {
+            // `injection.rs` restores `ZDOTDIR` to the user's own value before
+            // anything can read it, deliberately, so that a plugin manager or an
+            // `exec zsh` sees their directory rather than Tervin's. The cost of
+            // that decision is exactly this, and it is the right way round: the
+            // pane can offer the line back, and cannot un-break someone's
+            // prompt framework.
+            Self::Zsh => NestedReach::Lost(
+                "ZDOTDIR is put back to the user's own value on purpose, so a second zsh \
+                 reads their configuration and not Tervin's. Sourcing the hook loads it back.",
+            ),
+            // Two shells behind one enum, and they answer differently. A nested
+            // `sh` is bash in POSIX mode, which reads `$ENV`, which is inherited
+            // — observed by
+            // `a_nested_sh_still_reports_and_a_nested_zsh_does_not`. A nested
+            // interactive `bash` is not in POSIX mode, ignores `$ENV`, and would
+            // need `--init-file`, which is argv. The losing case is the one
+            // recorded, because a state that is sometimes lost is lost.
+            Self::Bash => NestedReach::Lost(
+                "--init-file is an argument rather than an environment variable, so a second \
+                 bash never reads it. A second `sh` does keep reporting: bash in POSIX mode \
+                 reads $ENV instead, and $ENV is inherited. Sourcing the hook loads it back.",
+            ),
+            Self::Fish => NestedReach::Inherited,
+            // Written and never run: no machine that has executed this suite has
+            // had `pwsh` on it, so nothing here has watched a nested PowerShell
+            // do anything. Reading the mechanism says it would lose the hook —
+            // `-Command` is argv — but reading is not watching.
+            Self::PowerShell => NestedReach::Unobserved(
+                "No machine that has run Tervin's tests had pwsh installed, so no second \
+                 PowerShell has ever been started to see what it does.",
+            ),
+            // The surprise of this measurement. `NU_VENDOR_AUTOLOAD_DIR` reaches
+            // the child perfectly well; what does not survive is the hook's own
+            // "already loaded" guard being useful, because in nushell `$env`
+            // *is* the environment and the child inherits `TERVIN_NU_LOADED=1`
+            // along with the directory. Every other shell guards with a plain
+            // shell variable, which a child does not see.
+            //
+            // Left as it is rather than repaired here: nushell has no
+            // non-exported variable that outlives a startup file, and the pane
+            // is not left without Blocks — nushell draws its own OSC 133, so the
+            // Blocks form and lose only their exact command text.
+            Self::Nushell => NestedReach::Lost(
+                "tervin.nu guards on $env.TERVIN_NU_LOADED, and in nushell $env is the \
+                 environment, so a second nushell inherits the guard and returns without \
+                 loading. Blocks still form there — nushell draws its own prompt marks — \
+                 with whatever the prompt rendered in place of the submitted command.",
+            ),
+        }
+    }
+}
+
 /// Why Tervin will not use `NU_VENDOR_AUTOLOAD_DIR`, when it will not.
 ///
 /// Split out from [`prepare_nushell`] so it can be tested without writing to the
@@ -651,6 +737,68 @@ mod tests {
         assert!(injection.args.is_empty());
         assert!(injection.trailing_args.is_empty());
 
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn every_shell_says_what_a_second_one_of_it_would_do_and_why() {
+        // The type already forces a note onto the two states that need one; this
+        // is the claim that the note is a sentence rather than an empty string,
+        // and that nothing was left `Inherited` without an observation behind it.
+        for shell in crate::ALL_SHELLS {
+            match shell.hook_reaches_a_nested_shell() {
+                // Only from a nested shell that was actually started and watched.
+                // `real_shells.rs` is where each of these is observed, and the
+                // list there and the list here are the same list.
+                NestedReach::Inherited => assert_eq!(
+                    shell,
+                    Shell::Fish,
+                    "{} claims a nested shell keeps the hook. If that has been observed, add \
+                     it to real_shells.rs and to this list; if it has not, it is Unobserved.",
+                    shell.name()
+                ),
+                NestedReach::Lost(note) | NestedReach::Unobserved(note) => {
+                    assert!(
+                        note.len() > 40,
+                        "{} gives no usable reason: {note:?}",
+                        shell.name()
+                    );
+                    // "Not supported" is what this must never degrade into. A
+                    // reader needs the mechanism, because the mechanism is what
+                    // says whether a line can fix it.
+                    assert!(
+                        !note.to_ascii_lowercase().contains("not supported"),
+                        "{} states an absence without a mechanism: {note}",
+                        shell.name()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_shell_that_loses_the_hook_has_a_line_that_loads_it_back() {
+        // What the pane offers when it says Blocks have stopped. The line is the
+        // shell's own `source_line`, so there is one renderer for "read this
+        // file" and the offer cannot drift from what the installer writes.
+        //
+        // nushell is the exception in both directions and it is checked as one:
+        // it has no line to give — `source` resolves at parse time — and it is
+        // also the one shell whose nested prompt still produces Blocks.
+        let dir = tmp();
+        for shell in crate::ALL_SHELLS {
+            let script = dir.join(shell.script_name());
+            let line = shell.source_line(&script);
+            if shell.mechanism() == crate::InstallMechanism::VendorAutoload {
+                assert_eq!(shell, Shell::Nushell);
+                continue;
+            }
+            assert!(
+                line.contains(&script.display().to_string()),
+                "{}'s loader names no file: {line}",
+                shell.name()
+            );
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 

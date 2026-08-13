@@ -12,7 +12,9 @@
 use crate::model::{
     Block, BlockOutput, BlockStatus, GitContext, DEFAULT_MAX_SPILL, MAX_INLINE_OUTPUT,
 };
+use crate::nested::{self, NestedEnvironment};
 use crate::parse;
+use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -92,6 +94,59 @@ pub enum BlockEvent {
     ///
     /// Emitted only when the title actually changed — see `last_title`.
     TitleChanged { pane_id: PaneId, title: String },
+    /// What this pane can currently see of the shell at its prompt changed.
+    ///
+    /// Emitted only on a change, so a pane that never leaves its own shell never
+    /// sends one — see [`PaneIntegration`] for what each state is backed by.
+    IntegrationChanged {
+        pane_id: PaneId,
+        state: PaneIntegration,
+    },
+}
+
+/// What Tervin can see of the shell that owns a pane's prompt.
+///
+/// The builder has always known this and has never said it: `is_synced` has been
+/// on it since the beginning with no caller anywhere, so a pane that stopped
+/// producing Blocks looked exactly like a pane where nothing was being typed. The
+/// difference matters because one of them is Tervin working and the other is
+/// Tervin blind, and only the pane can tell them apart.
+///
+/// The initial value is [`Reporting`](PaneIntegration::Reporting) and is never
+/// announced, which is what keeps the announcement honest: every `Reporting` that
+/// reaches a consumer follows an OSC 133 mark that actually arrived, rather than
+/// an assumption made when the pane opened. Whether a hook was *installed* is a
+/// separate question with a separate answer — `pty_spawn` reports that — and
+/// installing one is not evidence that it loaded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum PaneIntegration {
+    /// OSC 133 marks are arriving, so Blocks form.
+    ///
+    /// `host` is whatever OSC 7 last said — a name this pane was told by the shell
+    /// reporting to it, never one taken from a command line.
+    Reporting { host: String },
+    /// The command that opened the running Block hands the prompt somewhere
+    /// Tervin's hook may not reach, and nothing has yet been heard from inside it.
+    ///
+    /// A hypothesis about a command line, named as one. `ssh build-server` may
+    /// reach a host that already has the hook, in which case the far side's first
+    /// mark corrects this to `Reporting` before anyone had to guess.
+    Entered {
+        env: NestedEnvironment,
+        command: String,
+    },
+    /// Confirmed: bytes have come back from inside that command and no mark came
+    /// with them, so nothing in the pane is reporting prompt boundaries any more.
+    ///
+    /// This is where a `docker exec` shell, a nested `zsh` and an SSH hop to an
+    /// unhooked host all end up. Commands typed from here produce no Blocks, and
+    /// saying so is the point of the whole enum — the alternative is a pane that
+    /// quietly stops working.
+    Unreported {
+        env: NestedEnvironment,
+        command: String,
+    },
 }
 
 /// Longest title carried through, in characters.
@@ -168,6 +223,8 @@ pub struct BlockBuilder {
     /// every command, almost always with the same string. Unfiltered, that is an IPC
     /// message and a store write per prompt redraw saying nothing changed.
     last_title: Option<String>,
+    /// What the pane can currently see, so only changes are announced.
+    integration: PaneIntegration,
 
     spill_dir: PathBuf,
     max_spill: u64,
@@ -196,8 +253,35 @@ impl BlockBuilder {
             alt_screen_bytes: 0,
             marker_carry: Vec::new(),
             last_title: None,
+            integration: PaneIntegration::Reporting {
+                host: LOCAL_HOST.to_string(),
+            },
             spill_dir: spill_dir.into(),
             max_spill: DEFAULT_MAX_SPILL,
+        }
+    }
+
+    /// The pane was opened to run a command rather than to run a shell.
+    ///
+    /// `ssh build-server` typed at a prompt and a pane *launched* as `ssh
+    /// build-server` are the same handoff seen from two places, and only the first
+    /// has a local shell to bracket it. [`BlockBuilder::start_command`] is the other
+    /// way into [`PaneIntegration::Entered`], and it runs on a `133;C` mark — which a
+    /// pane opened on `ssh` never sees, because nothing local is running. Without
+    /// this, the app's own connect path is the one place a pane can never say Blocks
+    /// have stopped forming, which is exactly where it is most often true.
+    ///
+    /// Assigned rather than announced. The constructor's initial state is not
+    /// announced either, and nothing has been observed yet: the first event this pane
+    /// sends is the promotion to [`PaneIntegration::Unreported`], which is the first
+    /// thing here that bytes have backed. A far side that already has the hook sends
+    /// a mark instead, and `Entered` is replaced without ever having been shown.
+    pub fn set_launch_command(&mut self, argv: &[String]) {
+        if let Some(env) = nested::classify_argv(argv) {
+            self.integration = PaneIntegration::Entered {
+                env,
+                command: argv.join(" "),
+            };
         }
     }
 
@@ -314,6 +398,10 @@ impl BlockBuilder {
                     self.finish_command(None, events);
                 }
                 self.phase = Phase::AtPrompt;
+                // The way back from a nested shell, and the one a person actually
+                // types: `exit` ends the far side, the outer shell draws its prompt,
+                // and this is the mark it draws it with.
+                self.integration_reporting(events);
             }
 
             ShellSignal::PromptEnd => {
@@ -329,6 +417,9 @@ impl BlockBuilder {
                     self.finish_command(*exit_code, events);
                 }
                 self.phase = Phase::AtPrompt;
+                // The command that held the prompt has ended and something reported
+                // its status, which is the same evidence a prompt mark carries.
+                self.integration_reporting(events);
             }
 
             ShellSignal::Cwd { host, path } => {
@@ -351,6 +442,12 @@ impl BlockBuilder {
                     cwd: path.clone(),
                     host: host.clone(),
                 });
+                // Deliberately no integration transition here, in either direction.
+                // OSC 7 is not a 133 mark: plenty of shells that will never produce a
+                // Block announce their directory, and reading that as integration is
+                // the configuration-shaped claim the honesty rule refuses. The host a
+                // pane reports *for* is refreshed by the next mark instead, which in
+                // the hook's own precmd is the very next sequence in the stream.
             }
 
             ShellSignal::Meta { meta } => {
@@ -449,6 +546,43 @@ impl BlockBuilder {
         }
     }
 
+    /// Announce what the pane can see, and only when it is different.
+    fn set_integration(&mut self, next: PaneIntegration, events: &mut Vec<BlockEvent>) {
+        if self.integration == next {
+            return;
+        }
+        self.integration = next.clone();
+        events.push(BlockEvent::IntegrationChanged {
+            pane_id: self.pane_id.clone(),
+            state: next,
+        });
+    }
+
+    /// A 133 mark arrived, so whatever sent it is reporting prompt boundaries.
+    ///
+    /// This is the whole return path, and it covers more than leaving an SSH
+    /// session: the far side of a hop may already have the hook, in which case its
+    /// first mark says so and no guess about the command line survives.
+    fn integration_reporting(&mut self, events: &mut Vec<BlockEvent>) {
+        let host = self.host.clone();
+        self.set_integration(PaneIntegration::Reporting { host }, events);
+    }
+
+    /// Turn the hypothesis in `Entered` into the observation in `Unreported`.
+    ///
+    /// A discriminant test in the common case, because this sits on the output
+    /// path: every captured chunk of every command passes through it.
+    fn confirm_unreported(&mut self, events: &mut Vec<BlockEvent>) {
+        let PaneIntegration::Entered { env, command } = &self.integration else {
+            return;
+        };
+        let confirmed = PaneIntegration::Unreported {
+            env: env.clone(),
+            command: command.clone(),
+        };
+        self.set_integration(confirmed, events);
+    }
+
     fn start_command(&mut self, events: &mut Vec<BlockEvent>) {
         // A second execute mark without a completion mark: close the previous.
         if self.current.is_some() {
@@ -457,6 +591,16 @@ impl BlockBuilder {
 
         let meta = self.pending_meta.take().unwrap_or_default();
         let command = meta.command.unwrap_or_default();
+
+        // Read before the Block takes the text: the command line is the only thing
+        // that states a handoff, because entering SSH or a container shell produces
+        // no marker of its own. `None` is the ordinary case and says nothing about
+        // the pane — the mark that opened this Block already did, which is why the
+        // other arm returns to `Reporting` rather than staying silent.
+        let entered = nested::classify(&command).map(|env| PaneIntegration::Entered {
+            env,
+            command: command.clone(),
+        });
 
         let mut block = Block::new(
             self.pane_id.clone(),
@@ -480,27 +624,49 @@ impl BlockBuilder {
             written: 0,
             truncated: false,
         });
+
+        match entered {
+            Some(state) => self.set_integration(state, events),
+            None => self.integration_reporting(events),
+        }
     }
 
     fn append_output(&mut self, bytes: &[u8], events: &mut Vec<BlockEvent>) {
         if bytes.is_empty() {
             return;
         }
-        // Outside a command there is nothing to capture: prompts, and the shell's
-        // own redraws, are not Block content.
-        let Some(flight) = self.current.as_mut() else {
-            return;
-        };
-
         // A full-screen program (vim, less, htop) repaints the whole screen
         // continuously. Storing that would fill a Block with cursor movement and
         // bury whatever the command actually produced, so it is counted and
         // summarised instead. The renderer still receives every byte.
         if self.alternate_screen {
-            self.alt_screen_bytes += bytes.len() as u64;
+            if self.current.is_some() {
+                self.alt_screen_bytes += bytes.len() as u64;
+            }
             return;
         }
 
+        // Bytes came back from inside the command that took the prompt, and no mark
+        // came with them. That is the observation `Entered` was waiting for, and it
+        // is why nothing here runs on a clock: promotion is driven by the pane
+        // producing output, so it happens exactly as fast as the far side does.
+        //
+        // Deliberately after the alternate-screen return above. A full-screen
+        // program repainting says nothing about who owns the prompt, and the state
+        // being described is the prompt's.
+        //
+        // Deliberately *before* the "is a Block open" return below, which it used to
+        // sit after. A pane opened as `ssh build-server` — `set_launch_command` — has
+        // no open Block and never will have one, because nothing local brackets
+        // anything there; requiring one meant the app's own connect path could not
+        // reach `Unreported` at all.
+        self.confirm_unreported(events);
+
+        // Outside a command there is nothing to capture: prompts, and the shell's
+        // own redraws, are not Block content.
+        let Some(flight) = self.current.as_mut() else {
+            return;
+        };
         flight.written += bytes.len() as u64;
 
         // Fill the inline buffer first; it is what the row stores and what a
@@ -1104,6 +1270,278 @@ mod tests {
             note.contains("KB") || note.contains("MB"),
             "note was {note:?}"
         );
+    }
+
+    /// Every integration state this consumption announced, in order.
+    fn integration(events: &[BlockEvent]) -> Vec<PaneIntegration> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                BlockEvent::IntegrationChanged { state, .. } => Some(state.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The stream a shell produces for one submitted command that is still running.
+    fn submitted(command: &str) -> String {
+        format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64(command))
+    }
+
+    fn reporting(host: &str) -> PaneIntegration {
+        PaneIntegration::Reporting {
+            host: host.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_pane_handed_to_an_unhooked_shell_says_so_and_says_when_it_is_back() {
+        let (mut b, pane) = builder();
+
+        // An ordinary local command changes nothing about what the pane can see, and
+        // must not spend an event per command saying so.
+        let quiet = b.consume(&chunk(
+            &pane,
+            format!(
+                "{}hi\r\n\x1b]133;D;0\x07\x1b]133;A\x07",
+                submitted("echo hi")
+            )
+            .as_bytes(),
+        ));
+        assert!(
+            integration(&quiet).is_empty(),
+            "a local command announced a change: {:?}",
+            integration(&quiet)
+        );
+
+        // `ssh build-server` with no remote command: after this, the prompt belongs
+        // to a shell Tervin did not launch. Nothing has been heard from it yet, so
+        // this is still only what the command line said.
+        let entering = b.consume(&chunk(&pane, submitted("ssh build-server").as_bytes()));
+        match integration(&entering).as_slice() {
+            [PaneIntegration::Entered { env, command }] => {
+                assert_eq!(env.kind, crate::NestedKind::Ssh);
+                assert_eq!(env.target.as_deref(), Some("build-server"));
+                assert_eq!(command, "ssh build-server");
+            }
+            other => panic!("expected one hypothesis, got {other:?}"),
+        }
+
+        // The far side answers with bytes and no mark. That is the confirmation, and
+        // it is what makes this deterministic: no clock decides it, the far side does.
+        let confirmed = b.consume(&chunk(&pane, b"Last login: Tue Aug 12\r\nbuild-server% "));
+        match integration(&confirmed).as_slice() {
+            [PaneIntegration::Unreported { env, command }] => {
+                assert_eq!(env.kind, crate::NestedKind::Ssh);
+                assert_eq!(command, "ssh build-server");
+            }
+            other => panic!("expected the confirmation, got {other:?}"),
+        }
+
+        // Everything after it is the same state, and saying it again per chunk would
+        // put an IPC message on every line of remote output.
+        let more = b.consume(&chunk(&pane, b"total 0\r\ndrwxr-xr-x  2 deploy\r\n"));
+        assert!(
+            integration(&more).is_empty(),
+            "the same state was announced twice: {:?}",
+            integration(&more)
+        );
+
+        // `exit`: ssh ends and the local shell draws its prompt. The mark it draws
+        // with is the evidence that this pane can see again.
+        let back = b.consume(&chunk(&pane, b"\x1b]133;A\x07"));
+        assert_eq!(integration(&back), vec![reporting("local")]);
+    }
+
+    #[test]
+    fn a_far_side_that_reports_corrects_the_guess_rather_than_being_called_blind() {
+        // The case that makes `Entered` a separate state rather than an immediate
+        // verdict: with the hook installed on the far side, the pane is not blind at
+        // all, and the only honest way to find out is to let it answer.
+        let (mut b, pane) = builder();
+        b.consume(&chunk(&pane, submitted("ssh build-server").as_bytes()));
+
+        // The remote hook's own precmd: its directory, then its prompt mark.
+        let answered = b.consume(&chunk(
+            &pane,
+            b"\x1b]7;file://build-server-07/srv\x07\x1b]133;A\x07",
+        ));
+        assert_eq!(
+            integration(&answered),
+            vec![reporting("build-server-07")],
+            "a host that reports was still described as unreported"
+        );
+    }
+
+    #[test]
+    fn a_full_screen_program_is_not_a_shell_boundary_and_announces_nothing() {
+        // `vim` takes the screen, not the prompt. Its redraws are the loudest thing
+        // in the byte stream, and if they counted as "output from inside a command
+        // that took the prompt" every editor session would announce a lost pane.
+        let (mut b, pane) = builder();
+        let start = b.consume(&chunk(&pane, submitted("vim notes.md").as_bytes()));
+        assert!(integration(&start).is_empty());
+
+        let redraws = b.consume(&PtyChunk {
+            pane_id: pane.clone(),
+            bytes: vec![b'\x1b'; 8192],
+            signals: vec![],
+            pending_marker: PendingMarker::None,
+            mode_changes: vec![],
+            queries: Vec::new(),
+            color_scheme_updates: false,
+            alternate_screen: true,
+        });
+        assert!(integration(&redraws).is_empty());
+
+        let done = b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
+        assert!(
+            integration(&done).is_empty(),
+            "editing a file changed what the pane claims to see: {:?}",
+            integration(&done)
+        );
+    }
+
+    #[test]
+    fn a_host_a_command_line_named_never_becomes_the_panes_host() {
+        // The line between the two halves of this feature. `ssh build-server` is a
+        // claim made by text a user typed; OSC 7 is a report from a shell that is
+        // running. Only the second may name a Block, or a typo in a command line
+        // would file work against a machine that was never contacted.
+        let (mut b, pane) = builder();
+        b.consume(&chunk(&pane, submitted("ssh build-server").as_bytes()));
+        let confirmed = b.consume(&chunk(&pane, b"build-server% "));
+        assert!(matches!(
+            integration(&confirmed).as_slice(),
+            [PaneIntegration::Unreported { env, .. }]
+                if env.target.as_deref() == Some("build-server")
+        ));
+
+        // Back at the local prompt, with no OSC 7 having said anything else: the
+        // pane reports for this machine, and so does the next Block.
+        let back = b.consume(&chunk(&pane, b"\x1b]133;D;0\x07\x1b]133;A\x07"));
+        assert_eq!(integration(&back), vec![reporting("local")]);
+
+        let events = b.consume(&chunk(
+            &pane,
+            format!("{}\x1b]133;D;0\x07", submitted("pwd")).as_bytes(),
+        ));
+        let finished = events
+            .iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(b) => Some(b),
+                _ => None,
+            })
+            .expect("no Finished event");
+        assert_eq!(finished.host, "local");
+    }
+
+    #[test]
+    fn a_directory_report_from_a_shell_tervin_cannot_see_is_not_evidence_of_integration() {
+        // Shells announce their directory without being asked — a stock Linux zsh
+        // does it from `/etc/profile.d` — and none of that produces a Block. Reading
+        // OSC 7 as integration would upgrade the pane on someone else's
+        // configuration rather than on anything Tervin observed.
+        let (mut b, pane) = builder();
+        b.consume(&chunk(&pane, submitted("ssh build-server").as_bytes()));
+        b.consume(&chunk(&pane, b"build-server% "));
+
+        let cwd = b.consume(&chunk(&pane, b"\x1b]7;file://build-server-07/srv\x07"));
+        assert!(
+            integration(&cwd).is_empty(),
+            "a directory report was taken as integration: {:?}",
+            integration(&cwd)
+        );
+
+        // A real mark, and only then: the host it reports for is the one OSC 7 gave,
+        // because that is the one a running shell stated.
+        let mark = b.consume(&chunk(&pane, b"\x1b]133;A\x07"));
+        assert_eq!(integration(&mark), vec![reporting("build-server-07")]);
+    }
+
+    #[test]
+    fn a_nested_shell_is_announced_before_the_first_command_is_lost_in_it() {
+        // The local case, and the one a person hits without meaning to. `zsh` inside
+        // an injected pane starts a shell that reads the user's own configuration —
+        // Tervin restores `ZDOTDIR` on purpose — so the hook is not there and every
+        // command typed from here forms no Block. The pane says that before the
+        // first one is lost rather than after several have been.
+        let (mut b, pane) = builder();
+        let entering = b.consume(&chunk(&pane, submitted("zsh").as_bytes()));
+        assert!(matches!(
+            integration(&entering).as_slice(),
+            [PaneIntegration::Entered { env, .. }] if env.kind == crate::NestedKind::Subshell
+        ));
+
+        let confirmed = b.consume(&chunk(&pane, b"dev@mac ~ %% "));
+        assert!(matches!(
+            integration(&confirmed).as_slice(),
+            [PaneIntegration::Unreported { env, .. }] if env.kind == crate::NestedKind::Subshell
+        ));
+
+        // `exit`, and the outer shell reports the nested shell's own status.
+        let back = b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
+        assert_eq!(integration(&back), vec![reporting("local")]);
+    }
+
+    #[test]
+    fn a_pane_opened_as_an_ssh_connection_says_no_blocks_without_a_local_shell_to_say_it() {
+        // The app's own connect path, and the one that had no voice at all: a pane
+        // launched as `ssh` has no local shell, so no `133;C` ever opens a Block and
+        // `start_command` — the only other way into `Entered` — never runs. The pane
+        // stayed in its initial `Reporting { local }` for ever while reporting
+        // nothing, which is the one state that must never be reached by assumption.
+        let (mut b, pane) = builder();
+        let argv: Vec<String> = ["ssh", "-t", "-o", "SendEnv=LC_TERVIN", "build-server"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        b.set_launch_command(&argv);
+
+        // Seeding announces nothing: nothing has come back yet, and `ssh` may be
+        // reaching a host that has the hook.
+        assert!(b.consume(&chunk(&pane, b"")).is_empty());
+
+        // The far side's first bytes with no mark among them are the observation.
+        let confirmed = b.consume(&chunk(&pane, b"deploy@build-server:~$ "));
+        match integration(&confirmed).as_slice() {
+            [PaneIntegration::Unreported { env, command }] => {
+                assert_eq!(env.kind, crate::NestedKind::Ssh);
+                assert_eq!(env.target.as_deref(), Some("build-server"));
+                assert_eq!(command, "ssh -t -o SendEnv=LC_TERVIN build-server");
+            }
+            other => panic!("an ssh pane never said Blocks were not forming: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_far_side_that_already_has_the_hook_corrects_the_launch_command_before_it_is_shown() {
+        // The other half of the reason `set_launch_command` assigns rather than
+        // announces. A host with the hook installed marks its first prompt, and the
+        // pane must never have claimed otherwise — an offer to install what is
+        // already there is a question with no true answer.
+        let (mut b, pane) = builder();
+        b.set_launch_command(&["ssh".to_string(), "build-server".to_string()]);
+
+        let marked = b.consume(&chunk(&pane, b"\x1b]133;A\x07"));
+        assert_eq!(integration(&marked), vec![reporting("local")]);
+    }
+
+    #[test]
+    fn a_pane_opened_on_a_program_that_is_not_a_handoff_is_left_alone() {
+        // tmux starts a shell that re-reads this pane's environment, which is where
+        // the injected hook lives, and an agent CLI has no prompt at all. Seeding
+        // either would put a permanent "no Blocks" on a pane that reports fine.
+        for argv in [vec!["tmux", "new-session", "-A"], vec!["claude"]] {
+            let (mut b, pane) = builder();
+            b.set_launch_command(&argv.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+            let output = b.consume(&chunk(&pane, b"some output\r\n"));
+            assert!(
+                integration(&output).is_empty(),
+                "{argv:?} was read as a handoff: {:?}",
+                integration(&output)
+            );
+        }
     }
 
     #[test]

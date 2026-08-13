@@ -93,6 +93,10 @@ export function resetWorkspace(): void {
     finishedBlocks: {},
     clipboardRequests: [],
     clipboardAllowedHosts: [],
+    // A question left open by one test would take the keyboard in the next one, and a
+    // remembered answer would stop the next test's pane from ever being asked.
+    remoteIntegrationOffer: null,
+    remoteIntegrationHosts: [],
     // An override left behind by one test would decide which chords the next one
     // resolves, and it would do it from a file the next test never mentions.
     keybindings: {},

@@ -774,6 +774,45 @@ export interface ClipboardReadRefusal {
   selection: string;
 }
 
+/** The kind of environment a command line handed a pane to — `NestedKind` in Rust. */
+export type NestedKind = "ssh" | "container" | "cluster" | "subshell" | "elevated";
+
+/**
+ * `pane://integration` — what a pane can currently see of the shell at its prompt.
+ *
+ * Named by the pane id `pty_spawn` returned rather than the one the store keys panes
+ * by, so this is filtered inside `TerminalPane` like `pane://cwd`.
+ *
+ * Three states and only one of them is a conclusion. `reporting` follows an OSC 133
+ * mark that actually arrived — the builder starts in that state and never announces
+ * it, so every one of these is evidence. `entered` is a hypothesis about a command
+ * line: `ssh build-server` *may* reach a host that already loads the hook. `unreported`
+ * is the confirmation — bytes came back from inside that command with no mark attached,
+ * so nothing in the pane is marking command boundaries any more.
+ *
+ * `target` is the token a person typed and `configuredTarget` is what `~/.ssh/config`
+ * says that token means. Neither is an observation of a machine, which is why neither
+ * is ever called `host`: that name belongs to OSC 7, from a shell that is running.
+ */
+export type PaneIntegrationEvent =
+  | { paneId: string; state: "reporting"; host: string }
+  | PaneNestedEvent;
+
+/** The two states that describe a command line, carrying what it named. */
+export interface PaneNestedEvent {
+  paneId: string;
+  state: "entered" | "unreported";
+  kind: NestedKind;
+  /** The host, container, image or user the command line named, as typed. */
+  target: string | null;
+  /** What the user's own SSH config expands `target` to, for an alias it names. */
+  configuredTarget: string | null;
+  /** The shell the far side will run, when the command line named one. */
+  shell: string | null;
+  /** The command line that took the prompt elsewhere, as the shell reported it. */
+  command: string;
+}
+
 export interface SpawnRequest {
   cwd?: string | null;
   cols: number;
@@ -789,7 +828,15 @@ export interface SpawnResponse {
   shell: string | null;
   /** Whether the shell hook will load in this pane. */
   integration_installed: boolean;
-  /** Why it will not, when it will not. */
+  /**
+   * Why it did not, when it did not.
+   *
+   * Two different sentences arrive here and they are different kinds of statement. A
+   * shell Tervin launched and could not inject into is a conclusion: no marks will
+   * come. A pane opened to run a command — `ssh`, tmux, an agent CLI — is only a
+   * statement of what Tervin did not do, because the far side may load a hook of its
+   * own. `pane://integration` is what settles the second.
+   */
   integration_note: string | null;
 }
 
@@ -835,6 +882,16 @@ export const blockSetBookmark = (blockId: string, bookmarked: boolean) =>
   invoke<void>("block_set_bookmark", { blockId, bookmarked });
 
 export const blockTagsAll = () => invoke<string[]>("block_tags_all");
+
+/**
+ * The machines Blocks have been recorded on, most recent first.
+ *
+ * What the History host filter is built from. Recorded hosts and not the SSH config:
+ * a configured host nothing has run on would be a filter with nothing behind it, and
+ * on a machine that has never connected anywhere this comes back with one entry or
+ * none — which is why the control is absent rather than empty.
+ */
+export const blockHostsAll = () => invoke<string[]>("block_hosts_all");
 
 /** One prompt or agent reply found by search. */
 export interface PromptHit {
@@ -1038,6 +1095,72 @@ export const shellIntegrationInstall = (shell: string) =>
 
 export const shellIntegrationUninstall = (shell: string) =>
   invoke<boolean>("shell_integration_uninstall", { shell });
+
+/**
+ * What installing the hook on the far side of a pane would do, before any of it is done.
+ *
+ * Two kinds of text, and the difference is the whole of the consent. `install_script` is
+ * what runs, and it is what the sheet shows: the destinations, the fenced block, the hook,
+ * and the sentence saying nothing else on that host is read or changed. `install_text` is
+ * what Tervin types into the pane — the same script carried as one encoded line, because
+ * the prompt it is handed to belongs to a shell nobody here has identified. Rust asserts
+ * the second decodes to the first, so a sheet cannot describe one install and send another.
+ */
+export interface RemoteIntegrationPlan {
+  shell: string;
+  /** Where the hook lands, with `$HOME` left for the far side to expand. */
+  script_path: string;
+  /** The startup file the loader goes into. For bash this names a choice, not a path. */
+  rc_path: string;
+  /** The install, as `sh` — the text shown before anything is sent. */
+  install_script: string;
+  uninstall_script: string;
+  /** The exact bytes typed into the pane, newline included. Nothing here adds to them. */
+  install_text: string;
+  uninstall_text: string;
+  /**
+   * Where this shell's hook already is, on **this** machine.
+   *
+   * Nothing to do with the remote and never sent to one. A second shell started at a
+   * pane's own prompt is running on this disk, so there is nothing to install — the
+   * repair is to read the file the pane's first shell already read.
+   */
+  local_script_path: string;
+  /**
+   * The line that reads it, or null for a shell that takes no line.
+   *
+   * Null is nushell alone: `source` resolves while nushell parses, so a line naming a
+   * file is a startup error rather than a no-op if it ever moves. A nested nushell is
+   * also the one that keeps forming Blocks without the hook, so nothing is withheld.
+   */
+  local_loader: string | null;
+  /**
+   * What still has to be true before the hook this install writes will load.
+   *
+   * The other half of the install, and the half the sheet used to leave out. Writing
+   * the file is not the capability: the loader stays inert until the connection
+   * carries `LC_TERVIN`, and the shell already at the prompt read its startup files
+   * before any of this ran. Generated in Rust beside the loader it describes, so the
+   * sentence cannot drift from the mechanism.
+   */
+  marker_requirement: string;
+}
+
+/**
+ * Where an install is being offered, in the words `pane://integration` used.
+ *
+ * Not cosmetic: it picks the startup file. `docker exec -it api bash` starts an
+ * interactive non-login bash, which reads `$HOME/.bashrc` and none of the login
+ * files an `ssh` bash reads — so an install rendered for the wrong one writes real
+ * files that nothing on the far side will ever open. Omitted by the Settings row,
+ * which is showing an uninstall for a host and has no pane to ask.
+ */
+export type RemoteDestination = "ssh" | "container";
+
+export const remoteIntegrationPlan = (
+  shell: string,
+  destination: RemoteDestination | null = null,
+) => invoke<RemoteIntegrationPlan>("remote_integration_plan", { shell, destination });
 
 export const aliasesReload = () => invoke<ShellAliases>("aliases_reload");
 

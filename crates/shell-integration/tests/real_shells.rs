@@ -7,15 +7,22 @@
 //! would have been emitting a second copy of signals the shell was already
 //! sending. Only running the binary tells you which.
 //!
-//! So these tests start the real `nu`, the real `pwsh` and the real `/bin/sh`,
+//! So these tests start the real `nu`, `pwsh`, `zsh`, `fish` and `/bin/sh`,
 //! inject exactly what a pane injects, type a command, and read the signals back
 //! off the escape tap. A machine without one of the binaries returns early rather
 //! than failing.
 //!
+//! The second question here is what a *second* shell, started at that pane's own
+//! prompt, still reports — see [`observe_nested`]. The answer is not the same for
+//! every shell and it is not derivable from the injection table: what decides it
+//! is whether the mechanism is an environment variable, which a child inherits,
+//! or an argument to the launch command, which it does not. That measurement is
+//! what `Shell::hook_reaches_a_nested_shell` records.
+//!
 //! ## What has actually run
 //!
-//! nushell and `sh` have been observed here; PowerShell has not. No machine that
-//! has run this suite has had `pwsh` installed, so
+//! nushell, fish, zsh and `sh` have been observed here; PowerShell has not. No
+//! machine that has run this suite has had `pwsh` installed, so
 //! [`powershell_reports_the_command_its_exit_status_and_the_prompt_boundaries`]
 //! has only ever skipped, and `tervin.ps1` has never been executed by anything.
 //! `session-manager` says the same thing to the user, through
@@ -24,15 +31,16 @@
 //!
 //! ## The one thing this harness does that `PtySession` does not
 //!
-//! It answers `ESC[6n`. nushell's line editor asks the terminal where the cursor
-//! is and **will not draw a prompt until something answers**, which is why the
-//! first attempt at this test sat for the full timeout watching nushell repeat
-//! the request. Answering it is terminal behaviour, not shell-integration
-//! behaviour — xterm.js sends the reply in the product, and `terminal-core`
-//! deliberately leaves the sequence alone (see `osc.rs`, which collects
-//! `TerminalQuery` for the colour scheme and pointedly not for this). The reply
-//! is here because without a terminal on the other end there is no prompt to
-//! observe.
+//! It answers the terminal's own queries — see [`answer_queries`]. nushell's line
+//! editor asks where the cursor is and **will not draw a prompt until something
+//! answers**, which is why the first attempt at this test sat for the full
+//! timeout watching nushell repeat the request; fish asks what the terminal is
+//! and waits ten seconds for that. Answering both is terminal behaviour, not
+//! shell-integration behaviour — xterm.js sends the replies in the product, and
+//! `terminal-core` deliberately leaves the sequences alone (see `osc.rs`, which
+//! collects `TerminalQuery` for the colour scheme and pointedly not for these).
+//! The replies are here because without a terminal on the other end there is no
+//! prompt to observe.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -271,6 +279,379 @@ fn observe(shell: Shell, program: &Path, args: &[&str], command: &str) -> Observ
 
     let _ = session.kill();
     observed
+}
+
+/// How long a nested shell must stay silent before it is treated as ready.
+///
+/// Every other wait in this file is for an exact marker, because guessing at a
+/// shell's readiness is how a PTY test becomes flaky. A shell that did not load
+/// the hook has no marker to give — that absence is the subject of the tests
+/// below — so this waits on the shell's own behaviour instead: a shell that has
+/// produced nothing for half a second has finished reading its configuration,
+/// drawn its prompt, and started the line editor whose `tcsetattr` flush is what
+/// eats input typed too early.
+///
+/// Half a second is roughly thirty times the gap between the writes of one prompt
+/// measured in `tervin-app`'s end-to-end file, and it is a floor on the test's
+/// cost rather than a ceiling on the shell's, so a slow machine loses nothing.
+const NESTED_QUIET: Duration = Duration::from_millis(500);
+
+/// Answer the terminal queries a shell will not draw a prompt without.
+///
+/// Terminal behaviour, not shell-integration behaviour — xterm.js answers both of
+/// these in the product — and it is here for the same reason the module comment
+/// gives for the cursor-position report: with nothing on the other end there is no
+/// prompt to observe.
+///
+/// Two queries, both found by watching a shell sit there rather than by reading a
+/// specification. `ESC[6n` is nushell's line editor asking where the cursor is.
+/// `ESC[c` is fish asking what the terminal is, and fish waits **ten seconds** for
+/// the answer before printing a warning and giving up — long enough that a nested
+/// fish looked, from the outside, exactly like one that had drawn a prompt and
+/// reported nothing.
+///
+/// The reply is a plain VT100 with an advanced video option, which is the least
+/// this can claim to be: every feature a shell turns on from a richer answer is a
+/// feature nothing here is emulating.
+fn answer_queries(session: &PtySession, bytes: &[u8]) {
+    for _ in 0..bytes.windows(4).filter(|w| *w == b"\x1b[6n").count() {
+        session.write(b"\x1b[1;1R").expect("could not answer a DSR");
+    }
+    // `ESC[c` and `ESC[0c` are the same request written two ways, and fish sends
+    // the second.
+    let da = bytes.windows(3).filter(|w| *w == b"\x1b[c").count()
+        + bytes.windows(4).filter(|w| *w == b"\x1b[0c").count();
+    for _ in 0..da {
+        session
+            .write(b"\x1b[?1;2c")
+            .expect("could not answer a device attributes request");
+    }
+}
+
+/// What a *second* shell, started inside an injected pane, reports.
+struct Nested {
+    /// The signals that arrived after that shell had drawn its own prompt.
+    ///
+    /// Deliberately not everything: typing `zsh` at the outer prompt makes the
+    /// outer shell — which is hooked — report `zsh` as a command it is running,
+    /// and counting that would let a nested shell that says nothing at all look
+    /// like one that reports.
+    inside: Vec<ShellSignal>,
+    text: String,
+}
+
+impl Nested {
+    fn has(&self, want: &ShellSignal) -> bool {
+        self.inside.contains(want)
+    }
+
+    /// The command lines reported from inside, from OSC 7373.
+    ///
+    /// The discriminating signal, and the reason the assertions below are about
+    /// this rather than about `133;A`. fish 4 and nushell emit OSC 133 by
+    /// themselves, so a prompt mark from inside a nested one of those says
+    /// nothing about whether Tervin's hook is loaded. Only the hook writes an
+    /// OSC 7373 `cmd=`, and the terminal's echo of what was typed can never
+    /// become one.
+    fn reported_commands(&self) -> Vec<String> {
+        self.inside
+            .iter()
+            .filter_map(|s| match s {
+                ShellSignal::Meta { meta } => meta.command.clone(),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// Which step of the nested observation is in progress.
+enum Step {
+    /// Waiting for the outer, injected shell to draw a prompt.
+    Outer,
+    /// The nested shell's name has been typed; waiting for it to settle.
+    Entering,
+    /// A command has been typed at the nested shell's prompt.
+    Inside,
+    Done,
+}
+
+/// Start an injected pane, type the shell's own name into it, then run `command`
+/// at the prompt that comes back.
+///
+/// The question this answers is narrow and mechanical: an injected pane carries
+/// the hook in its *environment* or in its *argv*, and only one of those is
+/// inherited by a shell started from the prompt. Nothing here reads the
+/// injection to find out which — the second shell is real, and what it reports is
+/// read off the same escape tap a pane uses.
+///
+/// `extra_env` is applied after the injection's own, so it overrides: the last
+/// assignment wins. It exists for zsh, whose loss is only visible on a machine
+/// where the user's own configuration does not already source the hook.
+fn observe_nested(
+    shell: Shell,
+    program: &Path,
+    args: &[&str],
+    enter: &str,
+    command: &str,
+    extra_env: &[(&str, String)],
+) -> Nested {
+    let scratch = Scratch::new(shell.name());
+    let injection = prepare_injection(shell, &scratch.0, InjectionMode::Automatic);
+    assert!(
+        injection.unavailable.is_none(),
+        "{} injection unavailable: {:?}",
+        shell.name(),
+        injection.unavailable
+    );
+
+    let pane = PaneId::new();
+    let shell_args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+    let mut config = PtyConfig::command(
+        pane,
+        program.display().to_string(),
+        injection.apply_args(&shell_args),
+        Some(std::env::temp_dir().display().to_string()),
+    );
+    config.env.extend(injection.env.clone());
+    config
+        .env
+        .extend(extra_env.iter().map(|(k, v)| ((*k).to_string(), v.clone())));
+    config.cols = 100;
+    config.rows = 30;
+
+    let (tx, rx) = mpsc::channel::<PtyEvent>();
+    let sink = Arc::new(move |event: PtyEvent| {
+        let _ = tx.send(event);
+    });
+    let session = PtySession::spawn(config, sink).expect("could not open a pty");
+
+    let mut signals: Vec<ShellSignal> = Vec::new();
+    let mut text = String::new();
+    // Where the nested shell's own prompt begins in `signals`. Everything before
+    // it belongs to the outer shell reporting the command that started it.
+    let mut mark = 0usize;
+    let mut step = Step::Outer;
+    let deadline = Instant::now() + TIMEOUT;
+
+    while Instant::now() < deadline && !matches!(step, Step::Done) {
+        match rx.recv_timeout(NESTED_QUIET) {
+            Ok(PtyEvent::Chunk(chunk)) => {
+                text.push_str(&String::from_utf8_lossy(&chunk.bytes));
+                signals.extend(chunk.signals.iter().map(|s| s.signal.clone()));
+
+                answer_queries(&session, &chunk.bytes);
+
+                if matches!(step, Step::Outer) && signals.contains(&ShellSignal::PromptEnd) {
+                    session
+                        .write(format!("{enter}\r").as_bytes())
+                        .expect("could not start the nested shell");
+                    step = Step::Entering;
+                }
+            }
+            Ok(PtyEvent::Exited { .. }) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => match step {
+                // The outer shell has an exact marker to wait for, so silence
+                // here means nothing yet; the deadline is what bounds it.
+                Step::Outer => continue,
+                Step::Entering => {
+                    mark = signals.len();
+                    session
+                        .write(format!("{command}\r").as_bytes())
+                        .expect("could not write the command");
+                    step = Step::Inside;
+                }
+                Step::Inside => step = Step::Done,
+                Step::Done => break,
+            },
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+
+    let _ = session.kill();
+    Nested {
+        inside: signals.split_off(mark.min(signals.len())),
+        text,
+    }
+}
+
+#[test]
+fn a_nested_sh_still_reports_and_a_nested_zsh_does_not() {
+    // Which subshells need the hook re-emitted, observed rather than reasoned
+    // about. The two shells here are injected through different kinds of thing
+    // and that is the whole of the difference: `sh` is reached through `$ENV`,
+    // which is an environment variable and is inherited by every child, while
+    // zsh is reached through a generated `ZDOTDIR` that `injection.rs` puts back
+    // to the user's own value before anything can observe it — on purpose, so
+    // that a plugin manager or an `exec zsh` sees their directory and not
+    // Tervin's.
+    //
+    // One test for both claims because it is one claim: the mechanism decides,
+    // and a run that could only see half of that would not be able to say so.
+    let (Some(zsh), Some(sh)) = (find(&["zsh"]), find(&["sh"])) else {
+        eprintln!("skipping: this machine does not have both zsh and sh");
+        return;
+    };
+
+    // The `$ENV` file declines to load a bash hook under any other shell, so on a
+    // machine where `/bin/sh` is dash there is nothing here to observe.
+    let is_bash = std::process::Command::new(&sh)
+        .args(["-c", "printf %s \"$BASH_VERSION\""])
+        .output()
+        .map(|o| !o.stdout.is_empty())
+        .unwrap_or(false);
+    if !is_bash {
+        eprintln!(
+            "skipping: {} is not bash, so the bash hook does not apply",
+            sh.display()
+        );
+        return;
+    }
+
+    let nested_sh = observe_nested(
+        Shell::Bash,
+        &sh,
+        &["-l"],
+        "sh",
+        "echo tervin-sh-inside",
+        &[],
+    );
+    assert_eq!(
+        nested_sh.reported_commands(),
+        vec!["echo tervin-sh-inside".to_string()],
+        "a second sh reported {:?} rather than the command typed at its prompt, so `$ENV` \
+         did not reach it. Output was:\n{}",
+        nested_sh.reported_commands(),
+        nested_sh.text
+    );
+    assert!(
+        nested_sh.has(&ShellSignal::CommandExecuted),
+        "a second sh reported the command line but no command start. Output was:\n{}",
+        nested_sh.text
+    );
+
+    // An empty directory standing in for the user's own zsh configuration.
+    //
+    // Without it this asserts the contributor's dotfiles rather than the product:
+    // a machine whose `.zshrc` sources the hook produces a nested zsh that reports
+    // perfectly well, and the loss below would not exist there. With it the nested
+    // shell reads a directory with nothing in it on every machine, which is the
+    // position `injection.rs` deliberately leaves a subshell in. The directory has
+    // to outlive the shell reading from it, so it is held for the whole test.
+    let bare = Scratch::new("bare-user-zdotdir");
+    let nested_zsh = observe_nested(
+        Shell::Zsh,
+        &zsh,
+        &["-l"],
+        "zsh",
+        // Output that is not the command's own text, so "the shell ran it" cannot
+        // be satisfied by the line editor echoing what was typed.
+        "echo tervin-zsh-$((21+21))",
+        &[("TERVIN_USER_ZDOTDIR", bare.0.display().to_string())],
+    );
+
+    // The claim would be vacuous if the nested shell never ran anything.
+    assert!(
+        nested_zsh.text.contains("tervin-zsh-42"),
+        "the nested zsh never ran the command, so the absence below says nothing. \
+         Output was:\n{}",
+        nested_zsh.text
+    );
+    assert!(
+        nested_zsh.reported_commands().is_empty(),
+        "a second zsh reported {:?}, so this machine's own configuration loads the hook \
+         and the test is measuring the machine. Output was:\n{}",
+        nested_zsh.reported_commands(),
+        nested_zsh.text
+    );
+    assert!(
+        !nested_zsh.has(&ShellSignal::CommandExecuted),
+        "a second zsh reported a command start with no hook loaded. Output was:\n{}",
+        nested_zsh.text
+    );
+}
+
+#[test]
+fn a_nested_fish_finds_the_hook_again_and_a_nested_nushell_is_stopped_by_its_own_guard() {
+    // The other two shells that can be measured here, and the reason the answer
+    // is not simply "an environment variable is inherited, so it works".
+    //
+    // fish is reached through `XDG_DATA_DIRS` and nushell through
+    // `NU_VENDOR_AUTOLOAD_DIR`. Both are inherited, neither is put back the way
+    // zsh's `ZDOTDIR` is, and a nested fish does load the hook again. A nested
+    // nushell does not, and the mechanism is not the one that was expected: the
+    // autoload directory reaches it perfectly well, but `tervin.nu`'s
+    // "already loaded" guard is `$env.TERVIN_NU_LOADED`, and `$env` in nushell
+    // *is* the environment — so the child inherits the guard along with the
+    // directory and returns without installing anything.
+    //
+    // That is a defect in `tervin.nu`, not in this test, and it is recorded here
+    // rather than repaired here: every other shell's guard is a plain shell
+    // variable that children do not see, and nushell has no equivalent for a
+    // file that runs at startup.
+    //
+    // Asserted on OSC 7373 rather than on a prompt mark, which is load-bearing:
+    // fish 4 and nushell both emit OSC 133 with no hook at all, so a prompt-mark
+    // assertion would pass for a nested shell that had loaded nothing.
+    let Some(fish) = find(&["fish"]) else {
+        eprintln!("skipping: fish is not installed");
+        return;
+    };
+    let Some(nu) = find(&["nu"]) else {
+        eprintln!("skipping: nushell is not installed");
+        return;
+    };
+
+    let nested_fish = observe_nested(
+        Shell::Fish,
+        &fish,
+        &["-l"],
+        "fish",
+        "echo tervin-fish-inside",
+        &[],
+    );
+    assert!(
+        nested_fish
+            .reported_commands()
+            .iter()
+            .any(|c| c == "echo tervin-fish-inside"),
+        "a second fish reported {:?}, so XDG_DATA_DIRS did not reach it. Output was:\n{}",
+        nested_fish.reported_commands(),
+        nested_fish.text
+    );
+
+    let nested_nu = observe_nested(
+        Shell::Nushell,
+        &nu,
+        &[],
+        "nu",
+        "print tervin-nu-inside",
+        &[],
+    );
+    assert!(
+        nested_nu.reported_commands().is_empty(),
+        "a second nushell reported {:?}. If `tervin.nu`'s guard has been changed so a \
+         child no longer inherits it, this is the good news and the claim above is what \
+         needs rewriting. Output was:\n{}",
+        nested_nu.reported_commands(),
+        nested_nu.text
+    );
+    // And the half that keeps this out of the offer Tervin makes for zsh: nushell
+    // draws its own boundaries, so Blocks still form in there — they are labelled
+    // with whatever the prompt rendered instead of with the submitted line.
+    assert!(
+        nested_nu.has(&ShellSignal::CommandExecuted),
+        "a second nushell reported no command boundaries at all, which would make this a \
+         pane with no Blocks rather than one with unlabelled Blocks. Output was:\n{}",
+        nested_nu.text
+    );
+    assert!(
+        nested_nu
+            .inside
+            .iter()
+            .any(|s| matches!(s, ShellSignal::CommandFinished { .. })),
+        "a second nushell never reported an exit status. Output was:\n{}",
+        nested_nu.text
+    );
 }
 
 #[test]

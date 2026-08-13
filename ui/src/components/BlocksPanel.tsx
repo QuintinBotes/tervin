@@ -251,6 +251,15 @@ function BlockRow({
         {block.error_count > 0 && (
           <span className="chip tone-red tabular">{block.error_count} errors</span>
         )}
+        {/* Where it ran, when that was not this machine. `local` is deliberately not
+            drawn: OSC 7 names the local host too, so every Block on a laptop that has
+            never connected anywhere would carry a chip saying nothing. A name here
+            means the shell that reported it was somewhere else. */}
+        {block.host !== "" && block.host !== "local" && (
+          <span className="chip" title={`Recorded on ${block.host}, not this machine`}>
+            {block.host}
+          </span>
+        )}
         {/* Who ran it. In a mixed list this is the difference between "I did that" and
             "an agent did that", which changes how a failure is read. */}
         {block.thread_id !== null && (

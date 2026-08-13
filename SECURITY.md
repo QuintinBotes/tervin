@@ -73,6 +73,21 @@ be reconciled with telling a user their actions are reviewable.
 scrollback, file contents, or environment variables: the promise is enforced by there
 being no other way in. This holds for local endpoints too.
 
+**One constant is sent to SSH hosts, and it is this one.** An SSH pane Tervin opens
+runs `ssh -t -o SendEnv=LC_TERVIN <alias>` with `LC_TERVIN=1` in that `ssh` process's
+environment. It is the whole of the exception to the paragraph above, and it is stated
+here rather than left to be found: the name is on the command line every saved
+connection previews, the value is the literal `1`, and nothing of yours is read to
+produce it. It exists because `TERM_PROGRAM` does not cross an `ssh` hop, so a hook you
+installed on that host has no other way to know it is inside Tervin — and without it
+that hook returns on its first line for ever. A host that does not accept `LC_*` learns
+nothing and loads nothing; the pane then says Blocks are not forming, which is the
+visible failure rather than the silent one. It is sent to every host rather than only
+to the ones you installed through Tervin, because a hook you put there by hand has no
+record here and would otherwise sit loaded and inert. Nothing else in a pane's
+environment is ever forwarded, and `docker exec`, `kubectl exec` and a hand-typed `ssh`
+are given nothing at all.
+
 **Everything persists locally.** Blocks, events, and raw runtime payloads live in
 SQLite under your data directory. Raw payloads are stored unredacted so an audit is
 faithful to what the runtime actually said; redaction happens at export, and an export

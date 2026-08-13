@@ -8,7 +8,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
-import { describeError, describeHost, useKeymap, useWorkspace } from "../lib/store";
+import {
+  describeError,
+  describeHost,
+  remoteIntegrationKey,
+  useKeymap,
+  useWorkspace,
+  type RemoteIntegrationAnswer,
+} from "../lib/store";
 import { ProjectInstructions } from "./ProjectInstructions";
 import { attachedRenderers } from "./TerminalPane";
 import {
@@ -1172,6 +1179,8 @@ function ShellSection() {
         )}
       </Field>
 
+      <RemoteHostsField />
+
       <Field
         label="Aliases and functions"
         hint="Read from your shell so Tervin can expand an alias before classifying its risk. An alias like deploy='kubectl apply --context prod' is only dangerous once expanded, so Tervin expands first and shows you what will actually run."
@@ -1242,6 +1251,159 @@ function ShellSection() {
         </div>
       </Field>
     </div>
+  );
+}
+
+/**
+ * What was answered about installing the hook on a host or in a container.
+ *
+ * The undo for both answers, and it has to exist for the same reason the clipboard host
+ * list does: "Never for this host" and "Install" are both permanent otherwise, and a
+ * permanent answer with no way back is the dead-end control DESIGN.md rejects. Drawn
+ * whether or not it has anything in it, so it says what it would hold.
+ *
+ * The uninstall is shown rather than performed, and that is not a shortcut. Tervin opens
+ * no connection of its own — the install went in through a pane that was already open on
+ * that host, which is what keeps `SECURITY.md`'s "no passphrase beyond what your own ssh
+ * asked for" true — and there may well be no such pane now. So this hands over the exact
+ * text and says where to run it.
+ */
+function RemoteHostsField() {
+  const s = useWorkspace();
+  const [showing, setShowing] = useState<string | null>(null);
+  const [plan, setPlan] = useState<api.RemoteIntegrationPlan | null>(null);
+
+  function show(answer: RemoteIntegrationAnswer) {
+    const key = remoteIntegrationKey(answer.kind, answer.target);
+    if (showing === key) {
+      setShowing(null);
+      return;
+    }
+    setShowing(key);
+    setPlan(null);
+    if (!answer.shell) return;
+    api
+      .remoteIntegrationPlan(answer.shell)
+      .then(setPlan)
+      .catch((e) => s.pushNotice(describeError(e)));
+  }
+
+  return (
+    <Field
+      label="Destinations you have answered about"
+      hint="When a pane's prompt goes somewhere Tervin's hook does not reach — an ssh session, a container shell, a second shell started at the prompt — the pane offers to fix that and shows the exact text first. The answer is remembered per destination so the question is asked once. Nothing here was contacted to build this list: it is what you answered, not what those machines report. A second shell records only a refusal, because loading the hook into one writes nothing to undo."
+    >
+      <div
+        style={{
+          border: "1px solid var(--tervin-line)",
+          borderRadius: "var(--radius-sm)",
+        }}
+      >
+        {s.remoteIntegrationHosts.length === 0 ? (
+          <div className="empty">
+            Nothing answered yet. The offer appears in the pane, once bytes have come back
+            from inside a command with no prompt marks attached.
+          </div>
+        ) : (
+          s.remoteIntegrationHosts.map((answer) => {
+            const key = remoteIntegrationKey(answer.kind, answer.target);
+            return (
+              <div key={key} className="col" style={{ padding: "var(--sp-2)", gap: "var(--sp-1)" }}>
+                <div className="row" style={{ gap: "var(--sp-2)" }}>
+                  <span
+                    className={`dot ${answer.answer === "installed" ? "dot-green" : "dot-muted"}`}
+                  />
+                  <code className="mono truncate selectable" style={{ width: 180 }}>
+                    {answer.target}
+                  </code>
+                  <span className="chip">
+                    {answer.kind === "ssh"
+                      ? "host"
+                      : answer.kind === "container"
+                        ? "container"
+                        : "shell"}
+                  </span>
+                  {/* What Tervin did, never what the far side ended up in: the script was
+                      sent, and whether it worked is settled by a prompt mark arriving.
+                      A `subshell` row is only ever a decline — loading the hook into a
+                      second shell installs nothing, so it records nothing. */}
+                  <span className="meta grow">
+                    {answer.answer === "installed"
+                      ? `install script sent${answer.shell ? ` for ${answer.shell}` : ""}`
+                      : "declined — not offered again"}
+                  </span>
+                  {answer.answer === "installed" && answer.shell && (
+                    <button
+                      className="btn btn-xs"
+                      data-testid={`remote-host-uninstall-${answer.target}`}
+                      onClick={() => show(answer)}
+                    >
+                      {showing === key ? "Hide uninstall" : "Uninstall"}
+                    </button>
+                  )}
+                  <button
+                    className="btn btn-xs"
+                    data-testid={`remote-host-forget-${answer.target}`}
+                    title="Ask again the next time a pane's prompt goes there"
+                    onClick={() => s.forgetRemoteIntegrationHost(answer.kind, answer.target)}
+                  >
+                    Forget
+                  </button>
+                </div>
+
+                {showing === key && (
+                  <div className="col" style={{ gap: "var(--sp-1)" }}>
+                    <span className="meta">
+                      Run this on {answer.target}. Tervin opens no connection of its own —
+                      the install went in through a pane that was already open there.
+                    </span>
+                    {plan ? (
+                      <>
+                        <pre
+                          className="mono selectable"
+                          data-testid="remote-uninstall-script"
+                          style={{
+                            margin: 0,
+                            padding: "var(--sp-2)",
+                            maxHeight: 200,
+                            overflow: "auto",
+                            background: "var(--tervin-bg)",
+                            border: "1px solid var(--tervin-line)",
+                            borderRadius: "var(--radius-sm)",
+                            whiteSpace: "pre",
+                            fontSize: "var(--text-meta)",
+                          }}
+                        >
+                          {plan.uninstall_script}
+                        </pre>
+                        <div className="row" style={{ gap: "var(--sp-2)" }}>
+                          <span className="meta grow">
+                            Copy takes the one-line form of exactly that script, encoded so
+                            a prompt of any shell can be given it in one paste.
+                          </span>
+                          <button
+                            className="btn btn-xs"
+                            onClick={() =>
+                              void navigator.clipboard
+                                .writeText(plan.uninstall_text)
+                                .catch((e) => s.pushNotice(describeError(e)))
+                            }
+                          >
+                            Copy the line
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <span className="meta">Reading the uninstall text…</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </Field>
   );
 }
 

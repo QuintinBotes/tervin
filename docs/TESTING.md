@@ -41,8 +41,8 @@ What you need, with the versions this was verified against:
 Run all of it. Roughly two minutes cold, well under one warm.
 
 ```sh
-cargo test --workspace --no-fail-fast    # 756 tests
-pnpm exec vitest run                     # 445 tests
+cargo test --workspace --no-fail-fast    # 976 tests
+pnpm exec vitest run                     # 933 tests
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p tervin-app --features e2e --all-targets -- -D warnings
 cargo fmt --all -- --check
@@ -55,9 +55,9 @@ the line above it — only by the one naming the feature. And `pnpm typecheck` r
 once for the root config and once for `tests/e2e`, because a bare `tsc --noEmit` reads the
 root config alone and would leave the E2E harness compiled by nothing.
 
-The counts on those two lines are the current tree's. The older figure is kept because a
-total that only ever moves up is the point of the paragraph below it — verified on a clean
-checkout at v0.1.0:
+The counts on those two lines are the current tree's, from the third block below. The
+older figures are kept as well, because a total that only ever moves up is the point of
+the paragraph after them — verified on a clean checkout at v0.1.0:
 
 ```
 rust: 680 passed, 0 failed
@@ -65,7 +65,7 @@ Test Files  9 passed (9)
      Tests  319 passed (319)
 ```
 
-Measured again on the current tree, which has gained the capability-surface, production-panic,
+Measured again later, on the tree that had gained the capability-surface, production-panic,
 pane-agent-detection, design-token, CI-coverage, e2e-launcher, mounted-application and
 scenario-ledger files since:
 
@@ -79,6 +79,23 @@ Both figures were measured on the tree that added the ACP permission-route tests
 arbiter's audit-actor test, the restart-failure tests and the terminal-link resolution
 tests. Measured with `--no-fail-fast`, which is the only way the Rust number means what
 it says — see below.
+
+Measured again on the tree that finished the Blocks-over-SSH work, which added tests to
+`block-engine`, `shell-integration`, `session-manager` and `tervin-app`. Both halves this
+time, on one tree, in one sitting:
+
+```
+rust: 976 passed, 0 failed, 0 ignored   (39 test binaries)
+Test Files  56 passed (56)
+     Tests  933 passed (933)
+```
+
+The Rust figure is what `--no-fail-fast` reported summed across every binary, on macOS
+with `zsh`, `bash`, `fish` and `nu` installed. On a machine missing one of those it will
+be *lower* and still green, because the tests that need an absent binary return early
+rather than failing, as the shell-integration entry below says. That is the one case
+where a smaller total is not the alarm the next paragraph describes, and it is why the
+shell a test needs is named in the test rather than assumed.
 
 If any number is *lower* than that, something is wrong: a suite has been skipped or a file
 failed to load. A silently smaller total is the failure mode that caught me out during
@@ -105,6 +122,61 @@ This is not a mocked suite, which is why it is worth running:
   so a hook containing those marks would have been sending a second copy of every prompt
   boundary. The tests type a command into the real binary and read the signals off the
   escape tap. A machine without one of the shells skips that test rather than failing.
+- **A real second shell started at a real prompt**, in the same file, because whether a
+  subshell keeps the hook is decided by the injection mechanism and not by the hook: an
+  environment variable is inherited and an argument to the launch command is not. What
+  that measurement found is recorded in `Shell::hook_reaches_a_nested_shell`, including
+  the one answer nobody expected — a nested nushell inherits `tervin.nu`'s own "already
+  loaded" guard along with the directory, because in nushell `$env` *is* the environment.
+- **A real filesystem and a real prompt for the remote install**
+  (`shell-integration/tests/remote_install.rs`). The script a remote host would run is
+  rendered by the same function that produces the text shown for consent, run against a
+  scratch `HOME`, and the result compared file by file: Tervin's own hook, one fenced region
+  in the startup file, a copy of that file taken before it was appended to, and nothing else
+  changed. The one-line form is then typed at a real zsh, fish and nushell prompt, because
+  "it works when piped" and "it works when typed" are different claims — fish 4.8.1 rejects a
+  here-document and leaves the whole script sitting on its command line, which is how the
+  first version of that line was found to be wrong. **No test opens an SSH connection.**
+  Everything on the far side is a local scratch directory, and the join between the two
+  halves is an unticked box in `MANUAL-TEST.md` §2.
+- **bash is the one shell whose remote Blocks are unverified, and it is the commonest
+  remote shell there is.** zsh, fish and nushell each assert that the submitted command
+  line comes back; `a_remote_bash_loads_the_hook_only_when_the_ssh_marker_arrived` asserts
+  only that the hook loaded, and its own comment says why. A login bash on macOS reads
+  `/etc/profile` → `/etc/bashrc`, which sets `PROMPT_COMMAND=update_terminal_cwd`;
+  `tervin.bash` chains onto that rather than replacing it, so its DEBUG trap fires for the
+  phantom, reports *that* as the submitted command, and skips the line the user typed. The
+  defect is in the hook and not in the install — it reaches local bash panes too, which are
+  launched `$SHELL -l` — and it is not fixed here. What *is* verified for bash is the
+  non-login case:
+  `a_container_install_lands_in_the_file_the_container_shell_reads_and_a_login_one_does_not`
+  drives a real `bash -i`, which reads no `/etc/bashrc`, and asserts the exact submitted
+  command comes back. So the claim "Blocks form on the far side" is proven for bash in a
+  container and not over `ssh`.
+- **Nothing starts a container or a cluster.** `docker exec`, `docker run`, `podman`,
+  `kubectl exec … -- sh`, `su` and `sudo -i` are recognised from the command line the shell
+  already reported, and `block-engine/src/nested.rs` tests that text — including the lines
+  that must *not* be classified, `docker exec api ls` and `ssh build-server uptime` among
+  them, each with a test named for the reason. What a real container prompt does when the
+  hook is not there has been observed by nothing in this repository; `MANUAL-TEST.md` §2 asks
+  for it by hand and says so on the box. One thing about containers *is* observed rather
+  than reasoned about, because getting it wrong wrote files into someone's container that
+  nothing in it would open: which startup file the shell reads. `docker exec -it api bash`
+  starts an interactive non-login bash, and a real `bash -i` against a scratch `HOME`
+  answers that question exactly — no image and no namespace changes bash's startup rules,
+  so nothing is gained by starting a container to ask it.
+- **A real fish, and a row that has not caught up with it.** `real_shells.rs` now starts a
+  real fish, injects the hook the way a pane does, and watches Tervin's hook report the exact
+  submitted command out of a *second* fish
+  (`a_nested_fish_finds_the_hook_again_and_a_nested_nushell_is_stopped_by_its_own_guard`).
+  Settings still shows fish as **Blocks unverified** with a note saying no test has driven
+  it, which was true when it was written and is not now. The row is worth leaving alone
+  until one more thing is answered, rather than upgrading it on this: fish 4.8.1 emits OSC
+  133 by itself — recorded as `OwnMarks::Osc133` in `remote_install.rs` — while
+  `Shell::marks_emitted_by_the_shell` says fish emits none, so `tervin.fish` may be drawing
+  a second copy of every prompt boundary on fish 4, and nobody has counted the Blocks a real
+  fish pane produces. Neither the stale note nor the doubling is fixed here; both are
+  written down so that neither is rediscovered.
 - **Real temporary git repositories** for the git service, not a fake.
 - **A real Python ACP agent over a real pipe** for the ACP adapter.
 - **A hand-written chunked-SSE server** for the local-model adapter, because a mocked HTTP
@@ -617,6 +689,13 @@ result looks right on screen is the half it cannot.*
       unwritable — both sides cross IPC.*
 - [ ] Search History for a command from an hour ago. *Manual: as above, and the interesting
       case is a corpus older than one run.*
+- [ ] `ssh` to a real host with no hook, accept the install, run `ls`, and check the Block
+      carries **that host** and that History filters to it. Then `docker run -it alpine sh`
+      and check the pane says why Blocks are unavailable and names the command it saw.
+      *Manual, and **not yet done by anyone**. Both halves are automated separately — see §2
+      — and nothing in this repository opens an SSH connection or starts a container.
+      `MANUAL-TEST.md` §2 carries the full sequence, including the answers that have to be
+      remembered and the uninstall that is shown rather than run.*
 - [x] **Then quit and relaunch.** The Blocks are still there. This is the one that proves
       persistence rather than in-memory state. *(automated: `persistence.e2e.ts` stops the
       process, starts another against the same profile, and asserts the same Block row —
@@ -712,7 +791,9 @@ listener and a real closed port.*
 - [ ] A host behind `ProxyJump` says **not checkable**, not unreachable.
 - [ ] Open an SSH host. The pane connects and is marked remote.
 - [x] Press *name* on a host, call it something that is not its alias, and Save. It appears
-      under **Saved connections**, the row previews `ssh -t <alias>`, and opening it starts
+      under **Saved connections**, the row previews `ssh -t -o SendEnv=LC_TERVIN <alias>`
+      — the marker a remotely installed hook reads, on the command line rather than beside
+      it so the preview is the whole command — and opening it starts
       that command with your name on the tab. *(automated in two halves:
       `crates/tervin-app/tests/connection_profiles.rs` saves through a real SQLite store,
       closes it, reopens it and asserts the label and the command survived — which is what
@@ -730,11 +811,13 @@ listener and a real closed port.*
       whole reason the copy says so.)*
 - [ ] *(automated — `session-manager` and `shell-integration/tests/real_shells.rs`)* A shell
       no test has ever driven says **Blocks unverified**, and its tooltip says what the hook
-      is meant to do and that nobody has watched it do it. fish and PowerShell are both this
-      case, for the same reason: neither is installed on any machine that has run this
-      suite. Neither says "not supported", which would be a claim in the other direction —
-      the hook is injected, and what comes back is simply unknown. `sh` is *not* this case
-      any more: `real_shells.rs` drives the real `/bin/sh` and the row says what was seen.
+      is meant to do and that nobody has watched it do it. PowerShell is exactly that case:
+      no machine that has run this suite has had `pwsh` on it. It does not say "not
+      supported", which would be a claim in the other direction — the hook is injected, and
+      what comes back is simply unknown. `sh` is *not* this case any more: `real_shells.rs`
+      drives the real `/bin/sh` and the row says what was seen. **fish is now in between**,
+      and its row is behind the evidence rather than ahead of it — §2 says what has been
+      watched from a real fish, what has not, and why the row is left as it is.
 
 ### 4.7 The smaller things
 

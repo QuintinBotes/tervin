@@ -71,6 +71,7 @@ import {
   type LinkMatch,
 } from "../lib/links";
 import { endPaneMove, paneIsMoving } from "../lib/panemove";
+import { RemoteIntegration, loadableShell, supportedShell } from "./RemoteIntegration";
 import {
   chooseRenderer,
   clearRendererAttempt,
@@ -117,12 +118,23 @@ interface Handles {
    */
   prompt: { marker: IMarker; col: number } | null;
   /**
-   * Why this pane will never record a command boundary, in the words it already used,
+   * Why this pane is not recording command boundaries, in the words it already used,
    * or null.
    *
-   * Null covers two different states — integration is installed, and the shell has not
-   * answered yet — and they must not be reported as one: a pane that has not answered
-   * has no evidence either way, so it is not told that Blocks are off.
+   * Null covers two different states — nothing has said Blocks are off, and the shell
+   * has not answered yet — and they must not be reported as one: a pane that has not
+   * answered has no evidence either way, so it is not told that Blocks are off.
+   *
+   * Live rather than fixed at spawn, which is the whole of slice 04.3. `pty_spawn`
+   * sets the first value, `pane://integration` replaces it the moment a command hands
+   * the prompt somewhere the hook does not reach, and evidence of a boundary — a
+   * `reporting` state, or a Block that actually formed — takes it away again. It used
+   * to be written once inside the spawn's `.then` and never touched, so ⌘↑ and the
+   * tab-close question both answered with whatever had been true when the pane opened.
+   *
+   * The store carries the same sentence for the status rail. This copy exists because
+   * `goToBlock` and `paneObservability` are called from the keymap, outside React, and
+   * a store read there would mean subscribing a pane to its own reason.
    */
   noBlocksReason: string | null;
   /**
@@ -383,6 +395,10 @@ export function reconnectPane(paneId: string): boolean {
   // it through, and so a late event naming the old session is ignored rather than
   // acted on as though it were about the new one.
   handles.backendPaneId = null;
+  // The reason belonged to that session too. A second `ssh` reaches a shell that was
+  // started again and may answer differently, and carrying the sentence across would
+  // have the pane describing a process that no longer exists.
+  withdrawNoBlocks(paneId);
   handles.respawn();
   return true;
 }
@@ -489,6 +505,62 @@ export function paneObservability(paneId: string): PaneObservability {
   return handles.noBlocksReason
     ? { kind: "unobserved", reason: handles.noBlocksReason }
     : { kind: "observed" };
+}
+
+/**
+ * Withdraw a pane's reason for recording no command boundaries.
+ *
+ * Called only where a boundary has actually been observed, or where the session the
+ * reason belonged to has ended — never on a timer, and never because a state looked
+ * ambiguous. The notice goes with it: a sentence saying Blocks are not forming, left on
+ * the rail while they are, is worse than never having said it. Withdrawn rather than
+ * dismissed, so nothing records it as read and the pane may raise it again the moment
+ * it is true again.
+ */
+function withdrawNoBlocks(paneId: string): void {
+  // The sheet goes with the sentence, and before the early return below: the offer
+  // outlives the state that raised it otherwise. `ssh build-server bash -c 'make'`
+  // used to reach `unreported` while the build ran and return to `reporting` when it
+  // finished, and only the sentence was taken back — leaving a modal question about
+  // installing a hook on a host nobody was sitting on, whose answer is then written
+  // down against that host for ever.
+  useWorkspace.getState().withdrawRemoteIntegration(paneId);
+
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.noBlocksReason === null) return;
+  const reason = handles.noBlocksReason;
+  handles.noBlocksReason = null;
+  useWorkspace.getState().setPaneNoBlocks(paneId, null);
+
+  // One notice can be the answer for more than one pane: `pushNotice` de-duplicates by
+  // text, and two panes that ran the same command produce the same sentence. Taking it
+  // back while another of them is still in that state would remove the only line on
+  // screen about a pane that still cannot see.
+  for (const other of handlesByPane.values()) {
+    if (!other.disposed && other.noBlocksReason === reason) return;
+  }
+  useWorkspace.getState().clearNotice(reason);
+}
+
+/**
+ * What a pane says when its prompt has gone somewhere the hook does not reach.
+ *
+ * States the evidence and stops there. "`docker exec -it api sh` is running and no
+ * prompt marks have arrived from inside it" is two things Tervin watched happen; "this
+ * image has no shell integration" would be a conclusion about a filesystem it has never
+ * read. The command is the shell's own report of what was submitted, quoted as typed,
+ * because that is what the person will recognise and what they would have to leave.
+ *
+ * The SSH expansion is appended only where the user's own config named one, and is
+ * attributed to the file rather than presented as a machine that answered: an alias is
+ * worth expanding precisely because `ssh build-server` does not say which host that is.
+ */
+function noBlocksSentence(event: api.PaneNestedEvent): string {
+  const resolved =
+    event.kind === "ssh" && event.target && event.configuredTarget
+      ? ` \`~/.ssh/config\` resolves ${event.target} to ${event.configuredTarget}.`
+      : "";
+  return `Blocks are not forming in this pane: \`${event.command}\` is running and no prompt marks have arrived from inside it.${resolved}`;
 }
 
 /**
@@ -666,6 +738,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const clearRunningBlocks = useWorkspace((s) => s.clearRunningBlocks);
   const requestClipboardWrite = useWorkspace((s) => s.requestClipboardWrite);
   const noteClipboardReadRefused = useWorkspace((s) => s.noteClipboardReadRefused);
+  const setPaneNoBlocks = useWorkspace((s) => s.setPaneNoBlocks);
+  const offerRemoteIntegration = useWorkspace((s) => s.offerRemoteIntegration);
   const pushNotice = useWorkspace((s) => s.pushNotice);
   /** True while a dialog is layered over the workspace. */
   const blocked = useWorkspace(overlayOpen);
@@ -1123,7 +1197,19 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             `Commands in this pane will not be captured as Blocks: Tervin has no shell hook for ${
               response.shell ?? "this shell"
             }.`;
-          pushNotice(handles.noBlocksReason);
+          // Shown in the rail whatever this pane was opened as. A pane running `ssh` to
+          // a host with no hook is the case 04.4 exists for, and it is the one case that
+          // sends no runtime signal at all: nothing local ever brackets a command there,
+          // so `pane://integration` never fires and this sentence is the only thing that
+          // will ever be said. Silence would be the defect.
+          setPaneNoBlocks(paneId, handles.noBlocksReason);
+          // The notice is louder and is kept for the surprise. A shell Tervin launched
+          // and could not inject into is one — the user asked for a shell and did not
+          // get the product's main feature. A pane opened to run `ssh`, tmux or an agent
+          // is not: Tervin declined to reconfigure something that is not its shell, the
+          // rail says so, and the far side may load a hook of its own within one
+          // command, at which point all of this is withdrawn.
+          if (!(pane?.program ?? program)) pushNotice(handles.noBlocksReason);
         }
       })
       .catch((e) => {
@@ -1213,6 +1299,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 
     const startedUnlisten = api.on<api.BlockSummary>("block://started", (block) => {
       if (handles.disposed || block.pane_id !== handles.backendPaneId) return;
+      // A Block formed here, which is the strongest evidence there is that something in
+      // this pane marks command boundaries — stronger than any reason there was to
+      // expect none, including the one `pty_spawn` left on a pane opened to run `ssh`.
+      // Needed as well as `pane://integration`, because that event fires only on a
+      // *change* and the builder starts in `reporting`: a pane whose far side has the
+      // hook all along never sends one, and would otherwise keep the spawn's sentence
+      // for the rest of the session.
+      withdrawNoBlocks(paneId);
       // The one place both pane ids are known, which is why the running registry is fed
       // from here rather than from App: `block.pane_id` is the id the *backend* made in
       // `pty_spawn`, and the store keys panes by the id the UI made before the shell
@@ -1284,6 +1378,108 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       (payload) => {
         if (payload.paneId !== handles.backendPaneId || payload.host) return;
         setPaneCwd(paneId, payload.cwd);
+      },
+    );
+
+    // What this pane can see of the shell at its prompt, as it changes.
+    //
+    // Here for the reason spelled out above `pane://cwd`, and it is the same reason
+    // exactly: the payload names the backend's pane id, the store keys panes by the
+    // UI's, and this component is the one place holding both.
+    //
+    // This is what makes the pane's answer live. Before it, `noBlocksReason` was
+    // written once in the spawn's `.then` and never touched again, so a pane that typed
+    // `docker exec -it api sh` went on reporting whatever had been true when it opened
+    // — and ⌘↑ and the tab-close question inherited that, because both read the same
+    // field.
+    const integrationUnlisten = api.on<api.PaneIntegrationEvent>(
+      "pane://integration",
+      (payload) => {
+        if (handles.disposed || payload.paneId !== handles.backendPaneId) return;
+
+        if (payload.state === "reporting") {
+          // A mark arrived from a shell that is actually running, which is evidence and
+          // outranks every reason there was to expect none.
+          withdrawNoBlocks(paneId);
+          return;
+        }
+
+        // `entered` is a hypothesis about a command line and is deliberately not shown
+        // as anything. `ssh build-server` may reach a host that loads the hook, and the
+        // far side's first mark corrects it before anyone had to guess; meanwhile the
+        // command it names is already listed as running, so the tab-close question has
+        // it either way. Only `unreported` is backed by bytes that came back without a
+        // mark, and only `unreported` is said out loud.
+        if (payload.state !== "unreported") return;
+
+        handles.noBlocksReason = noBlocksSentence(payload);
+        setPaneNoBlocks(paneId, handles.noBlocksReason);
+        // The same sentence the rail carries, so the two cannot drift, and one entry
+        // however many times the state is re-entered — `pushNotice` drops a repeat.
+        //
+        // Withheld from a pane that was opened to run the handoff, on the same rule the
+        // spawn above applies and for the same reason: a shell that stopped reporting
+        // mid-session is a surprise, and an SSH pane the user opened deliberately is
+        // not. The rail still says it, and where an install would help the sheet below
+        // is louder than any notice.
+        // Read now rather than closed over: a pane's program is settled before its
+        // first byte, but this handler outlives the spawn that set it.
+        const openedOn = useWorkspace.getState().panes[paneId]?.program ?? program;
+        if (!openedOn) pushNotice(handles.noBlocksReason);
+
+        // And, where there is something to be done about it, the offer to do it.
+        //
+        // Raised from the confirmed state and never from `entered`, so nothing is
+        // offered on the strength of a command line that may yet reach a host with
+        // the hook already loaded. A `kubectl exec` pod is gone at the next restart
+        // and a `sudo -i` shell writes into another account's startup file, so
+        // neither is offered anything; both keep the sentence above.
+        //
+        // A destination with no name is skipped as well: an answer is remembered
+        // about a named host, and there is nothing to remember one about here.
+        //
+        // And so is a prompt the command line says is running a shell Tervin ships no
+        // hook for — `docker exec -it api sh`. Installing zsh's hook there would not
+        // make that prompt report anything, so the offer would be a control that
+        // claims a capability by existing. A shell the line did *not* name is a
+        // different case and is offered: `ssh build-server` may reach anything, and
+        // the sheet asks rather than guessing.
+        if (
+          (payload.kind === "ssh" || payload.kind === "container") &&
+          payload.target &&
+          (payload.shell === null || supportedShell(payload.shell) !== null)
+        ) {
+          offerRemoteIntegration({
+            paneId,
+            kind: payload.kind,
+            target: payload.target,
+            configuredTarget: payload.configuredTarget,
+            shell: payload.shell,
+            command: payload.command,
+          });
+        }
+
+        // A second shell on this machine is a different offer in the same sheet, and
+        // a much smaller one: nothing is installed, nothing is written, and the hook
+        // is already on this disk under this process's `TERM_PROGRAM`. One line
+        // reads it back.
+        //
+        // Only when the command line said which shell it started, and only when that
+        // shell is one a line can be handed to — see `loadableShell`. `nix-shell`
+        // and a bare `su` name no shell, and guessing bash for them would type a
+        // path into a prompt that may not be a POSIX shell at all.
+        if (payload.kind === "subshell" && loadableShell(payload.shell)) {
+          offerRemoteIntegration({
+            paneId,
+            kind: "subshell",
+            // The shell, because a second shell names no destination and this is the
+            // only thing "never ask about this again" could be about.
+            target: payload.shell as string,
+            configuredTarget: null,
+            shell: payload.shell,
+            command: payload.command,
+          });
+        }
       },
     );
 
@@ -1436,6 +1632,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       host.removeEventListener("paste", onPaste, true);
       host.removeEventListener("mousedown", onExpandClick, true);
       void cwdUnlisten.then((un) => un());
+      void integrationUnlisten.then((un) => un());
       void titleUnlisten.then((un) => un());
       // Synchronous, unlike the IPC subscriptions around it: a parser handler belongs to
       // the terminal, and a pane being moved keeps its terminal. Disposing it here is
@@ -1637,6 +1834,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           }}
         />
       )}
+
+      {/*
+        The offer to install the hook where this pane's prompt has gone. Drawn by the
+        pane rather than by `App` because only the pane can carry out the answer: the
+        script is typed into this terminal, through the id `pty_spawn` gave it. It
+        renders nothing unless the question in the store is this pane's own.
+      */}
+      <RemoteIntegration paneId={paneId} onSubmit={(text) => writeToPane(paneId, text)} />
     </div>
   );
 }

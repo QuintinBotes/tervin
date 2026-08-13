@@ -7,6 +7,12 @@
 //! - [`parse`] recovers best-effort structure — paths, ports, diagnostics — from
 //!   output, without ever replacing the raw text.
 //! - [`store`] persists Blocks locally and makes them searchable.
+//!
+//! [`nested`] sits beside them: it reads a submitted command line and says
+//! whether the pane has just been handed to somewhere Tervin's hook does not
+//! reach — an SSH host, a container, a second shell. What the pane does with that
+//! is [`PaneIntegration`], which the builder announces as it changes: a pane that
+//! has stopped being able to see anything says so instead of going quiet.
 
 // `panic = "abort"` in the release profile means a panic on any thread ends the
 // whole window, so a production panic costs the session rather than one feature.
@@ -28,16 +34,18 @@
 
 pub mod builder;
 pub mod model;
+pub mod nested;
 pub mod parse;
 pub mod query;
 pub mod saved;
 pub mod store;
 
-pub use builder::{BlockBuilder, BlockEvent};
+pub use builder::{BlockBuilder, BlockEvent, PaneIntegration};
 pub use model::{
     Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedDiagnostic, ParsedOutput,
     PathHit, RecentDir, TestSummary,
 };
+pub use nested::{NestedEnvironment, NestedKind};
 pub use query::{BlockFilter, BlockSummary, SortOrder};
 pub use saved::{Parameter, SavedCommand};
 pub use store::{AuditRecord, PromptHit, Store, StoreError};

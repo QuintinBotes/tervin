@@ -8,8 +8,8 @@
 //! `ui/src/lib/ipc.registered.test.ts` is what holds that seam.
 //!
 //! The label is the point of the feature and it is asserted as such: a connection
-//! named "Production (eu-west)" still runs `ssh -t prod`, because the alias is what
-//! `ssh` looks up and the label is Tervin's alone.
+//! named "Production (eu-west)" still runs `ssh` against the alias `prod`, because
+//! the alias is what `ssh` looks up and the label is Tervin's alone.
 
 use block_engine::Store;
 use session_manager::{ConnectionProfile, SessionKind};
@@ -80,8 +80,16 @@ fn a_named_connection_survives_a_restart_and_still_runs_its_alias() {
 
     assert_eq!(row.profile.label, "Production (eu-west)");
     // The label is Tervin's name for it; `ssh` is still given the alias, because
-    // the alias is what `~/.ssh/config` answers to.
-    assert_eq!(preview(&row.spec), "ssh -t prod");
+    // the alias is what `~/.ssh/config` answers to. The marker option is here for
+    // the same reason the whole preview is: it is part of the command, so it is
+    // part of what the row shows.
+    assert_eq!(
+        preview(&row.spec),
+        format!(
+            "ssh -t -o SendEnv={} prod",
+            tervin_core::SSH_INTEGRATION_MARKER
+        )
+    );
     assert!(row.remote, "an SSH connection reaches off this machine");
 }
 

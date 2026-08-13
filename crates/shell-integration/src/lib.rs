@@ -31,6 +31,7 @@ pub mod aliases;
 pub mod completion;
 pub mod help_parse;
 pub mod injection;
+pub mod remote;
 
 pub use aliases::{AppliedAlias, Expansion, ShellAliases};
 pub use completion::{
@@ -38,7 +39,10 @@ pub use completion::{
     CompletionError, CompletionShell, ShellCompletion, ShellCompletions, UndrivableShell,
 };
 pub use help_parse::{fall_back_to_help, help_completions, parse_help, HelpOutcome, HelpParsing};
-pub use injection::{nushell_slot_taken, prepare as prepare_injection, Injection, InjectionMode};
+pub use injection::{
+    nushell_slot_taken, prepare as prepare_injection, Injection, InjectionMode, NestedReach,
+};
+pub use remote::{plan as remote_plan, RemotePlan};
 
 use std::fs;
 use std::io::Write;

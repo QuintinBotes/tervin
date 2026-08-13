@@ -633,11 +633,56 @@ pub fn resolve(kind: &SessionKind, shells: &[ShellProfile], cwd: Option<String>)
 
         SessionKind::Ssh { alias } => LaunchSpec {
             program: "ssh".to_string(),
-            // `-t` forces a TTY so a remote shell is interactive even when the
-            // command line would otherwise suppress it.
-            args: vec!["-t".to_string(), alias.clone()],
+            args: vec![
+                // `-t` forces a TTY so a remote shell is interactive even when the
+                // command line would otherwise suppress it.
+                "-t".to_string(),
+                // Carry the one marker that can tell a shell on the far side it is
+                // inside a Tervin pane.
+                //
+                // `TERM_PROGRAM=Tervin` is set on this `ssh` process and stops
+                // there: `sshd` builds the remote environment from the user's login
+                // files, not from the client's. Every Tervin hook opens by refusing
+                // to run unless `TERM_PROGRAM` says Tervin, so without this a hook
+                // installed on the remote — see `shell_integration::remote` — would
+                // return on its first line for ever.
+                //
+                // `SendEnv` rather than a rewritten command line because the user's
+                // login shell on the far side is theirs to choose; and an `LC_`
+                // name because the shipped `sshd_config` on Debian, Ubuntu, Fedora
+                // and macOS accepts `LC_*` and refuses everything else. A host that
+                // does not accept it loads nothing, and the pane goes on saying
+                // Blocks are not forming — the honest failure rather than a shell
+                // that no longer starts.
+                //
+                // It is a disclosure, and a small one said out loud: the value is a
+                // constant `1` and the name is on the command line the row previews,
+                // so a host learns that this pane is Tervin and nothing else.
+                // Nothing of the user's is read to build it. `SECURITY.md` states it
+                // where the promise about environment variables is made, because a
+                // promise with an exception nobody wrote down is not a promise.
+                //
+                // It goes to every host rather than only to the ones with a recorded
+                // answer, and that is a decision rather than an oversight now that
+                // `remoteIntegrationHosts` exists. A hook installed by hand — copied
+                // from the uninstall row, or put there by a colleague — has no answer
+                // recorded against it, and narrowing would leave exactly that host's
+                // hook loaded and inert with nothing anywhere to explain why. The
+                // failure mode of sending it is one constant reaching a host that
+                // ignores it; the failure mode of withholding it is a feature that
+                // silently does not work.
+                "-o".to_string(),
+                format!("SendEnv={}", tervin_core::SSH_INTEGRATION_MARKER),
+                alias.clone(),
+            ],
             cwd: None,
-            env: Vec::new(),
+            // `SendEnv` sends a variable from `ssh`'s own environment, so it has to
+            // be here as well as on the command line. Both halves are what makes
+            // the marker arrive; either alone is a no-op.
+            env: vec![(
+                tervin_core::SSH_INTEGRATION_MARKER.to_string(),
+                "1".to_string(),
+            )],
             description: format!("SSH to {alias}"),
         },
 
@@ -954,7 +999,70 @@ mod tests {
         );
         assert_eq!(spec.program, "ssh");
         assert!(spec.args.contains(&"-t".to_string()));
-        assert!(spec.args.contains(&"bastion".to_string()));
+        // Last, because everything after the destination is a command to run there.
+        assert_eq!(spec.args.last().map(String::as_str), Some("bastion"));
+    }
+
+    #[test]
+    fn an_ssh_pane_sends_the_marker_a_remote_hook_reads_and_shows_that_it_does() {
+        // Two halves, and each is useless alone: `SendEnv` sends a variable out of
+        // `ssh`'s own environment, so the variable has to be in it. They are
+        // asserted together because a half-applied version of this fails silently —
+        // the remote hook loads nothing and the pane truthfully reports no Blocks,
+        // which is indistinguishable from a host that was never set up.
+        let spec = resolve(
+            &SessionKind::Ssh {
+                alias: "prod".to_string(),
+            },
+            &[],
+            None,
+        );
+        let marker = tervin_core::SSH_INTEGRATION_MARKER;
+
+        assert!(
+            spec.args.contains(&format!("SendEnv={marker}")),
+            "the marker is never sent: {:?}",
+            spec.args
+        );
+        assert!(
+            spec.env.contains(&(marker.to_string(), "1".to_string())),
+            "`ssh` has nothing to send: {:?}",
+            spec.env
+        );
+
+        // And it is on the command line rather than hidden beside it, so the
+        // Connections preview — which renders exactly program plus args — cannot
+        // show one command while another runs.
+        let previewed = std::iter::once(spec.program.clone())
+            .chain(spec.args.iter().cloned())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(previewed, format!("ssh -t -o SendEnv={marker} prod"));
+    }
+
+    #[test]
+    fn nothing_but_the_marker_is_sent_to_a_host() {
+        // The standing rule, at the one place a variable of the user's could be
+        // added by a well-meaning edit: `SendEnv` is a list, and each name on it is
+        // something Tervin decided to disclose to a machine somewhere else.
+        let spec = resolve(
+            &SessionKind::Ssh {
+                alias: "prod".to_string(),
+            },
+            &[],
+            None,
+        );
+        let sent: Vec<&String> = spec
+            .args
+            .iter()
+            .filter(|a| a.starts_with("SendEnv="))
+            .collect();
+        assert_eq!(
+            sent,
+            vec![&format!("SendEnv={}", tervin_core::SSH_INTEGRATION_MARKER)],
+            "a remote host is being told more than that this is Tervin"
+        );
+        assert_eq!(spec.env.len(), 1, "an ssh pane carries {:?}", spec.env);
     }
 
     #[test]
@@ -1124,7 +1232,15 @@ mod tests {
 
         let spec = profile.to_launch(&[]);
         assert_eq!(spec.program, "ssh");
-        assert_eq!(spec.args, vec!["-t".to_string(), "prod".to_string()]);
+        assert_eq!(
+            spec.args,
+            vec![
+                "-t".to_string(),
+                "-o".to_string(),
+                format!("SendEnv={}", tervin_core::SSH_INTEGRATION_MARKER),
+                "prod".to_string(),
+            ]
+        );
         // The name never reaches the command line: `ssh` would look it up as a host.
         assert!(
             !spec.args.iter().any(|a| a.contains("Production")),

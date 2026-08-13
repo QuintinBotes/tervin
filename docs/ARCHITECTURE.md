@@ -213,6 +213,60 @@ first and then restoring `ZDOTDIR`), `--init-file` for bash, `vendor_conf.d` for
 `-NoExit -Command` for pwsh. **It never modifies a file the user owns**, asserted by
 test, and a hook the user sourced themselves is detected so it is not loaded twice.
 
+### A pane's integration state is read from the command line, not inferred from output
+
+The obvious design is to watch for silence: a pane whose OSC 133 marks stop arriving
+has lost the hook. It does not work, because there is no clock in a byte stream. A
+shell sitting at an idle prompt and a shell inside `docker exec` produce the same
+nothing, and any threshold that separates them turns a slow command into a false
+report and a fast hop into a missed one. Nor is there a marker to notice the change
+by: entering SSH or a container shell emits no OSC 7 and no OSC 133 at all, which was
+the assumed signal and the first thing to turn out untrue.
+
+What the shell does state, exactly, is the command it is about to run: `tervin.zsh`
+base64-encodes the submitted line into OSC 7373 `cmd=` at `preexec`, and it reaches
+the builder as `CommandMeta::command`. `block-engine/src/nested.rs` classifies that
+text, so the decision is about something the shell said rather than about something
+Tervin failed to hear. `Some(_)` means the prompt *after* this command belongs to a
+shell Tervin did not launch; `ssh build-server uptime` and `docker exec api ls` are
+deliberately `None`, because the local shell keeps its prompt and the Block around
+them still forms correctly.
+
+The three states are named for how much is known. `Entered` is a hypothesis about a
+command line and is never rendered: an `ssh` may land on a host that already has the
+hook, and the far side's first mark corrects it before anyone had to guess.
+`Unreported` is confirmed — bytes came back from inside that command with no mark
+attached — and it is the state the pane says out loud. A prompt start, or an exit
+status reported for the command that held the prompt, puts it back to `Reporting`;
+both are the mark a shell that is still reporting cannot help sending. There is no
+timer and no threshold in any of it: every transition is driven by a byte or a mark
+that actually arrived.
+
+**OSC 7 deliberately causes no transition, in either direction.** That is the line a
+refactor is most likely to delete, because a directory announcement looks like a
+signal of life. It is not a prompt mark: plenty of shells that will never produce a
+Block emit OSC 7, so reading it as integration would be a capability claimed from
+configuration. The host a pane reports *for* is refreshed by the next mark instead,
+which in the hook's own `precmd` is the very next sequence in the stream. `Block.host`
+therefore comes from OSC 7 alone, and an SSH destination travels as `env.target` and
+never becomes a Block's host.
+
+The remote install is where the "never modifies a file the user owns" sentence above
+needs its qualifier. `ZDOTDIR`, `--init-file` and `vendor_conf.d` all require the
+launch command to be rewritten, which is not available across an `ssh` hop into
+someone's own login shell — so the remote install takes the bargain the explicit
+local *install* already makes (one fenced region in the startup file, a copy of it
+taken first, Tervin's own hook in a directory Tervin owns) and adds consent: the whole
+script is shown before a byte is typed, and it is typed into the prompt the user is
+already sitting at rather than over a connection Tervin opened.
+`shell-integration/src/remote.rs` renders that text and contacts nothing.
+
+What has been driven end to end is a real nested `zsh` — offered the line, taking it,
+and forming Blocks again with the exact command text, in
+`tervin-app/tests/blocks_end_to_end.rs` — and real installs typed at real zsh, fish and
+nushell prompts in `shell-integration/tests/remote_install.rs`. **No test opens an SSH
+connection or starts a container**; `docs/TESTING.md` says what that leaves unobserved.
+
 ## The UI
 
 **State that changes per frame does not live in React.** Scrollback lives inside each

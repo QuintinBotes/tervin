@@ -608,6 +608,24 @@ impl Store {
         Ok(set.into_iter().collect())
     }
 
+    /// Distinct hosts Blocks were recorded on, most recently used first.
+    ///
+    /// Recency rather than alphabetical, unlike [`all_tags`](Self::all_tags): the
+    /// question this filter answers is almost always "the machine I was on an hour
+    /// ago", and a machine name is not something anyone scans a sorted list for.
+    ///
+    /// Empty names are skipped. The column is `NOT NULL`, but a Block recorded before
+    /// OSC 7 had said anything carries `""` — and a filter offering an unnamed machine
+    /// would be a control the user cannot act on.
+    pub fn all_hosts(&self) -> Result<Vec<String>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT host FROM blocks WHERE host != '' GROUP BY host ORDER BY MAX(started_at) DESC",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
+    }
+
     // ---------------------------------------------------------------- events
 
     /// Append an event, storing its raw payload separately.
@@ -1923,6 +1941,96 @@ mod search_tests {
     }
 }
 
+/// Which machine a Block ran on, and getting one machine's Blocks back on their own.
+///
+/// `host` has been on the model and in the filter since Blocks existed; what these
+/// pin down is that the two agree, and that the vocabulary a filter control is built
+/// from is the set of machines actually recorded rather than a list someone typed.
+#[cfg(test)]
+mod host_tests {
+    use super::*;
+
+    /// A finished Block on a named machine, aged so recency is a decided fact rather
+    /// than the order two rows happened to be written in the same millisecond.
+    fn recorded(store: &Store, command: &str, host: &str, minutes_ago: i64) -> Block {
+        let mut block = Block::new(PaneId::new(), SessionId::new(), command, "/proj", host);
+        block.status = BlockStatus::Succeeded;
+        block.started_at = tervin_core::now() - chrono::Duration::minutes(minutes_ago);
+        store.upsert_block(&block).unwrap();
+        block
+    }
+
+    fn commands(store: &Store, host: Option<&str>) -> Vec<String> {
+        store
+            .query_blocks(&BlockFilter {
+                host: host.map(str::to_string),
+                ..Default::default()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|b| b.command)
+            .collect()
+    }
+
+    #[test]
+    fn blocks_from_two_hosts_are_separated_by_the_filter() {
+        let store = Store::open_in_memory().unwrap();
+        recorded(&store, "cargo test", "local", 5);
+        recorded(&store, "systemctl status tervin", "build-server-07", 1);
+
+        assert_eq!(commands(&store, Some("local")), vec!["cargo test"]);
+        assert_eq!(
+            commands(&store, Some("build-server-07")),
+            vec!["systemctl status tervin"]
+        );
+        // No host asked for is every host, not the local one: History without a host
+        // selected is the whole record, which is the point of keeping it.
+        assert_eq!(commands(&store, None).len(), 2);
+        // An exact match, not a prefix. `build-server-0` is a different machine, or no
+        // machine at all, and returning its neighbour's commands would be a lie about
+        // where they ran.
+        assert!(commands(&store, Some("build-server-0")).is_empty());
+    }
+
+    #[test]
+    fn the_host_vocabulary_holds_every_machine_seen_most_recent_first() {
+        let store = Store::open_in_memory().unwrap();
+        recorded(&store, "ls", "local", 90);
+        recorded(&store, "uptime", "build-server-07", 10);
+        // A second Block on the older machine, newer than anything else. The order is
+        // by the most recent Block on each host, so this must move `local` to the
+        // front — grouping that kept the first row seen would leave it behind.
+        recorded(&store, "git status", "local", 1);
+
+        assert_eq!(
+            store.all_hosts().unwrap(),
+            vec!["local".to_string(), "build-server-07".to_string()]
+        );
+    }
+
+    #[test]
+    fn a_block_with_no_host_recorded_offers_nothing_to_filter_by() {
+        // `host` is NOT NULL, so a Block written before OSC 7 said anything carries an
+        // empty string. Offering it as a filter would put a nameless control in the
+        // row that selects a machine nobody can identify.
+        let store = Store::open_in_memory().unwrap();
+        recorded(&store, "echo hi", "", 1);
+        assert!(store.all_hosts().unwrap().is_empty());
+
+        recorded(&store, "echo there", "local", 1);
+        assert_eq!(store.all_hosts().unwrap(), vec!["local".to_string()]);
+    }
+
+    #[test]
+    fn a_fresh_install_has_no_hosts_to_offer() {
+        // What makes the History control render nothing rather than an empty dropdown:
+        // a machine that has never had a remote Block has a one-word vocabulary at
+        // most, and the surface is built to show no control below two.
+        let store = Store::open_in_memory().unwrap();
+        assert!(store.all_hosts().unwrap().is_empty());
+    }
+}
+
 /// Upgrading a database that already exists.
 ///
 /// `CREATE TABLE IF NOT EXISTS` is silent about a table it does not create, so a
@@ -2061,6 +2169,36 @@ mod scrollback_tests {
 
         assert_eq!(store.load_scrollback("pane_1", Some("ssh")).unwrap(), None);
         assert_eq!(store.load_scrollback("pane_1", None).unwrap(), None);
+    }
+
+    #[test]
+    fn an_ssh_panes_output_is_not_returned_to_a_plain_shell_with_the_same_key() {
+        // The other direction, and the one that matters once the hook can be installed
+        // on a remote host: a pane that was `ssh build-server-07` last run holds a local
+        // shell this run, and the remote's output — its prompt, its paths, its hostname —
+        // must not appear in it. Pane ids are reused across runs, so the program is the
+        // only thing standing between the two.
+        //
+        // Carrying the integration marker to a host (spec 04.4) added an *argument* to
+        // `ssh`, not a program, so this key is unchanged by it. Anyone widening the key
+        // to make a restore more forgiving should fail here first.
+        let store = Store::open_in_memory().unwrap();
+        let remote = "build-server-07% systemctl status tervin";
+        store
+            .save_scrollback("pane_1", Some("ssh"), None, remote)
+            .unwrap();
+
+        assert_eq!(store.load_scrollback("pane_1", None).unwrap(), None);
+        assert_eq!(
+            store.load_scrollback("pane_1", Some("/bin/zsh")).unwrap(),
+            None
+        );
+        // And it does still come back to the pane it belongs to. Without this the
+        // refusal above could be a broken restore rather than a guard.
+        assert_eq!(
+            store.load_scrollback("pane_1", Some("ssh")).unwrap(),
+            Some(remote.to_string())
+        );
     }
 
     #[test]

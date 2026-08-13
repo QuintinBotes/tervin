@@ -126,6 +126,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::block_set_tags,
             commands::block_set_note,
             commands::block_tags_all,
+            commands::block_hosts_all,
             // git
             commands::git_status,
             commands::git_diff,
@@ -172,6 +173,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::environment,
             commands::shell_integration_install,
             commands::shell_integration_uninstall,
+            commands::remote_integration_plan,
             commands::aliases_reload,
             commands::alias_expand,
             commands::settings_get,

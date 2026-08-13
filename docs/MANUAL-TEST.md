@@ -510,6 +510,172 @@ diagnostics, the search results.
 - [ ] In a pane opened on a program rather than a shell — or a shell Tervin has
       no hook for — `⌘↑` says once that commands here are not being captured,
       and pressing it again does not stack a second notice.
+- [ ] Run `docker run -it alpine sh` in a pane with a working hook, then press
+      Return a couple of times. The status rail gains "no Blocks", whose tooltip
+      and whose notice both name the command that is running and say no prompt
+      marks have arrived from inside it. `exit` back to your own shell: both the
+      notice and the rail entry are taken back — withdrawn, not dismissed, so the
+      pane can say it again next time. *Automated in jsdom against the real event
+      path; what is manual is that a real container shell produces the
+      transition, which needs a container runtime no test may assume.*
+- [ ] Open an SSH pane to a host that has no Tervin hook. The rail says
+      "no Blocks" from the moment it opens, and its tooltip says what Tervin did
+      — that it installed no hook because the pane was opened to run `ssh` — and
+      not that Blocks are impossible, which nothing on this side can know. Once the
+      remote prompt draws, the sentence is replaced by the one backed by bytes:
+      `ssh …` is running and no prompt marks have arrived from inside it. On a host
+      that *does* have the hook, the first mark takes the rail entry away instead,
+      and no offer is ever raised.
+- [ ] Open a shell from **Connections → Shells** rather than with ⌘T. The rail says
+      nothing at all and Blocks form immediately. *(It used to say "no Blocks" with
+      the tooltip "it was opened to run `/bin/zsh`, not a shell on this machine",
+      which was untrue in both halves and argued against the one repair that would
+      have worked.)*
+
+### Installing the hook on a remote host
+
+*The offer, the three answers and the memory are automated in jsdom
+(`ui/src/app.remote-install.dom.test.tsx`), and what the install text does is
+automated against a real filesystem and typed at real zsh, fish and nushell
+prompts (`crates/shell-integration/tests/remote_install.rs`). **Nobody has yet
+run this end to end against a real host over a real `ssh`** — the two halves are
+each exercised, the join between them is not. Until this box is ticked, that is
+the honest status of the feature.*
+
+- [ ] From a pane with a working hook, type `ssh <a host with no Tervin hook>`.
+      Within a moment of the remote prompt appearing, a sheet asks whether to
+      install the hook there. It names the command that is running, and if
+      `~/.ssh/config` expands the alias it says so and attributes it to the file.
+- [ ] The sheet asks which shell that prompt runs, because nothing on this side
+      can see it. Pick one: the two destination paths and the whole script appear,
+      and **Install** stops being disabled. Read the script — it is the text that
+      will run, not a description of it.
+- [ ] Press **Not now**. Nothing at all is typed into the pane: the remote prompt
+      is exactly as you left it, with no partial line on it.
+- [ ] Do it again and press **Install**. One line goes in and runs; the pane shows
+      `tervin: hook at …, loaded from …`. Run `ls`. **No Block forms, and the rail
+      still says "no Blocks"** — which is what the sheet said would happen before you
+      pressed it, and what the notice repeats after. The shell at that prompt read
+      its startup files before the script ran, and the loader the script wrote
+      returns on its first line until the connection carries `LC_TERVIN`. Anything
+      else here is a bug in the copy, not a bug in the install.
+- [ ] `exit`, then `ssh -o SendEnv=LC_TERVIN <the same host>`. **Now a Block forms,
+      and its host is the remote one rather than this machine.** The "no Blocks" rail
+      entry and its notice are withdrawn by that first prompt mark. *(A hand-typed
+      `ssh` carries nothing of this machine's environment, which is why the flag is
+      needed here and not in the step below.)*
+- [ ] Do the same through the app instead: ⌘⇧O, open that host as an SSH pane.
+      Tervin's own `ssh` passes `-o SendEnv=LC_TERVIN`, so **Blocks form from the
+      first prompt with nothing extra typed**. On a host you have *not* installed on,
+      that pane instead reaches "no Blocks" on its own and raises the same install
+      sheet — with no local pane and no retyped `ssh` involved.
+- [ ] Go to **History**. A host control is now in the filter row — it was absent
+      before, because a machine with only local Blocks has nothing to choose
+      between. Pick the remote name: only the commands that ran there remain, and
+      each row carries the host as a chip. Local rows carry none, since a chip
+      saying `local` on every Block would say nothing. *The filter, the vocabulary
+      and the threshold are automated (`ui/src/components/history.host.dom.test.tsx`
+      and `store::host_tests`); what is manual is that a real remote Block records a
+      real host name rather than this machine's.*
+- [ ] `exit`, `ssh` back to the same host, and you are not asked again — the
+      answer is remembered per host. Settings → Shell integration lists it.
+- [ ] In Settings, press **Uninstall** on that row: the removal script is shown
+      with a Copy button, and Tervin does not open a connection to run it. Copy it,
+      paste it at a prompt on that host, and the fenced block leaves the startup
+      file while the rest of the file is untouched.
+- [ ] Press **Forget** on the row, `ssh` back, and the question is asked again.
+- [ ] Answer **Never for this host** once, and it is never asked again for that
+      host — including from a second pane and after a restart.
+- [ ] `docker exec -it <container> sh` in a pane: the "no Blocks" sentence appears
+      and **no offer does**. Tervin ships no hook for `sh`, so installing one for
+      another shell would not make that prompt report anything.
+- [ ] `docker exec -it <container> bash`, on a container that has bash. The offer
+      appears, and the file it names is `$HOME/.bashrc` — not `.bash_profile`, which
+      an interactive non-login bash never reads. Install, `exit`, then
+      `docker exec -e LC_TERVIN=1 -it <container> bash`: **Blocks form in the
+      container.** Without the `-e` they do not, and the sheet said so before you
+      agreed to it. *(Which file a non-login bash reads is automated against a real
+      `bash -i` in
+      `a_container_install_lands_in_the_file_the_container_shell_reads_and_a_login_one_does_not`;
+      nothing in this repository starts a container, so the `-e` half is only checked
+      here.)*
+- [ ] `ssh <host> bash -c 'sleep 5'`, or `docker exec -it <container> bash -c 'ls'`:
+      **no sentence and no sheet at all.** The command runs and hands the prompt
+      straight back, and a modal question about a host nobody is sitting on used to
+      appear for the length of it — and stayed after the command finished.
+- [ ] `kubectl exec -it <pod> -- sh`: the sentence appears, names the pod, and again
+      no offer does. A pod's filesystem is gone at the next restart, so an install
+      there would be a promise about a machine that will not exist. *The refusal is
+      automated (`is_not_offered_where_writing_a_startup_file_would_be_the_wrong_answer`)
+      and so is reading the pod out of the command line
+      (`kubectl_exec_into_a_pod_is_a_cluster_handoff`). Nothing in this repository
+      has ever run `kubectl`, so what a real pod prompt does is only checked here.*
+- [ ] `sudo -i`, then Return a couple of times: the sentence appears and no offer
+      does. The startup file there belongs to another account, not to the person
+      answering the question. *Automated in the same two places
+      (`sudo_is_a_handoff_only_when_it_ends_at_a_prompt`).*
+- [ ] From a hooked pane, run `ssh <host> uptime` — something that runs elsewhere
+      and comes straight back. **One ordinary Block forms**, with the output and the
+      exit code, and nothing is said about integration at all: the local shell kept
+      its prompt and its hook throughout. This is the case a stricter detector would
+      get wrong, and getting it wrong means a sheet asking to install a hook on a
+      host you were not going to sit on. *Automated as far as the command line
+      (`ssh_running_one_remote_command_leaves_the_local_prompt_in_charge`); that a
+      real round trip still produces exactly one Block is this box.*
+
+### Loading the hook into a second shell in the same pane
+
+*Automated end to end against a real second zsh in
+`crates/tervin-app/tests/blocks_end_to_end.rs`
+(`a_nested_zsh_forms_blocks_again_once_the_hook_is_re_emitted_into_it`), and which
+shells lose the hook at all is measured against real binaries in
+`crates/shell-integration/tests/real_shells.rs`. What is manual here is the sheet
+and the keyboard.*
+
+- [ ] Type `zsh` in a pane with a working hook and press Return a couple of times.
+      A sheet asks whether to load the hook into it. It shows **one line**, not a
+      script, and the path in it is on this machine — an absolute path, not one
+      beginning `$HOME`. It says nothing is installed and no file is written.
+- [ ] Press **Load the hook here**. That line goes in and runs. Run `ls`: a Block
+      forms, with the command text you typed and the right exit code, and the
+      "no Blocks" rail entry is withdrawn.
+- [ ] `exit` back to the first shell and type `zsh` again. You are asked again —
+      nothing was recorded, because nothing was installed. Settings → Shell
+      integration has no row for it.
+- [ ] Do it once more and press **Never for this shell**. Type `zsh` again: no
+      sheet. Settings → Shell integration lists it as a `shell` row with **Forget**
+      and no Uninstall, because there is nothing to uninstall.
+- [ ] In a pane whose own shell is **bash**, type `sh` and run `ls`. **A Block forms
+      and no sheet appears**: a bash pane's hook arrives through `$ENV`, which every
+      child inherits, and `sh` on macOS is a bash in POSIX mode that reads it. Type
+      `bash` there instead and both the sentence and the offer appear, because
+      `--init-file` is an argument and a child never sees one. *Both halves are
+      measured against the real binaries by
+      `a_nested_sh_still_reports_and_a_nested_zsh_does_not`, which is also where the
+      zsh answer above comes from. `Shell::hook_reaches_a_nested_shell` records all
+      five shells and is worth reading before assuming any of this generalises —
+      the mechanism differs per shell, so `sh` inside a **zsh** pane is a different
+      question and nothing has measured it.*
+- [ ] With `nu` installed, type `nu` in a pane with a working hook and run something.
+      **Blocks still form and no sheet appears**: nushell draws its own prompt marks,
+      and there is no one-line offer to make because its `source` resolves at parse
+      time. Then read what those Blocks say they ran — the part that adds the exact
+      command line is Tervin's hook, and it does not load in there. *The signals are
+      measured, from a nushell pane, by
+      `a_nested_fish_finds_the_hook_again_and_a_nested_nushell_is_stopped_by_its_own_guard`,
+      where the cause is the hook's own guard being inherited: in nushell `$env` is
+      the environment. Started from a zsh pane it is a plainer story — the autoload
+      directory was never in that environment to begin with. **Nothing has read the
+      Block row either produces**, so what the command column shows is an open
+      question, and this box is where it gets answered.*
+- [ ] Type `nvm use 20`, or activate a virtualenv, in a pane with a working hook.
+      **Nothing is offered and nothing is said**, and Blocks keep forming: those
+      change the shell that is already running, so the hook that is loaded stays
+      loaded.
+- [ ] Type `nix-shell`: the "no Blocks" sentence appears and no offer does. The
+      command line names no shell, and picking one for you would be a guess about
+      what is at that prompt.
+
 - [ ] Run `sleep 30 && echo done`, open a second tab, and switch to it. The first
       tab's dot turns teal within a second and its tooltip names the command; the
       command is still going when you switch back, rather than having been killed

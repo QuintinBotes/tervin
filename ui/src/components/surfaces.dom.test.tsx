@@ -527,6 +527,21 @@ describe("BlocksPanel", () => {
     expect(container.textContent).not.toContain("ok-command");
   });
 
+  it("names the machine a row ran on, and only when it was not this one", () => {
+    // History can filter by host, so a mixed list has to say which rows are which.
+    // `local` is left off deliberately: OSC 7 names this machine too, and a chip on
+    // every Block saying `local` would carry no information at all.
+    useWorkspace.setState({
+      blocks: [
+        block({ command: "cargo test", host: "local" }),
+        block({ command: "systemctl status tervin", host: "build-server-07" }),
+      ],
+    });
+    const { container } = render(<BlocksPanel />);
+    expect(container.textContent).toContain("build-server-07");
+    expect(container.textContent).not.toContain("local");
+  });
+
   it("survives a preview containing control characters", () => {
     // Output reaches a Block with escape sequences stripped, but a stray byte must not
     // be able to break rendering.

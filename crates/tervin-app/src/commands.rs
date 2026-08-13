@@ -100,7 +100,9 @@
 use crate::state::{AppState, PaneState, ThreadRuntime};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
 use agent_runtime::{AgentProfile, ImportCandidate, ProfileConfig};
-use block_engine::{BlockBuilder, BlockEvent, BlockFilter, BlockSummary};
+use block_engine::{
+    BlockBuilder, BlockEvent, BlockFilter, BlockSummary, NestedKind, PaneIntegration,
+};
 use git_service::{DiffMode, FileDiff, RepoStatus};
 use rules_engine::{ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest, Decision};
 use serde::{Deserialize, Serialize};
@@ -217,28 +219,48 @@ pub async fn pty_spawn(
     let mut integration_active = false;
     let mut integration_note: Option<String> = None;
 
-    if let Some(shell) = shell {
-        // A hook the user sourced themselves already works; injecting on top
-        // would load it twice.
-        let already_sourced = shell_integration::status(shell, &shell_dir).installed;
-        if already_sourced {
+    // A hook the user sourced themselves already works, whatever this pane was
+    // opened to run; injecting on top would load it twice.
+    let already_sourced =
+        shell.is_some_and(|shell| shell_integration::status(shell, &shell_dir).installed);
+
+    // What this pane was opened to run, before injection rewrites any of it. Read
+    // below to decide whether the pane's prompt starts out somewhere Tervin's hook
+    // cannot reach — `ssh` — which is a statement about the command line and has to
+    // be made from the one that was asked for.
+    let launch_argv: Vec<String> = std::iter::once(config.program.clone())
+        .chain(config.args.iter().cloned())
+        .collect();
+
+    if already_sourced {
+        integration_active = true;
+    } else if let Some(shell) = shell.filter(|_| injectable_launch(&request.program, &launch_argv))
+    {
+        let injection =
+            shell_integration::prepare_injection(shell, &shell_dir, state.injection_mode());
+        if let Some(reason) = &injection.unavailable {
+            integration_note = Some(reason.clone());
+        } else if injection.is_active() {
             integration_active = true;
-        } else if request.program.is_none() {
-            // Only for a shell Tervin launched as a shell. A managed command or an
-            // SSH session is not ours to reconfigure.
-            let injection =
-                shell_integration::prepare_injection(shell, &shell_dir, state.injection_mode());
-            if let Some(reason) = &injection.unavailable {
-                integration_note = Some(reason.clone());
-            } else if injection.is_active() {
-                integration_active = true;
-                // `apply_args` owns the ordering: `--init-file` has to precede
-                // the shell's own arguments and PowerShell's `-Command` has to
-                // follow them, because it consumes everything after itself.
-                config.args = injection.apply_args(&config.args);
-                config.env.extend(injection.env);
-            }
+            // `apply_args` owns the ordering: `--init-file` has to precede
+            // the shell's own arguments and PowerShell's `-Command` has to
+            // follow them, because it consumes everything after itself.
+            config.args = injection.apply_args(&config.args);
+            config.env.extend(injection.env);
         }
+    } else if let Some(program) = &request.program {
+        // A managed command — `ssh`, tmux, a serial line, an agent CLI — is not
+        // Tervin's to reconfigure, so nothing was injected and no hook is claimed.
+        // What that costs is not knowable from here: `ssh` reaches a shell whose rc
+        // files Tervin has never seen, and the far side either loads a hook or does
+        // not. So this states what Tervin did, and leaves the outcome to
+        // `pane://integration`, which reports what the byte stream actually shows.
+        //
+        // Said at all because the alternative was silence: this branch used to leave
+        // the note `None`, and the pane filled the gap with "Tervin has no shell hook
+        // for this shell" — wrong twice over an SSH pane, because there is a hook and
+        // the shell in question is on another machine.
+        integration_note = Some(managed_command_note(program));
     }
 
     // Per-pane Block assembly.
@@ -249,6 +271,18 @@ pub async fn pty_spawn(
         state.spill_dir.clone(),
     );
     builder.set_thread(request.thread_id.clone().map(ThreadId::from_external));
+    // A pane opened *as* a handoff has no local shell to bracket anything, so the
+    // only statement of where its prompt is comes from the command it was started
+    // with. Without this an SSH pane could never reach `unreported`, and the app's
+    // own connect path was the one route that was never offered the remote install —
+    // the user had to know to open a local pane and retype `ssh host` by hand.
+    //
+    // Only where Tervin injected nothing. A pane that got the hook is reporting, and
+    // a `zsh` profile launched by name would otherwise be read as a subshell handoff
+    // for the moment before its first mark arrives.
+    if !integration_active {
+        builder.set_launch_command(&launch_argv);
+    }
     builder.set_project(
         std::path::Path::new(&cwd)
             .file_name()
@@ -317,6 +351,46 @@ pub async fn pty_spawn(
         integration_installed: integration_active,
         integration_note,
     })
+}
+
+/// Whether this launch is a shell Tervin may rewrite the arguments of.
+///
+/// `Shell::detect` answers a question about a *name*, and injection needs one about a
+/// launch. Three cases, and the middle one is the repair:
+///
+/// - No `program`: the ordinary login shell, which Tervin composed itself.
+/// - A `program` that ends at a prompt: `Connections → Shells` resolves a profile to
+///   `/bin/zsh` and puts it on the pane as `program`. That used to be read as a
+///   managed command, so injection was skipped and the pane was told it "was opened
+///   to run `/bin/zsh`, not a shell on this machine" — false in both halves, and it
+///   argued against the one repair that would have worked.
+/// - A `program` that does not: `bash -c 'make'` and `sh deploy.sh` name a shell and
+///   run one thing. Injection adds `--init-file` and `-i`, which would make a launch
+///   interactive that must not be.
+///
+/// The third case is decided by `nested::classify_argv` rather than by a rule spelled
+/// out again here, because it is the same question the pane's own integration state
+/// asks about the same argv, and two spellings of it would eventually disagree.
+fn injectable_launch(program: &Option<String>, launch_argv: &[String]) -> bool {
+    if program.is_none() {
+        return true;
+    }
+    matches!(
+        block_engine::nested::classify_argv(launch_argv),
+        Some(env) if env.kind == block_engine::NestedKind::Subshell
+    )
+}
+
+/// What a pane opened to run a command is told about its shell hook.
+///
+/// Deliberately a statement about Tervin's own action and nothing else. Whether
+/// Blocks form in a pane running `ssh` is a fact about a machine this process has
+/// never contacted, and a note that answered it here would be guessing; the answer
+/// arrives later, from bytes, on `pane://integration`.
+fn managed_command_note(program: &str) -> String {
+    format!(
+        "Tervin did not install its shell hook in this pane: it was opened to run `{program}`, not a shell on this machine. Blocks form here only if whatever that reaches reports prompt boundaries itself."
+    )
 }
 
 /// Answer a program's light/dark question, and remember whether it wants updates.
@@ -534,6 +608,19 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 );
             }
 
+            BlockEvent::IntegrationChanged { pane_id, state } => {
+                // Named by pane for the reason `pane://cwd` is: the pane component is
+                // the one place that holds both this id and the one the UI gave the
+                // pane before its shell existed.
+                //
+                // Emitted synchronously, unlike the store writes above. These states
+                // describe one pane over time — a guess, its confirmation, and the
+                // recovery — and a thread each could deliver them in an order that
+                // never happened, leaving a pane that has come back saying it is
+                // still blind.
+                let _ = app.emit("pane://integration", integration_payload(&pane_id, &state));
+            }
+
             BlockEvent::ClipboardReadRefused {
                 pane_id,
                 host,
@@ -553,6 +640,66 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
             }
         }
     }
+}
+
+/// What the UI is told when a pane's view of its shell changes.
+///
+/// Flat, and with each state's own fields, so a consumer reads one shape rather
+/// than unwrapping a tagged union it has to keep in step with Rust.
+///
+/// The two names for a destination are kept apart on purpose. `target` is the
+/// token a person typed, which is a claim; `configuredTarget` is what
+/// `~/.ssh/config` says that alias means, which is a claim by a file. Neither is
+/// an observation of a machine, and neither may be shown where `host` is shown —
+/// `host` comes from OSC 7, from a shell that is actually running.
+fn integration_payload(pane_id: &PaneId, state: &PaneIntegration) -> serde_json::Value {
+    // Resolved here rather than in the Block engine, which has no business reading
+    // the user's SSH config, and behind a seam so the shape below can be asserted
+    // against a config that is not this machine's — `SshConfig::load` reads the
+    // developer's own `~/.ssh/config`, and a test written against that would be
+    // asserting their infrastructure.
+    integration_payload_with(pane_id, state, |alias| {
+        session_manager::SshConfig::load()
+            .get(alias)
+            .map(|host| host.target())
+    })
+}
+
+fn integration_payload_with(
+    pane_id: &PaneId,
+    state: &PaneIntegration,
+    configured_target: impl Fn(&str) -> Option<String>,
+) -> serde_json::Value {
+    let (label, env, command) = match state {
+        PaneIntegration::Reporting { host } => {
+            return serde_json::json!({
+                "paneId": pane_id.as_str(),
+                "state": "reporting",
+                "host": host,
+            });
+        }
+        PaneIntegration::Entered { env, command } => ("entered", env, command),
+        PaneIntegration::Unreported { env, command } => ("unreported", env, command),
+    };
+
+    // Only for an alias the config actually names — an invented expansion would be
+    // worse than none. One small file read, on entering an SSH session rather than
+    // per chunk, which is why it can sit on the pump thread the ordering above
+    // depends on.
+    let configured = match env.kind {
+        NestedKind::Ssh => env.target.as_deref().and_then(configured_target),
+        _ => None,
+    };
+
+    serde_json::json!({
+        "paneId": pane_id.as_str(),
+        "state": label,
+        "kind": env.kind,
+        "target": env.target,
+        "configuredTarget": configured,
+        "shell": env.shell,
+        "command": command,
+    })
 }
 
 /// Send user input to a pane.
@@ -679,6 +826,17 @@ pub async fn block_set_note(
 pub async fn block_tags_all(state: State<'_, Arc<AppState>>) -> Result<Vec<String>> {
     let store = state.store.clone();
     blocking(move || store.all_tags().map_err(CommandError::from)).await
+}
+
+/// The machines Blocks have been recorded on, most recent first.
+///
+/// The vocabulary History builds its host filter from. It comes from what was
+/// recorded rather than from the SSH config: a host in `~/.ssh/config` that nothing
+/// has ever run on would be a filter with no answer behind it.
+#[tauri::command]
+pub async fn block_hosts_all(state: State<'_, Arc<AppState>>) -> Result<Vec<String>> {
+    let store = state.store.clone();
+    blocking(move || store.all_hosts().map_err(CommandError::from)).await
 }
 
 // ============================================================ git
@@ -2026,6 +2184,125 @@ pub async fn shell_integration_install(shell: Shell) -> Result<shell_integration
 #[tauri::command]
 pub async fn shell_integration_uninstall(shell: Shell) -> Result<bool> {
     blocking(move || shell_integration::uninstall(shell).map_err(CommandError::from)).await
+}
+
+/// What installing the hook on the far side of a live pane would do, and the bytes
+/// that would do it.
+///
+/// Both halves cross, and they are different kinds of text. `install_script` is
+/// what runs, and it is what the sheet shows for consent — paths, the fence, the
+/// hook, and the sentence saying nothing else on that host is read or changed.
+/// `install_text` is what Tervin types into the pane: the same script carried as
+/// one encoded line, because the prompt it is handed to belongs to a shell nobody
+/// here has identified. `shell_integration::remote::carried` is where that choice
+/// is argued, and `the_line_typed_into_a_pane_decodes_to_the_script_that_was_shown`
+/// is what stops the two from ever describing different installs.
+#[derive(Debug, Serialize)]
+pub struct RemoteIntegrationPlan {
+    pub shell: Shell,
+    /// Where the hook lands, with `$HOME` left for the remote to expand.
+    pub script_path: String,
+    /// The startup file the loader goes into. For bash this names a choice
+    /// between three files rather than one path, in those words.
+    pub rc_path: String,
+    /// The install, as `sh` — the text shown before anything is sent.
+    pub install_script: String,
+    /// The exact reverse, as `sh`.
+    pub uninstall_script: String,
+    /// The bytes typed into the pane to run the install there, newline included.
+    pub install_text: String,
+    /// The bytes typed into the pane to take it back off.
+    pub uninstall_text: String,
+    /// Where this shell's hook already is, on **this** machine.
+    ///
+    /// Nothing about the remote, and never sent to one. A second shell started
+    /// at a pane's own prompt — `zsh`, `exec bash`, `nix-shell` — is running on
+    /// this disk, under this process's `TERM_PROGRAM`, so there is nothing to
+    /// install: the whole repair is to read the file the pane's first shell
+    /// already read.
+    pub local_script_path: String,
+    /// The line that reads it, or `None` for a shell that takes no line.
+    ///
+    /// `None` is nushell and nushell alone, for the reason
+    /// `nushell_is_never_offered_a_line_it_cannot_guard` gives: `source`
+    /// resolves while parsing, so a line naming a file is a startup error rather
+    /// than a no-op if the file has moved. A nested nushell is also the one that
+    /// keeps forming Blocks without the hook — see
+    /// `Shell::hook_reaches_a_nested_shell` — so there is nothing being withheld
+    /// here that anybody needs.
+    pub local_loader: Option<String>,
+    /// What still has to be true before the hook this install writes will load.
+    ///
+    /// The other half of the install, and the half that used to go unsaid: writing
+    /// the file is not the capability. Generated by `remote::RemotePlan` beside the
+    /// loader it describes rather than written into the sheet, so the sentence and
+    /// the mechanism cannot drift apart.
+    pub marker_requirement: String,
+}
+
+/// Where a remote install is being offered, as the pane's own event named it.
+///
+/// Only the two the offer is ever raised for. It decides which startup file the
+/// install writes — `docker exec -it api bash` reads `$HOME/.bashrc` and none of the
+/// login files an `ssh` bash reads — and which of the two true sentences about the
+/// marker is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteDestination {
+    Ssh,
+    Container,
+}
+
+impl RemoteDestination {
+    fn entry(self) -> shell_integration::remote::RemoteEntry {
+        use shell_integration::remote::RemoteEntry;
+        match self {
+            // `ssh host` runs the far side's shell as a login shell.
+            Self::Ssh => RemoteEntry::Login,
+            // `docker exec -it api bash` runs it interactive and non-login.
+            Self::Container => RemoteEntry::Interactive,
+        }
+    }
+}
+
+/// Render the remote install for one shell. Nothing here connects or writes.
+///
+/// Synchronous and free of I/O: `remote::plan` reads no file and contacts no host,
+/// which is the property that lets a sheet render the whole install before the user
+/// has agreed to any of it.
+///
+/// `destination` is what the pane said it was handed to. `None` is the Settings row,
+/// which is showing the *uninstall* for an answer already recorded and has no live
+/// pane to ask — and there `Login` is the right default because it is what an SSH
+/// host, the only destination whose answer outlives its pane, was installed as.
+#[tauri::command]
+pub fn remote_integration_plan(
+    shell: Shell,
+    destination: Option<RemoteDestination>,
+) -> RemoteIntegrationPlan {
+    let entry = destination.map_or(shell_integration::remote::RemoteEntry::Login, |d| d.entry());
+    let plan = shell_integration::remote::plan(shell, entry);
+    // Where `write_all_scripts` put the hook at startup, which is the same
+    // directory injection reads from — so a line built here names a file that is
+    // already on disk rather than one this command would have to write.
+    let local_script = tervin_core::paths::shell_dir().join(shell.script_name());
+    RemoteIntegrationPlan {
+        shell,
+        script_path: plan.script_path().to_string(),
+        rc_path: plan.rc_path().to_string(),
+        install_script: plan.install_script(),
+        uninstall_script: plan.uninstall_script(),
+        install_text: plan.install_command(),
+        uninstall_text: plan.uninstall_command(),
+        local_script_path: local_script.display().to_string(),
+        marker_requirement: plan.marker_requirement(),
+        local_loader: match shell.mechanism() {
+            shell_integration::InstallMechanism::SourceLine => {
+                Some(shell.source_line(&local_script))
+            }
+            shell_integration::InstallMechanism::VendorAutoload => None,
+        },
+    }
 }
 
 /// Re-read aliases, for the settings pane's refresh action.
@@ -3942,6 +4219,361 @@ mod tests {
                 "{} did not reach the renderer",
                 String::from_utf8_lossy(marker).escape_debug()
             );
+        }
+    }
+
+    #[test]
+    fn a_pane_running_ssh_is_not_told_that_tervin_lacks_a_hook_for_its_shell() {
+        // The note this replaces did not exist: `pty_spawn` returned `None` for every
+        // managed command, and `TerminalPane` filled the silence with "Tervin has no
+        // shell hook for this shell" — which over `ssh` is wrong about both halves.
+        // There is a hook for zsh, and the shell being described is on another machine.
+        let note = managed_command_note("ssh");
+
+        assert!(
+            note.contains("`ssh`"),
+            "the note does not say what was run: {note}"
+        );
+        assert!(
+            !note.contains("no shell hook"),
+            "a pane running a command is still being told Tervin has no hook: {note}"
+        );
+        // And it stops short of the claim it is not in a position to make. Whether
+        // Blocks form on the far side is settled by a mark arriving, not here.
+        assert!(
+            !note.contains("will not be captured"),
+            "the note decides an outcome it cannot observe: {note}"
+        );
+    }
+
+    /// What a pane's integration state looks like by the time the UI sees it.
+    ///
+    /// The claims are about the boundary rather than the state machine — the
+    /// builder's own tests own that — and the boundary is where a name from a
+    /// command line could quietly become a name for a machine.
+    mod integration_events {
+        use super::*;
+        use block_engine::{NestedEnvironment, NestedKind};
+
+        fn ssh_to(alias: &str) -> NestedEnvironment {
+            NestedEnvironment {
+                kind: NestedKind::Ssh,
+                target: Some(alias.to_string()),
+                shell: None,
+            }
+        }
+
+        /// A config that names one host, parsed from text rather than read from the
+        /// machine running the test.
+        fn config() -> session_manager::SshConfig {
+            session_manager::SshConfig::parse_str(
+                "Host build-server\n  HostName 10.0.0.5\n  User deploy\n",
+            )
+        }
+
+        fn payload(state: &PaneIntegration) -> serde_json::Value {
+            integration_payload_with(&PaneId::new(), state, |alias| {
+                config().get(alias).map(|host| host.target())
+            })
+        }
+
+        #[test]
+        fn a_host_named_only_by_a_command_line_never_reaches_the_ui_as_a_host() {
+            // The whole reason these are different fields. `ssh buidl-server` — with
+            // the typo — is a machine that was never contacted, and if a pane could
+            // report it as its host then a Block, a clipboard grant and the status
+            // rail would all name it.
+            let event = payload(&PaneIntegration::Unreported {
+                env: ssh_to("build-server"),
+                command: "ssh build-server".to_string(),
+            });
+
+            assert_eq!(event["state"], "unreported");
+            assert_eq!(event["kind"], "ssh");
+            assert_eq!(event["target"], "build-server");
+            assert!(
+                event.get("host").is_none(),
+                "a command line's destination was published as the pane's host: {event}"
+            );
+        }
+
+        #[test]
+        fn an_alias_is_expanded_from_the_config_only_when_the_config_names_it() {
+            let known = payload(&PaneIntegration::Entered {
+                env: ssh_to("build-server"),
+                command: "ssh build-server".to_string(),
+            });
+            assert_eq!(known["state"], "entered");
+            // What `ssh build-server` would connect to, said by the user's own file
+            // and labelled as coming from it.
+            assert_eq!(known["configuredTarget"], "deploy@10.0.0.5");
+            // And the typed token is still there, unreplaced: it is what the person
+            // will recognise, and what they would have to correct.
+            assert_eq!(known["target"], "build-server");
+
+            let unknown = payload(&PaneIntegration::Entered {
+                env: ssh_to("staging"),
+                command: "ssh staging".to_string(),
+            });
+            assert!(
+                unknown["configuredTarget"].is_null(),
+                "an expansion was invented for a host the config does not name: {unknown}"
+            );
+        }
+
+        #[test]
+        fn a_pane_that_is_reporting_names_the_machine_a_shell_told_it_about() {
+            let event = payload(&PaneIntegration::Reporting {
+                host: "build-server-07".to_string(),
+            });
+            assert_eq!(event["state"], "reporting");
+            assert_eq!(event["host"], "build-server-07");
+            // Nothing from a command line survives into this state: the pane can see
+            // again, and what it can see is all it says.
+            assert!(event.get("target").is_none(), "{event}");
+            assert!(event.get("command").is_none(), "{event}");
+        }
+
+        #[test]
+        fn a_container_shell_is_reported_without_ever_asking_the_ssh_config() {
+            // `docker exec -it api sh` names a container. Resolving that through
+            // `~/.ssh/config` would be reading the wrong file for the wrong name, and
+            // any answer it produced would be a coincidence.
+            let event = integration_payload_with(
+                &PaneId::new(),
+                &PaneIntegration::Unreported {
+                    env: NestedEnvironment {
+                        kind: NestedKind::Container,
+                        target: Some("build-server".to_string()),
+                        shell: Some("sh".to_string()),
+                    },
+                    command: "docker exec -it build-server sh".to_string(),
+                },
+                |_| panic!("the SSH config was consulted for a container"),
+            );
+            assert_eq!(event["kind"], "container");
+            assert_eq!(event["shell"], "sh");
+            assert!(event["configuredTarget"].is_null());
+        }
+    }
+
+    /// The remote install as it crosses to the interface.
+    ///
+    /// `shell-integration` owns what the text does — its tests run it against a real
+    /// filesystem and type it at real prompts. What can only go wrong here is the
+    /// pairing: a field that shows one thing while the button beside it sends
+    /// another.
+    mod injection_choice {
+        use super::*;
+
+        fn argv(line: &str) -> Vec<String> {
+            line.split_whitespace().map(str::to_string).collect()
+        }
+
+        #[test]
+        fn a_shell_opened_from_connections_is_injected_into_like_any_other_shell() {
+            // The pane whose status rail said "no Blocks" with the tooltip "it was
+            // opened to run `/bin/zsh`, not a shell on this machine" — untrue twice
+            // over, and it pointed the user at a remote that does not exist while the
+            // real cause was Tervin declining to inject.
+            for line in [
+                "/bin/zsh",
+                "/bin/zsh -l",
+                "/opt/homebrew/bin/fish",
+                "bash -l",
+            ] {
+                assert!(
+                    injectable_launch(&Some(argv(line)[0].clone()), &argv(line)),
+                    "{line} was treated as a managed command"
+                );
+            }
+            // The ordinary login shell, which names no program at all.
+            assert!(injectable_launch(&None, &argv("/bin/zsh -l")));
+        }
+
+        #[test]
+        fn a_shell_that_runs_one_command_is_not_made_interactive_to_inject_into_it() {
+            // Injection adds `--init-file` and `-i`. A pane opened to run `bash -c
+            // 'make deploy'` has to stay non-interactive: it runs one thing and exits,
+            // and there is no prompt for a hook to bracket anyway.
+            for line in ["bash -c make", "sh deploy.sh", "zsh -lc cargo"] {
+                assert!(
+                    !injectable_launch(&Some(argv(line)[0].clone()), &argv(line)),
+                    "{line} would have been made interactive"
+                );
+            }
+        }
+
+        #[test]
+        fn a_program_that_is_not_a_shell_is_never_a_launch_to_rewrite() {
+            // Belt and braces: `Shell::detect` already answers `None` for these, and
+            // this is the second half of the same refusal. `ssh` in particular must
+            // reach the arm that says what Tervin did rather than one that reconfigures
+            // someone else's program.
+            for line in ["ssh -t build-server", "tmux new-session", "claude"] {
+                assert!(!injectable_launch(
+                    &Some(argv(line)[0].clone()),
+                    &argv(line)
+                ));
+            }
+        }
+    }
+
+    mod remote_plan {
+        use super::*;
+
+        /// Every plan the sheet can render: five shells against both destinations it
+        /// is ever raised for, plus the Settings row, which has no live pane.
+        fn every_offer() -> Vec<(Shell, Option<RemoteDestination>)> {
+            shell_integration::ALL_SHELLS
+                .into_iter()
+                .flat_map(|shell| {
+                    [
+                        (shell, Some(RemoteDestination::Ssh)),
+                        (shell, Some(RemoteDestination::Container)),
+                        (shell, None),
+                    ]
+                })
+                .collect()
+        }
+
+        #[test]
+        fn a_container_install_is_rendered_for_the_shell_a_container_exec_starts() {
+            // The destination is not decoration on the way through: `docker exec -it
+            // api bash` starts an interactive non-login bash, which reads `.bashrc`
+            // and none of the three login files. Sent the login plan, the install
+            // wrote files into someone's container that nothing in it would open.
+            let container =
+                remote_integration_plan(Shell::Bash, Some(RemoteDestination::Container));
+            assert_eq!(container.rc_path, "$HOME/.bashrc");
+            assert!(container.install_script.contains("$HOME/.bashrc"));
+
+            let host = remote_integration_plan(Shell::Bash, Some(RemoteDestination::Ssh));
+            assert!(host.rc_path.contains(".bash_profile"));
+
+            // And the Settings row, which is showing an uninstall for an answer
+            // recorded against a host, gets the host's answer.
+            let remembered = remote_integration_plan(Shell::Bash, None);
+            assert_eq!(remembered.rc_path, host.rc_path);
+        }
+
+        #[test]
+        fn every_plan_says_what_the_install_alone_will_not_do() {
+            // The honesty rule at the point where it is easiest to break: an install
+            // that reports success and a prompt that goes on not reporting look
+            // identical from the pane. Both facts have to reach the sheet — the
+            // session at this prompt does not change, and the hook stays inert until
+            // a connection carries the marker.
+            for (shell, destination) in every_offer() {
+                let plan = remote_integration_plan(shell, destination);
+                assert!(
+                    plan.marker_requirement
+                        .contains(tervin_core::SSH_INTEGRATION_MARKER),
+                    "{} does not carry the requirement across: {}",
+                    shell.name(),
+                    plan.marker_requirement
+                );
+            }
+        }
+
+        #[test]
+        fn the_bytes_sent_to_install_are_the_install_and_not_the_uninstall() {
+            // A transposition here reads correctly in every review — both fields are
+            // long shell scripts — and removes the hook from a host the user just
+            // agreed to add it to.
+            for (shell, destination) in every_offer() {
+                let plan = remote_integration_plan(shell, destination);
+                let carried = |line: &str| {
+                    use base64::Engine as _;
+                    let payload = line.split('\'').nth(1).expect("the payload is quoted");
+                    String::from_utf8(
+                        base64::engine::general_purpose::STANDARD
+                            .decode(payload)
+                            .expect("the payload is base64"),
+                    )
+                    .expect("the payload is text")
+                };
+
+                assert_eq!(
+                    carried(&plan.install_text),
+                    plan.install_script,
+                    "{} sends something other than the install it shows",
+                    shell.name()
+                );
+                assert_eq!(
+                    carried(&plan.uninstall_text),
+                    plan.uninstall_script,
+                    "{} sends something other than the uninstall it shows",
+                    shell.name()
+                );
+            }
+        }
+
+        #[test]
+        fn the_paths_shown_beside_the_script_are_paths_the_script_writes() {
+            // The sheet names two destinations above four kilobytes of shell, and
+            // nobody reads the shell to check them. They are the same strings.
+            for (shell, destination) in every_offer() {
+                let plan = remote_integration_plan(shell, destination);
+                assert!(
+                    plan.install_script.contains(&plan.script_path),
+                    "{} names a hook path its install does not write: {}",
+                    shell.name(),
+                    plan.script_path
+                );
+                assert!(
+                    plan.install_script.contains(&plan.rc_path),
+                    "{} names a startup file its install does not open: {}",
+                    shell.name(),
+                    plan.rc_path
+                );
+                // Nothing resolved on this machine: the remote expands `$HOME`, and a
+                // path answered here would point at the keyboard rather than the host.
+                assert!(!plan.script_path.starts_with('/'), "{}", plan.script_path);
+            }
+        }
+
+        #[test]
+        fn the_line_offered_to_a_local_subshell_names_a_file_on_this_machine() {
+            // The same struct carries a path for a machine nothing has contacted and
+            // a path on this disk, and the two are one character apart in a sheet.
+            // Handing a subshell the remote one would name `$HOME/.local/share/...`,
+            // which the local shell would expand to a file that is not there — and
+            // `[ -f ]` makes that silent, so the prompt would simply go on not
+            // reporting with no error anywhere.
+            for (shell, destination) in every_offer() {
+                let plan = remote_integration_plan(shell, destination);
+                assert!(
+                    plan.local_script_path.starts_with('/')
+                        && plan.local_script_path.ends_with(shell.script_name()),
+                    "{}'s local hook is not an absolute path to its own script: {}",
+                    shell.name(),
+                    plan.local_script_path
+                );
+                match &plan.local_loader {
+                    Some(line) => {
+                        assert!(
+                            line.contains(&plan.local_script_path),
+                            "{}'s loader does not name the local hook: {line}",
+                            shell.name()
+                        );
+                        assert!(
+                            !line.contains("$HOME"),
+                            "{} would hand a local shell a path only the remote can expand: \
+                             {line}",
+                            shell.name()
+                        );
+                    }
+                    // nushell, and only nushell — the shell that takes no line and
+                    // also the one whose nested prompt still forms Blocks.
+                    None => assert_eq!(
+                        shell.mechanism(),
+                        shell_integration::InstallMechanism::VendorAutoload,
+                        "{} is offered no loader and has no reason not to be",
+                        shell.name()
+                    ),
+                }
+            }
         }
     }
 }

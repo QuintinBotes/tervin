@@ -10,7 +10,7 @@
 //! this one proves they compose, and that injection reaches a shell that was
 //! never configured for Tervin.
 
-use block_engine::{BlockBuilder, BlockEvent, BlockStatus};
+use block_engine::{BlockBuilder, BlockEvent, BlockStatus, NestedKind, PaneIntegration};
 use shell_integration::{InjectionMode, Shell};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -137,6 +137,24 @@ struct Injected {
 
 /// Open an unconfigured shell with automatic injection, exactly as a pane does.
 fn injected_shell(shell_program: &str, shell: Shell) -> Injected {
+    injected_shell_in(shell_program, shell, None)
+}
+
+/// The same, with somewhere other than `$HOME` standing in for the user's own zsh
+/// configuration.
+///
+/// Every test but one leaves this alone, because sourcing the real rc files is
+/// half of what they claim: injection has to survive a machine with oh-my-zsh on
+/// it. The exception is the nested-shell test, whose subject is what a *second*
+/// shell in the pane inherits — and on a contributor whose own `.zshrc` sources
+/// the hook, a nested zsh legitimately keeps reporting, so the loss it asserts
+/// would not exist there and the test would be asserting the machine rather than
+/// the product.
+fn injected_shell_in(
+    shell_program: &str,
+    shell: Shell,
+    user_zdotdir: Option<&std::path::Path>,
+) -> Injected {
     let scratch = Scratch::new("inject");
     let spill = Scratch::new("spill");
 
@@ -161,6 +179,13 @@ fn injected_shell(shell_program: &str, shell: Shell) -> Injected {
     args.extend(config.args.clone());
     config.args = args;
     config.env.extend(injection.env.clone());
+    // After the injection's own value, because the last assignment wins and this is
+    // the override.
+    if let Some(dir) = user_zdotdir {
+        config
+            .env
+            .push(("TERVIN_USER_ZDOTDIR".to_string(), dir.display().to_string()));
+    }
     config.cols = 100;
     config.rows = 30;
 
@@ -703,6 +728,387 @@ fn an_unconfigured_bash_produces_blocks_after_injection() {
     }
     assert_eq!(blocks[0].command.trim(), "echo tervin-bash-block");
     assert_eq!(blocks[0].exit_code, Some(0));
+}
+
+/// How long a nested shell must stay silent before it is treated as ready.
+///
+/// Everywhere else in this file waits for an exact marker, because guessing at a
+/// shell's readiness is what made it flaky. A shell with no hook has no marker to
+/// give — that absence is the whole subject of the test below — so this waits on
+/// the shell's own behaviour instead: a zsh that has produced nothing for half a
+/// second has finished sourcing the user's rc, drawn its prompt, and started the
+/// line editor whose `tcsetattr` flush is what eats input typed too early.
+///
+/// Half a second is roughly thirty times the 17ms gap measured between writes of
+/// one prompt in this file, and it is a floor on the test's cost rather than a
+/// ceiling on the shell's, so a slow machine loses nothing by it.
+const NESTED_QUIET: Duration = Duration::from_millis(500);
+
+/// Everything a pane reported while a nested shell had it.
+#[derive(Default)]
+struct Seen {
+    integration: Vec<PaneIntegration>,
+    finished: Vec<block_engine::Block>,
+    /// Raw output, lossily. A test needs this to tell "the command ran" from "the
+    /// line editor echoed what was typed", which look identical in a Block list
+    /// that is empty for both.
+    text: String,
+}
+
+fn absorb(chunk: &terminal_core::PtyChunk, builder: &mut BlockBuilder, seen: &mut Seen) {
+    seen.text.push_str(&String::from_utf8_lossy(&chunk.bytes));
+    for event in builder.consume(chunk) {
+        match event {
+            BlockEvent::Finished(block) => seen.finished.push(block),
+            BlockEvent::IntegrationChanged { state, .. } => seen.integration.push(state),
+            _ => {}
+        }
+    }
+}
+
+/// The shell died. Keep whatever the builder closes on its way out, so a test that
+/// then finds no Block says the shell exited rather than blaming the pipeline.
+fn absorb_exit(exit_code: Option<i32>, builder: &mut BlockBuilder, seen: &mut Seen) {
+    for event in builder.on_session_end(exit_code) {
+        if let BlockEvent::Finished(block) = event {
+            seen.finished.push(block);
+        }
+    }
+}
+
+/// Drain until the pane has said something specific, or the deadline passes.
+fn drain(
+    rx: &mpsc::Receiver<PtyEvent>,
+    builder: &mut BlockBuilder,
+    seen: &mut Seen,
+    window: Duration,
+    done: impl Fn(&Seen) -> bool,
+) {
+    let deadline = Instant::now() + window;
+    while Instant::now() < deadline && !done(seen) {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(PtyEvent::Chunk(chunk)) => absorb(&chunk, builder, seen),
+            Ok(PtyEvent::Exited { exit_code, .. }) => {
+                absorb_exit(exit_code, builder, seen);
+                return;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
+/// Drain until the pane stops producing output — see [`NESTED_QUIET`].
+fn drain_until_quiet(rx: &mpsc::Receiver<PtyEvent>, builder: &mut BlockBuilder, seen: &mut Seen) {
+    let deadline = Instant::now() + TIMEOUT;
+    while Instant::now() < deadline {
+        match rx.recv_timeout(NESTED_QUIET) {
+            Ok(PtyEvent::Chunk(chunk)) => absorb(&chunk, builder, seen),
+            Ok(PtyEvent::Exited { exit_code, .. }) => {
+                absorb_exit(exit_code, builder, seen);
+                return;
+            }
+            // Silence, which is the answer this was waiting for, or a channel that
+            // has nothing left to give.
+            Err(_) => return,
+        }
+    }
+}
+
+/// The end of a byte stream, for a failure message that has to show terminal output.
+fn tail(text: &str) -> String {
+    let cut = text.char_indices().rev().nth(300).map_or(0, |(i, _)| i);
+    text[cut..].to_string()
+}
+
+#[test]
+fn a_nested_shell_tervin_cannot_see_is_reported_and_its_commands_form_no_blocks() {
+    // The loss this whole spec exists for, against a real second shell rather than
+    // a description of one. Typing `zsh` in an injected pane starts a shell that
+    // reads the user's own configuration — `injection.rs` restores `ZDOTDIR` before
+    // anything can observe it, on purpose, so that a plugin manager or an `exec
+    // zsh` sees their value and not Tervin's. Where that configuration has no hook
+    // in it, which is every machine Tervin was not already installed on, the pane
+    // produces no Blocks from that point.
+    //
+    // Until now that was silent: a pane that had stopped working looked exactly
+    // like a pane nobody was typing in. What is asserted here is that it says so,
+    // says it before the first command is lost rather than after several are, and
+    // takes it back when the nested shell exits.
+    if !have("zsh") {
+        return;
+    }
+
+    let _serial = ONE_SHELL_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    // An empty directory standing in for the user's zsh configuration, and the one
+    // deviation from the other tests here. It has to outlive the shell, so it is
+    // held for the whole test rather than passed as a temporary.
+    //
+    // Without it this test asserts the contributor's dotfiles: a machine whose own
+    // `.zshrc` sources the hook produces a nested zsh that reports perfectly well,
+    // and demanding otherwise would fail a correct pane. With it, the nested shell
+    // reads a directory with nothing in it on every machine — which is the same
+    // position as the far side of an `ssh` hop, and the position `injection.rs`
+    // deliberately leaves a subshell in by restoring `ZDOTDIR` to the user's value.
+    let bare = Scratch::new("bare-user-zdotdir");
+
+    // Named, not `..` — see [`Injected`].
+    let Injected {
+        session,
+        rx,
+        mut builder,
+        zdotdir: _zdotdir,
+        spill: _spill,
+    } = injected_shell_in("zsh", Shell::Zsh, Some(bare.path()));
+
+    let mut seen = Seen::default();
+    assert!(
+        matches!(
+            wait_for_prompt(&rx, &mut builder, &mut seen.finished, false),
+            Ready::Prompt
+        ),
+        "zsh never reported a prompt; nothing was typed"
+    );
+
+    session.write(b"zsh\n").expect("write failed");
+    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
+        matches!(
+            s.integration.last(),
+            Some(PaneIntegration::Unreported { .. })
+        )
+    });
+
+    // Two states, in this order and no other. The first is what the command line
+    // said and the second is what the pane observed, and collapsing them would mean
+    // either guessing from text alone or waiting on a clock for a shell that may
+    // never speak.
+    match seen.integration.as_slice() {
+        [PaneIntegration::Entered { env, command }, PaneIntegration::Unreported {
+            env: confirmed,
+            command: same,
+        }] => {
+            assert_eq!(env.kind, NestedKind::Subshell);
+            assert_eq!(confirmed.kind, NestedKind::Subshell);
+            assert_eq!(command, "zsh");
+            assert_eq!(same, "zsh");
+        }
+        other => panic!(
+            "the pane did not report losing its shell: {other:?}; last output: {:?}",
+            tail(&seen.text)
+        ),
+    }
+
+    // The nested shell has no `133;B` to offer, so wait for it to go quiet instead.
+    drain_until_quiet(&rx, &mut builder, &mut seen);
+    assert!(
+        seen.finished.is_empty(),
+        "a Block formed while a shell with no hook held the prompt: {:?}",
+        seen.finished.iter().map(|b| &b.command).collect::<Vec<_>>()
+    );
+
+    // A command whose output is not its own text, so the assertion below cannot be
+    // satisfied by the line editor echoing what was typed.
+    session
+        .write(b"echo tervin-nested-$((21+21))\n")
+        .expect("write failed");
+    drain_until_quiet(&rx, &mut builder, &mut seen);
+
+    assert!(
+        seen.text.contains("tervin-nested-42"),
+        "the nested shell never ran the command, so the claim below would be vacuous; \
+         last output: {:?}",
+        tail(&seen.text)
+    );
+    assert!(
+        seen.finished.is_empty(),
+        "a command inside an unhooked shell produced a Block: {:?}",
+        seen.finished.iter().map(|b| &b.command).collect::<Vec<_>>()
+    );
+
+    // `exit`, and the outer shell's own marks come back.
+    session.write(b"exit\n").expect("write failed");
+    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
+        matches!(
+            s.integration.last(),
+            Some(PaneIntegration::Reporting { .. })
+        )
+    });
+    let _ = session.kill();
+
+    match seen.integration.last() {
+        Some(PaneIntegration::Reporting { host }) => assert_eq!(
+            host, "local",
+            "a nested shell's own name was written into the pane's host"
+        ),
+        other => panic!(
+            "the pane never reported that it could see again: {other:?}; last output: {:?}",
+            tail(&seen.text)
+        ),
+    }
+
+    // Where the lost command actually went: into the Block for `zsh`, which was
+    // open the whole time. Stating this is the difference between "Blocks stopped"
+    // and "Blocks were wrong" — the output was captured, it just was not divided.
+    let outer = seen
+        .finished
+        .iter()
+        .find(|b| b.command == "zsh")
+        .unwrap_or_else(|| {
+            panic!(
+                "the outer shell never closed its Block for the nested shell: {:?}",
+                seen.finished.iter().map(|b| &b.command).collect::<Vec<_>>()
+            )
+        });
+    assert!(
+        outer.output.inline_text().contains("tervin-nested-42"),
+        "the nested shell's output was captured nowhere"
+    );
+    assert!(
+        !seen
+            .finished
+            .iter()
+            .any(|b| b.command.contains("tervin-nested-")),
+        "the nested command formed a Block of its own, which would mean the hook \
+         did travel and this test proves nothing"
+    );
+}
+
+#[test]
+fn a_nested_zsh_forms_blocks_again_once_the_hook_is_re_emitted_into_it() {
+    // The repair for the loss the test above records, end to end and with nothing
+    // described rather than run. The pane types one line at the nested shell's own
+    // prompt — the same line `remote_integration_plan` hands the interface, built
+    // by the same `source_line` renderer — and from the next command the pipeline
+    // is whole again: prompt marks, the submitted command text, the exit status.
+    //
+    // It works because of three facts that are easy to assume and are each load
+    // bearing. The hook is on this machine already, so nothing is installed and
+    // nothing is fetched. `TERM_PROGRAM=Tervin` is set by the PTY and inherited by
+    // every child, so the hook's own guard lets it run. And `__tervin_loaded` is a
+    // plain shell variable rather than an exported one, so the second zsh does not
+    // inherit a claim that it is already loaded — which is exactly what stops
+    // nushell, and is why nushell is offered no line at all.
+    if !have("zsh") {
+        return;
+    }
+
+    let _serial = ONE_SHELL_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    // Same reason as the test above: without this the nested shell reads the
+    // contributor's own configuration, and on a machine that already sources the
+    // hook there is no loss here to repair.
+    let bare = Scratch::new("bare-user-zdotdir");
+
+    // Named, not `..` — see [`Injected`].
+    let Injected {
+        session,
+        rx,
+        mut builder,
+        zdotdir,
+        spill: _spill,
+    } = injected_shell_in("zsh", Shell::Zsh, Some(bare.path()));
+
+    let mut seen = Seen::default();
+    assert!(
+        matches!(
+            wait_for_prompt(&rx, &mut builder, &mut seen.finished, false),
+            Ready::Prompt
+        ),
+        "zsh never reported a prompt; nothing was typed"
+    );
+
+    session.write(b"zsh\n").expect("write failed");
+    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
+        matches!(
+            s.integration.last(),
+            Some(PaneIntegration::Unreported { .. })
+        )
+    });
+    assert!(
+        matches!(
+            seen.integration.last(),
+            Some(PaneIntegration::Unreported { .. })
+        ),
+        "the pane never reported losing its shell, so there is nothing to repair; \
+         last output: {:?}",
+        tail(&seen.text)
+    );
+
+    // The line, from the renderer the interface uses, naming the script injection
+    // wrote for this pane. Building it by hand here would prove that *a* line
+    // works rather than that the offered one does.
+    let script = zdotdir.path().join(Shell::Zsh.script_name());
+    let loader = Shell::Zsh.source_line(&script);
+    session
+        .write(format!("{loader}\n").as_bytes())
+        .expect("write failed");
+    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
+        matches!(
+            s.integration.last(),
+            Some(PaneIntegration::Reporting { .. })
+        )
+    });
+    match seen.integration.last() {
+        Some(PaneIntegration::Reporting { host }) => assert_eq!(
+            host, "local",
+            "the re-emitted hook reported a host this pane never went to"
+        ),
+        other => panic!(
+            "the nested shell did not start reporting after the hook was loaded into it: \
+             {other:?}; last output: {:?}",
+            tail(&seen.text)
+        ),
+    }
+
+    // Output that is not the command's own text, so a Block cannot be satisfied by
+    // the line editor echoing what was typed.
+    let before = seen.finished.len();
+    session
+        .write(b"echo tervin-reemitted-$((21+21))\n")
+        .expect("write failed");
+    drain(&rx, &mut builder, &mut seen, TIMEOUT, |s| {
+        s.finished.len() > before
+    });
+    let _ = session.kill();
+
+    let block = seen
+        .finished
+        .iter()
+        .find(|b| b.command.contains("tervin-reemitted"))
+        .unwrap_or_else(|| {
+            panic!(
+                "the command inside the nested shell formed no Block: {:?}; last output: {:?}",
+                seen.finished.iter().map(|b| &b.command).collect::<Vec<_>>(),
+                tail(&seen.text)
+            )
+        });
+    // The literal submitted line, which is the whole point of the hook being back:
+    // a Block that formed from process boundaries alone would carry no command
+    // text at all, and one built from the screen would carry the expansion.
+    assert_eq!(block.command, "echo tervin-reemitted-$((21+21))");
+    assert_eq!(block.exit_code, Some(0));
+    assert_eq!(block.status, BlockStatus::Succeeded);
+    assert!(
+        block.output.inline_text().contains("tervin-reemitted-42"),
+        "the Block captured none of the command's output: {:?}",
+        block.output.inline_text()
+    );
+    // And the second half of "the hook loaded once": a doubled source would give
+    // two preexec hooks and two `133;C` per command, which the builder reads as
+    // two commands rather than as belt and braces.
+    assert_eq!(
+        seen.finished
+            .iter()
+            .filter(|b| b.command.contains("tervin-reemitted"))
+            .count(),
+        1,
+        "one command produced more than one Block"
+    );
 }
 
 #[test]

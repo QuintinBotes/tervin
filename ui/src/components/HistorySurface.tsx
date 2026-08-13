@@ -7,7 +7,7 @@
  * normal terminal — the output, the exit code, and the directory are all gone.
  *
  * Search runs against SQLite FTS5 over command *and* output, which is the part a shell
- * cannot do. Filters narrow by project, host, status, and bookmark, because on a
+ * cannot do. Filters narrow by status, bookmark, project, tag and host, because on a
  * machine with a year of history a text query alone returns too much.
  *
  * ## Why the filters are what they are
@@ -17,6 +17,12 @@
  * the difference between your history and everyone's. There is no date picker: `since`
  * exists in the backend, and a calendar widget is a worse way to reach it than typing
  * a word into a search box that already searches output.
+ *
+ * Host is the one filter whose control is not always here. Its vocabulary is the set of
+ * machines Blocks have actually been recorded on, and on a machine that has never had a
+ * remote Block that set has one entry — so the control would offer a choice between
+ * "everything" and "everything". It appears at two, which is the first point at which
+ * selecting a host changes what the list shows.
  */
 
 import { useEffect, useState } from "react";
@@ -44,6 +50,8 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
   const [thisProject, setThisProject] = useState(false);
   const [tag, setTag] = useState<string | null>(null);
   const [tags, setTags] = useState<string[]>([]);
+  const [host, setHost] = useState<string | null>(null);
+  const [hosts, setHosts] = useState<string[]>([]);
 
   const blockCount = s.blocks.length;
   const runningCount = Object.keys(s.runningBlocks).length;
@@ -56,6 +64,21 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
   // not a filter that has stopped working.
   useEffect(() => {
     void api.blockTagsAll().then(setTags).catch(() => {});
+  }, [blockCount]);
+
+  // The same argument for hosts, with one difference: this vocabulary fills itself. A
+  // Block records the host OSC 7 last named, so `local` is there from the first command
+  // and a second name appears the moment one forms on the far side of an `ssh`. The
+  // selection is dropped if the machine leaves the list, because a filter naming a host
+  // with no Blocks would return nothing and look like a broken search.
+  useEffect(() => {
+    void api
+      .blockHostsAll()
+      .then((found) => {
+        setHosts(found);
+        setHost((current) => (current && found.includes(current) ? current : null));
+      })
+      .catch(() => {});
   }, [blockCount]);
 
   // This surface is the *only* writer of the block query.
@@ -73,11 +96,12 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
         bookmarked_only: bookmarkedOnly || undefined,
         project: thisProject ? currentProject() : null,
         tags: tag ? [tag] : [],
+        host,
         limit: 300,
       });
     }, 140);
     return () => clearTimeout(handle);
-  }, [query, failuresOnly, bookmarkedOnly, thisProject, tag]);
+  }, [query, failuresOnly, bookmarkedOnly, thisProject, tag, host]);
 
   if (view === "prompts") {
     return (
@@ -171,6 +195,35 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
                 {name}
               </button>
             ))}
+            {/* Below two machines there is nothing to choose between, and a control
+                whose every setting shows the same rows is a control that does
+                nothing. See the note at the top of this file. */}
+            {hosts.length > 1 && (
+              <select
+                value={host ?? ""}
+                aria-label="Host"
+                title="Only commands recorded on one machine. A Block's host is what OSC 7 last reported in its pane."
+                onChange={(e) => setHost(e.target.value || null)}
+                style={{
+                  // Sized to the filter buttons beside it rather than to the form
+                  // controls elsewhere: a 12.5px control two pixels taller than its
+                  // neighbours reads as a different kind of thing in a row where it
+                  // is the same kind of thing.
+                  height: "var(--h-22)",
+                  padding: "0 var(--sp-3)",
+                  fontSize: "var(--text-meta)",
+                  borderColor: host ? "var(--tervin-accent)" : undefined,
+                  color: host ? "var(--tervin-accent)" : undefined,
+                }}
+              >
+                <option value="">All hosts</option>
+                {hosts.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div style={{ flex: "none", padding: "var(--sp-2) var(--sp-3) 0" }}>

@@ -1822,6 +1822,27 @@ function StatusRail() {
 
       <span>{pane?.remote ? "remote" : "local"}</span>
 
+      {/* Said only where the pane has a reason to give: a shell Tervin launched and
+          could not inject into, a pane opened to run something that is not a shell, or
+          a prompt that has gone somewhere the hook does not reach. A pane with a hook
+          and no commands yet says nothing here — "no Blocks" about a shell that has
+          never been asked to produce one is a claim with nothing behind it — and the
+          entry is withdrawn the moment a Block actually forms.
+
+          Two words, with the whole sentence in the tooltip and, for the cases that
+          deserve a louder channel, on the notice rail in full. Same shape as
+          `IntegrationChip` in the Connections panel: the rail is one line, and the
+          sentence names a command that can be a hundred characters long. */}
+      {pane?.noBlocksReason && (
+        <span
+          className="tone-amber"
+          data-testid="rail-no-blocks"
+          title={pane.noBlocksReason}
+        >
+          no Blocks
+        </span>
+      )}
+
       {s.gitStatus && (
         <span className="tabular">
           {s.gitStatus.branch ?? "detached"}
@@ -2223,6 +2244,10 @@ function runAction(action: string, pane: string | null): boolean {
       // true — the terminal has given up the keyboard, so the one key that reliably
       // dismisses a dialog would be consumed here and do nothing.
       s.setPendingTabClose(null);
+      // The same for the remote-install question, and Escape is "not now" rather than
+      // "never": a key pressed to get a sheet off the screen is not an answer about a
+      // machine, and recording one would be putting words in someone's mouth.
+      s.answerRemoteIntegration("later", null);
       return true;
 
     case "settings.open":
