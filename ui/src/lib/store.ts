@@ -291,6 +291,28 @@ export interface TabClose {
   unobserved: string[];
 }
 
+/**
+ * What the completion menu was opened about.
+ *
+ * A snapshot, for the same reason `TabClose` is one: the answer is inserted into a
+ * command line, and a line that changed between the question and the answer would
+ * take a suffix computed against text that is no longer there.
+ *
+ * `line` is nullable because Tervin genuinely may not know what is typed. `null` is
+ * a pane whose shell has never sent OSC 133;B — bash whenever the user's rc files set
+ * `PS1` after Tervin's hook appended the marker to it — or a cursor that has left the
+ * prompt's row. `""` is a prompt with nothing on it, which is a different fact and
+ * gets a different sentence.
+ */
+export interface CompletionSubject {
+  /** The UI's pane id, which is what `currentLine` and `writeToPane` are keyed on. */
+  paneId: string;
+  /** What was on the prompt's row when the chord was pressed, or null. */
+  line: string | null;
+  /** The pane's directory. Half the question: `git checkout ` answers about a repository. */
+  cwd: string | null;
+}
+
 /** Typography and terminal behaviour, persisted to the workspace database. */
 export interface Appearance {
   themeId: string;
@@ -513,6 +535,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.savedCommandsOpen ||
     state.commandHistoryOpen ||
     state.directoryJumpOpen ||
+    state.completionMenu !== null ||
     state.referenceOpen ||
     state.profileMenuOpen ||
     state.pendingTabClose !== null ||
@@ -558,6 +581,21 @@ interface WorkspaceState {
   commandHistoryOpen: boolean;
   /** The directory jump overlay. */
   directoryJumpOpen: boolean;
+  /**
+   * The command line the completion menu is open for, or null while it is closed.
+   *
+   * The subject rather than a boolean, and held here rather than in `App`, for the
+   * reason `pendingTabClose` is: the chord that opens it arrives at the window key
+   * handler, which has nothing but the store. It carries the line because the menu
+   * answers a question about a *moment* — what was on the prompt's row when the key
+   * was pressed. Re-reading the screen later would let a late-arriving byte change
+   * the question between asking it and inserting the answer.
+   *
+   * In `overlayOpen` above like every other overlay, and this one has to be: the menu
+   * takes Return, and a pane still holding the keyboard underneath would run the
+   * half-typed command instead of completing it.
+   */
+  completionMenu: CompletionSubject | null;
   /**
    * The keyboard reference sheet.
    *
@@ -728,6 +766,8 @@ interface WorkspaceActions {
   setSavedCommands: (open: boolean) => void;
   setCommandHistory: (open: boolean) => void;
   setDirectoryJump: (open: boolean) => void;
+  /** Open the completion menu on a command line, or close it with null. */
+  setCompletionMenu: (subject: CompletionSubject | null) => void;
   setReference: (open: boolean) => void;
   setProfileMenu: (open: boolean) => void;
 
@@ -1114,6 +1154,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   savedCommandsOpen: false,
   commandHistoryOpen: false,
   directoryJumpOpen: false,
+  completionMenu: null,
   referenceOpen: false,
   profileMenuOpen: false,
 
@@ -1185,6 +1226,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
   setCommandHistory: (commandHistoryOpen) => set({ commandHistoryOpen }),
   setDirectoryJump: (directoryJumpOpen) => set({ directoryJumpOpen }),
+  setCompletionMenu: (completionMenu) => set({ completionMenu }),
   setReference: (referenceOpen) => set({ referenceOpen }),
   setProfileMenu: (profileMenuOpen) => set({ profileMenuOpen }),
   setHandoff: (pendingHandoff) => set({ pendingHandoff }),
@@ -1636,8 +1678,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // the palette, so it fires from all of them. The pane would unmount with `moving`
     // set, keeping its PTY alive correctly, and then no component would mount to
     // re-register what the teardown disposed: `pane://exited`, `pane://cwd`,
-    // `pane://title`, `clipboard://requested`, `clipboard://read-refused` and
-    // `block://started`. An exit arriving in that window was simply lost, and the tab
+    // `pane://title`, `clipboard://requested`,
+    // `clipboard://read-refused` and `block://started`. An exit arriving in that
+    // window was simply lost, and the tab
     // came back later drawn as a live shell with a command still running in it.
     set({ tabs, activeTabId: tabs[index + 1]!.id });
     // Through the action rather than by setting the field, so the markers a hidden

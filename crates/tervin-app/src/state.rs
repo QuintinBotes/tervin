@@ -12,9 +12,13 @@ use file_index::FileIndex;
 use git_service::GitService;
 use parking_lot::{Mutex, RwLock};
 use rules_engine::{ActionContext, ActionKind, Decision, RulesEngine};
+use shell_integration::completion::{self, CompletionError, ShellCompletions};
+use shell_integration::HelpParsing;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use terminal_core::TerminalRegistry;
 use tervin_core::{PaneId, ThreadId};
 
@@ -61,6 +65,313 @@ impl Default for ColorSchemeState {
     }
 }
 
+/// Answers from the user's own shell, kept long enough to be typed against.
+///
+/// Asking costs a whole shell. Under zsh it is a pty, an interactive shell and a
+/// `compinit`: 180–510 ms a query on the machine spec 03 was measured on, the slow end
+/// being `git checkout `, which shells out to git. bash and fish are subprocesses
+/// rather than ptys and cost about 100 ms, which is cheaper and still nowhere near a
+/// frame. The completion menu asks on a keystroke, so uncached this feature starts a
+/// shell per character typed — which is why the cache is a slice of the spec rather
+/// than an optimisation to be fitted afterwards.
+///
+/// Two things it does not do, said here rather than left to be discovered:
+///
+/// - **Two identical questions asked at once are both put to a shell.** The lock is
+///   released for the half-second the shell takes, because holding it would put every
+///   other pane's completion behind this one, and the second answer overwrites the
+///   first. Single-flighting needs a caller that can actually produce the overlap;
+///   03.5 is where that is known.
+/// - **Failures are not remembered.** A timeout is not an answer, and filing one
+///   would turn a single slow reply into ten seconds of confident silence. A shell
+///   that keeps failing is 03.6's subject.
+#[derive(Default)]
+pub struct CompletionCache {
+    entries: RwLock<HashMap<CompletionKey, CompletionEntry>>,
+    /// Shells actually started, counted so the claim this type exists to make can be
+    /// asserted rather than assumed. See [`CompletionCache::spawns`].
+    spawns: AtomicUsize,
+}
+
+/// What decides the answer, and therefore what an answer is filed under.
+///
+/// The prefix alone is not enough, and the mistake it invites is concrete: `git
+/// checkout ` completes to the branches of the repository it was asked from, so a
+/// prefix-keyed cache offers one project's branches inside another. The shell is here
+/// for the same reason one step out — the same prefix in the same directory means
+/// something different under a different zsh.
+///
+/// `PATH` is deliberately *not* part of the key. It is recorded on the entry instead,
+/// so a change discards the answer it invalidated rather than filing a second answer
+/// beside it and leaving the first to be served to nobody until it ages out.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct CompletionKey {
+    line: String,
+    cwd: PathBuf,
+    /// The shell binary that was asked, from `completion_shell`.
+    shell: String,
+}
+
+/// One answer, and the world it was true in.
+struct CompletionEntry {
+    /// The candidates *and* how much of an answer they are. Both are cached, because
+    /// a `Partial` that lost its note on the way into the map would come back out as
+    /// an ordinary empty answer — the shell reported as having nothing to complete
+    /// rather than as having no completions installed.
+    answer: ShellCompletions,
+    /// `PATH` as the shell that answered had it.
+    ///
+    /// Kept whole rather than hashed. It is a few hundred bytes against a candidate
+    /// list of several thousand, and an exact comparison has no collision to reason
+    /// about — which matters for something whose only job is to notice a change.
+    search_path: String,
+    /// Whether `--help` parsing was allowed when this was taken.
+    ///
+    /// On the entry for the same reason `PATH` is: it is a condition the answer was
+    /// true under rather than a second question. Turning the setting off has to
+    /// *discard* every answer a program's own help contributed to, not file a second
+    /// set beside them — otherwise a user who has just decided Tervin should stop
+    /// running their binaries keeps being shown what running them produced.
+    help: HelpParsing,
+    /// When the shell answered. Measured against [`TTL`].
+    at: Instant,
+}
+
+/// How long an answer stays true.
+///
+/// Two clocks pull against each other here. Below it: a menu opened, arrowed through,
+/// closed and reopened on the same prefix is seconds of interaction, and none of it
+/// should cost half a second. Above it: a branch made in the pane beside the menu has
+/// to appear without restarting Tervin, and `git checkout ` is precisely the query
+/// that goes stale that way. Ten seconds covers the interaction, and noticing a
+/// missing branch and asking again already takes longer than that.
+const TTL: Duration = Duration::from_secs(10);
+
+/// How many answers are kept.
+///
+/// Every distinct prefix is a key, so this is a map keyed on user input: it grows
+/// with typing and nothing else bounds it. 128 is more distinct prefixes than a long
+/// session produces and still small — the largest answer measured here is `git ` at
+/// 141 candidates with descriptions, about 8 KB, so a full cache of the worst case is
+/// on the order of a megabyte.
+const MAX_ENTRIES: usize = 128;
+
+impl CompletionCache {
+    /// An empty cache. Nothing is asked until something asks.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// How many times a shell was actually started.
+    ///
+    /// Public because "the second identical prefix did not start a second shell" is
+    /// the entire claim of this type, and a claim written in a comment is not one that
+    /// can fail.
+    pub fn spawns(&self) -> usize {
+        self.spawns.load(Ordering::Relaxed)
+    }
+
+    /// Complete `line` as typed in `cwd`, under the search path Tervin is running on.
+    ///
+    /// `help` is the user's own answer to whether Tervin may run a program to read its
+    /// flags, and it travels with the request rather than being read from the database
+    /// down here: this type files answers under the conditions they were true in, and a
+    /// condition it fetched for itself is one it cannot be asked about.
+    pub fn complete(
+        &self,
+        line: &str,
+        cwd: &Path,
+        help: HelpParsing,
+        timeout: Duration,
+    ) -> Result<ShellCompletions, CompletionError> {
+        self.complete_on_path(line, cwd, &current_search_path(), help, timeout)
+    }
+
+    /// The same, told which `PATH` counts as current.
+    ///
+    /// A `PATH` change is what installs a new completion spec, so it invalidates every
+    /// answer taken under the old one. It is a parameter rather than something read in
+    /// here because it is an *input*: a cache that reads a process global at a moment
+    /// of its own choosing cannot be asked whether it noticed a change, and mutating
+    /// the process environment to find out is not a test — it is a data race against
+    /// every other thread spawning a child.
+    pub fn complete_on_path(
+        &self,
+        line: &str,
+        cwd: &Path,
+        search_path: &str,
+        help: HelpParsing,
+        timeout: Duration,
+    ) -> Result<ShellCompletions, CompletionError> {
+        self.complete_as_shell(
+            &std::env::var("SHELL").unwrap_or_default(),
+            line,
+            cwd,
+            search_path,
+            help,
+            timeout,
+        )
+    }
+
+    /// The same, told which shell the user runs as well as which `PATH`.
+    ///
+    /// `$SHELL` is an input for exactly the reason `PATH` is one, and it is a seam for
+    /// exactly the reason `completion_shell_named` is one a layer down: the only other
+    /// way to reach the no-driver arm from a test is to write `SHELL` into the process
+    /// environment while other threads are spawning children off it, which is a data
+    /// race rather than a test. Without the seam the arm below is asserted nowhere, and
+    /// it is the arm that shipped wrong.
+    pub fn complete_as_shell(
+        &self,
+        shell_program: &str,
+        line: &str,
+        cwd: &Path,
+        search_path: &str,
+        help: HelpParsing,
+        timeout: Duration,
+    ) -> Result<ShellCompletions, CompletionError> {
+        // Resolved before anything starts, so "there is no shell to drive" costs a
+        // few `stat` calls rather than a pty and a timeout.
+        match completion::completion_shell_named(shell_program, search_path) {
+            Ok(shell) => self.complete_with(&shell, line, cwd, search_path, help, timeout),
+            // Nothing was asked, so there is nothing to file — and nothing was asked is
+            // precisely the condition the `--help` fallback exists for, so it is
+            // consulted here rather than skipped. It used to be skipped: this arm
+            // returned the reason directly, and the one place that ran the fallback for
+            // a shell with no driver was a function nothing in the product called, so
+            // the setting did nothing for the users it was written for.
+            Err(undrivable) => Ok(completion::no_driver_completions(
+                &undrivable,
+                line,
+                cwd,
+                search_path,
+                help,
+            )),
+        }
+    }
+
+    /// The same again, told which shell to ask rather than resolving one.
+    ///
+    /// Private, and the resolution above is why: a second resolve here would be a
+    /// second chance to disagree about which shell an answer came from, inside the type
+    /// whose whole job is to file answers under the shell that gave them.
+    fn complete_with(
+        &self,
+        shell: &completion::CompletionShell,
+        line: &str,
+        cwd: &Path,
+        search_path: &str,
+        help: HelpParsing,
+        timeout: Duration,
+    ) -> Result<ShellCompletions, CompletionError> {
+        let key = CompletionKey {
+            line: line.to_string(),
+            cwd: cwd.to_path_buf(),
+            shell: shell.program().display().to_string(),
+        };
+
+        if let Some(cached) = self.lookup(&key, search_path, help) {
+            return Ok(cached);
+        }
+
+        // Counted before the attempt, not after it: a shell that started and timed out
+        // cost what a shell costs, and a counter that only saw the successes would
+        // report a cache doing better than it is.
+        self.spawns.fetch_add(1, Ordering::Relaxed);
+        let answer = completion::completions_from(shell, line, cwd, search_path, help, timeout)?;
+        self.remember(key, &answer, search_path, help);
+        Ok(answer)
+    }
+
+    /// The answer on file, when it is still the answer the shell would give.
+    fn lookup(
+        &self,
+        key: &CompletionKey,
+        search_path: &str,
+        help: HelpParsing,
+    ) -> Option<ShellCompletions> {
+        {
+            let entries = self.entries.read();
+            match entries.get(key) {
+                None => return None,
+                Some(entry) if entry.still_true(search_path, help) => {
+                    return Some(entry.answer.clone())
+                }
+                Some(_) => {}
+            }
+        }
+        // Stale, so it goes now rather than aging out. Leaving it would mean a `PATH`
+        // that changed back inside the TTL is served an answer the intervening change
+        // already invalidated.
+        self.entries.write().remove(key);
+        None
+    }
+
+    fn remember(
+        &self,
+        key: CompletionKey,
+        answer: &ShellCompletions,
+        search_path: &str,
+        help: HelpParsing,
+    ) {
+        let mut entries = self.entries.write();
+        if entries.len() >= MAX_ENTRIES && !entries.contains_key(&key) {
+            make_room(&mut entries);
+        }
+        entries.insert(
+            key,
+            CompletionEntry {
+                answer: answer.clone(),
+                search_path: search_path.to_string(),
+                help,
+                at: Instant::now(),
+            },
+        );
+    }
+}
+
+impl CompletionEntry {
+    /// Whether this is still what the shell would answer.
+    fn still_true(&self, search_path: &str, help: HelpParsing) -> bool {
+        self.search_path == search_path && self.help == help && self.at.elapsed() < TTL
+    }
+}
+
+/// Make room for one more answer.
+///
+/// Expired entries first, because they are dead weight rather than a choice; the
+/// oldest survivor only if nothing had expired. Oldest by when the shell answered
+/// rather than by when the answer was last read — the two disagree only for an entry
+/// being read repeatedly, and such an entry is also the one closest to expiring, so
+/// tracking reads would buy a field and a write on every hit for a difference
+/// measured in seconds.
+fn make_room(entries: &mut HashMap<CompletionKey, CompletionEntry>) {
+    entries.retain(|_, entry| entry.at.elapsed() < TTL);
+    if entries.len() < MAX_ENTRIES {
+        return;
+    }
+    let oldest = entries
+        .iter()
+        .min_by_key(|(_, entry)| entry.at)
+        .map(|(key, _)| key.clone());
+    if let Some(oldest) = oldest {
+        entries.remove(&oldest);
+    }
+}
+
+/// `PATH` as this process has it.
+///
+/// Lossy on the vanishingly rare non-UTF-8 entry, which is the right trade here: the
+/// value is handed to a shell as an environment variable and compared against itself,
+/// and refusing to complete because one directory on the path is not UTF-8 would be a
+/// worse answer than completing under a path with one mangled entry.
+fn current_search_path() -> String {
+    std::env::var_os("PATH")
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
 /// Everything the application owns.
 pub struct AppState {
     pub terminals: Arc<TerminalRegistry>,
@@ -103,6 +414,11 @@ pub struct AppState {
     pub color_scheme: Mutex<ColorSchemeState>,
     /// Commands agents ran, being turned into Blocks.
     pub agent_blocks: crate::agent_blocks::AgentBlocks,
+    /// What the user's shell offers, per prefix, directory and shell.
+    ///
+    /// `Arc` so a command can take a handle and hand it to the blocking pool without
+    /// carrying the whole of `AppState` along.
+    pub completions: Arc<CompletionCache>,
 }
 
 impl AppState {
@@ -202,6 +518,7 @@ impl AppState {
             pane_agents: crate::pane_agents::PaneAgents::new(),
             color_scheme: Mutex::new(ColorSchemeState::default()),
             agent_blocks: crate::agent_blocks::AgentBlocks::new(),
+            completions: Arc::new(CompletionCache::new()),
         });
 
         // Build the file index off the startup path: walking a large project takes
@@ -722,6 +1039,162 @@ mod tests {
         std::fs::create_dir_all(&loose).unwrap();
 
         assert!(enclosing_project(&loose, Some(home.path())).is_none());
+    }
+
+    /// The cache's bookkeeping, which is the half of it that needs no shell.
+    ///
+    /// Grouped under `completion` so `cargo test -p tervin-app -- completion` runs
+    /// these alongside the integration tests that drive a real zsh — a filter matches
+    /// the test path, and these names are claims about answers rather than about
+    /// completion. What is asserted here is expiry, eviction and identity; that a
+    /// second identical prefix does not start a second shell is a claim about a
+    /// shell, and it is made in `tests/shell_completion.rs` against a real one.
+    mod completion_cache {
+        use super::*;
+
+        fn key(line: &str, cwd: &str) -> CompletionKey {
+            CompletionKey {
+                line: line.to_string(),
+                cwd: PathBuf::from(cwd),
+                shell: "/bin/zsh".to_string(),
+            }
+        }
+
+        /// Every claim below is about a cache that never ran a program, which is the
+        /// shipped state. The one test that is about the setting names it itself.
+        const NO_HELP: HelpParsing = HelpParsing::Off;
+
+        /// An answer from a shell that ran, which is what a cached one always is:
+        /// failures are not remembered, so nothing here is ever `Unsupported`.
+        fn candidates(values: &[&str]) -> ShellCompletions {
+            ShellCompletions {
+                candidates: values
+                    .iter()
+                    .map(|value| shell_integration::ShellCompletion {
+                        value: value.to_string(),
+                        description: None,
+                    })
+                    .collect(),
+                support: tervin_core::CapabilityLevel::Supported,
+                help_program: None,
+            }
+        }
+
+        #[test]
+        fn an_answer_older_than_the_ttl_is_not_served() {
+            let cache = CompletionCache::new();
+            let key = key("git checkout ", "/tmp/repo");
+            cache.remember(key.clone(), &candidates(&["main"]), "/usr/bin", NO_HELP);
+            assert!(cache.lookup(&key, "/usr/bin", NO_HELP).is_some());
+
+            // Backdated rather than waited out. Ten seconds of sleeping is ten seconds
+            // nobody runs twice, and what is being asserted is the comparison, not the
+            // clock.
+            cache
+                .entries
+                .write()
+                .get_mut(&key)
+                .expect("the answer just remembered")
+                .at = Instant::now()
+                .checked_sub(TTL + Duration::from_secs(1))
+                .expect("a monotonic clock older than the ttl");
+
+            assert!(
+                cache.lookup(&key, "/usr/bin", NO_HELP).is_none(),
+                "an answer past its ttl was served"
+            );
+        }
+
+        #[test]
+        fn an_answer_taken_under_another_search_path_is_discarded_rather_than_served() {
+            // A `PATH` change is what installs a new completion spec, so every answer
+            // taken under the old one is now a guess.
+            let cache = CompletionCache::new();
+            let key = key("cargo ", "/tmp/repo");
+            cache.remember(
+                key.clone(),
+                &candidates(&["build", "test"]),
+                "/usr/bin",
+                NO_HELP,
+            );
+
+            assert!(cache
+                .lookup(&key, "/usr/bin:/opt/homebrew/bin", NO_HELP)
+                .is_none());
+            // Discarded, not merely skipped: putting the old path back must not bring
+            // the old answer back with it.
+            assert!(
+                cache.lookup(&key, "/usr/bin", NO_HELP).is_none(),
+                "the invalidated answer was still on file"
+            );
+        }
+
+        #[test]
+        fn the_same_prefix_in_another_directory_is_another_question() {
+            // The bug a prefix-only key produces: `git checkout ` completes to the
+            // branches of the repository it was asked from, so one project's branches
+            // would be offered inside another.
+            let cache = CompletionCache::new();
+            let here = key("git checkout ", "/tmp/one");
+            cache.remember(
+                here.clone(),
+                &candidates(&["release/2.1"]),
+                "/usr/bin",
+                NO_HELP,
+            );
+
+            assert!(cache
+                .lookup(&key("git checkout ", "/tmp/two"), "/usr/bin", NO_HELP)
+                .is_none());
+            assert!(cache.lookup(&here, "/usr/bin", NO_HELP).is_some());
+        }
+
+        #[test]
+        fn turning_help_parsing_off_discards_what_it_answered() {
+            // Otherwise a user who has just told Tervin to stop running their binaries
+            // keeps being served, for the next ten seconds, exactly what running them
+            // produced — and from a menu that would still be crediting the program.
+            let cache = CompletionCache::new();
+            let key = key("mytool --", "/tmp/repo");
+            let mut from_help = candidates(&["--dry-run"]);
+            from_help.help_program = Some("/usr/local/bin/mytool".to_string());
+            cache.remember(key.clone(), &from_help, "/usr/bin", HelpParsing::On);
+
+            assert!(cache.lookup(&key, "/usr/bin", HelpParsing::On).is_some());
+            assert!(
+                cache.lookup(&key, "/usr/bin", NO_HELP).is_none(),
+                "an answer a program produced was served after the setting was turned off"
+            );
+            // Discarded rather than skipped, the same as a changed `PATH`: turning the
+            // setting back on must ask again rather than serve what is on file.
+            assert!(cache.lookup(&key, "/usr/bin", HelpParsing::On).is_none());
+        }
+
+        #[test]
+        fn a_full_cache_drops_its_oldest_answer_rather_than_growing() {
+            // Keyed on what the user typed, so without a bound it grows with typing.
+            let cache = CompletionCache::new();
+            let first = key("git 0", "/tmp/repo");
+            cache.remember(first.clone(), &candidates(&["status"]), "/usr/bin", NO_HELP);
+            // Far enough back that "oldest" is a fact rather than a tie broken by
+            // whichever order the map happened to iterate in. The rest may tie with
+            // each other; only the one being evicted has to be unambiguous.
+            std::thread::sleep(Duration::from_millis(1));
+            for n in 1..=MAX_ENTRIES {
+                cache.remember(
+                    key(&format!("git {n}"), "/tmp/repo"),
+                    &candidates(&["status"]),
+                    "/usr/bin",
+                    NO_HELP,
+                );
+            }
+
+            assert_eq!(cache.entries.read().len(), MAX_ENTRIES);
+            assert!(
+                cache.lookup(&first, "/usr/bin", NO_HELP).is_none(),
+                "the oldest answer survived a full cache"
+            );
+        }
     }
 
     #[test]

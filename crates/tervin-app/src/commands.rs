@@ -82,6 +82,13 @@
 //! - [`set_project_root`] — this *is* the user naming a project. It rejects a path
 //!   that is not a directory and accepts any directory on the machine, which is
 //!   correct: every other bound on this list is measured from its result.
+//! - [`shell_complete`] — `cwd` is the directory the line was typed in, and it decides
+//!   the answer as much as the line does: `git checkout ` outside a repository offers
+//!   nothing at all. Confining it to the project would break completion in every pane
+//!   opened elsewhere, which is most of them. What runs there is the user's own
+//!   compsys inside a `zsh -f` that reads none of their rc files — the same code the
+//!   same Tab press would run in that directory, and nothing sourced from the
+//!   directory itself.
 //! - [`agents_add_acp`] and [`agents_save_profiles`] — `binary` is an executable to
 //!   run, typed into Settings. Same decision as `pty_spawn`'s `program`.
 //! - [`open_path`] — outside the project *and* the home directory is a question for
@@ -95,7 +102,7 @@ use block_engine::{BlockBuilder, BlockEvent, BlockFilter, BlockSummary};
 use git_service::{DiffMode, FileDiff, RepoStatus};
 use rules_engine::{ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest, Decision};
 use serde::{Deserialize, Serialize};
-use shell_integration::{IntegrationStatus, Shell, ShellAliases};
+use shell_integration::{HelpParsing, IntegrationStatus, Shell, ShellAliases};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -265,6 +272,15 @@ pub async fn pty_spawn(
             // Colour-scheme handling before the Block engine, because it is not a Block
             // concern: it is the terminal answering a question the program asked.
             answer_color_scheme(&sink_state, &chunk);
+
+            // `133;B` is deliberately *not* announced here. It says the shell has drawn
+            // a prompt and is reading, and what the UI wants from it is a column — which
+            // only means anything at the point in the byte stream where the marker sits.
+            // An event travels on a different transport from the bytes, so it cannot be
+            // ordered against them, and the pane component ended up waiting for xterm's
+            // whole write queue to drain instead: a column past any type-ahead the same
+            // chunk carried. `TerminalPane.tsx` reads the marker out of the stream with
+            // an OSC handler, which is why the bytes above go to the renderer verbatim.
 
             let events = match sink_state.panes.write().get_mut(&chunk.pane_id) {
                 Some(pane) => pane.builder.consume(&chunk),
@@ -1837,6 +1853,103 @@ pub async fn path_complete(
         .await
 }
 
+/// What the user's own shell offers for a command line.
+///
+/// `line` is the line as typed — `git commit -` — and `cwd` is the directory it was
+/// typed in, which decides the answer as much as the line does: `git checkout `
+/// outside a repository offers nothing at all. A missing `cwd` falls back to the open
+/// project rather than to Tervin's own process directory, which under `tauri dev` is
+/// whichever crate the binary was run from.
+///
+/// Which shell is asked follows the user's own `$SHELL`: zsh, bash and fish each have
+/// a driver, and anything else is refused with `completion_unsupported` and a reason
+/// rather than with an empty list. `support` on the answer is the other half of that
+/// honesty — bash can be driven perfectly and still have nothing registered, and the
+/// note says which, so the UI is never left showing an empty menu with no account of
+/// why it is empty.
+///
+/// Nothing here is guessed: the answer is whatever the user's own shell already knows.
+/// It is slow — 180–510 ms under zsh, which needs a pty, an interactive shell and a
+/// `compinit` — so it goes through the blocking pool, and the cache behind it is what
+/// makes a second identical prefix free.
+///
+/// **One binary can be executed, and only on the user's say-so.** With
+/// [`HELP_PARSING_KEY`] turned on, a line the shell had *nothing* for falls back to
+/// running `<command> --help` and reading the flags out of it; the answer then carries
+/// `help_program` naming what was run. The setting is read here, on every request,
+/// rather than cached in memory: it decides whether Tervin starts processes, so turning
+/// it off has to take effect on the next keystroke rather than on the next launch.
+#[tauri::command]
+pub async fn shell_complete(
+    state: State<'_, Arc<AppState>>,
+    line: String,
+    cwd: Option<String>,
+) -> Result<shell_integration::ShellCompletions> {
+    let completions = Arc::clone(&state.completions);
+    let store = state.store.clone();
+    let project = state.project_root();
+    blocking(move || {
+        // An empty string is a pane that has not learned its directory yet, not a
+        // directory; treating it as one spawns a shell in nowhere and reports the
+        // failure as if the shell had none to offer.
+        let cwd = cwd
+            .filter(|c| !c.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or(project);
+        // A row that cannot be read is a row that is not there, and both mean off. The
+        // failure mode of guessing the other way is that a database error starts
+        // running the user's binaries.
+        let stored = store.kv_get(HELP_PARSING_KEY).ok().flatten();
+        let help = HelpParsing::from_setting(stored.as_deref());
+        completions
+            .complete(
+                &line,
+                &cwd,
+                help,
+                shell_integration::completion::DEFAULT_TIMEOUT,
+            )
+            .map_err(completion_error)
+    })
+    .await
+}
+
+/// Where the user's answer about `--help` parsing is kept.
+///
+/// Written by the Settings toggle in `SettingsPanel.tsx`, which spells the key the same
+/// way — there is no shared source for it across the two languages, so the pair is held
+/// together by `the_help_parsing_setting_is_off_until_it_is_stored` here and by the
+/// Settings test on the other side.
+///
+/// Absent means off, and nothing writes a default row at startup. That keeps "off" and
+/// "never asked" the same behaviour while leaving them distinguishable in the database,
+/// which is what a later slice would need to offer this once rather than never.
+pub const HELP_PARSING_KEY: &str = "completion.help_parsing";
+
+/// A completion failure, with a code the UI can tell the cases apart by.
+///
+/// The distinction is the whole of slice 03.6: a shell Tervin cannot drive is a
+/// permanent fact worth saying once, while a shell that ran out of time is one slow
+/// answer and worth saying nothing about. Collapsing them into one message would make
+/// Tervin report the user's shell as unsupported on the strength of a busy machine.
+///
+/// None of the four is an empty answer, and that is what this function is really for:
+/// a failure that arrived as `Ok(no candidates)` would be drawn as "your shell was
+/// asked and offered nothing", which is a claim about the user's completion system
+/// rather than about Tervin.
+fn completion_error(e: shell_integration::CompletionError) -> CommandError {
+    use shell_integration::CompletionError as Failure;
+    let code = match e {
+        Failure::Unsupported { .. } => "completion_unsupported",
+        Failure::TimedOut => "completion_timeout",
+        Failure::Io(_) => "completion_failed",
+        // Its own code rather than `completion_failed`: the shell ran and answered
+        // here, and a surface that later wants to say so — or to count how often the
+        // driver loses an answer it was given — cannot recover that from an IO error.
+        Failure::Unreadable { .. } => "completion_unreadable",
+    };
+    CommandError::new(code, e)
+}
+
 /// A saved command, with its holes already worked out for the UI.
 #[derive(Debug, Serialize)]
 pub struct SavedCommandView {
@@ -2551,6 +2664,46 @@ mod tests {
     }
 
     #[test]
+    fn the_help_parsing_setting_is_off_until_it_is_stored() {
+        // Against a real store rather than a map: the claim is about what a fresh
+        // profile's database answers, and the thing that would break it — a default row
+        // written at startup, a key spelled differently at one end — lives in the
+        // database rather than in the reader.
+        let store = block_engine::Store::open_in_memory().expect("an in-memory store");
+
+        assert_eq!(
+            store.kv_get(HELP_PARSING_KEY).expect("reading the setting"),
+            None,
+            "a fresh profile already has a row for `--help` parsing"
+        );
+        assert_eq!(
+            HelpParsing::from_setting(
+                store
+                    .kv_get(HELP_PARSING_KEY)
+                    .expect("reading the setting")
+                    .as_deref()
+            ),
+            HelpParsing::Off,
+        );
+
+        // The two spellings Settings writes, read back through the same key it writes
+        // to. A rename on either side turns this red, which is the only thing holding
+        // the Rust constant and the TypeScript string together.
+        store.kv_set(HELP_PARSING_KEY, "true").expect("storing on");
+        assert_eq!(
+            HelpParsing::from_setting(store.kv_get(HELP_PARSING_KEY).unwrap().as_deref()),
+            HelpParsing::On,
+        );
+        store
+            .kv_set(HELP_PARSING_KEY, "false")
+            .expect("storing off");
+        assert_eq!(
+            HelpParsing::from_setting(store.kv_get(HELP_PARSING_KEY).unwrap().as_deref()),
+            HelpParsing::Off,
+        );
+    }
+
+    #[test]
     fn a_path_outside_the_project_is_not_opened_without_confirmation() {
         let project_dir = tempfile::tempdir().unwrap();
         let sibling_dir = tempfile::tempdir().unwrap();
@@ -3127,6 +3280,125 @@ mod tests {
                 "the audit at the top of {} links to `{name}`, which is not a function \
                  in this file",
                 path.display()
+            );
+        }
+    }
+
+    /// The whole OSC 133 vocabulary plus the two other markers a prompt sits between,
+    /// written by a real `/bin/sh` on a real PTY.
+    ///
+    /// Split by a `sleep` rather than by a chunk boundary the test hopes for. The pump
+    /// coalesces on a 6ms window, so a second of silence guarantees the five markers
+    /// before it and the one after it arrive as separate chunks.
+    ///
+    /// `printf` writes the real escape bytes; the shell's echo of the command line
+    /// carries the characters `\033` as four literal characters and no escape at all,
+    /// so the echo cannot contribute a marker.
+    const MARKER_SCRIPT: &str = "printf '\\033]133;A\\a'; \
+         printf '\\033]7;file://localhost/tmp\\a'; \
+         printf '\\033]0;a title\\a'; \
+         printf '\\033]133;C\\a'; \
+         printf '\\033]133;D;0\\a'; \
+         sleep 1; \
+         printf '\\033]133;B\\a'";
+
+    #[test]
+    fn the_prompt_marker_reaches_the_renderer_in_the_bytes_the_shell_wrote() {
+        use std::sync::mpsc;
+        use terminal_core::{PtySession, ShellSignal};
+
+        let pane = PaneId::new();
+        let config = PtyConfig::command(
+            pane.clone(),
+            "/bin/sh",
+            vec!["-c".to_string(), MARKER_SCRIPT.to_string()],
+            Some(std::env::temp_dir().display().to_string()),
+        );
+
+        let (tx, rx) = mpsc::channel::<PtyEvent>();
+        let session = PtySession::spawn(
+            config,
+            Arc::new(move |event| {
+                let _ = tx.send(event);
+            }),
+        )
+        .expect("could not open a pty");
+
+        // Comfortably past the script's own second of sleep. Only reached when the
+        // child never exits, which is a broken test rather than a slow machine.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut seen: Vec<ShellSignal> = Vec::new();
+        // Every byte the renderer would have been sent, in order, because that is the
+        // stream the claim is about.
+        let mut forwarded: Vec<u8> = Vec::new();
+
+        while std::time::Instant::now() < deadline {
+            match rx.recv_timeout(std::time::Duration::from_millis(200)) {
+                Ok(PtyEvent::Chunk(chunk)) => {
+                    // Exactly what the sink hands `on_output`, and nothing derived from
+                    // it: a test that asserted on a re-encoding would not be asserting
+                    // that the bytes were forwarded verbatim.
+                    forwarded.extend_from_slice(&chunk.bytes);
+                    seen.extend(chunk.signals.iter().map(|s| s.signal.clone()));
+                }
+                Ok(PtyEvent::Exited { .. }) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        let _ = session.kill();
+
+        // Without this the rest is vacuous: five other markers have to have gone
+        // through the same scanner for its non-destructiveness to mean anything.
+        for expected in [
+            ShellSignal::PromptStart,
+            ShellSignal::CommandExecuted,
+            ShellSignal::CommandFinished { exit_code: Some(0) },
+            ShellSignal::Title {
+                title: "a title".to_string(),
+            },
+        ] {
+            assert!(
+                seen.contains(&expected),
+                "the shell never produced {expected:?}; seen: {seen:?}"
+            );
+        }
+        assert!(
+            seen.iter().any(|s| matches!(s, ShellSignal::Cwd { .. })),
+            "the shell never produced an OSC 7; seen: {seen:?}"
+        );
+        assert!(
+            seen.contains(&ShellSignal::PromptEnd),
+            "the shell never produced OSC 133;B; seen: {seen:?}"
+        );
+
+        // The claim. `TerminalPane.tsx` finds the prompt column by registering an OSC
+        // handler with xterm, so the marker has to survive the scanner and reach the
+        // renderer as the shell wrote it. A scanner that consumed what it recognised
+        // would leave every assertion above passing and `currentLine` answering null
+        // for the life of every pane — the feature gone, and nothing red.
+        let has = |needle: &[u8]| {
+            forwarded
+                .windows(needle.len())
+                .any(|window| window == needle)
+        };
+        assert!(
+            has(b"\x1b]133;B\x07"),
+            "the prompt marker did not reach the renderer; the OSC scanner is no longer \
+             non-destructive and the pane can no longer find the prompt column"
+        );
+        // The rest of the vocabulary, for the same reason one step out: the scanner
+        // reads all of these, and any of them being swallowed is the same bug.
+        for marker in [
+            &b"\x1b]133;A\x07"[..],
+            b"\x1b]133;C\x07",
+            b"\x1b]133;D;0\x07",
+            b"\x1b]0;a title\x07",
+        ] {
+            assert!(
+                has(marker),
+                "{} did not reach the renderer",
+                String::from_utf8_lossy(marker).escape_debug()
             );
         }
     }

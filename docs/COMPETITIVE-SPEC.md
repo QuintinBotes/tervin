@@ -251,6 +251,14 @@ anything the user has not already installed a completion for, and it inherits ev
 already have. The cost is being shell-specific and fiddly to drive; fish and bash need their
 own path, and an unknown shell falls back to path and history completion, which already work.
 
+Approach 2 has since been built, and the opt-in is what it is: `shell-integration`'s
+`help_parse` runs `<program> --help` — never `-h`, never with anything else the user typed,
+never for a path rather than a name on `PATH` — and only when the setting is on *and* the
+shell offered nothing for that line. The answer names the binary that was run, so a program's
+account of itself is never rendered as something the user's completion system knew. Off until
+someone turns it on, which means the sentence above still describes what Tervin does out of
+the box.
+
 *Exit criteria:* `git ` offers subcommands, `git commit -` offers flags, both sourced from the
 shell. A shell Tervin cannot drive degrades silently to today's behaviour and says so once in
 the Bridge panel.
@@ -259,10 +267,14 @@ the Bridge panel.
 
 Approach 3 was tried against real zsh 5.9 before being specified further, because "ask the
 user's shell" is easy to say and the question is whether it actually yields usable data. It
-does. `git commit -` returned all 114 real flags, `--all` through `--untracked-files`, out of
-the user's own compsys with nothing guessed and `git --help` never executed.
+does. `git commit -` returned the whole flag list, `--all` through `--untracked-files`, out of
+the user's own compsys with nothing guessed and `git --help` never executed. (The spike counted
+114 rows; the same query counts 56 values at width 1 and 38 rows at width 110 on the current
+machine. See the note on counts at the end of this section.)
 
-The working recipe, with the parts that are not obvious:
+The recipe below was re-established against a real interactive zsh 5.9 on a real pty, because
+two of its bullets were wrong in a way that produced an empty listing and looked like the
+technique failing. The parts that are not obvious:
 
 - **`zsh/zpty`, not a plain subshell.** Completion functions only exist inside a widget
   context, so there has to be an interactive zsh on a pty to send keystrokes to.
@@ -271,25 +283,52 @@ The working recipe, with the parts that are not obvious:
   keystroke. The cost is that `compinit` has to be loaded explicitly, which is the next point.
 - **`compinit -u -D`.** Without `-u` it prompts about insecure directories and hangs; without
   `-D` it rebuilds the dump.
-- **`LISTMAX` large and `list-prompt ''`.** Otherwise zsh replies
-  `do you wish to see all 114 possibilities (38 lines)?` and lists nothing. This silently
-  produced an empty result during the spike and looked like the technique failing.
-- **`COLUMNS=1`** to get one candidate per line. With a wide terminal zsh packs into columns,
-  and splitting those on whitespace breaks on any candidate or description containing a space.
+- **`LISTMAX` large, and nothing else.** Without it zsh replies
+  `do you wish to see all 141 possibilities (560 lines)?` and lists nothing, which reads
+  exactly like the technique failing. **Do not also set `list-prompt ''`.** An earlier
+  version of this recipe did, and setting that style is what *enables* zsh's scrolling
+  pager: with it set, a 24-row pty stops after 23 of git's 141 subcommands and ends
+  `At Top: Hit TAB for more, or the character to insert`, while without it the same shell
+  lists all 141. The two are not a pair.
+- **Take a real width, not `COLUMNS=1`.** One candidate per line is not worth what it costs.
+  At width 1, `git commit -` gives 56 bare values and no descriptions at all; worse, any
+  group that *does* carry descriptions has its values truncated to fit, so `git ` comes back
+  as 141 rows cut to three characters — `add am app arc arc … mer mer mer mer`, 87 distinct
+  out of 141. That destroys this section's own exit criterion. At width 110 the same two
+  queries give 38 rows of `--all  -a  -- stage all modified and deleted paths` and every
+  subcommand with its description, at the price of real column packing — `git checkout `
+  put twelve entries, `HEAD` and eleven branches, on one row — which the parser has to unpack.
+- **The child's cwd decides the answer.** `zsh -f -i` inherits the caller's directory, and
+  `git checkout ` outside a repository offers nothing at all: echo, marker, no candidates,
+  which reads exactly like a shell that cannot be driven. The driver is told which directory
+  to ask about; it does not inherit one.
 - **The output needs decoding, not just reading.** At `COLUMNS=1` zsh writes each character
   followed by a space and a backspace, so `--all` arrives as
   `-·-·a·l·l·`. Stripping every space-backspace pair recovers the text, then CSI
-  sequences come off separately. Tervin already owns a terminal parser, so feeding the pty
-  output through `terminal-core` and reading the resulting screen lines is worth weighing
-  against ad-hoc stripping.
+  sequences come off separately. `terminal-core` is **not** an alternative here: it is an
+  OSC/CSI scanner that deliberately does not interpret the screen, so it has no screen lines
+  to read. Rendering the listing properly would mean writing a vt100 grid, and the prompt
+  redraw is the reason one might want to — it moves the cursor up with `ESC[38A` and rewrites
+  the input line, so stripping CSI rather than applying it glues the redrawn prompt onto the
+  last candidate.
 
-What remains genuinely hard, and what makes this its own piece of work rather than an
-afternoon: **synchronisation.** Knowing when a completion listing is finished needs a marker
-in the child's prompt and a read loop that waits for it, and getting that wrong reads the
-setup echo back as candidates, which the spike also managed to do. A real implementation needs
-that marker protocol, a timeout, a cache keyed on the command prefix, and separate paths for
-bash and fish. An unknown shell falls back to path and history completion, which already work,
-so the failure mode is degradation rather than breakage.
+**Synchronisation** is what makes this its own piece of work rather than an afternoon, and it
+has one non-obvious answer: **the listing is terminated by a second keystroke, not by a second
+`print`.** ZLE flushes its completion display when a widget returns, so a widget that completes
+and then prints its own marker emits that marker *before* the candidates — the stream reads
+`<echo of the line><MARKER>` then the listing, and a reader that stops at the marker gets the
+echo and nothing else. Bind one key to a widget that only runs `zle expand-or-complete` and a
+second key to a widget that only runs `print -n <END>`, then send the line and both keys: ZLE
+reads the second key after the flush, so `END` is last. Beyond that, a real implementation
+needs a timeout of at least half a second (measured keystroke to listing, `git commit -`
+180–430 ms and `git checkout ` 366–510 ms, the latter because compsys shells out to git), a
+cache keyed on the command prefix, and separate paths for bash and fish. An unknown shell falls
+back to path and history completion, which already work, so the failure mode is degradation
+rather than breakage.
+
+The counts above are from zsh 5.9 and git 2.50.1 on macOS and are not stable across machines —
+compsys groups aliases onto one row, so rows and flags are different numbers. Do not assert on
+a count.
 
 ### 3.3 Blocks and shell integration across SSH and subshells
 `P1.` Today a Block needs Tervin's hook, which lives on the local machine. Warp survives an

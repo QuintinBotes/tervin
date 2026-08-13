@@ -112,6 +112,7 @@ export function resetWorkspace(): void {
     savedCommandsOpen: false,
     commandHistoryOpen: false,
     directoryJumpOpen: false,
+    completionMenu: null,
     referenceOpen: false,
     profileMenuOpen: false,
     gitStatus: null,

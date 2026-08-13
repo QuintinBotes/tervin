@@ -77,6 +77,43 @@ red suite trains people to re-run rather than read."*
 *Exit:* the test passes under `cargo test --workspace` load, repeatedly, or its timing
 assumption is removed.
 
+### 11.5b — A GUI app cannot see Homebrew, and says it is the user's fault
+
+**Found by running the app, 2026-08-13.** Tervin reported ``​`claude` was not found on
+PATH`` on a machine where `which claude` prints `/opt/homebrew/bin/claude`.
+
+`which()` (`crates/agent-runtime/src/lib.rs:75`) reads `std::env::var_os("PATH")` — the
+process's own inherited PATH. A macOS `.app` launched from Finder, the Dock or Spotlight
+inherits launchd's PATH, which is `/usr/bin:/bin:/usr/sbin:/sbin` and does not contain
+`/opt/homebrew/bin`. So a released Tervin cannot see **any** Homebrew-installed agent —
+claude, codex, gemini, aider — and reports each as missing.
+
+This is precisely what commit `70b70c7`, *"Stop Tervin reporting its own failures as the
+user's configuration"*, exists to prevent. The binary is installed; it is Tervin's PATH
+that is short, and the message blames the user.
+
+Note there are three separate `which` implementations — `lib.rs:75`,
+`claude/mod.rs:1124` and an async one at `codex/runtime.rs:523`. Fix the resolution once
+and have all three use it, or this returns.
+
+**The mechanism already exists.** `profile.rs:542-558` runs `$SHELL -ic alias` to source
+the user's rc files for alias discovery, and `SECURITY.md` already documents that call and
+its reasoning. The same invocation yields the login PATH. Resolve it once at startup,
+cache it, and use it for every binary lookup — do not re-source rc files per lookup.
+
+Constraints. Fall back to the inherited PATH when `$SHELL` is unknown or the call fails,
+rather than to a hardcoded list of prefixes — guessing `/opt/homebrew/bin` would be right
+on this machine and wrong on a MacPorts or Nix one. The rc files are the user's, so treat
+their output as untrusted input and only ever parse it, never execute it, exactly as the
+alias path does. And when a binary genuinely is absent, the message must distinguish *"not
+installed"* from *"installed somewhere Tervin cannot see"*, because those need different
+things from the reader.
+
+*Exit:* a test asserts binary resolution succeeds under a PATH that omits the binary's
+directory while `$SHELL`'s profile supplies it. Launching the built `.app` from Finder
+discovers a Homebrew-installed agent — which needs a real launch, so it is a
+`MANUAL-TEST.md` box until the e2e lane can open the bundle rather than the dev build.
+
 ### 11.6 — Sweep for the pattern
 The five above are known instances. Find the rest rather than waiting for them: audit
 every asynchronous state transition in the UI for whether it is visible — every queue,

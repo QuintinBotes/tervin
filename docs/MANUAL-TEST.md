@@ -321,7 +321,7 @@ it is drawn.
 
 What is left is what jsdom cannot answer, plus the round trip through a restart. The
 suite presses a synthetic `/`, so it never exercises a layout where the printed slash
-sits somewhere else; and it lays nothing out, so it cannot say whether forty-five rows
+sits somewhere else; and it lays nothing out, so it cannot say whether forty-six rows
 in one scroll region are readable.
 
 - [ ] Press ⌘/ with a pane focused. The sheet opens and the pane stops receiving
@@ -344,6 +344,76 @@ in one scroll region are readable.
 - [ ] On a non-US layout, or with a second input source selected, press ⌘/ again. It
       still opens. *`matchesChord` falls back to the physical key for this chord; only
       a real layout exercises that path.*
+
+## 1e. Completing a command
+
+*Partly automated at both ends, and joined nowhere else.*
+`crates/shell-integration/tests/shell_completion.rs` drives a real zsh on a real pty and
+asserts the flags come back; `app.completion.dom.test.tsx` drives the real menu against a
+real terminal buffer and asserts it opens on ⌘E, navigates, and types only the missing
+characters without a newline. Neither runs the other's half — the jsdom lane stands in
+for the Tauri boundary, so nothing automated has ever put a shell's real answer into a
+real pane.
+
+The other thing jsdom cannot answer is time. The shell takes 180–510 ms on the machine
+this was measured on, and a cached answer 34 µs; whether the first of those feels like a
+menu opening or like a hang is a judgement only a real one supports.
+
+- [ ] In a zsh pane, type `git commit -` and press **⌘E**. A panel opens listing flags
+      with compsys's own descriptions beside them, and the line you typed is across
+      the top. *If the descriptions are missing, the pty width in `completion.rs` has
+      been narrowed — at `COLUMNS=1` compsys drops them and truncates the values too.*
+- [ ] Press **Tab** instead. The shell completes, exactly as it did before this
+      existed, and no panel appears. This is the one that must not regress.
+- [ ] With the panel open, hold **↓** to the bottom of the list. The highlight scrolls
+      with it and stops rather than wrapping.
+- [ ] Highlight `--amend` and press **↵**. The prompt reads `git commit --amend` and
+      **has not run**: only the `-amend` you were missing was typed, and the newline is
+      still yours to send.
+- [ ] Press ⌘E on the same line twice in a row. The second panel fills immediately —
+      that is the cache — and after ten seconds the shell is asked again.
+- [ ] `cd` somewhere that is not a git repository and press ⌘E on `git checkout `. The
+      panel says the shell was asked and offered nothing, rather than showing an empty
+      box. Then `cd` back into a repository and confirm the branches appear.
+- [ ] Open a pane running a shell with no Tervin integration (`bash --norc` is one),
+      type anything, and press ⌘E. The panel says Tervin cannot read that pane's
+      command line and why. It must not be silent, and it must not show an empty list.
+- [ ] Type `git commit --message ` followed by a message long enough to wrap the pane,
+      then a dash, and press ⌘E. The same flags appear as for a short line. *This is
+      the shape that failed silently: the driver's own pty is 120 columns, the echo
+      wrapped, and the answer came back empty while reading as an ordinary "your shell
+      offered nothing".*
+- [ ] Run `sleep 5`, and while it is running type `git commit -` — the characters do
+      not appear until the prompt returns. When it does, press ⌘E. The panel's top line
+      reads `git commit -` and the candidates are flags. *If it says nothing is typed at
+      the prompt, or offers completions for a command made of the last few characters,
+      the prompt column is again being read after the echo rather than at the marker.*
+- [ ] Press **Escape**. The panel closes and the pane has the keyboard back — type and
+      confirm the characters land in the shell.
+
+### `--help` parsing, which is the one thing here that runs a program
+
+Off unless you turn it on, in **Settings → Shell integration → Flag completion from
+`--help`**. Everything above asks the shell and starts nothing; this asks the program.
+`shell-integration/tests/help_parse.rs` proves the gate against a probe binary that
+records the fact it ran, so what is left here is what a person can see and a test
+cannot: that the copy reads as a cost rather than a feature, and that the menu says
+where the flags came from.
+
+- [ ] Leave it off. In a pane, type a command your shell has no completions for
+      followed by a dash — a small tool of your own, or `tervin-nothing-here -` — and
+      press **⌘E**. The panel says the shell offered nothing. Nothing was executed;
+      `ps` shows no child.
+- [ ] Read the setting's own copy before turning it on. It should tell you what
+      switching it on *does* — runs the program to read its flags — rather than what it
+      gives you.
+- [ ] Turn it on and press **⌘E** on the same line. Flags appear, and the footer names
+      the binary it ran: `… so Tervin ran /path/to/tool --help and read its flags`. If
+      the footer still credits your shell, the answer is being misattributed and that is
+      a bug rather than a wording preference.
+- [ ] Turn it back off and press **⌘E** again within ten seconds. The flags are gone
+      rather than served from the cache, which is what says the setting takes effect on
+      the next keystroke and not the next launch.
 
 ## 2. Blocks
 

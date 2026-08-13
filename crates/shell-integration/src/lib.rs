@@ -28,9 +28,16 @@
 )]
 
 pub mod aliases;
+pub mod completion;
+pub mod help_parse;
 pub mod injection;
 
 pub use aliases::{AppliedAlias, Expansion, ShellAliases};
+pub use completion::{
+    bash_completions, completions_from, fish_completions, no_driver_completions, zsh_completions,
+    CompletionError, CompletionShell, ShellCompletion, ShellCompletions, UndrivableShell,
+};
+pub use help_parse::{fall_back_to_help, help_completions, parse_help, HelpOutcome, HelpParsing};
 pub use injection::{nushell_slot_taken, prepare as prepare_injection, Injection, InjectionMode};
 
 use std::fs;

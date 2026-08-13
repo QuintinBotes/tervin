@@ -16,9 +16,15 @@
  */
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
+import {
+  DEFAULT_APPEARANCE,
+  useWorkspace,
+  type CompletionSubject,
+  type ThreadView,
+} from "../lib/store";
+import { CompletionMenu, insertionFor, wordBeingCompleted } from "./CompletionMenu";
 import { BlocksPanel } from "./BlocksPanel";
 import { ThreadPanel, abbreviatePath } from "./ThreadPanel";
 import { GitPanel } from "./GitPanel";
@@ -1659,5 +1665,153 @@ describe("clipboard permissions in Settings", () => {
     useWorkspace.setState({ clipboardAllowedHosts: [] });
     const { container } = rulesSection();
     expect(container.textContent).toContain("No host is allowed without asking");
+  });
+});
+
+describe("the completion menu's three ways of having nothing", () => {
+  /** Mount the menu on a line, with the backend standing by to answer. */
+  function menuFor(subject: CompletionSubject) {
+    return render(<CompletionMenu subject={subject} />);
+  }
+
+  it("shows_a_partial_shells_note_verbatim_rather_than_an_empty_list", async () => {
+    // The reason `shell_complete` returns `ShellCompletions` and not an array. A stock
+    // macOS bash is driven successfully and has nothing registered for `git`, which is
+    // not the same fact as `git` having no subcommands — and a menu reading only
+    // `candidates` would draw the two identically.
+    const note =
+      "bash has nothing registered for 'git', and no bash-completion install was " +
+      "found beside any directory on PATH.";
+    vi.spyOn(api, "shellComplete").mockResolvedValue({
+      candidates: [],
+      support: { level: "partial", note },
+      help_program: null,
+    });
+
+    const { container } = menuFor({ paneId: "pane_1", line: "git checkout ", cwd: "/proj" });
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="completion-empty"]')?.textContent).toBe(
+        note,
+      ),
+    );
+  });
+
+  it("a_request_that_failed_is_never_reported_as_the_shells_own_answer", async () => {
+    // A timeout is not an answer, and reporting it as one would tell a user their shell
+    // has no completions on the strength of a busy machine.
+    vi.spyOn(api, "shellComplete").mockRejectedValue({
+      code: "completion_timeout",
+      message: "the shell did not answer in time",
+    });
+
+    const { container } = menuFor({ paneId: "pane_1", line: "git commit -", cwd: "/proj" });
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="completion-empty"]')?.textContent).toContain(
+        "could not complete this line: the shell did not answer in time",
+      ),
+    );
+  });
+
+  it("a_reply_the_driver_could_not_read_does_not_claim_the_shell_was_never_asked", async () => {
+    // The failure `completion_unreadable` exists for: zsh ran, zsh answered, and the
+    // driver lost the answer. The two sentences it must not produce are "your shell
+    // offered nothing" — which it did not observe — and "your shell was not asked",
+    // which is false. The reason from Rust is shown verbatim because it is the only
+    // place the distinction is stated.
+    vi.spyOn(api, "shellComplete").mockRejectedValue({
+      code: "completion_unreadable",
+      message:
+        "zsh answered, and the marker its completion widget prints before it completes " +
+        "was not in the reply, so there is no way to tell the answer from the echo of " +
+        "the line.",
+    });
+
+    const { container } = menuFor({ paneId: "pane_1", line: "git commit -", cwd: "/proj" });
+
+    await waitFor(() => {
+      const shown = container.querySelector('[data-testid="completion-empty"]')?.textContent ?? "";
+      expect(shown).toContain("zsh answered");
+      expect(shown).not.toContain("not asked");
+      expect(shown).not.toContain("offered nothing");
+    });
+  });
+
+  it("distinguishes_a_shell_that_answered_with_nothing_from_one_that_could_not", async () => {
+    // `git checkout ` outside a repository. The shell ran, matched nothing, and that is
+    // an answer — so it reads differently from the two states above.
+    vi.spyOn(api, "shellComplete").mockResolvedValue({
+      candidates: [],
+      support: { level: "supported" },
+      // Null is what an answer out of a shell always carries. See the `--help` test
+      // below for the other value it can hold, and what changes when it does.
+      help_program: null,
+    });
+
+    const { container } = menuFor({ paneId: "pane_1", line: "git checkout ", cwd: "/tmp" });
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="completion-empty"]')?.textContent).toBe(
+        "Your shell was asked and offered nothing for this line.",
+      ),
+    );
+  });
+
+  it("credits_the_program_rather_than_the_shell_when_a_program_was_run", async () => {
+    // `--help` parsing is off by default; when it is on, the flags in front of the user
+    // did not come from their completion system at all — a binary was executed to
+    // produce them. The footer says which, because the sentence it otherwise shows
+    // ("your own shell's completion answered") would be false, and because an execution
+    // the user opted into is still one they should be able to see happening.
+    vi.spyOn(api, "shellComplete").mockResolvedValue({
+      candidates: [{ value: "--dry-run", description: "Print what would happen and stop" }],
+      support: { level: "supported" },
+      help_program: "/usr/local/bin/mytool",
+    });
+
+    const { container } = menuFor({ paneId: "pane_1", line: "mytool --d", cwd: "/proj" });
+
+    await waitFor(() => {
+      const footer = container.querySelector('[data-testid="completion-source"]')?.textContent;
+      expect(footer).toContain("/usr/local/bin/mytool --help");
+      expect(footer).toContain("No completions came from your shell for this line");
+      // The claim that stays true either way, and the one this menu is not allowed to
+      // stop making: reading a program's help is not running the half-typed line.
+      expect(footer).toContain("The command on the prompt was not run");
+      expect(footer).not.toContain("Your own shell's completion answered");
+    });
+  });
+});
+
+describe("what the menu types when a candidate is accepted", () => {
+  it("sends_only_the_characters_that_are_missing", () => {
+    expect(insertionFor("git commit -", "--amend")).toBe("-amend");
+    expect(insertionFor("git ", "commit")).toBe("commit");
+    expect(insertionFor("git chec", "checkout")).toBe("kout");
+    // The first word of the line is a word like any other.
+    expect(insertionFor("car", "cargo")).toBe("go");
+  });
+
+  it("erases_the_word_when_the_candidate_does_not_extend_it", () => {
+    // fish matches inside a word and a bash completion function may return anything at
+    // all, so a candidate that is not a continuation of what was typed is a real case
+    // rather than a defensive one. Appending would leave `git checCheckout` on the line.
+    //
+    // DEL, not backspace: `\x7f` is what the Backspace key sends and what readline and
+    // ZLE read as "erase behind the cursor". `\b` is cursor-left, which would move over
+    // the word and then type on top of it.
+    expect(insertionFor("git chec", "Checkout")).toBe("\x7f\x7f\x7f\x7fCheckout");
+    // fish's case-insensitive path matching, which is where this actually arrives from.
+    expect(insertionFor("cd doc", "Documents/")).toBe("\x7f\x7f\x7fDocuments/");
+  });
+
+  it("reads_the_word_as_everything_after_the_last_space", () => {
+    expect(wordBeingCompleted("git commit -")).toBe("-");
+    expect(wordBeingCompleted("git ")).toBe("");
+    expect(wordBeingCompleted("git")).toBe("git");
+    // Quoting is not parsed, and the doc comment says so rather than a half-parser
+    // being wrong in a different set of cases. This asserts the stated behaviour.
+    expect(wordBeingCompleted("echo 'two wor")).toBe("wor");
   });
 });

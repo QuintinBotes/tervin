@@ -189,6 +189,14 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "terminal.zoomIn", label: "Increase font size", keys: "mod+=", when: "global" },
   { id: "terminal.zoomOut", label: "Decrease font size", keys: "mod+-", when: "global" },
   { id: "terminal.zoomReset", label: "Reset font size", keys: "mod+0", when: "global" },
+  // `mod+e` for "expand", after zsh's own `expand-or-complete` — which is literally the
+  // widget Tervin drives to answer this. Deliberately not a Tab override, for the third
+  // time and the same reason as Saved commands and the directory picker: zsh and fish
+  // completion is better than anything Tervin would write for arbitrary commands, and
+  // taking Tab would replace something good with something worse. ⌘E is unclaimed by the
+  // other forty-five bindings, and `terminal` scope keeps it from shadowing anything
+  // outside a pane — there is nothing to complete anywhere else.
+  { id: "completion.open", label: "Complete this command", keys: "mod+e", when: "terminal" },
 
   // Blocks.
   { id: "block.prev", label: "Previous block", keys: "mod+up", when: "terminal" },
@@ -236,7 +244,7 @@ export const KEY_CONTEXTS: [KeyContext, string, string][] = [
  * case for it, the bool comes back false and the key reaches the pane. That is the
  * right behaviour and it is invisible in a list — five of the ids above reach nothing
  * through the keymap, in one way or another. An editor or a reference sheet that drew
- * all forty-five rows identically would be claiming a working shortcut for each, which
+ * all forty-six rows identically would be claiming a working shortcut for each, which
  * is the fake feature parity `docs/DESIGN.md` rejects, arrived at by rendering rather
  * than by writing a false sentence.
  *
@@ -348,6 +356,12 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "terminal.zoomIn": { where: "window" },
   "terminal.zoomOut": { where: "window" },
   "terminal.zoomReset": { where: "window" },
+  // Dispatched whenever there is a pane, and the menu is what says whether there was
+  // anything to complete. It could have declined instead — return false when the shell
+  // has never reported a prompt — but that is a chord that silently does nothing in
+  // exactly the panes where the reason is worth hearing, which `docs/DESIGN.md` rejects
+  // by name. Declined only where there is no pane at all.
+  "completion.open": { where: "window" },
   "block.prev": { where: "window" },
   "block.next": { where: "window" },
 };

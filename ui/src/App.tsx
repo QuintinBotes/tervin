@@ -52,6 +52,7 @@ import {
 } from "./lib/keymap";
 import {
   clearPane,
+  currentLine,
   goToBlock,
   paneObservability,
   selectAllInPane,
@@ -77,6 +78,7 @@ import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
 import { CommandHistory } from "./components/CommandHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
+import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
 
 /** The surfaces, in the order the switcher shows them. */
@@ -335,6 +337,7 @@ export default function App() {
       {s.savedCommandsOpen && <SavedCommands />}
       {s.commandHistoryOpen && <CommandHistory />}
       {s.directoryJumpOpen && <DirectoryJump />}
+      {s.completionMenu && <CompletionMenu subject={s.completionMenu} />}
       {s.referenceOpen && <KeyReference />}
       {s.pendingApprovals.length > 0 && <ApprovalSheet />}
       {s.pendingTabClose && <TabCloseDialog pending={s.pendingTabClose} />}
@@ -2213,6 +2216,9 @@ function runAction(action: string, pane: string | null): boolean {
       // The profile menu is in `overlayOpen` too, and Escape is the only way out of it
       // that does not need the mouse.
       s.setProfileMenu(false);
+      // The completion menu, for the same reason and one more: it holds the keyboard,
+      // so this handler answers Escape before the panel's own listener ever sees it.
+      s.setCompletionMenu(null);
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably
       // dismisses a dialog would be consumed here and do nothing.
@@ -2249,6 +2255,26 @@ function runAction(action: string, pane: string | null): boolean {
     case "directory.jump":
       s.setDirectoryJump(true);
       return true;
+    // The command line is read here rather than in the menu, and read *now*: the menu
+    // answers a question about what was on the prompt when the key was pressed, and a
+    // byte arriving from the shell a moment later must not change it underneath.
+    //
+    // Declined only when there is no pane, which is the one case where the chord has
+    // something else to reach. With a pane it is always handled, and the menu says
+    // which of the three reasons it has nothing — a chord that quietly did nothing in
+    // exactly the panes where the reason is worth hearing is the silent disabled
+    // control `docs/DESIGN.md` rejects by name.
+    case "completion.open": {
+      if (!pane) return false;
+      s.setCompletionMenu({
+        paneId: pane,
+        line: currentLine(pane),
+        // The pane's own directory, not the project's: `git checkout ` completes to the
+        // branches of the repository it was asked from.
+        cwd: s.panes[pane]?.cwd ?? null,
+      });
+      return true;
+    }
     case "connections.open":
       // Previously switched surface, which quietly meant the Connections panel — SSH
       // hosts, tmux sessions, serial ports — was written and never reachable.

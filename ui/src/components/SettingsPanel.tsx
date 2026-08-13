@@ -1051,6 +1051,30 @@ function ShellSection() {
   const s = useWorkspace();
   const env = s.environment;
   const [busy, setBusy] = useState<string | null>(null);
+  // Off until the database says otherwise, and off if it cannot be read at all. This
+  // decides whether Tervin executes programs, so every path that does not end in a
+  // stored "true" has to end here.
+  const [helpParsing, setHelpParsing] = useState(false);
+
+  useEffect(() => {
+    void api
+      .settingsGet(api.HELP_PARSING_KEY)
+      .then((stored) => setHelpParsing(stored === "true"))
+      .catch(() => setHelpParsing(false));
+  }, []);
+
+  async function setHelpParsingTo(on: boolean) {
+    setHelpParsing(on);
+    try {
+      await api.settingsSet(api.HELP_PARSING_KEY, on ? "true" : "false");
+    } catch (e) {
+      // Put back rather than left showing the new state. The backend reads the stored
+      // value on every completion, so a switch that stayed on after the write failed
+      // would be describing a permission that was never granted.
+      setHelpParsing(!on);
+      s.pushNotice(describeError(e));
+    }
+  }
 
   async function install(shell: string) {
     setBusy(shell);
@@ -1163,6 +1187,27 @@ function ShellSection() {
               <code className="mono meta truncate grow selectable">{expansion}</code>
             </div>
           ))}
+        </div>
+      </Field>
+
+      {/* The hint states the cost rather than the feature, which is the whole reason
+          this row exists as a row: completion normally asks the user's shell, and this
+          is the one thing in it that runs their programs. */}
+      <Field
+        label="Flag completion from --help"
+        hint="Parse --help for commands your shell has no completions for. Off by default: this runs the program to read its flags. Tervin does not do that unless you turn it on."
+      >
+        <Toggle
+          checked={helpParsing}
+          onChange={(on) => void setHelpParsingTo(on)}
+          label="Run the command with --help when the shell offers nothing"
+        />
+        <div className="meta" style={{ maxWidth: "68ch", marginTop: "var(--sp-1)" }}>
+          When it is on: only the first word of the line, only with --help and no other
+          argument, only when your shell had nothing to offer, and never for a path like
+          ./configure — only a name found on your search path. It is given one second and
+          128 KB of output from each of stdout and stderr, then stopped. An answer that
+          came from a program says so, and names the program.
         </div>
       </Field>
     </div>

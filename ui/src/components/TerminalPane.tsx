@@ -21,6 +21,30 @@
  * Option-click expansion below, which widens to a smart-selection kind and has no
  * xterm equivalent; it asks the terminal for the same `wordSeparator` when it
  * falls back to a word, so the two cuts cannot drift apart.
+ *
+ * WHAT IS TYPED AT THE PROMPT IS READ OFF THE SCREEN, never accumulated from
+ * keystrokes. `onData` is not the command line: pressing Up recalls a line Tervin
+ * never saw a character of, and Ctrl-A followed by Ctrl-K rewrites one without
+ * producing any typed characters either. Both desynchronise a keystroke buffer
+ * permanently and silently. So the shell's own OSC 133;B records a marker and a
+ * column, and `currentLine` slices the row between that column and the live cursor.
+ *
+ * The position is taken **from inside xterm's parser**, through an OSC handler, and
+ * that is load-bearing rather than incidental. The marker and the text typed after it
+ * routinely arrive in one PTY chunk — run `sleep 5`, type while it runs, and when the
+ * prompt returns zsh writes `PS1` and ZLE's redraw of the type-ahead in a single
+ * write — so a column read once the write queue has drained is a column past the text
+ * it was supposed to start before. `currentLine` then answers `""` for a prompt that
+ * visibly reads `git commit -`, or worse returns the tail of it and completes the
+ * wrong word. A parser callback fires where the sequence sits in the stream, so the
+ * cursor is where the shell left it and nothing after the marker has been applied yet.
+ *
+ * That reads exactly one row. A command continued with `\` or held open by an
+ * unclosed quote spans several, and `currentLine` answers null for it rather than
+ * returning the fragment under the cursor. A shell that never sends 133;B — bash,
+ * whenever the user's rc files set `PS1` after Tervin's hook appended the marker to
+ * it — has no recorded position at all, and answers null for the life of the pane.
+ * Both are limitations to state, not to guess around.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -79,6 +103,19 @@ interface Handles {
    * `runAction`, outside React entirely — the same reason `term` and `search` are here.
    */
   marks: { marker: IMarker; command: string }[];
+  /**
+   * Where the shell finished drawing its most recent prompt, or null.
+   *
+   * The marker is xterm's, so it follows its row through scrolling and reflow and
+   * disposes itself when the row leaves scrollback. The column is a plain number and
+   * does not follow anything — but a reflow narrow enough to invalidate it has also
+   * pushed the typed text onto a second row, and `currentLine` answers null there
+   * because the cursor is no longer on the marker's row.
+   *
+   * One entry, not a list: the previous prompt's line has been submitted and is no
+   * longer being edited, so nothing would ever read it.
+   */
+  prompt: { marker: IMarker; col: number } | null;
   /**
    * Why this pane will never record a command boundary, in the words it already used,
    * or null.
@@ -275,6 +312,44 @@ export function clearSearch(paneId: string): void {
 
 export function selectionInPane(paneId: string): string {
   return handlesByPane.get(paneId)?.term.getSelection() ?? "";
+}
+
+/**
+ * What is currently typed at this pane's prompt, read off the screen.
+ *
+ * Null, not `""`, whenever the answer would be a guess. There are four such cases and
+ * each is a real state rather than a defensive one:
+ *
+ * - no prompt has been reported, so this shell either has not drawn one yet or never
+ *   sends OSC 133;B at all — see the module comment;
+ * - the prompt's row has been trimmed out of scrollback, which disposes its marker;
+ * - a full-screen program is running, and the normal buffer's row numbers say nothing
+ *   about what the alternate screen is drawing;
+ * - the cursor has left the prompt's row, which is a wrapped or continued command line.
+ *   Slicing to `cursorX` on the row the prompt started on would return a fragment of a
+ *   different line, and returning a fragment as if it were the command is worse than
+ *   returning nothing.
+ *
+ * `""` is a real answer and means an empty prompt.
+ *
+ * Nothing is trimmed. `git ` and `git` are different questions — one completes
+ * subcommands and the other completes command names — and the slice already ends at
+ * the cursor, so everything inside it is a cell the shell drew.
+ */
+export function currentLine(paneId: string): string | null {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed) return null;
+  const prompt = handles.prompt;
+  if (!prompt) return null;
+
+  const buffer = handles.term.buffer.active;
+  if (buffer.type !== "normal") return null;
+  if (buffer.baseY + buffer.cursorY !== prompt.marker.line) return null;
+
+  const row = buffer.getLine(prompt.marker.line);
+  if (!row) return null;
+  if (buffer.cursorX <= prompt.col) return "";
+  return row.translateToString(false, prompt.col, buffer.cursorX);
 }
 
 /** Type text into a pane without submitting it. */
@@ -797,6 +872,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // One marker per command start, so the viewport can be mapped back to a command —
         // by the sticky header below and by ⌘↑/⌘↓ from outside.
         marks: [],
+        prompt: null,
         noBlocksReason: null,
         renderer: attached,
         backendPaneId: null,
@@ -1225,6 +1301,51 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       },
     );
 
+    // The shell in this pane finishing a prompt, through its own OSC 133;B.
+    //
+    // Read out of the byte stream rather than out of a backend event, and the position
+    // in the stream is the entire reason. A `pane://prompt` event crosses a different
+    // transport from the bytes, so the only way to make it safe against xterm's write
+    // queue was to wait for the queue to drain — which waits past the marker to the end
+    // of everything already queued behind it. One PTY chunk regularly carries the
+    // prompt *and* the redraw of whatever was typed while the last command ran, and the
+    // column then lands after the typed text instead of before it. See the module
+    // comment for what that does to `currentLine`.
+    //
+    // A parser handler has no such gap: it is called where the sequence sits, before
+    // anything after it has been applied, so `cursorX` is the column the shell left the
+    // cursor in. It also needs no pane id — this handler belongs to this pane's own
+    // terminal — which removes the id-crossing this listener used to have to get right.
+    //
+    // What is recorded is a *position*, not any text. Nothing about the command line is
+    // stored, sent, or accumulated — see the module comment for why reading the screen
+    // is the only version of this that stays correct.
+    const promptHandler = term.parser.registerOscHandler(133, (data) => {
+      // `B` and nothing else. `A` says the prompt has *begun*, and for zsh the gap
+      // between the two is where ZLE flushes typed input, so a column taken on `A`
+      // names a place the shell is still writing to. `C` and `D` are about a command
+      // that has started or finished, not about where typing begins.
+      //
+      // False, always: this is an observation, and returning true would tell xterm the
+      // sequence has been consumed and stop anything else from ever seeing it.
+      if (data !== "B" || handles.disposed) return false;
+      // The previous prompt has been submitted; its marker would pin a row in
+      // scrollback for something nothing reads.
+      handles.prompt?.marker.dispose();
+      handles.prompt = null;
+      const marker = term.registerMarker(0);
+      if (!marker) return false;
+      const at = { marker, col: term.buffer.active.cursorX };
+      handles.prompt = at;
+      // xterm disposes a marker when its row is trimmed out of scrollback. Clearing
+      // the reference is what turns that into `currentLine` answering null rather
+      // than reading `line === -1`.
+      marker.onDispose(() => {
+        if (handles.prompt === at) handles.prompt = null;
+      });
+      return false;
+    });
+
     // A program in this pane asking to write the system clipboard, through OSC 52.
     //
     // Here for the reason `pane://cwd` is — the payload names the backend's pane id and
@@ -1316,6 +1437,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       host.removeEventListener("mousedown", onExpandClick, true);
       void cwdUnlisten.then((un) => un());
       void titleUnlisten.then((un) => un());
+      // Synchronous, unlike the IPC subscriptions around it: a parser handler belongs to
+      // the terminal, and a pane being moved keeps its terminal. Disposing it here is
+      // what stops a re-mount from stacking a second handler on the same instance.
+      promptHandler.dispose();
       void clipboardUnlisten.then((un) => un());
       void clipboardReadUnlisten.then((un) => un());
       void exitUnlisten.then((un) => un());

@@ -494,7 +494,8 @@ describe("detaching a pane while another surface is up", () => {
     //
     // The pane therefore unmounted with `moving` set, correctly keeping its PTY alive,
     // and nothing mounted to re-register what the teardown disposed: `pane://exited`,
-    // `pane://cwd`, `pane://title`, `clipboard://requested`, `clipboard://read-refused`
+    // `pane://cwd`, `pane://title`, `clipboard://requested`,
+    // `clipboard://read-refused`
     // and `block://started`. An exit arriving in that window was dropped on the floor,
     // and the tab came back later drawn as a live shell with a command still running
     // against a process that had ended.

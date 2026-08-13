@@ -163,6 +163,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::thread_stop,
             // environment and settings
             commands::path_complete,
+            commands::shell_complete,
             commands::fs_list_dir,
             commands::path_index_status,
             commands::path_index_rebuild,

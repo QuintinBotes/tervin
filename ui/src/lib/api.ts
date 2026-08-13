@@ -931,6 +931,56 @@ export const shellIntegrationUninstall = (shell: string) =>
 
 export const aliasesReload = () => invoke<ShellAliases>("aliases_reload");
 
+/** One thing the shell offered, and whatever it said about it. */
+export interface ShellCompletion {
+  value: string;
+  /** compsys's or fish's own description, where it gave one. */
+  description: string | null;
+}
+
+/**
+ * One shell's answer, and how much of an answer it is.
+ *
+ * `support` is the honesty rule made structural on the Rust side, and it has to
+ * survive the crossing: bash on a stock macOS returns `Partial` with a note saying
+ * why it has nothing, and a menu that read only `candidates` would draw that as an
+ * ordinary empty list with no reason attached.
+ */
+export interface ShellCompletions {
+  candidates: ShellCompletion[];
+  support: CapabilityLevel;
+  /**
+   * The program Tervin ran to read these flags, when it ran one.
+   *
+   * Null for every answer that came out of a shell, which is every answer unless
+   * `--help` parsing has been turned on in Settings. When it is set, a binary was
+   * executed to produce this — so the menu says which, rather than presenting a
+   * program's account of itself as something the user's completion system knew.
+   */
+  help_program: string | null;
+}
+
+/**
+ * What the user's own shell would offer for a partial command line.
+ *
+ * `cwd` is not decoration: `git checkout ` completes to the branches of the
+ * repository it was asked from and to nothing at all outside one, so the pane's
+ * directory is half the question. Null falls back to the project root.
+ */
+export const shellComplete = (line: string, cwd: string | null) =>
+  invoke<ShellCompletions>("shell_complete", { line, cwd });
+
+/**
+ * Where the user's answer about `--help` parsing is kept.
+ *
+ * Spelled the same way in `commands.rs`, which is the only other place that reads it;
+ * there is no shared source for a key across the two languages, so the pair is held
+ * together by a test on each side. Absent means off, and nothing writes a default row,
+ * so "off" and "never asked" stay distinguishable in the database while behaving
+ * identically.
+ */
+export const HELP_PARSING_KEY = "completion.help_parsing";
+
 export const settingsGet = (key: string) =>
   invoke<string | null>("settings_get", { key });
 

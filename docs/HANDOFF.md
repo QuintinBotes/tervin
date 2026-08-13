@@ -131,22 +131,75 @@ was not. This is what the user meant by "unclear what to do where and when".
 
 ## Next steps, in order
 
-### 1. Finish §3.2, CLI completion via the shell
+### 1. Say once that a shell cannot be driven — §3.2's other half
 
-Branch `completion-driver`. Decoding and parsing are done and tested. Driving zsh
-is not.
+**The completion itself has landed.** `shell-integration`'s `completion` module drives
+the user's own zsh on a pty and asks fish and bash as subprocesses, a cache in
+`tervin-app` makes a repeated prefix free, and ⌘E draws what comes back;
+`docs/v1/specs/03-completion.md` marks seven of its eight slices done, with the numbers
+each was measured at.
 
-**Do this first, before writing any code:** open a real zsh and run the setup by
-hand, then inspect `bindkey ^T`. The `^T` widget is meant to run
-`expand-or-complete` and then print its own marker, and no marker ever arrives.
-The prime suspect is the function body not surviving definition on a single
-written line. Establish it interactively; the last session lost several rounds to
-patching blind.
+What is left is the sentence: *a shell Tervin cannot drive degrades silently to today's
+behaviour **and says so once in the Bridge panel***. It does not say so. `shell_complete`
+already returns `completion_unsupported` apart from `completion_timeout` precisely so
+that notice could tell a permanent fact from one slow reply — nothing in `ui/src` reads
+either code, and `UndrivableShell::notice()`, the sentence such a notice would carry, has
+no caller outside its own test. Until it lands, half of §3.2's exit criterion is unmet:
+the completions are sourced from the shell, and the saying-so is not there.
 
-The shape is right and worth keeping: a *distinguishable second event*, not a
-count of the first. After setup, the explicit `print -n` and the redrawn prompt
-both emit the ready marker, so counting cannot tell "setup done" from "listing
-done".
+The findings below were established against real zsh 5.9 on a real pty and are why the
+driver is shaped as it is. They are kept because each of them fails *silently* and looks
+exactly like "this shell has no completions installed".
+`docs/v1/specs/03-completion.md` has a line you can paste into `zsh -f -i` to watch it.
+
+**The widget was never the problem.** After that setup, `bindkey '^T'` answers
+`"^T" _tervin_done` and `which _tervin_done` prints the body back intact. Quoting
+a function body through one written line works. Do not spend an hour there; the
+previous version of this paragraph said to, and it was wrong.
+
+**The marker arrives in the wrong place, not never.** ZLE flushes its completion
+display when the widget *returns*, so a `print -n` inside the widget lands before
+the candidates: the stream reads `<echo of the line><DONE>\r\n<candidates>`. A
+read loop that stops at `DONE` captures the echo and none of the listing. The
+empty result that looked like "no marker ever arrives" was a terminator in the
+wrong position.
+
+**Terminate with a second keystroke, not a second print.** The shape is still
+right — a *distinguishable second event*, not a count of the first — but it has to
+be a second key. Bind `^T` to a widget that only runs `zle expand-or-complete`,
+bind `^G` to one that only runs `print -n <END>`, and send the line, `^T`, `^G`.
+ZLE reads the second key after it has flushed the listing, so `END` is last.
+Verified at pty widths 1, 100, 110 and 200 for `git commit -`, `git ` and
+`git checkout `, and still last when `^G` is written 50 ms later, while compsys is
+still working.
+
+**`zstyle ':completion:*' list-prompt ''` must come out of the recipe.** Setting it
+is what *enables* zsh's scrolling pager. With it set, a 24-row pty stops after 23
+of git's 141 subcommands and ends `At Top: Hit TAB for more, or the character to
+insert`; without it the same shell lists all 141. `LISTMAX` large is the one that
+suppresses `do you wish to see all 141 possibilities (560 lines)?`. They are not a
+pair, and the old recipe had them the wrong way round.
+
+**The child's directory decides the answer.** `zsh -f -i` inherits the caller's
+cwd, and `git checkout ` outside a repository offers nothing at all — echo,
+marker, no candidates, which reads exactly like a shell that cannot be driven. The
+driver has to be told which directory to ask about.
+
+**Width trades descriptions against whole values, and `COLUMNS=1` is the lossy
+side.** At width 1, `git commit -` gives 56 bare values one per line and no
+descriptions; at width 110 the same query gives 38 rows of
+`--all  -a  -- stage all modified and deleted paths`. Worse, width 1 *truncates the
+value* whenever the group carries descriptions: `git ` comes back as 141 rows cut
+to three characters — `add am app arc arc … mer mer mer mer`, 87 distinct out of
+141. §3.2's own exit criterion is "`git ` offers subcommands", so `COLUMNS=1`
+cannot be the recipe. Take a real width and unpack the columns: at width 110
+`git checkout ` packed twelve entries — `HEAD` and eleven branches — onto one row.
+
+**Budget about half a second.** Measured here, keystroke to listing:
+`git commit -` 180–430 ms, `git checkout ` 366–510 ms, the top of each range being
+a cold shell paying for compsys autoload. `git checkout ` shells out to git, so a
+budget tuned on the fast case reports "this shell has no completions" for the slow
+one.
 
 `TERVIN_COMP_DEBUG=1` dumps the raw and decoded streams. Every failure in this
 module is silent and looks identical to "this shell has no completions", so use it.
