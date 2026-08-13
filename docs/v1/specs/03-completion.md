@@ -541,7 +541,7 @@ What is *not* claimed: no automated test puts a real program's `--help` into a r
 `docs/MANUAL-TEST.md` §1e carries that join, along with the judgement no test makes —
 whether the copy reads as a cost or as a feature.
 
-## Also in scope: the command inspector — **dropped**
+## Also in scope: the command inspector — **done**
 
 Warp shows a command's parsed structure inline. The pieces exist — `rules-engine`'s
 classifier already splits compound commands, and completion now knows subcommands and
@@ -549,28 +549,99 @@ flags. A small surface showing what a command will do before `Return` is a Warp 
 item that costs little on top of this spec. Add it if 03.1–03.7 land clean; drop it if
 they do not.
 
-**It was dropped unbuilt when 03.6 was still missing**, on its own condition rather than
-on a judgement about whether it was worth building. 03.6 has since landed, so the
-condition no longer blocks it — and it is still unbuilt, said here so the absence reads as
-a decision rather than as an oversight. Nothing else blocks it either.
+**It was dropped once, when 03.6 was still missing**, on its own condition rather than on
+a judgement about whether it was worth building — the inspector's whole content is a claim
+about what the shell and the classifier make of a line, and 03.6 is the slice that admits
+when the shell was never asked at all. Narrating a parse while the admission that there
+was no parse was still missing would have made Tervin look *more* capable exactly where it
+was least. The order mattered: state the absence, then decorate. The absence is stated, in
+Settings and in one notice, so the condition is met and this is built.
 
-**Why an optional parity surface was the wrong thing to add on top of that gap**, beyond
-the spec saying so. The inspector's whole content is a claim about what the shell and the
-classifier make of a line. 03.6 is the slice that admits when the shell was never asked at
-all. Adding a surface that narrates a parse while the admission that there was no parse is
-still missing makes Tervin look *more* capable exactly where it is least, which is the
-honesty rule read backwards. The order matters: state the absence first, then decorate.
-The absence is now stated, in Settings and in one notice.
+**Where it is.** A strip above the completion menu's candidates, from `command_inspect`.
+It draws the commands the line splits into, each one's program, the `VAR=value` prefixes
+lifted off it, its arguments in the order they were typed, and the tier `rules-engine`
+gives that command on its own.
 
-**For whoever picks this up.** Two constraints, so they are not rediscovered.
-It must show the classifier's own parse, not a re-parse written for display — a second
-parser would eventually disagree with the one that gates execution, and the disagreement
-would be invisible in the one place a user is deciding whether to press Return. And it
-shows the risk tier as an observation of what `rules-engine` would say, never as a claim
-that anything is gated: `enforceable` already carries that distinction, and the copy has
-to say "observed" wherever it is false. Reuse the fact-list row already in the tree rather
-than adding a variant — spec 20.9 pins that key column's width, and a fourth shape makes
-that job worse.
+**The two constraints, and how each is held.**
+
+*One parser.* `rules_engine::inspect` reuses `split_segments` and the same `assess`
+that `classify` calls, so a command's tier in the strip is produced by the code that
+judges an agent's tool calls rather than beside it. Three tests fail if that ever stops
+being true — `the_line_the_inspector_reports_is_the_line_the_gate_would_act_on`,
+`a_commands_tier_is_the_tier_that_command_would_get_on_its_own`, and
+`the_strip_splits_a_line_into_the_commands_the_classifier_split_it_into` — over a table of
+lines a display parser gets wrong: a `;` inside quotes, a substitution that runs a second
+program, an assignment that is not the program.
+
+**Those three were not enough, and the line they missed is `curl … | sh`.** All three
+compare `inspect` against `classify`, which proves only that two functions in one file
+agree. The gate is `RulesEngine::evaluate`, and it used to add the download-and-execute
+check *after* calling `classify` — so the canonical installer one-liner was critical to
+the gate and low to the strip, with two muted `low` chips and nothing to say, on the one
+surface built to say it. The rule now lives in `assess` with every other rule, `evaluate`
+adds nothing of its own, and `the_tier_the_strip_shows_is_the_tier_the_gate_would_reach_for`
+compares the strip against the real gate rather than against its neighbour.
+
+Two consequences worth knowing. `Segment` carries `piped_from_previous`, because
+`curl a.sh | sh` and `curl a.sh; sh b.sh` are the same set of programs and only one of
+them runs what it downloaded — losing the separator makes them the same line. And
+`LineParse.cross_command_reasons` carries the reasons that belong to the line rather than
+to any command in it, so the strip can attribute the sentence to the pipe rather than
+guessing which of two honestly-low rows should wear it.
+
+*The row is the line that was typed.* Arguments cross IPC as one ordered list with a role
+per token, not as a list of flags and a list of operands. Regrouped, `kubectl apply -f
+k8s/ --context prod-cluster` draws as `apply -f --context k8s/ prod-cluster`: `--context`
+is separated from the value that makes the line critical, and `-f` is given someone
+else's. A strip whose claim is that it shows the classifier's reading may not invent a
+command line to show it in. `the_arguments_come_back_in_the_order_they_were_written` holds
+the Rust half — including, over the awkward table, that every argument appears in its own
+command's text after the one before it — and
+`draws_the_arguments_in_the_order_they_were_typed` holds the UI half.
+
+*Observation, never a gate.* `classify` marks its assessments enforceable to mean Tervin
+**can** hold a gate for that kind of action, which is true of an agent's tool calls and
+false of a line a user types at their own prompt — those bytes go to a pty and the shell
+runs them. `command_inspect` is the caller `classify`'s own comment names, the one that
+only observes: it sets `enforceable` false on every assessment it returns, and the strip
+reads the word off that field rather than writing it in.
+`every_tier_the_command_inspector_returns_is_marked_unenforceable` holds the Rust half and
+`takes_the_word_for_the_gate_from_the_assessment_rather_than_writing_it_in` holds the UI
+half, by feeding it `true` and asserting the word changes.
+
+*The row shape.* The two-column fact list already in `ProjectInstructions`, at the same
+`11rem` key column, rather than a fourth variant for 20.9 to reconcile.
+
+**One thing the spec did not ask for and it does anyway.** Aliases are expanded before
+classification, for the reason `rules_evaluate` expands them: `deploy` is an unknown
+program and classifies as low, so a strip reading the typed line would report the safest
+possible tier for the most dangerous possible command. The substitution is returned and
+drawn, because a parse of a line the user cannot see is worse than no parse.
+
+**Expansion alone left three ways to reach that same failure silently**, all of them
+inside the alias snapshot the strip already had in its hand:
+
+- **A shell function is not an alias.** `deploy() { kubectl apply --context prod; }`
+  expands to nothing, so the classifier meets an unknown program and finds nothing to
+  say — and `low` with no reasons is `classify`'s own module doc read backwards.
+  `ShellAliases::functions` exists to make this sayable and had no production caller at
+  all. The command is now `Moderate` with the reason on its own row, never lower than
+  what the rules already found: `a_shell_function_never_lowers_a_tier_the_classifier_already_reached`.
+- **An alias table that could not be read is an empty alias table.** An unrecognised
+  `$SHELL`, or an rc file slower than the 5s enumeration timeout, expands nothing — so
+  the tier is the tier of the word as typed, which is exactly what expansion exists to
+  prevent. `caveats` says so in the words Settings already uses ("This is not the same as
+  having none"), with the note naming the cause, and only when enumeration actually
+  failed: a caveat drawn under every line is one people learn past.
+- **zsh global aliases are recorded and not applied.** `alias -g PROD='--context
+  prod-cluster'` can substitute a word anywhere, and `shell-integration` deliberately
+  declines to emulate that. When a word in the line *is* one, the strip names it and its
+  value and says the tier was read without it — disclosure rather than a guess at where
+  it applies.
+
+**Not claimed.** No automated test lays this out. Whether four rows are readable in that
+space, and whether the disclosure reads as a limit rather than as reassurance, is
+`docs/MANUAL-TEST.md` §1e.
 
 ## Verification
 
@@ -578,7 +649,9 @@ that job worse.
 cargo test -p shell-integration -- completion   # the drivers, against a real zsh, bash and fish
 cargo test -p shell-integration -- help_parse   # the `--help` opt-in, against a probe that records being run
 cargo test -p tervin-app -- completion          # the cache and the IPC command
-pnpm exec vitest run app.completion             # the menu, against a real xterm
+cargo test -p rules-engine -- inspector         # one parser: the strip's tiers are the gate's
+cargo test -p tervin-app -- inspector           # every tier crosses IPC unenforceable
+pnpm exec vitest run app.completion             # the menu and the strip, against a real xterm
 pnpm exec vitest run settings.completion        # the setting: off on a fresh profile, and its copy
 pnpm exec vitest run app.keybindings            # ⌘E is dispatched; Tab is not taken
 cargo test --workspace

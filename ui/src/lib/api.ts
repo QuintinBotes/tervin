@@ -196,6 +196,93 @@ export interface RiskAssessment {
   enforceable: boolean;
 }
 
+/**
+ * One command out of a line, as Tervin Rules' own classifier holds it.
+ *
+ * There is no TypeScript parser behind any of this and there must not be one. The
+ * split, the program, the arguments and the tier all come out of `rules_engine`,
+ * because a second parser written to draw a strip would eventually disagree with the
+ * one that classifies an agent's commands — and the disagreement would be invisible
+ * in the one place a user is deciding whether to press Return.
+ */
+export interface ParsedCommand {
+  /** The command's own text, as the split produced it. */
+  raw: string;
+  /** The program, with any leading path removed: `/bin/rm` is `rm`. */
+  program: string;
+  /** `VAR=value` prefixes lifted off the front, which carry intent of their own. */
+  env: [string, string][];
+  /**
+   * The first argument that is not a flag.
+   *
+   * Not called a subcommand, and the interface must not call it one either: it *is*
+   * the subcommand for `git push` and `npm publish`, and for `rm -rf /tmp/x` it is
+   * `/tmp/x`, which is a path. The Rust field carries the same warning.
+   */
+  first_argument: string | null;
+  /**
+   * Every argument, in the order it was written, with what the classifier read it as.
+   *
+   * One ordered list rather than a list of flags and a list of operands, because a
+   * surface draws these left to right and the groups drawn back to back are a command
+   * line nobody typed: `kubectl apply -f k8s/ --context prod-cluster` regrouped reads
+   * `apply -f --context k8s/ prod-cluster`, which separates `--context` from the value
+   * that makes the line critical.
+   */
+  arguments: Argument[];
+  /** True when the command could not be tokenised, e.g. an unbalanced quote. */
+  unparsed: boolean;
+  /** What the rules make of this command on its own. */
+  risk: RiskAssessment;
+}
+
+/** What the classifier took a token for. `first` is the same token as `first_argument`. */
+export type ArgumentRole = "first" | "flag" | "operand";
+
+export interface Argument {
+  text: string;
+  role: ArgumentRole;
+}
+
+/**
+ * What Tervin Rules makes of a line that has been typed and not run.
+ *
+ * Every `risk` here arrives with `enforceable` false, and that is the point of the
+ * surface rather than an accident of it: Tervin gates an agent's tool calls and gates
+ * nothing a user types into their own shell. The copy says "observed" because the
+ * value says so — see `commands::command_inspect`.
+ */
+export interface CommandInspection {
+  commands: ParsedCommand[];
+  /** The line as a whole, which is the most dangerous of its parts. */
+  line: RiskAssessment;
+  /**
+   * Reasons the line has that no command in it has.
+   *
+   * `curl … | sh` is what this exists for: both rows classify low on their own and the
+   * composition is remote code execution, so a strip drawing only rows would have
+   * nothing to say about the one line most likely to have been pasted from a web page.
+   */
+  cross_command_reasons: string[];
+  /** Set when an alias meant the classifier read something other than what is typed. */
+  expansion: Expansion | null;
+  /**
+   * What the tiers were read without: an alias table Tervin could not read, or a zsh
+   * global alias in this line that it declines to apply. Empty is the ordinary case.
+   */
+  caveats: string[];
+}
+
+/**
+ * Read a typed line the way the classifier reads it, without running it.
+ *
+ * `cwd` is not decoration here either: `rm -rf .` deleting the whole project is a
+ * different sentence from `rm -rf .` deleting a directory, and the classifier needs
+ * the directory to tell them apart. Null falls back to the project root.
+ */
+export const commandInspect = (line: string, cwd: string | null) =>
+  invoke<CommandInspection>("command_inspect", { line, cwd });
+
 export type ApprovalScope =
   | { scope: "once" }
   | { scope: "task"; thread_id: string }

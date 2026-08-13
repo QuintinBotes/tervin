@@ -59,6 +59,8 @@
 //! theatre:
 //!
 //! - [`rules_evaluate`] — `cwd` is classified as a string and recorded in the audit.
+//! - [`command_inspect`] — the same string, handed to the same classifier, which reads
+//!   it to describe a side effect and never opens it.
 //! - [`connection_launch_spec`] — `cwd` is copied into the returned spec, which is
 //!   shown to the user and becomes real only if it comes back through `pty_spawn`.
 //! - [`connection_profile_save`] — the `cwd` on a saved connection is stored as JSON
@@ -860,6 +862,196 @@ pub async fn rules_evaluate(
         decision,
         expansion: expansion.changed().then_some(expansion),
     })
+}
+
+/// What Tervin Rules makes of a line that has been typed but not run.
+///
+/// The parse and the tiers are the classifier's own, and `expansion` is set when an
+/// alias meant the classifier read something other than what is on the screen.
+#[derive(Debug, Serialize)]
+pub struct CommandInspection {
+    #[serde(flatten)]
+    pub parse: rules_engine::LineParse,
+    /// Set when an alias changed what would actually run.
+    pub expansion: Option<shell_integration::Expansion>,
+    /// What the tiers above were read without.
+    ///
+    /// Empty on a machine whose shell answered and whose line uses nothing Tervin
+    /// declines to emulate. Each sentence names a thing that was not taken into
+    /// account, because an empty alias table means either "you have no aliases" or
+    /// "Tervin could not read them", and the second one makes every tier here a tier
+    /// for a line that may not be the one that runs. `SettingsPanel` draws the same
+    /// distinction for agent accounts; a strip that classifies `deploy` as typed while
+    /// the shell would have expanded it is the same omission with a worse consequence.
+    pub caveats: Vec<String>,
+}
+
+/// Read a typed command line the way the classifier reads it, without running it.
+///
+/// The completion menu draws this above its candidates: the commands the line splits
+/// into, what each one's program and arguments are, and the tier the rules engine
+/// gives each. It exists because a line is easiest to reconsider before Return, and
+/// there is nothing else in the interface that says `echo hi && rm -rf /` is two
+/// commands and one of them is critical.
+///
+/// **Every assessment comes back unenforceable, and that is the whole honesty of the
+/// surface.** [`rules_engine::classify`] marks an assessment enforceable to mean
+/// Tervin *can* hold a gate for that kind of action — true of an agent's tool calls,
+/// which go through [`crate::state::TervinArbiter`] and can be refused. Nothing gates
+/// what a user types into their own shell: the bytes go to a pty and the shell runs
+/// them. Passing the classifier's `true` through to a strip drawn above a prompt would
+/// present an observation as a gate, so this is the caller `classify`'s own comment
+/// names — the one that only observes, and says so.
+///
+/// Aliases are expanded first, for the reason [`rules_evaluate`] expands them: the risk
+/// of `deploy` is entirely the risk of what `deploy` is aliased to. The expansion is
+/// returned rather than quietly applied, because a parse of a line the user cannot see
+/// is worse than no parse.
+///
+/// **The three things the alias snapshot knows that the classifier cannot.** A shell
+/// function is not expandable and reads as an unknown binary; a global alias is a word
+/// Tervin declines to substitute; and an alias table that could not be read at all is an
+/// empty table, indistinguishable from a machine with no aliases. Each of those makes
+/// the tier below it a tier for a line other than the one that will run, so each is said
+/// out loud — in a command's own reasons for the first, and in `caveats` for the rest.
+///
+/// Cheap enough to answer inline: a split, a tokenise and a table of rules over one
+/// line of text, with no process, no database and no filesystem behind it.
+#[tauri::command]
+pub fn command_inspect(
+    state: State<'_, Arc<AppState>>,
+    line: String,
+    cwd: Option<String>,
+) -> CommandInspection {
+    // An empty string is a pane that has not learned its directory yet, not a
+    // directory — the same case `shell_complete` guards, and the same fallback.
+    let cwd = cwd
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| state.project_root().display().to_string());
+
+    inspect_line(&line, &cwd, &crate::aliases_snapshot())
+}
+
+/// The body of [`command_inspect`], with the two things it reads passed in.
+///
+/// Separated so the claim that matters here can be tested without a window: the
+/// aliases are a process-wide snapshot and the project root lives in `AppState`, and
+/// neither is what these assertions are about.
+pub fn inspect_line(line: &str, cwd: &str, aliases: &ShellAliases) -> CommandInspection {
+    let expansion = aliases.expand_command_line(line);
+    let effective = if expansion.changed() {
+        expansion.expanded.as_str()
+    } else {
+        line
+    };
+
+    let mut parse = rules_engine::inspect(effective, cwd);
+
+    // A shell function is not an alias and does not expand: its body is code inside the
+    // user's shell, which Tervin cannot read. The classifier meets an unknown program
+    // and finds nothing to say, and "nothing to say" drawn as `low` is the classifier's
+    // own module doc read backwards — uncertainty reported as safety. `deploy() {
+    // kubectl apply --context prod; }` is the case: a function, so no expansion, and a
+    // strip that stayed quiet about it would be quietest about the worst line.
+    for command in &mut parse.commands {
+        if aliases.is_function(&command.program) {
+            let reason = format!(
+                "`{}` is a shell function. Tervin cannot read its body, so what it runs is unknown.",
+                command.program
+            );
+            note_unknown(&mut command.risk, &reason);
+            note_unknown(&mut parse.line, &reason);
+        }
+    }
+
+    let caveats = inspection_caveats(&parse, aliases);
+
+    mark_observed(&mut parse.line);
+    for command in &mut parse.commands {
+        mark_observed(&mut command.risk);
+    }
+
+    CommandInspection {
+        parse,
+        expansion: expansion.changed().then_some(expansion),
+        caveats,
+    }
+}
+
+/// Fold something Tervin could not read into an assessment of what it could.
+///
+/// Never downgrades. A line that runs a shell function *and* `rm -rf /` is still
+/// critical; the unknown is added to what is known rather than replacing it. `Moderate`
+/// is the floor because it is what `classify` already uses for a command whose effects
+/// it cannot see, and a second answer to the same question would be a second classifier.
+fn note_unknown(risk: &mut tervin_core::RiskAssessment, reason: &str) {
+    risk.level = risk.level.max(tervin_core::RiskLevel::Moderate);
+    if !risk.reasons.iter().any(|r| r == reason) {
+        risk.reasons.push(reason.to_string());
+    }
+    let effect = "Unknown — Tervin could not inspect this action.";
+    if !risk.side_effects.iter().any(|e| e == effect) {
+        risk.side_effects.push(effect.to_string());
+    }
+}
+
+/// What the classification could not take into account, in sentences that name a cause.
+///
+/// Both of these are cases where the strip would otherwise be confidently describing a
+/// line other than the one that will run, with nothing on screen to say so.
+fn inspection_caveats(parse: &rules_engine::LineParse, aliases: &ShellAliases) -> Vec<String> {
+    let mut out = Vec::new();
+
+    if !aliases.enumerated {
+        // The failure this covers is silent by construction: an unrecognised `$SHELL`
+        // or an rc file that outlasts the enumeration timeout both leave an empty map,
+        // and an empty map expands nothing. The tier would then be the tier of the word
+        // the user typed — which is the exact failure expansion exists to prevent.
+        out.push(
+            "Tervin could not read your shell aliases, so this line was classified exactly as \
+             typed. This is not the same as having none."
+                .to_string(),
+        );
+        // And whatever went wrong, verbatim rather than summarised: the note names the
+        // shell and the cause, which is the only thing that distinguishes a timeout from
+        // a `$SHELL` Tervin does not recognise. Only when enumeration failed — the notes
+        // a *successful* read leaves behind describe the table rather than this line, and
+        // a caveat that appears under every line is one people learn to stop reading.
+        out.extend(aliases.notes.iter().cloned());
+    }
+
+    if !aliases.global_aliases.is_empty() {
+        // zsh global aliases substitute a word in *any* position, and `shell-integration`
+        // deliberately does not emulate them — guessing at where they apply would be
+        // worse than not trying. What it can do is say the word is one, and what it
+        // stands for, so the user can see that the tier was read without it.
+        for word in parse
+            .commands
+            .iter()
+            .flat_map(|c| {
+                std::iter::once(c.program.as_str())
+                    .chain(c.arguments.iter().map(|a| a.text.as_str()))
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            if let Some(value) = aliases.global_aliases.get(word) {
+                out.push(format!(
+                    "`{word}` is a zsh global alias for `{value}`. Tervin does not apply global \
+                     aliases, so the tiers above were read without it."
+                ));
+            }
+        }
+    }
+
+    out
+}
+
+/// Mark an assessment as the observation it is.
+///
+/// One line, and it is the difference between describing a command and claiming to
+/// stand between the user and it.
+fn mark_observed(risk: &mut tervin_core::RiskAssessment) {
+    risk.enforceable = false;
 }
 
 #[tauri::command]
@@ -2691,6 +2883,326 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "").unwrap();
         path.to_path_buf()
+    }
+
+    /// What `command_inspect` sends the completion menu's strip.
+    ///
+    /// Grouped so `cargo test -p tervin-app -- inspector` runs them together. The claims
+    /// about the *parse* belong to `rules-engine`, whose classifier makes it; these are
+    /// about what this command does on top of it, which is two things — expand an alias
+    /// first, and refuse to pass on a gate it does not have.
+    mod inspector {
+        use super::*;
+
+        /// The directory the inspector's assessments are made in.
+        ///
+        /// Nothing on disk is touched — the classifier reads it to say "this deletes the
+        /// project" rather than "this deletes a directory" — so it does not have to exist.
+        const INSPECT_CWD: &str = "/Users/dev/proj";
+
+        /// A shell that was asked and had no aliases.
+        ///
+        /// `enumerated` is set deliberately rather than taken from `Default`: an empty
+        /// map means "no aliases" only when the shell answered, and the default is the
+        /// other case — never asked — which the strip has to disclose. Leaving it false
+        /// here would put that disclosure under every line in every test below.
+        fn no_aliases() -> ShellAliases {
+            ShellAliases {
+                enumerated: true,
+                ..Default::default()
+            }
+        }
+
+        #[test]
+        fn every_tier_the_command_inspector_returns_is_marked_unenforceable() {
+            // The classifier calls its own assessments enforceable, and for an agent's tool
+            // calls it is right: `TervinArbiter` can refuse one. Nothing refuses what a user
+            // types at their own prompt. A strip that inherited `true` would be an
+            // observation drawn as a gate, in the one place someone is deciding whether to
+            // press Return.
+            for line in [
+                "sudo rm -rf /tmp/x && git push",
+                "ls -la",
+                "git push --force origin main",
+            ] {
+                let seen = inspect_line(line, INSPECT_CWD, &no_aliases());
+                assert!(
+                    !seen.parse.line.enforceable,
+                    "{line}: the line came back as if Tervin held a gate on it"
+                );
+                for command in &seen.parse.commands {
+                    assert!(
+                        !command.risk.enforceable,
+                        "{line}: `{}` came back as if Tervin held a gate on it",
+                        command.raw
+                    );
+                }
+            }
+            // And the classifier really does say the opposite, so the assertion above is
+            // about this function rather than about a value that was already false.
+            assert!(
+                rules_engine::classify("git push --force origin main", INSPECT_CWD).enforceable
+            );
+        }
+
+        #[test]
+        fn a_compound_line_arrives_as_two_commands_with_a_tier_each() {
+            let seen = inspect_line("sudo rm -rf /tmp/x && git push", INSPECT_CWD, &no_aliases());
+
+            let names: Vec<&str> = seen
+                .parse
+                .commands
+                .iter()
+                .map(|c| c.program.as_str())
+                .collect();
+            assert_eq!(names, vec!["sudo", "git"]);
+            assert_eq!(
+                seen.parse.commands[0].risk.level,
+                tervin_core::RiskLevel::Critical
+            );
+            assert_eq!(
+                seen.parse.commands[1].risk.level,
+                tervin_core::RiskLevel::Low
+            );
+            // Nothing was aliased, so the strip shows the line as it was typed.
+            assert!(seen.expansion.is_none());
+        }
+
+        #[test]
+        fn an_alias_is_expanded_before_it_is_classified_and_the_substitution_is_returned() {
+            // The failure this prevents: `deploy` is an unknown program and classifies as
+            // low, so a strip that read the typed line would report the safest possible
+            // tier for the most dangerous possible command. `rules_evaluate` expands for
+            // the same reason.
+            let mut aliases = no_aliases();
+            // Parsed from what `alias` actually prints, rather than written into the map,
+            // so the quoting the shell emits is part of what is being tested.
+            aliases.absorb(
+                shell_integration::Shell::Zsh,
+                "deploy='kubectl apply -f k8s/ --context prod-cluster'\n",
+            );
+
+            let seen = inspect_line("deploy", INSPECT_CWD, &aliases);
+
+            assert_eq!(seen.parse.commands.len(), 1);
+            assert_eq!(seen.parse.commands[0].program, "kubectl");
+            assert_eq!(
+                seen.parse.line.level,
+                tervin_core::RiskLevel::Critical,
+                "an alias to a production deploy classified as {:?}",
+                seen.parse.line.level
+            );
+            // Returned rather than quietly applied: a parse of a line the user cannot see
+            // is worse than no parse at all.
+            let expansion = seen.expansion.expect("the substitution was not reported");
+            assert_eq!(expansion.original, "deploy");
+            assert!(expansion.expanded.contains("kubectl apply"));
+        }
+
+        #[test]
+        fn a_shell_function_is_reported_as_unreadable_rather_than_as_low() {
+            // The gap an alias-only strip has: `deploy` defined as a function is not an
+            // alias, so nothing expands it, the classifier meets an unknown program, and
+            // the surface built to show risk shows `low` with nothing to say — for a
+            // command that runs a production deploy. `ShellAliases::functions` exists to
+            // make this sayable; before this it had no production caller at all.
+            let mut aliases = no_aliases();
+            aliases.absorb(shell_integration::Shell::Zsh, "\u{1}fn\u{1}deploy\n");
+            assert!(
+                aliases.is_function("deploy"),
+                "the fixture is not a function"
+            );
+
+            let seen = inspect_line("deploy", INSPECT_CWD, &aliases);
+
+            assert_eq!(seen.parse.commands.len(), 1);
+            // Not `low`. The floor is the one `classify` already uses for a command it
+            // cannot see inside, so the strip and the classifier answer alike.
+            assert_eq!(
+                seen.parse.commands[0].risk.level,
+                tervin_core::RiskLevel::Moderate
+            );
+            assert_eq!(seen.parse.line.level, tervin_core::RiskLevel::Moderate);
+            assert!(
+                seen.parse.commands[0]
+                    .risk
+                    .reasons
+                    .iter()
+                    .any(|r| r.contains("shell function")),
+                "the row has to say why: {:?}",
+                seen.parse.commands[0].risk.reasons
+            );
+            // Nothing was expanded, so the strip shows the word that was typed and the
+            // reason explains why there is no expansion to show.
+            assert!(seen.expansion.is_none());
+
+            // And the same name on a machine where it is not a function is untouched:
+            // this adds a fact about the user's shell, not a blanket downgrade.
+            assert_eq!(
+                inspect_line("deploy", INSPECT_CWD, &no_aliases())
+                    .parse
+                    .line
+                    .level,
+                tervin_core::RiskLevel::Low
+            );
+        }
+
+        #[test]
+        fn a_shell_function_never_lowers_a_tier_the_classifier_already_reached() {
+            // The unknown is added to what is known. A function named `git` must not turn
+            // a force-push into a moderate line.
+            let mut aliases = no_aliases();
+            aliases.absorb(shell_integration::Shell::Zsh, "\u{1}fn\u{1}git\n");
+
+            let seen = inspect_line("git push --force origin main", INSPECT_CWD, &aliases);
+
+            assert_eq!(
+                seen.parse.commands[0].risk.level,
+                tervin_core::RiskLevel::Critical
+            );
+            assert!(seen.parse.commands[0]
+                .risk
+                .reasons
+                .iter()
+                .any(|r| r.contains("shell function")));
+        }
+
+        #[test]
+        fn an_alias_table_that_could_not_be_read_is_disclosed_rather_than_read_as_no_aliases() {
+            // An unrecognised `$SHELL`, or an rc file slower than the enumeration
+            // timeout, leaves an empty map — and an empty map expands nothing, so the
+            // strip classifies the literal word. That is the failure expansion exists to
+            // prevent, reached silently. Settings already draws this distinction; the
+            // strip is where the tier is, so it has to draw it too.
+            let unread = ShellAliases {
+                enumerated: false,
+                notes: vec!["Could not read aliases from zsh: timed out after 5s".to_string()],
+                ..Default::default()
+            };
+
+            let seen = inspect_line("deploy", INSPECT_CWD, &unread);
+
+            assert!(
+                seen.caveats
+                    .iter()
+                    .any(|c| c.contains("not the same as having none")),
+                "an unread alias table was not disclosed: {:?}",
+                seen.caveats
+            );
+            // The cause, verbatim, because a timeout and an unrecognised shell are
+            // different things to go and fix.
+            assert!(seen.caveats.iter().any(|c| c.contains("timed out")));
+
+            // A shell that answered and had nothing says nothing: this is a disclosure
+            // of a failure, not a permanent disclaimer that would train people past it.
+            let answered = ShellAliases {
+                enumerated: true,
+                ..Default::default()
+            };
+            assert!(inspect_line("deploy", INSPECT_CWD, &answered)
+                .caveats
+                .is_empty());
+        }
+
+        #[test]
+        fn a_global_alias_the_line_uses_is_disclosed_because_tervin_does_not_apply_it() {
+            // `alias -g PROD='--context prod-cluster'` can substitute a word anywhere,
+            // and `shell-integration` deliberately does not emulate that. What it must
+            // not do is stay quiet: the tier was computed without the substitution, so
+            // `kubectl apply PROD` is read as an ordinary deploy while the shell would
+            // run a production one.
+            let mut aliases = ShellAliases {
+                enumerated: true,
+                ..Default::default()
+            };
+            aliases.absorb(
+                shell_integration::Shell::Zsh,
+                "\u{1}g\u{1}PROD='--context prod-cluster'\n",
+            );
+            assert!(
+                aliases.global_aliases.contains_key("PROD"),
+                "the fixture is not a global alias"
+            );
+
+            let seen = inspect_line("kubectl apply -f k8s/ PROD", INSPECT_CWD, &aliases);
+
+            let caveat = seen
+                .caveats
+                .iter()
+                .find(|c| c.contains("PROD"))
+                .expect("the global alias in the line was not disclosed");
+            // Named with its value: the user can only judge what was left out if they
+            // can see it.
+            assert!(caveat.contains("--context prod-cluster"), "{caveat}");
+            assert!(caveat.contains("global alias"), "{caveat}");
+
+            // A line that does not use it says nothing about it.
+            assert!(inspect_line("kubectl get pods", INSPECT_CWD, &aliases)
+                .caveats
+                .is_empty());
+        }
+
+        #[test]
+        fn the_inspection_crosses_ipc_under_the_names_the_menu_reads() {
+            // `CompletionMenu.tsx` reads these keys off the JSON, and TypeScript checks its
+            // own declaration rather than this one. A rename here would compile, pass every
+            // Rust test, and reach a user as a strip with an empty column in it.
+            let json = serde_json::to_value(inspect_line(
+                "sudo rm -rf /tmp/x && git push",
+                INSPECT_CWD,
+                &no_aliases(),
+            ))
+            .expect("the inspection has to serialise to reach the UI at all");
+
+            let commands = json["commands"]
+                .as_array()
+                .expect("`commands` is what the strip maps over");
+            assert_eq!(commands.len(), 2);
+
+            let first = &commands[0];
+            for key in [
+                "raw",
+                "program",
+                "env",
+                "first_argument",
+                "arguments",
+                "unparsed",
+                "risk",
+            ] {
+                assert!(!first[key].is_null(), "`{key}` is missing from a command");
+            }
+            assert_eq!(first["program"], "sudo");
+            assert_eq!(first["first_argument"], "rm");
+            // In the order they were typed, each with the role the classifier read it
+            // as. The strip draws this list left to right, so the order crossing IPC is
+            // the command line the user is shown.
+            assert_eq!(
+                first["arguments"],
+                serde_json::json!([
+                    { "text": "rm", "role": "first" },
+                    { "text": "-rf", "role": "flag" },
+                    { "text": "/tmp/x", "role": "operand" },
+                ])
+            );
+            // Present and empty rather than absent: the strip maps over both, and an
+            // undefined would throw where an empty list draws nothing.
+            assert!(json["cross_command_reasons"]
+                .as_array()
+                .expect("`cross_command_reasons` has to arrive as a list")
+                .is_empty());
+            assert!(json["caveats"]
+                .as_array()
+                .expect("`caveats` has to arrive as a list")
+                .is_empty());
+            assert_eq!(first["risk"]["level"], "critical");
+            // The field the copy is read off. `false` is what makes the strip say
+            // "observed", so its name and its type are both load-bearing.
+            assert_eq!(first["risk"]["enforceable"], false);
+            assert_eq!(json["line"]["level"], "critical");
+            // Null rather than absent: the menu branches on it to decide whether to show a
+            // substitution at all.
+            assert!(json["expansion"].is_null());
+        }
     }
 
     #[test]

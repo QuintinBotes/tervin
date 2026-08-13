@@ -27,7 +27,9 @@
 pub mod classify;
 pub mod policy;
 
-pub use classify::{classify, split_segments, Segment};
+pub use classify::{
+    classify, inspect, split_segments, Argument, ArgumentRole, LineParse, ParsedCommand, Segment,
+};
 pub use policy::{
     default_rules, ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest, ApprovalScope,
     Decision, Effect, Pattern, PolicyRule, ResolveResult, RulesEngine,

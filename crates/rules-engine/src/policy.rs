@@ -333,15 +333,11 @@ impl RulesEngine {
             }
         }
 
-        // 5. Classify.
+        // 5. Classify. Every rule the gate acts on is in `classify`, including the ones
+        // that read a whole pipeline: a check applied here instead would be a rule the
+        // surfaces that call `classify` directly — the strip above a prompt — cannot see,
+        // and the strip would report `curl … | sh` as two ordinary commands.
         let mut risk = crate::classify::classify(action, &ctx.cwd);
-        if let Some(extra) = crate::classify::detect_piped_remote_execution(action) {
-            if extra.level > risk.level {
-                risk.level = extra.level;
-                risk.categories.push(tervin_core::RiskCategory::Network);
-                risk.reasons.push(extra.reason);
-            }
-        }
         // Tervin's gate is only real when Tervin is the one executing.
         risk.enforceable = ctx.enforceable;
 

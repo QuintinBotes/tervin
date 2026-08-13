@@ -28,6 +28,14 @@
  * pane has no readable command line, the prompt is empty, or the shell was asked and had
  * nothing (`support` carries its own note for that one, which is why the type crossing
  * IPC is `ShellCompletions` and not a bare array).
+ *
+ * ## The strip above the candidates
+ *
+ * [`CommandInspector`] draws what Tervin Rules makes of the line — the commands it
+ * splits into, each one's program and arguments, and the tier the classifier gives it.
+ * It answers a different question from the candidates below it ("what could I type
+ * next" versus "what have I already typed"), and it is here because this is the surface
+ * that is open while a line is being finished.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -219,6 +227,8 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
           )}
         </div>
 
+        {askable && line !== null && <CommandInspector line={line} cwd={subject.cwd} />}
+
         <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
           {candidates.length > 0 ? (
             <div role="listbox" aria-label="Shell completions">
@@ -316,6 +326,273 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The width of the key column in a fact list.
+ *
+ * The same value `ProjectInstructions` uses, deliberately rather than a number chosen
+ * for this strip: `20-design-pass.md` 20.9 has to pin one width across every fact list
+ * in the app, and a fourth already-drifted variant makes that a harder job than a third.
+ */
+const FACT_KEY_WIDTH = "11rem";
+
+/**
+ * The colour role for a tier, matching what `RiskLevel::tone` says in Rust.
+ *
+ * Low gets no colour at all. The interface does not light up for ordinary work, which
+ * is what keeps the colour meaning something when it does appear.
+ */
+function riskTone(level: api.RiskLevel): string {
+  if (level === "critical") return "red";
+  if (level === "low") return "muted";
+  return "amber";
+}
+
+/**
+ * What Tervin Rules makes of the line, drawn above the candidates.
+ *
+ * ## It shows the classifier's parse, and holds none of its own
+ *
+ * Every word in this strip — the split into commands, each program, its arguments in
+ * the order they were typed, its tier — arrives from `command_inspect`, which calls the
+ * same `rules_engine::classify` path that judges an agent's tool calls. There is no
+ * parser in this file and there must not be one: a second one would agree on `git push`
+ * and disagree on `git commit -m 'fix; really'`, and the disagreement would surface as a
+ * strip confidently describing a line as two commands while the classifier saw one.
+ *
+ * That extends to what is *not* rearranged. The arguments are drawn in one pass over one
+ * ordered list, because grouping them by kind writes a command line the user never typed
+ * — and the pair it splits, `--context prod-cluster`, is usually the reason the line is
+ * critical at all.
+ *
+ * ## Three things a per-command row cannot say
+ *
+ * The tier of the line is not always the worst of the rows: `curl … | sh` is two low
+ * commands and one critical line, so `cross_command_reasons` carries what the pipe is
+ * that neither half is. `caveats` carries what the tiers were read *without* — an alias
+ * table Tervin could not read, or a zsh global alias it declines to apply. Both arrive
+ * attributed from Rust rather than worked out here.
+ *
+ * ## The tiers are observations, and the copy says so
+ *
+ * Tervin gates what an agent asks to run; it gates nothing a user types into their own
+ * shell, because those bytes go to a pty and the shell runs them. `command_inspect`
+ * marks every assessment it returns `enforceable: false` for exactly that reason, and
+ * the word below is read off that field rather than written in as a constant — a
+ * literal "observed" would keep reading correctly right up until the day it did not.
+ */
+function CommandInspector({ line, cwd }: { line: string; cwd: string | null }) {
+  const [parse, setParse] = useState<api.CommandInspection | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .commandInspect(line, cwd)
+      .then((result) => {
+        if (cancelled) return;
+        setParse(result);
+        setFailed(null);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setParse(null);
+        setFailed(describeError(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [line, cwd]);
+
+  // Nothing drawn until there is something to draw. The classifier answers in well
+  // under a frame — it is a split and a table of rules over one line of text, with no
+  // process behind it — so a placeholder would flash rather than inform.
+  if (!parse && !failed) return null;
+
+  return (
+    <div
+      data-testid="command-inspector"
+      className="col"
+      style={{
+        flex: "none",
+        gap: "var(--sp-1)",
+        padding: "var(--sp-2) var(--sp-3)",
+        borderBottom: "1px solid var(--tervin-line)",
+        // Four rows and the sentence under them, against the panel's own 56vh. A
+        // pipeline can be a dozen commands long, and a strip that grew with it would
+        // push the candidates — which is what the panel was opened for — off the
+        // bottom of it.
+        maxHeight: "22vh",
+        overflow: "auto",
+      }}
+    >
+      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
+        <span className="label">Tervin Rules</span>
+        {parse && (
+          <span className="meta tabular grow" data-testid="inspector-count">
+            {parse.commands.length === 1 ? "1 command" : `${parse.commands.length} commands`}
+          </span>
+        )}
+        {parse && parse.commands.length > 1 && (
+          // The verdict for the line, which is not always the worst of the rows below:
+          // `curl … | sh` is two low commands and one critical line, and a strip that
+          // only drew rows would report the canonical installer one-liner as ordinary.
+          // Drawn only for a compound line — with one command the two are the same
+          // assessment, and repeating it would be a second chip saying nothing new.
+          <>
+            <span className="meta" data-testid="inspector-line-label">
+              whole line
+            </span>
+            <span
+              className={`chip tone-${riskTone(parse.line.level)}`}
+              data-testid="inspector-line-tier"
+              style={{ flex: "none" }}
+            >
+              {parse.line.level}
+            </span>
+          </>
+        )}
+      </div>
+
+      {parse?.cross_command_reasons.map((reason) => (
+        // Attributed to the line by the classifier, not by this file deciding which row
+        // deserves it. Neither `curl` nor `sh` earned this sentence; the pipe did.
+        <div key={reason} className="meta" data-testid="inspector-line-reason">
+          {reason}
+        </div>
+      ))}
+
+      {failed && (
+        // Said rather than left blank. The Rust side cannot fail — it returns a value,
+        // not a result — so reaching this means the call itself did not arrive, and a
+        // strip that silently disappeared would read as a line with nothing to say
+        // about it.
+        <div className="meta">Tervin Rules could not read this line: {failed}</div>
+      )}
+
+      {parse?.expansion && (
+        // The substitution, before the parse of it. Everything below describes the
+        // expanded line, and a user comparing it against what is on their prompt has to
+        // be told why the two differ — otherwise the strip looks like it misread them.
+        <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
+          <span className="meta" style={{ minWidth: FACT_KEY_WIDTH, flex: "none" }}>
+            Alias expanded
+          </span>
+          <span className="mono truncate grow" data-testid="inspector-expansion">
+            {parse.expansion.expanded}
+          </span>
+        </div>
+      )}
+
+      {parse?.caveats.map((caveat) => (
+        // What the tiers were read without. An alias table Tervin could not read makes
+        // every tier here a tier for the line as typed rather than the line that runs,
+        // and an empty table is how that failure looks from the inside — identical to a
+        // machine with no aliases. Amber because it is a limit on what is below it.
+        <div key={caveat} className="meta tone-amber" data-testid="inspector-caveat">
+          {caveat}
+        </div>
+      ))}
+
+      {parse?.commands.length === 0 && (
+        // `FOO=bar` on its own: the split finds no command in it, which is not the same
+        // as finding one and rating it low.
+        <div className="meta">Tervin Rules found no command to classify in this line.</div>
+      )}
+
+      {parse?.commands.map((command, i) => (
+        <div
+          // The raw text repeats across `sleep 1; sleep 1`, so the position is part of
+          // the identity.
+          key={`${command.raw}#${i}`}
+          data-testid="inspector-command"
+          className="row"
+          style={{ gap: "var(--sp-2)", alignItems: "baseline" }}
+        >
+          <span
+            className="mono truncate"
+            data-testid="inspector-program"
+            style={{ minWidth: FACT_KEY_WIDTH, flex: "none", color: "var(--tervin-ink)" }}
+          >
+            {command.program}
+          </span>
+
+          <span className="col grow" style={{ gap: 1, minWidth: 0 }}>
+            <span className="row truncate" style={{ gap: "var(--sp-2)" }}>
+              {command.env.map(([name, value]) => (
+                // Shown because it is not visible as intent anywhere else:
+                // `NODE_ENV=production` is the whole reason a deploy is critical rather
+                // than high, and it is the one token that is not part of the command.
+                <span key={name} className="mono tone-ink2" data-testid="inspector-env">
+                  {name}={value}
+                </span>
+              ))}
+              {command.arguments.map((argument, at) => (
+                // In the order they were typed. Drawn as flags-then-operands this row
+                // reads `apply -f --context k8s/ prod-cluster` for a line that was
+                // written `apply -f k8s/ --context prod-cluster`: `--context` loses the
+                // value that makes it critical and `-f` gains one that is not its own.
+                // A strip claiming to show the classifier's reading may not invent a
+                // command line to show it in.
+                //
+                // The role only picks the colour. `first` is never labelled
+                // "subcommand": it is one for `git push` and a path for `rm -rf /tmp/x`,
+                // and the classifier does not claim to know which.
+                <span
+                  key={`${argument.text}#${at}`}
+                  className={
+                    argument.role === "operand"
+                      ? "mono tone-muted truncate"
+                      : argument.role === "flag"
+                        ? "mono tone-ink2"
+                        : "mono"
+                  }
+                  data-testid={
+                    argument.role === "first"
+                      ? "inspector-first-argument"
+                      : `inspector-${argument.role}`
+                  }
+                >
+                  {argument.text}
+                </span>
+              ))}
+            </span>
+            {command.risk.reasons.map((reason) => (
+              // The classifier's own sentence, verbatim. Summarising it here would be
+              // this file forming an opinion about a command, which is the one thing it
+              // is not allowed to do.
+              <span key={reason} className="meta" data-testid="inspector-reason">
+                {reason}
+              </span>
+            ))}
+          </span>
+
+          <span
+            // `chip tone-x` rather than `chip-x`, which is how the approval sheet draws
+            // the same tier: the base chip's border is already the muted line, and only
+            // the text needs to carry the level.
+            className={`chip tone-${riskTone(command.risk.level)}`}
+            data-testid="inspector-tier"
+            style={{ flex: "none" }}
+          >
+            {command.risk.level}
+          </span>
+          <span className="meta" data-testid="inspector-gate" style={{ flex: "none" }}>
+            {command.risk.enforceable ? "gated" : "observed"}
+          </span>
+        </div>
+      ))}
+
+      {parse && parse.commands.length > 0 && (
+        <div className="meta" data-testid="inspector-disclosure">
+          Tervin Rules gates what an agent asks to run. It does not gate this: pressing
+          Return sends the line to your shell. These tiers are what the classifier reads,
+          not a decision anyone has made about it.
+        </div>
+      )}
     </div>
   );
 }

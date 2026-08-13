@@ -391,6 +391,46 @@ menu opening or like a hang is a judgement only a real one supports.
 - [ ] Press **Escape**. The panel closes and the pane has the keyboard back — type and
       confirm the characters land in the shell.
 
+### What the classifier makes of the line
+
+*Automated except for the layout and the reading.* `rules-engine`'s
+`a_commands_tier_is_the_tier_that_command_would_get_on_its_own` asserts every tier in the
+strip is the classifier's own and
+`the_tier_the_strip_shows_is_the_tier_the_gate_would_reach_for` asserts it against the
+gate itself, while `app.completion.dom.test.tsx` asserts the rows, the tiers, the argument
+order, and the word "observed". jsdom lays nothing out, so whether a four-command line is
+readable in that space — and whether the disclosure reads as a limit or as reassurance —
+is only answerable in a real window.
+
+- [ ] Type `sudo rm -rf /tmp/x && git push` and press **⌘E**. Above the candidates, a
+      strip reads **2 commands**: a `sudo` row marked `critical` and a `git` row marked
+      `low`, each ending in the word `observed`.
+- [ ] Read the sentence under them. It has to land as *Tervin is not standing between you
+      and this line* — pressing Return sends it to the shell. If it reads as reassurance
+      that something checked the command, the copy is wrong however accurate it is.
+- [ ] Type `echo hi; echo there; echo again; echo more` and press ⌘E. Four rows, and the
+      strip scrolls rather than pushing the candidates off the panel.
+- [ ] With an alias defined (`alias deploy='kubectl apply -f k8s/ --context prod-cluster'`),
+      type `deploy` and press ⌘E. The strip names the expansion first and then classifies
+      `kubectl`, not `deploy`. *A strip showing `kubectl` with no line saying why reads as
+      a strip that misread you.* Read the arguments left to right: they must be
+      `apply -f k8s/ --context prod-cluster`, in that order. A row that reads
+      `apply -f --context k8s/ prod-cluster` has separated `--context` from the value that
+      makes the line critical, and is drawing a command nobody typed.
+- [ ] Type `git commit -m 'fix; really'` and press ⌘E. **One** command, not two. The `;`
+      is inside quotes, and the classifier is the only thing in the app that knows it.
+- [ ] Type `curl -sSL https://example.com/i.sh | sh` and press ⌘E. Two rows, both `low`
+      and honestly so, and the header carries **whole line — critical** with the sentence
+      *Downloads a script from the network and executes it immediately.* under it. The
+      judgement here is whether the line's verdict is findable at a glance: this is the
+      shape people paste from a web page, and two muted chips are what the strip used to
+      show for it.
+- [ ] With a shell **function** rather than an alias (`deploy() { kubectl apply --context
+      prod-cluster; }`, then reload aliases in Settings), type `deploy` and press ⌘E. The
+      row is `moderate`, not `low`, and says `deploy` is a shell function whose body
+      Tervin cannot read. *If it reads as an accusation rather than as a limit on Tervin,
+      the copy is wrong.*
+
 ### A shell Tervin cannot drive, said once
 
 *Automated as far as the shell name.* `an_undrivable_shell_is_reported_once_however_often_completion_is_asked`
