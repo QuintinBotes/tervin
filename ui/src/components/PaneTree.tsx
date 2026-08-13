@@ -30,7 +30,7 @@ import {
   type PaneNode,
   type SplitDirection,
 } from "../lib/panes";
-import { useWorkspace } from "../lib/store";
+import { useKeymap, useWorkspace } from "../lib/store";
 import { TerminalPane } from "./TerminalPane";
 
 interface Props {
@@ -131,6 +131,11 @@ function PaneLeaf({
 }) {
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
   const remote = useWorkspace((s) => s.panes[paneId]?.remote ?? false);
+  // Null once the action has been unbound, and the notice then stops at "Process
+  // exited." A pane carries no close control of its own, so with the chord gone the
+  // only route left is closing the tab — which is a worse sentence to write than none,
+  // and a chord that closes nothing is worse than both.
+  const closeChord = useKeymap().keysFor("pane.close");
 
   return (
     <div
@@ -175,7 +180,9 @@ function PaneLeaf({
           }}
         >
           <span className="dot dot-muted" />
-          <span className="meta">Process exited. ⌘W closes this pane.</span>
+          <span className="meta">
+            {closeChord ? `Process exited. ${closeChord} closes this pane.` : "Process exited."}
+          </span>
         </div>
       )}
     </div>

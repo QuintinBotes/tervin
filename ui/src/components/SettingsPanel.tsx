@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
-import { describeError, describeHost, useWorkspace } from "../lib/store";
+import { describeError, describeHost, useKeymap, useWorkspace } from "../lib/store";
 import { ProjectInstructions } from "./ProjectInstructions";
 import { attachedRenderers } from "./TerminalPane";
 import {
@@ -19,11 +19,24 @@ import {
   type RendererMode,
 } from "../lib/renderer";
 import { THEMES } from "../design/themes";
+import {
+  ACTION_STATUS,
+  DEFAULT_BINDINGS,
+  KEY_CONTEXTS,
+  Keymap,
+  chordFromEvent,
+  formatChord,
+  mergeBindings,
+  parseChord,
+  reservedByTerminal,
+  type BindingOverrides,
+} from "../lib/keymap";
 
-type Section = "appearance" | "shell" | "agents" | "rules" | "about";
+type Section = "appearance" | "keys" | "shell" | "agents" | "rules" | "about";
 
 const SECTIONS: [Section, string][] = [
   ["appearance", "Appearance"],
+  ["keys", "Keyboard"],
   ["shell", "Shell integration"],
   ["agents", "Agents"],
   ["rules", "Tervin Rules"],
@@ -110,6 +123,7 @@ export function SettingsPanel() {
 
         <div className="grow" style={{ overflow: "auto", padding: "var(--sp-4)", minHeight: 0 }}>
           {section === "appearance" && <AppearanceSection />}
+          {section === "keys" && <KeysSection />}
           {section === "shell" && <ShellSection />}
           {section === "agents" && <AgentsSection />}
           {section === "rules" && <RulesSection />}
@@ -287,6 +301,12 @@ function AppearanceSection() {
           onChange={(audibleBell) => s.setAppearance({ audibleBell })}
           label="Audible bell"
           hint="Plays a short tone at your system output volume. Off by default because a shell rings on every ambiguous completion."
+        />
+        <Toggle
+          checked={a.keyHints}
+          onChange={(keyHints) => s.setAppearance({ keyHints })}
+          label="Keyboard hint bar"
+          hint="A row above the status rail naming the bindings that apply where the keyboard is: the pane's while a pane has it, the overlay's while one is open. It lists what fits and says how many it left out. The bar's own Hide control switches this back off."
         />
       </div>
 
@@ -592,6 +612,438 @@ function RendererField() {
         ))}
       </div>
     </Field>
+  );
+}
+
+/** The action that would collide with `keys`, or nothing. */
+function collidingWith(id: string, keys: string, overrides: BindingOverrides): string[] {
+  const next: BindingOverrides = { ...overrides, [id]: keys };
+  // The whole map audited, rather than a lookup written here. `Keymap.conflicts()`
+  // already knows that a collision is per context and per *parsed* chord — that
+  // `mod+k` and `cmd+K` are one chord — and a second answer to that question would be
+  // free to disagree with the one `resolve` actually uses.
+  //
+  // Built directly rather than through `keymapFor`, whose one-entry cache holds the
+  // keymap the application is running on; a prospective set is not that.
+  const group = new Keymap(mergeBindings(next).bindings)
+    .conflicts()
+    .find((conflict) => conflict.ids.includes(id));
+  return group ? group.ids.filter((other) => other !== id) : [];
+}
+
+/** An action's label, for a sentence about a binding the user did not go looking for. */
+function labelFor(id: string): string {
+  return DEFAULT_BINDINGS.find((b) => b.id === id)?.label ?? id;
+}
+
+/** What a row is currently saying about the last chord that was pressed at it. */
+interface RecorderNote {
+  id: string;
+  tone: "refused" | "taken";
+  text: string;
+}
+
+/** A chord captured but not stored, because something else already answers it. */
+interface PendingConflict {
+  id: string;
+  keys: string;
+  /** Every action holding the chord. Normally one; the defaults collide with nothing. */
+  rivals: string[];
+  /** `reservedByTerminal`'s warning, carried through so taking the chord still shows it. */
+  warning: string | null;
+}
+
+/**
+ * The keybinding editor.
+ *
+ * Three things here are not obvious from the markup.
+ *
+ * **Recording has to silence the window handler.** This panel is an overlay, and
+ * `Keymap.resolve` falls back to the global bindings from any context — so ⌘T pressed
+ * to *name* ⌘T would open a pane. `recordingBinding` lives in the store for exactly
+ * that reason: `App`'s handler reads it and declines every key while it is set,
+ * Escape included, so Escape cancels the recording instead of closing this panel.
+ *
+ * **A conflict is an audit, not a lookup.** `collidingWith` above says why.
+ *
+ * **A warning is not a refusal.** `reservedByTerminal` refuses a chord that would
+ * swallow ordinary typing and merely warns about a Control chord readline owns. The
+ * warning still commits, because `ARCHITECTURE.md`'s constraint is that a user be told
+ * what they are taking from the terminal, not that they be stopped from taking it.
+ *
+ * **Reset deletes rather than writes.** A row reset to a literal `mod+k` would look
+ * exactly the same here and would pin that user to today's chord for good, because a
+ * stored chord cannot say it meant "whatever the default is". `resetKeybinding` removes
+ * the entry, which is the state the merge reads as "follow the default".
+ *
+ * Only changes are stored, so an action left alone here keeps following the default —
+ * including a default that changes in a later release.
+ */
+function KeysSection() {
+  const s = useWorkspace();
+  const recording = s.recordingBinding;
+  const [pending, setPending] = useState<PendingConflict | null>(null);
+  const [note, setNote] = useState<RecorderNote | null>(null);
+  const [confirmingResetAll, setConfirmingResetAll] = useState(false);
+
+  const stored = Object.keys(s.keybindings);
+  // Overrides naming an action that is no longer in the defaults. `mergeBindings`
+  // hands them back rather than dropping them, and this is where they surface: a
+  // chord someone chose that quietly vanished on upgrade is a decision made on their
+  // behalf, and one still sitting in the settings database with nothing on screen
+  // about it is worse again.
+  const orphans = mergeBindings(s.keybindings).orphans;
+
+  // A confirmation left standing over a set that has since emptied — the last row reset
+  // on its own while the question was up — would come back unanswered the next time
+  // something was stored, asking about a click nobody made.
+  useEffect(() => {
+    if (stored.length === 0) setConfirmingResetAll(false);
+  }, [stored.length]);
+
+  // `App`'s handler stays deaf while `recordingBinding` is set, and this component is
+  // the only thing that can answer the key. Leaving the panel — or switching to
+  // another section — mid-recording would otherwise strand the whole application with
+  // no keyboard and nothing on screen saying why.
+  useEffect(() => () => useWorkspace.getState().setRecordingBinding(null), []);
+
+  useEffect(() => {
+    if (recording === null) return;
+    const stop = () => useWorkspace.getState().setRecordingBinding(null);
+
+    const binding = DEFAULT_BINDINGS.find((b) => b.id === recording);
+    // Only the buttons below set this, and they read the same table — but a recording
+    // with nothing listening for it is a workspace with no keyboard, so an id that is
+    // somehow not here ends the recording rather than leaving it open.
+    if (!binding) {
+      stop();
+      return;
+    }
+
+    const capture = (event: KeyboardEvent) => {
+      event.preventDefault();
+      // `stopImmediatePropagation` rather than `stopPropagation`, because `App`'s
+      // handler is on this same node and `stopPropagation` does not reach a sibling
+      // listener. Which of the two runs first is registration order, and `App`
+      // re-registers whenever the bindings change; it declines the key by reading
+      // `recordingBinding`, which the lines below clear on commit, so running second
+      // would leave it resolving the chord that had just been recorded. This does not
+      // depend on the order either way.
+      event.stopImmediatePropagation();
+
+      const chord = chordFromEvent(event);
+      // A modifier held on its own is the start of a chord and not one yet.
+      if (chord === null) return;
+
+      // Bare Escape leaves, which is the one chord this editor cannot record. That is
+      // the trade: a recorder with no keyboard way out is worse, and every Escape
+      // chord carrying a modifier still records normally.
+      if (chord === "escape") {
+        stop();
+        return;
+      }
+
+      const parsed = parseChord(chord);
+      // `chordFromEvent` writes chords `parseChord` reads, so this does not happen;
+      // waiting for another key is the harmless answer if it ever does.
+      if (!parsed) return;
+
+      const reserved = reservedByTerminal(parsed, binding.when);
+      if (reserved && "refused" in reserved) {
+        setNote({ id: binding.id, tone: "refused", text: reserved.refused });
+        stop();
+        return;
+      }
+      const warning = reserved?.warning ?? null;
+
+      const rivals = collidingWith(binding.id, chord, useWorkspace.getState().keybindings);
+      if (rivals.length > 0) {
+        setNote(null);
+        setPending({ id: binding.id, keys: chord, rivals, warning });
+        stop();
+        return;
+      }
+
+      useWorkspace.getState().setKeybinding(binding.id, chord);
+      setNote(warning ? { id: binding.id, tone: "taken", text: warning } : null);
+      stop();
+    };
+
+    window.addEventListener("keydown", capture, { capture: true });
+    return () => window.removeEventListener("keydown", capture, { capture: true });
+  }, [recording]);
+
+  return (
+    <div className="col" style={{ gap: "var(--sp-5)" }}>
+      {KEY_CONTEXTS.map(([context, label, hint]) => (
+        <Field key={context} label={label} hint={hint}>
+          <div style={{ border: "1px solid var(--tervin-line)", borderRadius: "var(--radius-sm)" }}>
+            {DEFAULT_BINDINGS.filter((b) => b.when === context).map((binding) => {
+              const override = s.keybindings[binding.id];
+              const keys = override === undefined ? binding.keys : override;
+              const status = ACTION_STATUS[binding.id];
+              const elsewhere =
+                status === undefined || status.where === "window"
+                  ? null
+                  : status.where === "component"
+                    ? status.note
+                    : status.reason;
+
+              return (
+                <div
+                  key={binding.id}
+                  className="row"
+                  style={{
+                    padding: "var(--sp-2)",
+                    borderBottom: "1px solid var(--tervin-line)",
+                    gap: "var(--sp-2)",
+                    alignItems: "flex-start",
+                  }}
+                >
+                  <div className="col grow" style={{ gap: 2, minWidth: 0 }}>
+                    <div className="row" style={{ gap: "var(--sp-2)" }}>
+                      <span style={{ width: 190, flex: "none" }}>{binding.label}</span>
+                      {keys === null ? (
+                        <span className="meta" data-testid={`keybinding-chord-${binding.id}`}>
+                          Not bound
+                        </span>
+                      ) : (
+                        <kbd data-testid={`keybinding-chord-${binding.id}`}>
+                          {formatChord(keys)}
+                        </kbd>
+                      )}
+                      {/* What Reset returns the row to, printed rather than left for
+                          the user to find out by pressing the button. A changed row is
+                          the only place the default is otherwise unreadable. */}
+                      {keys !== binding.keys && (
+                        <span className="meta">Default {formatChord(binding.keys)}</span>
+                      )}
+                    </div>
+
+                    {elsewhere && (
+                      <div className="meta" style={{ textWrap: "pretty" }}>
+                        {elsewhere}
+                      </div>
+                    )}
+
+                    {recording === binding.id && (
+                      <div className="meta" data-testid="keybinding-recording">
+                        Press the chord for {binding.label}. Escape cancels.
+                      </div>
+                    )}
+
+                    {note?.id === binding.id && (
+                      <div
+                        className={`meta ${note.tone === "refused" ? "tone-red" : "tone-amber"}`}
+                        data-testid="keybinding-note"
+                        style={{ textWrap: "pretty" }}
+                      >
+                        {note.text}
+                      </div>
+                    )}
+
+                    {pending?.id === binding.id && (
+                      <div
+                        className="col"
+                        data-testid="keybinding-conflict"
+                        style={{ gap: "var(--sp-2)", marginTop: "var(--sp-1)" }}
+                      >
+                        <span style={{ textWrap: "pretty" }}>
+                          {formatChord(pending.keys)} is{" "}
+                          {pending.rivals.map(labelFor).join(" and ")}. Two actions on one
+                          chord in the same scope resolve by list order, which is not
+                          something you can see, so this is not stored until you answer.
+                        </span>
+                        <div className="row" style={{ gap: "var(--sp-2)" }}>
+                          <button
+                            className="btn"
+                            data-testid="keybinding-conflict-retry"
+                            onClick={() => {
+                              setPending(null);
+                              useWorkspace.getState().setRecordingBinding(binding.id);
+                            }}
+                          >
+                            Record a different chord
+                          </button>
+                          <button
+                            className="btn btn-primary"
+                            data-testid="keybinding-conflict-take"
+                            onClick={() => {
+                              // The loser is unbound rather than left alone, so the
+                              // collision is resolved instead of stored: with both
+                              // bindings in the map, which one answered would depend on
+                              // list order.
+                              //
+                              // One patch rather than a call per row. Two writes issued
+                              // in the same tick reach the settings database in the
+                              // order a thread pool decides, and the earlier one still
+                              // has the rival bound — so a race lands the exact state
+                              // the sentence above says is not stored until you answer.
+                              const patch: BindingOverrides = { [pending.id]: pending.keys };
+                              for (const rival of pending.rivals) patch[rival] = null;
+                              useWorkspace.getState().setKeybindings(patch);
+                              const names = pending.rivals.map(labelFor).join(" and ");
+                              const lost = `${names} ${pending.rivals.length === 1 ? "is" : "are"} now unbound.`;
+                              setNote({
+                                id: pending.id,
+                                tone: "taken",
+                                text: pending.warning ? `${lost} ${pending.warning}` : lost,
+                              });
+                              setPending(null);
+                            }}
+                          >
+                            Take it
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Only on a row that has something to undo. Not a disabled control
+                      on the rest: a row nobody has changed has no stored entry to
+                      remove, and a greyed button on forty rows would be forty
+                      invitations to press something that could not do anything. What
+                      keeps its absence from being silent is the sentence at the foot
+                      of the section, which says once what the missing button means. */}
+                  {binding.id in s.keybindings && (
+                    <button
+                      className="btn"
+                      data-testid={`keybinding-reset-${binding.id}`}
+                      onClick={() => {
+                        // The row's own note describes a chord that is about to stop
+                        // being in force; a neighbour's is left alone.
+                        if (note?.id === binding.id) setNote(null);
+                        if (pending?.id === binding.id) setPending(null);
+                        useWorkspace.getState().resetKeybinding(binding.id);
+                      }}
+                    >
+                      Reset
+                    </button>
+                  )}
+
+                  <button
+                    className="btn"
+                    data-testid={`keybinding-record-${binding.id}`}
+                    onClick={() => {
+                      const store = useWorkspace.getState();
+                      if (recording === binding.id) {
+                        store.setRecordingBinding(null);
+                        return;
+                      }
+                      setNote(null);
+                      setPending(null);
+                      store.setRecordingBinding(binding.id);
+                    }}
+                  >
+                    {recording === binding.id ? "Cancel" : "Record"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </Field>
+      ))}
+
+      {orphans.length > 0 && (
+        <Field
+          label="Changes to actions that are gone"
+          hint="These name actions this version of Tervin does not have. They were kept rather than discarded on upgrade, because a chord you chose disappearing without a word is a decision made for you. None of them binds anything now; removing one changes only what is stored."
+        >
+          <div style={{ border: "1px solid var(--tervin-line)", borderRadius: "var(--radius-sm)" }}>
+            {orphans.map((id) => {
+              const keys = s.keybindings[id];
+              return (
+                <div
+                  key={id}
+                  className="row"
+                  data-testid={`keybinding-orphan-${id}`}
+                  style={{
+                    padding: "var(--sp-2)",
+                    borderBottom: "1px solid var(--tervin-line)",
+                    gap: "var(--sp-2)",
+                    alignItems: "center",
+                  }}
+                >
+                  {/* The stored id, because there is no label to show: the table that
+                      held one is the table this id has fallen out of. */}
+                  <span className="mono grow" style={{ minWidth: 0 }}>
+                    {id}
+                  </span>
+                  {keys ? <kbd>{formatChord(keys)}</kbd> : <span className="meta">Not bound</span>}
+                  <button
+                    className="btn"
+                    data-testid={`keybinding-orphan-remove-${id}`}
+                    onClick={() => useWorkspace.getState().resetKeybinding(id)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </Field>
+      )}
+
+      <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+        Only the rows you change are stored, so an action left alone keeps following
+        Tervin's default — including a default that changes in a later release. A row you
+        have changed carries a Reset and a row you have not has nothing to undo, which is
+        why most rows show no such button. Resetting removes the stored change rather than
+        writing the current default into it, so the action goes on following the default
+        afterwards. A chord Tervin does not answer reaches the program in the pane
+        untouched, which is what keeps vim, emacs and readline usable.
+      </div>
+
+      {stored.length > 0 &&
+        (confirmingResetAll ? (
+          <div className="col" style={{ gap: "var(--sp-2)", maxWidth: "68ch" }}>
+            <span style={{ textWrap: "pretty" }}>
+              Remove all {stored.length} stored{" "}
+              {stored.length === 1 ? "change" : "changes"} and go back to Tervin's
+              defaults? There is no undo, and a chord you recorded would have to be
+              recorded again.
+            </span>
+            <div className="row" style={{ gap: "var(--sp-2)" }}>
+              <button
+                className="btn"
+                data-testid="keybindings-reset-all-confirm"
+                onClick={() => {
+                  setNote(null);
+                  setPending(null);
+                  setConfirmingResetAll(false);
+                  useWorkspace.getState().resetAllKeybindings();
+                }}
+              >
+                Reset everything
+              </button>
+              <button
+                className="btn"
+                data-testid="keybindings-reset-all-cancel"
+                onClick={() => setConfirmingResetAll(false)}
+              >
+                Keep them
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="row" style={{ gap: "var(--sp-2)", alignItems: "center" }}>
+            {/* Secondary, and asked twice. `DESIGN.md` allows one primary per view and
+                this is not it: the frequent thing here is recording a chord, not
+                discarding every chord at once. The confirmation is for the same reason
+                — a row can be recorded again in seconds, a whole table cannot. */}
+            <button
+              className="btn"
+              data-testid="keybindings-reset-all"
+              onClick={() => setConfirmingResetAll(true)}
+            >
+              Reset all keybindings
+            </button>
+            <span className="meta">
+              {stored.length} stored {stored.length === 1 ? "change" : "changes"}.
+            </span>
+          </div>
+        ))}
+    </div>
   );
 }
 
@@ -1156,8 +1608,27 @@ function RulesSection() {
   );
 }
 
+/**
+ * The handful of chords About names, by action id rather than by chord.
+ *
+ * The ids are the list; the keys and the labels come out of the keymap in force, so
+ * this cannot disagree with the editor one section above it — and a binding renamed or
+ * removed leaves a row out rather than printing a key that no longer does anything.
+ */
+const ABOUT_SHORTCUTS = [
+  "palette.open",
+  "pane.new",
+  "pane.split.right",
+  "pane.split.down",
+  "inspector.toggle",
+  "rail.toggle",
+  "search.open",
+  "settings.open",
+];
+
 function AboutSection() {
   const s = useWorkspace();
+  const keymap = useKeymap();
   return (
     <div className="col" style={{ gap: "var(--sp-4)" }}>
       <div>
@@ -1171,22 +1642,23 @@ function AboutSection() {
           <span className="mono selectable">{s.environment?.home}/.local/share/tervin</span>
         </div>
       </Field>
-      <Field label="Keyboard">
+      <Field label="Keyboard" hint="The chords in force. Keyboard, above, has every action and is where they are changed.">
         <div className="meta" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px var(--sp-3)" }}>
-          {[
-            ["⌘K", "Command palette"],
-            ["⌘T", "New pane"],
-            ["⌘D / ⇧⌘D", "Split horizontally / vertically"],
-            ["⌘I", "Toggle inspector"],
-            ["⌘B", "Toggle activity rail"],
-            ["⇧⌘F", "Search"],
-            ["⌘,", "Settings"],
-          ].map(([key, label]) => (
-            <div key={key} style={{ display: "contents" }}>
-              <kbd>{key}</kbd>
-              <span>{label}</span>
-            </div>
-          ))}
+          {ABOUT_SHORTCUTS.map((id) => {
+            const binding = keymap.all().find((b) => b.id === id);
+            // Absent when the action has been unbound, and the row goes with it. This
+            // list was seven literals until the editor landed, and three of them were
+            // already wrong: ⌘I for the inspector, which is ⌘B, ⌘B for the activity
+            // rail, which is ⇧⌘B, and ⇧⌘F for search, which is ⌘F. A short list of
+            // shortcuts is worth having and is not worth maintaining twice.
+            if (!binding) return null;
+            return (
+              <div key={id} style={{ display: "contents" }}>
+                <kbd>{formatChord(binding.keys)}</kbd>
+                <span>{binding.label}</span>
+              </div>
+            );
+          })}
         </div>
       </Field>
     </div>

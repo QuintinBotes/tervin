@@ -93,6 +93,12 @@ export function resetWorkspace(): void {
     finishedBlocks: {},
     clipboardRequests: [],
     clipboardAllowedHosts: [],
+    // An override left behind by one test would decide which chords the next one
+    // resolves, and it would do it from a file the next test never mentions.
+    keybindings: {},
+    // A recording left open swallows every key `App` would otherwise resolve, so one
+    // escaping a test would make the next test's chords do nothing at all.
+    recordingBinding: null,
     threads: {},
     activeThreadId: null,
     appearance: DEFAULT_APPEARANCE,
@@ -106,6 +112,8 @@ export function resetWorkspace(): void {
     savedCommandsOpen: false,
     commandHistoryOpen: false,
     directoryJumpOpen: false,
+    referenceOpen: false,
+    profileMenuOpen: false,
     gitStatus: null,
     environment: undefined,
     listColumnWidth: 320,
@@ -166,10 +174,11 @@ export async function mountApp(): Promise<RenderResult> {
 export function pressKey(
   target: Element,
   key: string,
-  // Command, Shift and Option, because those are the modifiers these tests press.
-  // Control is as real to `matchesChord`, and adding it is one line — an option
-  // nothing sets is a knob that has never been turned.
-  mods: { meta?: boolean; shift?: boolean; alt?: boolean } = {},
+  // Command, Shift, Option and Control. Control is the one the terminal's own keys are
+  // made of — Ctrl-A, Ctrl-E, Ctrl-K, Ctrl-W are readline, not Tervin — so a claim
+  // about which keys the terminal keeps cannot be made without it, and `matchesChord`
+  // treats it as a modifier of its own on macOS rather than as the primary one.
+  mods: { meta?: boolean; shift?: boolean; alt?: boolean; ctrl?: boolean } = {},
 ): { reachedTarget: boolean } {
   const event = new KeyboardEvent("keydown", {
     key,
@@ -179,6 +188,7 @@ export function pressKey(
     metaKey: mods.meta ?? false,
     shiftKey: mods.shift ?? false,
     altKey: mods.alt ?? false,
+    ctrlKey: mods.ctrl ?? false,
     bubbles: true,
     cancelable: true,
   });

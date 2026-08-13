@@ -30,15 +30,32 @@
  * pane's directory is part of that layout, so `cd` is both the gesture §4.3 describes
  * and the thing that makes a pane's visible history reach disk.
  *
+ * ## Why a keybinding override is asserted here and nowhere else
+ *
+ * `ui/src/lib/store.ts` writes a user's binding overrides into the same `kv` table, and
+ * reads them back at startup. Both halves are unit-tested, and neither test can say the
+ * thing that matters: that a chord a user chose is on the keyboard of the *next*
+ * process. That claim needs a restart, and this is the only spec that performs one — so
+ * the override is written and read back here, before anything is stopped, and pressed
+ * afterwards.
+ *
  * Local only: the profile, the fixture repository and the database are all inside the
  * throwaway HOME wdio.conf.ts creates.
  */
 import fs from "node:fs";
 import path from "node:path";
+import { Key } from "webdriverio";
 import { appPid, profileHome, relaunchApp } from "./app";
 import { fixtureRepo } from "./fixture";
 import { ipc, waitForWorkspace } from "./ipc";
-import { blocksMatching, openTerminalSurface, paneCount, runInPane, waitForBlock } from "./pane";
+import {
+  blocksMatching,
+  focusedPane,
+  openTerminalSurface,
+  paneCount,
+  runInPane,
+  waitForBlock,
+} from "./pane";
 
 /** Unique per run, so a second run against one profile cannot match the first. */
 const RUN = Date.now().toString(36);
@@ -60,6 +77,20 @@ const RESTORE_BANNER = "restored from your last session; nothing above is runnin
 
 /** The workspace id the session snapshot is stored under; see ui/src/lib/session.ts. */
 const SESSION_ID = "last-session";
+
+/** The settings key binding overrides are stored under; see ui/src/lib/store.ts. */
+const KEYBINDINGS_KEY = "keybindings";
+
+/**
+ * The action moved before the restart, and the chord it is moved to.
+ *
+ * ⌘⇧K is bound to nothing in `DEFAULT_BINDINGS`, and the palette's own ⌘K resolves to
+ * `terminal.clear` while a pane has the keyboard — so on a build where the stored
+ * override never reached the new process, this chord has no route to the palette at
+ * all and the scenario fails rather than passing on the default binding.
+ */
+const REBOUND_ACTION = "palette.open";
+const REBOUND_CHORD = "mod+shift+k";
 
 interface SavedPane {
   id: string;
@@ -163,6 +194,23 @@ describe("A restart", () => {
     await runInPane(COMMAND);
     await waitForBlock(COMMAND);
     await saveByMovingTo(SUBDIRECTORY, MARKER);
+
+    // The binding override, written by the same command the store's `setKeybinding`
+    // writes with, under the same key. There is no editor to click yet — that is a later
+    // slice — so this is the store's own route to the kv table rather than a test-only
+    // door, and what the restart below is asked to prove is the part no unit test can
+    // reach: that the chord is on the keyboard of a process that read it from disk.
+    await ipc("settings_set", {
+      key: KEYBINDINGS_KEY,
+      value: JSON.stringify({ [REBOUND_ACTION]: REBOUND_CHORD }),
+    });
+
+    // Read back before anything is stopped, so a failure afterwards is a failure of the
+    // restart and not of a write that never landed — the same reason the Block above is
+    // waited for rather than assumed.
+    const stored = await ipc<string | null>("settings_get", { key: KEYBINDINGS_KEY });
+    const overrides = stored ? (JSON.parse(stored) as Record<string, string | null>) : {};
+    expect(overrides[REBOUND_ACTION]).toBe(REBOUND_CHORD);
   });
 
   it("keeps the Blocks that were written before the application was stopped", async () => {
@@ -216,5 +264,30 @@ describe("A restart", () => {
     // straight into xterm rather than through the PTY, so the Block engine never sees
     // them and the command is still recorded exactly once.
     expect((await blocksMatching(MARKER)).length).toBe(1);
+  });
+
+  it("answers the chord the palette was rebound to before the application was stopped", async () => {
+    // Pressed with a pane holding the keyboard, which is the harder of the two places
+    // to answer it from: `resolve` checks terminal-scoped bindings before global ones,
+    // so this is the rebound global binding winning inside a pane rather than a chord
+    // that only works when nothing has focus.
+    await openTerminalSurface();
+    await focusedPane();
+
+    await browser.keys([Key.Command, Key.Shift, "k"]);
+
+    const input = $('[data-testid="palette-input"]');
+    await input.waitForDisplayed({
+      timeout: 20_000,
+      timeoutMsg:
+        `⌘⇧K did not open the palette, so the stored ${REBOUND_ACTION} override was ` +
+        `not in force in the process that started after the restart`,
+    });
+
+    // Closed again rather than left standing. This is the last scenario of the last
+    // spec, and `afterTest` photographs whatever is on screen: a run that ends with an
+    // overlay open leaves a final frame that says nothing about the workspace.
+    await browser.keys([Key.Escape]);
+    await input.waitForDisplayed({ reverse: true, timeoutMsg: "the palette stayed open" });
   });
 });

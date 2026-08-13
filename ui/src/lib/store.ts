@@ -25,6 +25,12 @@ import {
 } from "./panes";
 import { beginPaneMove } from "./panemove";
 import {
+  keymapFor,
+  type BindingOverrides,
+  type KeyContext,
+  type Keymap,
+} from "./keymap";
+import {
   buildSnapshot,
   parseSnapshot,
   planRestore,
@@ -366,6 +372,18 @@ export interface Appearance {
    */
   newButtonAction: "tab" | "pane";
   /**
+   * Name the bindings in force along the bottom of the window, above the status rail.
+   *
+   * Off by default, and that is not timidity either: it is a second permanent row of
+   * chrome on a product whose point is the terminal underneath it, and someone who has
+   * learned the six chords they use should not pay 26px for a list of them forever.
+   *
+   * The bar's own Hide control writes this rather than a per-session flag, so dismissing
+   * it is the same decision as never having asked for it — a bar that came back next
+   * launch would make Hide a control that does nothing lasting.
+   */
+  keyHints: boolean;
+  /**
    * Reopen the last session's tabs, panes, directories and recent output.
    *
    * On by default. Losing the arrangement you built — four panes, each in the right
@@ -404,6 +422,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   explorerSide: "left",
   explorerShowHidden: false,
   newButtonAction: "tab",
+  keyHints: false,
   restoreSession: true,
 };
 
@@ -494,9 +513,33 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.savedCommandsOpen ||
     state.commandHistoryOpen ||
     state.directoryJumpOpen ||
+    state.referenceOpen ||
+    state.profileMenuOpen ||
     state.pendingTabClose !== null ||
     state.pendingApprovals.length > 0
   );
+}
+
+/**
+ * Which of the keymap's four contexts a keystroke aimed at an element resolves in.
+ *
+ * This was an expression inside `App`'s key handler, and it moved here the moment a
+ * second reader appeared: the hint bar names the bindings in force, which means asking
+ * the same question about `document.activeElement` that the handler asks about
+ * `event.target`. Two copies of it would be two answers, and the bar would eventually
+ * name a chord the resolver does not fire — the same defect as a chord written out as a
+ * literal beside a control, arrived at one context at a time.
+ *
+ * An overlay wins over whatever holds focus, because `overlayOpen` is the single guard
+ * and a pane can still be the document's active element underneath a dialog. Below
+ * that the element decides: inside a pane is `terminal`, any other text field is
+ * `composer`, and everything else is `global`.
+ */
+export function keyContextFor(target: Element | null, state: WorkspaceState): KeyContext {
+  if (overlayOpen(state)) return "overlay";
+  if (target?.closest(".terminal-surface")) return "terminal";
+  if (target?.tagName === "TEXTAREA" || target?.tagName === "INPUT") return "composer";
+  return "global";
 }
 
 interface WorkspaceState {
@@ -515,6 +558,26 @@ interface WorkspaceState {
   commandHistoryOpen: boolean;
   /** The directory jump overlay. */
   directoryJumpOpen: boolean;
+  /**
+   * The keyboard reference sheet.
+   *
+   * In `overlayOpen` above like every other overlay, and for the same reason: it has a
+   * search field, and a pane still holding the keyboard under it would mean what was
+   * typed into the field went to the shell instead.
+   */
+  referenceOpen: boolean;
+  /**
+   * The agent-profile menu in the top bar.
+   *
+   * Held here rather than in `TopBar`, for the reason `pendingTabClose` is: ⇧⌘P opens
+   * it, and `runAction` is called by the window key handler with nothing but the store.
+   * While it was component state the chord opened Settings instead, on the Appearance
+   * section, under a key cap drawn inside the menu it never opened.
+   *
+   * In `overlayOpen` below like the rest: a menu opened from the keyboard needs a
+   * keyboard way out, and `overlay.close` is it.
+   */
+  profileMenuOpen: boolean;
 
   // terminal canvas
   tabs: Tab[];
@@ -568,6 +631,26 @@ interface WorkspaceState {
    * `build-server-07` is a decision someone made about `build-server-07`.
    */
   clipboardAllowedHosts: string[];
+  /**
+   * The user's changes to the default keybindings, by action id. Persisted.
+   *
+   * Only the changes. A stored copy of the whole table would freeze whoever
+   * customised one chord at the bindings that existed the day they did it, and would
+   * do it without ever saying so; `mergeBindings` merges these over
+   * `DEFAULT_BINDINGS` on every load instead.
+   */
+  keybindings: BindingOverrides;
+  /**
+   * The action whose chord the settings editor is waiting for, or null.
+   *
+   * In the store rather than in the editor's own component state because the reader
+   * that matters is `App`'s window handler, which has no route into a component: while
+   * this is set, that handler declines every key before `Keymap.resolve` sees it.
+   * Without that, recording ⌘T would open a pane — Settings is an overlay, and
+   * `resolve` falls back to the global bindings from any context — so the editor could
+   * not be used to record most of the chords it lists.
+   */
+  recordingBinding: string | null;
   agents: api.AgentsOverview | null;
   /** Null until discovery answers, and stays null if it never does. */
   agentsDiscovery: api.AgentsDiscovery | null;
@@ -645,6 +728,8 @@ interface WorkspaceActions {
   setSavedCommands: (open: boolean) => void;
   setCommandHistory: (open: boolean) => void;
   setDirectoryJump: (open: boolean) => void;
+  setReference: (open: boolean) => void;
+  setProfileMenu: (open: boolean) => void;
 
   addPane: (pane: Pane, tabId?: string) => void;
   /**
@@ -774,6 +859,61 @@ interface WorkspaceActions {
   renameTab: (tabId: string, title: string) => void;
 
   setAppearance: (patch: Partial<Appearance>) => void;
+  /**
+   * Bind an action to a chord, or to nothing.
+   *
+   * `null` is a deliberate unbinding rather than an absent override: the action
+   * leaves the keymap, and the chord it used to answer reaches the terminal again.
+   * An absent entry is the third state and means something else entirely — follow
+   * the default — which is what `resetKeybinding` below writes.
+   */
+  setKeybinding: (id: string, keys: string | null) => void;
+  /**
+   * Apply several binding changes as one.
+   *
+   * Resolving a conflict is two changes that are one decision — the chord moves to the
+   * action that just took it, and the action that had it is unbound — and issuing them
+   * as two `setKeybinding` calls stored them as a race. Each call serialises the whole
+   * map and hands it to `settings_set`, which runs its body on a blocking task; two
+   * tasks submitted in the same tick reach `kv_set`'s mutex in whichever order the pool
+   * gives them. The first-issued map still has the loser bound, so landing last stores
+   * both actions on one chord — the state the dialog says is not stored until you
+   * answer, restored by the write that was meant to prevent it.
+   *
+   * A patch rather than a whole map, so a caller cannot silently drop a row it did not
+   * know about. `null` unbinds, exactly as in `setKeybinding`.
+   */
+  setKeybindings: (patch: BindingOverrides) => void;
+  /**
+   * Drop the override for an action, so it follows `DEFAULT_BINDINGS` again.
+   *
+   * The entry is deleted rather than rewritten with today's default chord, and the
+   * difference is invisible on screen and permanent underneath: a stored `mod+k`
+   * cannot say whether it means "the default" or "this chord specifically", so the
+   * merge has to treat it as the second, and the action would stop following a
+   * default that changes in a later release. That is the same failure storing only
+   * overrides exists to avoid, arrived at one row at a time.
+   *
+   * An id with no override is a no-op: it writes the same set back rather than
+   * failing, so a stale click cannot invent an entry.
+   */
+  resetKeybinding: (id: string) => void;
+  /**
+   * Drop every override at once, including ones naming actions that no longer exist.
+   *
+   * Whole-set rather than a loop over `resetKeybinding`, which would write the
+   * settings key once per row and leave a partially-reset set stored if one write
+   * failed halfway.
+   */
+  resetAllKeybindings: () => void;
+  /**
+   * Start or stop waiting for the chord an action should take.
+   *
+   * Nothing is written by this: it only says that the next keypress is being read as
+   * a name rather than obeyed as a command. The editor decides what to do with the
+   * chord it captures, and calls `setKeybinding` if it decides to keep it.
+   */
+  setRecordingBinding: (id: string | null) => void;
   loadAppearance: () => Promise<void>;
 
   refreshEnvironment: () => Promise<void>;
@@ -899,6 +1039,9 @@ interface WorkspaceActions {
 
 const APPEARANCE_KEY = "appearance";
 
+/** Settings key holding the user's changes to the default keybindings. */
+const KEYBINDINGS_KEY = "keybindings";
+
 /**
  * Put text on the system clipboard, having been told to, and say whether it landed.
  *
@@ -971,6 +1114,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   savedCommandsOpen: false,
   commandHistoryOpen: false,
   directoryJumpOpen: false,
+  referenceOpen: false,
+  profileMenuOpen: false,
 
   tabs: [],
   panes: {},
@@ -986,6 +1131,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   finishedBlocks: {},
   clipboardRequests: [],
   clipboardAllowedHosts: [],
+  keybindings: {},
+  recordingBinding: null,
   agents: null,
   agentsDiscovery: null,
   activeModel: "",
@@ -1038,6 +1185,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
   setCommandHistory: (commandHistoryOpen) => set({ commandHistoryOpen }),
   setDirectoryJump: (directoryJumpOpen) => set({ directoryJumpOpen }),
+  setReference: (referenceOpen) => set({ referenceOpen }),
+  setProfileMenu: (profileMenuOpen) => set({ profileMenuOpen }),
   setHandoff: (pendingHandoff) => set({ pendingHandoff }),
 
   // ------------------------------------------------------------------ panes
@@ -1612,6 +1761,45 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     reportColorScheme(appearance.themeId);
   },
 
+  setKeybinding: (id, keys) => {
+    const keybindings = { ...get().keybindings, [id]: keys };
+    set({ keybindings });
+    // Best-effort for the same reason as appearance above: a settings write must not
+    // block the UI, and the chord is already in force in the store either way.
+    void api.settingsSet(KEYBINDINGS_KEY, JSON.stringify(keybindings)).catch(() => {});
+  },
+
+  setKeybindings: (patch) => {
+    const keybindings = { ...get().keybindings, ...patch };
+    set({ keybindings });
+    // One write for the whole decision, which is what keeps the order of two changes
+    // from being decided by a thread pool. Best-effort like the rest.
+    void api.settingsSet(KEYBINDINGS_KEY, JSON.stringify(keybindings)).catch(() => {});
+  },
+
+  resetKeybinding: (id) => {
+    const keybindings = { ...get().keybindings };
+    // `delete` rather than assigning the default chord. The whole set is rewritten
+    // below either way, and `JSON.stringify` drops an `undefined` value on its own —
+    // but the store would keep the key, and `id in keybindings` is what tells the
+    // editor whether a row has anything to reset.
+    delete keybindings[id];
+    set({ keybindings });
+    // Best-effort for the same reason as the two above: a settings write must not
+    // block the UI, and the default is already back in force in the store.
+    void api.settingsSet(KEYBINDINGS_KEY, JSON.stringify(keybindings)).catch(() => {});
+  },
+
+  resetAllKeybindings: () => {
+    set({ keybindings: {} });
+    // An empty object written rather than the row removed: `settings_set` is the only
+    // write the backend offers, and there is no delete. A stored `{}` and an absent
+    // key load identically, so the two states are the same state.
+    void api.settingsSet(KEYBINDINGS_KEY, "{}").catch(() => {});
+  },
+
+  setRecordingBinding: (recordingBinding) => set({ recordingBinding }),
+
   loadAppearance: async () => {
     try {
       // A guard rather than the early return this used to be. Everything below is
@@ -1645,6 +1833,28 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         // something unrecognisable into it and have it compared against a hostname.
         if (Array.isArray(parsedHosts)) {
           set({ clipboardAllowedHosts: parsedHosts.filter((h) => typeof h === "string") });
+        }
+      }
+
+      const bindings = await api.settingsGet(KEYBINDINGS_KEY);
+      if (bindings) {
+        const parsedBindings: unknown = JSON.parse(bindings);
+        // Entry by entry rather than cast, for the same reason as the host list above.
+        // A number or an object here would reach `parseChord`, come back null, and sit
+        // in `Keymap.invalid` looking like a chord the user mistyped — so anything that
+        // is neither a chord nor a deliberate `null` is left out of the merge. An array
+        // is rejected outright: `Object.entries` reads one as index-to-value pairs, and
+        // a truncated write would arrive as bindings for actions called `0` and `1`.
+        if (
+          typeof parsedBindings === "object" &&
+          parsedBindings !== null &&
+          !Array.isArray(parsedBindings)
+        ) {
+          const keybindings: BindingOverrides = {};
+          for (const [id, keys] of Object.entries(parsedBindings)) {
+            if (typeof keys === "string" || keys === null) keybindings[id] = keys;
+          }
+          set({ keybindings });
         }
       }
     } catch {
@@ -2147,4 +2357,22 @@ export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
     "review_required",
   ];
   return Object.values(state.threads).filter((t) => needs.includes(t.state));
+}
+
+/**
+ * The keymap in force, for any component that names a chord on screen.
+ *
+ * Here rather than in `keymap.ts`, which reads no storage and knows nothing about
+ * React, and here rather than in `App.tsx`, which several of the components that draw
+ * a hint would have to import backwards to reach it.
+ *
+ * Subscribed to the overrides alone, so drawing a hint does not re-render on every
+ * unrelated change; `keymapFor` caches on them, so this is the instance `App` resolves
+ * keystrokes against and not a second copy that could answer differently. Every chord
+ * the interface displays is a `keysFor` lookup through this — a chord written out as a
+ * literal keeps its shape after the binding moves, and the hint then names a key that
+ * does something else.
+ */
+export function useKeymap(): Keymap {
+  return keymapFor(useWorkspace((s) => s.keybindings));
 }

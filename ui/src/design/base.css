@@ -80,6 +80,17 @@
   --tabstrip-h: 29px;
   --panelheader-h: 38px;
   --statusrail-h: 25px;
+  /*
+   * The keybinding hint bar, which sits on top of the status rail when it is asked
+   * for. A rung docs/DESIGN.md's chrome list does not have yet — it names top bar,
+   * tab strip, panel header and status rail — so the number is argued here and the
+   * design pass in spec 20 is where it joins the table or is changed.
+   *
+   * 26 is the row's own content: a `.btn-xs` Hide control is 22px, and 2px above and
+   * below keeps it off the hairline at each edge. Shorter would clip the control;
+   * taller would take a third row's worth of the terminal for one line of 11.5px text.
+   */
+  --keyhint-h: 26px;
   --handle-w: 5px;
 
   --radius-chip: 4px;

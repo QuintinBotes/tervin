@@ -29,11 +29,12 @@ import {
   activeThreadCount,
   describeError,
   describeHost,
-  overlayOpen,
+  keyContextFor,
   runningInPanes,
   tabDisplayTitle,
   threadsAwaitingPlan,
   threadsNeedingUser,
+  useKeymap,
   useWorkspace,
   type ClipboardRequest,
   type Pane,
@@ -42,7 +43,13 @@ import {
 } from "./lib/store";
 import { applyTheme, findTheme } from "./design/themes";
 import { listPanes, serialise as serialisePaneTree } from "./lib/panes";
-import { Keymap, formatChord } from "./lib/keymap";
+import {
+  ACTION_STATUS,
+  formatChord,
+  keymapFor,
+  type KeyContext,
+  type Keymap,
+} from "./lib/keymap";
 import {
   clearPane,
   goToBlock,
@@ -57,6 +64,7 @@ import { ThreadPanel } from "./components/ThreadPanel";
 import { ReviewPanel } from "./components/ReviewPanel";
 import { ApprovalSheet } from "./components/ApprovalSheet";
 import { CommandPalette } from "./components/CommandPalette";
+import { KeyReference } from "./components/KeyReference";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { AgentDeck } from "./components/AgentDeck";
 // The tab strip's finished marker and a Block's own row have to agree about what
@@ -239,21 +247,31 @@ export default function App() {
     };
   }, []);
 
-  const keymap = useMemo(() => new Keymap(), []);
+  // Rebuilt when the user's overrides change and not otherwise. `keymapFor` caches on
+  // the overrides themselves, so the palette and the reference sheet resolve against
+  // this same instance; the memo is what keeps this component from serialising them on
+  // every render, and `App` renders on every store change.
+  const keymap = useMemo(() => keymapFor(s.keybindings), [s.keybindings]);
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent) => {
       const store = useWorkspace.getState();
-      const target = e.target as HTMLElement | null;
-      const inTerminal = Boolean(target?.closest(".terminal-surface"));
 
-      const context = overlayOpen(store)
-        ? "overlay"
-        : inTerminal
-          ? "terminal"
-          : target?.tagName === "TEXTAREA" || target?.tagName === "INPUT"
-            ? "composer"
-            : "global";
+      // A chord being recorded in Settings is a name, not an instruction. Nothing here
+      // may answer it: Settings is an overlay, `resolve` falls back to the global
+      // bindings from any context, and ⌘T pressed to *say* ⌘T would open a pane
+      // instead of being recorded. Escape is declined too, so it cancels the recording
+      // rather than closing the panel out from under it — the editor's own listener
+      // reads both, and it is the only thing mounted while this is set.
+      //
+      // Deliberately no `preventDefault` here: this handler is declining the key, and
+      // consuming it as well would stop the recorder from ever seeing it.
+      if (store.recordingBinding !== null) return;
+
+      // The same function the hint bar asks about `document.activeElement`, so a bar
+      // that says ⌘K clears the terminal is looking at the context this key will
+      // actually resolve in.
+      const context = keyContextFor(e.target as Element | null, store);
 
       // Copy and paste are among the chords this answers `null` for: they are the
       // platform's, and `keymap.ts` says why. There were two special cases here for
@@ -306,6 +324,7 @@ export default function App() {
         {s.surface === "history" && <HistorySurface narrow={narrow} />}
       </div>
 
+      {s.appearance.keyHints && <KeyHintBar keymap={keymap} />}
       <StatusRail />
 
       {s.paletteOpen && (
@@ -316,10 +335,28 @@ export default function App() {
       {s.savedCommandsOpen && <SavedCommands />}
       {s.commandHistoryOpen && <CommandHistory />}
       {s.directoryJumpOpen && <DirectoryJump />}
+      {s.referenceOpen && <KeyReference />}
       {s.pendingApprovals.length > 0 && <ApprovalSheet />}
       {s.pendingTabClose && <TabCloseDialog pending={s.pendingTabClose} />}
     </div>
   );
+}
+
+/**
+ * A control's tooltip, naming the chord that runs it.
+ *
+ * Every chord Tervin displays is looked up by action id, never written out beside the
+ * control: a literal keeps its shape after the binding moves, and the hint then names
+ * a key that does something else. There was one of those here — Zoom pane offered
+ * ⇧⌘Z while `pane.zoom` was bound to ⇧⌘↵ — and settings can now move any of them.
+ *
+ * `keysFor` returns null for an action left unbound and for one that has left
+ * `DEFAULT_BINDINGS`, and the label then stands alone. Nothing rather than a stale
+ * chord: the control still works, and there is no key to press.
+ */
+function withChord(keymap: Keymap, label: string, action: string): string {
+  const keys = keymap.keysFor(action);
+  return keys ? `${label} · ${keys}` : label;
 }
 
 /**
@@ -469,6 +506,7 @@ function TabCloseDialog({ pending }: { pending: TabClose }) {
  */
 function TerminalSurface({ visible }: { visible: boolean }) {
   const s = useWorkspace();
+  const newPaneChord = useKeymap().keysFor("pane.new");
   const { tabBarPosition, explorerVisible, explorerSide } = s.appearance;
   const tabsVertical = tabBarPosition === "left" || tabBarPosition === "right";
   const activeTab = s.tabs.find((t) => t.id === s.activeTabId);
@@ -501,7 +539,17 @@ function TerminalSurface({ visible }: { visible: boolean }) {
       {s.searchOpen && <SearchOverlay paneId={activeTab?.activePaneId ?? null} />}
       {!activeTab?.root && (
         <div className="empty">
-          No panes open. <kbd>{formatChord("mod+t")}</kbd> opens a shell.
+          {/* The chord is the useful half of this sentence, so it is read from the
+              binding rather than written here. Unbound, the sentence says where the
+              action still is instead of naming a key that does nothing: the palette
+              is reachable from the top bar whatever its own chord is. */}
+          {newPaneChord ? (
+            <>
+              No panes open. <kbd>{newPaneChord}</kbd> opens a shell.
+            </>
+          ) : (
+            "No panes open. New pane has no chord; the command palette still has it."
+          )}
         </div>
       )}
       {s.tabs.map((tab) => {
@@ -847,13 +895,23 @@ function ColumnHandle({ onDrag }: { onDrag: (delta: number) => void }) {
 
 function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number }) {
   const s = useWorkspace();
-  const [profileOpen, setProfileOpen] = useState(false);
+  // In the store rather than in this component, because ⇧⌘P opens it and `runAction`
+  // has only the store to reach. The overflow menu below stays local: nothing but a
+  // click opens that one.
+  const profileOpen = s.profileMenuOpen;
+  const setProfileOpen = s.setProfileMenu;
   const [moreOpen, setMoreOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const active = activeThreadCount(s);
   const awaitingPlan = threadsAwaitingPlan(s).length;
   const git = s.gitStatus;
   const profile = s.agents?.profiles.find((p) => p.id === s.activeProfileId);
   const changed = git?.files.filter((f) => f.stage !== "untracked").length ?? 0;
+  // Null when the action has been unbound, and each cap below is drawn only when there
+  // is a chord to draw: a key cap is a bordered box, and an empty one is a control that
+  // says nothing while looking like it should.
+  const profileChord = keymap.keysFor("agent.profile");
+  const paletteChord = keymap.keysFor("palette.open");
 
   // Any click outside closes an open menu.
   useEffect(() => {
@@ -864,7 +922,15 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
     };
     window.addEventListener("click", close);
     return () => window.removeEventListener("click", close);
-  }, [profileOpen, moreOpen]);
+  }, [profileOpen, moreOpen, setProfileOpen]);
+
+  // Opened by ⇧⌘P, the keyboard is wherever it was — in a pane, most likely. Focusing
+  // the menu is what makes Tab walk its profiles rather than the document behind it,
+  // and it is why the menu is in `overlayOpen`: without that the pane would take the
+  // keyboard straight back.
+  useEffect(() => {
+    if (profileOpen) profileMenuRef.current?.focus();
+  }, [profileOpen]);
 
   return (
     <header
@@ -958,8 +1024,9 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
       <div style={{ position: "relative" }} onClick={(e) => e.stopPropagation()}>
         <button
           className="btn btn-sm"
-          onClick={() => setProfileOpen((v) => !v)}
-          title={`Agent profile · ${formatChord("mod+shift+p")}`}
+          data-testid="agent-profile-button"
+          onClick={() => setProfileOpen(!profileOpen)}
+          title={withChord(keymap, "Agent profile", "agent.profile")}
           style={{ borderColor: "var(--tervin-raised)" }}
         >
           <span className={`dot ${profile?.sensitive ? "dot-amber" : "dot-teal"}`} />
@@ -971,7 +1038,12 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
 
         {profileOpen && (
           <div
+            ref={profileMenuRef}
+            data-testid="agent-profile-menu"
             className="overlay-surface col"
+            // Focusable so the menu can hold the keyboard when a chord opened it; never
+            // in the tab order, so Tab still walks the profiles rather than stopping here.
+            tabIndex={-1}
             style={{
               position: "absolute",
               top: "calc(100% + 4px)",
@@ -988,7 +1060,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
               }}
             >
               <span className="label grow">Agent profile</span>
-              <kbd>{formatChord("mod+shift+p")}</kbd>
+              {profileChord && <kbd>{profileChord}</kbd>}
             </div>
             {(s.agents?.profiles ?? []).map((p) => (
               <button
@@ -1032,7 +1104,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
 
       <button className="btn btn-sm" onClick={() => s.setPalette(true)}>
         Search
-        <kbd>{keymap.keysFor("palette.open") ?? ""}</kbd>
+        {paletteChord && <kbd>{paletteChord}</kbd>}
       </button>
 
       {/* Overflow, so the bar never clips its own controls. */}
@@ -1131,6 +1203,7 @@ function insertionLine(before: boolean, vertical: boolean): string {
 
 function TabStrip() {
   const s = useWorkspace();
+  const keymap = useKeymap();
   // The tab the pointer or the keyboard is on, which is the only one that shows its ✕.
   // Local state rather than CSS, because these styles are inline and a hover rule cannot
   // be written in a style attribute.
@@ -1477,7 +1550,7 @@ function TabStrip() {
               // The chord is named only on the selected tab, because that is the tab it
               // closes. Offering it beside a background tab's ✕ would read as a second
               // way to do what the pointer is about to do, and it is not one.
-              title={selected ? `Close tab · ${formatChord("mod+shift+w")}` : "Close tab"}
+              title={selected ? withChord(keymap, "Close tab", "tab.close") : "Close tab"}
               data-tab-close
               onClick={(e) => {
                 e.stopPropagation();
@@ -1512,8 +1585,8 @@ function TabStrip() {
         onClick={addNew}
         title={
           s.appearance.newButtonAction === "pane"
-            ? `New pane · ${formatChord("mod+t")}`
-            : `New tab · ${formatChord("mod+shift+n")}`
+            ? withChord(keymap, "New pane", "pane.new")
+            : withChord(keymap, "New tab", "tab.new")
         }
         aria-label={s.appearance.newButtonAction === "pane" ? "New pane" : "New tab"}
         style={{ flex: "none" }}
@@ -1530,27 +1603,188 @@ function TabStrip() {
           <button
             className="btn btn-ghost btn-xs"
             onClick={() => s.splitFocusedPane("row", makePane())}
-            title={`Split right · ${formatChord("mod+d")}`}
+            title={withChord(keymap, "Split right", "pane.split.right")}
           >
             Split right
           </button>
           <button
             className="btn btn-ghost btn-xs"
             onClick={() => s.splitFocusedPane("column", makePane())}
-            title={`Split down · ${formatChord("mod+shift+d")}`}
+            title={withChord(keymap, "Split down", "pane.split.down")}
           >
             Split down
           </button>
           <button
             className="btn btn-ghost btn-xs"
             onClick={() => s.toggleZoom()}
-            title={`Zoom the focused pane · ${formatChord("mod+shift+z")}`}
+            title={withChord(keymap, "Zoom the focused pane", "pane.zoom")}
             style={{ color: zoomed ? "var(--tervin-accent)" : undefined }}
           >
             Zoom
           </button>
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * Roughly what one hint occupies, in pixels: a key cap, a gap, and a label.
+ *
+ * An estimate, and said to be one. jsdom lays nothing out and this project wires up no
+ * headless browser, so nothing can ask how wide a row came out; the alternative to
+ * estimating is a fixed count that is wrong at every width but one. Measured off the
+ * design instead: labels in `DEFAULT_BINDINGS` run 8 to 19 characters and average 14,
+ * which at `--text-meta` in the interface face is around 90px, plus a two-glyph cap and
+ * the gap between the pair.
+ *
+ * Being wrong is bounded in both directions and silent in neither: too generous and the
+ * row's `overflow: hidden` clips the last hint rather than wrapping onto a second line
+ * — a bar that changed height as focus moved would push the terminal around while
+ * someone was reading it — and too mean and the bar names fewer bindings than would
+ * have fitted, which the count at the end of the row already accounts for.
+ */
+const KEY_HINT_WIDTH = 132;
+
+/**
+ * Bar width not available to hints: 26px of padding at the two ends, a Hide control at
+ * a `.btn-xs`'s 22px height and about 60px wide, and around 130px for the sentence
+ * saying how many bindings were left out.
+ *
+ * Rounded up rather than down, because the two directions do not cost the same: too
+ * small and the last hint is clipped mid-word by the `overflow: hidden` that keeps this
+ * to one line, while too large only means the bar names one fewer binding than it could
+ * have and says so in the count it already draws.
+ */
+const KEY_HINT_RESERVED = 220;
+
+/**
+ * The context the hint bar is describing, recomputed when focus moves.
+ *
+ * `App`'s key handler is given the context by the event it is answering. Nothing hands
+ * the bar one, so it asks the same function about `document.activeElement` — and has to
+ * be told when that changes, since focus moves with no store change behind it. A store
+ * change alone is not enough and neither is focus alone: opening the palette moves the
+ * context to `overlay` without moving focus out of the pane, which is exactly the case
+ * the bar exists to reflect.
+ */
+function useKeyContext(): KeyContext {
+  const state = useWorkspace();
+  const [focused, setFocused] = useState<Element | null>(() => document.activeElement);
+
+  useEffect(() => {
+    // `focusin` and `focusout` rather than `focus` and `blur`, which do not bubble and
+    // so would never reach a listener on the window. Both read the document rather than
+    // the event's target: on the way out the answer is whatever has focus *now*, which
+    // is usually the body.
+    const note = () => setFocused(document.activeElement);
+    window.addEventListener("focusin", note);
+    window.addEventListener("focusout", note);
+    return () => {
+      window.removeEventListener("focusin", note);
+      window.removeEventListener("focusout", note);
+    };
+  }, []);
+
+  return keyContextFor(focused, state);
+}
+
+/**
+ * The bindings in force where the keyboard currently is.
+ *
+ * From zellij by way of `docs/COMPETITIVE-SPEC.md` 3.6, and the reason it can exist at
+ * all is that the keymap is data with context scoping: the bar asks the same object the
+ * key handler resolves against, in the same context, so it cannot name a chord that
+ * would not fire. Actions `ACTION_STATUS` marks as reaching nothing are left out —
+ * `keymap.ts` has the argument, and a row here would be the same fake parity in the
+ * place a user is most likely to trust it.
+ *
+ * A row inside the bottom chrome rather than anything floating: `docs/DESIGN.md:158`
+ * allows nothing fixed-position over terminal output, and this is a thin bar the
+ * terminal is laid out above, not a thing laid over it.
+ */
+function KeyHintBar({ keymap }: { keymap: Keymap }) {
+  const context = useKeyContext();
+  const [width, setWidth] = useState(() => window.innerWidth);
+
+  useEffect(() => {
+    const onResize = () => setWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // Only the actions this keymap actually carries out. `none` is an action nothing
+  // dispatches, and `component` is one answered by the component that has focus —
+  // `composer.send` is ⌘↵ because the Thread composer reads that keystroke itself, so a
+  // bar drawing the chord this keymap holds would name a key that stopped working the
+  // moment somebody rebound it. `ACTION_STATUS` has the argument for each; this is the
+  // one place a wrong row is a printed instruction rather than a stale tooltip. An id
+  // with no entry is one nobody has said anything about — `keymap.test.ts` requires an
+  // entry per binding, so that is unreachable in a green tree — and the honest answer
+  // for an action whose fate is unrecorded is not to claim it works.
+  const listed = keymap
+    .activeIn(context)
+    .filter((binding) => ACTION_STATUS[binding.id]?.where === "window");
+
+  // At least one, so the narrowest possible window shows a hint and a count rather
+  // than a count alone.
+  const room = Math.max(1, Math.floor((width - KEY_HINT_RESERVED) / KEY_HINT_WIDTH));
+  const shown = listed.slice(0, room);
+  const dropped = listed.length - shown.length;
+  const referenceChord = keymap.keysFor("keybindings.reference");
+
+  return (
+    <div
+      className="row"
+      data-testid="key-hints"
+      style={{
+        height: "var(--keyhint-h)",
+        flex: "none",
+        padding: "0 var(--sp-6)",
+        borderTop: "1px solid var(--tervin-raised)",
+        gap: "var(--sp-6)",
+        fontSize: "var(--text-meta)",
+        color: "var(--tervin-muted)",
+        overflow: "hidden",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {shown.map((binding) => (
+        <span
+          key={binding.id}
+          className="row"
+          data-testid={`key-hint-${binding.id}`}
+          style={{ gap: "var(--sp-1)", flex: "none" }}
+        >
+          <kbd>{formatChord(binding.keys)}</kbd>
+          {binding.label}
+        </span>
+      ))}
+
+      <div className="grow" />
+
+      {/* Named rather than linked. The reference sheet lists every binding and is one
+          chord away, and a button here would be a second route to it sitting beside the
+          key it exists to teach. The chord is looked up rather than written out: this
+          bar is the one place a stale one would be a printed instruction. With the
+          sheet unbound there is no key to name, so the sentence falls back to the other
+          place every binding is listed. */}
+      {dropped > 0 && (
+        <span className="dim" style={{ flex: "none" }}>
+          {referenceChord
+            ? `${dropped} more · ${referenceChord} for all of them`
+            : `${dropped} more in Settings, under Keyboard`}
+        </span>
+      )}
+
+      <button
+        className="btn btn-xs"
+        data-testid="key-hints-hide"
+        title="Hide the keyboard hints. Settings, under Appearance, brings them back."
+        onClick={() => useWorkspace.getState().setAppearance({ keyHints: false })}
+      >
+        Hide
+      </button>
     </div>
   );
 }
@@ -1968,10 +2202,17 @@ function runAction(action: string, pane: string | null): boolean {
       s.setSurface("terminal");
       s.setSearch(true);
       return true;
+    case "keybindings.reference":
+      s.setReference(true);
+      return true;
     case "overlay.close":
       s.setPalette(false);
       s.setSearch(false);
       s.setSettings(false);
+      s.setReference(false);
+      // The profile menu is in `overlayOpen` too, and Escape is the only way out of it
+      // that does not need the mouse.
+      s.setProfileMenu(false);
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably
       // dismisses a dialog would be consumed here and do nothing.
@@ -2023,11 +2264,15 @@ function runAction(action: string, pane: string | null): boolean {
     case "agent.stop":
       if (s.activeThreadId) void api.threadInterrupt(s.activeThreadId).catch(() => {});
       return true;
-    case "agent.approve":
-      if (s.pendingApprovals.length > 0) s.setSurface("agents");
-      return true;
+    // `agent.approve` is deliberately absent, and `ACTION_STATUS` carries the sentence
+    // a row shows instead of a chord. It switched surface here — under an approval
+    // sheet that is already covering the screen whenever there is a request to answer —
+    // so the keystroke was consumed, nothing was approved, and the product's one surface
+    // whose whole point is that a gate is real said nothing at all.
     case "agent.profile":
-      s.setSettings(true);
+      // The menu the key cap is drawn in, not Settings. Toggled rather than opened, so
+      // the chord that summons it also dismisses it.
+      s.setProfileMenu(!s.profileMenuOpen);
       return true;
 
     case "terminal.clear":

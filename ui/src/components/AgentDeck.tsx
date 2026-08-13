@@ -7,13 +7,17 @@
  */
 
 import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
+import { useKeymap, useWorkspace } from "../lib/store";
 import { toneForState } from "../App";
 import { abbreviatePath } from "./ThreadPanel";
 
 export function AgentDeck() {
   const s = useWorkspace();
   const threads = Object.values(s.threads).sort((a, b) => rank(a.state) - rank(b.state));
+  // Read from the binding rather than written here, where it was written in an order
+  // `formatChord` does not emit and would have gone stale the first time anyone moved
+  // the chord. Null when it has been unbound, and the tooltip then drops the chord.
+  const newThreadChord = useKeymap().keysFor("thread.new");
 
   /**
    * Starting a Thread was previously implicit: type into the composer while
@@ -30,7 +34,11 @@ export function AgentDeck() {
           s.startNewThread();
           s.setInspectorTab("thread");
         }}
-        title="Start a Thread, leaving any running one to carry on (⌘⇧I)"
+        title={
+          newThreadChord
+            ? `Start a Thread, leaving any running one to carry on (${newThreadChord})`
+            : "Start a Thread, leaving any running one to carry on"
+        }
       >
         New Thread
       </button>

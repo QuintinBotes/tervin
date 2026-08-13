@@ -588,6 +588,11 @@ export function ThreadPanel() {
               });
               syncPathQuery(result.state.text, start);
             }}
+            // ⌘⏎ is a literal here, unlike every other chord the interface names. It is
+            // the one `isSubmit` above reads directly, so it is not the keymap's to
+            // move: `composer.send` is marked `component` in `ACTION_STATUS` precisely
+            // because rebinding it changes nothing, and a `keysFor` lookup would print
+            // whatever it had been rebound to and be wrong.
             placeholder={
               thread?.info?.running
                 ? "Reply to the agent…  @ attaches a file"

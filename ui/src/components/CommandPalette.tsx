@@ -9,6 +9,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
+import { keymapFor } from "../lib/keymap";
 import { useWorkspace, type Surface } from "../lib/store";
 import { writeToPane } from "./TerminalPane";
 
@@ -53,14 +54,31 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     inputRef.current?.focus();
   }, []);
 
+  // The same keymap the window handler resolves against — `keymapFor` caches on the
+  // overrides, so this is the object, not a copy of it. Every chord below is read out
+  // of it rather than written beside the entry: a hint is a promise about a key, and
+  // one written as a literal keeps making that promise after the binding has moved.
+  // Ten of them were literals, and two disagreed with the keymap the day this was
+  // written — "⌘⇧I" in an order `formatChord` never emits, and a Zoom hint naming a
+  // chord that does not zoom.
+  const keymap = keymapFor(s.keybindings);
+
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = [];
+    /**
+     * The chord for an action, or nothing at all.
+     *
+     * `keysFor` answers null for an action left unbound in settings and for one that
+     * has left `DEFAULT_BINDINGS` since. A row then shows no hint, which is the honest
+     * shape: the entry still runs, and there is no key to name.
+     */
+    const chord = (action: string): string | undefined => keymap.keysFor(action) ?? undefined;
 
     out.push({
       id: "pane.new",
       label: "New pane",
       category: "Workspace",
-      hint: "⌘T",
+      hint: chord("pane.new"),
       run: onNewPane,
     });
     const freshPane = () => ({
@@ -78,7 +96,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       id: "thread.new",
       label: "New Thread",
       category: "Agents",
-      hint: "⌘⇧I",
+      hint: chord("thread.new"),
       run: () => {
         s.startNewThread();
         s.setSurface("agents");
@@ -89,42 +107,47 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       id: "commands.history",
       label: "Command history",
       category: "Workspace",
-      hint: "⌘R",
+      hint: chord("commands.history"),
       run: () => s.setCommandHistory(true),
     });
     out.push({
       id: "commands.saved",
       label: "Saved commands",
       category: "Workspace",
-      hint: "⌘⇧S",
+      hint: chord("commands.saved"),
       run: () => s.setSavedCommands(true),
     });
     out.push({
       id: "directory.jump",
       label: "Jump to a directory",
       category: "Workspace",
-      hint: "⌘J",
+      hint: chord("directory.jump"),
       run: () => s.setDirectoryJump(true),
     });
+    // The two entries whose id is not the binding's id: the palette named these before
+    // the keymap did. The lookup names the binding rather than the entry being renamed
+    // to match — an entry id is the key React lists it under and the handle the
+    // selection is read through, and renaming one to fix a hint would be moving a
+    // second thing to fix a first.
     out.push({
       id: "split.h",
       label: "Split right",
       category: "Workspace",
-      hint: "⌘D",
+      hint: chord("pane.split.right"),
       run: () => s.splitFocusedPane("row", freshPane()),
     });
     out.push({
       id: "split.v",
       label: "Split down",
       category: "Workspace",
-      hint: "⇧⌘D",
+      hint: chord("pane.split.down"),
       run: () => s.splitFocusedPane("column", freshPane()),
     });
     out.push({
       id: "pane.zoom",
       label: "Zoom pane",
       category: "Workspace",
-      hint: "⇧⌘↵",
+      hint: chord("pane.zoom"),
       run: () => s.toggleZoom(),
     });
     out.push({
@@ -137,7 +160,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       id: "pane.detach",
       label: "Detach pane to new tab",
       category: "Workspace",
-      hint: "⌥⌘T",
+      hint: chord("pane.detach"),
       run: () => {
         // The focused pane of the active tab, which is the pane every other entry here
         // acts on. `detachPane` answers for itself when there is nothing to move.
@@ -160,11 +183,22 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         run: () => s.setSurface(id),
       });
     }
+    // The list of every binding, reachable from the surface people already open when
+    // they cannot remember one. Its own chord is shown beside it, which is how somebody
+    // who found it here stops needing to.
+    out.push({
+      id: "keybindings.reference",
+      label: "Keyboard reference",
+      category: "Workspace",
+      hint: chord("keybindings.reference"),
+      run: () => s.setReference(true),
+    });
     out.push({
       id: "settings",
       label: "Open settings",
       category: "Workspace",
-      hint: "⌘,",
+      // The third id the keymap spells differently — `settings.open` there.
+      hint: chord("settings.open"),
       run: () => s.setSettings(true),
     });
 
@@ -210,7 +244,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
 
     return out;
-  }, [s, onNewPane]);
+  }, [s, keymap, onNewPane]);
 
   const results = useMemo(() => {
     const ranked = rank(entries, query).slice(0, 40);

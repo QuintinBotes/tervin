@@ -319,7 +319,7 @@ const INVENTORY: Record<string, { bundled: boolean; note: string }> = {
   "⇧": { bundled: false, note: "Shift. Same face and same reason as Command." },
   "⌥": { bundled: false, note: "Option. In formatChord's table, and rendered by the two tab-move chords — ⌥⌘← and ⌥⌘→ — which are the only bindings that use it." },
   "⌃": { bundled: false, note: "Control. In formatChord's table; rendered for a ctrl-only chord." },
-  "↵": { bundled: false, note: "Return, from formatChord and from the palette's own hint string." },
+  "↵": { bundled: false, note: "Return, from formatChord alone. The palette used to write ⇧⌘↵ beside Zoom pane as a literal; every hint it shows is a keysFor lookup now, so this reaches the screen only through the table below." },
   "⇥": { bundled: false, note: "Tab, from formatChord. Absent from SF Mono as well, so it falls to Menlo — recorded in base.css rather than left to be discovered." },
   "⌫": { bundled: false, note: "Backspace, from formatChord and from lib/editing.ts's key names." },
   "⌦": { bundled: false, note: "Forward delete, from formatChord." },

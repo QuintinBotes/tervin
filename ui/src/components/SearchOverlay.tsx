@@ -146,6 +146,11 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
 
       <span style={{ width: 1, height: 18, background: "var(--tervin-line)" }} />
 
+      {/* Written out rather than read from the keymap, which is the exception to that
+          rule and not an oversight: `search.next` and `search.prev` are bound in the
+          table and dispatched by nothing — `ACTION_STATUS` says so — and stepping
+          through matches exists only here, on Enter and ⇧Enter. A `keysFor` lookup
+          would print ⌘G and ⇧⌘G, which do nothing at all. */}
       <button className="btn btn-xs" onClick={() => step(false)} title="Previous (⇧⏎)">
         ↑
       </button>

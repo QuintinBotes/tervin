@@ -241,6 +241,110 @@ Nothing else matters if this is wrong.
       Scroll a long `find /` in each: the difference is visible, which is the point of
       the control existing at all.
 
+## 1b. Rebinding a key
+
+*Partly automated.* `settings.keybindings.dom.test.tsx` records chords through the
+real editor with the real window handler mounted, and proves the four answers it
+can give: the chord moves the action, recording ⌘T does not open a pane, a chord
+another action holds names that action before anything is stored, and a chord the
+shell owns says what it takes. It also proves the three answers reset gives: a row
+reset deletes its stored entry rather than writing today's default into it, Reset all
+leaves nothing stored, and an override naming an action this version does not have is
+named on screen and can be removed. `app.keybindings.dom.test.tsx` proves Ctrl-A,
+Ctrl-E, Ctrl-K, Ctrl-W, Escape and Tab still reach a pane under a custom set.
+`persistence.e2e.ts` proves a stored override survives a relaunch — written over
+IPC, because at the time it was written there was no editor to click.
+
+What is left is the two halves no lane in this repository reaches: a real shell
+receiving the key, and the round trip from *this editor* through a restart.
+
+- [ ] Settings → **Keyboard** → Record on **Command palette**, press ⇧⌘K. The row
+      shows the new chord and prints the default beside it. Close Settings, press
+      ⌘K: nothing opens. Press ⇧⌘K: the palette opens.
+- [ ] Quit and relaunch. ⇧⌘K still opens the palette. *The e2e lane stores an
+      override over IPC and restarts; nothing automated stores one by pressing keys
+      in the editor and then restarts.*
+- [ ] Record on the palette again and press ⌘J. The panel says ⌘J is **Jump to a
+      directory** and stores nothing until answered. Choose **Take it**: Jump to a
+      directory now reads *Not bound*, with its default printed beside it.
+- [ ] Record on it once more and press Ctrl-W. The row says Ctrl-W deletes the word
+      before the cursor at a shell prompt and binds it anyway — a warning, not a
+      gate.
+- [ ] With Ctrl-W bound, open `vim` in a pane and press Ctrl-W. The palette opens
+      and vim never sees the key — which is exactly what the warning said would
+      happen, since a global binding is resolved inside a pane too. Confirm the
+      warning was not overstating: Ctrl-A, Ctrl-E and Ctrl-K still reach vim.
+- [ ] Rebind the palette to ⌘K, then press Ctrl-W in `vim` again. It is vim's
+      window prefix once more. *This is the assertion no automated lane makes: the
+      desktop driver appends a character as well as dispatching the key, so a
+      control-chord claim made through it measures the driver.*
+- [ ] Press **Reset** on the palette's row. The Reset button goes with it — an
+      unchanged row has nothing to undo — and ⌘K opens the palette again. Quit and
+      relaunch: it is still ⌘K. *Nothing automated resets through the editor and then
+      restarts; the lanes here stop at what was written.*
+- [ ] Change two or three rows, then **Reset all keybindings** at the foot of the
+      section and answer the confirmation. Every row goes back to its default and the
+      button disappears. Relaunch and confirm none of the changes came back.
+
+## 1c. The keybinding hint bar
+
+*Partly automated.* `app.keybindings.dom.test.tsx` proves the bar is absent until it
+is asked for, that its contents follow the context — the pane's bindings while a pane
+holds the keyboard, the overlay's once one opens — that it draws the chord the user
+bound rather than the default, that a global binding a pane binding has taken is not
+named, and that Hide writes the setting rather than a session flag.
+
+What is left is what jsdom cannot answer, because it lays nothing out: how many hints
+actually fit. The bar picks a number from the window width and an estimate of what a
+hint measures, and clips rather than wrapping if the estimate is generous. Only a real
+window can say whether it was.
+
+- [ ] Settings → **Appearance** → **Keyboard hint bar**. A row appears above the
+      status rail naming the bindings in force.
+- [ ] Narrow the window to its minimum. The bar stays one line — it never wraps and
+      never pushes the status rail off the bottom — and the count at the right-hand
+      end grows as hints drop off. No hint is cut mid-word; if one is, the estimate in
+      `KEY_HINT_WIDTH` is too small for this font size.
+- [ ] Click into a pane, then press ⌘K. The bar's contents change to the overlay's
+      bindings while the palette is open and change back when it closes.
+- [ ] Press **Hide**. The bar goes, and Settings → Appearance shows the toggle off.
+      Relaunch and confirm it stayed off.
+
+## 1d. The keyboard reference sheet
+
+*Partly automated.* `keyreference.dom.test.tsx` proves the sheet lists every binding
+in `DEFAULT_BINDINGS` with the chord in force rather than the default, that the
+palette opens it, that Escape closes it and hands the keyboard back to the pane —
+Ctrl-W reaches xterm's input again afterwards — that an action this keymap does not
+carry out says so on its own row, and that the filter matches a label and a chord as
+it is drawn.
+
+What is left is what jsdom cannot answer, plus the round trip through a restart. The
+suite presses a synthetic `/`, so it never exercises a layout where the printed slash
+sits somewhere else; and it lays nothing out, so it cannot say whether forty-five rows
+in one scroll region are readable.
+
+- [ ] Press ⌘/ with a pane focused. The sheet opens and the pane stops receiving
+      keys — type a few letters and confirm nothing appears in the shell behind it.
+- [ ] Scroll to the bottom. Four scope headings, every row on one line, no chord
+      wrapping under its label. **Find next** and **Cycle agent mode** are dimmed and
+      carry a sentence saying the chord reaches nothing.
+- [ ] Type `split` in the filter. Only the two split rows remain, and the scopes with
+      nothing left in them are gone rather than left as empty headings.
+- [ ] Type ⌘ or a letter from a chord you can see. The row you are looking at stays.
+      *This is the half a synthetic keypress cannot check: the filter compares against
+      the chord as `formatChord` drew it, and what you can actually type at it depends
+      on your input source.*
+- [ ] Press Escape. The sheet closes and the pane has the keyboard again — type and
+      confirm the characters land in the shell.
+- [ ] Settings → **Keyboard** → Record on **Command palette**, press ⇧⌘K. Reopen the
+      sheet: the palette's row reads ⇧⌘K. Quit, relaunch, press ⌘/ again — still
+      ⇧⌘K. *Nothing automated stores a chord through the editor, restarts, and then
+      reads the sheet.*
+- [ ] On a non-US layout, or with a second input source selected, press ⌘/ again. It
+      still opens. *`matchesChord` falls back to the physical key for this chord; only
+      a real layout exercises that path.*
+
 ## 2. Blocks
 
 *Partly automated at the base.* Every scenario that types into a pane asserts
