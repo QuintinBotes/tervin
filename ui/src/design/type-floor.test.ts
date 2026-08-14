@@ -62,20 +62,47 @@ const TERMINAL_TEXT = new Set([
   "App.tsx — s.setAppearance({ fontSize: Math.min(s.appearance.fontSize + 1, 32) });",
   "App.tsx — s.setAppearance({ fontSize: Math.max(s.appearance.fontSize - 1, 9) });",
   "App.tsx — s.setAppearance({ fontSize: 13 });",
+  // Copied from one pane to its duplicate, along with the rest of what makes that
+  // pane what it is. Still the terminal's own size, one pane over.
+  "App.tsx — fontSize: source.fontSize,",
+  // Session restore clearing the default profile's override off a restored pane before
+  // that pane's own profile is applied over the top. An absent size is not a size: it
+  // is what `paneAppearance` reads as "follow the workspace".
+  "App.tsx — fontSize: undefined,",
   // The Settings slider that writes the value, and the live sample drawn beside it,
   // which has to render at the size being chosen or it is not a sample.
   "components/SettingsPanel.tsx — onChange={(e) => s.setAppearance({ fontSize: Number(e.target.value) })}",
   "components/SettingsPanel.tsx — fontSize: a.fontSize,",
   // xterm's own option, at construction and on every appearance change. This one is
-  // not CSS at all: it is the cell metric the renderer measures the grid from.
-  "components/TerminalPane.tsx — fontSize: a.fontSize,",
-  "components/TerminalPane.tsx — term.options.fontSize = a.fontSize;",
+  // not CSS at all: it is the cell metric the renderer measures the grid from. Both
+  // now read a resolved pair rather than the record, because a terminal profile can
+  // override the size on one pane; the value is still the terminal's own.
+  "components/TerminalPane.tsx — fontSize: fontRef.current.fontSize,",
+  "components/TerminalPane.tsx — term.options.fontSize = pane.fontSize;",
+  // The subscription that resolves it, and the parameter it arrives on. Neither is a
+  // size: one is a selector and one is a type annotation.
+  "components/TerminalPane.tsx — const fontSize = useWorkspace(",
+  "components/TerminalPane.tsx — pane: { themeId: string; fontFamily: string; fontSize: number },",
   // The field on the Appearance record and its default. `fontSize: number;` is a
   // type annotation rather than a size, and is listed for the same reason as the
   // rest: this scan reads the shape, not the meaning, so the exemption has to say
   // which of the two it is.
   "lib/store.ts — fontSize: number;",
   "lib/store.ts — fontSize: 13,",
+  // Where a terminal profile's size override is merged and where it is copied onto a
+  // pane. Both are the terminal's size taking a second route, and the range a profile
+  // may ask for is the one the slider offers — `FONT_SIZE_RANGE` in
+  // `session-manager`, which is what refuses anything outside it.
+  "lib/store.ts — ): { themeId: string; fontFamily: string; fontSize: number } {",
+  "lib/store.ts — fontSize: pane?.fontSize ?? appearance.fontSize,",
+  "lib/store.ts — ...(profile.font_size ? { fontSize: profile.font_size } : {}),",
+  // The profile editor in Settings. Every one of these is the *string* a form holds
+  // while a size is being typed, including the empty string that means "leave it to
+  // the workspace" — none of them is a size this file could measure.
+  "components/SettingsPanel.tsx — fontSize: string;",
+  'components/SettingsPanel.tsx — fontSize: "",',
+  'components/SettingsPanel.tsx — fontSize: profile.font_size ? String(profile.font_size) : "",',
+  "components/SettingsPanel.tsx — onChange={(e) => setDraft({ ...draft, fontSize: e.target.value })}",
 ]);
 
 /**

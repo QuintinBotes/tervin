@@ -350,4 +350,25 @@ mod tests {
         );
         assert_eq!(store.list_workspaces().unwrap().len(), 1);
     }
+
+    #[test]
+    fn a_forgotten_workspace_leaves_the_listing_and_its_neighbours_alone() {
+        // The listing is the only way the UI finds a saved arrangement, so a delete that
+        // missed would leave a row that can be opened and never removed, and a delete
+        // that over-matched would take the saved session with it.
+        let store = Store::open_in_memory().unwrap();
+        store
+            .save_workspace("layout:api", "API service", r#"{"version":1}"#)
+            .unwrap();
+        store
+            .save_workspace("last-session", "Last session", r#"{"version":1}"#)
+            .unwrap();
+
+        store.delete_workspace("layout:api").unwrap();
+
+        let remaining = store.list_workspaces().unwrap();
+        assert_eq!(remaining.len(), 1, "{remaining:?}");
+        assert_eq!(remaining[0].0, "last-session");
+        assert!(store.load_workspace("layout:api").unwrap().is_none());
+    }
 }

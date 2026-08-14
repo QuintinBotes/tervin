@@ -46,6 +46,57 @@ Diff remove `rgba(215,125,121,0.10)` background on `#E9BEBC` text.
 **No** gradients, glassmorphism, purple/blue "AI" styling, neon, or glow. Colour
 is never decoration: only state, focus, or brand.
 
+**The window is opaque and nothing behind it is blurred.** Both are Warp
+appearance settings and both arrive through one door: tauri's window effects
+require a transparent window, and `transparent` on macOS does not compile without
+the `macos-private-api` feature that the `macOSPrivateApi` config flag turns on —
+a build-wide switch with no runtime setter, and one tauri's own configuration
+documents as barring the app from the App Store. Every binary would carry a private API for a
+setting shipped off, and what it buys is the frosted panel the line above rejects.
+The version needing no flag is worse, not better: fading the terminal surface
+inside an opaque window looks like opacity in a screenshot while showing Tervin's
+own background rather than the desktop, which is a capability claimed instead of
+held. Settings states this where the slider would be. Inactive-pane dimming is
+different and is built — it is a statement about Tervin's own panes and asks the
+window server for nothing. Reasoning in `COMPETITIVE-SPEC.md` §3.6.
+
+## Themes, including the ones Tervin did not write
+
+The table above is Tervin's own theme. Fifteen themes ship and a user can write
+more, so the rule needs its scope said exactly: **what this document fixes is the
+set of tokens and what each one means, not the values behind them.** A surface may
+use no colour outside the tokens — that is what "these hex values and no others"
+protects — and a theme may leave none of them out. `ui/src/design/themes.ts`
+requires every token as a hex value before a theme enters the picker, which is also
+what makes the paragraph below possible: a theme that cannot be measured cannot be
+listed. Nothing about a theme can reintroduce a rejected effect, because every token
+is one flat colour: there is no token a gradient, a glow or a translucent panel
+could be written into.
+
+**Contrast is measured and reported, never enforced.** `ui/src/design/contrast.ts`
+computes WCAG 2.1 ratios, and `wcagLevel` returns the name of the band a ratio falls
+in — never a pass or a fail. The theme editor separates three groups because one
+threshold across all of them is a warning that is always on, and a warning that is
+always on is not a warning: chrome text below AA is flagged, because that is
+Tervin's own interface; a palette slot below AA *large* is flagged, because that is
+where a program's output stops being readable; and `ansi black` is measured and
+shown but never ranked, since it is a fill that sits near 1:1 against the background
+in every dark palette anyone has published — it has its own check instead, for being
+*identical* to the terminal background, which would make a `setab 0` block paint
+nothing. **A contrast warning never disables Save.** A theme that is hard to read is
+the user's to choose; a control that refuses without saying why is the silent
+disabled control this document rejects.
+
+**What a theme must clear to ship**, measured rather than asserted: `ink` on panel
+and `ink` on the terminal background at AAA, `muted` on panel at AA. The floors
+across the fifteen are 12.20 and 4.51 — nocturne, one hundredth of a point above the
+line — and `contrast.test.ts` holds them, so a sixteenth theme with grey-on-grey
+chrome fails a test rather than shipping. One palette entry is below AA large,
+nocturne's `brightBlack` at 2.90, and it is named in that test rather than hidden
+behind a lowered threshold. Only `tervin-contrast` makes a contrast claim in words,
+and its note names the two colours the claim is about: primary and secondary text,
+not the palette, whose dimmest grey measures 6.52.
+
 ## Type
 
 UI: **IBM Plex Sans** (fallback system-ui). Event tags: **IBM Plex Mono**, which

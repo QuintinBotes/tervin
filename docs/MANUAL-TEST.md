@@ -126,6 +126,20 @@ Nothing else matters if this is wrong.
       and disappears — it simply does not fade. *Manual: the guard that makes this
       true is asserted statically in `design/bell-pulse.test.ts`; whether the
       WebView honours the preference is the system's answer, not Tervin's.*
+- [ ] Split to four panes and raise **Dim inactive panes** in Settings from off to
+      30%. The three panes you are not typing in fade back and the one you are stays
+      exactly as it was; moving focus with `⌘]` moves the undimmed pane with it. A
+      dimmed pane is still readable, and clicking one focuses it in a single click —
+      not two. *Automated in jsdom for which pane is dimmed and by how much
+      (`panetree.dim.dom.test.tsx`); manual because jsdom composites nothing, so
+      "readable" and "faded" are pictures, and it cannot hit-test the click.*
+- [ ] Ring the bell (`printf '\a'`) in a dimmed pane: the hairline round it is muted
+      along with the pane and is still findable. *Manual: this is what caps the
+      slider at 50%, and the cap is only worth anything if the mark survives it.*
+- [ ] With **Reduce motion** on, change focus with dimming at 30%: the panes dim and
+      undim at once rather than fading. *Manual: `design/dim.test.ts` asserts the
+      fade is left where the blanket reduced-motion rule reaches it; whether the
+      WebView honours the preference is again the system's answer.*
 - [ ] Run `sleep 30` in a pane and press `⇧⌘W`. Tervin asks before closing and
       names `sleep 30`; **Cancel** leaves the tab, its panes and the command alone —
       check with `ps` that the process is still there. *Automated in jsdom over the
@@ -916,6 +930,292 @@ whether the agent carries the plan's context into execution.*
       `python3 -m unittest -v` reports 3 passing.
 - [ ] The edit appears in the Git panel as a normal diff you can review.
 
+## 9a. The fifteen themes, and the chrome around them
+
+The appearance pass `docs/v1/specs/05-profiles-appearance.md` asks for. The five
+sections after this one carry the rest of that spec — §9b writing a theme, §9c
+following the system, §9d terminal profiles, §9e launch configurations, §9f the
+global hotkey — and this one carries what none of them do: whether what ships is
+legible, and whether the workspace survives being drawn light and turned on its side.
+
+Automated already, and all of it is numbers rather than pictures.
+`design/contrast.test.ts` measures nineteen pairs in every shipped theme and holds
+the floors — primary text on panel at AAA in all fifteen, secondary at AA — and names
+the one palette entry that ships below AA large. `design/themes.dom.test.ts` applies
+every theme to a real element and asserts a selected row stays distinguishable from
+the panel behind it; `components/terminal-themesync.dom.test.tsx` pushes a palette
+into a real xterm and reads back what it took. A ratio is not legibility and jsdom
+composites nothing, so every box below is yours.
+
+- [ ] Settings → Appearance. Go through **all fifteen themes** and read a screen of
+      body text in each: a Thread, the Blocks list, the settings panel itself. Eleven
+      are dark and four are light — Tervin Light, Paper, Porcelain, Sandstone — and
+      the light ones are where a colour picked against a dark background turns out too
+      pale.
+- [ ] In each, run something that uses the whole palette: `ls --color=always`,
+      `git diff`, `htop`, a prompt framework. The sixteen ANSI slots stay
+      distinguishable from each other and from the background.
+- [ ] Look at **Nocturne** with a shell that draws comments or hints in bright black.
+      That one entry measures 2.90 against its own terminal background — below AA
+      large, the only shipped colour that is — and it is named in `contrast.test.ts`
+      rather than hidden behind a lowered threshold. If it is unreadable rather than
+      deliberately dim, the theme is what changes, not the test.
+- [ ] In a light theme, check colour still reads as **state**: the teal focus ring on
+      the focused pane, an amber waiting row, a red failure, a terminal selection.
+      Colour as decoration is what the token table exists to prevent, and a light
+      theme is where it shows first.
+- [ ] **Switch theme while a full-screen program is running.** Start `vim`, `btop`,
+      `delta` or `helix`, then change from a dark theme to a light one in Settings.
+      The pane takes the new palette at once and the program restyles *itself* rather
+      than being repainted in the old colours. *The bytes are automated at both ends —
+      `crates/tervin-app/tests/system_color_scheme.rs` drives a real PTY and asserts
+      the report reaches a program that enabled DEC mode 2031 — but a program deciding
+      to redraw is a picture.*
+- [ ] Now switch between two **dark** themes with the same program running. The pane
+      repaints and the program does *not* restyle: the light/dark answer did not
+      change, so nothing was reported. That is correct rather than a miss — the report
+      says which way round the terminal is, not that the colours moved.
+- [ ] Through all of that, a pane sitting at a plain `zsh` prompt shows **no stray
+      characters**. A `^[[?997;2n` on a command line means the report reached a program
+      that never asked for it.
+- [ ] Settings → Appearance → **Tab bar**: put the strip on each of the four sides
+      with three tabs open and a split in one of them. Nothing overlaps. Top and
+      bottom are a 29px strip and the terminal grid ends where it begins; left and
+      right are a 168px column and the panes narrow rather than being covered. The
+      status rail stays at the bottom in all four.
+- [ ] On a **left** or **right** strip, note which edge of the active tab carries its
+      2px accent. `App.tsx` says the edge nearest the panes and draws the outer one;
+      nobody has decided which is right, and no test asserts either. Write down what
+      you see rather than assuming the code is the intention.
+- [ ] With the strip on the **bottom**, a tab's amber bell dot and the status rail
+      above it are still tellable apart at a glance, and closing a tab does not shift
+      the rail by a pixel.
+- [ ] Set the tab strip to **left** and the file explorer to the right, then swap
+      both. Two vertical columns and the panes between them, with no gap that grows
+      or column that collapses to nothing.
+- [ ] Do one theme change with the tab strip on each side, and check the strip itself
+      changes with it. It is drawn from the same tokens as everything else; a strip
+      still dark under a light theme means it is reading a colour that is not a token.
+
+## 9b. Writing a theme
+
+`settings.themes.dom.test.tsx` drives the editor in jsdom and
+`commands.rs` writes and reads real theme files in a temporary directory, so what
+is left here is what neither can see: whether the colours are legible, and whether
+a theme survives the application closing.
+
+Settings → Appearance → **New theme**.
+
+- [ ] The preview changes as you type, and the workspace behind Settings does
+      not. It is painted onto the preview panel alone, so the terminals underneath
+      keep the theme you were using until you save.
+- [ ] Type a half-finished colour — `#8c` — into any field. The preview holds the
+      last whole theme rather than blanking, and says why.
+- [ ] Drive one colour badly on purpose: set `terminalFg` close to `terminalBg`.
+      The contrast report names the pair and the ratio, and **Save stays live**.
+      A theme that is hard to read is allowed; a control that refuses without
+      saying so is not.
+- [ ] Save. The theme is in the picker beside the fifteen themes, is applied, and a pane
+      that was already open takes the new palette — including a running `vim` or
+      `htop`, which redraws in the new colours rather than keeping the old ones.
+- [ ] Now do the same with **Follow the system** on. Before pressing Save, the button
+      says which half it will write — "the theme used while the system is dark". After
+      it, that half of the pair names the new theme and the workspace is drawn in it.
+      *`app.themeedit.dom.test.tsx` asserts both halves of this in jsdom; what is left
+      here is that the colours are the ones you chose.*
+- [ ] With sync still on, **Edit** the theme now applied, change one colour, and save.
+      The chrome and every open pane repaint. Nothing else moves: the pair still names
+      the same two themes and the grid selection below is untouched.
+- [ ] Run something that uses the whole palette: `ls --color=always`, `git diff`,
+      a prompt framework. The sixteen ANSI slots are distinguishable from each
+      other and from the background.
+- [ ] **Export to a file.** The message names a path that exists. Open it: it is
+      readable JSON, one colour per line.
+- [ ] Quit with ⌘Q and relaunch. The theme is still in the picker and still
+      applied. *This is the half no test in the tree reaches: the store write is
+      asserted, the process restart is not.*
+- [ ] **Import from a file…** and pick the file you exported. It loads into the
+      editor and nothing is saved until you save it.
+- [ ] Point the import at something that is not a theme — `~/.zshrc`, a photo,
+      any large file. It is refused by name, and none of the file's contents
+      appear anywhere in the message.
+- [ ] Delete the theme while it is applied. The workspace returns to Tervin Dark
+      rather than being left on a theme that no longer exists.
+
+## 9c. Following the system light/dark setting
+
+**Manual for one reason, and it is the whole feature.** No test in this repository
+can change macOS's appearance. `store.themesync.test.ts` asserts what the store does
+when a change is *observed*, and `crates/tervin-app/tests/system_color_scheme.rs`
+drives a real PTY and asserts that the resulting report reaches a program that
+enabled DEC mode 2031. Between them sits the one link neither can touch: that
+macOS actually tells the window, and that the window actually tells Tervin. Until
+these boxes are ticked, "Tervin follows the system setting" is unverified.
+
+Settings → Appearance → **Follow the system light/dark setting**. Have System
+Settings → Appearance open beside Tervin, and a pane running something that
+restyles itself — Neovim with a `background`-aware colourscheme, `btop`, `delta`,
+or `helix`, all of which set mode 2031.
+
+- [ ] Before switching sync on: the row names what Tervin observed — "the system is
+      currently dark" — and it matches System Settings. If it says *light* while
+      macOS is dark, stop: nothing below this line will be right.
+- [ ] Switch macOS to Light with sync **off**. Tervin does not change. A terminal
+      that repaints itself when nobody asked it to is the failure this defaults off
+      for.
+- [ ] Switch sync on. The workspace takes the light theme immediately, and the
+      **Light** and **Dark** selects appear naming the pair.
+- [ ] Toggle macOS between Light and Dark a few times, with Settings closed. Tervin
+      follows each time, in both directions, without a relaunch.
+- [ ] The running TUI restyles itself on the same switch. *This is the DEC 2031 half
+      seen from the only place it can be seen: a program redrawing because the
+      terminal told it the background moved.*
+- [ ] A pane running a plain shell shows **no stray characters** on its command
+      line. The report goes only to programs that asked; a `^[[?997;2n` appearing at
+      a `zsh` prompt means it went to one that did not.
+- [ ] Set macOS to **Auto** and let it cross sunset, or move the schedule. Tervin
+      follows without being touched. *Optional, and slow — but it is the case the
+      feature exists for.*
+- [ ] Switch sync off. The theme goes back to exactly the one selected in the grid,
+      not to whichever half was last in force.
+- [ ] Quit with ⌘Q and relaunch while the system is light. Tervin comes up on the
+      light theme, first frame. *The window's background colour is still the dark
+      one, so expect the frame before the webview paints to be dark — that is a
+      known, deliberate cost of not having a second background to swap.*
+
+## 9d. Terminal profiles
+
+Named terminals: a shell, its arguments, where it starts, what it adds to the
+environment, and how that pane looks. Distinct from the *agent* profiles in §5 —
+different file, different meaning, and Settings names both in full for that reason.
+
+Automated already: `components/settings.terminalprofiles.dom.test.tsx` drives the
+form and asserts what reaches the host; `components/terminal-profiles.dom.test.tsx`
+opens a profile and reads the resulting `pty_spawn` request and the pane's own
+palette; `app.terminalprofile.dom.test.tsx` mounts the app and reads the pane it
+opened for itself; `session-manager`'s own tests round-trip the file. What is left
+below is everything that needs a real shell, a real restart, or your own eyes.
+
+- [ ] Settings → **Terminal profiles** → New profile. Give it a name, leave the
+      program empty, save. Open it. A pane opens running your login shell, and
+      `echo $0` and `echo $PATH` match a pane opened with ⌘T. *The login shell is
+      resolved when the pane opens, which no jsdom test can watch happen.*
+- [ ] Make a second profile naming a real program — `/bin/bash` with `-l`, or
+      `/usr/bin/env` with `python3` — plus `EDITOR=nvim` in the environment and a
+      directory of `~/`. Open it. `echo $EDITOR` prints `nvim`, `pwd` prints your
+      home directory expanded, and the pane is running what you named.
+- [ ] Give that profile a **light theme** and a size of 15. Open it beside a pane
+      on the workspace theme. Only the terminal grid changes: the tab strip, the
+      status rail and the panels stay on the workspace theme. *This is the limit
+      worth seeing rather than reading — the chrome is one theme per window.*
+- [ ] Type an argument into a profile with **no program**. Save is refused with a
+      sentence telling you to name the shell. *Refused rather than dropped: Tervin
+      gives the login shell its own arguments, so yours would reach nothing.*
+- [ ] Make a new profile whose name reduces to an id one already holds — "Work zsh"
+      beside an existing "Work · zsh", both of which become `work-zsh`. Save is
+      refused, naming the profile that holds the id, and that profile is unchanged.
+      *The id is derived from the name and shown nowhere, so a collision would
+      otherwise replace a profile with no warning and no change in the row count.*
+- [ ] Set a profile as the **default**, then ⌘T and split a pane. Both open that
+      profile. Choose "No default"; both go back to a plain login shell.
+- [ ] With the default still set, **quit with ⌘Q and relaunch**. The restored pane
+      is still running that profile's program, still has its environment
+      (`echo $EDITOR`), and still has its theme.
+- [ ] Open `terminals.toml` in your own editor — the path is printed under the
+      list — and add a profile by hand. It appears in Settings and in the palette
+      within a second, without restarting Tervin.
+- [ ] Break that file (delete a closing bracket). A notice names the file, the
+      line, and says the profiles already loaded are still in use — and they are:
+      the list in Settings is unchanged and the palette still opens them. Fix it;
+      a second notice says it parses again.
+- [ ] `ls -l` on `terminals.toml` shows `-rw-------`. *It is where a token typed
+      into a profile's environment ends up.*
+
+## 9e. Launch configurations
+
+A named pane arrangement, with a terminal profile and an optional command per pane.
+Connections → **Launch configurations**. Distinct from session restore in §10: a
+saved session is what you were doing when you quit and comes back on its own; this
+is one you open on purpose, beside whatever is already open.
+
+Automated already: `lib/layouts.test.ts` round-trips a three-pane tree —
+`edit | (build / serve)` — through storage and back, and asserts a deleted profile
+is reported; `components/connections.layouts.dom.test.tsx` drives the form and the
+Launch button and asserts nothing reaches a PTY; `components/terminal-storedcommand.dom.test.tsx`
+drives a real terminal and a real OSC 133;B and asserts the command lands on the
+prompt with no newline in it. What is left below needs real shells.
+
+- [ ] Split a pane twice — one vertical, then split one half horizontally — put each
+      pane in a different directory, and **Save this arrangement**. Give two of the
+      three panes a command. Quit with ⌘Q, relaunch, and Launch it. Three shells, the
+      same nesting, each in the directory it was saved in. *A real `cd` in a real
+      shell is what the pane's directory actually comes from.*
+- [ ] Look at the two panes that had commands. Each one has its command **on the
+      prompt with the cursor after it, and has not run**. Press Return in one of
+      them; it runs. *The whole feature is this line: it is shown, and pressing
+      Return is yours.*
+- [ ] Launch the same configuration again with the first one still open. It opens a
+      *second* tab — nothing already open is closed or reused.
+- [ ] Save an arrangement whose panes use a terminal profile, then delete that
+      profile in Settings. The row says so before you launch it, and launching it
+      raises the same sentence as a notice. The panes still open running what they
+      were saved with; only the profile's theme and font are gone. *This is the one
+      thing about a saved arrangement that goes stale without anyone touching it.*
+- [ ] Save an arrangement with a command in a pane running a shell with **no Tervin
+      hook** — `bash` with a `.bashrc` that sets `PS1` at the end, or `sh`. After
+      about five seconds a notice names the pane and prints the command, and nothing
+      was typed into the pane. *Tervin cannot see that shell's prompt, so it cannot
+      tell a `$` from `Password:` — the command is handed back rather than sent.*
+- [ ] Forget a configuration. It goes from the list and nothing open changes. Quit
+      and relaunch: it is still gone, and the **last session still restores** — both
+      live in the same table and this is the check that they never got confused.
+
+## 9f. The global hotkey
+
+One chord, held by the operating system, that summons the window and puts it away.
+Settings → **Keyboard** → Global hotkey. Unset until you set one.
+
+Automated already, and it is the translation only: `lib/keymap.hotkey.test.ts` sends
+every modifier combination on every kind of key through `toAccelerator` and back and
+asserts the chord survives, and refuses a chord with no modifier;
+`crates/tervin-app/tests/global_hotkey.rs` reads the key table out of `keymap.ts` and
+parses every accelerator it can produce with the parser that registers them;
+`components/settings.hotkey.dom.test.tsx` drives the field with the host stubbed.
+**Nothing automated registers anything.** Taking a chord needs a window server, so
+every line below is the half no test reaches.
+
+- [ ] Open Settings → Keyboard on a fresh profile. The field says **Not set**, there
+      is no Clear button, and nothing has been registered. *A hotkey chosen for you
+      takes the chord from whatever already had it.*
+- [ ] Record ⌥⌘Space. The field shows the chord and **registered with the system**.
+      Switch to another application — a browser, Mail — and press it. Tervin comes
+      forward and has the keyboard: type, and the characters land in the pane.
+- [ ] Press it again with Tervin in front. The window goes away. Press it once more:
+      it comes back. *This is the toggle, and the second press is the half that is
+      easy to get wrong.*
+- [ ] Minimise Tervin with ⌘M and press the chord. The window comes back from the
+      dock rather than staying there. Then hide Tervin with ⌘H and press it again.
+      Both come back. *`show` alone does neither of these.*
+- [ ] Hold the chord down for a second before letting go. The window appears once and
+      stays. *A press and a release both arrive; acting on both would hide it again
+      inside one keystroke and look like the hotkey does nothing.*
+- [ ] Quit with ⌘Q and relaunch. The chord works before you have touched anything —
+      it is registered during startup, not when Settings is opened.
+- [ ] Set the hotkey to a chord another application already holds — Spotlight's
+      ⌘Space, or whatever your launcher uses. Either the field says **not registered**
+      with the system's reason beside it, or it says registered and pressing it does
+      nothing at all. *Both are honest outcomes and Tervin can only observe the first:
+      a chord the window server keeps can be accepted and then swallowed, which is why
+      the copy says "registered", never "working".*
+- [ ] Set the hotkey to ⌘T, which is New pane here. Tervin warns that New pane stops
+      answering it, and takes the chord anyway. With Tervin in front, press ⌘T: check
+      what actually happens. *The warning claims the system delivers the chord as the
+      hotkey wherever it is pressed. If a pane opens instead, the warning is wrong and
+      should be corrected rather than left.*
+- [ ] Press **Clear**. The field says Not set. Press the old chord from another
+      application: nothing happens. Quit, relaunch, press it again: still nothing.
+      *Clearing has to reach the operating system, not only the settings row.*
+
 ## 10. Persistence
 
 **Partly automated.** `pnpm e2e:spec -- tests/e2e/persistence.e2e.ts` stops the
@@ -932,6 +1232,12 @@ menu is therefore still yours**, and it is the more common way to quit.
 
 - [ ] Quit and reopen **from the menu, with ⌘Q**. Panes, tabs and layout return.
       *Partly automated: the restore half is, the ⌘Q half is not — see above.*
+- [ ] With a **default terminal profile set that names a theme and a font size**, open
+      an SSH pane from Connections — which belongs to no profile — then ⌘Q and reopen.
+      It comes back on the workspace theme and the workspace font size, not the default
+      profile's. *A restored pane is built from the default profile and then corrected;
+      the appearance is the half that is easiest to leave uncorrected, and the result
+      looks like a theme the pane chose for itself.*
 - [ ] Scrollback is retained where you expect and discarded where you set it to
       be. *Manual: retention is a setting with a window measured in days.*
 - [ ] Threads are listed and can be reopened. *Manual: needs a real Claude

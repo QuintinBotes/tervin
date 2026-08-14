@@ -1271,6 +1271,18 @@ impl Store {
         .map_err(StoreError::from)
     }
 
+    /// Forget a saved workspace row.
+    ///
+    /// Deliberately not special-cased by id. The saved session is a row in this table
+    /// like any other, and deleting it is exactly what turning session restore off
+    /// already does — so a rule here saying "not that one" would protect nothing and
+    /// would put knowledge of the UI's id scheme in the store.
+    pub fn delete_workspace(&self, id: &str) -> Result<()> {
+        let conn = self.conn.lock();
+        conn.execute("DELETE FROM workspaces WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
     pub fn list_workspaces(&self) -> Result<Vec<(String, String)>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare("SELECT id, name FROM workspaces ORDER BY updated_at DESC")?;

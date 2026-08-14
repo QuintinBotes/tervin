@@ -86,5 +86,8 @@ pnpm exec vitest run && pnpm exec tsc --noEmit
 cargo test --workspace
 ```
 
-Manual: `docs/MANUAL-TEST.md` §4.7 — all themes legible, theme switch while a TUI runs,
-tab strip on all four sides — plus the new profile and launch-configuration paths.
+Manual: `docs/MANUAL-TEST.md` §9a — all fifteen themes legible, theme switch while a TUI
+runs, tab strip on all four sides — and §9b, §9c, §9d, §9e and §9f for the theme editor,
+the system light/dark setting, terminal profiles, launch configurations and the global
+hotkey. `docs/TESTING.md` §4.7 keeps the short form of the first three; this line used to
+name §4.7 of the manual pass, where §4 is Git.

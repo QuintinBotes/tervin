@@ -33,10 +33,12 @@
 pub mod agent;
 pub mod probe;
 pub mod ssh;
+pub mod terminal_profile;
 
 pub use agent::{agent_state, key_status, AgentState, KeyStatus};
 pub use probe::{probe, Reachability};
 pub use ssh::{SshConfig, SshHost};
+pub use terminal_profile::{TerminalLaunch, TerminalProfile, TerminalProfileConfig};
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -730,9 +732,11 @@ pub fn resolve(kind: &SessionKind, shells: &[ShellProfile], cwd: Option<String>)
 /// key a host names is read from the user's config when it is needed, and the key
 /// itself stays in their agent.
 ///
-/// **No appearance.** A terminal profile — colours, font, cursor — is a separate
-/// thing that Tervin does not have yet, and a field saved now would be a promise
-/// this type could not keep.
+/// **No appearance.** Colours and font belong to a terminal profile, which is a
+/// separate thing and now a real one: see [`terminal_profile::TerminalProfile`]. A
+/// connection answers where a session goes; a terminal profile answers what a local
+/// pane is. Duplicating the appearance fields here would give a pane two answers and
+/// no rule for which wins.
 ///
 /// The label is the whole point: it is Tervin's name for the connection and is not
 /// the SSH alias. `prod` in `~/.ssh/config` can be "Production (eu-west)" here

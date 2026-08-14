@@ -12,6 +12,10 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 dirs = "6.0.0"
+# Terminal profiles are TOML for the reason agent profiles are: a file a person can
+# read, diff and commit. Same version as `agent-runtime` uses, so one parser's
+# behaviour describes both config files.
+toml = "1.1.4"
 
 [dev-dependencies]
 tempfile = "3"

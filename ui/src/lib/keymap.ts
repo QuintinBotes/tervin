@@ -570,6 +570,209 @@ export function chordFromEvent(event: KeyboardEvent): string | null {
   return parts.join("+");
 }
 
+// ---------------------------------------------------------------------------
+// The global hotkey.
+//
+// A chord Tervin does not own: the operating system holds it and hands the press
+// over even when the window is not in front. That is one string translated across a
+// language boundary, so the two directions live here, beside the table they invert,
+// rather than in the panel that draws them or in Rust — where the mapping would be a
+// second copy of `CHORD_KEY_BY_CODE` in another language.
+//
+// The accelerator vocabulary is `keyboard_types::Code` — the same DOM `code` names
+// `chordFromEvent` reads a keypress from, which is why this is an inversion and not a
+// new table. `crates/tervin-app/tests/global_hotkey.rs` reads the map below out of this
+// file and parses every accelerator it can produce with the parser that registers them,
+// so a key added here that the host cannot name fails a test rather than a hotkey.
+// ---------------------------------------------------------------------------
+
+/**
+ * Chord key to the `code` name an accelerator spells it with.
+ *
+ * Built by inverting `CHORD_KEY_BY_CODE` through `normaliseKey`, because a chord that
+ * has been through `parseChord` is normalised — `up` has become `arrowup` and `space`
+ * has become a literal space — and a raw inversion would miss both.
+ *
+ * First spelling wins. `Enter` and `NumpadEnter` are both written `enter`, and the key
+ * to hand the operating system for a chord that says `enter` is the one on the main
+ * block: registering the numeric keypad's would leave the chord the user recorded
+ * doing nothing.
+ */
+const ACCELERATOR_BY_KEY: Record<string, string> = (() => {
+  const table: Record<string, string> = {};
+  for (const [code, key] of Object.entries(CHORD_KEY_BY_CODE)) {
+    const normalised = normaliseKey(key);
+    if (!(normalised in table)) table[normalised] = code;
+  }
+  return table;
+})();
+
+/**
+ * The other direction: accelerator `code` to the chord spelling, uppercased so the case
+ * a stored value happens to be written in cannot matter.
+ *
+ * Taken from `CHORD_KEY_BY_CODE` itself rather than by inverting the map above, which
+ * would answer `Space` with a literal space — the character `parseChord` reads, and the
+ * one a chord cannot be written with, because joining on `+` and splitting again loses
+ * it. This answers with what `chordFromEvent` would have written.
+ */
+const KEY_BY_ACCELERATOR: Record<string, string> = Object.fromEntries(
+  Object.entries(CHORD_KEY_BY_CODE).map(([code, key]) => [code.toUpperCase(), key]),
+);
+
+/**
+ * The highest function key the accelerator parser names.
+ *
+ * 24 because that is where `F1`–`F24` stops on the host side; `f25` would parse as a
+ * chord here, be stored, and be refused on the way to the operating system.
+ */
+const MAX_FUNCTION_KEY = 24;
+
+/** The `code` name for a chord's key, or null for one no accelerator can spell. */
+function acceleratorKey(key: string): string | null {
+  if (/^[a-z]$/.test(key)) return `Key${key.toUpperCase()}`;
+  if (/^[0-9]$/.test(key)) return `Digit${key}`;
+  const fn = /^f([0-9]{1,2})$/.exec(key);
+  if (fn) {
+    const n = Number(fn[1]);
+    return n >= 1 && n <= MAX_FUNCTION_KEY ? `F${n}` : null;
+  }
+  return ACCELERATOR_BY_KEY[key] ?? null;
+}
+
+/** The chord key an accelerator token names, or null for one this build cannot read. */
+function chordKeyFromAccelerator(token: string): string | null {
+  const upper = token.toUpperCase();
+  const letter = /^KEY([A-Z])$/.exec(upper);
+  if (letter) return letter[1]!.toLowerCase();
+  const digit = /^DIGIT([0-9])$/.exec(upper);
+  if (digit) return digit[1]!;
+  const fn = /^F([0-9]{1,2})$/.exec(upper);
+  if (fn) {
+    const n = Number(fn[1]);
+    return n >= 1 && n <= MAX_FUNCTION_KEY ? `f${n}` : null;
+  }
+  return KEY_BY_ACCELERATOR[upper] ?? null;
+}
+
+/**
+ * The accelerator for a chord, in the vocabulary the host's shortcut parser reads.
+ *
+ * `mod+shift+t` becomes `CommandOrControl+Shift+KeyT`. `CommandOrControl` rather than
+ * `Command`, for the reason `mod` exists at all: the same stored setting has to mean
+ * Command on macOS and Control elsewhere, and the parser resolves that token per
+ * platform exactly as `matchesChord` does.
+ *
+ * Returns null for a chord no accelerator can name — a modifier-only chord, which
+ * `parseChord` already refuses, and a key with no `code` spelling. Null rather than a
+ * best guess: a chord stored as something the host will reject is a setting that looks
+ * set and is not, which is the failure this whole surface is written around.
+ */
+export function toAccelerator(chord: string): string | null {
+  const parsed = parseChord(chord);
+  if (!parsed) return null;
+
+  const key = acceleratorKey(parsed.key);
+  if (key === null) return null;
+
+  // The order `chordFromEvent` writes its modifiers in, so a round trip through this
+  // and `chordFromAccelerator` returns the same string it was given.
+  const parts: string[] = [];
+  if (parsed.mod) parts.push("CommandOrControl");
+  if (parsed.ctrl) parts.push("Control");
+  if (parsed.alt) parts.push("Alt");
+  if (parsed.shift) parts.push("Shift");
+  parts.push(key);
+
+  return parts.join("+");
+}
+
+/**
+ * A stored accelerator as a chord, so `formatChord` can draw it.
+ *
+ * The setting is stored as the accelerator, because that is the string the host
+ * registers and a setting only one side can read is a setting the two can disagree
+ * about. Drawing it needs the chord back, and null here means a stored value this build
+ * cannot read — which Settings says rather than rendering the raw accelerator at
+ * someone.
+ */
+export function chordFromAccelerator(accelerator: string): string | null {
+  const tokens = accelerator
+    .split("+")
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (tokens.length === 0) return null;
+
+  const modifiers: string[] = [];
+  let key: string | null = null;
+  for (const token of tokens) {
+    switch (token.toUpperCase()) {
+      case "COMMANDORCONTROL":
+      case "COMMANDORCTRL":
+      case "CMDORCTRL":
+      case "CMDORCONTROL":
+      case "COMMAND":
+      case "CMD":
+      case "SUPER":
+        modifiers.push("mod");
+        continue;
+      case "CONTROL":
+      case "CTRL":
+        modifiers.push("ctrl");
+        continue;
+      case "ALT":
+      case "OPTION":
+        modifiers.push("alt");
+        continue;
+      case "SHIFT":
+        modifiers.push("shift");
+        continue;
+    }
+    // Two keys is not a chord the host would register either, and reading the second
+    // as the answer would silently store a chord nobody chose.
+    if (key !== null) return null;
+    key = chordKeyFromAccelerator(token);
+    if (key === null) return null;
+  }
+  if (key === null) return null;
+
+  return [...modifiers, key].join("+");
+}
+
+/**
+ * Why a chord cannot be the global hotkey, or null when it can be.
+ *
+ * Not `reservedByTerminal`, and the difference is what is at stake. That function is
+ * about a chord bound *inside* Tervin, where the cost of taking one is a key the shell
+ * in the pane stops receiving. A global hotkey is held by the operating system: the
+ * chord stops reaching every application on the machine, including the one the user is
+ * typing into at the time. A bare key is therefore not a warning here, it is a refusal.
+ *
+ * Shift is not a modifier for this purpose, exactly as it is not for `reservedByTerminal`:
+ * ⇧Y is a capital Y, and taking it takes the letter.
+ */
+export function refusedAsGlobalHotkey(chord: string): string | null {
+  const parsed = parseChord(chord);
+  if (!parsed) return "That is a modifier on its own, which is the start of a chord and not one.";
+
+  if (!parsed.mod && !parsed.ctrl && !parsed.alt) {
+    const advice = isApple() ? "Add Command, Control, or Option." : "Add Control or Alt.";
+    return (
+      `A global hotkey with no modifier is held by the operating system for every ` +
+      `application, so the key would stop reaching whatever you are typing in. ${advice}`
+    );
+  }
+
+  if (toAccelerator(chord) === null) {
+    return (
+      `Tervin cannot name that key to the operating system. Use a letter, a digit, a ` +
+      `function key, an arrow, or a punctuation key.`
+    );
+  }
+
+  return null;
+}
+
 /**
  * Keys the shell needs unmodified, named so a refusal says which key it is about
  * rather than only that the chord is too bare to take.
@@ -690,6 +893,17 @@ export function reservedByTerminal(
  */
 function chordIdentity(chord: Chord): string {
   return `${chord.mod}${chord.shift}${chord.alt}${chord.ctrl}${chord.key}`;
+}
+
+/**
+ * Whether two parsed chords are the same chord.
+ *
+ * Exported so a caller outside a `Keymap` — Settings asking which binding a global
+ * hotkey would take the chord from — asks the same question `conflicts` and `activeIn`
+ * ask, rather than writing a third comparison that is free to disagree with `resolve`.
+ */
+export function sameChord(a: Chord, b: Chord): boolean {
+  return chordIdentity(a) === chordIdentity(b);
 }
 
 /** A resolved keymap: bindings compiled once, matched many times. */

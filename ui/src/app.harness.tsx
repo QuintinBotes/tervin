@@ -106,6 +106,9 @@ export function resetWorkspace(): void {
     threads: {},
     activeThreadId: null,
     appearance: DEFAULT_APPEARANCE,
+    // An observation left behind by one test would decide which half of a theme pair
+    // the next one paints with, from a system setting the next test never mentions.
+    systemAppearance: null,
     agents: null,
     notices: [],
     // A dismissal left behind by one test would suppress the notice the next one is

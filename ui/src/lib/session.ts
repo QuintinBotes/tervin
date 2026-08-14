@@ -38,6 +38,41 @@ export interface SavedPane {
   /** Set for SSH, tmux, serial and agent panes; absent for a plain shell. */
   program?: string;
   args?: string[];
+  /**
+   * The environment the pane was opened with, from a terminal profile.
+   *
+   * Saved because it is part of what the pane *is*: a pane opened with `EDITOR=nvim`
+   * that came back without it would be a different terminal wearing the same name, and
+   * the difference would only show up the next time something opened an editor.
+   */
+  env?: [string, string][];
+  /**
+   * The terminal profile this pane was opened from, if any.
+   *
+   * What it *runs* is restored from the fields above rather than resolved from this,
+   * so a pane still comes back after its profile is deleted. What the profile decides
+   * again is how the pane is *drawn* — see the restore callback in `App.tsx`. That
+   * split is deliberate: the command is the arrangement being restored, while the
+   * appearance follows the current configuration in every other case too, including a
+   * theme changed while panes are open.
+   */
+  profileId?: string;
+  /**
+   * A command line stored *with* the pane, rather than one the pane ran.
+   *
+   * Written only by a launch configuration — see `lib/layouts.ts`, which is this
+   * structure plus intent — and never by `buildSnapshot`, because `SnapshotSource`
+   * has no such field to take it from. The field lives here rather than in a parallel
+   * type so that one parser validates one shape: a launch configuration is read back
+   * by `parseSnapshot` exactly as a saved session is, and a second reader would be a
+   * second chance to disagree about what a pane is.
+   *
+   * The two readers differ, and that is the point. Session restore ignores it: the
+   * command was already run before the quit, and typing it again on every launch would
+   * be the restore inventing work. A launch is the case where it is the whole point.
+   * Either way it is *typed* at the prompt and never submitted — see `TerminalPane`.
+   */
+  command?: string;
   /** True when the pane reaches beyond this machine. */
   remote?: boolean;
 }
@@ -85,6 +120,8 @@ export interface SnapshotSource {
       cwd: string;
       program?: string;
       args?: string[];
+      env?: [string, string][];
+      profileId?: string;
       remote?: boolean;
       threadId: string | null;
     }
@@ -147,6 +184,8 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       // Written only when set, so a snapshot of plain shells stays small and readable.
       if (pane.program) saved.program = pane.program;
       if (pane.args?.length) saved.args = pane.args;
+      if (pane.env?.length) saved.env = pane.env;
+      if (pane.profileId) saved.profileId = pane.profileId;
       if (pane.remote) saved.remote = true;
       return [saved];
     }),
@@ -189,6 +228,25 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         cwd: typeof p.cwd === "string" ? p.cwd : "",
         ...(typeof p.program === "string" && p.program ? { program: p.program } : {}),
         ...(Array.isArray(p.args) ? { args: p.args.filter((a) => typeof a === "string") } : {}),
+        // Pair by pair, not cast. This file is read from disk on every launch and the
+        // pairs go straight onto a child process's environment, so a half-formed entry
+        // must be dropped here rather than reaching `pty_spawn` as `undefined`.
+        ...(Array.isArray(p.env)
+          ? {
+              env: p.env.filter(
+                (e): e is [string, string] =>
+                  Array.isArray(e) &&
+                  e.length === 2 &&
+                  typeof e[0] === "string" &&
+                  typeof e[1] === "string",
+              ),
+            }
+          : {}),
+        ...(typeof p.profileId === "string" && p.profileId ? { profileId: p.profileId } : {}),
+        // A stored command line, which only a launch configuration writes. Kept as a
+        // string and nothing else: it is typed at a prompt for a person to read and
+        // press Return on, so anything that is not text has no meaning here.
+        ...(typeof p.command === "string" && p.command ? { command: p.command } : {}),
         ...(p.remote === true ? { remote: true } : {}),
       });
     }

@@ -15,10 +15,16 @@
  * and nothing secret. What is deliberately absent is written down in
  * `session_manager::ConnectionProfile`, because a field added here later would look
  * like an oversight rather than a decision.
+ *
+ * Launch configurations sit here for the same reason the saved connections do: this is
+ * already the surface for "things you saved that open into panes". A second panel for
+ * the plural of the same idea would be a second place to look.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as api from "../lib/api";
+import { fromWorkspace, unavailableProfiles, type LaunchConfiguration } from "../lib/layouts";
+import type { SavedPane } from "../lib/session";
 import { describeError, useWorkspace } from "../lib/store";
 
 /** A connection being named, before it is saved. */
@@ -195,12 +201,23 @@ export function ConnectionsPanel() {
     }
   }
 
+  // The arrangements are Tervin's own and are already loaded, so they are drawn whether
+  // or not the scan of the machine has come back. Putting them behind it would hide a
+  // list that has nothing to do with what was found.
+  const arrangements = <LaunchConfigurations />;
+
   if (!c) {
-    return <div className="empty">Looking for shells, hosts, sessions and devices…</div>;
+    return (
+      <div className="col" style={{ minHeight: 0 }}>
+        {arrangements}
+        <div className="empty">Looking for shells, hosts, sessions and devices…</div>
+      </div>
+    );
   }
 
   return (
     <div className="col" style={{ minHeight: 0 }}>
+      {arrangements}
       <Group
         label="Saved connections"
         hint="Your own names for the connections you use. The name is Tervin's — naming a host here does not change ~/.ssh/config, and nothing secret is stored."
@@ -415,6 +432,256 @@ export function ConnectionsPanel() {
       </div>
     </div>
   );
+}
+
+/**
+ * Saved pane arrangements: name one, open one, forget one.
+ *
+ * The whole list is Tervin's own — no discovery, no network — so it is drawn before the
+ * scan of the machine has answered and its failures belong to it rather than to the
+ * workspace.
+ *
+ * A configuration is opened *beside* whatever is already open. That is the difference
+ * between this and session restore, and it is why the button says Launch rather than
+ * Restore: nothing here replaces the tabs someone is working in.
+ */
+function LaunchConfigurations() {
+  const s = useWorkspace();
+  const [naming, setNaming] = useState<{ name: string; commands: Record<string, string> } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    if (!s.layouts) void s.refreshLayouts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The panes that would be saved, as `buildSnapshot` decides them — so the form asks
+  // for a command per pane that will actually be in the document, and never for one
+  // against a pane that is about to be left out.
+  const draft = useMemo(
+    () =>
+      fromWorkspace(s, {
+        id: "draft",
+        name: "",
+        savedAt: "",
+      }),
+    // Every field `buildSnapshot` reads. `activeTabId` is in here because it decides the
+    // tab a launch lands on, and a draft that had gone stale on it would say one thing in
+    // the form and save another.
+    [s.tabs, s.panes, s.activeTabId],
+  );
+
+  const profileIds = s.terminalProfiles?.profiles.map((p) => p.id) ?? null;
+  const layouts = s.layouts;
+
+  async function save() {
+    if (!naming) return;
+    if (await s.saveLayout(naming.name, naming.commands)) setNaming(null);
+  }
+
+  return (
+    <Group
+      label="Launch configurations"
+      hint="Named pane arrangements you can open again. A command saved with a pane is typed at that pane's prompt when it opens — pressing Return is yours."
+    >
+      {layouts?.unreadable.map((problem) => (
+        <div key={problem} className="meta tone-amber" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
+          {problem}
+        </div>
+      ))}
+
+      {naming && (
+        <ArrangementEditor
+          panes={draft.panes}
+          naming={naming}
+          onChange={setNaming}
+          onSave={() => void save()}
+          onCancel={() => setNaming(null)}
+        />
+      )}
+
+      {layouts?.configurations.map((config) => (
+        <ArrangementRow
+          key={config.id}
+          config={config}
+          profileIds={profileIds}
+          onOpen={() => s.openLayout(config)}
+          onForget={() => void s.forgetLayout(config.id)}
+        />
+      ))}
+
+      {layouts && layouts.configurations.length === 0 && !naming && (
+        <div className="meta" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
+          None yet. Save the arrangement you are in and it will open the same way next time.
+        </div>
+      )}
+
+      {/* No button at all when there is nothing to save, and the reason in its place. A
+          disabled control with the explanation hidden behind a hover is the silent dead
+          end DESIGN.md rejects. */}
+      {!naming && (
+        <div className="row" style={{ padding: "var(--sp-3) var(--sp-6)" }}>
+          {draft.panes.length === 0 ? (
+            <span className="meta grow" style={{ textWrap: "pretty" }}>
+              Nothing open here can be reopened, so there is nothing to save. A pane running
+              an agent is not restartable; its Thread is in History.
+            </span>
+          ) : (
+            <>
+              <span className="meta grow">
+                {describeArrangement(draft.tabs.length, draft.panes.length)} can be saved.
+              </span>
+              <button className="btn btn-sm" onClick={() => setNaming({ name: "", commands: {} })}>
+                Save this arrangement
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </Group>
+  );
+}
+
+/**
+ * One saved arrangement.
+ *
+ * A div rather than the `Row` above, for two reasons that are both about honesty. The
+ * commands are *typed*, so a row that said "Runs:" would be describing something else.
+ * And opening one is a considered action rather than a click anywhere on the row — a
+ * launch adds tabs, which is not something to do by brushing past it.
+ */
+function ArrangementRow({
+  config,
+  profileIds,
+  onOpen,
+  onForget,
+}: {
+  config: LaunchConfiguration;
+  profileIds: string[] | null;
+  onOpen: () => void;
+  onForget: () => void;
+}) {
+  const commands = config.panes.map((p) => p.command).filter((c): c is string => Boolean(c));
+  // Said before the launch rather than after it: what this names and this machine no
+  // longer has is the one thing about a saved arrangement that can go stale on its own.
+  const missing = unavailableProfiles(config, profileIds);
+
+  return (
+    <div className="list-row col" style={{ alignItems: "stretch", gap: 2 }}>
+      <div className="row">
+        <span className="truncate grow" style={{ fontSize: "var(--text-control)" }}>
+          {config.name}
+        </span>
+        <button className="btn btn-xs" title="Open this arrangement beside what is already open" onClick={onOpen}>
+          Launch
+        </button>
+        <button
+          className="btn btn-xs btn-ghost"
+          title="Forget this arrangement. Nothing open is affected."
+          onClick={onForget}
+        >
+          forget
+        </button>
+      </div>
+      <span className="mono meta truncate" style={{ textAlign: "left" }}>
+        {describeArrangement(config.tabs.length, config.panes.length)}
+        {commands.length > 0 && ` · types ${commands.join(" · ")}`}
+      </span>
+      {missing.map((sentence) => (
+        <span key={sentence} className="meta tone-amber" style={{ textWrap: "pretty" }}>
+          {sentence}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Naming an arrangement, and giving each pane an optional command.
+ *
+ * Every pane is listed whether or not it gets a command, because the form is also the
+ * only place that says what is about to be saved. A pane the user did not expect to see
+ * here is the thing worth noticing before the name is typed.
+ */
+function ArrangementEditor({
+  panes,
+  naming,
+  onChange,
+  onSave,
+  onCancel,
+}: {
+  panes: SavedPane[];
+  naming: { name: string; commands: Record<string, string> };
+  onChange: (naming: { name: string; commands: Record<string, string> }) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      className="col"
+      style={{
+        gap: "var(--sp-3)",
+        padding: "var(--sp-4) var(--sp-6)",
+        borderBottom: "1px solid var(--tervin-line)",
+      }}
+    >
+      <div className="row" style={{ gap: "var(--sp-3)" }}>
+        <input
+          aria-label="Arrangement name"
+          placeholder="Name"
+          value={naming.name}
+          autoFocus
+          onChange={(e) => onChange({ ...naming, name: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onSave();
+            if (e.key === "Escape") onCancel();
+          }}
+          style={{ flex: 1, minWidth: 0 }}
+        />
+        <button className="btn btn-sm btn-primary" onClick={onSave}>
+          Save
+        </button>
+        <button className="btn btn-sm" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+
+      {panes.map((pane) => (
+        <div key={pane.id} className="col" style={{ gap: 2 }}>
+          <span className="meta truncate">
+            {pane.title}
+            {pane.cwd && ` · ${pane.cwd}`}
+          </span>
+          <input
+            aria-label={`Command for ${pane.title}`}
+            placeholder="Command to type here (optional)"
+            value={naming.commands[pane.id] ?? ""}
+            onChange={(e) =>
+              onChange({ ...naming, commands: { ...naming.commands, [pane.id]: e.target.value } })
+            }
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onSave();
+              if (e.key === "Escape") onCancel();
+            }}
+            style={{ width: "100%", minWidth: 0 }}
+          />
+        </div>
+      ))}
+
+      <span className="meta" style={{ textWrap: "pretty" }}>
+        A command saved here is typed onto that pane's prompt when the arrangement opens,
+        with the cursor after it. Tervin does not send it.
+      </span>
+    </div>
+  );
+}
+
+/** "3 panes in 2 tabs" — the size of an arrangement, said the same way everywhere. */
+function describeArrangement(tabs: number, panes: number): string {
+  const p = `${panes} ${panes === 1 ? "pane" : "panes"}`;
+  const t = `${tabs} ${tabs === 1 ? "tab" : "tabs"}`;
+  return `${p} in ${t}`;
 }
 
 /** Serial needs a baud rate, so it gets its own control rather than a plain row. */

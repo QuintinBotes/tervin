@@ -1,4 +1,4 @@
-//! `agents.toml` and `mcp.json`, reloaded under a running application.
+//! `agents.toml`, `terminals.toml` and `mcp.json`, reloaded under a running application.
 //!
 //! Nothing here is a fixture of the reload path: it builds a real [`AppState`] —
 //! real SQLite database, real config directory, the real startup read — starts the
@@ -17,6 +17,7 @@
 //! reported.
 
 use agent_runtime::{McpConfig, ProfileConfig};
+use session_manager::TerminalProfileConfig;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -53,7 +54,7 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A running application with its two config files watched.
+/// A running application with its three config files watched.
 struct Running {
     /// Held for the test's lifetime: dropping it removes the config directory.
     _home: tempfile::TempDir,
@@ -65,6 +66,10 @@ struct Running {
 impl Running {
     fn agents_toml(&self) -> PathBuf {
         self.config_dir.join("agents.toml")
+    }
+
+    fn terminals_toml(&self) -> PathBuf {
+        self.config_dir.join("terminals.toml")
     }
 
     fn mcp_json(&self) -> PathBuf {
@@ -86,15 +91,25 @@ impl Running {
             .collect()
     }
 
+    fn terminal_profile_ids(&self) -> Vec<String> {
+        self.state
+            .terminal_profiles
+            .read()
+            .profiles
+            .iter()
+            .map(|p| p.id.clone())
+            .collect()
+    }
+
     /// The next reload of one file, or a failure saying it never came.
     fn next_reload(&self, file: ConfigFile) -> ConfigReloaded {
         let deadline = Instant::now() + PATIENCE;
         while Instant::now() < deadline {
             match self.events.recv_timeout(Duration::from_millis(50)) {
                 Ok(event) if event.file == file => return event,
-                // Another file moved. Both are watched by one thread, and a test that
-                // took the first event to arrive would be reading `mcp.json`'s answer
-                // to a question asked about `agents.toml`.
+                // Another file moved. All three are watched by one thread, and a test
+                // that took the first event to arrive would be reading `mcp.json`'s
+                // answer to a question asked about `agents.toml`.
                 Ok(_) => {}
                 Err(_) => {}
             }
@@ -121,23 +136,29 @@ impl Running {
 }
 
 /// Start Tervin's state on a config directory of this test's own, then watch it.
-fn start(agents_toml: &str, mcp_json: &str) -> Running {
+fn start(agents_toml: &str, terminals_toml: &str, mcp_json: &str) -> Running {
     let home = tempfile::tempdir().expect("could not make a temporary home");
     std::env::set_var("HOME", home.path());
 
     let config_dir = tervin_core::paths::config_dir();
     std::fs::create_dir_all(&config_dir).expect("could not make the config directory");
     std::fs::write(config_dir.join("agents.toml"), agents_toml).expect("could not write profiles");
+    std::fs::write(config_dir.join("terminals.toml"), terminals_toml)
+        .expect("could not write terminal profiles");
     std::fs::write(config_dir.join("mcp.json"), mcp_json).expect("could not write mcp.json");
 
-    // The real one. It opens a database, reads both files, and is what every command
-    // in the app is handed.
+    // The real one. It opens a database, reads all three files, and is what every
+    // command in the app is handed.
     let state = AppState::new().expect("could not build application state");
 
     let (tx, events) = mpsc::channel();
     config_watch::spawn(
         Arc::clone(&state),
-        WatchedConfigs::new(ProfileConfig::path(), McpConfig::path()),
+        WatchedConfigs::new(
+            ProfileConfig::path(),
+            TerminalProfileConfig::path(),
+            McpConfig::path(),
+        ),
         TICK,
         move |event| {
             // The receiver is dropped when the test ends; the thread outlives it and
@@ -153,6 +174,44 @@ fn start(agents_toml: &str, mcp_json: &str) -> Running {
         config_dir,
     }
 }
+
+/// One terminal profile, with an id no bootstrap would ever produce.
+///
+/// "login-shell" is deliberately absent for the reason "claude" is absent below:
+/// [`TerminalProfileConfig::bootstrap`] always contains it, so its absence here is what
+/// makes "the bootstrap did not replace these" an assertion rather than a hope.
+const ONE_TERMINAL: &str = r#"
+default_profile = "work"
+
+[[profile]]
+id = "work"
+name = "Work · zsh"
+program = "/bin/zsh"
+args = ["-l"]
+
+[profile.env]
+EDITOR = "nvim"
+"#;
+
+const TWO_TERMINALS: &str = r#"
+default_profile = "work"
+
+[[profile]]
+id = "work"
+name = "Work · zsh"
+program = "/bin/zsh"
+args = ["-l"]
+
+[profile.env]
+EDITOR = "nvim"
+
+[[profile]]
+id = "logs"
+name = "Logs"
+program = "/bin/zsh"
+theme_id = "paper"
+font_size = 15
+"#;
 
 /// One profile, with an id no bootstrap would ever produce.
 ///
@@ -189,7 +248,7 @@ badge = "review"
 #[test]
 fn a_profile_added_to_agents_toml_reaches_the_running_app() {
     let _serial = one_at_a_time();
-    let app = start(ONE_PROFILE, "{}");
+    let app = start(ONE_PROFILE, ONE_TERMINAL, "{}");
     assert_eq!(app.profile_ids(), ["writing"], "startup read the file");
     assert!(
         app.state.profile(Some("review")).is_none(),
@@ -221,7 +280,7 @@ fn a_profile_added_to_agents_toml_reaches_the_running_app() {
 #[test]
 fn a_malformed_agents_toml_does_not_replace_the_profiles_that_work() {
     let _serial = one_at_a_time();
-    let app = start(TWO_PROFILES, "{}");
+    let app = start(TWO_PROFILES, ONE_TERMINAL, "{}");
     let before = app.state.profiles.read().clone();
     assert_eq!(before.profiles.len(), 2, "two profiles were working");
 
@@ -280,7 +339,7 @@ fn a_malformed_agents_toml_does_not_replace_the_profiles_that_work() {
 #[test]
 fn repairing_agents_toml_says_so_rather_than_leaving_the_error_as_the_last_word() {
     let _serial = one_at_a_time();
-    let app = start(ONE_PROFILE, "{}");
+    let app = start(ONE_PROFILE, ONE_TERMINAL, "{}");
 
     app.write(app.agents_toml(), "[[profile]\n");
     let broken = app.next_reload(ConfigFile::Profiles);
@@ -306,7 +365,7 @@ fn rewriting_agents_toml_with_what_it_already_said_reloads_nothing() {
     // the contents would answer every save with a reload of the value just saved, and
     // any selection the user had made would be re-derived underneath them.
     let _serial = one_at_a_time();
-    let app = start(TWO_PROFILES, "{}");
+    let app = start(TWO_PROFILES, ONE_TERMINAL, "{}");
     app.write(app.agents_toml(), &format!("{TWO_PROFILES}\n# a comment\n"));
     app.nothing_further(ConfigFile::Profiles);
     assert_eq!(app.profile_ids(), ["writing", "review"]);
@@ -315,7 +374,7 @@ fn rewriting_agents_toml_with_what_it_already_said_reloads_nothing() {
 #[test]
 fn a_malformed_mcp_json_is_reported_when_it_is_saved_rather_than_when_a_session_starts() {
     let _serial = one_at_a_time();
-    let app = start(ONE_PROFILE, r#"{"mcpServers": {}}"#);
+    let app = start(ONE_PROFILE, ONE_TERMINAL, r#"{"mcpServers": {}}"#);
 
     app.write(app.mcp_json(), r#"{"mcpServers": {"docs": }}"#);
 
@@ -341,6 +400,125 @@ fn a_malformed_mcp_json_is_reported_when_it_is_saved_rather_than_when_a_session_
 
     // The two files are independent, and a broken one must not disturb the other.
     assert_eq!(app.profile_ids(), ["writing"]);
+}
+
+#[test]
+fn a_terminal_profile_added_to_terminals_toml_reaches_the_running_app() {
+    let _serial = one_at_a_time();
+    let app = start(ONE_PROFILE, ONE_TERMINAL, "{}");
+    assert_eq!(
+        app.terminal_profile_ids(),
+        ["work"],
+        "startup read the file"
+    );
+
+    app.write(app.terminals_toml(), TWO_TERMINALS);
+
+    let event = app.next_reload(ConfigFile::Terminals);
+    assert!(event.applied, "the new contents are in force: {event:?}");
+    assert!(
+        event.notice.is_none(),
+        "a good file replacing a good file is not something to tell anyone: {event:?}"
+    );
+    assert!(
+        event.path.ends_with("terminals.toml"),
+        "the event names the file it is about, and not the other TOML file beside it: \
+         {event:?}"
+    );
+
+    assert_eq!(app.terminal_profile_ids(), ["work", "logs"]);
+    let added = app.state.terminal_profiles.read();
+    let logs = added.get("logs").expect("the added profile is resolvable");
+    assert_eq!(
+        logs.theme_id.as_deref(),
+        Some("paper"),
+        "the appearance override survives the file, or a profile stops looking like itself"
+    );
+    assert_eq!(logs.font_size, Some(15));
+}
+
+#[test]
+fn a_malformed_terminals_toml_does_not_replace_the_profiles_that_work() {
+    let _serial = one_at_a_time();
+    let app = start(ONE_PROFILE, TWO_TERMINALS, "{}");
+    let before = app.state.terminal_profiles.read().clone();
+    assert_eq!(
+        before.profiles.len(),
+        2,
+        "two terminal profiles were working"
+    );
+
+    // A line somebody is halfway through typing.
+    app.write(
+        app.terminals_toml(),
+        "default_profile = \"work\"\n[[profile]\nid = \"w",
+    );
+
+    let event = app.next_reload(ConfigFile::Terminals);
+    assert!(
+        !event.applied,
+        "a file that does not parse is not in force: {event:?}"
+    );
+
+    let after = app.state.terminal_profiles.read().clone();
+    assert_eq!(
+        before, after,
+        "the profiles that were working must be untouched, field for field"
+    );
+    assert!(
+        !after.profiles.iter().any(|p| p.id == "login-shell"),
+        "the bootstrap must not have replaced them; it always contains `login-shell`, \
+         and this file never did: {after:?}"
+    );
+
+    let notice = app
+        .state
+        .startup_notices
+        .read()
+        .iter()
+        .find(|n| n.contains("terminals.toml"))
+        .cloned()
+        .expect("a notice names the file");
+    assert!(
+        notice.contains("could not be parsed") && notice.contains("line 2"),
+        "the notice carries the parser's own message and position: {notice}"
+    );
+    assert!(
+        notice.contains("still in use"),
+        "the notice says the working configuration survived; an error on its own reads \
+         as 'your profiles are gone': {notice}"
+    );
+    assert_eq!(
+        event.notice.as_deref(),
+        Some(notice.as_str()),
+        "the rail and the stored notice say the same sentence"
+    );
+
+    // And the file beside it is undisturbed, which is the whole reason these are two
+    // files rather than two sections of one.
+    assert_eq!(app.profile_ids(), ["writing"]);
+}
+
+#[test]
+fn repairing_terminals_toml_says_so_rather_than_leaving_the_error_as_the_last_word() {
+    let _serial = one_at_a_time();
+    let app = start(ONE_PROFILE, ONE_TERMINAL, "{}");
+
+    app.write(app.terminals_toml(), "[[profile]\n");
+    assert!(!app.next_reload(ConfigFile::Terminals).applied);
+
+    app.write(app.terminals_toml(), TWO_TERMINALS);
+    let fixed = app.next_reload(ConfigFile::Terminals);
+    assert!(fixed.applied, "the repaired file is in force: {fixed:?}");
+    let notice = fixed
+        .notice
+        .as_deref()
+        .expect("recovery is reported; silence would leave the complaint as the last word");
+    assert!(
+        notice.contains("parses again") && notice.contains("2 terminal profiles"),
+        "recovery says what is now loaded, in this file's own words: {notice}"
+    );
+    assert_eq!(app.terminal_profile_ids(), ["work", "logs"]);
 }
 
 #[test]

@@ -9,7 +9,14 @@
 
 import { create } from "zustand";
 import * as api from "./api";
-import { DEFAULT_THEME_ID, findTheme } from "../design/themes";
+import {
+  DEFAULT_LIGHT_THEME_ID,
+  DEFAULT_THEME_ID,
+  findTheme,
+  registerCustomThemes,
+  themeExists,
+} from "../design/themes";
+import type { Theme } from "../design/themes";
 import {
   closePane as closePaneNode,
   detachPane as detachPaneNode,
@@ -37,6 +44,15 @@ import {
   SESSION_ID,
   type SavedPane,
 } from "./session";
+import {
+  fromWorkspace,
+  isLayoutId,
+  newLayoutId,
+  parseLayout,
+  toTabs,
+  type LaunchConfiguration,
+  type SavedLayouts,
+} from "./layouts";
 
 /**
  * The surfaces the top bar switches between.
@@ -124,12 +140,50 @@ export interface Pane {
   args?: string[];
   env?: [string, string][];
   /**
+   * The terminal profile this pane was opened from, when it was opened from one.
+   *
+   * Carried so a restored pane can say what it is rather than only what it runs, and
+   * so Settings can find the panes a profile is responsible for. It is deliberately
+   * *not* what the appearance below is read from: a profile edited after a pane opened
+   * must not restyle a session that is already running, any more than editing it
+   * restarts the shell.
+   */
+  profileId?: string;
+  /**
+   * The theme this pane is drawn with, overriding the workspace theme.
+   *
+   * Reaches the terminal grid and nothing else. The chrome around it — the tab strip,
+   * the status rail, the panels — is drawn from CSS custom properties written on
+   * `document.documentElement`, which is one global answer for the whole window and
+   * cannot be per-pane without a second set of variables per pane. So a profile with a
+   * light theme gives a light *terminal* inside the workspace's own chrome, and
+   * Settings says exactly that rather than implying a light window.
+   */
+  themeId?: string;
+  fontFamily?: string;
+  fontSize?: number;
+  /**
    * The pane id from a saved session that this pane replaces.
    *
    * Set only while restoring. Pane ids are generated per run, so saved output is keyed
    * by the old id and this is what maps it onto the pane that took its place.
    */
   restoreKey?: string;
+  /**
+   * A command line stored with a launch configuration, waiting for a prompt to be
+   * typed at.
+   *
+   * Set when {@link WorkspaceState.openLayout} creates the pane and cleared by
+   * `TerminalPane` the moment it types it — which happens on the first OSC 133;B this
+   * pane's shell sends, because before that there is no prompt for it to land on. It is
+   * typed and never submitted: the newline is the user's.
+   *
+   * Deliberately absent from `SavedPane`'s producers here — `SnapshotSource` has no such
+   * field — so a session snapshot never carries one. A pane that quit before its
+   * command was typed comes back without it, which is the honest outcome: the launch
+   * this belonged to is over.
+   */
+  pendingCommand?: string;
   /**
    * True when the pane reaches beyond this machine.
    *
@@ -280,6 +334,15 @@ const CLIPBOARD_HOSTS_KEY = "clipboardAllowedHosts";
 
 /** Settings key holding what was answered about installing the hook remotely. */
 const REMOTE_HOSTS_KEY = "remoteIntegrationHosts";
+
+/**
+ * Settings key holding themes the user authored or imported, as a JSON array.
+ *
+ * Kept out of the `appearance` record on purpose. That record is a small set of
+ * scalars rewritten whole on every font-size nudge; a list of full colour tables
+ * rewritten with it would make a slider drag rewrite every theme the user owns.
+ */
+const CUSTOM_THEMES_KEY = "customThemes";
 
 /**
  * The three destinations Tervin will offer a pane something about.
@@ -536,6 +599,147 @@ export interface Appearance {
    * retention window, and is cleared the moment this is switched off.
    */
   restoreSession: boolean;
+  /**
+   * How far a pane without the keyboard fades toward the terminal background, as a
+   * fraction from 0 to `MAX_INACTIVE_PANE_DIM`.
+   *
+   * Off by default, and that is not timidity: a terminal that fades three of its four
+   * panes the first time it is opened looks broken to somebody who never asked for it.
+   * Four panes is a state a user builds deliberately, and this is a preference they
+   * reach for once they are in it.
+   */
+  inactivePaneDim: number;
+  /**
+   * Follow the operating system's light/dark setting, switching between the pair below.
+   *
+   * Off by default, and this one is not timidity either: a terminal is a thing people
+   * pick a theme for deliberately, and a workspace that repainted itself at sunset
+   * because macOS is on Auto would be overriding a choice that was already made. It is
+   * on for whoever asks for it.
+   *
+   * Nothing here upgrades on configuration. Sync only does anything once Tervin has
+   * actually *observed* the system setting — see [`SystemAppearance`] — because a
+   * theme switched on the strength of a setting that could not be read is a guess
+   * wearing the clothes of an observation.
+   */
+  themeSync: boolean;
+  /** The theme sync applies while the system is set to light. */
+  lightThemeId: string;
+  /** The theme sync applies while the system is set to dark. */
+  darkThemeId: string;
+}
+
+/**
+ * What the operating system is set to, as far as Tervin can tell.
+ *
+ * Three states rather than two, and the third is the honest one. `"unreadable"` is a
+ * host that could not answer — `window.theme()` is macOS 10.14+ only, and a future
+ * Tauri could return a theme this build does not recognise — and it is kept apart from
+ * `null`, which means nobody has asked yet. Collapsing them would leave Settings unable
+ * to tell "starting up" from "this machine cannot do this", and the second one has to
+ * be said out loud rather than shown as a switch that never moves.
+ */
+export type SystemAppearance = "light" | "dark" | "unreadable";
+
+/**
+ * The theme actually in force: the user's, or the one the system chose for them.
+ *
+ * A function of the record rather than a field on it, because `themeId` has to survive
+ * sync being switched on and off. Storing the resolved id would overwrite the user's
+ * choice the first time the OS was observed, and turning sync back off would restore
+ * whatever the system happened to be set to that morning.
+ *
+ * An unobserved system — not asked yet, or unreadable — resolves to the manual choice.
+ * That is what makes the toggle inert rather than wrong on a host that cannot answer.
+ */
+export function activeThemeId(
+  appearance: Appearance,
+  system: SystemAppearance | null,
+): string {
+  if (!appearance.themeSync) return appearance.themeId;
+  if (system === "light") return appearance.lightThemeId;
+  if (system === "dark") return appearance.darkThemeId;
+  return appearance.themeId;
+}
+
+/**
+ * The patch that puts `id` on screen.
+ *
+ * The inverse of {@link activeThemeId}, written directly beneath it so the two cannot
+ * drift: whichever field that function reads is the field this one writes. Writing
+ * `themeId` unconditionally is the mistake this exists to stop — with sync on, that
+ * field is the one the workspace goes back to when sync is switched off, so a control
+ * saying "apply" would store a choice nothing reads and leave the screen unchanged.
+ *
+ * Only the one field moves. The other half of the pair is the theme for the appearance
+ * the system is *not* on, and nothing about applying a theme now says what should be
+ * shown after the OS flips.
+ */
+export function applyThemePatch(
+  appearance: Appearance,
+  system: SystemAppearance | null,
+  id: string,
+): Partial<Appearance> {
+  if (!appearance.themeSync) return { themeId: id };
+  if (system === "light") return { lightThemeId: id };
+  if (system === "dark") return { darkThemeId: id };
+  return { themeId: id };
+}
+
+/**
+ * How one pane is drawn: the workspace's appearance, with a profile's overrides on top.
+ *
+ * A function over both records rather than fields copied onto the pane at launch, so a
+ * pane with no overrides follows every workspace change — including the theme moving
+ * under "follow the system" — while a pane that overrode the theme keeps its own.
+ *
+ * The unknown-theme rule is the honest half. A profile can name a theme that is not
+ * installed here: written on another machine, or the custom theme it named was deleted.
+ * Falling through to `findTheme` would paint that pane in `tervin-dark`, which is a
+ * third answer nobody chose; falling back to the workspace theme leaves the pane
+ * looking like every other pane, which is the recoverable end of a missing theme.
+ * Settings names the missing id beside the profile rather than leaving it to be
+ * noticed.
+ */
+export function paneAppearance(
+  appearance: Appearance,
+  system: SystemAppearance | null,
+  pane: Pick<Pane, "themeId" | "fontFamily" | "fontSize"> | undefined,
+): { themeId: string; fontFamily: string; fontSize: number } {
+  const workspace = activeThemeId(appearance, system);
+  return {
+    themeId: pane?.themeId && themeExists(pane.themeId) ? pane.themeId : workspace,
+    fontFamily: pane?.fontFamily || appearance.fontFamily,
+    fontSize: pane?.fontSize ?? appearance.fontSize,
+  };
+}
+
+/**
+ * The furthest an inactive pane may be faded.
+ *
+ * Half, and the reason is what the layer covers. It sits over the whole pane, so it
+ * mutes the accent hairline the visual bell draws there in the same proportion — and a
+ * bell that rang in a pane you are *not* looking at is the case that mark exists for.
+ * At 0.5 the pane's output and its bell are both still legible at a glance; nearer 1 a
+ * pane stops showing anything, which is hiding rather than de-emphasising.
+ *
+ * Read by the Settings slider and by the pane that draws the layer, so the control
+ * cannot come to offer a value the renderer would refuse.
+ */
+export const MAX_INACTIVE_PANE_DIM = 0.5;
+
+/**
+ * The dim actually applied, from whatever the persisted record holds.
+ *
+ * The stored value is JSON in the workspace database rather than a control's output:
+ * a row written by a future version, or edited by hand, could otherwise paint a pane
+ * out completely — and a pane showing nothing gives no clue that Settings is the way
+ * back. A non-number means the record is not one this build understands, and the
+ * honest reading of that is the default, which is off.
+ */
+export function clampPaneDim(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(Math.max(value, 0), MAX_INACTIVE_PANE_DIM);
 }
 
 export const DEFAULT_APPEARANCE: Appearance = {
@@ -565,6 +769,10 @@ export const DEFAULT_APPEARANCE: Appearance = {
   newButtonAction: "tab",
   keyHints: false,
   restoreSession: true,
+  inactivePaneDim: 0,
+  themeSync: false,
+  lightThemeId: DEFAULT_LIGHT_THEME_ID,
+  darkThemeId: DEFAULT_THEME_ID,
 };
 
 /**
@@ -755,6 +963,51 @@ interface WorkspaceState {
 
   // data
   appearance: Appearance;
+  /**
+   * Themes the user authored or imported, as the picker sees them.
+   *
+   * The registry in `design/themes.ts` is the copy that *resolves* an id, because the
+   * two callers that colour a running terminal are both outside React. This is the same
+   * list held where a component can re-render on it, kept in step by every writer going
+   * through `saveCustomTheme` and `deleteCustomTheme`. Two copies of one list is a cost;
+   * the alternative is a theme picker that does not repaint when a theme is saved.
+   */
+  customThemes: Theme[];
+  /**
+   * The terminal profiles in force, as `terminals.toml` says they are.
+   *
+   * A copy of the host's set rather than the authority: the host holds it, rewrites the
+   * file, and replaces it when the file changes underneath, and everything here goes
+   * through {@link saveTerminalProfiles} so the two cannot disagree. `null` until the
+   * first read, which is what lets Settings tell "loading" from "you have none".
+   */
+  terminalProfiles: api.TerminalProfileConfig | null;
+  /**
+   * What the default profile opens, resolved by the host.
+   *
+   * Held resolved because a new pane is made synchronously — a keystroke, a split, a
+   * `+` — and cannot wait on IPC. Re-resolved whenever the set is read or saved, which
+   * is the only time it can change. `null` while nothing is loaded or no default is
+   * set, and both mean the same thing to a new pane: open the login shell.
+   */
+  defaultTerminalLaunch: api.TerminalLaunch | null;
+  /**
+   * The saved pane arrangements, read from the workspace database.
+   *
+   * `null` until the first read, which is what lets the panel tell "loading" from "you
+   * have none" — the same distinction {@link terminalProfiles} draws for the same
+   * reason.
+   */
+  layouts: SavedLayouts | null;
+  /**
+   * What the operating system last said it was set to, or `null` if never asked.
+   *
+   * An observation and nothing more: it records what Tervin saw, not what Tervin did
+   * about it. Whether the theme follows is `appearance.themeSync`'s decision, which is
+   * what keeps a machine that cannot answer from being indistinguishable from one that
+   * answered "dark".
+   */
+  systemAppearance: SystemAppearance | null;
   environment: api.ShellEnvironment | null;
   gitStatus: api.RepoStatus | null;
   blocks: api.BlockSummary[];
@@ -1063,6 +1316,37 @@ interface WorkspaceActions {
 
   setAppearance: (patch: Partial<Appearance>) => void;
   /**
+   * Record what the operating system is set to, and follow it if asked to.
+   *
+   * Named for what it does rather than for what it causes: the same call arrives at
+   * startup, from `tauri://theme-changed`, and from a host that could not answer, and
+   * only one of those is a change. Whether anything happens is decided here, by
+   * comparing the theme in force before and after — so an observation that repeats the
+   * last one costs nothing, and with sync off nothing is applied at all.
+   */
+  observeSystemAppearance: (system: SystemAppearance) => void;
+  /**
+   * Store a theme the user wrote, replacing any earlier one with the same id.
+   *
+   * Returns the sentence saying why it was refused, or null. Refused rather than
+   * silently dropped because the registry turns down a theme that takes a built-in id —
+   * and a saved theme that never appears in the picker, with nothing said, is the
+   * failure the registration result exists to prevent.
+   *
+   * Applying is the caller's decision, not this one's: saving a theme you are not using
+   * should not change what is on screen.
+   */
+  saveCustomTheme: (theme: Theme) => string | null;
+  /**
+   * Forget a theme the user wrote.
+   *
+   * A workspace still on that theme moves back to the default here, out loud. It would
+   * otherwise resolve to the default anyway — `findTheme` falls back — but the picker
+   * would go on showing nothing selected and the stored id would name a theme that no
+   * longer exists.
+   */
+  deleteCustomTheme: (id: string) => void;
+  /**
    * Bind an action to a chord, or to nothing.
    *
    * `null` is a deliberate unbinding rather than an absent override: the action
@@ -1225,6 +1509,67 @@ interface WorkspaceActions {
    * is what {@link refreshAgents} branches on.
    */
   refreshAgentProfiles: () => Promise<boolean>;
+  /**
+   * Re-read `terminals.toml` into the store, and resolve what the default opens.
+   *
+   * Resolves to whether the read succeeded. A failure is reported and leaves whatever
+   * was loaded in place, for the reason the host's own reload does: a set that was
+   * working is better than an empty one.
+   */
+  refreshTerminalProfiles: () => Promise<boolean>;
+  /**
+   * Write the profile set, then adopt whatever the host accepted.
+   *
+   * Resolves to the path written, or null when the host refused — with the refusal
+   * already in the notice rail, because it is a sentence about what the user typed.
+   */
+  saveTerminalProfiles: (
+    profiles: api.TerminalProfile[],
+    defaultProfile: string | null,
+  ) => Promise<string | null>;
+  /**
+   * Open a terminal profile in a new pane.
+   *
+   * The resolution is asked for fresh rather than taken from the stored profile: `~` in
+   * a directory or an environment value is expanded by the host, and expanding it here
+   * would be the UI guessing at a home directory it has no business knowing.
+   */
+  launchTerminalProfile: (id: string, cwd?: string | null) => Promise<void>;
+
+  /**
+   * Re-read every saved pane arrangement from the workspace database.
+   *
+   * One read for the listing and one per row for the document, because
+   * `workspace_list` deliberately returns names rather than whole pane trees. A user
+   * has a handful of these and the panel that shows them opens on a click.
+   */
+  refreshLayouts: () => Promise<void>;
+  /**
+   * Save the current arrangement under a name.
+   *
+   * `commands` is keyed by *current* pane id — the ids the form displayed — and holds
+   * the optional command line to type into each pane when the configuration is opened.
+   * Resolves to whether it was written; a refusal is already in the notice rail.
+   */
+  saveLayout: (name: string, commands: Record<string, string>) => Promise<boolean>;
+  forgetLayout: (id: string) => Promise<void>;
+  /**
+   * Open a saved arrangement: its tabs are added beside the ones already open.
+   *
+   * Added rather than replacing, because a launch configuration is a thing you open
+   * *as well* — closing the tabs someone is working in would be an irreversible action
+   * behind a button called Launch.
+   *
+   * Synchronous, unlike the other launch paths here: everything a pane needs was saved
+   * with the configuration, so there is nothing to ask the host for. What the panes run
+   * comes from the document; how they are drawn is decided again from the terminal
+   * profiles in force, which is the same split session restore makes and for the same
+   * reason.
+   */
+  openLayout: (config: LaunchConfiguration) => void;
+  /** Forget a pane's stored command, once it has been typed or given up on. */
+  clearPendingCommand: (paneId: string) => void;
+
   refreshApprovals: () => Promise<void>;
   setActiveProfile: (id: string) => void;
   setActiveModel: (model: string) => void;
@@ -1343,6 +1688,123 @@ function reportColorScheme(themeId: string): void {
   void api.colorSchemeSet(findTheme(themeId).appearance === "dark").catch(() => {});
 }
 
+/**
+ * The appearance fields a profile puts on a pane, and only the ones it set.
+ *
+ * Written as absent rather than as null so a pane with no override is the same object
+ * shape it was before profiles existed — `paneAppearance` reads absence as "follow the
+ * workspace", and a stored `null` would have to mean the same thing in a second place.
+ */
+function paneOverrides(profile: api.TerminalProfile): Partial<Pane> {
+  return {
+    ...(profile.theme_id ? { themeId: profile.theme_id } : {}),
+    ...(profile.font_family ? { fontFamily: profile.font_family } : {}),
+    ...(profile.font_size ? { fontSize: profile.font_size } : {}),
+  };
+}
+
+/**
+ * The appearance a named profile asks for, or nothing when it names none — or when the
+ * profile itself is gone, which a restored pane and a deleted profile can both produce.
+ *
+ * Exported so the restore path and the launch path map a profile onto a pane the same
+ * way. Two copies of this mapping would be two chances for a profile to mean something
+ * different depending on how the pane was opened.
+ */
+export function profileAppearance(
+  config: api.TerminalProfileConfig | null,
+  profileId: string | undefined,
+): Partial<Pane> {
+  const profile = profileId ? config?.profiles.find((p) => p.id === profileId) : undefined;
+  return profile ? paneOverrides(profile) : {};
+}
+
+/**
+ * A live pane from a saved one, for a launch configuration.
+ *
+ * Deliberately *not* built through `App.tsx`'s `makePane`, which is the restore path's
+ * route and starts from the default terminal profile. A launch configuration named
+ * every field itself when it was saved, so taking the current default first and
+ * overwriting it would mean a pane opening as the default's shell whenever the
+ * configuration named none — and "no program" in a saved pane means the login shell,
+ * which is a different answer.
+ *
+ * What is decided again rather than restored is the appearance, through
+ * {@link profileAppearance}: a theme changed since the configuration was written
+ * repaints the panes it opens, exactly as it repaints every other pane.
+ */
+function paneFromSaved(
+  saved: SavedPane,
+  profiles: api.TerminalProfileConfig | null,
+  fallbackCwd: string,
+): Pane {
+  return {
+    id: crypto.randomUUID(),
+    title: saved.title,
+    cwd: saved.cwd || fallbackCwd,
+    threadId: null,
+    exited: false,
+    exitCode: null,
+    bell: false,
+    // Absent rather than null when the configuration names no program, which is how
+    // `pty_spawn` is asked for the user's login shell.
+    ...(saved.program ? { program: saved.program, args: saved.args ?? [] } : {}),
+    ...(saved.env?.length ? { env: saved.env } : {}),
+    ...(saved.profileId ? { profileId: saved.profileId } : {}),
+    ...profileAppearance(profiles, saved.profileId),
+    ...(saved.remote ? { remote: true } : {}),
+    ...(saved.command ? { pendingCommand: saved.command } : {}),
+  };
+}
+
+/**
+ * What a new pane takes from the default terminal profile, when one is set.
+ *
+ * Everything except the id and the running state, so `makePane` can spread it and keep
+ * deciding the directory itself — the caller's directory wins, because "+ Pane" from a
+ * pane in `~/src` means there and the profile's own directory is only the answer for
+ * when nobody said.
+ *
+ * Empty when no default is set, which is the same shape a pane had before profiles
+ * existed: no program, so `pty_spawn` opens the login shell.
+ */
+export function defaultPaneFields(
+  state: Pick<WorkspaceState, "terminalProfiles" | "defaultTerminalLaunch">,
+): Partial<Pane> {
+  const id = state.terminalProfiles?.default_profile;
+  const launch = state.defaultTerminalLaunch;
+  const profile = state.terminalProfiles?.profiles.find((p) => p.id === id);
+  if (!id || !launch || !profile) return {};
+  return {
+    title: profile.name,
+    ...(launch.cwd ? { cwd: launch.cwd } : {}),
+    ...(launch.program ? { program: launch.program, args: launch.args } : {}),
+    ...(launch.env.length > 0 ? { env: launch.env } : {}),
+    profileId: profile.id,
+    ...paneOverrides(profile),
+  };
+}
+
+/**
+ * What the default profile opens, or null when there is no default.
+ *
+ * Asked of the host rather than assembled here, for the reason `launchTerminalProfile`
+ * asks: `~` is expanded there. A failure is null rather than a notice — this runs
+ * behind every read of the set, and a machine that cannot answer would otherwise
+ * complain once per refresh about a default the user may never have set.
+ */
+async function resolveDefaultLaunch(
+  config: api.TerminalProfileConfig,
+): Promise<api.TerminalLaunch | null> {
+  const id = config.default_profile;
+  if (!id || !config.profiles.some((p) => p.id === id)) return null;
+  try {
+    return await api.terminalProfileLaunchSpec(id, null);
+  } catch {
+    return null;
+  }
+}
+
 let tabCounter = 0;
 const nextTabId = () => `tab-${++tabCounter}`;
 
@@ -1385,6 +1847,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   pendingTabClose: null,
 
   appearance: DEFAULT_APPEARANCE,
+  customThemes: [],
+  terminalProfiles: null,
+  defaultTerminalLaunch: null,
+  layouts: null,
+  systemAppearance: null,
   environment: null,
   gitStatus: null,
   blocks: [],
@@ -2048,7 +2515,72 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // Persisted best-effort: a settings write must never block the UI, and a
     // failure to save a font size is not worth an error dialog.
     void api.settingsSet(APPEARANCE_KEY, JSON.stringify(appearance)).catch(() => {});
-    reportColorScheme(appearance.themeId);
+    // The theme in force, which is not always `themeId`: turning sync on, or editing
+    // either half of the light/dark pair, changes what is on screen without touching
+    // the manual choice. Reporting `themeId` here would answer a program's DEC 2031
+    // query with the theme the user would go back to rather than the one they can see.
+    reportColorScheme(activeThemeId(appearance, get().systemAppearance));
+  },
+
+  observeSystemAppearance: (system) => {
+    const { appearance, systemAppearance } = get();
+    const before = activeThemeId(appearance, systemAppearance);
+    set({ systemAppearance: system });
+
+    const after = activeThemeId(appearance, system);
+    // Nothing is persisted and nothing is reported when the theme did not move. The OS
+    // is observed at startup and on every appearance notification, and most of those
+    // say what the last one said; a report per observation would be a settings write
+    // and a redraw in every subscribed program for no change at all.
+    if (after !== before) reportColorScheme(after);
+  },
+
+  saveCustomTheme: (theme) => {
+    // Appended after the others with any earlier version of itself removed, so editing a
+    // theme keeps its place in the picker rather than moving it to the end.
+    const next = get().customThemes.map((t) => (t.id === theme.id ? theme : t));
+    if (!next.some((t) => t.id === theme.id)) next.push(theme);
+
+    const { registered, rejected } = registerCustomThemes(next);
+    set({ customThemes: registered });
+    if (rejected.length > 0) {
+      // Nothing is persisted: the registry now holds what it held before, and the stored
+      // list already says that, so the two stay in agreement.
+      return rejected[0]!;
+    }
+    // Best-effort for the same reason as appearance: a settings write must not block the
+    // UI, and the theme is already in force in the registry either way.
+    void api.settingsSet(CUSTOM_THEMES_KEY, JSON.stringify(registered)).catch(() => {});
+
+    // An edit to the theme *already* on screen changes what a program subscribed to DEC
+    // 2031 should have been told, and no other path reports it: the colour scheme is
+    // otherwise re-reported by `setAppearance`, which a save that changes no id never
+    // calls. Flipping a custom theme's own light/dark tag while it is in force is the
+    // case — a TUI left on the old answer draws dark text on a light background.
+    if (theme.id === activeThemeId(get().appearance, get().systemAppearance)) {
+      reportColorScheme(theme.id);
+    }
+    return null;
+  },
+
+  deleteCustomTheme: (id) => {
+    const { registered } = registerCustomThemes(get().customThemes.filter((t) => t.id !== id));
+    set({ customThemes: registered });
+    void api.settingsSet(CUSTOM_THEMES_KEY, JSON.stringify(registered)).catch(() => {});
+
+    // Every field that can name a theme, not only the manual one. A theme deleted while
+    // it was the light half of a sync pair used to leave that half pointing at nothing:
+    // `findTheme` would paint the default and the picker would show a name with no
+    // theme behind it, which is exactly the "stored id, theme deleted" case the
+    // registry's fallback was made reportable for.
+    const a = get().appearance;
+    const patch: Partial<Appearance> = {};
+    if (a.themeId === id) patch.themeId = DEFAULT_THEME_ID;
+    if (a.darkThemeId === id) patch.darkThemeId = DEFAULT_THEME_ID;
+    if (a.lightThemeId === id) patch.lightThemeId = DEFAULT_LIGHT_THEME_ID;
+    // One write for the whole decision: two `setAppearance` calls would persist twice
+    // and report the colour scheme twice for a single deletion.
+    if (Object.keys(patch).length > 0) get().setAppearance(patch);
   },
 
   setKeybinding: (id, keys) => {
@@ -2091,7 +2623,55 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setRecordingBinding: (recordingBinding) => set({ recordingBinding }),
 
   loadAppearance: async () => {
+    // Before the appearance record for the same reason the theme registry below is:
+    // `reportColorScheme` runs the moment the record lands, and with the system still
+    // unobserved a workspace on sync would resolve to the manual theme and answer a
+    // program's DEC 2031 query with it — the wrong half of the pair, for one startup.
+    //
+    // Its own `try`, outside the one below, because a host that cannot answer this must
+    // not cost the user their font size. `null` is not assumed to mean dark: it is
+    // recorded as unreadable, and Settings says so rather than offering a switch that
+    // would never move.
     try {
+      set({ systemAppearance: await api.systemAppearance() });
+    } catch {
+      set({ systemAppearance: "unreadable" });
+    }
+
+    try {
+      // Before the appearance record, not after, and the order is load-bearing. The
+      // stored `themeId` can name a custom theme, and `reportColorScheme` below
+      // resolves it immediately — with the registry still empty that call would answer
+      // a program's DEC 2031 query with the default theme's light/dark rather than the
+      // one actually on screen.
+      const themes = await api.settingsGet(CUSTOM_THEMES_KEY);
+      if (themes) {
+        const parsedThemes: unknown = JSON.parse(themes);
+        // Checked entry by entry inside `registerCustomThemes`, for the reason the host
+        // list below is checked that way: this value can be edited by hand or written
+        // by an older build, and a half-formed theme reaching `applyTheme` would write
+        // nonsense into the CSS custom properties the whole workspace is drawn from.
+        if (Array.isArray(parsedThemes)) {
+          const { registered, rejected } = registerCustomThemes(parsedThemes);
+          // The picker's copy, set from what the registry actually kept rather than from
+          // what was stored: a theme that was refused must not appear in a list whose
+          // whole purpose is to show what can be applied.
+          set({ customThemes: registered });
+          if (rejected.length > 0) {
+            // Said out loud rather than counted silently. A theme that vanishes from
+            // the picker after an import, with nothing anywhere saying why, is the
+            // failure the registration result exists to prevent. One sentence rather
+            // than one per entry: a corrupt file can hold hundreds, and the rail is a
+            // few rows before it stops being a rail.
+            const more =
+              rejected.length > 1 ? ` ${rejected.length - 1} more were also refused.` : "";
+            get().pushNotice(
+              `${registered.length} custom theme${registered.length === 1 ? "" : "s"} loaded. Refused: ${rejected[0]}.${more}`,
+            );
+          }
+        }
+      }
+
       // A guard rather than the early return this used to be. Everything below is
       // stored under its own key, so returning here because nobody had changed a font
       // size meant a workspace on default appearance never got its column width or its
@@ -2105,7 +2685,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         // Told at startup as well as on change: a program that asks before the first
         // theme change would otherwise be answered with the default rather than the
         // real theme.
-        reportColorScheme(appearance.themeId);
+        reportColorScheme(activeThemeId(appearance, get().systemAppearance));
       }
 
       const width = await api.settingsGet("listColumnWidth");
@@ -2417,6 +2997,217 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     get().pushNotice(
       `A program on ${describeHost(host)} asked to read the clipboard. Tervin never answers a clipboard read: the reply goes back to the program, which over SSH is another machine.`,
     ),
+
+  refreshTerminalProfiles: async () => {
+    try {
+      const terminalProfiles = await api.terminalProfiles();
+      set({
+        terminalProfiles,
+        defaultTerminalLaunch: await resolveDefaultLaunch(terminalProfiles),
+      });
+      return true;
+    } catch (e) {
+      get().pushNotice(describeError(e));
+      return false;
+    }
+  },
+
+  saveTerminalProfiles: async (profiles, defaultProfile) => {
+    try {
+      const path = await api.terminalProfilesSave(profiles, defaultProfile);
+      const terminalProfiles: api.TerminalProfileConfig = {
+        path,
+        default_profile: defaultProfile,
+        profiles,
+      };
+      set({
+        terminalProfiles,
+        defaultTerminalLaunch: await resolveDefaultLaunch(terminalProfiles),
+      });
+      return path;
+    } catch (e) {
+      // The host's refusals are sentences about what was typed — arguments with no
+      // program to pass them to, a duplicate id — so they are shown as written.
+      get().pushNotice(describeError(e));
+      return null;
+    }
+  },
+
+  launchTerminalProfile: async (id, cwd) => {
+    const profile = get().terminalProfiles?.profiles.find((p) => p.id === id);
+    if (!profile) {
+      get().pushNotice(`There is no terminal profile called ${id}.`);
+      return;
+    }
+    let launch: api.TerminalLaunch;
+    try {
+      launch = await api.terminalProfileLaunchSpec(id, cwd ?? null);
+    } catch (e) {
+      get().pushNotice(describeError(e));
+      return;
+    }
+    get().addPane({
+      id: crypto.randomUUID(),
+      title: profile.name,
+      cwd: launch.cwd ?? get().environment?.project_root ?? ".",
+      threadId: null,
+      exited: false,
+      exitCode: null,
+      bell: false,
+      // Absent when the profile names no program, which is how `pty_spawn` is asked
+      // for the login shell. Spelling it as `undefined` rather than `null` matters:
+      // `SpawnRequest.program` is an `Option`, and the pane record is what a saved
+      // session is built from.
+      ...(launch.program ? { program: launch.program, args: launch.args } : {}),
+      ...(launch.env.length > 0 ? { env: launch.env } : {}),
+      profileId: profile.id,
+      ...paneOverrides(profile),
+    });
+  },
+
+  refreshLayouts: async () => {
+    let rows: [string, string][];
+    try {
+      rows = await api.workspaceList();
+    } catch (e) {
+      get().pushNotice(describeError(e));
+      return;
+    }
+
+    const configurations: LaunchConfiguration[] = [];
+    const unreadable: string[] = [];
+    for (const [id, name] of rows) {
+      // The saved session lives in this table too, and it is not one of these.
+      if (!isLayoutId(id)) continue;
+      let config: LaunchConfiguration | null = null;
+      try {
+        config = parseLayout(id, name, await api.workspaceLoad(id));
+      } catch (e) {
+        unreadable.push(`${name || id} could not be read: ${describeError(e)}`);
+        continue;
+      }
+      if (config) configurations.push(config);
+      // Named rather than skipped: a row the user saved and cannot see is a row they
+      // will save again, and then wonder why there are two.
+      else
+        unreadable.push(
+          `${name || id} is stored as a launch configuration and is not one any more. ` +
+            `Forget it and save the arrangement again.`,
+        );
+    }
+    set({ layouts: { configurations, unreadable } });
+  },
+
+  saveLayout: async (name, commands) => {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      get().pushNotice("A launch configuration needs a name.");
+      return false;
+    }
+
+    const config = fromWorkspace(get(), {
+      id: newLayoutId(),
+      name: trimmed,
+      savedAt: new Date().toISOString(),
+      commands,
+    });
+    // `buildSnapshot` keeps only the panes a fresh shell can be started in, so a
+    // workspace of nothing but agent panes produces an empty document. Saving it would
+    // put a row in the list that opens nothing.
+    if (config.panes.length === 0) {
+      get().pushNotice(
+        "There is nothing here that can be reopened, so there is nothing to save. A " +
+          "pane running an agent is not restartable; its Thread is in History.",
+      );
+      return false;
+    }
+
+    try {
+      await api.workspaceSave(config.id, config.name, JSON.stringify(config));
+    } catch (e) {
+      get().pushNotice(describeError(e));
+      return false;
+    }
+    set((s) => ({
+      layouts: {
+        configurations: [config, ...(s.layouts?.configurations ?? [])],
+        unreadable: s.layouts?.unreadable ?? [],
+      },
+    }));
+    return true;
+  },
+
+  forgetLayout: async (id) => {
+    try {
+      await api.workspaceDelete(id);
+    } catch (e) {
+      get().pushNotice(describeError(e));
+      return;
+    }
+    set((s) => ({
+      layouts: {
+        configurations: (s.layouts?.configurations ?? []).filter((c) => c.id !== id),
+        unreadable: s.layouts?.unreadable ?? [],
+      },
+    }));
+  },
+
+  openLayout: (config) => {
+    // `null` rather than `[]` when the set has not been read: an unread file is not an
+    // empty one, and the difference is the difference between saying nothing and saying
+    // every profile has been deleted.
+    const known = get().terminalProfiles?.profiles.map((p) => p.id) ?? null;
+    const fallbackCwd = get().environment?.project_root ?? ".";
+    const created: Pane[] = [];
+    const plan = toTabs(config, known, (saved) => {
+      const pane = paneFromSaved(saved, get().terminalProfiles, fallbackCwd);
+      created.push(pane);
+      return pane.id;
+    });
+
+    if (plan.tabs.length === 0) {
+      get().pushNotice(
+        `“${config.name}” describes no pane that can be opened, so nothing was opened.`,
+      );
+      return;
+    }
+
+    // Only the panes a tab ended up holding. `planRestore` drops the rest, and a record
+    // for a pane no tree references would be a shell nothing ever renders.
+    const used = new Set(plan.panes.map((p) => p.newId));
+    const panes: Record<string, Pane> = {};
+    for (const pane of created) {
+      if (used.has(pane.id)) panes[pane.id] = pane;
+    }
+
+    const opened: Tab[] = plan.tabs.map((tab) => ({
+      id: nextTabId(),
+      title: tab.title,
+      titlePinned: tab.titlePinned,
+      root: tab.root,
+      activePaneId: tab.activePaneId,
+      zoomedPaneId: null,
+    }));
+
+    set((s) => ({
+      tabs: [...s.tabs, ...opened],
+      panes: { ...s.panes, ...panes },
+      // The tab the configuration was saved looking at, so opening one lands where it
+      // was left rather than on whichever tab happens to be last.
+      activeTabId: opened[plan.activeTabIndex]?.id ?? opened[0]?.id ?? s.activeTabId,
+    }));
+
+    // After the panes exist, so the sentence arrives beside the thing it is about.
+    plan.missingProfiles.forEach((sentence) => get().pushNotice(sentence));
+  },
+
+  clearPendingCommand: (paneId) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane?.pendingCommand) return {};
+      const { pendingCommand: _typed, ...rest } = pane;
+      return { panes: { ...s.panes, [paneId]: rest } };
+    }),
 
   refreshAgentProfiles: async () => {
     try {

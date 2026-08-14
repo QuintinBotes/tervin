@@ -30,7 +30,7 @@ import {
   type PaneNode,
   type SplitDirection,
 } from "../lib/panes";
-import { useKeymap, useWorkspace } from "../lib/store";
+import { clampPaneDim, useKeymap, useWorkspace } from "../lib/store";
 import { TerminalPane } from "./TerminalPane";
 
 interface Props {
@@ -131,6 +131,7 @@ function PaneLeaf({
 }) {
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
   const remote = useWorkspace((s) => s.panes[paneId]?.remote ?? false);
+  const dim = useWorkspace((s) => clampPaneDim(s.appearance.inactivePaneDim));
   // Null once the action has been unbound, and the notice then stops at "Process
   // exited." A pane carries no close control of its own, so with the chord gone the
   // only route left is closing the tab — which is a worse sentence to write than none,
@@ -184,6 +185,36 @@ function PaneLeaf({
             {closeChord ? `Process exited. ${closeChord} closes this pane.` : "Process exited."}
           </span>
         </div>
+      )}
+      {/*
+        Inactive-pane dimming: a layer over the pane, not `opacity` on the pane itself.
+        The pane holds xterm's canvas and, on the default renderer, a WebGL context, and
+        a group opacity on that box makes the compositor re-blend the terminal on every
+        frame it paints. A sibling layer composites once and leaves the grid alone.
+
+        Mounted for the focused pane too, at zero, because that is what the fade in
+        `base.css` runs on: a layer that only appeared on the pane losing focus would
+        arrive already dimmed and there would be no transition to make. Nothing is
+        rendered at all while the preference is off, which is the default — the layer is
+        the cost of asking for it, not the resting state of every pane.
+      */}
+      {dim > 0 && (
+        <div
+          className="pane-dim"
+          data-testid="pane-dim"
+          style={{
+            position: "absolute",
+            inset: 0,
+            // The terminal's background rather than the chrome's, so a light theme
+            // fades a pane out toward its own paper instead of tinting it.
+            background: "var(--tervin-terminal-bg)",
+            opacity: active ? 0 : dim,
+            // Load-bearing. Clicking an inactive pane is how it becomes the active one,
+            // and a layer that took the click would leave every dimmed pane
+            // unreachable by mouse — including the click that would undim it.
+            pointerEvents: "none",
+          }}
+        />
       )}
     </div>
   );

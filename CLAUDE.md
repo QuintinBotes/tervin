@@ -47,7 +47,7 @@ crates/shell-integration  zsh/bash/fish/pwsh hooks, alias expansion, injection
 crates/block-engine       commands → Blocks, diagnostics, tests, SQLite + FTS5
 crates/git-service        porcelain v2, hunk-level diffs and apply
 crates/file-index         gitignore-aware walk, fzf-style fuzzy matching
-crates/session-manager    shells, SSH config, tmux/zellij, serial
+crates/session-manager    shells, terminal profiles, SSH config, tmux/zellij, serial
 crates/rules-engine       risk classification, policy, approvals, audit
 crates/agent-runtime      the AgentRuntime interface and every adapter
 crates/tervin-app         Tauri host, IPC, application state

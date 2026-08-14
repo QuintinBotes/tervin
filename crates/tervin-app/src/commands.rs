@@ -93,9 +93,28 @@
 //!   directory itself.
 //! - [`agents_add_acp`] and [`agents_save_profiles`] — `binary` is an executable to
 //!   run, typed into Settings. Same decision as `pty_spawn`'s `program`.
+//! - [`terminal_profiles_save`] — a terminal profile is a shell to run and a directory
+//!   to run it in, both typed into Settings, and the whole point of naming one is that
+//!   it opens somewhere other than here. Same decision as `pty_spawn`, whose argument
+//!   it inherits: a terminal that can only open a shell inside one directory is not a
+//!   terminal. What is checked instead is honesty — arguments with no program to pass
+//!   them to, a font size no setting could undo, a default naming a profile that is not
+//!   there — see `TerminalProfileConfig::problem`.
+//! - [`terminal_profile_launch_spec`] — `cwd` is where a saved profile would open,
+//!   copied into the returned spec and becoming real only if it comes back through
+//!   `pty_spawn`. The profile it names is looked up in the set already loaded, so this
+//!   reads no file the user did not already put in `terminals.toml`.
 //! - [`open_path`] — outside the project *and* the home directory is a question for
 //!   the user rather than a refusal, because the path was printed by a command they
 //!   ran. See [`decide_and_open`].
+//! - [`theme_import`] — the file the user chose in the open dialog, which is anywhere
+//!   they keep files; confining it to the project would leave a theme importable only
+//!   from inside a checkout. What comes back is not the file: the text is returned only
+//!   if it parses as a theme document, so a path that is not one yields an error naming
+//!   it rather than its contents. That is the bound, and it is narrower than a check on
+//!   the path would be — see [`read_theme_file`]. Its sibling [`theme_export`] takes no
+//!   path at all: the directory is Tervin's own and the file name is the theme's id,
+//!   which must be a file name before anything is written.
 
 use crate::state::{AppState, PaneState, ThreadRuntime};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
@@ -397,7 +416,13 @@ fn managed_command_note(program: &str) -> String {
 ///
 /// The reply is written back as *input* to the program, which is how terminal status
 /// reports work — so it goes through the same path as a keystroke.
-fn answer_color_scheme(state: &Arc<AppState>, chunk: &terminal_core::PtyChunk) {
+///
+/// Public because it is half a claim that only holds end to end. `pty_spawn`'s sink is
+/// the only caller that ships, and `tests/system_color_scheme.rs` is the other: it puts
+/// this on a sink over a real PTY so "a program that enabled 2031 is told when the
+/// theme follows the system" is asserted through the same two functions the app runs,
+/// rather than against a copy of them.
+pub fn answer_color_scheme(state: &Arc<AppState>, chunk: &terminal_core::PtyChunk) {
     let has_query = chunk
         .queries
         .iter()
@@ -425,9 +450,25 @@ fn answer_color_scheme(state: &Arc<AppState>, chunk: &terminal_core::PtyChunk) {
 /// Tell every subscribed pane that the theme changed.
 ///
 /// Called from the UI when the theme changes, because the UI owns the themes and the
-/// backend only learns the resulting background colour.
+/// backend only learns the resulting background colour. That includes a change the user
+/// did not make by hand: with "follow the system light/dark setting" on, a change to the
+/// OS appearance reaches here by the same route as a click in Settings, so there is one
+/// path that reports to programs rather than two that could disagree.
 #[tauri::command]
 pub fn color_scheme_set(state: State<'_, Arc<AppState>>, dark: bool) -> Result<usize> {
+    Ok(set_color_scheme(&state, dark))
+}
+
+/// The body of [`color_scheme_set`], reachable without a Tauri `State`.
+///
+/// Split out for the reason the theme-file helpers are: a `State` cannot be built
+/// outside a running app, so a test that wanted this had the choice of asserting
+/// against a reimplementation of it or asserting nothing. The command above is now
+/// three lines and this is what both it and `tests/system_color_scheme.rs` run.
+///
+/// Returns how many panes were actually written to, which is the honest number: it
+/// counts writes that landed, not subscriptions on the books.
+pub fn set_color_scheme(state: &Arc<AppState>, dark: bool) -> usize {
     let scheme = if dark {
         terminal_core::ColorScheme::Dark
     } else {
@@ -439,7 +480,7 @@ pub fn color_scheme_set(state: State<'_, Arc<AppState>>, dark: bool) -> Result<u
         // Nothing to report when it has not actually changed. Programs redraw on this,
         // so a spurious report is a visible flicker.
         if cs.scheme == scheme {
-            return Ok(0);
+            return 0;
         }
         cs.scheme = scheme;
         cs.subscribers.iter().cloned().collect::<Vec<_>>()
@@ -453,7 +494,37 @@ pub fn color_scheme_set(state: State<'_, Arc<AppState>>, dark: bool) -> Result<u
             told += 1;
         }
     }
-    Ok(told)
+    told
+}
+
+/// Whether the operating system is set to light or dark.
+///
+/// An observation, never a setting, and the difference is the point: Tervin follows
+/// this only if the user turned sync on, and the theme in force stays the UI's
+/// decision. So the answer travels up rather than being applied here.
+///
+/// It could not be answered honestly until recently. `tauri.conf.json` pinned
+/// `"theme": "Dark"` on the main window, which on macOS forces `NSApp`'s appearance —
+/// this would have said "dark" for ever, on a machine set to light, and
+/// `tauri://theme-changed` would never have fired. Removing the pin is what makes both
+/// halves real, and it is why the native title bar now follows the OS for everyone.
+#[tauri::command]
+pub fn system_appearance(window: tauri::Window) -> Result<&'static str> {
+    let theme = window
+        .theme()
+        .map_err(|e| CommandError::new("system_appearance", e))?;
+    match theme {
+        tauri::Theme::Light => Ok("light"),
+        tauri::Theme::Dark => Ok("dark"),
+        // `Theme` is `#[non_exhaustive]`, so a variant added by a later Tauri arrives
+        // here with no theme of Tervin's to map onto. Refused by name rather than
+        // rounded to one of the two: the UI treats an error as "not observed" and stays
+        // on the theme the user chose, which is the honest reading of not knowing.
+        other => Err(CommandError::new(
+            "system_appearance",
+            format!("this build does not recognise the window theme {other:?}"),
+        )),
+    }
 }
 
 /// Persist finished Blocks and forward Block activity to the UI.
@@ -2162,6 +2233,83 @@ pub async fn connection_profile_save(
     .await
 }
 
+/// The terminal profile set, plus the file it is kept in.
+///
+/// The path is here rather than composed in the UI because the config directory differs
+/// by platform — the same reason [`theme_export`] returns the file it wrote. Settings
+/// invites the user to edit this file by hand, and an invitation that names the wrong
+/// path is worse than none.
+#[derive(Debug, Serialize)]
+pub struct TerminalProfiles {
+    pub path: String,
+    pub default_profile: Option<String>,
+    pub profiles: Vec<session_manager::TerminalProfile>,
+}
+
+/// The terminal profiles in force, as `terminals.toml` says they are.
+///
+/// Read from memory rather than from disk: the file is re-read by
+/// [`crate::config_watch`] when it changes, and reading it here as well would give
+/// Settings a second answer that could disagree with the one every launch uses.
+#[tauri::command]
+pub fn terminal_profiles(state: State<'_, Arc<AppState>>) -> TerminalProfiles {
+    let config = state.terminal_profiles.read();
+    TerminalProfiles {
+        path: session_manager::TerminalProfileConfig::path()
+            .display()
+            .to_string(),
+        default_profile: config.default_profile.clone(),
+        profiles: config.profiles.clone(),
+    }
+}
+
+/// Replace the terminal profile set, writing `terminals.toml`.
+///
+/// Refused with a sentence for the user rather than a code — a profile with arguments
+/// and no program to pass them to, two profiles sharing an id, a default naming a
+/// profile that is not there. Each of those would otherwise be stored and then
+/// silently do nothing.
+#[tauri::command]
+pub fn terminal_profiles_save(
+    state: State<'_, Arc<AppState>>,
+    profiles: Vec<session_manager::TerminalProfile>,
+    default_profile: Option<String>,
+) -> Result<String> {
+    let config = session_manager::TerminalProfileConfig {
+        default_profile,
+        profiles,
+    };
+    if let Some(problem) = config.problem() {
+        return Err(CommandError::new("invalid", problem));
+    }
+    let path = config
+        .save()
+        .map_err(|e| CommandError::new("save_terminal_profiles", e))?;
+    *state.terminal_profiles.write() = config;
+    Ok(path.display().to_string())
+}
+
+/// Resolve a terminal profile into the command that opens it, without running it.
+///
+/// Separate from `pty_spawn` for the reason [`connection_launch_spec`] is: the palette
+/// and Settings show what will run before anything starts. Resolved on every read
+/// rather than at save time, so a login shell that moved between `/usr/bin` and
+/// Homebrew changes what the row previews instead of silently running the old answer.
+#[tauri::command]
+pub fn terminal_profile_launch_spec(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    cwd: Option<String>,
+) -> Result<session_manager::TerminalLaunch> {
+    let profiles = state.terminal_profiles.read();
+    let profile = profiles.get(&id).ok_or_else(|| {
+        CommandError::new("unknown_profile", format!("No terminal profile `{id}`"))
+    })?;
+    // Synchronous, and it touches no filesystem: a profile that names no program leaves
+    // the login shell for `pty_spawn` to open, so there is nothing here to discover.
+    Ok(profile.to_launch(cwd))
+}
+
 #[tauri::command]
 pub async fn connection_profile_delete(
     state: State<'_, Arc<AppState>>,
@@ -2843,6 +2991,67 @@ pub async fn settings_set(
     blocking(move || store.kv_set(&key, &value).map_err(CommandError::from)).await
 }
 
+/// The global hotkey as it stands: the chord chosen, and whether the OS took it.
+///
+/// Read from application state rather than from the settings table, and the difference
+/// is the point. The table holds what the user chose; this holds what is registered
+/// right now, and a chord the system refused is exactly where the two part company.
+#[tauri::command]
+pub fn hotkey_status(state: State<'_, Arc<AppState>>) -> crate::hotkey::HotkeyStatus {
+    state.hotkey.status()
+}
+
+/// Set — or, with `None`, remove — the chord that summons the window.
+///
+/// Stored only after the registration was accepted, so the setting cannot outlive the
+/// capability it describes: a chord another application already holds comes back as an
+/// error naming what the system said, and nothing is written. The previous hotkey is
+/// still in force in that case, which is why [`crate::hotkey::apply`] registers before
+/// it releases.
+///
+/// Registration itself never crosses to the webview. The plugin's own `register`
+/// command would need `global-shortcut:allow-register` in `capabilities/default.json`,
+/// which is the power to take any chord on the machine and decide what it does; this
+/// takes an accelerator and can only ever attach it to `summon_or_hide`.
+#[tauri::command]
+pub async fn hotkey_set(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    accelerator: Option<String>,
+) -> Result<crate::hotkey::HotkeyStatus> {
+    let state = Arc::clone(&state);
+    blocking(move || {
+        let status = crate::hotkey::apply(&app, &state, accelerator.as_deref())
+            .map_err(|e| CommandError::new("hotkey", e))?;
+        // An empty value rather than a deleted row: `kv_set` is the only write the
+        // store offers, and `hotkey::chosen` reads an empty string and an absent key
+        // as the same state — no hotkey.
+        //
+        // The error names what did and did not happen, because the two have parted
+        // company by this point: the operating system has the chord for the rest of
+        // this run, and the next launch will not ask for it. "Could not be saved" alone
+        // would leave the user pressing a hotkey that works today and not tomorrow with
+        // nothing said about why.
+        state
+            .store
+            .kv_set(
+                crate::hotkey::HOTKEY_KEY,
+                accelerator.as_deref().unwrap_or_default(),
+            )
+            .map_err(|e| {
+                CommandError::new(
+                    "hotkey",
+                    format!(
+                        "the hotkey is registered for this session but the setting could \
+                         not be saved, so it will not come back on the next launch: {e}"
+                    ),
+                )
+            })?;
+        Ok(status)
+    })
+    .await
+}
+
 /// Save a pane's terminal output so it can be restored.
 ///
 /// Keyed by the pane id that the *saved session* records, because pane ids are generated
@@ -2921,6 +3130,23 @@ pub async fn workspace_save(
 pub async fn workspace_load(state: State<'_, Arc<AppState>>, id: String) -> Result<Option<String>> {
     let store = state.store.clone();
     blocking(move || store.load_workspace(&id).map_err(CommandError::from)).await
+}
+
+/// Every saved workspace row as `(id, name)`, most recently written first.
+///
+/// The JSON is deliberately not included. A launch configuration carries a whole pane
+/// tree and every pane's environment, and the caller wants the *names* — to draw a list
+/// — far more often than it wants the documents. Whoever needs one asks for it by id.
+#[tauri::command]
+pub async fn workspace_list(state: State<'_, Arc<AppState>>) -> Result<Vec<(String, String)>> {
+    let store = state.store.clone();
+    blocking(move || store.list_workspaces().map_err(CommandError::from)).await
+}
+
+#[tauri::command]
+pub async fn workspace_delete(state: State<'_, Arc<AppState>>, id: String) -> Result<()> {
+    let store = state.store.clone();
+    blocking(move || store.delete_workspace(&id).map_err(CommandError::from)).await
 }
 
 #[tauri::command]
@@ -3131,6 +3357,196 @@ fn first_line(text: &str) -> String {
     } else {
         line.to_string()
     }
+}
+
+// ============================================================ themes
+
+/// Where an exported theme is written.
+///
+/// Resolved rather than written down, here and in the interface: `config_dir` is
+/// platform-dependent, so a path in a sentence is a path that is wrong somewhere.
+/// [`theme_export`] returns the path it used, and the editor shows that.
+fn themes_dir() -> PathBuf {
+    tervin_core::paths::config_dir().join("themes")
+}
+
+/// The longest theme id that may become a file name.
+///
+/// A file name is one path component, and every filesystem Tervin runs on caps a
+/// component at 255 bytes. Sixty-four leaves room for the `.json` suffix several times
+/// over and is already longer than a name anyone types. The cap is repeated here rather
+/// than trusted from the editor because this is the side that opens the file.
+const MAX_THEME_ID: usize = 64;
+
+/// The largest theme file that will be read.
+///
+/// The fifteen shipped themes serialise to about 1.5 KB each. 256 KiB is a hundred
+/// times the largest theme anybody will hand-write, and small enough that a file chosen
+/// by mistake — a core dump, a recording — is refused by its size before any of it is
+/// read into memory.
+const MAX_THEME_FILE: u64 = 256 * 1024;
+
+/// Whether `id` can be a file name, which is what an exported theme's id becomes.
+///
+/// A whitelist rather than a search for `..` and `/`, because the question is which ids
+/// are safe and a blacklist answers a different question every time a platform gives a
+/// character a meaning. `ui/src/design/theme-file.ts` applies the same rule so the
+/// editor can say so before a write is attempted; what it can produce is a subset of
+/// what this accepts, so the two cannot disagree about a theme the editor made.
+fn theme_id_is_a_file_name(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_THEME_ID
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && !id.starts_with(['-', '_'])
+}
+
+/// Write a theme document to `dir`, named after its own id, and return the path.
+///
+/// `dir` is a parameter for the reason [`decide_and_open`] takes its opener: called for
+/// real from a test this would write into the config directory of whoever ran
+/// `cargo test`. The command passes [`themes_dir`] and the tests pass a temporary one.
+///
+/// The text is stored exactly as the editor produced it rather than re-serialised here.
+/// Re-serialising would need a second definition of a theme in Rust, and the two would
+/// eventually disagree about which fields exist; the format has one owner, and it is
+/// `ui/src/design/theme-file.ts`.
+fn write_theme_file(dir: &Path, theme: &str) -> Result<PathBuf> {
+    let document: serde_json::Value = serde_json::from_str(theme)
+        .map_err(|e| CommandError::new("not_a_theme", format!("this is not a theme: {e}")))?;
+    let id = document
+        .get("id")
+        .and_then(|value| value.as_str())
+        .unwrap_or_default();
+    if !theme_id_is_a_file_name(id) {
+        return Err(CommandError::new(
+            "bad_theme_id",
+            format!(
+                "{id:?} cannot be a file name, and a theme is exported under its id. \
+                 Use letters, digits, - and _, up to {MAX_THEME_ID} characters."
+            ),
+        ));
+    }
+
+    std::fs::create_dir_all(dir).map_err(|e| {
+        CommandError::new(
+            "export_failed",
+            format!("{} could not be created: {e}", dir.display()),
+        )
+    })?;
+    let path = dir.join(format!("{id}.json"));
+    std::fs::write(&path, theme).map_err(|e| {
+        CommandError::new(
+            "export_failed",
+            format!("{} could not be written: {e}", path.display()),
+        )
+    })?;
+    Ok(path)
+}
+
+/// Whether a JSON document is shaped like a theme.
+///
+/// The four names and the two tables, and nothing about which colours are in them. What
+/// a theme must carry is stated once, in `describeThemeProblem` in
+/// `ui/src/design/themes.ts`; stating it again here would be two lists that drift, with
+/// this one quietly refusing a theme the editor would have accepted the day a token is
+/// added. This decides whether the file is a theme at all, which is a question the UI
+/// cannot ask on its behalf — see [`read_theme_file`] for why it is asked here.
+fn looks_like_a_theme(document: &serde_json::Value) -> bool {
+    let Some(object) = document.as_object() else {
+        return false;
+    };
+    let named = ["id", "name", "appearance", "note"]
+        .iter()
+        .all(|key| object.get(*key).is_some_and(|value| value.is_string()));
+    let tabled = ["surface", "ansi"].iter().all(|key| {
+        object
+            .get(*key)
+            .and_then(|value| value.as_object())
+            .is_some_and(|table| !table.is_empty() && table.values().all(|v| v.is_string()))
+    });
+    named && tabled
+}
+
+/// Read a theme file the user picked, and return it only if it is one.
+///
+/// The narrowing is the whole point of the command existing. Handing back whatever bytes
+/// are at a path would put a general "read any file" primitive on the webview's side of
+/// the boundary, which is a far wider grant than importing a theme needs — so the text
+/// comes back only when it parses as JSON shaped like a theme. Pointed at an ssh key or
+/// an `.env`, this returns an error naming the file and never a byte of its contents.
+///
+/// Not a claim about a hostile webview, for the reason [`open_path`] states about
+/// itself: anything that can call this can call it again with another path. What it
+/// removes is a standing ability to read arbitrary files that nothing here needs.
+fn read_theme_file(path: &Path) -> Result<String> {
+    let metadata = std::fs::metadata(path).map_err(|e| {
+        CommandError::new(
+            "no_such_path",
+            format!("{} cannot be read: {e}", path.display()),
+        )
+    })?;
+    if !metadata.is_file() {
+        return Err(CommandError::new(
+            "not_a_theme",
+            format!("{} is not a file.", path.display()),
+        ));
+    }
+    if metadata.len() > MAX_THEME_FILE {
+        return Err(CommandError::new(
+            "not_a_theme",
+            format!(
+                "{} is {} bytes. A theme file is a few kilobytes, so nothing over {} is read.",
+                path.display(),
+                metadata.len(),
+                MAX_THEME_FILE
+            ),
+        ));
+    }
+
+    // `read_to_string` rather than `read`: a file that is not UTF-8 fails here, with an
+    // error that names the file and quotes none of it.
+    let text = std::fs::read_to_string(path).map_err(|e| {
+        CommandError::new(
+            "not_a_theme",
+            format!("{} cannot be read as text: {e}", path.display()),
+        )
+    })?;
+    let document: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
+        CommandError::new(
+            "not_a_theme",
+            format!("{} is not a theme file: {e}", path.display()),
+        )
+    })?;
+    if !looks_like_a_theme(&document) {
+        return Err(CommandError::new(
+            "not_a_theme",
+            format!(
+                "{} is JSON, but not a theme: a theme carries id, name, appearance, note, \
+                 and the surface and ansi colour tables.",
+                path.display()
+            ),
+        ));
+    }
+    Ok(text)
+}
+
+/// Write a theme to a file the user keeps, and answer with where it went.
+///
+/// Takes the document rather than a path. The destination is Tervin's own themes
+/// directory and the file name comes from the theme's id, so the webview names no part
+/// of the path — which is why this command is not in the audit at the top of this file
+/// and its sibling [`theme_import`] is.
+#[tauri::command]
+pub async fn theme_export(theme: String) -> Result<String> {
+    blocking(move || write_theme_file(&themes_dir(), &theme).map(|p| p.display().to_string())).await
+}
+
+/// Read back a theme file, so a theme can be moved between machines.
+#[tauri::command]
+pub async fn theme_import(path: String) -> Result<String> {
+    blocking(move || read_theme_file(Path::new(&path))).await
 }
 
 #[cfg(test)]
@@ -3910,6 +4326,11 @@ mod tests {
             "binary",
             "crates/agent-runtime/src/profile.rs",
         ),
+        (
+            "TerminalProfile",
+            "cwd",
+            "crates/session-manager/src/terminal_profile.rs",
+        ),
     ];
 
     fn workspace_root() -> PathBuf {
@@ -4575,5 +4996,174 @@ mod tests {
                 }
             }
         }
+    }
+    // ------------------------------------------------------------------ themes
+    //
+    // Real files in a real temporary directory, for the reason the whole suite works
+    // that way: what is under test here is what happens when bytes reach the disk and
+    // come back, and a stubbed filesystem would assert the two functions agree with
+    // each other rather than with the machine.
+
+    /// A theme document of the shape the editor writes, with `id` substituted.
+    fn theme_document(id: &str) -> String {
+        format!(
+            r##"{{
+  "id": "{id}",
+  "name": "Test",
+  "appearance": "dark",
+  "note": "For a test.",
+  "surface": {{ "bg": "#141514", "ink": "#E5E8E5" }},
+  "ansi": {{ "black": "#141514", "red": "#D77D79" }}
+}}
+"##
+        )
+    }
+
+    #[test]
+    fn an_exported_theme_reads_back_exactly_as_it_was_written() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let themes = scratch(&dir).join("themes");
+        let document = theme_document("midnight-2");
+
+        let written = write_theme_file(&themes, &document).expect("the export should succeed");
+        assert_eq!(
+            written.file_name().unwrap(),
+            "midnight-2.json",
+            "the file is named after the theme's id, which is how the editor finds it again"
+        );
+
+        let read = read_theme_file(&written).expect("the import should succeed");
+        assert_eq!(
+            read, document,
+            "a theme that changed on the way through would come back as a different theme"
+        );
+    }
+
+    #[test]
+    fn a_theme_id_that_names_a_directory_is_refused_before_anything_is_written() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = scratch(&dir);
+        let themes = root.join("themes");
+
+        for id in ["../escaped", "..", "/etc/passwd", "with space", ".hidden"] {
+            let error = write_theme_file(&themes, &theme_document(id))
+                .err()
+                .unwrap_or_else(|| panic!("{id:?} was accepted as a file name"));
+            assert_eq!(
+                error.code, "bad_theme_id",
+                "for id {id:?}: {}",
+                error.message
+            );
+        }
+
+        // Nothing was created anywhere: the id is checked before the directory is, so a
+        // refused export does not even leave the folder behind.
+        assert!(
+            !themes.exists(),
+            "a refused export created {}",
+            themes.display()
+        );
+        assert!(
+            !root.join("escaped.json").exists(),
+            "an export escaped the themes directory"
+        );
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_theme_is_refused_rather_than_returned() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = scratch(&dir);
+
+        // The shapes a mis-click actually produces: something that is not JSON at all,
+        // something that is JSON but not a theme, something with the right keys holding
+        // the wrong kind of value, and — the case the four name checks exist for — a
+        // file that does carry two colour tables and none of the things that would make
+        // it a theme.
+        let secret = root.join("id_ed25519");
+        std::fs::write(&secret, "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNza\n").unwrap();
+        let config = root.join("settings.json");
+        std::fs::write(&config, r#"{"token": "sk-live-1234", "id": "x"}"#).unwrap();
+        let nested = root.join("nested.json");
+        std::fs::write(
+            &nested,
+            r##"{"id":"a","name":"b","appearance":"dark","note":"c","surface":{"bg":{"secret":"x"}},"ansi":{"black":"#000"}}"##,
+        )
+        .unwrap();
+
+        let unnamed = root.join("palette.json");
+        std::fs::write(
+            &unnamed,
+            r##"{"surface":{"bg":"#000000"},"ansi":{"black":"#000000"}}"##,
+        )
+        .unwrap();
+        let untyped = root.join("untyped.json");
+        std::fs::write(
+            &untyped,
+            r##"{"id":"a","name":"b","appearance":2031,"note":"c","surface":{"bg":"#000000"},"ansi":{"black":"#000000"}}"##,
+        )
+        .unwrap();
+
+        for path in [&secret, &config, &nested, &unnamed, &untyped] {
+            let error = read_theme_file(path)
+                .expect_err(&format!("{} was returned as a theme", path.display()));
+            assert_eq!(error.code, "not_a_theme", "{}", error.message);
+            // The whole point of the refusal: the error carries the path and nothing
+            // that was inside the file.
+            assert!(
+                !error.message.contains("OPENSSH") && !error.message.contains("sk-live-1234"),
+                "the refusal quoted the file back: {}",
+                error.message
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_too_large_to_be_a_theme_is_refused_by_its_size() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = scratch(&dir).join("huge.json");
+        // Valid JSON of the right shape, and one byte over the cap: the size is what
+        // decides, not the contents, so this must fail even though it would parse.
+        let padding = "x".repeat(MAX_THEME_FILE as usize);
+        std::fs::write(
+            &path,
+            format!(
+                r##"{{"id":"a","name":"b","appearance":"dark","note":"{padding}","surface":{{"bg":"#000"}},"ansi":{{"black":"#000"}}}}"##
+            ),
+        )
+        .unwrap();
+
+        let error = read_theme_file(&path).expect_err("an oversized file was read");
+        assert_eq!(error.code, "not_a_theme", "{}", error.message);
+        assert!(
+            error.message.contains(&MAX_THEME_FILE.to_string()),
+            "the refusal should say what the limit is: {}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn a_theme_export_replaces_the_file_it_wrote_last_time() {
+        // Editing a theme and exporting it again must not leave two files claiming the
+        // same id, because the id is what the registry keys on.
+        let dir = tempfile::TempDir::new().unwrap();
+        let themes = scratch(&dir).join("themes");
+
+        let first = write_theme_file(&themes, &theme_document("edited")).unwrap();
+        let second = write_theme_file(
+            &themes,
+            &theme_document("edited").replace("For a test.", "Edited."),
+        )
+        .unwrap();
+
+        assert_eq!(first, second, "the same id must write the same file");
+        assert!(
+            read_theme_file(&second).unwrap().contains("Edited."),
+            "the second export did not replace the first"
+        );
+        assert_eq!(
+            std::fs::read_dir(&themes).unwrap().count(),
+            1,
+            "the themes directory holds one file per id"
+        );
     }
 }

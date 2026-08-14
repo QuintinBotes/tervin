@@ -63,6 +63,7 @@ specific matters more than being reassuring.
 | **Notebook blocks** | A command, its output and prose, shared as a link with execution context. | Partly. §4.4. |
 | **Team features** | SAML SSO, zero data retention, shared rules. | **Deliberately not.** §5. |
 | **Multi-cursor input** | The prompt editor has multi-cursor. | Minor; §3.6. |
+| **Window opacity and blur** | Appearance settings for window transparency and background blur. | **Deliberately not.** §3.6. |
 
 **What Tervin has that Warp does not:**
 
@@ -99,7 +100,11 @@ X" questions from experienced users.
 - **Python API.** Automate windows, panes, profiles, tmux.
 - **Shell-integration extras.** Click to download a file over SCP, drag and drop to upload,
   per-host command history, recent directories by frecency. Tervin has the frecency part.
-- **Profiles.** Named terminal configurations, distinct from Tervin's *agent* profiles.
+- **Profiles.** Named terminal configurations. Tervin has these now — `terminals.toml`,
+  distinct from *agent* profiles in `agents.toml` and named so in Settings — with a shell,
+  arguments, a directory, environment additions, and a theme and font for that pane. What
+  iTerm2 has and Tervin does not is the per-profile *window* appearance: Tervin's chrome is
+  one theme per window, and only the terminal grid follows the profile.
 - **Composer, paste history, copy mode with vi keys, annotations.**
 
 **Where Tervin is ahead:** Blocks as first-class records, agent integration, and a design
@@ -120,9 +125,10 @@ stated rather than benchmarked away. §3.7 covers what can be done without a rew
 **Also missing:** kitty keyboard protocol (xterm.js does not implement it), kitty graphics
 protocol, and a scrollback ceiling anywhere near 25M lines. Live-reloading *text* config is
 half-answered rather than missing: appearance is not a file at all — it is SQLite behind a
-live-previewing UI, so there is nothing there to reload — while the two files Tervin does
-keep on disk, `agents.toml` and `mcp.json`, are watched and re-read on change, and a file
-that stops parsing is reported without discarding the configuration in use.
+live-previewing UI, so there is nothing there to reload — while the three files Tervin does
+keep on disk, `agents.toml`, `terminals.toml` and `mcp.json`, are watched and re-read on
+change, and a file that stops parsing is reported without discarding the configuration in
+use.
 
 ### kitty: the protocol author
 
@@ -403,9 +409,33 @@ without either a rule or a confirmation.
 
 ### 3.6 Smaller parity items
 `P3.` Vi-mode scrollback with regex hints (Alacritty). Broadcast input to all panes (kitty,
-zellij). Terminal *profiles*, distinct from agent profiles (iTerm2, Windows Terminal).
-Multi-cursor in the composer (Warp). A keybinding hint bar (zellij). Paste history (iTerm2).
+zellij). Multi-cursor in the composer (Warp). A keybinding hint bar (zellij). Paste history (iTerm2).
 Annotations on scrollback regions (iTerm2).
+
+**Not window opacity, and not background blur.** Warp has both under Appearance, and they
+are the two settings Tervin declines rather than defers. They arrive through one door.
+`tauri-utils` 2.9.3 documents `windowEffects` as requiring a transparent window
+(`config.rs:2097`), documents `transparent` on macOS as requiring the
+`macos-private-api` feature, and warns in the same paragraph that using private APIs on
+macOS prevents the application being accepted to the App Store (`config.rs:2020-2023`).
+It is a compile-time gate, not a runtime one: in tauri 2.11.5
+`WindowBuilder::transparent` carries
+`#[cfg(any(not(target_os = "macos"), feature = "macos-private-api"))]`
+(`window/mod.rs:909`), and there is no setter to turn transparency on later. So the flag
+is build-wide:
+every binary would carry a private API for a setting that ships off, an API Apple does not
+document and can change in any release. What it buys is a frosted surface behind the
+webview, which `DESIGN.md` rejects by name.
+
+The version that needs no flag is the one to watch for, because it is easy and it is a lie:
+fading the terminal surface inside an opaque window reads as opacity in a screenshot while
+showing Tervin's own background rather than the desktop behind the window. That is a
+capability claimed rather than held, so it is not shipped as a stand-in and the Appearance
+section says so under the dimming control, where a Warp user goes looking for the slider.
+
+Inactive-pane dimming, the third of the three, is built. It is the one that earns its place
+at four panes, and it is a statement about Tervin's own panes that asks the window server
+for nothing.
 
 ### 3.7 Renderer honesty
 `P2.` xterm.js in a WebView will not match Ghostty on latency or memory. Do not pretend
@@ -613,6 +643,9 @@ Naming these matters as much as the roadmap, because each is a plausible request
 - **A latency number that is not a latency measurement.** Already refused.
 - **Kitty keyboard and graphics protocols**, unless the renderer is replaced. Not possible, so
   not claimed.
+- **Window transparency and background blur.** Both need a macOS private API through tauri,
+  and the blur is glassmorphism behind a webview. Refused with the reasoning in §3.6, and
+  stated in Settings rather than quietly absent.
 - **Apple Developer ID signing and notarisation.** $99 a year, forever, tied to one person's
   Apple ID, to remove a one-time dialog from the two least-recommended install routes, when
   five routes have no dialog at all because macOS applies quarantine in the downloading

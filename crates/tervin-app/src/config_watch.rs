@@ -1,9 +1,9 @@
-//! Reloading `agents.toml` and `mcp.json` while Tervin is running.
+//! Reloading `agents.toml`, `terminals.toml` and `mcp.json` while Tervin is running.
 //!
-//! Both files are read once, at startup, and both are files the user is invited to
-//! edit by hand — Settings prints their paths and says to open them. Editing either
-//! changed nothing until the next launch, which for a hand-edited file is close enough
-//! to not having it.
+//! All three are read once, at startup, and all three are files the user is invited to
+//! edit by hand — Settings prints their paths and says to open them. Editing any of
+//! them changed nothing until the next launch, which for a hand-edited file is close
+//! enough to not having it.
 //!
 //! ## Keeping the last good value is the whole difficulty
 //!
@@ -20,6 +20,11 @@
 //! `agents.toml` is held in memory: [`AppState::profiles`] is what the picker, the
 //! composer and `thread_start` read, so replacing it changes the product immediately.
 //!
+//! `terminals.toml` is held the same way, in [`AppState::terminal_profiles`], and reaches the
+//! next pane rather than the ones already open. A running pane is a process that was
+//! started with a program, a directory and an environment; changing what the profile
+//! says cannot reach back into it, and nothing here pretends otherwise.
+//!
 //! `mcp.json` is not held anywhere. Every ACP session re-reads it in
 //! `AcpRuntime::start`, so an edit already reaches the next session without this
 //! module. What reload adds for that file is *when the user finds out it is broken* —
@@ -28,11 +33,13 @@
 //!
 //! ## Why a poll
 //!
-//! Two `stat` calls every [`POLL_INTERVAL`] and nothing else unless something moved.
+//! Three `stat` calls every [`POLL_INTERVAL`] and nothing else unless something moved.
 //! A kernel watch (`FSEvents`, `inotify`) would be a new dependency and a per-platform
 //! surface, to be woken sooner for a change a human is about to look at with their
-//! eyes. The comparison uses modification time *and* length, because a filesystem that
-//! rounds timestamps to the second will hand back the same mtime for two saves a few
+//! eyes. Three stats per tick is still below anything measurable, which is why adding a
+//! file to the list is not a decision about cost. The comparison uses modification time
+//! *and* length, because a filesystem that rounds timestamps to the second will hand
+//! back the same mtime for two saves a few
 //! hundred milliseconds apart; an editor that writes a temporary file and renames it
 //! over the original changes the inode as well, which re-stat-ing by path handles for
 //! free.
@@ -40,6 +47,7 @@
 use crate::state::AppState;
 use agent_runtime::{McpConfig, ProfileConfig};
 use serde::Serialize;
+use session_manager::TerminalProfileConfig;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -66,6 +74,8 @@ pub const RELOADED_EVENT: &str = "config://reloaded";
 pub enum ConfigFile {
     /// `agents.toml`.
     Profiles,
+    /// `terminals.toml`.
+    Terminals,
     /// `mcp.json`.
     Mcp,
 }
@@ -162,24 +172,31 @@ impl Watched {
     }
 }
 
-/// The two files, and what is known about each.
+/// The three files, and what is known about each.
 pub struct WatchedConfigs {
     profiles: Watched,
+    terminals: Watched,
     mcp: Watched,
 }
 
 impl WatchedConfigs {
-    pub fn new(profiles_path: PathBuf, mcp_path: PathBuf) -> Self {
+    pub fn new(profiles_path: PathBuf, terminals_path: PathBuf, mcp_path: PathBuf) -> Self {
         Self {
             profiles: Watched::new(profiles_path),
+            terminals: Watched::new(terminals_path),
             mcp: Watched::new(mcp_path),
         }
     }
 
-    /// One pass over both files. Emits only when something is worth saying.
+    /// One pass over all three files. Emits only when something is worth saying.
     fn poll(&mut self, state: &AppState, emit: &dyn Fn(ConfigReloaded)) {
         if self.profiles.should_read() {
             if let Some(event) = reload_profiles(state, &mut self.profiles) {
+                emit(event);
+            }
+        }
+        if self.terminals.should_read() {
+            if let Some(event) = reload_terminal_profiles(state, &mut self.terminals) {
                 emit(event);
             }
         }
@@ -244,6 +261,63 @@ fn reload_profiles(state: &AppState, watched: &mut Watched) -> Option<ConfigRelo
     }
 }
 
+/// Re-read `terminals.toml` into [`AppState::terminal_profiles`], or keep what is there.
+///
+/// The same shape as [`reload_profiles`], deliberately not factored together with it.
+/// The two differ in every line that matters — which lock, which parser, which sentence
+/// a person reads when their file stops parsing — and a generic over three closures
+/// would hide exactly the part worth reading.
+fn reload_terminal_profiles(state: &AppState, watched: &mut Watched) -> Option<ConfigReloaded> {
+    let path = tervin_core::paths::abbreviate(&watched.path);
+    match TerminalProfileConfig::read(&watched.path) {
+        Ok(config) => {
+            let recovered = std::mem::replace(&mut watched.failing, false);
+            // One lock rather than a read to compare and a write to replace, for the
+            // reason `reload_profiles` takes one: Settings saves from another thread.
+            let mut live = state.terminal_profiles.write();
+            let changed = *live != config;
+            let count = config.profiles.len();
+            if changed {
+                *live = config;
+            }
+            drop(live);
+
+            // A file rewritten with the contents it already had is not news; Tervin
+            // writes this file itself when Settings saves.
+            if !changed && !recovered {
+                return None;
+            }
+            let notice = recovered
+                .then(|| format!("{path} parses again. {} in use.", terminals_counted(count)));
+            if let Some(notice) = &notice {
+                state.notice(notice.clone());
+            }
+            Some(ConfigReloaded {
+                file: ConfigFile::Terminals,
+                path,
+                applied: changed,
+                notice,
+            })
+        }
+        Err(error) => {
+            watched.failing = true;
+            // The parser's own message, then what it cost — which here is nothing, and
+            // saying so is the point. An error on its own reads as "your profiles are
+            // gone", and the panes already open are not affected either way: a running
+            // pane is a process that was started with a program and a directory, and no
+            // edit to this file reaches back into one.
+            let notice = format!("{error}. The terminal profiles already loaded are still in use.");
+            state.notice(notice.clone());
+            Some(ConfigReloaded {
+                file: ConfigFile::Terminals,
+                path,
+                applied: false,
+                notice: Some(notice),
+            })
+        }
+    }
+}
+
 /// Re-read `mcp.json`, which nothing holds in memory.
 ///
 /// So there is no value to replace and nothing to refresh: this reports a file that
@@ -289,6 +363,13 @@ fn profiles_counted(n: usize) -> String {
     match n {
         1 => "1 agent profile".to_string(),
         n => format!("{n} agent profiles"),
+    }
+}
+
+fn terminals_counted(n: usize) -> String {
+    match n {
+        1 => "1 terminal profile".to_string(),
+        n => format!("{n} terminal profiles"),
     }
 }
 

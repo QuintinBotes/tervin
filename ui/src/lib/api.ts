@@ -438,11 +438,11 @@ export interface AgentsOverview {
 /**
  * A configuration file changed on disk and was re-read.
  *
- * Arrives on `config://reloaded`. `agents.toml` and `mcp.json` are edited by hand,
- * and until this existed an edit did nothing until the next launch.
+ * Arrives on `config://reloaded`. `agents.toml`, `terminals.toml` and `mcp.json` are
+ * edited by hand, and until this existed an edit did nothing until the next launch.
  */
 export interface ConfigReloaded {
-  file: "profiles" | "mcp";
+  file: "profiles" | "terminals" | "mcp";
   /** Already abbreviated by the host. The real location differs by platform. */
   path: string;
   /**
@@ -1287,6 +1287,16 @@ export const workspaceLoad = (id: string) =>
   invoke<string | null>("workspace_load", { id });
 
 /**
+ * Every saved workspace row as `[id, name]`, most recently written first.
+ *
+ * Names only: a launch configuration is a whole pane tree and the list that draws them
+ * needs the labels. `workspaceLoad` fetches the document for the one being opened.
+ */
+export const workspaceList = () => invoke<[string, string][]>("workspace_list");
+
+export const workspaceDelete = (id: string) => invoke<void>("workspace_delete", { id });
+
+/**
  * Save a pane's visible history, keyed by the pane id the session records.
  *
  * `program` is stored alongside it so a load cannot hand a local shell's output to what
@@ -1311,6 +1321,57 @@ export const scrollbackLoad = (paneKey: string, program: string | null) =>
  */
 export const colorSchemeSet = (dark: boolean) =>
   invoke<number>("color_scheme_set", { dark });
+
+/** What the operating system is set to. */
+export type SystemAppearance = "light" | "dark";
+
+/**
+ * The event the host emits when the OS light/dark setting changes.
+ *
+ * Tauri's own, not Tervin's — hence the scheme, where every other event in this file
+ * is `thing://verb`. It is emitted per window from the platform's appearance
+ * notification, and its payload is the theme name as a bare string.
+ */
+export const THEME_CHANGED_EVENT = "tauri://theme-changed";
+
+/**
+ * Ask the host which way round the operating system is set.
+ *
+ * Rejects where it cannot be read — an old macOS, a platform whose runtime does not
+ * answer — rather than guessing dark. The caller treats that as "not observed" and
+ * leaves the user's chosen theme alone, which is the only honest reading of it.
+ */
+export const systemAppearance = () => invoke<SystemAppearance>("system_appearance");
+
+/**
+ * The system-wide chord that summons the window, and whether the OS took it.
+ *
+ * `registered` is set from the operating system's answer and never from the fact that
+ * a chord is stored, which is why a chord can be present with `registered` false: the
+ * user chose it, something else already holds it, and Settings says so rather than
+ * showing a setting that does nothing. `problem` carries what the system said.
+ */
+export interface HotkeyStatus {
+  /** The chord as an accelerator — `keymap.ts` translates it both ways. */
+  accelerator: string | null;
+  registered: boolean;
+  problem: string | null;
+}
+
+/** What the host has registered right now. */
+export const hotkeyStatus = () => invoke<HotkeyStatus>("hotkey_status");
+
+/**
+ * Take a chord system-wide, or give it up with `null`.
+ *
+ * Rejects when the operating system will not give Tervin the chord, and nothing is
+ * stored in that case — the hotkey that was already working keeps working. What
+ * acceptance proves is that the registration was taken, not that the chord will arrive:
+ * a combination the window server keeps for itself can be accepted and then swallowed,
+ * which nothing on either side of this call can observe.
+ */
+export const hotkeySet = (accelerator: string | null) =>
+  invoke<HotkeyStatus>("hotkey_set", { accelerator });
 
 /** One command from your history, ranked and with its last outcome. */
 export interface CommandSuggestion {
@@ -1381,6 +1442,25 @@ export type OpenOutcome =
  */
 export const openPath = (path: string, confirmed = false) =>
   invoke<OpenOutcome>("open_path", { path, confirmed });
+
+/**
+ * Write a theme to a file under Tervin's config directory, and answer with the path.
+ *
+ * The path is returned rather than known here because `config_dir` is
+ * platform-dependent; the editor shows what came back, so what a user is told is the
+ * file that exists. The argument is the document `themeFileText` produced — the host
+ * stores those bytes and does not re-serialise them.
+ */
+export const themeExport = (theme: string) => invoke<string>("theme_export", { theme });
+
+/**
+ * Read a theme file back, given a path the user chose in the open dialog.
+ *
+ * The text comes back only if the host could see it was a theme document. A path that
+ * is not one produces an error naming the file rather than its contents, which is what
+ * keeps this from being a way to read any file on the machine.
+ */
+export const themeImport = (path: string) => invoke<string>("theme_import", { path });
 
 // ------------------------------------------------------------ connections
 
@@ -1544,6 +1624,72 @@ export const connectionProfileSave = (profile: ConnectionProfile) =>
 
 export const connectionProfileDelete = (id: string) =>
   invoke<SavedConnections>("connection_profile_delete", { id });
+
+// --------------------------------------------------- terminal profiles
+
+/**
+ * One named terminal. Mirrors `session_manager::TerminalProfile`.
+ *
+ * Not an agent profile, which is `AgentProfile` above and names which agent account
+ * runs. This names what a *pane* is: a shell, its arguments, where it starts, what it
+ * carries in the environment, and what it looks like. Both are stored as TOML in the
+ * same directory and both are called profiles, which is why the UI never says
+ * "profile" on its own about either.
+ */
+export interface TerminalProfile {
+  id: string;
+  name: string;
+  /** Absent means the user's login shell, resolved when the pane opens. */
+  program?: string | null;
+  args?: string[];
+  cwd?: string | null;
+  /** Additions to the inherited environment. Nothing here removes a variable. */
+  env?: Record<string, string>;
+  /** Overrides the workspace theme for panes opened from this profile. */
+  theme_id?: string | null;
+  font_family?: string | null;
+  font_size?: number | null;
+}
+
+export interface TerminalProfileConfig {
+  /**
+   * Where the set is kept, resolved by the host.
+   *
+   * The config directory differs by platform, so this is never composed here. Settings
+   * invites the user to edit this file by hand, and an invitation naming the wrong path
+   * is worse than none.
+   */
+  path: string;
+  /** The profile a new pane opens with. Absent means the login shell. */
+  default_profile?: string | null;
+  profiles: TerminalProfile[];
+}
+
+/**
+ * What a profile opens, with the login shell left unresolved.
+ *
+ * `program: null` is not a missing answer: it is "your login shell", which `pty_spawn`
+ * opens in the process that is about to run it. Passing it through as absent is what
+ * keeps a profile following a shell the user later changes.
+ */
+export interface TerminalLaunch {
+  program: string | null;
+  args: string[];
+  cwd: string | null;
+  env: [string, string][];
+  description: string;
+}
+
+export const terminalProfiles = () => invoke<TerminalProfileConfig>("terminal_profiles");
+
+/** Errors carry the reason as a sentence for the user, not a code. */
+export const terminalProfilesSave = (
+  profiles: TerminalProfile[],
+  defaultProfile: string | null,
+) => invoke<string>("terminal_profiles_save", { profiles, defaultProfile });
+
+export const terminalProfileLaunchSpec = (id: string, cwd?: string | null) =>
+  invoke<TerminalLaunch>("terminal_profile_launch_spec", { id, cwd: cwd ?? null });
 
 // ------------------------------------------------------------ path index
 

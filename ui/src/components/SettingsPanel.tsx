@@ -9,6 +9,8 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import {
+  MAX_INACTIVE_PANE_DIM,
+  activeThemeId,
   describeError,
   describeHost,
   remoteIntegrationKey,
@@ -25,26 +27,43 @@ import {
   resetRendererFallback,
   type RendererMode,
 } from "../lib/renderer";
-import { THEMES } from "../design/themes";
+import { THEMES, findTheme, themeExists } from "../design/themes";
+import type { Theme } from "../design/themes";
+import { ThemeEditor } from "./ThemeEditor";
 import {
   ACTION_STATUS,
   DEFAULT_BINDINGS,
   KEY_CONTEXTS,
   Keymap,
+  chordFromAccelerator,
   chordFromEvent,
   formatChord,
   mergeBindings,
   parseChord,
+  refusedAsGlobalHotkey,
   reservedByTerminal,
+  sameChord,
+  toAccelerator,
   type BindingOverrides,
 } from "../lib/keymap";
 
-type Section = "appearance" | "keys" | "shell" | "agents" | "rules" | "about";
+type Section =
+  | "appearance"
+  | "keys"
+  | "shell"
+  | "terminals"
+  | "agents"
+  | "rules"
+  | "about";
 
 const SECTIONS: [Section, string][] = [
   ["appearance", "Appearance"],
   ["keys", "Keyboard"],
   ["shell", "Shell integration"],
+  // "Terminal profiles" in full, never "Profiles": the Agents section below has
+  // profiles of its own that mean something else entirely, and one word for both is
+  // how a user ends up editing the wrong file.
+  ["terminals", "Terminal profiles"],
   ["agents", "Agents"],
   ["rules", "Tervin Rules"],
   ["about", "About"],
@@ -132,6 +151,7 @@ export function SettingsPanel() {
           {section === "appearance" && <AppearanceSection />}
           {section === "keys" && <KeysSection />}
           {section === "shell" && <ShellSection />}
+          {section === "terminals" && <TerminalProfilesSection />}
           {section === "agents" && <AgentsSection />}
           {section === "rules" && <RulesSection />}
           {section === "about" && <AboutSection />}
@@ -141,15 +161,139 @@ export function SettingsPanel() {
   );
 }
 
+/**
+ * Follow the operating system's light/dark setting.
+ *
+ * Three states, and the third is why this is a component rather than another `Toggle`
+ * in the list below. Tervin either has observed the system setting, has not asked yet,
+ * or asked and could not be answered — and only the first two are a switch. A host that
+ * cannot report its appearance gets a sentence saying so, because a toggle that would
+ * never move is the silent dead end this product rejects by name.
+ *
+ * The observation is shown beside the switch on purpose. "Follow the system" is a
+ * promise about something the user cannot see Tervin seeing, and naming what was
+ * observed is what makes it checkable rather than trusted.
+ */
+function SystemThemeSync({ choices }: { choices: Theme[] }) {
+  const s = useWorkspace();
+  const a = s.appearance;
+  const system = s.systemAppearance;
+
+  if (system === "unreadable") {
+    return (
+      <div data-testid="theme-sync-unavailable">
+        <Field
+          label="Follow the system light/dark setting · not available"
+          hint="This machine did not answer when Tervin asked which way round it is set — the window theme is a macOS 10.14 feature, and a host that cannot report it cannot be followed. The theme stays the one you chose below."
+        >
+          {null}
+        </Field>
+      </div>
+    );
+  }
+
+  return (
+    <Field
+      label="Follow the system light/dark setting"
+      hint="Switches between the two themes below when the operating system changes appearance. A program that asked to be told — anything that set DEC mode 2031 — is sent the change as well, so a TUI restyles itself instead of drawing dark text on a light background."
+    >
+      <Toggle
+        checked={a.themeSync}
+        onChange={(themeSync) => s.setAppearance({ themeSync })}
+        label="Follow the system"
+        testId="theme-sync"
+        // What was actually observed, named. `null` is startup and nothing else: the
+        // system is read once before the first paint, so this settles immediately.
+        hint={
+          system === null
+            ? "the system setting has not been read yet"
+            : `the system is currently ${system}`
+        }
+      />
+
+      {a.themeSync && (
+        <div className="row" style={{ gap: "var(--sp-4)", flexWrap: "wrap" }}>
+          <label className="row" style={{ gap: "var(--sp-2)" }}>
+            <span className="meta">Light</span>
+            <select
+              data-testid="theme-sync-light"
+              aria-label="Theme while the system is light"
+              value={a.lightThemeId}
+              onChange={(e) => s.setAppearance({ lightThemeId: e.target.value })}
+            >
+              {choices.map((t) => (
+                // The theme's own light/dark tag is in the label rather than the list
+                // being filtered by it. Pairing two dark themes is a legitimate thing
+                // to want — a dimmer one at night — and a filter would make that
+                // impossible while a tag only makes it visible.
+                <option key={t.id} value={t.id}>
+                  {t.name} · {t.appearance}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="row" style={{ gap: "var(--sp-2)" }}>
+            <span className="meta">Dark</span>
+            <select
+              data-testid="theme-sync-dark"
+              aria-label="Theme while the system is dark"
+              value={a.darkThemeId}
+              onChange={(e) => s.setAppearance({ darkThemeId: e.target.value })}
+            >
+              {choices.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} · {t.appearance}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+    </Field>
+  );
+}
+
 function AppearanceSection() {
   const s = useWorkspace();
   const a = s.appearance;
+  /** The theme the editor opened on, and whether it is one the user already saved. */
+  const [editor, setEditor] = useState<{ base: Theme; editing: boolean } | null>(null);
+
+  // The theme actually on screen, which is the manual one only while sync is off. The
+  // editor opens on it for the reason stated beside the Edit button: you cannot judge
+  // colours against a background you are not looking at.
+  const applied = findTheme(activeThemeId(a, s.systemAppearance));
+  const appliedIsCustom = s.customThemes.some((t) => t.id === applied.id);
+  /** Every theme that can be put on either half of the sync pair. */
+  const choices = [...THEMES, ...s.customThemes];
+
+  // In place of the section rather than over it. Settings is already a dialog holding
+  // the keyboard, and a second overlay inside the first would need its own answer to
+  // what Escape closes.
+  if (editor) {
+    return (
+      <ThemeEditor
+        base={editor.base}
+        editing={editor.editing}
+        onClose={() => setEditor(null)}
+      />
+    );
+  }
 
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
-      <Field label="Theme" hint={`${THEMES.length} themes. Each carries a full 16-colour terminal palette, so prompt frameworks like powerlevel10k and starship render correctly.`}>
+      <SystemThemeSync choices={choices} />
+
+      <Field
+        label="Theme"
+        hint={
+          a.themeSync
+            ? `${THEMES.length} themes ship, plus any you write. Sync is on, so the theme in use comes from the pair above — this is the one that applies when sync is off.`
+            : `${THEMES.length} themes ship, plus any you write. Each carries a full 16-colour terminal palette, so prompt frameworks like powerlevel10k and starship render correctly.`
+        }
+      >
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(196px, 1fr))", gap: "var(--sp-2)" }}>
-          {THEMES.map((t) => (
+          {choices.map((t) => (
             <button
               key={t.id}
               onClick={() => s.setAppearance({ themeId: t.id })}
@@ -193,6 +337,37 @@ function AppearanceSection() {
               </div>
             </button>
           ))}
+        </div>
+        <div className="row" style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+          <button
+            className="btn"
+            data-testid="theme-new"
+            onClick={() => setEditor({ base: applied, editing: false })}
+          >
+            New theme
+          </button>
+          {/* Edits the theme in use, and only that one. The editor previews on a panel
+              rather than on the workspace, so editing a theme you cannot see beside it
+              would be judging colours against the wrong background. Apply a theme to
+              edit it. */}
+          {appliedIsCustom && (
+            <button
+              className="btn"
+              data-testid="theme-edit"
+              onClick={() => setEditor({ base: applied, editing: true })}
+            >
+              Edit {applied.name}
+            </button>
+          )}
+          <span className="meta">
+            {appliedIsCustom
+              ? "Starts from the applied theme. Import a theme file from inside the editor."
+              : `Starts from the applied theme. Import a theme file from inside the editor. ${
+                  s.customThemes.length > 0
+                    ? "To change a theme you wrote, apply it first."
+                    : ""
+                }`}
+          </span>
         </div>
       </Field>
 
@@ -283,6 +458,55 @@ function AppearanceSection() {
             <option value="underline">Underline</option>
             <option value="bar">Bar</option>
           </select>
+        </Field>
+      </div>
+
+      <Field
+        // "Off" rather than "0%": a slider at one end reads as a setting that is doing
+        // nothing to a small degree, and this one is doing nothing at all.
+        label={`Dim inactive panes · ${
+          a.inactivePaneDim > 0 ? `${Math.round(a.inactivePaneDim * 100)}%` : "off"
+        }`}
+        hint={`Panes without the keyboard fade toward the terminal background. Off by default; it earns its place at four panes. It stops at ${Math.round(
+          MAX_INACTIVE_PANE_DIM * 100,
+        )}% because the fade covers the bell's mark on the pane border too, and a bell that rang where you were not looking is the one worth seeing.`}
+      >
+        <input
+          type="range"
+          min={0}
+          max={MAX_INACTIVE_PANE_DIM}
+          step={0.05}
+          value={a.inactivePaneDim}
+          data-testid="inactive-pane-dim"
+          aria-label="Dim inactive panes"
+          onChange={(e) => s.setAppearance({ inactivePaneDim: Number(e.target.value) })}
+        />
+      </Field>
+
+      {/* The other two thirds of 05.4, refused where the slider would be.
+
+          Someone comparing Tervin to Warp looks for opacity and blur next to the
+          dimming control, and finding nothing there reads as an oversight rather
+          than a decision. The row is the whole statement — there is no control,
+          because there is nothing to turn on.
+
+          The facts behind it, so this is checkable rather than asserted:
+          tauri-utils 2.9.3 documents `windowEffects` as "requires the window to be
+          transparent" (config.rs:2097) and warns beside `transparent` itself that
+          using private APIs on macOS prevents App Store acceptance
+          (config.rs:2020-2023). It is a compile-time gate — tauri 2.11.5 puts
+          `#[cfg(any(not(target_os = "macos"), feature = "macos-private-api"))]` on
+          `WindowBuilder::transparent` (window/mod.rs:909) and offers no setter to
+          turn it on later. So both settings go through one build-wide switch, and
+          `settings.translucency.dom.test.tsx` asserts the build has not quietly
+          acquired it — a refusal stated here while the flag was on would be the
+          honesty rule broken where it is hardest to see. */}
+      <div data-testid="window-translucency">
+        <Field
+          label="Window opacity and background blur · not offered"
+          hint="Both need a transparent window, which on macOS is a private API: Tauri compiles it in build-wide behind macOSPrivateApi and warns that an app carrying it cannot be accepted to the App Store. The blur it buys is a frosted panel behind the webview, a surface Tervin draws nowhere. Fading the terminal inside an opaque window needs no flag and is worse: it would show Tervin's own background rather than the desktop, so that stand-in is not offered either."
+        >
+          {null}
         </Field>
       </div>
 
@@ -643,6 +867,251 @@ function labelFor(id: string): string {
   return DEFAULT_BINDINGS.find((b) => b.id === id)?.label ?? id;
 }
 
+/**
+ * What `recordingBinding` holds while the global hotkey is being recorded.
+ *
+ * Not an action id — there is no binding with this id and `mergeBindings` would call it
+ * an orphan — but the same field, because the reader that matters is `App`'s window
+ * handler and it has one switch. Both recorders are mounted together in this section,
+ * and each answers only its own value.
+ */
+const HOTKEY_RECORDING = "hotkey.summon";
+
+/**
+ * The system-wide chord that summons the window.
+ *
+ * Three things here are deliberate.
+ *
+ * **The host owns this setting, so this component reads it from the host.** Everything
+ * else in Settings is workspace state held in the store; this one is a registration held
+ * by the operating system, and the only honest source for "is it in force" is the side
+ * that registered it. `hotkeyStatus` is asked on mount and every write answers with the
+ * status that resulted, so nothing here infers a state it did not observe.
+ *
+ * **Registered is not the same as working, and the copy says so.** The system accepting
+ * a registration does not prove the chord will arrive — a combination the window server
+ * keeps for itself can be accepted and then swallowed before any application sees it,
+ * and nothing on this side can see that happen. So the line under a registered chord
+ * says what was observed and names the one check that settles it.
+ *
+ * **A chord that is also a binding is a warning, not a refusal.** Same doctrine as
+ * `reservedByTerminal`: the user is told what they are taking, and takes it if they
+ * want it.
+ */
+function GlobalHotkeyField() {
+  const s = useWorkspace();
+  const recording = s.recordingBinding === HOTKEY_RECORDING;
+  const [status, setStatus] = useState<api.HotkeyStatus | null>(null);
+  const [unreadable, setUnreadable] = useState<string | null>(null);
+  const [note, setNote] = useState<{ tone: "refused" | "taken"; text: string } | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void api
+      .hotkeyStatus()
+      .then((next) => {
+        if (live) setStatus(next);
+      })
+      .catch((e: unknown) => {
+        if (live) setUnreadable(describeError(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // Only ours. `KeysSection` clears its own on unmount for the same reason — a
+  // recording left set is a workspace whose keyboard answers nothing — and clearing
+  // unconditionally here would cancel a binding recording that had just started.
+  useEffect(
+    () => () => {
+      if (useWorkspace.getState().recordingBinding === HOTKEY_RECORDING) {
+        useWorkspace.getState().setRecordingBinding(null);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!recording) return;
+    const stop = () => useWorkspace.getState().setRecordingBinding(null);
+
+    const capture = (event: KeyboardEvent) => {
+      event.preventDefault();
+      // `stopImmediatePropagation` for the reason the binding recorder gives: `App`'s
+      // handler is on this same node, and `stopPropagation` does not reach a sibling.
+      event.stopImmediatePropagation();
+
+      const chord = chordFromEvent(event);
+      if (chord === null) return;
+      if (chord === "escape") {
+        stop();
+        return;
+      }
+
+      const refused = refusedAsGlobalHotkey(chord);
+      if (refused) {
+        setNote({ tone: "refused", text: refused });
+        stop();
+        return;
+      }
+
+      const accelerator = toAccelerator(chord);
+      // `refusedAsGlobalHotkey` has already asked this question, so this does not
+      // happen; waiting for another key is the harmless answer if it ever does.
+      if (accelerator === null) return;
+
+      stop();
+      const shadowed = shadowedByGlobalHotkey(chord, useWorkspace.getState().keybindings);
+      void api
+        .hotkeySet(accelerator)
+        .then((next) => {
+          setStatus(next);
+          setNote(
+            shadowed.length === 0
+              ? null
+              : {
+                  tone: "taken",
+                  text:
+                    `${formatChord(chord)} is also ${shadowed.map(labelFor).join(" and ")} ` +
+                    `here. A chord the operating system holds is delivered to Tervin as the ` +
+                    `hotkey wherever it is pressed, so that binding stops answering it.`,
+                },
+          );
+        })
+        .catch((e: unknown) => {
+          // The chord that was already registered is untouched by a refusal — the host
+          // registers before it releases — so this is a note beside a field that still
+          // says what is in force, not a state change.
+          setNote({ tone: "refused", text: describeError(e) });
+        });
+    };
+
+    window.addEventListener("keydown", capture, { capture: true });
+    return () => window.removeEventListener("keydown", capture, { capture: true });
+  }, [recording]);
+
+  const accelerator = status?.accelerator ?? null;
+  const chord = accelerator === null ? null : chordFromAccelerator(accelerator);
+
+  return (
+    <Field
+      label="Global hotkey"
+      hint="One chord, held by the operating system, that brings Tervin forward from whatever you are in — and puts it away again when Tervin is already the window in front. Unset until you set one: a hotkey chosen on your behalf takes the chord from whatever already had it, without asking."
+    >
+      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <span data-testid="hotkey-chord" className="row" style={{ gap: "var(--sp-2)" }}>
+          {unreadable !== null ? (
+            <span className="meta tone-red">The host could not be asked: {unreadable}</span>
+          ) : status === null ? (
+            <span className="meta">Reading the setting…</span>
+          ) : accelerator === null ? (
+            <span className="meta">Not set</span>
+          ) : chord === null ? (
+            // A stored value this build cannot read. Named rather than drawn as a
+            // blank: it is a chord somebody chose, and clearing it is a decision.
+            <span className="meta tone-red">
+              {accelerator} is stored and this build cannot read it. Clear it, or record
+              another chord.
+            </span>
+          ) : (
+            <>
+              <kbd>{formatChord(chord)}</kbd>
+              {status.registered ? (
+                <span className="meta">registered with the system</span>
+              ) : (
+                <span className="meta tone-red">
+                  not registered{status.problem ? `: ${status.problem}` : ""}
+                </span>
+              )}
+            </>
+          )}
+        </span>
+
+        {unreadable === null && (
+          <button
+            className="btn"
+            data-testid="hotkey-record"
+            onClick={() => {
+              const store = useWorkspace.getState();
+              if (recording) {
+                store.setRecordingBinding(null);
+                return;
+              }
+              setNote(null);
+              store.setRecordingBinding(HOTKEY_RECORDING);
+            }}
+          >
+            {recording ? "Cancel" : "Record"}
+          </button>
+        )}
+
+        {/* Only when there is something to clear. A greyed button beside "Not set"
+            would be an invitation to press something that cannot do anything. */}
+        {accelerator !== null && (
+          <button
+            className="btn"
+            data-testid="hotkey-clear"
+            onClick={() => {
+              setNote(null);
+              void api
+                .hotkeySet(null)
+                .then(setStatus)
+                .catch((e: unknown) => setNote({ tone: "refused", text: describeError(e) }));
+            }}
+          >
+            Clear
+          </button>
+        )}
+      </div>
+
+      {recording && (
+        <div className="meta" data-testid="hotkey-recording">
+          Press the chord for the global hotkey. Escape cancels.
+        </div>
+      )}
+
+      {note && (
+        <div
+          className={`meta ${note.tone === "refused" ? "tone-red" : "tone-amber"}`}
+          data-testid="hotkey-note"
+          style={{ textWrap: "pretty" }}
+        >
+          {note.text}
+        </div>
+      )}
+
+      {status?.registered && (
+        <div className="meta" data-testid="hotkey-caveat" style={{ textWrap: "pretty" }}>
+          Registered means the operating system took the registration. It is not proof the
+          chord arrives: a combination the system keeps for itself can be accepted and then
+          swallowed before any application sees it, which Tervin cannot observe. Press it
+          from another application once to know.
+        </div>
+      )}
+    </Field>
+  );
+}
+
+/**
+ * The bindings a system-wide chord would take the chord away from.
+ *
+ * Not `collidingWith` above: that answers a question about two *bindings*, through
+ * `mergeBindings`, which only knows action ids — and the global hotkey is not an action.
+ * The comparison is still `keymap.ts`'s own, through `sameChord`, so this cannot decide
+ * two chords are different when `resolve` would treat them as one.
+ */
+function shadowedByGlobalHotkey(chord: string, overrides: BindingOverrides): string[] {
+  const parsed = parseChord(chord);
+  if (!parsed) return [];
+  return mergeBindings(overrides)
+    .bindings.filter((binding) => {
+      const bound = parseChord(binding.keys);
+      return bound !== null && sameChord(bound, parsed);
+    })
+    .map((binding) => binding.id);
+}
+
 /** What a row is currently saying about the last chord that was pressed at it. */
 interface RecorderNote {
   id: string;
@@ -719,11 +1188,12 @@ function KeysSection() {
     const stop = () => useWorkspace.getState().setRecordingBinding(null);
 
     const binding = DEFAULT_BINDINGS.find((b) => b.id === recording);
-    // Only the buttons below set this, and they read the same table — but a recording
-    // with nothing listening for it is a workspace with no keyboard, so an id that is
-    // somehow not here ends the recording rather than leaving it open.
+    // A recording with nothing listening for it is a workspace with no keyboard, so an
+    // id nothing answers ends the recording rather than leaving it open. The global
+    // hotkey field shares this field — `App`'s handler has one switch and both recorders
+    // need it off — and answers its own value, so that one is left alone here.
     if (!binding) {
-      stop();
+      if (recording !== HOTKEY_RECORDING) stop();
       return;
     }
 
@@ -782,6 +1252,10 @@ function KeysSection() {
 
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
+      {/* First, because it is the only chord here that works when Tervin does not have
+          the keyboard — and the only one whose absence is the shipped default. */}
+      <GlobalHotkeyField />
+
       {KEY_CONTEXTS.map(([context, label, hint]) => (
         <Field key={context} label={label} hint={hint}>
           <div style={{ border: "1px solid var(--tervin-line)", borderRadius: "var(--radius-sm)" }}>
@@ -1407,6 +1881,436 @@ function RemoteHostsField() {
   );
 }
 
+/** A draft of one terminal profile, as the form holds it: every field a string. */
+interface ProfileDraft {
+  /** The id being edited, or null while adding a new one. */
+  editing: string | null;
+  name: string;
+  program: string;
+  /** One per line, so nothing here has to guess at shell quoting. */
+  args: string;
+  cwd: string;
+  /** `KEY=value` per line. */
+  env: string;
+  themeId: string;
+  fontFamily: string;
+  /** Empty means "the workspace size"; a number is the override. */
+  fontSize: string;
+}
+
+const EMPTY_DRAFT: ProfileDraft = {
+  editing: null,
+  name: "",
+  program: "",
+  args: "",
+  cwd: "",
+  env: "",
+  themeId: "",
+  fontFamily: "",
+  fontSize: "",
+};
+
+/** A stored profile as the form shows it. */
+function draftOf(profile: api.TerminalProfile): ProfileDraft {
+  return {
+    editing: profile.id,
+    name: profile.name,
+    program: profile.program ?? "",
+    args: (profile.args ?? []).join("\n"),
+    cwd: profile.cwd ?? "",
+    env: Object.entries(profile.env ?? {})
+      .map(([k, v]) => `${k}=${v}`)
+      .join("\n"),
+    themeId: profile.theme_id ?? "",
+    fontFamily: profile.font_family ?? "",
+    fontSize: profile.font_size ? String(profile.font_size) : "",
+  };
+}
+
+/**
+ * An id from a name: `Work · zsh` becomes `work-zsh`.
+ *
+ * Generated once, when a profile is first saved, and never again — the id is what a
+ * saved session and the config file refer to a profile by, so a rename that changed it
+ * would orphan every pane opened from it. A name with nothing id-shaped in it (all
+ * punctuation, or another script) falls back to a timestamp rather than to an empty
+ * string, which the host would refuse.
+ */
+function idFromName(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || `profile-${Date.now()}`;
+}
+
+/**
+ * The form's fields as a profile, or the reason it is not one yet.
+ *
+ * Only what the form itself can see is checked here — an empty name, an environment
+ * line with no `=`. Everything else is the host's call, because the host is what
+ * writes the file and what a hand-edited file is checked against; duplicating those
+ * rules here would leave two answers to disagree.
+ */
+function profileFromDraft(draft: ProfileDraft): { profile: api.TerminalProfile } | { problem: string } {
+  const name = draft.name.trim();
+  if (!name) return { problem: "A terminal profile needs a name. It is what the picker shows." };
+
+  const env: Record<string, string> = {};
+  for (const line of draft.env.split("\n")) {
+    const text = line.trim();
+    if (!text || text.startsWith("#")) continue;
+    const at = text.indexOf("=");
+    if (at <= 0) {
+      return {
+        problem: `\`${text}\` is not an environment variable. Each line is NAME=value.`,
+      };
+    }
+    env[text.slice(0, at).trim()] = text.slice(at + 1);
+  }
+
+  const size = draft.fontSize.trim() ? Number(draft.fontSize) : null;
+  return {
+    profile: {
+      id: draft.editing ?? idFromName(name),
+      name,
+      program: draft.program.trim() || null,
+      args: draft.args
+        .split("\n")
+        .map((a) => a.trim())
+        .filter(Boolean),
+      cwd: draft.cwd.trim() || null,
+      env,
+      theme_id: draft.themeId || null,
+      font_family: draft.fontFamily.trim() || null,
+      font_size: size,
+    },
+  };
+}
+
+/** What a profile opens, in one line, for a row that has no room for a form. */
+function describeProfile(profile: api.TerminalProfile): string {
+  const command = profile.program
+    ? [profile.program, ...(profile.args ?? [])].join(" ")
+    : "your login shell";
+  const parts = [command];
+  if (profile.cwd) parts.push(`in ${profile.cwd}`);
+  const vars = Object.keys(profile.env ?? {});
+  if (vars.length > 0) parts.push(vars.join(" "));
+  return parts.join(" · ");
+}
+
+/**
+ * Terminal profiles: named terminals, distinct from the agent profiles below.
+ *
+ * The section says what a profile can and cannot reach in as many words. The appearance
+ * fields colour the terminal grid, which is what a profile is for; they do not restyle
+ * the window around it, because the chrome is drawn from CSS custom properties on the
+ * document root and there is one of those per window rather than one per pane. Saying
+ * so here is cheaper than a user discovering it by setting a light theme on one profile
+ * and finding the tab strip unchanged.
+ */
+function TerminalProfilesSection() {
+  const s = useWorkspace();
+  const config = s.terminalProfiles;
+  const profiles = config?.profiles ?? [];
+  const [draft, setDraft] = useState<ProfileDraft | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const choices = [...THEMES, ...s.customThemes];
+  /** Set when the read below came back with nothing, so "loading" cannot be shown for ever. */
+  const [unreadable, setUnreadable] = useState(false);
+  const asked = useRef(false);
+
+  // Startup already reads this; the retry is for the run where that read failed. Guarded
+  // by a ref rather than by state because StrictMode runs effect → cleanup → effect
+  // inside one commit, and a state flag still reads its old value there.
+  useEffect(() => {
+    if (config !== null || asked.current) return;
+    asked.current = true;
+    void useWorkspace
+      .getState()
+      .refreshTerminalProfiles()
+      .then((ok) => setUnreadable(!ok));
+  }, [config]);
+
+  async function write(next: api.TerminalProfile[], defaultProfile: string | null) {
+    setProblem(null);
+    const path = await s.saveTerminalProfiles(next, defaultProfile);
+    return path !== null;
+  }
+
+  async function save() {
+    if (!draft) return;
+    const result = profileFromDraft(draft);
+    if ("problem" in result) {
+      setProblem(result.problem);
+      return;
+    }
+    const profile = result.profile;
+    // A *new* profile whose name slugs to an id something already holds. Falling through
+    // would take the replace branch below: the existing profile's program, directory and
+    // environment overwritten, the row count unchanged, and nothing said. The host
+    // refuses two profiles with one id for the reason it gives — an id is what a pane and
+    // a saved session refer to a profile by — and this is that rule reaching the form
+    // before anything is written, since the file being sent holds only one of the two.
+    const taken = draft.editing ? undefined : profiles.find((p) => p.id === profile.id);
+    if (taken) {
+      setProblem(
+        `“${taken.name}” already uses the id \`${profile.id}\`, which is what a pane and a ` +
+          `saved session refer to a profile by. Give this one a different name.`,
+      );
+      return;
+    }
+    const next = profiles.some((p) => p.id === profile.id)
+      ? profiles.map((p) => (p.id === profile.id ? profile : p))
+      : [...profiles, profile];
+    if (await write(next, config?.default_profile ?? null)) setDraft(null);
+  }
+
+  async function remove(id: string) {
+    await write(
+      profiles.filter((p) => p.id !== id),
+      // A default that named this profile goes with it, rather than being written back
+      // and refused by the host for naming a profile that is no longer there.
+      config?.default_profile === id ? null : (config?.default_profile ?? null),
+    );
+  }
+
+  return (
+    <div className="col" style={{ gap: "var(--sp-5)" }}>
+      <Field
+        label="Terminal profiles"
+        hint="One profile per named terminal: a program, its arguments, where it starts, what it adds to the environment, and what it looks like. These are not the agent profiles in the Agents section — those decide which agent account runs. A theme or font set here paints that pane's terminal; the window's own chrome keeps the workspace theme, because there is one set of chrome for the whole window."
+      >
+        {config === null && (
+          <div className="meta" style={{ padding: "var(--sp-2)" }}>
+            {unreadable
+              ? "Tervin could not read your terminal profiles. The reason is in the notice rail; nothing here has been changed."
+              : "Reading terminals.toml…"}
+          </div>
+        )}
+
+        {config !== null && (
+          <label
+            className="row"
+            style={{ gap: "var(--sp-2)", padding: "var(--sp-2)", borderBottom: "1px solid var(--tervin-line)" }}
+          >
+            <input
+              type="radio"
+              name="default-terminal-profile"
+              data-testid="terminal-default-none"
+              checked={!config.default_profile}
+              onChange={() => void write(profiles, null)}
+            />
+            <span className="meta">
+              No default — new panes open your login shell.
+            </span>
+          </label>
+        )}
+
+        {profiles.map((p) => (
+          <div
+            key={p.id}
+            data-testid={`terminal-profile-${p.id}`}
+            style={{ padding: "var(--sp-2)", borderBottom: "1px solid var(--tervin-line)" }}
+          >
+            <div className="row" style={{ gap: "var(--sp-2)" }}>
+              <input
+                type="radio"
+                name="default-terminal-profile"
+                aria-label={`Use ${p.name} for new panes`}
+                checked={config?.default_profile === p.id}
+                onChange={() => void write(profiles, p.id)}
+              />
+              <span style={{ width: 150 }} className="truncate">{p.name}</span>
+              <code className="mono meta truncate grow">{describeProfile(p)}</code>
+              <button
+                className="btn btn-xs"
+                data-testid={`terminal-profile-open-${p.id}`}
+                onClick={() => {
+                  // Settings closes, because the pane it just opened is behind it.
+                  void s.launchTerminalProfile(p.id);
+                  s.setSettings(false);
+                }}
+              >
+                Open
+              </button>
+              <button className="btn btn-xs" onClick={() => setDraft(draftOf(p))}>
+                Edit
+              </button>
+              <button className="btn btn-xs" onClick={() => void remove(p.id)}>
+                Delete
+              </button>
+            </div>
+            {(p.theme_id || p.font_family || p.font_size) && (
+              <div className="meta" style={{ paddingLeft: 22, marginTop: 2 }}>
+                {[
+                  p.theme_id ? `theme ${p.theme_id}` : null,
+                  p.font_family,
+                  p.font_size ? `${p.font_size}px` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+            )}
+            {/* A theme this machine does not have — written elsewhere, or deleted since.
+                Said rather than silently substituted: the pane will look like every
+                other pane, and without this the profile would appear to be doing
+                something it is not. */}
+            {p.theme_id && !themeExists(p.theme_id) && (
+              <div className="meta" style={{ paddingLeft: 22, marginTop: 2 }}>
+                Theme <code className="mono">{p.theme_id}</code> is not installed here, so
+                panes from this profile use the workspace theme.
+              </div>
+            )}
+          </div>
+        ))}
+
+        <div className="row" style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+          <button
+            className="btn"
+            data-testid="terminal-profile-new"
+            onClick={() => {
+              setProblem(null);
+              setDraft({ ...EMPTY_DRAFT });
+            }}
+          >
+            New profile
+          </button>
+          <span className="meta">
+            Kept in <code className="mono">{config?.path ?? "terminals.toml"}</code>. Edits to
+            that file are picked up while Tervin runs; one that does not parse is reported and
+            the profiles already loaded stay in use.
+          </span>
+        </div>
+      </Field>
+
+      {draft && (
+        <Field
+          label={draft.editing ? `Editing ${draft.name || draft.editing}` : "New terminal profile"}
+          hint="Leave the program empty to use your login shell. Arguments need a program to pass them to — Tervin gives the login shell its own, so they would reach nothing."
+        >
+          <div className="col" style={{ gap: "var(--sp-3)", maxWidth: "68ch" }}>
+            <label className="col" style={{ gap: 2 }}>
+              <span className="meta">Name</span>
+              <input
+                value={draft.name}
+                data-testid="terminal-profile-name"
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                spellCheck={false}
+              />
+            </label>
+            <label className="col" style={{ gap: 2 }}>
+              <span className="meta">Program</span>
+              <input
+                value={draft.program}
+                data-testid="terminal-profile-program"
+                placeholder="your login shell"
+                onChange={(e) => setDraft({ ...draft, program: e.target.value })}
+                spellCheck={false}
+                className="mono"
+              />
+            </label>
+            <label className="col" style={{ gap: 2 }}>
+              <span className="meta">Arguments · one per line, so quoting never comes into it</span>
+              <textarea
+                value={draft.args}
+                data-testid="terminal-profile-args"
+                rows={2}
+                onChange={(e) => setDraft({ ...draft, args: e.target.value })}
+                spellCheck={false}
+                className="mono"
+              />
+            </label>
+            <label className="col" style={{ gap: 2 }}>
+              <span className="meta">Directory · where the pane starts, unless it was opened from somewhere</span>
+              <input
+                value={draft.cwd}
+                data-testid="terminal-profile-cwd"
+                placeholder="~/work"
+                onChange={(e) => setDraft({ ...draft, cwd: e.target.value })}
+                spellCheck={false}
+                className="mono"
+              />
+            </label>
+            <label className="col" style={{ gap: 2 }}>
+              <span className="meta">
+                Environment · NAME=value per line, added to what Tervin inherited. Nothing here
+                removes a variable, and an empty value sets an empty one.
+              </span>
+              <textarea
+                value={draft.env}
+                data-testid="terminal-profile-env"
+                rows={3}
+                onChange={(e) => setDraft({ ...draft, env: e.target.value })}
+                spellCheck={false}
+                className="mono"
+              />
+            </label>
+            <div className="row" style={{ gap: "var(--sp-4)", flexWrap: "wrap", alignItems: "flex-end" }}>
+              <label className="col" style={{ gap: 2 }}>
+                <span className="meta">Terminal theme</span>
+                <select
+                  value={draft.themeId}
+                  data-testid="terminal-profile-theme"
+                  onChange={(e) => setDraft({ ...draft, themeId: e.target.value })}
+                >
+                  <option value="">Workspace theme</option>
+                  {choices.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} · {t.appearance}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="col" style={{ gap: 2 }}>
+                <span className="meta">Font</span>
+                <input
+                  value={draft.fontFamily}
+                  data-testid="terminal-profile-font"
+                  placeholder="workspace font"
+                  onChange={(e) => setDraft({ ...draft, fontFamily: e.target.value })}
+                  spellCheck={false}
+                />
+              </label>
+              <label className="col" style={{ gap: 2 }}>
+                <span className="meta">Size</span>
+                <input
+                  type="number"
+                  min={9}
+                  max={24}
+                  value={draft.fontSize}
+                  data-testid="terminal-profile-size"
+                  placeholder="workspace"
+                  style={{ width: 96 }}
+                  onChange={(e) => setDraft({ ...draft, fontSize: e.target.value })}
+                />
+              </label>
+            </div>
+            {/* The form's own refusal and the host's arrive in the same place: one is
+                about a line that is not NAME=value, the other about arguments with
+                nothing to pass them to, and a user does not care which side said it. */}
+            {problem && (
+              <div className="row" data-testid="terminal-profile-problem" style={{ gap: "var(--sp-2)" }}>
+                <span className="dot dot-amber" />
+                <span className="grow selectable">{problem}</span>
+              </div>
+            )}
+            <div className="row" style={{ gap: "var(--sp-2)" }}>
+              <button className="btn btn-primary" data-testid="terminal-profile-save" onClick={() => void save()}>
+                Save profile
+              </button>
+              <button className="btn" onClick={() => setDraft(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </Field>
+      )}
+    </div>
+  );
+}
+
 function AgentsSection() {
   const s = useWorkspace();
   const agents = s.agents;
@@ -1930,15 +2834,23 @@ function Toggle({
   onChange,
   label,
   hint,
+  testId,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
   label: string;
   hint?: string;
+  /** Optional, because most toggles here are found by their label. */
+  testId?: string;
 }) {
   return (
     <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input
+        type="checkbox"
+        checked={checked}
+        data-testid={testId}
+        onChange={(e) => onChange(e.target.checked)}
+      />
       <span>{label}</span>
       {hint && <span className="meta">— {hint}</span>}
     </label>

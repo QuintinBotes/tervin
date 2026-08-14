@@ -148,6 +148,52 @@ describe("parseSnapshot", () => {
     expect(parsed.activeTabIndex).toBe(1);
   });
 
+  it("carries a pane's terminal profile and its environment across the restart", () => {
+    // The half of a profile that cannot be resolved again from the profile itself: a
+    // pane opened with `EDITOR=nvim` that came back without it would be a different
+    // terminal wearing the same name, and the difference would only show up the next
+    // time something opened an editor. The id travels beside it so the restored pane
+    // can say what it is, not only what it runs.
+    const state = twoTabs();
+    state.panes.p1 = pane("p1", {
+      program: "/bin/bash",
+      args: ["-l"],
+      env: [["EDITOR", "nvim"]],
+      profileId: "work",
+    });
+
+    const restored = parseSnapshot(round(state))!.panes.find((p) => p.id === "p1")!;
+    expect(restored.program).toBe("/bin/bash");
+    expect(restored.env).toEqual([["EDITOR", "nvim"]]);
+    expect(restored.profileId).toBe("work");
+
+    // A pane that came from no profile carries neither field, so a snapshot of plain
+    // shells stays the size and shape it was.
+    const plain = parseSnapshot(round(state))!.panes.find((p) => p.id === "p3")!;
+    expect(plain.env).toBeUndefined();
+    expect(plain.profileId).toBeUndefined();
+  });
+
+  it("drops an environment entry that is not a pair of strings", () => {
+    // These go straight onto a child process's environment. A half-formed entry from a
+    // truncated file or an older build must not reach `pty_spawn` as an `undefined`.
+    const snapshot = {
+      version: 1,
+      tabs: [{ tree: serialise(leaf("p1")) }],
+      panes: [
+        {
+          id: "p1",
+          env: [["GOOD", "yes"], ["MISSING_VALUE"], "not a pair", ["N", 7], null],
+          profileId: 42,
+        },
+      ],
+    };
+    const parsed = parseSnapshot(JSON.stringify(snapshot))!;
+    expect(parsed.panes[0]!.env).toEqual([["GOOD", "yes"]]);
+    // And an id that is not a string is not an id.
+    expect(parsed.panes[0]!.profileId).toBeUndefined();
+  });
+
   it("returns null for anything unusable rather than throwing", () => {
     // Each of these is a real way the file ends up wrong: never written, emptied,
     // truncated by a crash, or holding something else entirely.

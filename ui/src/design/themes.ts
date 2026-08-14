@@ -16,7 +16,12 @@
  * Fifteen themes, deliberately capped. Beyond that the list stops being a choice
  * and becomes a scrolling problem, and each one is a surface Tervin has to keep
  * legible at every contrast level.
+ *
+ * Fifteen is what *ships*. A theme a user authors or imports goes into the registry
+ * at the foot of this file, which `findTheme` consults before it falls back.
  */
+
+import { isHexColor } from "./contrast";
 
 /** The 16 standard ANSI colours a terminal renders text with. */
 export interface AnsiPalette {
@@ -243,7 +248,11 @@ export const THEMES: Theme[] = [
     "tervin-contrast",
     "Tervin High Contrast",
     "dark",
-    "Maximum legibility. Meets WCAG AAA for body text.",
+    // Was "Meets WCAG AAA for body text", which read as a claim about the whole
+    // theme. Measured, the chrome clears AAA with room to spare but the dimmest ANSI
+    // grey lands at 6.5 — AA, not AAA — so the note now names the two colours the
+    // claim is actually about. See `contrast.test.ts`.
+    "Maximum legibility. Primary and secondary text meet WCAG AAA.",
     {
       bg: "#000000",
       panel: "#0A0B0A",
@@ -776,8 +785,249 @@ export const THEMES: Theme[] = [
 /** The theme applied on first run. */
 export const DEFAULT_THEME_ID = "tervin-dark";
 
+/**
+ * The light half of the pair "follow the system light/dark setting" starts on.
+ *
+ * `tervin-light` rather than `paper` or `porcelain`, because it is the same theme as
+ * the default with its surfaces inverted — someone who turns sync on and walks into a
+ * lit room should recognise the workspace, not arrive in a different product. It is
+ * also the light theme 05.2 measured highest for chrome text, which matters more here
+ * than in the picker: this one is applied without anybody looking at it first.
+ */
+export const DEFAULT_LIGHT_THEME_ID = "tervin-light";
+
+/*
+ * ---------------------------------------------------------------- the registry
+ *
+ * `THEMES` is what ships. Themes a user authors or imports live here instead, in
+ * module state rather than in React state, because the two callers that decide what
+ * a running terminal is coloured with are both outside a component: `applyAppearance`
+ * in TerminalPane and `reportColorScheme` in the store. A hook would leave those two
+ * resolving an id against the fifteen alone.
+ *
+ * The registry is replaced wholesale rather than appended to. The persisted list is
+ * the whole truth about what the user has, so loading it twice must not produce
+ * thirty themes.
+ */
+
+/** Themes registered at runtime. Replaced by `registerCustomThemes`, never mutated. */
+let customThemes: Theme[] = [];
+
+/**
+ * How many custom themes the registry will hold.
+ *
+ * The shipped list is capped at fifteen for a reason stated at the top of this file,
+ * and this cap exists for a different one: the stored list is JSON in the workspace
+ * database, editable by hand, and `findTheme` scans the registry on every theme
+ * resolution — including once per pane whenever appearance changes. Sixty-four is
+ * far more than anyone will author and still a bound, so a corrupt or generated file
+ * cannot put an unbounded array in front of that scan.
+ */
+export const MAX_CUSTOM_THEMES = 64;
+
+/** What `registerCustomThemes` accepted, and why it turned anything down. */
+export interface ThemeRegistration {
+  /** The themes now in the registry, in the order given. */
+  registered: Theme[];
+  /** One sentence per entry that was not registered, saying which and why. */
+  rejected: string[];
+}
+
+/*
+ * The three lists below are what validation walks, and each is built from a map keyed
+ * by the interface rather than written out as an array. The difference is the whole
+ * point: an array would go stale the day someone adds a token, and the validator would
+ * carry on passing themes with an unchecked colour in them. As a map, a new field in
+ * `SurfaceTokens` or `AnsiPalette` is a compile error here until it is listed.
+ *
+ * Exported because the theme editor renders one field per entry. Deriving the form from
+ * the same three lists validation walks is what stops the editor offering a colour
+ * nothing checks, or checking one it never offered.
+ */
+
+type RequiredKeys<T> = {
+  [K in keyof T]-?: object extends Pick<T, K> ? never : K;
+}[keyof T];
+
+type OptionalKeys<T> = {
+  [K in keyof T]-?: object extends Pick<T, K> ? K : never;
+}[keyof T];
+
+function keysOf<K extends string>(map: Record<K, true>): K[] {
+  return Object.keys(map) as K[];
+}
+
+export const SURFACE_REQUIRED = keysOf<RequiredKeys<SurfaceTokens>>({
+  bg: true,
+  panel: true,
+  raised: true,
+  line: true,
+  ink: true,
+  muted: true,
+  accent: true,
+  green: true,
+  amber: true,
+  red: true,
+  terminalBg: true,
+  terminalFg: true,
+  cursor: true,
+  selection: true,
+});
+
+export const SURFACE_OPTIONAL = keysOf<OptionalKeys<SurfaceTokens>>({
+  ink2: true,
+  dim: true,
+  accentHi: true,
+  overlay: true,
+  hairline: true,
+  blockHover: true,
+});
+
+export const ANSI_REQUIRED = keysOf<RequiredKeys<AnsiPalette>>({
+  black: true,
+  red: true,
+  green: true,
+  yellow: true,
+  blue: true,
+  magenta: true,
+  cyan: true,
+  white: true,
+  brightBlack: true,
+  brightRed: true,
+  brightGreen: true,
+  brightYellow: true,
+  brightBlue: true,
+  brightMagenta: true,
+  brightCyan: true,
+  brightWhite: true,
+});
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/**
+ * Why `value` is not a theme, or null if it is one.
+ *
+ * A sentence rather than a boolean, and checked field by field rather than cast,
+ * because the thing being validated arrives from a file a user can edit. A cast
+ * would let `ink: 42` through to `applyTheme`, which would write `--tervin-ink: 42`
+ * onto the document root and produce a workspace with invisible text and nothing
+ * anywhere saying why. Every colour is required to be a hex value for the same
+ * reason `contrast.ts` refuses to guess: a registered theme must be measurable.
+ */
+export function describeThemeProblem(value: unknown): string | null {
+  if (!isRecord(value)) return "not an object";
+  if (typeof value.id !== "string" || value.id.trim() === "") return "no id";
+  const id = JSON.stringify(value.id);
+  if (typeof value.name !== "string" || value.name.trim() === "") {
+    return `theme ${id} has no name`;
+  }
+  if (value.appearance !== "dark" && value.appearance !== "light") {
+    return `theme ${id} is neither "dark" nor "light"`;
+  }
+  // A note is required because the type requires it, and because every surface that
+  // lists a theme prints one. An empty note would render as a blank second line.
+  if (typeof value.note !== "string" || value.note.trim() === "") {
+    return `theme ${id} has no note`;
+  }
+  if (!isRecord(value.surface)) return `theme ${id} has no surface colours`;
+  if (!isRecord(value.ansi)) return `theme ${id} has no ANSI palette`;
+
+  for (const key of SURFACE_REQUIRED) {
+    const c = value.surface[key];
+    if (typeof c !== "string" || !isHexColor(c)) {
+      return `theme ${id}: surface.${key} is not a hex colour`;
+    }
+  }
+  for (const key of SURFACE_OPTIONAL) {
+    const c = value.surface[key];
+    if (c !== undefined && (typeof c !== "string" || !isHexColor(c))) {
+      return `theme ${id}: surface.${key} is not a hex colour`;
+    }
+  }
+  for (const key of ANSI_REQUIRED) {
+    const c = value.ansi[key];
+    if (typeof c !== "string" || !isHexColor(c)) {
+      return `theme ${id}: ansi.${key} is not a hex colour`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Replace the custom theme registry, keeping only entries that are whole themes.
+ *
+ * Returns what it kept and a sentence for each thing it did not, so the caller can
+ * say so. A theme silently missing from the picker after an import is the failure
+ * this shape exists to prevent.
+ */
+export function registerCustomThemes(list: readonly unknown[]): ThemeRegistration {
+  const registered: Theme[] = [];
+  const rejected: string[] = [];
+
+  for (const entry of list) {
+    if (registered.length >= MAX_CUSTOM_THEMES) {
+      rejected.push(`more than ${MAX_CUSTOM_THEMES} custom themes; the rest were not loaded`);
+      break;
+    }
+    const problem = describeThemeProblem(entry);
+    if (problem !== null) {
+      rejected.push(problem);
+      continue;
+    }
+    const t = entry as Theme;
+    // A shipped id cannot be taken over. Otherwise a stored theme could shadow
+    // `tervin-dark` and there would be no way back to the default from the picker.
+    if (THEMES.some((s) => s.id === t.id)) {
+      rejected.push(`theme ${JSON.stringify(t.id)} uses the id of a built-in theme`);
+      continue;
+    }
+    if (registered.some((r) => r.id === t.id)) {
+      rejected.push(`theme ${JSON.stringify(t.id)} is listed twice`);
+      continue;
+    }
+    registered.push(t);
+  }
+
+  customThemes = registered;
+  return { registered, rejected };
+}
+
+/** Every theme that can be applied: the fifteen that ship, then the registered ones. */
+export function allThemes(): Theme[] {
+  return [...THEMES, ...customThemes];
+}
+
+/**
+ * Whether anything defines this id.
+ *
+ * The question `findTheme` cannot answer. A terminal profile or a light/dark pair
+ * stores a theme *by name*, and the theme it names can be deleted afterwards — so a
+ * caller holding a stored id needs to know whether it still resolves before it acts
+ * as though it does.
+ */
+export function themeExists(id: string): boolean {
+  return THEMES.some((t) => t.id === id) || customThemes.some((t) => t.id === id);
+}
+
+/**
+ * Resolve an id, saying whether it was actually found.
+ *
+ * The pair `findTheme` folds away. Applying the default to an unknown id is the
+ * right behaviour — a workspace that cannot resolve its theme still has to render —
+ * but doing it invisibly is not, because the id came from somewhere and that
+ * somewhere is now wrong. A caller that can report it uses this; one that only has
+ * to paint uses `findTheme`.
+ */
+export function resolveTheme(id: string): { theme: Theme; matched: boolean } {
+  const found = THEMES.find((t) => t.id === id) ?? customThemes.find((t) => t.id === id);
+  return found ? { theme: found, matched: true } : { theme: THEMES[0]!, matched: false };
+}
+
+/** Resolve an id to a theme, falling back to the default. See `resolveTheme`. */
 export function findTheme(id: string): Theme {
-  return THEMES.find((t) => t.id === id) ?? THEMES[0]!;
+  return resolveTheme(id).theme;
 }
 
 /**

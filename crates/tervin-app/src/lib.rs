@@ -26,6 +26,7 @@ pub mod agent_blocks;
 pub mod commands;
 pub mod config_watch;
 pub mod connection_profiles;
+pub mod hotkey;
 pub mod pane_agents;
 pub mod state;
 
@@ -86,21 +87,34 @@ pub fn run() -> anyhow::Result<()> {
     #[cfg(feature = "e2e")]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
 
-    // Watch the two hand-edited config files. Started here rather than in
+    // Watch the three hand-edited config files. Started here rather than in
     // `AppState::new` because it needs somewhere to send what it finds, and the handle
     // that can reach the window only exists once Tauri has one.
     let watch_state = Arc::clone(&state);
+    let hotkey_state = Arc::clone(&state);
 
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        // The plugin is what owns the OS-level hotkey manager; it registers nothing on
+        // its own. Which chord is taken, and what pressing it does, is decided entirely
+        // in `hotkey.rs` — none of this plugin's commands are granted to the webview.
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(Arc::clone(&state))
         .setup(move |app| {
             let handle = app.handle().clone();
+
+            // Before anything else in here: the window has already been created by the
+            // time this closure runs, and a chord the user set is expected to work from
+            // the moment Tervin is up rather than from the first paint of the webview.
+            // A profile that never set one — every fresh profile — registers nothing.
+            hotkey::restore(&handle, &hotkey_state);
+
             config_watch::spawn(
                 watch_state,
                 config_watch::WatchedConfigs::new(
                     agent_runtime::ProfileConfig::path(),
+                    session_manager::TerminalProfileConfig::path(),
                     agent_runtime::McpConfig::path(),
                 ),
                 config_watch::POLL_INTERVAL,
@@ -179,13 +193,20 @@ pub fn run() -> anyhow::Result<()> {
             commands::settings_get,
             commands::settings_set,
             commands::color_scheme_set,
+            commands::system_appearance,
+            commands::hotkey_status,
+            commands::hotkey_set,
             commands::scrollback_save,
             commands::scrollback_load,
             commands::scrollback_retain,
             commands::workspace_save,
             commands::workspace_load,
+            commands::workspace_list,
+            commands::workspace_delete,
             commands::set_project_root,
             commands::open_path,
+            commands::theme_export,
+            commands::theme_import,
             // history and workflows
             commands::saved_commands,
             commands::saved_command_upsert,
@@ -200,6 +221,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::connection_profiles,
             commands::connection_profile_save,
             commands::connection_profile_delete,
+            commands::terminal_profiles,
+            commands::terminal_profiles_save,
+            commands::terminal_profile_launch_spec,
             commands::ssh_probe,
             commands::ssh_key_status,
         ])

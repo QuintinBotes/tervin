@@ -20,7 +20,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths
   ├── block-engine        commands → Blocks, diagnostics, tests, SQLite + FTS5
   ├── git-service         porcelain v2, hunk-level diffs and apply
   ├── file-index          gitignore-aware walk, fzf-style fuzzy matching
-  ├── session-manager     shells, SSH config, tmux/zellij, serial
+  ├── session-manager     shells, terminal profiles, SSH config, tmux/zellij, serial
   ├── rules-engine        risk classification, policy, approvals, audit
   └── agent-runtime       the AgentRuntime interface and every adapter
         └── tervin-app    Tauri host, IPC, application state
@@ -267,6 +267,39 @@ and forming Blocks again with the exact command text, in
 nushell prompts in `shell-integration/tests/remote_install.rs`. **No test opens an SSH
 connection or starts a container**; `docs/TESTING.md` says what that leaves unobserved.
 
+## Configuration a person edits by hand is watched, and keeps the last good value
+
+Three files are read at startup and are meant to be opened in an editor: `agents.toml`
+(agent profiles), `terminals.toml` (terminal profiles) and `mcp.json`. An edit that
+changes nothing until the next launch is close enough to not having the file, so
+`tervin-app/src/config_watch.rs` stats all three every 400ms.
+
+The difficulty is not noticing the change. `ProfileConfig::load` answers a malformed
+file with a bootstrap and `McpConfig::load` with an empty set, which is right at
+startup, where there is nothing else to run with, and wrong on reload: a text editor is
+*always* half-typed between keystrokes, so those semantics would replace a working
+configuration with a default at the moment someone saved. The reload path goes through
+`read`, which has no fallback at all, and a parse failure leaves the live value exactly
+where it is and says so.
+
+**What each file's reload delivers is different, and the difference is stated rather
+than smoothed over.** `agents.toml` is held in `AppState::profiles`, so replacing it
+changes the picker and the next Thread immediately. `terminals.toml` is held the same
+way and reaches the *next* pane: a running pane is a process that was already started
+with a program, a directory and an environment, and nothing can reach back into it.
+`mcp.json` is held nowhere — every ACP session re-reads it — so what the watch adds
+there is only *when* the user learns the file is broken, at the save rather than when a
+session later turns out to have no tools.
+
+A poll rather than a kernel watch, because `FSEvents`/`inotify` is a new dependency and
+a per-platform surface bought to be woken sooner about a change a person is about to
+look at. The comparison is modification time *and* length, since a filesystem that
+rounds mtimes to the second reports two saves a few hundred milliseconds apart as one.
+`tervin-app/tests/config_reload.rs` drives this over a real `AppState` and a real
+config directory with `HOME` pointed somewhere disposable, and asserts the live
+profiles are byte-identical after a malformed save rather than merely that something
+was reported.
+
 ## The UI
 
 **State that changes per frame does not live in React.** Scrollback lives inside each
@@ -279,6 +312,24 @@ bytes and a parse per frame.
 
 **Panes are a tree, not a list.** The moment someone splits one half of an existing
 split, the second thing anyone does in a terminal, a list cannot express it.
+
+**The theme registry is module state, and its load order is load-bearing.** Fifteen
+themes ship in `ui/src/design/themes.ts`; a user can register more, and the two are
+resolved by one function. That function is called from the store's colour-scheme
+reporting and from `TerminalPane`, neither of which is inside a component, so the
+registry is a module-level list rather than React state. The price is that registration
+has an order and the order matters: custom themes are registered *before* the stored
+appearance record is read, because reporting DEC 2031 resolves the stored id the moment
+the record lands, and a theme not yet registered would answer a program's query with
+the default's light/dark for a whole startup.
+
+A registered theme is validated field by field rather than cast, because it comes from
+a file a person can edit — a cast would let `ink: 42` reach `applyTheme`, which writes
+it onto the document root and produces a workspace with invisible text and nothing
+anywhere saying why. Every colour is required to be a hex value so that every theme in
+the picker is *measurable* by `design/contrast.ts`, and a custom theme may not take a
+shipped theme's id: that would shadow `tervin-dark` with no way back to it from inside
+a theme you cannot read.
 
 **Renderer fallback survives a GPU crash.** A marker is written before WebGL is
 created and cleared only after a frame is painted. A surviving marker on next launch

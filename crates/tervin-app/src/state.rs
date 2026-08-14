@@ -12,6 +12,7 @@ use file_index::FileIndex;
 use git_service::GitService;
 use parking_lot::{Mutex, RwLock};
 use rules_engine::{ActionContext, ActionKind, Decision, RulesEngine};
+use session_manager::TerminalProfileConfig;
 use shell_integration::completion::{self, CompletionError, ShellCompletions, UndrivableShell};
 use shell_integration::HelpParsing;
 use std::collections::HashMap;
@@ -439,6 +440,17 @@ pub struct AppState {
     /// [`crate::config_watch`] when the file changes under a running Tervin — but only
     /// ever by a file that parsed. A failed reload leaves this exactly as it was.
     pub profiles: RwLock<ProfileConfig>,
+    /// The terminal profiles in force.
+    ///
+    /// The same arrangement as `profiles` above and for the same reasons — loaded from
+    /// `terminals.toml` at startup, rewritten by Settings, replaced by
+    /// [`crate::config_watch`] only by a file that parsed — and a different file, because
+    /// what a pane runs and which agent account is authenticated have nothing to say to
+    /// each other.
+    ///
+    /// Named in full because `terminals` above is the live PTY registry: one is a set of
+    /// saved configurations, the other is the running sessions themselves.
+    pub terminal_profiles: RwLock<TerminalProfileConfig>,
     pub threads: RwLock<HashMap<ThreadId, ThreadRuntime>>,
     /// Directory large Block outputs spill to.
     pub spill_dir: PathBuf,
@@ -467,6 +479,14 @@ pub struct AppState {
     /// `Arc` so a command can take a handle and hand it to the blocking pool without
     /// carrying the whole of `AppState` along.
     pub completions: Arc<CompletionCache>,
+    /// The system-wide chord that summons the window, and whether the OS took it.
+    ///
+    /// Here rather than in the settings table alone because the two answer different
+    /// questions: the table holds what the user chose, and this holds what is actually
+    /// registered right now. A stored chord that the OS refused is exactly the case
+    /// where they differ, and reading the setting to answer "is the hotkey live" would
+    /// report a capability from configuration. See [`crate::hotkey`].
+    pub hotkey: crate::hotkey::Hotkey,
 }
 
 impl AppState {
@@ -525,6 +545,18 @@ impl AppState {
             }
         }
 
+        // Terminal profiles, the same way: read at startup, written on first run so the
+        // file exists to be edited, and a parse failure reported rather than swallowed.
+        let (terminal_profiles, terminal_error) = TerminalProfileConfig::load();
+        if let Some(err) = terminal_error {
+            notices.push(err);
+        }
+        if !TerminalProfileConfig::path().exists() {
+            if let Err(e) = terminal_profiles.save() {
+                notices.push(format!("Could not write the terminal profile file: {e}"));
+            }
+        }
+
         // Same for MCP: an empty file that explains itself beats a feature nobody
         // discovers because it has no visible surface.
         let mcp_path = agent_runtime::McpConfig::path();
@@ -559,6 +591,7 @@ impl AppState {
             agents: RwLock::new(RuntimeRegistry::new(None)),
             arbiter: RwLock::new(None),
             profiles: RwLock::new(profiles),
+            terminal_profiles: RwLock::new(terminal_profiles),
             threads: RwLock::new(HashMap::new()),
             spill_dir,
             project_root: Mutex::new(project_root),
@@ -567,6 +600,10 @@ impl AppState {
             color_scheme: Mutex::new(ColorSchemeState::default()),
             agent_blocks: crate::agent_blocks::AgentBlocks::new(),
             completions: Arc::new(CompletionCache::new()),
+            // Nothing registered until `hotkey::restore` has asked the OS and been
+            // answered, which happens in `run`'s setup rather than here: this type is
+            // built before there is an app handle to register through.
+            hotkey: crate::hotkey::Hotkey::default(),
         });
 
         // Build the file index off the startup path: walking a large project takes

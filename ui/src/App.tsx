@@ -26,10 +26,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "./lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
+  activeThemeId,
   activeThreadCount,
+  defaultPaneFields,
   describeError,
   describeHost,
   keyContextFor,
+  profileAppearance,
   runningInPanes,
   tabDisplayTitle,
   threadsAwaitingPlan,
@@ -105,8 +108,19 @@ export default function App() {
   const [narrow, setNarrow] = useState(() => window.innerWidth < NARROW);
 
   // Theme as CSS variables: one style recalculation, no reflow, no flash.
+  //
+  // The *effective* theme, which is not always the one in the picker: with sync on it
+  // is whichever half of the light/dark pair the observed system calls for.
+  //
+  // `customThemes` is the third input and the one that is easy to leave out. An id is
+  // resolved against a registry the theme editor replaces, so saving an edit to the
+  // theme already on screen changes the colours without changing the id — and an effect
+  // keyed on the id alone would never re-run, leaving Save looking like it did nothing.
+  // The list is replaced wholesale on every save, never mutated, so its identity is a
+  // sound trigger; it moves on a save, a delete and the startup load, and at no other
+  // time.
   useEffect(() => {
-    applyTheme(findTheme(s.appearance.themeId));
+    applyTheme(findTheme(activeThemeId(s.appearance, s.systemAppearance)));
     const root = document.documentElement;
     root.style.setProperty("--font-mono", s.appearance.fontFamily);
     root.style.setProperty("--font-mono-size", `${s.appearance.fontSize}px`);
@@ -115,7 +129,7 @@ export default function App() {
       "--mono-ligatures",
       s.appearance.ligatures ? "common-ligatures" : "none",
     );
-  }, [s.appearance]);
+  }, [s.appearance, s.systemAppearance, s.customThemes]);
 
   useEffect(() => {
     const onResize = () => setNarrow(window.innerWidth < NARROW);
@@ -136,14 +150,38 @@ export default function App() {
         s.refreshGit(),
         s.refreshBlocks(),
         s.refreshAgents(),
+        // Before any pane is made, and that order is load-bearing rather than tidy:
+        // `makePane` reads the default terminal profile synchronously, so a first pane
+        // opened before this landed would be a plain login shell in a workspace whose
+        // default says otherwise — and nothing afterwards would correct it.
+        s.refreshTerminalProfiles(),
       ]);
       // Last session first, falling back to one fresh pane. Both are idempotent in
       // the store, so a remount or a double-invoked effect cannot open a second pane.
       const restored = await s.restoreSession((saved) => ({
         ...makePane(saved.cwd || undefined),
         title: saved.title,
+        // What the pane ran, from the snapshot rather than resolved again: a pane comes
+        // back even after the profile that opened it was deleted.
         program: saved.program,
         args: saved.args,
+        env: saved.env,
+        profileId: saved.profileId,
+        // How it is drawn, decided again by the profile if it is still there. The
+        // appearance follows the current configuration everywhere else — a theme
+        // changed while panes are open repaints them — and a restored pane is a fresh
+        // process, so pinning last week's colours to it would be the odd one out.
+        //
+        // Cleared first, because `makePane` above starts from the *default* profile and
+        // `profileAppearance` only writes the keys this pane's own profile set. Without
+        // the reset, an SSH pane that named no profile would come back painted in the
+        // default's theme at the default's size — an appearance nothing about that pane
+        // ever asked for — and a pane from a profile setting only a theme would keep the
+        // default's font size underneath it.
+        themeId: undefined,
+        fontFamily: undefined,
+        fontSize: undefined,
+        ...profileAppearance(useWorkspace.getState().terminalProfiles, saved.profileId),
         remote: saved.remote,
       }));
       if (!restored) s.ensureFirstPane(makePane());
@@ -174,6 +212,7 @@ export default function App() {
       api.on<api.ConfigReloaded>("config://reloaded", (p) => {
         if (p.notice) store().pushNotice(p.notice);
         if (p.file === "profiles" && p.applied) void store().refreshAgentProfiles();
+        if (p.file === "terminals" && p.applied) void store().refreshTerminalProfiles();
       }),
       api.on<{ title: string; body: string }>("pane://notification", (p) => {
         // Shown in Tervin's own notice rail rather than raised as a system
@@ -182,6 +221,18 @@ export default function App() {
         store().pushNotice(
           [p.title, p.body].filter(Boolean).join(" — ") || "A program sent a notification.",
         );
+      }),
+      // The OS light/dark setting moved. Tauri's own event rather than one of Tervin's,
+      // emitted per window from the platform's appearance notification — and it only
+      // arrives because `tauri.conf.json` no longer pins the window's theme, which
+      // forced it and left this feed permanently silent.
+      //
+      // The payload is checked rather than cast. It is a bare string from outside this
+      // codebase, and a value neither branch recognises must leave the last observation
+      // standing: dropping it is the honest outcome, where guessing "light" would
+      // repaint a workspace on the strength of something Tervin could not read.
+      api.on<string>(api.THEME_CHANGED_EVENT, (theme) => {
+        if (theme === "light" || theme === "dark") store().observeSystemAppearance(theme);
       }),
       // Named by Block id rather than by pane, which is why this one can live here: the
       // running registry is keyed the same way, so no pane-id translation is needed.
@@ -263,8 +314,9 @@ export default function App() {
       // may answer it: Settings is an overlay, `resolve` falls back to the global
       // bindings from any context, and ⌘T pressed to *say* ⌘T would open a pane
       // instead of being recorded. Escape is declined too, so it cancels the recording
-      // rather than closing the panel out from under it — the editor's own listener
-      // reads both, and it is the only thing mounted while this is set.
+      // rather than closing the panel out from under it — Settings → Keyboard reads
+      // both, in the binding editor or in the global hotkey field, and nothing outside
+      // that section sets this.
       //
       // Deliberately no `preventDefault` here: this handler is declining the key, and
       // consuming it as well would stop the recorder from ever seeing it.
@@ -2040,13 +2092,25 @@ function Notices() {
 
 // ------------------------------------------------------------------ actions
 
-/** A fresh shell pane, in the given directory or the project root. */
-function makePane(cwd?: string) {
+/**
+ * A fresh pane, in the given directory or the project root.
+ *
+ * "Fresh shell" until terminal profiles existed, and it is still that when no default
+ * profile is set. With one set it is that profile: its program, arguments, environment
+ * and appearance, so `⌘T` and the `+` open the terminal the user said they wanted
+ * rather than a bare login shell they then have to change.
+ *
+ * The directory is decided here rather than by the profile whenever the caller named
+ * one: splitting a pane in `~/src` means there.
+ */
+function makePane(cwd?: string): Pane {
   const state = useWorkspace.getState();
+  const profile = defaultPaneFields(state);
   return {
     id: crypto.randomUUID(),
     title: "Shell",
-    cwd: cwd ?? state.environment?.project_root ?? ".",
+    ...profile,
+    cwd: cwd ?? profile.cwd ?? state.environment?.project_root ?? ".",
     threadId: null,
     exited: false,
     exitCode: null,
@@ -2061,7 +2125,9 @@ function makePane(cwd?: string) {
  * than a directory. `program`, `args`, `env` and `remote` are what make it an SSH
  * session, a tmux attach, a serial device or a Tier 3 agent pane, and a duplicate that
  * dropped them opened a local login shell labelled "Shell" — an action naming itself
- * duplicate and quietly giving you something else.
+ * duplicate and quietly giving you something else. `profileId` and the three appearance
+ * fields travel for the same reason: a duplicate of a profile's pane that came back in
+ * the workspace theme would be the same failure, seen rather than run into.
  *
  * What is left behind is left behind on purpose:
  *
@@ -2084,6 +2150,10 @@ function duplicateOf(source: Pane): Pane {
     program: source.program,
     args: source.args,
     env: source.env,
+    profileId: source.profileId,
+    themeId: source.themeId,
+    fontFamily: source.fontFamily,
+    fontSize: source.fontSize,
     remote: source.remote,
   };
 }

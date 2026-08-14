@@ -62,7 +62,10 @@ const AUDITED: &[(&str, &str)] = &[
     ),
     (
         "dialog:allow-open",
-        "chooseProject in ui/src/App.tsx, the only file picker in the app",
+        "chooseProject in ui/src/App.tsx, and the theme-file picker in \
+         ui/src/components/ThemeEditor.tsx. Both are choosers: the dialog returns a path \
+         and reads nothing, so the second caller widens what the user can point at and \
+         not what the webview can reach on its own",
     ),
 ];
 

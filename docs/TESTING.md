@@ -41,8 +41,8 @@ What you need, with the versions this was verified against:
 Run all of it. Roughly two minutes cold, well under one warm.
 
 ```sh
-cargo test --workspace --no-fail-fast    # 976 tests
-pnpm exec vitest run                     # 933 tests
+cargo test --workspace --no-fail-fast    # 976 tests, a floor — see below
+pnpm exec vitest run                     # 1132 tests
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p tervin-app --features e2e --all-targets -- -D warnings
 cargo fmt --all -- --check
@@ -55,8 +55,15 @@ the line above it — only by the one naming the feature. And `pnpm typecheck` r
 once for the root config and once for `tests/e2e`, because a bare `tsc --noEmit` reads the
 root config alone and would leave the E2E harness compiled by nothing.
 
-The counts on those two lines are the current tree's, from the third block below. The
-older figures are kept as well, because a total that only ever moves up is the point of
+**The two counts on those lines were not measured together.** The vitest figure is this
+tree's, taken in the sitting that finished the terminal-profile and appearance work; the
+Rust one is from the third block below and has grown since, because `session-manager`,
+`tervin-app` and the theme commands all gained tests after it. It is a floor rather than a
+total, and it is left as a floor rather than guessed at — the rule below only works if
+every number on this page was actually seen. Re-count both in one sitting before quoting
+either.
+
+The older figures are kept as well, because a total that only ever moves up is the point of
 the paragraph after them — verified on a clean checkout at v0.1.0:
 
 ```
@@ -88,6 +95,15 @@ time, on one tree, in one sitting:
 rust: 976 passed, 0 failed, 0 ignored   (39 test binaries)
 Test Files  56 passed (56)
      Tests  933 passed (933)
+```
+
+Measured again after the terminal-profile and appearance work, which added tests to
+`session-manager`, `tervin-app` and the whole of `ui/src/design`. The UI half only, in a
+sitting that did not run the workspace:
+
+```
+Test Files  76 passed (76)
+     Tests  1132 passed (1132)
 ```
 
 The Rust figure is what `--no-fail-fast` reported summed across every binary, on macOS
@@ -188,14 +204,53 @@ This is not a mocked suite, which is why it is worth running:
   cannot prove `ssh-keygen` and `ssh-add` agree on a fingerprint.
 - **A database built with the old schema**, then opened with current code, for the migration.
 - **A real `AppState` over a real config directory** for config reload
-  (`tervin-app/tests/config_reload.rs`). It opens a database, reads `agents.toml` and
-  `mcp.json` at startup, starts the real watcher thread, and then edits those files on
-  disk. `HOME` is pointed at a temporary directory so this is the developer's real code
+  (`tervin-app/tests/config_reload.rs`). It opens a database, reads `agents.toml`,
+  `terminals.toml` and `mcp.json` at startup, starts the real watcher thread, and then
+  edits those files on disk. `HOME` is pointed at a temporary directory so this is the developer's real code
   path without being the developer's real configuration. What it is for: a reload that
   used the *startup* loader answers a half-typed line by substituting a bootstrap, so the
   malformed case asserts the live profiles are byte-identical to what they were rather
   than merely that something was reported. Verified by making the failure path bootstrap
   and confirming that one test — and only that one — fails.
+- **Real theme files and a real `terminals.toml`** for the appearance and profile work.
+  A theme is exported and re-imported through the same commands the UI calls, into a real
+  temporary directory. `a_file_that_is_not_a_theme_is_refused_rather_than_returned` points
+  the import at a real private key and a real settings file holding a token, and asserts the
+  refusal names the path and quotes back none of the contents — the bound is the shape of the
+  parsed JSON rather than where the file is, which is narrower than a path check and does not
+  make a theme importable only from inside a checkout. `session-manager`'s
+  `terminal_profile.rs` round-trips a profile with its environment and its appearance through
+  a real file, asserts a malformed one is reported with the parser's position and *no*
+  bootstrap, and asserts the file is written `0600` — a profile's environment is where a
+  hand-added token ends up.
+- **Every colour that ships, measured rather than described.** `design/contrast.test.ts`
+  implements WCAG 2.1 from the standard's own definitions and measures nineteen pairs in each
+  of the fifteen themes. It found the one thing review had not: `tervin-contrast`'s note
+  claimed AAA "for body text" while its dimmest ANSI grey measured 6.52, which is AA — the
+  note now names the two colours the claim is about. The floors (12.20 primary, 4.51
+  secondary) and the single palette entry below AA large (nocturne's `brightBlack`, 2.90) are
+  written as expected values, so the list failing because it *grew* is the point of it.
+- **A real PTY for the colour-scheme report.** `tervin-app/tests/system_color_scheme.rs`
+  drives a program that enables DEC mode 2031 and asserts the report arrives, that a program
+  which never subscribed is written nothing, and that the same answer twice is sent once. It
+  also reads `tauri.conf.json` and fails if the main window pins its theme again: that pin
+  made `window.theme()` answer Dark for ever, which would have made the whole "follow the
+  system" setting a control that does nothing.
+- **The real accelerator parser for every chord the recorder can produce.**
+  `tervin-app/tests/global_hotkey.rs` reads the key table out of `ui/src/lib/keymap.ts`,
+  derives the letters, digits and F-keys the same way the UI does, and puts all sixteen
+  modifier combinations on each through the `Shortcut` parser that registers them. A key name
+  TypeScript is happy to emit and the parser has never heard of now fails a test rather than
+  a hotkey.
+- **Two halves of the appearance work are observed by nothing in this repository**, and both
+  are named on the boxes that cover them rather than left implied. Nothing here can change
+  macOS's appearance, so the link between the system moving and Tervin hearing about it is
+  `MANUAL-TEST.md` §9c and is unverified until those boxes are ticked. And nothing here
+  registers a global chord — that needs a window server — so `a_fresh_workspace_registers_no_hotkey`
+  asserts the default is unset and `MANUAL-TEST.md` §9f is the whole of the rest. Even by
+  hand, one claim stays out of reach: the system *accepting* a registration is not proof the
+  chord is delivered, since a combination the window server keeps can be accepted and then
+  swallowed. The interface says "registered with the system", never "working".
 - **The shipped `claude` binary itself** for the instruction-file readership table. Which
   files a runtime reads is a claim about someone else's software, so it was read out of the
   binary rather than taken from documentation. The table then exists twice, in Rust and in
@@ -827,6 +882,14 @@ scenario land in `artifacts/e2e/screenshots/` and are worth a look, but a pictur
 evidence for you rather than an assertion: nothing in the suite compares one frame to
 another, and §2 says what a visual suite would need and where it is scheduled.*
 
+The three appearance boxes here are the short form. `MANUAL-TEST.md` §9a is the long one —
+theme by theme with the whole ANSI palette on screen, the light themes read for whether
+colour is still state rather than decoration, and the tab strip on four sides with the
+explorer beside it — and its §9b to §9f carry the rest of what the appearance work added:
+writing a theme, following the system setting, terminal profiles, launch configurations and
+the global hotkey, each saying which tests cover it. Nothing here restates their reasoning,
+and ticking these three is not ticking those.
+
 - [ ] Scroll three screens up in a long build log. A header pins the command that produced
       it. Scroll back down and it disappears.
 - [ ] Open `vim`. The header does not appear over it.
@@ -848,8 +911,12 @@ another, and §2 says what a visual suite would need and where it is scheduled.*
       gets expanded. Double-click by word and triple-click by line are xterm's own and
       unchanged.)*
 - [ ] Switch theme while `vim` or a TUI is running. A program that subscribes to colour-scheme
-      changes restyles itself.
-- [ ] Settings, all 15 themes. Every one is legible, including the light ones.
+      changes restyles itself. The same thing driven by the *operating system* rather than by
+      hand — "follow the system light/dark setting" — is its own pass, in
+      `MANUAL-TEST.md` §9c, because nothing in this repository can toggle macOS's appearance.
+- [ ] Settings, all 15 themes. Every one is legible, including the light ones. *The contrast
+      each one measures is asserted in `design/contrast.test.ts`; legibility is not a ratio,
+      which is why this box stays.*
 - [ ] Tab strip on each of the four sides. Nothing overlaps.
 - [ ] `⌘=` / `⌘-` / `⌘0` for font size.
 - [ ] Toggle the file explorer, click a file, its path is typed into the pane.

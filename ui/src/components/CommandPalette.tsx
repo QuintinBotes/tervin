@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { keymapFor } from "../lib/keymap";
-import { useWorkspace, type Surface } from "../lib/store";
+import { defaultPaneFields, useWorkspace, type Surface } from "../lib/store";
 import { writeToPane } from "./TerminalPane";
 
 interface Entry {
@@ -81,15 +81,22 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       hint: chord("pane.new"),
       run: onNewPane,
     });
-    const freshPane = () => ({
-      id: crypto.randomUUID(),
-      title: "Shell",
-      cwd: s.environment?.project_root ?? ".",
-      threadId: null,
-      exited: false,
-      exitCode: null,
-      bell: false,
-    });
+    // The same pane `⌘D` produces, down to the default terminal profile: a split from
+    // the palette and a split from the keyboard opening different terminals would be
+    // one feature with two answers.
+    const freshPane = () => {
+      const profile = defaultPaneFields(s);
+      return {
+        id: crypto.randomUUID(),
+        title: "Shell",
+        ...profile,
+        cwd: profile.cwd ?? s.environment?.project_root ?? ".",
+        threadId: null,
+        exited: false,
+        exitCode: null,
+        bell: false,
+      };
+    };
     // Discoverable here as well as in the Deck, because until now the only way to
     // start a Thread was to notice the Send button had renamed itself.
     out.push({
@@ -103,6 +110,20 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         s.setInspectorTab("thread");
       },
     });
+    // One entry per named terminal, so opening a profile is a search rather than a
+    // trip through Settings. Nothing is added when the user has none.
+    for (const profile of s.terminalProfiles?.profiles ?? []) {
+      out.push({
+        id: `terminal.profile.${profile.id}`,
+        label: `New pane · ${profile.name}`,
+        category: "Terminal profiles",
+        hint:
+          s.terminalProfiles?.default_profile === profile.id
+            ? "default for new panes"
+            : undefined,
+        run: () => void s.launchTerminalProfile(profile.id),
+      });
+    }
     out.push({
       id: "commands.history",
       label: "Command history",

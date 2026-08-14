@@ -846,6 +846,30 @@ kbd {
   }
 }
 
+/* ------------------------------------------------------------ pane dimming */
+
+/*
+ * The fade an inactive pane's dim layer makes when focus moves.
+ *
+ * Only the transition lives here. `PaneTree` styles its boxes inline throughout, and
+ * the rest of this layer — where it sits, what colour it is, how far it goes — is
+ * decided per pane from the appearance record, which no stylesheet can read.
+ *
+ * Unlike `bell-pulse` above, this needs no `prefers-reduced-motion: no-preference`
+ * guard, and the difference is worth stating because the two sit thirty lines apart.
+ * The bell's animation ends on a *transparent* border, so collapsing it to 0.01ms
+ * leaves nothing to see and the mark has to be declared outside the guard. This
+ * transition ends on a state the layer then holds: collapsed, the pane simply arrives
+ * dimmed at once, which is exactly what somebody who asked for reduced motion wants.
+ * So the blanket rule under "motion" is the whole of the answer here.
+ *
+ * `--motion-fast` because three panes changing luminance together is a large change to
+ * make instantly, and this is the shortest rung that still reads as a fade.
+ */
+.pane-dim {
+  transition: opacity var(--motion-fast) var(--ease);
+}
+
 /* ------------------------------------------------------------- tab close */
 
 /*

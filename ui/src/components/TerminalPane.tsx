@@ -61,7 +61,13 @@ import { ImageAddon } from "@xterm/addon-image";
 import "@xterm/xterm/css/xterm.css";
 
 import * as api from "../lib/api";
-import { describeError, overlayOpen, useWorkspace, type Appearance } from "../lib/store";
+import {
+  describeError,
+  overlayOpen,
+  paneAppearance,
+  useWorkspace,
+  type Appearance,
+} from "../lib/store";
 import {
   KIND_NOUNS,
   expandSelection,
@@ -196,6 +202,23 @@ const BELL_PULSE_MS = 180;
  * chime.
  */
 const BELL_TONE_SECONDS = 0.09;
+
+/**
+ * How long a command stored with a launch configuration waits for a prompt.
+ *
+ * A login shell that sources a large `.zshrc` — nvm, a version manager, a completion
+ * cache being rebuilt — regularly takes a second or two to draw its first prompt, and a
+ * cold machine takes longer, so anything under a few seconds would report a shell that
+ * was simply slow. Five seconds is well past that, which makes a prompt that has not
+ * arrived by then a shell that does not report one at all: bash whose rc files set
+ * `PS1` after Tervin's hook appended the marker to it, or a program started in place of
+ * a shell.
+ *
+ * It is a deadline for *reporting*, never for writing. What happens on expiry is a
+ * sentence naming the command, because typing it blind is the one outcome that could
+ * put a stored line somewhere the user cannot see it — see `typeStoredCommand`.
+ */
+export const PROMPT_WAIT_MS = 5000;
 
 /**
  * One audio context for the process, built the first time a bell is actually heard.
@@ -713,6 +736,27 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   // host: marking the host would put the line inside the padding, across the output.
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const appearance = useWorkspace((s) => s.appearance);
+  // What this pane is drawn with, which is not always what the picker says twice over:
+  // with "follow the system" on, the theme is whichever half the system is on, and a
+  // pane opened from a terminal profile can override the theme and the font on top of
+  // that. Subscribed field by field — three primitives — so zustand's identity
+  // comparison is the right one and this re-renders only when one of them moves.
+  const themeId = useWorkspace(
+    (s) => paneAppearance(s.appearance, s.systemAppearance, s.panes[paneId]).themeId,
+  );
+  const fontFamily = useWorkspace(
+    (s) => paneAppearance(s.appearance, s.systemAppearance, s.panes[paneId]).fontFamily,
+  );
+  const fontSize = useWorkspace(
+    (s) => paneAppearance(s.appearance, s.systemAppearance, s.panes[paneId]).fontSize,
+  );
+  // The registry the three above are resolved *against*, subscribed to for its identity
+  // rather than for anything read out of it. Saving an edit in the theme editor leaves
+  // `themeId` exactly where it was and changes what that id resolves to, so a pane keyed
+  // on the id alone keeps the old palette for ever. Replaced wholesale by
+  // `registerCustomThemes`, never mutated, so identity is the right comparison — and it
+  // moves on a save, a delete and the startup load, none of which is a per-frame event.
+  const themeRegistry = useWorkspace((s) => s.customThemes);
   const cwd = useWorkspace((s) => s.panes[paneId]?.cwd);
   const threadId = useWorkspace((s) => s.panes[paneId]?.threadId ?? null);
   const program = useWorkspace((s) => s.panes[paneId]?.program ?? null);
@@ -764,6 +808,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   // without needing to be rebuilt when settings change.
   const appearanceRef = useRef(appearance);
   appearanceRef.current = appearance;
+  // Same reason: the mount effect below builds the terminal once and would otherwise
+  // close over whichever appearance was in force on first render.
+  const themeIdRef = useRef(themeId);
+  themeIdRef.current = themeId;
+  const fontRef = useRef({ fontFamily, fontSize });
+  fontRef.current = { fontFamily, fontSize };
 
   // Same reason, for the one listener that has to make this pane the active one
   // itself. The mount effect runs once per pane and would otherwise close over
@@ -819,11 +869,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         allowProposedApi: true,
         cursorBlink: a.cursorBlink,
         cursorStyle: a.cursorStyle,
-        fontFamily: a.fontFamily,
-        fontSize: a.fontSize,
+        // From the resolved pair rather than from `a`: a pane opened from a profile
+        // that names a font is built with it, instead of being built with the
+        // workspace's and corrected a microtask later.
+        fontFamily: fontRef.current.fontFamily,
+        fontSize: fontRef.current.fontSize,
         lineHeight: a.lineHeight,
         scrollback: a.scrollback,
-        theme: toXtermTheme(findTheme(a.themeId)),
+        theme: toXtermTheme(findTheme(themeIdRef.current)),
         convertEol: false,
         macOptionIsMeta: true,
         rightClickSelectsWord: false,
@@ -1497,6 +1550,32 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       },
     );
 
+    /**
+     * How long a stored command waits for a prompt to be typed at.
+     *
+     * Cleared by the first OSC 133;B, and on expiry the command is reported rather than
+     * written — a shell that has not reported a prompt is a shell Tervin cannot see the
+     * command line of, so it cannot tell a `$` from `Password:`.
+     *
+     * Started here, with the terminal, rather than when the spawn answers: the wait the
+     * user experiences begins when the pane appears, and the round trip that starts the
+     * shell is part of what they are waiting through.
+     */
+    let promptWait: ReturnType<typeof setTimeout> | null =
+      useWorkspace.getState().panes[paneId]?.pendingCommand
+        ? setTimeout(() => {
+            promptWait = null;
+            const stored = useWorkspace.getState().panes[paneId]?.pendingCommand;
+            if (!stored || handles.disposed) return;
+            useWorkspace.getState().clearPendingCommand(paneId);
+            pushNotice(
+              `The shell in “${useWorkspace.getState().panes[paneId]?.title ?? paneId}” has ` +
+                `not reported a prompt, so the command saved with this pane was not typed ` +
+                `into it: ${stored}`,
+            );
+          }, PROMPT_WAIT_MS)
+        : null;
+
     // The shell in this pane finishing a prompt, through its own OSC 133;B.
     //
     // Read out of the byte stream rather than out of a backend event, and the position
@@ -1539,8 +1618,33 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       marker.onDispose(() => {
         if (handles.prompt === at) handles.prompt = null;
       });
+      typeStoredCommand();
       return false;
     });
+
+    /**
+     * A command a launch configuration saved with this pane, put on the prompt.
+     *
+     * Typed, never sent. The stored line was written when the arrangement was saved and
+     * is read back on a machine that has moved on, so the last look at it belongs to
+     * the person about to press Return — which is also why it goes onto a *prompt*
+     * rather than into the PTY the moment the shell starts: bytes written before the
+     * shell reads would land in whatever asks first, and a passphrase prompt is one of
+     * the things that can ask first.
+     *
+     * Cleared from the record before the write, so a second prompt arriving in the same
+     * chunk cannot type it twice.
+     */
+    function typeStoredCommand() {
+      const stored = useWorkspace.getState().panes[paneId]?.pendingCommand;
+      if (!stored) return;
+      if (promptWait !== null) {
+        clearTimeout(promptWait);
+        promptWait = null;
+      }
+      useWorkspace.getState().clearPendingCommand(paneId);
+      writeToPane(paneId, stored);
+    }
 
     // A program in this pane asking to write the system clipboard, through OSC 52.
     //
@@ -1638,6 +1742,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // the terminal, and a pane being moved keeps its terminal. Disposing it here is
       // what stops a re-mount from stacking a second handler on the same instance.
       promptHandler.dispose();
+      // The pane may only be moving, and the mount on the other side starts its own.
+      // Left running, this one would report a command the new mount is still waiting to
+      // type.
+      if (promptWait !== null) clearTimeout(promptWait);
       void clipboardUnlisten.then((un) => un());
       void clipboardReadUnlisten.then((un) => un());
       void exitUnlisten.then((un) => un());
@@ -1680,10 +1788,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const handles = handlesByPane.get(paneId);
     const host = hostRef.current;
     if (!handles || !host) return;
-    applyAppearance(handles.term, appearance);
+    applyAppearance(handles.term, appearance, { themeId, fontFamily, fontSize });
     // A font change alters cell size, so the grid has to be remeasured.
     safeFit(handles, host);
-  }, [paneId, appearance]);
+    // `themeRegistry` is not read here: it is what `applyAppearance` resolves `themeId`
+    // through, so an edit to a custom theme has to re-run this even though every other
+    // value is unchanged.
+  }, [paneId, appearance, themeId, fontFamily, fontSize, themeRegistry]);
 
   // Focus follows the active pane — but never while something is layered over the
   // workspace. A pane holding focus under a dialog sends the dialog's keystrokes to
@@ -2294,11 +2405,19 @@ async function openThroughHost(
   }
 }
 
-function applyAppearance(term: Terminal, a: Appearance): void {
-  const theme = findTheme(a.themeId);
+function applyAppearance(
+  term: Terminal,
+  a: Appearance,
+  pane: { themeId: string; fontFamily: string; fontSize: number },
+): void {
+  // The theme and the font travel separately from the record they usually come out of,
+  // because they do not always come out of it: sync decides the theme from the pair and
+  // the observed system, and a terminal profile can override either on one pane. Only
+  // the caller inside React can see all of that, so it resolves and this applies.
+  const theme = findTheme(pane.themeId);
   term.options.theme = toXtermTheme(theme);
-  term.options.fontFamily = a.fontFamily;
-  term.options.fontSize = a.fontSize;
+  term.options.fontFamily = pane.fontFamily;
+  term.options.fontSize = pane.fontSize;
   term.options.lineHeight = a.lineHeight;
   term.options.cursorStyle = a.cursorStyle;
   term.options.cursorBlink = a.cursorBlink;
