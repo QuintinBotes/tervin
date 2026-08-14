@@ -127,17 +127,44 @@ impl CodexNormalizer {
                 // Only when Codex actually reported usage. A cost event with zeroes reads
                 // as "this turn was free", which is a different claim from "not reported".
                 if let Some(usage) = usage {
+                    // Codex counts the cached prefix *inside* `input_tokens`; Anthropic
+                    // counts it beside them, and `CostSnapshot`'s four token fields are
+                    // the Anthropic shape — disjoint, so that a reader adding them up
+                    // gets tokens processed rather than one bucket twice. The cached
+                    // prefix therefore comes out of the input count here, which is the
+                    // same `non_cached_input` codex-rs computes for its own display.
+                    // `saturating_sub` rather than `-`: a cached count larger than the
+                    // input count is not a shape Codex has produced, and if a release
+                    // ever does produce it the honest answer is zero fresh input, not a
+                    // number in the exabytes.
+                    let cached = usage.cached_input_tokens;
+                    let fresh_input = match (usage.input_tokens, cached) {
+                        (Some(total), Some(cached)) => Some(total.saturating_sub(cached)),
+                        // No input count to take it out of: reporting the cache read on
+                        // its own says what was observed and invents nothing.
+                        (input, _) => input,
+                    };
                     out.push(self.event(
-                        format!(
-                            "{} in, {} out",
-                            usage.input_tokens.unwrap_or(0),
-                            usage.output_tokens.unwrap_or(0)
-                        ),
+                        match cached {
+                            // The same numbers as the snapshot, so a timeline row and
+                            // the status rail cannot describe one turn two ways.
+                            Some(cached) if cached > 0 => format!(
+                                "{} in, {} cache read, {} out",
+                                fresh_input.unwrap_or(0),
+                                cached,
+                                usage.output_tokens.unwrap_or(0)
+                            ),
+                            _ => format!(
+                                "{} in, {} out",
+                                fresh_input.unwrap_or(0),
+                                usage.output_tokens.unwrap_or(0)
+                            ),
+                        },
                         EventPayload::CostUpdated {
                             snapshot: tervin_core::events::CostSnapshot {
-                                input_tokens: usage.input_tokens,
+                                input_tokens: fresh_input,
                                 output_tokens: usage.output_tokens,
-                                cache_read_tokens: usage.cached_input_tokens,
+                                cache_read_tokens: cached,
                                 cache_write_tokens: None,
                                 // Codex reports tokens, not money. Deriving a figure from
                                 // a price list that changes would be worse than none.
@@ -919,13 +946,47 @@ mod tests {
         assert_eq!(kinds(&events), vec!["cost.updated", "thread.completed"]);
         match &events[0].payload {
             EventPayload::CostUpdated { snapshot } => {
-                assert_eq!(snapshot.input_tokens, Some(1200));
+                assert_eq!(snapshot.input_tokens, Some(300));
                 assert_eq!(snapshot.cache_read_tokens, Some(900));
                 // Codex reports tokens, never money.
                 assert_eq!(snapshot.total_cost_usd, None);
             }
             other => panic!("expected cost.updated, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn the_cached_prefix_is_not_counted_as_input_as_well() {
+        // Codex's 1,200 input tokens *include* the 900 it served from cache, so a reader
+        // adding `CostSnapshot`'s token fields up — which the status rail does, and which
+        // `CostSnapshot` documents as safe — must arrive at the 1,540 this turn processed
+        // and not at 2,440. This is the whole of the difference between the two token
+        // vocabularies, and it is the adapter's job rather than the reader's.
+        let mut n = normalizer();
+        let events =
+            n.line(r#"{"type":"turn.completed","usage":{"input_tokens":1200,"output_tokens":340,"cached_input_tokens":900}}"#);
+        let EventPayload::CostUpdated { snapshot } = &events[0].payload else {
+            panic!("expected cost.updated, got {:?}", events[0].payload);
+        };
+        let processed = snapshot.input_tokens.unwrap_or(0)
+            + snapshot.output_tokens.unwrap_or(0)
+            + snapshot.cache_read_tokens.unwrap_or(0)
+            + snapshot.cache_write_tokens.unwrap_or(0);
+        assert_eq!(processed, 1540);
+        // And the timeline row says the same thing the sum does, rather than repeating
+        // Codex's overlapping figures beside a corrected snapshot.
+        assert_eq!(events[0].summary, "300 in, 900 cache read, 340 out");
+
+        // No cached prefix: the input count is Codex's own, untouched.
+        let mut n = normalizer();
+        let events = n
+            .line(r#"{"type":"turn.completed","usage":{"input_tokens":1200,"output_tokens":340}}"#);
+        let EventPayload::CostUpdated { snapshot } = &events[0].payload else {
+            panic!("expected cost.updated, got {:?}", events[0].payload);
+        };
+        assert_eq!(snapshot.input_tokens, Some(1200));
+        assert_eq!(snapshot.cache_read_tokens, None);
+        assert_eq!(events[0].summary, "1200 in, 340 out");
     }
 
     #[test]

@@ -23,7 +23,7 @@ import {
   type EditResult,
   type VimMode,
 } from "../lib/editing";
-import { toneForState } from "../App";
+import { borderForKind, threadStatus } from "../lib/threadstate";
 import { PathComplete } from "./PathComplete";
 
 export function ThreadPanel() {
@@ -252,6 +252,9 @@ export function ThreadPanel() {
 
   const caps = thread?.capabilities;
   const perms = thread?.permissions;
+  // The same derivation the Deck, the Plan surface and the status rail call, so the
+  // header cannot disagree with any of them about what this Thread is doing.
+  const status = thread ? threadStatus(thread, s.pendingApprovals) : null;
 
   /**
    * Where the work is, or will be.
@@ -283,9 +286,9 @@ export function ThreadPanel() {
           gap: "var(--sp-2)",
         }}
       >
-        {thread ? (
+        {thread && status ? (
           <>
-            <span className={`dot dot-${toneForState(thread.state)}`} />
+            <span className={`dot dot-${status.tone}`} />
             <span className="col grow truncate" style={{ gap: 0, minWidth: 0 }}>
               <span className="truncate" title={thread.title}>
                 {thread.title}
@@ -300,8 +303,13 @@ export function ThreadPanel() {
                 </span>
               )}
             </span>
-            <span className={`meta tone-${toneForState(thread.state)}`}>
-              {thread.state.replace(/_/g, " ")}
+            <span
+              className={`meta tone-${status.tone}`}
+              data-testid="thread-header-state"
+              title={status.note ?? undefined}
+            >
+              {status.label}
+              {!status.enforceable && " · observed"}
             </span>
             {thread.info?.running && (
               <button
@@ -1274,15 +1282,6 @@ function describeAttachment(attachment: Record<string, unknown>): string {
   }
   if (kind === "block") return `block · ${String(attachment.command ?? "")}`;
   return kind;
-}
-
-function borderForKind(kind: string): string {
-  if (kind.startsWith("permission")) return "var(--tervin-amber)";
-  if (kind === "thread.failed" || kind.includes("denied")) return "var(--tervin-red)";
-  if (kind === "thread.completed" || kind === "test.completed") return "var(--tervin-green)";
-  if (kind.startsWith("command") || kind.startsWith("patch") || kind.startsWith("plan"))
-    return "var(--tervin-accent)";
-  return "var(--tervin-line)";
 }
 
 /**

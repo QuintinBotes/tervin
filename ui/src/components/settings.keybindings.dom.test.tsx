@@ -381,10 +381,10 @@ describe("resetting a binding", () => {
     const about = view.getByTestId("settings-nav-about").parentElement!.parentElement!;
     expect(about.textContent).toContain(formatChord("mod+shift+j"));
     // The label comes from the same binding, so the pair cannot drift apart either.
-    expect(about.textContent).toContain("Toggle Agents surface");
-    // And the label this row carried while ⌘B switched the workspace to Agents is gone
-    // from the one list a user reads to find out what the chords are.
-    expect(about.textContent).not.toContain("Toggle inspector");
+    expect(about.textContent).toContain("Toggle context inspector");
+    // And the label this row carried while ⌘B switched the workspace to Agents — the
+    // honest label for the chord as it was then — is gone with the behaviour.
+    expect(about.textContent).not.toContain("Toggle Agents surface");
     // ⌘I was the literal, and it is bound to nothing at all.
     expect(about.textContent).not.toContain(formatChord("mod+i"));
   });

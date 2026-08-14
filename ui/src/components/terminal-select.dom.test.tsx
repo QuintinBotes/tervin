@@ -291,3 +291,51 @@ describe("The context menu on a recognised kind", () => {
     expect(queryByRole("menuitem", { name: "Select all" })).not.toBeNull();
   });
 });
+
+/**
+ * The one item in this menu that leaves the terminal.
+ *
+ * It used to reach the Agents surface through `setInspectorTab("thread")` — a name
+ * from the rail-and-inspector model, resolved to a surface a thousand lines away in
+ * the store. The call now says where it is going, and this is what stops that from
+ * being a rename: the claim is that a selection made in the pane arrives in the
+ * composer *and* that the composer is on screen when it does.
+ */
+describe("sending a selection from a pane to an agent", () => {
+  it("stages_what_was_selected_and_shows_the_surface_the_composer_is_on", async () => {
+    // The terminal surface, which is where the gesture is performed from and the only
+    // starting point that can tell navigation apart from doing nothing.
+    useWorkspace.setState({ surface: "terminal", stagedAttachments: [] });
+    const { container, getByRole } = await openPaneShowing(LINE);
+
+    // A selection the terminal actually holds, made with the pane's own gesture. The
+    // menu reads `getSelection()` off the live terminal, so a string written into the
+    // store instead would leave that read untested.
+    optionClick(container, LINE.indexOf("main"));
+    expect(selectionInPane(PANE)).toBe("src/main.rs:42:8");
+
+    fireEvent.contextMenu(
+      container.querySelector(".terminal-surface")!,
+      cellCentre(LINE.indexOf("main")),
+    );
+    fireEvent.click(getByRole("menuitem", { name: "Send selection to agent" }));
+
+    // Both halves, because either alone is a silent failure: staging without switching
+    // puts the attachment on a surface nobody is looking at, and switching without
+    // staging drops the selection on the way.
+    expect(useWorkspace.getState().surface).toBe("agents");
+    expect(useWorkspace.getState().stagedAttachments).toEqual([
+      { kind: "selection", text: "src/main.rs:42:8" },
+    ]);
+  });
+
+  it("offers_nothing_to_send_when_the_pane_has_no_selection", async () => {
+    // The absence is the decision. An enabled item that stages an empty string would
+    // switch surface and attach nothing, which reads as the feature being broken.
+    const { container, queryByRole } = await openPaneShowing(LINE);
+
+    fireEvent.contextMenu(container.querySelector(".terminal-surface")!, cellCentre(0));
+
+    expect(queryByRole("menuitem", { name: "Send selection to agent" })).toBeNull();
+  });
+});

@@ -8,7 +8,7 @@
 
 import * as api from "../lib/api";
 import { useKeymap, useWorkspace } from "../lib/store";
-import { toneForState } from "../App";
+import { threadStatus } from "../lib/threadstate";
 import { abbreviatePath } from "./ThreadPanel";
 
 export function AgentDeck() {
@@ -32,7 +32,7 @@ export function AgentDeck() {
         className="btn btn-xs"
         onClick={() => {
           s.startNewThread();
-          s.setInspectorTab("thread");
+          s.setSurface("agents");
         }}
         title={
           newThreadChord
@@ -65,13 +65,17 @@ export function AgentDeck() {
       {threads.map((t) => {
         const last = [...t.events].reverse().find((e) => e.payload.type !== "thread.state");
         const profile = s.agents?.profiles.find((p) => p.id === t.profileId);
+        // Derived per row, per render. The Deck is the surface most likely to be
+        // looking at a Thread nobody has selected, which is exactly where a state
+        // written down at insert time would go quietly stale.
+        const status = threadStatus(t, s.pendingApprovals);
         return (
           <button
             key={t.id}
             className="row"
             onClick={() => {
               s.setActiveThread(t.id);
-              s.setInspectorTab("thread");
+              s.setSurface("agents");
             }}
             style={{
               width: "100%",
@@ -82,7 +86,7 @@ export function AgentDeck() {
               background: t.id === s.activeThreadId ? "var(--tervin-raised)" : "transparent",
             }}
           >
-            <span className={`dot dot-${toneForState(t.state)}`} />
+            <span className={`dot dot-${status.tone}`} />
             <span className="col truncate" style={{ width: 150, flex: "none", gap: 0 }}>
               <span className="truncate" title={t.title}>
                 {t.title}
@@ -100,10 +104,26 @@ export function AgentDeck() {
             <span className="meta" style={{ width: 118, flex: "none" }}>
               {profile?.name ?? t.runtimeId}
             </span>
-            <span className={`meta tone-${toneForState(t.state)}`} style={{ width: 132, flex: "none" }}>
-              {t.state.replace(/_/g, " ")}
+            {/* `minWidth` rather than the fixed 132 this column used to have: the rows
+                still line up on it, and a Thread that also has to say `· observed`
+                takes the extra width from the summary beside it. Left fixed, the
+                marker would overrun the next column — and it is the half of this a
+                reader cannot infer from anything else on the row. */}
+            <span
+              className={`meta tone-${status.tone}`}
+              style={{ minWidth: 132, flex: "none" }}
+              data-testid="deck-thread-state"
+              title={status.note ?? undefined}
+            >
+              {status.label}
+              {!status.enforceable && " · observed"}
             </span>
             <span className="meta truncate grow">{last?.summary ?? "—"}</span>
+            {/* Not the same claim as `· observed` beside the state, and not a
+                duplicate of it: this is about the session — the runtime gates its own
+                tool calls and Tervin sees the outcome — while the marker is about the
+                state on this row. They differ whenever Tervin is holding a request it
+                can answer for a session it does not otherwise gate. */}
             {t.info?.permissions && !t.info.permissions.tervin_can_intercept && (
               <span className="chip meta" title={t.info.permissions.explanation}>
                 provider-gated

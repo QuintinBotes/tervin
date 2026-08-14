@@ -2782,6 +2782,27 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       style={{
         background: "var(--tervin-terminal-bg)",
         padding: "var(--sp-3)",
+        // The well: zone 3's subject, and a bounded region rather than a patch of the
+        // same colour as the chrome around it. The border and the corner are what make
+        // it one — the *colour* relationship is not touched here, because the default
+        // theme puts `terminalBg` a step lighter than the app background and making the
+        // well the darkest surface on screen is a palette change spec 20.5 owns.
+        //
+        // One well per pane, which is what "one scroll container per pane" means when a
+        // tab is split: each pane is bounded on its own and the divider between two of
+        // them separates two wells rather than cutting one in half.
+        //
+        // `--tervin-line` rather than the `--tervin-raised` DESIGN.md gives boundaries
+        // between regions, because it is also the fill `TerminalSurface` paints behind
+        // the panes — so the sliver of it the corner reveals reads as a continuation of
+        // this border instead of as a hole at each corner. Spec 20.5 owns the palette
+        // and the `--wellLine` name the design brief uses for it.
+        //
+        // `overflow: hidden` below is what makes the corner cut anything — without it
+        // xterm's rows paint straight through the curve. It was already here for its own
+        // reasons, so this is a dependency worth naming rather than a line to remove.
+        borderRadius: "var(--radius-panel)",
+        border: "1px solid var(--tervin-line)",
         minHeight: 0,
         minWidth: 0,
         overflow: "hidden",
@@ -3339,7 +3360,9 @@ function ContextMenu({
     items.push({
       label: "Send selection to agent",
       run: () => {
-        s.setInspectorTab("thread");
+        // The composer is on the Agents surface, so staging without switching would
+        // attach the selection somewhere the user cannot see it.
+        s.setSurface("agents");
         s.stageAttachment({ kind: "selection", text: state.selection });
       },
     });

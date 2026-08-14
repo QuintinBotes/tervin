@@ -225,8 +225,10 @@ describe("Keymap", () => {
       "pane.zoom",
       "palette.open",
       "search.open",
+      // ⌘B. The activity rail's own toggle was listed beside it until the rail was
+      // deleted; an id in this list is a promise that the action exists, so it left
+      // when the thing it named did.
       "inspector.toggle",
-      "rail.toggle",
       "block.next",
       "block.prev",
       "agent.profile",

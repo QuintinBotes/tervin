@@ -145,15 +145,15 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
 
   // Workspace.
   //
-  // Both ids name parts of an earlier three-column model — a rail down the side and an
-  // inspector beside the terminal — that `Surface` replaced, and the labels said so for
-  // longer than the things existed: ⌘B read "Toggle inspector" while switching the whole
-  // workspace to Agents, which is a printed instruction to expect a panel and get a
-  // different screen. The labels are what a person reads and they now say what the chord
-  // does; the ids stay because a user's stored override names an action by id, and
-  // renaming one would silently orphan the chord they chose to fix a word nobody sees.
-  { id: "inspector.toggle", label: "Toggle Agents surface", keys: "mod+b", when: "global" },
-  { id: "rail.toggle", label: "Toggle Review surface", keys: "mod+shift+b", when: "global" },
+  // ⌘B is the context inspector, which is what `docs/DESIGN.md`'s keyboard table has
+  // always said it was and what this id has always been called. For a while it was
+  // neither: there was no inspector, so the chord switched the workspace to Agents and
+  // the label was rewritten to admit it. Zone 4 exists now and the chord means it again.
+  //
+  // ⇧⌘B, the activity rail's own toggle, was beside this and is gone with the rail it
+  // named. A user who rebound it keeps their chord in `mergeBindings`' orphan list
+  // rather than having it silently dropped, and Settings offers to remove it.
+  { id: "inspector.toggle", label: "Toggle context inspector", keys: "mod+b", when: "global" },
   { id: "settings.open", label: "Settings", keys: "mod+,", when: "global" },
 
   // Surfaces, numbered in the order the switcher shows them.
@@ -347,7 +347,6 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "keybindings.reference": { where: "window" },
   "overlay.close": { where: "window" },
   "inspector.toggle": { where: "window" },
-  "rail.toggle": { where: "window" },
   "input.broadcast": { where: "window" },
   "scrollback.vi": { where: "window" },
   "settings.open": { where: "window" },
@@ -363,14 +362,21 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   // `window` while `runAction` only switched surface — under a sheet that is already
   // covering the screen, so the chord consumed the keystroke, redrew what was behind
   // the dialog, and left the request pending with nothing said.
+  //
+  // The reason had to be rewritten when the request stopped always being under a sheet.
+  // It said the sheet is "in front of you and holding the keyboard whenever there is
+  // one", which is exactly what `Answer in the inspector` makes untrue: the sheet steps
+  // aside, the terminal keeps the keyboard, and the request is pending in a 330px card.
+  // Read in Settings → Keyboard, that sentence would have described a dialog that is not
+  // on screen — a disclosure about the gate that is wrong about where the gate is.
   "agent.approve": {
     where: "none",
     reason:
       "Nothing dispatches it, and the chord does nothing. A pending request is " +
-      "answered in the approval sheet, which is already in front of you and holding " +
-      "the keyboard whenever there is one — and answering it is five decisions, not " +
-      "one: deny, run an edited command, or approve once, for this workspace, or for " +
-      "this task. A chord would have to pick one of them without saying which.",
+      "answered where it is shown — the approval sheet, or the inspector's thread " +
+      "card once you have moved it there — and answering it is several decisions, " +
+      "not one: deny, run an edited command, or approve once, for this workspace, or " +
+      "for this task. A chord would have to pick one of them without saying which.",
   },
   "agent.stop": { where: "window" },
   "agent.mode": {

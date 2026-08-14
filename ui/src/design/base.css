@@ -76,10 +76,58 @@
   --h-28: 28px;
 
   /* Chrome geometry. */
-  --topbar-h: 42px;
+  /*
+   * 44, not the 42 this shipped at. The top bar is Paper Chrome's zone 1 and it now
+   * carries the surface navigation as well as the identity button, so the two extra
+   * pixels are what puts a 26px nav item and its 2px underline inside the bar with
+   * clear space above and below rather than touching both edges. No surface may
+   * change it: a bar that changes height between surfaces reflows the terminal
+   * underneath every time you switch.
+   */
+  --topbar-h: 44px;
+  /*
+   * Zone 2's inset, and the gutter between the zones sitting inside it.
+   *
+   * One number doing both jobs, which is Paper Chrome's and is the point of it: the
+   * gutter between the terminal canvas and the inspector reads exactly like the gutter
+   * between the canvas and the window, so the two zones sit side by side in one field
+   * rather than one of them being inside a frame the other is outside of.
+   *
+   * 14 is not on the 4px spacing scale above, deliberately — it is a chrome measurement
+   * like `--topbar-h`, not a gap between controls, and rounding it to `--sp-7` would
+   * silently move the width at which the inspector stops fitting. Spec 20 verifies it
+   * against the reference build and is where it changes.
+   *
+   * Read it rather than writing 14 again: spec 15.8 measures its threshold as the window
+   * minus the inspector, minus two of these for the padding and one more for the gap.
+   */
+  --surface-pad: 14px;
+  /*
+   * Zone 4, the context inspector.
+   *
+   * Paper Chrome's 330, and it is the width of the content rather than a round number:
+   * a permission card has to hold a command, a risk chip and two decisions on lines
+   * that do not wrap mid-word, and a changed-file row has to hold enough of a path to
+   * tell two files in the same directory apart. Narrower and both wrap; wider and the
+   * terminal beside it loses columns for space this column does not use.
+   *
+   * A token rather than a literal because spec 15.8 measures its force-close threshold
+   * from it — this width, plus two `--surface-pad`s and one more for the gap, is what
+   * the window has to have before the terminal drops under 80 columns.
+   */
+  --inspector-w: 330px;
   --tabstrip-h: 29px;
   --panelheader-h: 38px;
-  --statusrail-h: 25px;
+  /*
+   * Zone 5, the status rail.
+   *
+   * Paper Chrome's 26, and one pixel taller than the 25 it was for a reason that is
+   * visible rather than arithmetic: the rail is the only zone with a fill of its own,
+   * so it reads as a floor rather than as more surface, and 11.5px metadata sitting in
+   * 25px of filled band leaves 6.75px above and below — half a pixel off centre once
+   * the 1px top rule is counted. 26 divides evenly around the rule.
+   */
+  --statusrail-h: 26px;
   /*
    * The keybinding hint bar, which sits on top of the status rail when it is asked
    * for. A rung docs/DESIGN.md's chrome list does not have yet — it names top bar,
@@ -408,15 +456,25 @@ select:focus {
   color: var(--tervin-ink);
 }
 
-/* 26px pills; the active one is filled and heavier. */
-.segment {
+/*
+ * Surface navigation: a label, and a 2px accent underline under the active one.
+ *
+ * This was a row of filled 26px pills. Pills are a control vocabulary, and five of
+ * them — seven once Debug and Tasks land — beside the identity button read as seven
+ * buttons competing for the eye in a bar whose job is to say where you are. Weight
+ * and one rule carry the state instead, which is the same means the tab strip uses
+ * one zone below.
+ */
+.nav-item {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
   height: var(--h-26);
-  padding: 0 11px;
+  padding: 0 var(--sp-2);
   border: none;
-  border-radius: var(--radius-control);
+  /* Reserved on every item rather than added to the selected one: an underline that
+     appears from nothing shifts the label 2px as the selection walks the row. */
+  border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--tervin-muted);
   font-size: var(--text-secondary);
@@ -424,8 +482,12 @@ select:focus {
   flex: 0 0 auto;
 }
 
-.segment[aria-selected="true"] {
-  background: var(--tervin-raised);
+.nav-item:hover:not([aria-selected="true"]) {
+  color: var(--tervin-ink-2);
+}
+
+.nav-item[aria-selected="true"] {
+  border-bottom-color: var(--tervin-accent);
   color: var(--tervin-ink);
   font-weight: 600;
 }
@@ -553,6 +615,32 @@ select:focus {
 .chip-green { border-color: var(--tervin-green); color: var(--tervin-green); }
 .chip-amber { border-color: var(--tervin-amber); color: var(--tervin-amber); }
 .chip-red { border-color: var(--tervin-red); color: var(--tervin-red); }
+
+/*
+ * The chip that is asking for something, rather than reporting something.
+ *
+ * Its own control and not a `.chip` modifier, because the two are read differently:
+ * a state chip is a label you glance past, and this one is the only thing in the top
+ * bar that wants a decision. 26px against the state chip's 19, radius 5 against 4,
+ * and 12px sans against 10.5px — big enough to be a target, since it is also a
+ * button. Amber is built in: it exists only while something is waiting, so a variant
+ * in any other colour would describe a state it is never in. Spec 20.9 pins both
+ * heights so the difference stays deliberate.
+ */
+.chip-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--h-26);
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--tervin-amber);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--tervin-amber);
+  font-size: var(--text-secondary);
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
 
 /* Machine vocabulary, so it looks like it. */
 .tag {
@@ -792,6 +880,20 @@ kbd {
   flex: 1;
   min-width: 0;
   min-height: 0;
+}
+
+/*
+ * The pane's box takes the well's corner, so the focus hairline follows it.
+ *
+ * `PaneTree` marks the focused pane with `outline: 1px solid` at `outline-offset: -1`,
+ * which draws the ring one pixel inside this box — the same pixel the well's own border
+ * occupies when the pane has no strip above or below it. An outline follows the
+ * element's `border-radius`, and a square ring around a radius-8 well shows as four
+ * accent ticks cutting the corners off. Nothing here paints: the leaf has no background
+ * of its own, so this changes the shape of the ring and nothing else.
+ */
+[data-pane] {
+  border-radius: var(--radius-panel);
 }
 
 .xterm .xterm-viewport {

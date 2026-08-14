@@ -392,3 +392,52 @@ describe("duplicating a pane", () => {
     expect(container.textContent).toContain("No panes open");
   });
 });
+
+/**
+ * ⇧⌘I, which has to arrive somewhere the composer is.
+ *
+ * `thread.new` used to end in two calls — `setSurface("agents")` and a second one
+ * through `setInspectorTab("thread")`, a leftover of the rail-and-inspector model
+ * that resolved to the same surface. Deleting the leftover leaves the first call
+ * carrying the whole behaviour on its own, so this is the test that says what the
+ * chord is for rather than which function it happened to reach: a Thread is
+ * deselected *and* the surface holding the composer is on screen. Either half alone
+ * is a chord that looks like it worked and did not.
+ */
+describe("starting a Thread from the keyboard", () => {
+  it("deselects_the_running_thread_and_shows_the_surface_with_the_composer", async () => {
+    const { container } = await mountApp();
+    // A Thread already selected, which is the case the chord exists for: a second
+    // Thread could not be started at all while the first held the composer.
+    act(() => {
+      useWorkspace.setState({
+        surface: "terminal",
+        activeThreadId: "thr_running",
+        threads: {
+          thr_running: {
+            id: "thr_running",
+            profileId: "p1",
+            runtimeId: "claude-code",
+            title: "a Thread already running",
+            state: "executing",
+            events: [],
+            capabilities: null,
+            permissions: null,
+            paneId: null,
+            info: null,
+          },
+        },
+      });
+    });
+
+    const { reachedTarget } = pressKey(paneInput(container), "i", {
+      meta: true,
+      shift: true,
+    });
+
+    // Consumed, because it is implemented — an unhandled ⇧⌘I would go to the shell.
+    expect(reachedTarget).toBe(false);
+    expect(useWorkspace.getState().activeThreadId).toBeNull();
+    expect(useWorkspace.getState().surface).toBe("agents");
+  });
+});

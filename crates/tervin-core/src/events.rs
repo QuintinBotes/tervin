@@ -200,14 +200,32 @@ pub enum DecisionAuthority {
 
 /// Token and cost accounting, all fields optional because most runtimes report
 /// only some of it and Tervin must not invent the rest.
+///
+/// **The four token fields are disjoint, and that is a contract on adapters rather
+/// than an observation about providers.** Every reader adds them up to get "tokens
+/// this turn processed" — the status rail does, and so does `context_used` below — so
+/// a bucket that overlaps another is counted twice and the interface reports a spend
+/// larger than the one the provider stated.
+///
+/// The two vocabularies in use disagree about this, which is why it has to be written
+/// down. Anthropic reports `input_tokens`, `cache_read_input_tokens` and
+/// `cache_creation_input_tokens` as three separate counts because it bills them at
+/// three different rates; those map straight across. OpenAI reports
+/// `cached_input_tokens` as a *subset* of `input_tokens`, so an adapter for it has to
+/// take the cached prefix out of the input count before filling these in — see
+/// `codex::normalize`, which does.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CostSnapshot {
+    /// Input tokens the model actually read, **excluding** anything counted below as
+    /// a cache read or a cache write.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_tokens: Option<u64>,
+    /// Tokens served from a prompt cache rather than read as fresh input.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_read_tokens: Option<u64>,
+    /// Tokens written into a prompt cache for a later turn to read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_write_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -291,7 +291,38 @@ impl GitService {
             ])
             .output()?;
         let raw = String::from_utf8_lossy(&output.stdout).to_string();
-        Ok(parse_unified_diff(&raw).into_iter().next())
+        Ok(parse_unified_diff(&raw).into_iter().next().map(|mut file| {
+            // `--no-index` against `/dev/null` writes `new file mode`, which the parser
+            // reads as `Added` — the word this codebase uses for a file that has been
+            // staged. Untracked is what it actually is, and it is the marker the
+            // inspector's changed-file footer already draws for the same path, so the
+            // two lists agree by eye as well as by path.
+            file.kind = ChangeKind::Untracked;
+            file
+        }))
+    }
+
+    /// Every untracked file in the worktree, as all-added diffs.
+    ///
+    /// `git diff` in any of its modes is a comparison between things git is tracking, so
+    /// an untracked file is invisible to all three — which made "All uncommitted" in
+    /// Review a list that did not contain files the rest of the interface was calling
+    /// uncommitted. `ls-files --others` is the enumeration git offers, and it respects
+    /// `.gitignore` through `--exclude-standard`, so build output does not arrive here.
+    ///
+    /// Bounded, because this is one subprocess per file rather than one for the set:
+    /// a worktree with an unpacked archive in it would otherwise spawn thousands before
+    /// the surface drew anything. Nothing is unreachable past the bound — `diff_untracked`
+    /// answers for any single path, which is the route the inspector's footer takes.
+    pub fn diff_untracked_all(&self, root: &Path, limit: usize) -> Result<Vec<FileDiff>> {
+        // `-z` because a path may contain a newline, and `ls-files` would otherwise quote
+        // it into something that is no longer the path on disk.
+        let raw = self.run(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+        raw.split('\0')
+            .filter(|path| !path.is_empty())
+            .take(limit)
+            .filter_map(|path| self.diff_untracked(root, path).transpose())
+            .collect()
     }
 
     pub fn branches(&self, root: &Path) -> Result<Vec<Branch>> {
@@ -722,6 +753,76 @@ mod tests {
             .files
             .iter()
             .any(|f| f.stage == StageState::Untracked && f.path == "scratch.log"));
+    }
+
+    #[test]
+    fn an_untracked_file_has_a_diff_of_its_own_contents() {
+        // `git diff` in every mode compares things git is tracking, so without this an
+        // untracked file is in the changed-file list the inspector draws and in none of
+        // the diffs Review can show — and clicking it opened some other file.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        repo.write("newfile.rs", "x\ny\n");
+
+        assert!(
+            svc()
+                .diff(repo.path(), DiffMode::WorkingTree)
+                .unwrap()
+                .is_empty(),
+            "git diff itself is expected to be blind to it; that is what this covers"
+        );
+
+        let diff = svc()
+            .diff_untracked(repo.path(), "newfile.rs")
+            .unwrap()
+            .expect("an untracked file produced no diff");
+        assert_eq!(diff.path, "newfile.rs");
+        // Untracked, not `Added`: `Added` is this codebase's word for a staged file, and
+        // this one is neither staged nor committed. It is also the marker the inspector's
+        // footer draws for the same path.
+        assert_eq!(diff.kind, ChangeKind::Untracked);
+        assert_eq!(diff.added_lines, 2);
+        assert_eq!(diff.removed_lines, 0);
+    }
+
+    #[test]
+    fn every_untracked_file_is_listed_and_ignored_ones_are_not() {
+        let repo = TempRepo::new();
+        repo.commit_file(".gitignore", "build/\n", "initial");
+        repo.write("newfile.rs", "x\n");
+        repo.write("sub/deep/other.rs", "z\n");
+        repo.write("build/artifact.o", "binary-ish\n");
+
+        let diffs = svc().diff_untracked_all(repo.path(), 200).unwrap();
+        let paths: Vec<&str> = diffs.iter().map(|d| d.path.as_str()).collect();
+        // Nested files individually, because `git status` reports a wholly-untracked
+        // directory as one entry and Review needs the files inside it.
+        assert_eq!(paths, vec!["newfile.rs", "sub/deep/other.rs"]);
+        assert!(
+            !paths.contains(&"build/artifact.o"),
+            "an ignored file reached Review: {paths:?}"
+        );
+    }
+
+    #[test]
+    fn the_untracked_bound_stops_the_listing_and_leaves_the_files_reachable() {
+        // The bound is on subprocess spawns, so what matters is that stopping early does
+        // not make a file unreachable: asking for one path still answers.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        for i in 0..4 {
+            repo.write(&format!("f{i}.txt"), "x\n");
+        }
+
+        let diffs = svc().diff_untracked_all(repo.path(), 2).unwrap();
+        assert_eq!(diffs.len(), 2);
+        assert!(
+            svc()
+                .diff_untracked(repo.path(), "f3.txt")
+                .unwrap()
+                .is_some(),
+            "a file past the bound could not be fetched on its own"
+        );
     }
 
     #[test]

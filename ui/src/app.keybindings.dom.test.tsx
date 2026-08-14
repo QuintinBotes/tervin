@@ -434,12 +434,6 @@ async function openPalette(): Promise<void> {
   });
 }
 
-/** The pane controls in the tab strip, which is where the Zoom hint is written. */
-function zoomButton(container: HTMLElement): HTMLButtonElement {
-  const found = [...container.querySelectorAll("button")].find((b) => b.textContent === "Zoom");
-  if (!found) throw new Error("the tab strip rendered no Zoom control");
-  return found;
-}
 
 describe("the chords the interface names", () => {
   it("the_palette_shows_the_chord_the_user_actually_bound", async () => {
@@ -516,22 +510,18 @@ describe("the chords the interface names", () => {
   });
 
   it("the_zoom_hint_names_the_chord_that_zooms", async () => {
-    const first = await mountApp();
-
-    // ⇧⌘↵, not the ⇧⌘Z this tooltip claimed while `pane.zoom` was bound elsewhere.
-    expect(zoomButton(first.container).title).toBe(
-      `Zoom the focused pane · ${formatChord("mod+shift+enter")}`,
-    );
-
-    // And it follows the binding rather than having been corrected to a second literal.
-    cleanup();
-    resetWorkspace();
+    // This was read off the tab strip's Zoom control until spec 15.3 replaced that
+    // strip's three ghost buttons with a keyboard hint; the palette is where the action
+    // is named now, and the claim is unchanged — the chord beside a label comes from the
+    // binding in force, not from a literal written next to it. ⇧⌘↵, the default, is
+    // asserted by `the_palette_shows_the_chord_the_user_actually_bound` above; what is
+    // here is the half that a corrected literal would also have passed.
     withBindings({ "pane.zoom": "mod+alt+z" });
-    const second = await mountApp();
+    const { container } = await mountApp();
+    await openPalette();
 
-    expect(zoomButton(second.container).title).toBe(
-      `Zoom the focused pane · ${formatChord("mod+alt+z")}`,
-    );
+    const row = paletteRows(container).find((r) => r.label === "Zoom pane");
+    expect(row?.hint).toBe(formatChord("mod+alt+z"));
   });
 });
 

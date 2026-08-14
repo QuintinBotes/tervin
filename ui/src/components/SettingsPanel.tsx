@@ -20,6 +20,10 @@ import {
 } from "../lib/store";
 import { ProjectInstructions } from "./ProjectInstructions";
 import { PASTE_HISTORY_CAP } from "../lib/pasteboard";
+// The tier vocabulary is shared with the inspector's meta line, which draws the rung
+// without the name — one table rather than two that can disagree about which runtime
+// sits on which rung.
+import { tierLabel } from "../lib/threadstate";
 import { attachedRenderers } from "./TerminalPane";
 import {
   forceRenderer,
@@ -2791,7 +2795,6 @@ const ABOUT_SHORTCUTS = [
   "pane.split.right",
   "pane.split.down",
   "inspector.toggle",
-  "rail.toggle",
   "search.open",
   "settings.open",
 ];
@@ -2885,17 +2888,3 @@ function Toggle({
   );
 }
 
-function tierLabel(tier: api.Capabilities["tier"]): string {
-  switch (tier) {
-    case "structured":
-      return "Tier 1 · Structured";
-    case "enhanced_cli":
-      return "Tier 2 · Enhanced CLI";
-    // Not a rung on the same ladder: a model endpoint answers and cannot act, so
-    // numbering it would imply it is a worse agent rather than a different thing.
-    case "conversational":
-      return "Answers · cannot act";
-    default:
-      return "Tier 3 · Generic terminal";
-  }
-}

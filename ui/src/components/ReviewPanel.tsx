@@ -2,7 +2,10 @@
  * Tervin Review: diffs, with hunk-level accept and revert.
  *
  * Unified and side-by-side are two renderings of the same parsed hunk data, so a
- * link from a timeline event to an exact hunk resolves identically in both.
+ * link from a timeline event to an exact hunk resolves identically in both. Which of
+ * the two is showing lives in the store and is persisted — this panel is unmounted
+ * every time the user leaves Review, so a local `useState` lost the choice on the way
+ * out and back, never mind across a restart.
  *
  * Reverting is a destructive edit to the working tree, so it is confirmed and
  * always states the rollback path — never applied on a single click.
@@ -15,17 +18,49 @@ import { describeError, useWorkspace } from "../lib/store";
 export function ReviewPanel() {
   const s = useWorkspace();
   const [mode, setMode] = useState<api.DiffMode>("working_tree");
-  const [side, setSide] = useState(false);
+  // The rendering choice is the store's, not this component's. Everything else here is
+  // about one visit to the surface — which scope is showing, which file is selected —
+  // and is meant to be forgotten on the way out; how someone reads a diff is not.
+  const side = s.diffSideBySide;
   const [diffs, setDiffs] = useState<api.FileDiff[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  // Which file is open is the store's too, and for a different reason from the
+  // rendering: the inspector's changed-file footer selects a file *and* switches
+  // surface, so this panel mounts with a selection already made. Held locally, it would
+  // mount showing the first file in the list instead of the one that was clicked.
+  const selected = s.reviewFile;
   const [loading, setLoading] = useState(false);
 
   async function load() {
     setLoading(true);
     try {
-      const next = await api.gitDiff(mode);
+      let next = await api.gitDiff(mode);
+      // Read when the answer arrives rather than from the closure this started in: the
+      // selection can be made while the call is in flight — by the inspector, or by a
+      // click on the tree — and a stale copy would overwrite it with the first file.
+      const current = useWorkspace.getState().reviewFile;
+      if (current && !next.some((d) => d.path === current)) {
+        // Asked for by name before giving up on it. The inspector's changed-file footer
+        // promises *this* file, and the list can legitimately not carry it: the untracked
+        // listing is bounded, and a file can change between the status read and this one.
+        // Falling straight through to `next[0]` is what made that promise a lie — Review
+        // opened someone else's diff and said nothing.
+        const one = await api.gitDiff(mode, current);
+        if (one.length > 0) {
+          next = [...next, ...one];
+        } else {
+          // Said rather than substituted. Two ordinary causes — the change was committed
+          // or reverted while the user was elsewhere, and a scope that does not contain
+          // it — and the sentence covers both without picking one.
+          s.pushNotice(
+            `${current} has no change in this scope. Review is showing what does.`,
+          );
+        }
+      }
       setDiffs(next);
-      setSelected((prev) => (prev && next.some((d) => d.path === prev) ? prev : next[0]?.path ?? null));
+      const selected = useWorkspace.getState().reviewFile;
+      if (!selected || !next.some((d) => d.path === selected)) {
+        s.setReviewFile(next[0]?.path ?? null);
+      }
     } catch (e) {
       s.pushNotice(describeError(e));
     } finally {
@@ -59,7 +94,12 @@ export function ReviewPanel() {
           <option value="unstaged">Unstaged</option>
           <option value="staged">Staged</option>
         </select>
-        <button className="btn" onClick={() => setSide((v) => !v)}>
+        {/*
+          Labelled with the rendering it switches to, not the one already on screen.
+          A button that names the current state reads as a state, and the diff below it
+          is already showing which one that is.
+        */}
+        <button className="btn" onClick={() => s.setDiffSideBySide(!side)}>
           {side ? "Unified" : "Side by side"}
         </button>
         <div className="grow" />
@@ -81,7 +121,7 @@ export function ReviewPanel() {
               <button
                 key={d.path}
                 className="row"
-                onClick={() => setSelected(d.path)}
+                onClick={() => s.setReviewFile(d.path)}
                 style={{
                   width: "100%",
                   padding: "var(--sp-1) var(--sp-3)",
@@ -208,19 +248,40 @@ function HunkView({
   );
 }
 
+/**
+ * The unified gutter width, in pixels.
+ *
+ * Four digits plus the 6px right padding at the current mono size — enough for a file
+ * of up to 9999 lines, which covers all but a handful of files in a normal repository,
+ * and a wider number overflows rather than shifting the column. It is written down
+ * because it is a measurement of the font: spec 20.7 changes the mono face and this is
+ * the number that has to be re-measured, not re-chosen.
+ */
+const GUTTER = 44;
+
 function Unified({ hunk }: { hunk: api.Hunk }) {
   return (
-    <div className="mono selectable" style={{ fontSize: "var(--font-mono-size)" }}>
+    <div
+      className="mono selectable"
+      data-testid="diff-unified"
+      style={{ fontSize: "var(--font-mono-size)" }}
+    >
       {hunk.lines.map((line, i) => (
         <div
           key={i}
           className="row"
           style={{ background: bgFor(line.kind), whiteSpace: "pre", gap: 0 }}
         >
-          <span className="meta tabular" style={{ width: 44, flex: "none", textAlign: "right", paddingRight: 6 }}>
+          <span
+            className="meta tabular"
+            style={{ width: GUTTER, flex: "none", textAlign: "right", paddingRight: 6 }}
+          >
             {line.old_lineno ?? ""}
           </span>
-          <span className="meta tabular" style={{ width: 44, flex: "none", textAlign: "right", paddingRight: 6 }}>
+          <span
+            className="meta tabular"
+            style={{ width: GUTTER, flex: "none", textAlign: "right", paddingRight: 6 }}
+          >
             {line.new_lineno ?? ""}
           </span>
           <span style={{ width: 12, flex: "none", color: "var(--tervin-muted)" }}>
@@ -261,9 +322,13 @@ function SideBySide({ hunk }: { hunk: api.Hunk }) {
   }
 
   return (
-    <div className="mono selectable" style={{ fontSize: "var(--font-mono-size)", display: "grid", gridTemplateColumns: "1fr 1fr" }}>
+    <div
+      className="mono selectable"
+      data-testid="diff-side-by-side"
+      style={{ fontSize: "var(--font-mono-size)", display: "grid", gridTemplateColumns: "1fr 1fr" }}
+    >
       {rows.map((row, i) => (
-        <div key={i} style={{ display: "contents" }}>
+        <div key={i} data-testid="diff-pair" style={{ display: "contents" }}>
           <div
             style={{
               background: row.left ? bgFor(row.left.kind) : "transparent",

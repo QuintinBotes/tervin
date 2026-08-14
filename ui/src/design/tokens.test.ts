@@ -270,6 +270,12 @@ describe("the design tokens the interface reads", () => {
     // arm precisely when `tone` is `"muted"`. The resolver reads branches and not
     // conditions, so it over-collects, which costs a defined token and no accuracy
     // anywhere it matters.
+    //
+    // The inspector's permission card is the same four names from the same expression,
+    // and that is the point rather than a duplication to remove: it is the second
+    // rendering of one request, so it borders itself from the same risk level with the
+    // same tokens. Two lists that could drift would be two answers to "what does a
+    // critical request look like".
     expect(
       interpolated.sort(),
       `The names an interpolated custom property can expand to changed.`,
@@ -278,6 +284,10 @@ describe("the design tokens the interface reads", () => {
       "components/ApprovalSheet.tsx: --tervin-line",
       "components/ApprovalSheet.tsx: --tervin-muted",
       "components/ApprovalSheet.tsx: --tervin-red",
+      "components/ContextInspector.tsx: --tervin-amber",
+      "components/ContextInspector.tsx: --tervin-line",
+      "components/ContextInspector.tsx: --tervin-muted",
+      "components/ContextInspector.tsx: --tervin-red",
     ]);
   });
 

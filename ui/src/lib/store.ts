@@ -55,34 +55,77 @@ import {
   type SavedLayouts,
 } from "./layouts";
 
-/**
- * The surfaces the top bar switches between.
- *
- * Replaces the earlier rail-plus-inspector model, which was three columns. The
- * design system allows two.
- */
+/** The surfaces the top bar switches between. */
 export type Surface = "terminal" | "plan" | "agents" | "review" | "history";
 
-/** Which activity the rail has selected, driving the inspector's content. */
-export type Activity =
-  | "workspace"
-  | "files"
-  | "git"
-  | "threads"
-  | "tasks"
-  | "history"
-  | "connections"
-  | "bridge"
-  | "settings";
+/**
+ * A layout mode: a surface, and what zone 4 does on it.
+ *
+ * Spec 15.7's point is that a mode is an *arrangement of the five zones* rather than a
+ * screen of its own, so this table is the whole feature — two store writes per row, and
+ * no component anywhere that only one mode uses. If a mode ever needs one, it is not a
+ * mode. The value of writing it out is negative: it is what stops four layouts existing.
+ *
+ * **Per-mode geometry is deliberately absent.** One `listColumnWidth` is shared by
+ * Agents, Review, History and the file explorer, and the reason is at `App.tsx:741-746`:
+ * the layout does not jump when switching between them. The v3 build keeps five widths
+ * apart — `paneW`, `drawerW`, `agentsW`, `reviewLeftW`, `reviewBottomH` — which is a
+ * different model, and adopting it here would reverse a recorded decision from inside
+ * the slice whose whole claim is that it builds nothing.
+ */
+export interface LayoutMode {
+  /** Stable, and the id of the palette row that runs it. */
+  id: string;
+  /** The name it is found by, from the design brief. */
+  label: string;
+  surface: Surface;
+  /**
+   * What zone 4 does, or null on a surface that has none.
+   *
+   * Null is a decision rather than an omission. The Agents surface *is* the Thread, so
+   * `inspectorVisible` never draws a column beside it; a mode writing `false` there would
+   * discard a preference the user cannot see change and then hand them a closed inspector
+   * on the next surface they walked onto.
+   */
+  inspector: boolean | null;
+  /** What the row promises, read beside its name before it is pressed. */
+  hint: string;
+}
 
-export type InspectorTab =
-  | "thread"
-  | "review"
-  | "files"
-  | "git"
-  | "diagnostics"
-  | "connections"
-  | "details";
+/**
+ * The modes that exist, in the order the palette offers them before anything is typed.
+ *
+ * **Debug Bench, the fourth mode Paper Chrome names, is not here.** It is Terminal with a
+ * log tab and a diagnostics dock, and both belong to spec 21 (21.2 and 21.3). Built today
+ * it would be Terminal First under a second name — a row promising a bench and delivering
+ * the terminal, which is the fake parity this spec exists to remove. The row arrives with
+ * the dock.
+ */
+export const LAYOUT_MODES: LayoutMode[] = [
+  {
+    id: "terminal-first",
+    label: "Terminal First",
+    surface: "terminal",
+    inspector: false,
+    // Also what a fresh profile starts in, which is not a reason to leave the row out:
+    // it is the way back from the other two.
+    hint: "Terminal, inspector closed",
+  },
+  {
+    id: "mission-control",
+    label: "Mission Control",
+    surface: "agents",
+    inspector: null,
+    hint: "Agents, no inspector beside it",
+  },
+  {
+    id: "review-desk",
+    label: "Review Desk",
+    surface: "review",
+    inspector: true,
+    hint: "Review, inspector open",
+  },
+];
 
 /** A pane in the terminal canvas. */
 export interface Pane {
@@ -972,6 +1015,120 @@ function visiblePanes(state: WorkspaceState): string[] {
 }
 
 /**
+ * Whether zone 4, the context inspector, is drawn.
+ *
+ * Three conditions, and only the first is the user's. The Agents surface *is* the
+ * Thread — `ThreadPanel` fills it — so an inspector beside it would be the same Thread
+ * twice in one window; there it is not drawn and `⌘B` says why instead of toggling a
+ * column nobody would see move. Below `inspectorMinWidth` in `App.tsx` the window cannot
+ * hold both without taking the well under 80 columns, which is spec 15.8's
+ * collapse-never-squeeze rule applied to the one optional column.
+ *
+ * Both of the last two are conditions the user cannot press their way out of, which is
+ * why they are read here rather than folded into `inspectorOpen`: the preference goes on
+ * meaning what it meant, and the column comes back when the reason for its absence does.
+ */
+export function inspectorVisible(state: WorkspaceState): boolean {
+  return state.inspectorOpen && !state.inspectorForceClosed && state.surface !== "agents";
+}
+
+/**
+ * The Thread the inspector is showing: the pinned one, the one holding a question the
+ * user moved here, or the focused one.
+ *
+ * Pinning is what "never permanent" allows and what spec 15.1 kept from the old tab
+ * strip — the subject freezes, the panel is still closable. A pin naming a Thread that
+ * is no longer in the store resolves to nothing rather than to the focused Thread,
+ * because silently following the focus is exactly what the pin was pressed to stop.
+ *
+ * **The deferred request holds the panel by derivation rather than by a pin.** Moving a
+ * question here has to stop the panel following the focus away — otherwise the button
+ * puts the request somewhere the user is about to leave — and the obvious way to do that
+ * was for `ApprovalSheet` to press Pin on the user's behalf. It is the wrong instrument:
+ * a pin is durable state and nothing retracts it, so one answered request left the
+ * inspector frozen on that Thread for the rest of the session, with a *Unpin* button the
+ * user never pressed Pin on as the only clue. Derived here instead, the hold lasts
+ * exactly as long as the request is pending and needs nothing to clear it — the same
+ * argument `approvalSheetOpen` makes for deriving its own visibility.
+ *
+ * A pin the user did press still wins, which is what makes pinning something else a way
+ * out of a question you would rather answer in the sheet: `inspectorRequest` then finds
+ * nothing here and `approvalSheetOpen` puts the sheet straight back.
+ */
+export function inspectorSubjectId(state: WorkspaceState): string | null {
+  if (state.inspectorPin !== null) {
+    return state.threads[state.inspectorPin] ? state.inspectorPin : null;
+  }
+  const deferred = state.pendingApprovals.find((r) => r.id === state.deferredApprovalId);
+  if (deferred?.thread_id && state.threads[deferred.thread_id]) return deferred.thread_id;
+  return state.activeThreadId;
+}
+
+/**
+ * The pending request the inspector's thread card is showing, if there is one.
+ *
+ * The first request belonging to the subject Thread. A request with no `thread_id` —
+ * a command Tervin classified in a pane — belongs to no Thread and is never this.
+ */
+export function inspectorRequest(state: WorkspaceState): api.ApprovalRequest | null {
+  // Nothing while the panel is not drawn. This is load-bearing rather than tidy:
+  // `approvalSheetOpen` asks this question to decide whether it may step aside, and an
+  // answer that ignored visibility would keep the sheet off the screen after the user
+  // closed the inspector — leaving a pending request with nowhere at all to be answered.
+  if (!inspectorVisible(state)) return null;
+  const subject = inspectorSubjectId(state);
+  if (subject === null) return null;
+  return state.pendingApprovals.find((r) => r.thread_id === subject) ?? null;
+}
+
+/**
+ * Whether this request has somewhere to go if it leaves the sheet.
+ *
+ * The sheet offers the move only when pressing it would actually put the request in
+ * front of the user: it has to belong to a Thread the workspace knows about, on a
+ * surface where zone 4 is drawn, and it has to be the request that Thread's card would
+ * show. Anything else would be a button that closes a dialog and leaves the question
+ * nowhere — which is worse than not offering the move at all.
+ */
+export function canAnswerInInspector(
+  state: WorkspaceState,
+  request: api.ApprovalRequest,
+): boolean {
+  if (request.thread_id === null || !state.threads[request.thread_id]) return false;
+  // The two conditions pressing the button cannot fix. It may open a *closed*
+  // inspector, which is why this does not simply ask `inspectorVisible` — but on Agents
+  // and below the width threshold the column is not drawn whatever `inspectorOpen`
+  // says, so the move would close the sheet, fail to place the request anywhere, and
+  // `approvalSheetOpen` would put the sheet straight back. A button that flickers a
+  // dialog is worse than one that was never offered.
+  if (state.surface === "agents" || state.inspectorForceClosed) return false;
+  return (
+    state.pendingApprovals.find((r) => r.thread_id === request.thread_id)?.id === request.id
+  );
+}
+
+/**
+ * Whether the modal approval sheet is on screen.
+ *
+ * A pending request puts it there, unless the user moved that exact request into the
+ * inspector *and* the inspector is still showing it. Derived rather than stored, so
+ * closing the inspector, changing surface or pinning something else brings the sheet
+ * straight back — there is no state to go stale and no request that can end up with
+ * nowhere to be answered.
+ *
+ * The sheet remains the default on purpose. It carries the whole disclosure — risk
+ * categories, side effects, and the sentence saying when Tervin cannot actually block
+ * the action — and a 330px card is not the place to meet a critical request for the
+ * first time.
+ */
+export function approvalSheetOpen(state: WorkspaceState): boolean {
+  const request = state.pendingApprovals[0];
+  if (!request) return false;
+  if (state.deferredApprovalId !== request.id) return true;
+  return inspectorRequest(state)?.id !== request.id;
+}
+
+/**
  * Whether anything is layered over the workspace.
  *
  * The terminal must not hold keyboard focus while it is. A pane holding focus
@@ -993,7 +1150,11 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.referenceOpen ||
     state.profileMenuOpen ||
     state.pendingTabClose !== null ||
-    state.pendingApprovals.length > 0 ||
+    // The sheet, not the request. The guard exists because a dialog is holding the
+    // keyboard; a request being answered in the inspector instead has no dialog, and
+    // muting the terminal for it would leave someone unable to type with nothing on
+    // screen to explain why.
+    approvalSheetOpen(state) ||
     // The remote-install sheet takes Return like every other question here. Without
     // this the pane underneath still holds the keyboard, and answering "install" with
     // the keyboard would run whatever is on the far side's command line instead.
@@ -1028,6 +1189,56 @@ interface WorkspaceState {
   surface: Surface;
   /** Width of the list column in a two-column surface, in pixels. Persisted. */
   listColumnWidth: number;
+  /**
+   * Whether Review draws diffs side by side rather than unified. Persisted.
+   *
+   * Held here rather than in `ReviewPanel` because the panel unmounts every time the
+   * user leaves the surface, and a choice that survives leaving the surface but not
+   * restarting the app is a worse promise than one that never persisted at all.
+   */
+  diffSideBySide: boolean;
+  /**
+   * Whether zone 4, the context inspector, is on screen. Persisted.
+   *
+   * Not the same question as whether it is *drawn*: `inspectorVisible` is, and the
+   * Agents surface is the difference. This is what the user asked for, so it survives a
+   * visit to a surface that cannot show it.
+   */
+  inspectorOpen: boolean;
+  /**
+   * Whether the window is too narrow to hold zone 4 beside the well. Not persisted.
+   *
+   * A second field rather than a mutation of the first, and that is the whole of what
+   * spec 15.8 asks for: `inspectorOpen` stays the user's answer and this is the
+   * layout's, so a window dragged narrow and back wide again reopens what was asked for
+   * instead of having quietly forgotten it. Writing the force-close into `inspectorOpen`
+   * would turn one narrow moment into a permanent preference, and the user would have no
+   * way of knowing which of the two had happened.
+   *
+   * Absent from the settings database on purpose: it is re-derived from the window at
+   * startup and on every resize, so a stored copy could only ever be stale.
+   */
+  inspectorForceClosed: boolean;
+  /**
+   * The Thread the inspector is frozen on, or null while it follows the focus.
+   *
+   * A thread id rather than the tagged `{ kind, id }` spec 15.1 sketches, because a
+   * Thread is the only subject the inspector has: the Block, file, diff, test and task
+   * subjects in that table have no card to show yet. A six-member union with one member
+   * ever written is the `InspectorTab` shape that slice 15.1 deleted, so the pair
+   * arrives with the second subject rather than before it.
+   */
+  inspectorPin: string | null;
+  /**
+   * The changed file Review is showing, or null for "whatever is first".
+   *
+   * Here rather than in `ReviewPanel` because the inspector's changed-file footer is a
+   * cross-navigation: it selects a file *and* switches surface, and a panel that keeps
+   * its selection in local state would mount showing the first file in the list instead
+   * of the one that was clicked. Deliberately not persisted — which file you were
+   * reading is about this visit, unlike how you were reading it.
+   */
+  reviewFile: string | null;
   paletteOpen: boolean;
   searchOpen: boolean;
   settingsOpen: boolean;
@@ -1238,6 +1449,20 @@ interface WorkspaceState {
 
   // rules
   pendingApprovals: api.ApprovalRequest[];
+  /**
+   * The request the user moved out of the modal sheet and into the inspector.
+   *
+   * Not a decision and not a dismissal: the request stays pending, the action stays
+   * blocked, and the agent goes on waiting. It records only *where* the question is
+   * being answered, which is what stops the inspector's permission card from being a
+   * control nobody can click — the sheet covers the whole window, so two answering
+   * surfaces cannot both be on screen.
+   *
+   * Deliberately not persisted, and deliberately never cleared: `approvalSheetOpen`
+   * derives visibility from it every render, so an id that stops matching a pending
+   * request stops meaning anything on its own.
+   */
+  deferredApprovalId: string | null;
 
   /**
    * A handoff briefing waiting to be sent, if one was prepared.
@@ -1306,6 +1531,47 @@ export interface ThreadView {
 interface WorkspaceActions {
   setSurface: (surface: Surface) => void;
   setListColumnWidth: (width: number) => void;
+  /** Choose the side-by-side diff rendering, or unified with false. Persisted. */
+  setDiffSideBySide: (side: boolean) => void;
+  /** Show or hide zone 4, the context inspector. Persisted. */
+  setInspectorOpen: (open: boolean) => void;
+  /**
+   * Tell the store the window is, or is no longer, too narrow to draw zone 4.
+   *
+   * Written by `App`'s resize listener from `inspectorMinWidth`, and by nothing else —
+   * it is an observation about the window against the layout in it, rather than a
+   * control anybody presses. The threshold moves with the terminal font size, the file
+   * explorer and a vertical tab strip, so the listener re-runs when any of those change
+   * and not only on a `resize`. Never persisted, and it never touches `inspectorOpen`.
+   */
+  setInspectorForceClosed: (forced: boolean) => void;
+  /**
+   * What `⌘B` does, wherever it is pressed from.
+   *
+   * Here rather than in `runAction` because the palette offers the same thing, and a
+   * refusal that only the chord knew about would be a row in the palette that quietly
+   * did nothing on one surface. The store decides and the store says why, which is the
+   * shape `toggleBroadcast` already has.
+   */
+  toggleInspector: () => void;
+  /**
+   * Put the workspace into a layout mode: its surface, and its inspector state.
+   *
+   * In the store rather than in the palette row it is pressed from, for the reason
+   * `toggleInspector` is: a second caller — a chord, or spec 21 adding Debug Bench —
+   * has to arrange the same two zones the same way rather than compose its own version
+   * of a mode two files away.
+   */
+  applyLayoutMode: (mode: LayoutMode) => void;
+  /** Freeze the inspector on a Thread, or follow the focus again with null. */
+  setInspectorPin: (threadId: string | null) => void;
+  /**
+   * Move a pending request out of the modal sheet and into the inspector, or bring it
+   * back to the sheet with null. Neither is a decision: the request stays pending.
+   */
+  deferApproval: (requestId: string | null) => void;
+  /** Select a changed file on the Review surface, from anywhere. */
+  setReviewFile: (path: string | null) => void;
   setPalette: (open: boolean) => void;
   setSearch: (open: boolean) => void;
   setSettings: (open: boolean) => void;
@@ -1725,6 +1991,23 @@ interface WorkspaceActions {
   clearPendingCommand: (paneId: string) => void;
 
   refreshApprovals: () => Promise<void>;
+  /**
+   * Answer a pending permission request.
+   *
+   * In the store because the approval sheet will not be the only rendering a decision
+   * comes from — spec 15.4 puts a permission card over the same request in the context
+   * inspector. A decision path per rendering is a second `rules_resolve` call site, and
+   * so a second audit entry for one decision, differing by however far the copied
+   * closure drifted. One call site is what keeps that record singular.
+   *
+   * `outcome` is passed through untouched: what a decision means is the rules engine's
+   * vocabulary, not this store's. Resolves to whether the host accepted it; a refusal is
+   * already in the notice rail.
+   */
+  resolveApproval: (
+    requestId: string,
+    outcome: Record<string, unknown>,
+  ) => Promise<boolean>;
   setActiveProfile: (id: string) => void;
   setActiveModel: (model: string) => void;
   setActiveEffort: (effort: string) => void;
@@ -1789,18 +2072,57 @@ interface WorkspaceActions {
    * identity a notice has. A sentence nothing raised is a no-op.
    */
   clearNotice: (message: string) => void;
-
-  /**
-   * Kept so panels can say "show me in the Review surface" without knowing the
-   * surface model. Maps an old inspector tab onto a surface.
-   */
-  setInspectorTab: (tab: InspectorTab) => void;
 }
 
 const APPEARANCE_KEY = "appearance";
 
 /** Settings key holding the user's changes to the default keybindings. */
 const KEYBINDINGS_KEY = "keybindings";
+
+/**
+ * Settings key holding which of the two diff renderings Review draws.
+ *
+ * Written as the strings `"true"` and `"false"` rather than as JSON, because the value
+ * is one bit and the loader has to be able to tell a value it wrote from a row someone
+ * edited by hand. See `loadAppearance` for what an unrecognised value does.
+ */
+const DIFF_SIDE_BY_SIDE_KEY = "diffSideBySide";
+
+/**
+ * Settings key holding whether zone 4, the context inspector, is on screen.
+ *
+ * Written as `"true"`/`"false"` for the reason the diff rendering above is, and read
+ * back the same way: a column that takes 330px of a laptop's width is not something to
+ * turn on because a stored row happened to be non-empty.
+ */
+const INSPECTOR_OPEN_KEY = "inspectorOpen";
+
+/**
+ * What `⌘B` and a layout mode both say when the window cannot hold zone 4.
+ *
+ * One sentence in one place, because two callers writing their own version of it would
+ * eventually disagree about what the threshold is for. It names the column count rather
+ * than the pixel width: 80 columns is the reason the threshold exists, while the number
+ * of pixels that produces it depends on the terminal font and moves when that does.
+ *
+ * It also says the preference survives, which is the difference between this and a
+ * toggle the user pressed off — and the only way of telling the two apart from outside.
+ */
+export const TOO_NARROW_FOR_INSPECTOR =
+  "The window is too narrow to put the inspector beside the terminal without taking " +
+  "the terminal under 80 columns. Widen the window and the inspector comes back if it " +
+  "was open.";
+
+/**
+ * The other refusal, for the same reason the one above is a constant.
+ *
+ * Said by `toggleInspector` after the press and by the status rail's toggle before it,
+ * which is the pair that would otherwise drift: a tooltip promising a column and a
+ * notice explaining there is none are the same sentence at two moments.
+ */
+export const NO_INSPECTOR_ON_AGENTS =
+  "The Agents surface is the Thread, so the inspector has nothing to add beside it. " +
+  "Switch to Terminal, Plan, Review or History and it opens there.";
 
 /**
  * Note text that crossed the clipboard here, if the user is keeping a list.
@@ -2017,6 +2339,22 @@ function summarise(text: string, max: number): string {
 export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get) => ({
   surface: "terminal",
   listColumnWidth: 320,
+  // Unified until the user says otherwise, and unified is also what an unreadable
+  // stored value falls back to: it is the rendering that fits a narrow column, so a
+  // profile whose setting cannot be read is not left with a two-column diff on a
+  // laptop.
+  diffSideBySide: false,
+  // Closed on a fresh workspace, which is Paper Chrome's "Terminal First" mode: the
+  // first thing anyone sees is the terminal at full width, and the inspector is asked
+  // for. A column that arrives before there is a Thread to put in it would be 330px of
+  // empty state beside the only thing on screen that does anything.
+  inspectorOpen: false,
+  // False until `App` has measured the window, which it does in the same effect that
+  // installs the resize listener rather than a frame later — so the first paint after
+  // startup already knows whether the column fits.
+  inspectorForceClosed: false,
+  inspectorPin: null,
+  reviewFile: null,
   paletteOpen: false,
   searchOpen: false,
   settingsOpen: false,
@@ -2065,6 +2403,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   activeThreadId: null,
 
   pendingApprovals: [],
+  deferredApprovalId: null,
   pendingHandoff: null,
   stagedAttachments: [],
   connections: null,
@@ -2098,6 +2437,83 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     set({ listColumnWidth: clamped });
     void api.settingsSet("listColumnWidth", String(clamped)).catch(() => {});
   },
+
+  setDiffSideBySide: (diffSideBySide) => {
+    set({ diffSideBySide });
+    // Persisted for the reason the column width is: neither rendering is more correct
+    // than the other, so a choice that resets is one the reader has to make again on
+    // every restart. A failed write is swallowed rather than announced — the diff on
+    // screen already changed, and the only thing lost is the memory of it.
+    void api
+      .settingsSet(DIFF_SIDE_BY_SIDE_KEY, diffSideBySide ? "true" : "false")
+      .catch(() => {});
+  },
+
+  setInspectorOpen: (inspectorOpen) => {
+    set({ inspectorOpen });
+    // Persisted for the reason the diff rendering is, and a failed write is swallowed
+    // for the same one: the column on screen already moved, and only the memory of it
+    // is lost.
+    void api
+      .settingsSet(INSPECTOR_OPEN_KEY, inspectorOpen ? "true" : "false")
+      .catch(() => {});
+  },
+
+  toggleInspector: () => {
+    const state = get();
+    // Said rather than done, which is the half of spec 15.4 the v3 build gets wrong:
+    // there, `⌘B` on a surface with no inspector changes a label and nothing else. The
+    // sentence names the surfaces where it does work rather than a chord, because a
+    // chord written into a sentence goes stale the moment somebody rebinds it.
+    //
+    // The surface is asked about first even when both are true. It is the durable half:
+    // widening the window will not put an inspector beside the Agents surface, and the
+    // reader is better served by the reason that survives the resize.
+    if (state.surface === "agents") {
+      state.pushNotice(NO_INSPECTOR_ON_AGENTS);
+      return;
+    }
+    if (state.inspectorForceClosed) {
+      state.pushNotice(TOO_NARROW_FOR_INSPECTOR);
+      return;
+    }
+    state.setInspectorOpen(!state.inspectorOpen);
+  },
+
+  applyLayoutMode: (mode) => {
+    const state = get();
+    state.setSurface(mode.surface);
+    // `setInspectorOpen` rather than `toggleInspector`: a mode names the state it wants
+    // rather than flipping whatever is there, and it goes through the persisting setter
+    // so a mode's choice survives a restart exactly as pressing `⌘B` does. The surface
+    // where the toggle refuses is the one mode that names no inspector state at all.
+    if (mode.inspector !== null) state.setInspectorOpen(mode.inspector);
+    // A mode whose hint promises an open inspector, in a window too narrow to draw one,
+    // has delivered half of what its own row said. The preference is still recorded and
+    // the column still arrives when the window grows — but half a mode arriving in
+    // silence is the failure this spec exists to remove, so it says which half.
+    if (mode.inspector === true && state.inspectorForceClosed) {
+      state.pushNotice(TOO_NARROW_FOR_INSPECTOR);
+    }
+    // `inspectorPin` is deliberately untouched. A mode is an arrangement of zones, not a
+    // choice of subject, and clearing the pin would silently drop the Thread somebody
+    // froze the panel on to go and look at something else.
+  },
+
+  setInspectorForceClosed: (forced) => {
+    // Guarded rather than written straight through. `resize` fires once per pixel of a
+    // window drag and this store has no selectors — every write re-renders the whole
+    // shell, terminal panes included — while the answer itself changes at most twice in
+    // a drag across the threshold.
+    if (get().inspectorForceClosed === forced) return;
+    set({ inspectorForceClosed: forced });
+  },
+
+  setInspectorPin: (inspectorPin) => set({ inspectorPin }),
+
+  deferApproval: (deferredApprovalId) => set({ deferredApprovalId }),
+
+  setReviewFile: (reviewFile) => set({ reviewFile }),
 
   setPalette: (paletteOpen) => set({ paletteOpen }),
   setSearch: (searchOpen) => set({ searchOpen }),
@@ -2937,6 +3353,26 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         set({ listColumnWidth: Math.max(220, Math.min(parsedWidth, 640)) });
       }
 
+      // Matched against the two values this ever writes rather than coerced. `Boolean`
+      // on a stored string reads every value except `""` as true, so a row edited by
+      // hand — or written by a build that stored something else under this key — would
+      // turn into a preference the user never expressed. Anything unrecognised leaves
+      // the default alone and says nothing: the user is not on the Review surface at
+      // startup, and a notice about a settings row they cannot see is one they cannot
+      // act on either.
+      const sideBySide = await api.settingsGet(DIFF_SIDE_BY_SIDE_KEY);
+      if (sideBySide === "true" || sideBySide === "false") {
+        set({ diffSideBySide: sideBySide === "true" });
+      }
+
+      // Matched against the two values it writes, for the reason above it. The pin is
+      // not read back: it names a Thread from a previous run, and restoring a frozen
+      // subject that no longer exists would open the inspector onto nothing.
+      const inspector = await api.settingsGet(INSPECTOR_OPEN_KEY);
+      if (inspector === "true" || inspector === "false") {
+        set({ inspectorOpen: inspector === "true" });
+      }
+
       const hosts = await api.settingsGet(CLIPBOARD_HOSTS_KEY);
       if (hosts) {
         const parsedHosts: unknown = JSON.parse(hosts);
@@ -3498,8 +3934,33 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   refreshApprovals: async () => {
     try {
       set({ pendingApprovals: await api.rulesPending() });
-    } catch {
-      // Non-fatal.
+    } catch (e) {
+      // Said, not swallowed, and the list is left exactly where it was. This is the
+      // read that tells the workspace an agent is stopped waiting on the user: a failure
+      // here shows up as no sheet, no permission card and no `waiting` count, which is
+      // indistinguishable on screen from nothing having been asked. `pushNotice` keeps
+      // one copy of a repeated message, so a backend that is failing every event does
+      // not turn the rail into a log.
+      get().pushNotice(
+        `Tervin could not read its pending permission requests, so any that exist are ` +
+          `not on screen. Nothing was decided and no action was let through. ${describeError(e)}`,
+      );
+    }
+  },
+
+  resolveApproval: async (requestId, outcome) => {
+    try {
+      await api.rulesResolve(requestId, outcome);
+      // Asked for rather than inferred by dropping the answered request here: what is
+      // still pending is the rules engine's set, and an outcome can do more to it than
+      // remove one row — a scope wider than `once` also leaves a grant behind.
+      await get().refreshApprovals();
+      return true;
+    } catch (e) {
+      // The request stays pending on a failure, which is the honest end state: nothing
+      // was decided, so the gate is still up and the sheet is still asking.
+      get().pushNotice(describeError(e));
+      return false;
     }
   },
 
@@ -3678,16 +4139,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       get().pushNotice(describeError(e));
     }
   },
-
-  setInspectorTab: (tab) =>
-    set({
-      surface:
-        tab === "review" || tab === "diagnostics"
-          ? "review"
-          : tab === "thread"
-            ? "agents"
-            : "terminal",
-    }),
 
   pushNotice: (message) =>
     set((s) => (s.notices.includes(message) ? {} : { notices: [...s.notices, message] })),

@@ -115,6 +115,21 @@ export function resetWorkspace(): void {
     // asserting, and it would do it silently — the rail simply never draws the line.
     dismissedNotices: [],
     pendingApprovals: [],
+    // A request one test moved into the inspector would keep the next test's approval
+    // sheet off the screen, and the sheet's absence is exactly what several of them
+    // assert about.
+    deferredApprovalId: null,
+    // Zone 4, and the subject it is frozen on. Left open by one test it would be a
+    // column beside the next one's surface, and a pin would decide which Thread that
+    // test's inspector was about from a store the test never mentions.
+    inspectorOpen: false,
+    // The layout's half of the same question. `App` recomputes it at mount, so this
+    // only matters for a test that sets store state without mounting — but left over
+    // from a narrow test it would make the next one's `⌘B` refuse for a window width
+    // that test never mentions.
+    inspectorForceClosed: false,
+    inspectorPin: null,
+    reviewFile: null,
     paletteOpen: false,
     searchOpen: false,
     settingsOpen: false,

@@ -189,10 +189,17 @@ says so.
 of its own, which is what makes it read as a floor rather than as more surface.
 `base.css:51` says 25 today and `App.tsx:1043` consumes it.
 
-Six slots. Five are text and are not interactive; only the trailing inspector toggle is a
-button. `spec_file.md:280-290` requires: shell and cwd, host or SSH connection, git branch
-and dirty state, agent mode and model where known, task progress, token and cost where
-available, remote latency and reconnect state.
+Text and one button: everything the rail states is text and is not interactive, and the
+trailing inspector toggle is the only control in the zone. `spec_file.md:280-290` requires:
+shell and cwd, host or SSH connection, git branch and dirty state, agent mode and model
+where known, task progress, token and cost where available, remote latency and reconnect
+state.
+
+**The toggle is not optional, and it was missing.** It is zone 4's only on-screen
+affordance on Terminal, Plan, Review and History — `⌘B` is a chord a first-run user has
+not been told, and the palette row has to be looked for. It also has to obey 15.4's
+defect-not-to-copy: on the Agents surface and below the width threshold it cannot act, so
+it carries the reason as its tooltip rather than changing a label and doing nothing.
 
 **"Where known" and "where available" are load-bearing.** A cost figure for a runtime that
 reports none is absent, not zero. The latency slot follows §14.4's refusal — Tervin does
@@ -204,14 +211,29 @@ slot is the active mode verbatim, lowercase.
 
 **Add the streaming affordance the v3 build omits.** Paper Chrome forbids autoscrolling away
 from the user's scroll position. That is correct and it creates an obligation: if output
-arrives while the user is scrolled up, something must say so. The rail is where —
-`N new lines`, mono, clickable to jump to the bottom. Without it the rule turns a helpful
-refusal into silent data loss, which is the same pattern as *"the app does something and
-does not say so."*
+arrives while the user is scrolled up, something must say so. Without it the rule turns a
+helpful refusal into silent data loss, which is the same pattern as *"the app does
+something and does not say so."*
+
+**It ships in the pane rather than in the rail, and the obligation is met there.** This
+paragraph asked for `N new lines` in the rail and it was built as `BehindStrip`, inside
+the pane the output arrived in, with its jump-to-bottom button an arm's length from where
+the eye already is. Two reasons, and the second is the load-bearing one. A workspace with
+four panes has four scroll positions and one rail, so a rail counter has to pick one and
+then say which — a sentence there is no room for. And the counter is coalesced into an
+animation frame precisely so it does not cost a React render per scrolled line; publishing
+it into the store to reach the rail would undo exactly that, for every line of a `yes`
+loop, to move a message further from what it is about. `docs/DESIGN.md` records the same
+decision from the design side, and `StatusRail`'s own doc comment records it at the code.
+**Zone 5 therefore has five slots and one button, not six slots.** Anything reading this
+spec for the rail's contents — specs 20, 21 and 22 all do — should build no second counter
+there.
 
 *Exit:* the rail measures 26px. Every field present is real; a runtime reporting no cost
-shows no cost. Scrolling up during output produces a new-lines count in the rail, and
-clicking it returns to the bottom.
+shows no cost. Scrolling up during output produces a new-lines count **in the pane**, and
+clicking it returns to the bottom. The rail's one button is the inspector toggle, and on
+the two surfaces where it cannot act its tooltip says which of the two reasons is in the
+way before it is pressed.
 
 ### 15.6 — One state, every surface
 
@@ -250,15 +272,42 @@ same five zones, which means none of them is a new screen:
 - **Review Desk** — the Review surface: 236px changed-file tree, diffs, 172px dock.
 - **Debug Bench** — Terminal with a log tab, plus the diagnostics dock. Spec 21.2-21.3.
 
-Written this way there is nothing to build here beyond making the four reachable by name
-from the palette and remembering each one's pane geometry — the v3 build keeps `paneW`,
-`drawerW`, `agentsW`, `reviewLeftW` and `reviewBottomH` separately for exactly that reason.
+Written this way there is nothing to build here beyond making them reachable by name from
+the palette. The value of writing it down is negative: it stops someone building four
+layouts. If a mode needs a component the other three do not have, it is not a mode.
 
-The value of writing it down is negative: it stops someone building four layouts. If a mode
-needs a component the other three do not have, it is not a mode.
+**Three shipped, and the fourth is named rather than faked.** `LAYOUT_MODES` in
+`ui/src/lib/store.ts` holds Terminal First, Mission Control and Review Desk; each row is a
+surface and an inspector state, and `applyLayoutMode` is the two writes. Mission Control is
+the Agents surface as it stands — the Deck beside the Thread — and spec 16 changes what is
+*in* it, not what the mode is.
 
-*Exit:* all four are reachable from the palette, each restores its own geometry, and no
-component exists that only one mode uses.
+**Debug Bench is deliberately absent, and spec 21 owns it.** It is Terminal with a log tab
+and a diagnostics dock; the tab is **21.2** and the dock is **21.3**, in
+`21-new-surfaces.md`, which runs after this spec. Built here it could only have been the
+plain Terminal surface under a name promising a bench — fake feature parity, which is the
+failure this spec exists to remove rather than one it may add. The row arrives with the
+dock, and `no_two_modes_are_the_same_arrangement_under_two_names` in
+`ui/src/lib/layoutmodes.test.ts` fails if it arrives before it, because a Debug Bench with
+nothing behind it is Terminal First a second time.
+
+**Mission Control names no inspector state, which is not an omission.** The Agents surface
+*is* the Thread (15.4), so `inspectorVisible` draws no column beside it. A mode writing
+`false` there would discard a preference the user cannot see change and then hand them a
+closed inspector on the next surface they walked onto, so the field is null and the
+preference is left alone.
+
+**Per-mode geometry was not added, against the paragraph above.** There is one
+`listColumnWidth` shared by Agents, Review, History and the file explorer, and the reason
+is recorded at `App.tsx:741-746` — the layout does not jump when switching between them.
+The v3 build's five separate widths are a different model; splitting them apart here would
+reverse a decision the code already argues for, from inside the slice whose whole claim is
+that it builds nothing. A mode that genuinely needs its own width is a finding about that
+width, and it is spec 20's to make.
+
+*Exit:* the three that can exist are reachable by name from the palette, each puts its own
+surface and inspector state on screen, and no component exists that only one mode uses. The
+fourth is absent by name here rather than present and empty in the interface.
 
 ### 15.8 — Width thresholds: collapse, never squeeze
 
@@ -275,6 +324,49 @@ is reading.
 Force-closed is not the same as toggled off: the user's preference is remembered and
 restored when the window grows. A layout that forgets what you asked for is worse than one
 that never offered it.
+
+**The measurement, so nobody has to take it again.** From a real xterm instance built the
+way `TerminalPane` builds one and opened in WKWebView — the engine Tauri ships on macOS,
+rather than the headless Chrome that would have been easier and would have answered about
+a different font stack. The shell's own nesting was put around it and window widths swept
+against `FitAddon.proposeDimensions()`. On the machine it was measured on (macOS 26.0,
+Apple Silicon, 2x) none of the faces `DEFAULT_APPEARANCE.fontFamily` names first are
+installed, so the chain resolves to `ui-monospace` and a cell at `fontSize: 13` is
+**8.0361px**. Beside the well the window must cover 330 + 14 + 14 + 14 = 372 for zone 4 and
+zone 2's padding and gap, then 16 + 2 + 15 = 33 for the pane's padding, the two well
+borders and xterm's scrollbar gutter. 80 columns is 642.9px: the sweep answers 80 at 1048
+and 79 at 1047. A machine with one of the narrower faces installed gets more than 80
+columns, so the error is towards closing early rather than towards a well that wraps.
+
+**A constant was the wrong shape for it, and 1048 is only the default case.** The
+paragraph above reasons about the font *family* and concludes the error runs one way. It
+does, on that axis. Three others run the other way and every one of them is a control the
+user has:
+
+- **Font size.** `terminal.zoomIn`/`zoomOut` move `appearance.fontSize` between 9 and 32,
+  and a terminal profile can set it outright. A cell is a fixed fraction of the em, so at
+  20 it is about 12.4px and 80 columns wants about 1395px of window.
+- **The file explorer**, `listColumnWidth` wide plus its rule and handle, which stands
+  between the window edge and the well whenever it is on: about 1374 at the default width.
+- **A vertical tab strip**, 168px in the same place: about 1216.
+
+Frozen at 1048, the threshold left the inspector open beside a 45-column well at 1100px
+with the explorer on — the exact outcome it exists to prevent, in a configuration that is
+two clicks away. `inspectorMinWidth` in `App.tsx` computes it from all four terms instead;
+the fixed chrome and the measured cell are unchanged, and at the defaults it still answers
+1048. `app.layout.dom.test.tsx` asserts either side of it at the defaults and at each of
+the three axes separately, which is what stops the next reader restoring the constant.
+
+**Two fields, not one.** `inspectorOpen` stays the user's answer and `inspectorForceClosed`
+is the layout's, which is why 15.6 persists the first rather than deriving it. Writing the
+force-close into the preference would look identical on screen and turn one narrow moment
+into a permanent choice, with nothing outside the store able to tell the two apart.
+
+Three controls read the second field rather than only the column: `⌘B` says why it cannot
+act instead of toggling something invisible, a layout mode whose hint promises an open
+inspector says which half of itself the window could not deliver, and the approval sheet
+withdraws its *Answer in the inspector* button — whose whole effect below the threshold
+would be to close the dialog and have `approvalSheetOpen` put it straight back.
 
 *Exit:* a written threshold with the measurement behind it. Resizing 1920 → 720 collapses
 at both thresholds and never squeezes; growing back restores the inspector if it was open.

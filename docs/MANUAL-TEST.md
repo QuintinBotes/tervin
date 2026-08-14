@@ -666,6 +666,73 @@ Both are below.
       written to the database — this is the item the automated lane cannot make, and the
       one worth doing by hand before a release.
 
+## 1i. Two width thresholds, and what each one takes away
+
+*Largely automated.* `app.layout.dom.test.tsx` mounts the whole application and drives
+real `resize` events either side of both numbers — 859/861 for the supporting column,
+1047/1048 for the inspector — and walks 1920 → 720 → 1920 asserting what is present at
+each stop. What that lane cannot do is lay anything out, so it proves a column is *gone*
+rather than that the one left behind is the right width. The column count is what is
+below, and it is the whole point of the second threshold.
+
+The numbers: **860** hides the supporting column of a two-column surface. The inspector's
+threshold is computed rather than fixed — 330px of inspector, 14px of surface padding on
+each side and 14px of gap, the pane's own 8px each side, two 1px well borders and xterm's
+15px scrollbar gutter, plus the file explorer and a vertical tab strip whenever either is
+on, against a cell measured at 8.0361px at `fontSize: 13` and scaled from there with the
+size. At the defaults it is **1048**. Below it the well drops under 80 columns, which is
+what `git log`, `cargo` output and almost every `--help` page assume.
+
+**Everything below is at the default appearance unless it says otherwise**, and the last
+two items are the ones that are not: the threshold used to be the bare constant 1048, and
+a tester who only ever checked the default size and a hidden explorer could not have
+caught either.
+
+- [ ] Open the Review surface, press **⌘B** so the inspector is on screen, and maximise the
+      window. Three columns: the repository list, the diff, and the inspector.
+- [ ] Drag the window narrower and watch the right edge. Somewhere around **1048px** the
+      inspector disappears in one step. It does not get thinner first — if you ever see a
+      330px column at 300px, or a squeezed one at any width, that is the bug this
+      threshold exists to prevent.
+- [ ] Run `git log --oneline -20` in a pane at that width, with the inspector gone. No line
+      wraps that would not wrap in the same window in Terminal.app. Now press **⌘B**: the
+      inspector does *not* open, and a notice says the window is too narrow to put it
+      beside the terminal without taking the terminal under 80 columns. A chord that
+      silently did nothing here would be the defect; a chord that opened a 330px column
+      into a 700px window would be the worse one.
+- [ ] Keep dragging narrower. At about **860px** the repository list goes too, and a
+      **Repository** button appears to bring it back. Two separate transitions, in that
+      order, with a band between them where the list is there and the inspector is not.
+- [ ] Now drag back out. At 860 the list returns by itself. At 1048 **the inspector returns
+      by itself as well** — because you had it open before the window took it away, and
+      Tervin remembered that rather than treating the force-close as your answer.
+- [ ] The other direction, which is the half that is easy to get wrong. Press ⌘B to close
+      the inspector deliberately, drag down past 1048 and back up again. It stays closed.
+      A window that grows must restore what you asked for, not assert something you did
+      not.
+- [ ] Below 1048, open the palette and run **Review Desk**. You land on Review, the
+      inspector is absent, and the same notice says which half of the mode the window could
+      not deliver. Widen the window afterwards: the inspector is there, because the mode's
+      choice was recorded even though it could not be drawn.
+- [ ] Below 1048, get an agent to ask for something that needs approval. The sheet has
+      **no** "Answer in the inspector" button — there is nowhere for the request to go, and
+      the button would close the dialog and put it straight back.
+- [ ] Quit at a narrow width and reopen at a wide one. The inspector is in whatever state
+      you last chose with ⌘B, not in the state the narrow window forced. What is persisted
+      is your answer; the force-close is re-measured at every launch.
+- [ ] **The font size is a control, so the threshold has to move with it.** Set the window
+      to about **1200px** on the Terminal surface with the inspector open, and press **⌘=**
+      until the terminal font reaches 20. Somewhere on the way up the inspector closes by
+      itself and the notice names the 80 columns. Run `git log --oneline -20` at the size
+      you stopped at: no line wraps. A threshold fixed at 1048 would have left the
+      inspector open here beside a well of about 64 columns, wrapping every line.
+- [ ] **So is the file explorer.** Back at `fontSize: 13`, put the window at about
+      **1100px** with the inspector open, then switch the explorer on in Settings →
+      Appearance. The inspector closes as the explorer arrives, and the notice says why —
+      the explorer, the inspector and an 80-column well do not fit in 1100px together.
+      Switch the explorer off again and the inspector comes back. Repeat with **Tab bar
+      position: left**, which takes 168px in the same place.
+
 ## 2. Blocks
 
 *Partly automated at the base.* Every scenario that types into a pane asserts
@@ -1182,10 +1249,12 @@ composites nothing, so every box below is yours.
       bottom are a 29px strip and the terminal grid ends where it begins; left and
       right are a 168px column and the panes narrow rather than being covered. The
       status rail stays at the bottom in all four.
-- [ ] On a **left** or **right** strip, note which edge of the active tab carries its
-      2px accent. `App.tsx` says the edge nearest the panes and draws the outer one;
-      nobody has decided which is right, and no test asserts either. Write down what
-      you see rather than assuming the code is the intention.
+- [ ] On a **left** or **right** strip, the selected tab is told apart by **weight and
+      colour alone** — no fill, no edge mark, nothing to decide which edge it belongs
+      on. Check the two states are still tellable apart in a **light** theme, where the
+      `--muted` to `--ink` step is smaller than it is in a dark one. Spec 15.3 removed
+      the 2px accent that used to carry this, and the open question about which edge it
+      sat on went with it.
 - [ ] With the strip on the **bottom**, a tab's amber bell dot and the status rail
       above it are still tellable apart at a glance, and closing a tab does not shift
       the rail by a pixel.
@@ -1195,6 +1264,24 @@ composites nothing, so every box below is yours.
 - [ ] Do one theme change with the tab strip on each side, and check the strip itself
       changes with it. It is drawn from the same tokens as everything else; a strip
       still dark under a light theme means it is reading a colour that is not a token.
+- [ ] Look at the tab row itself on **top**: no rule under it, no fill behind any tab,
+      no rounded tab. The only line between the row and the terminal is the well's own
+      hairline. A second line there means a border has come back.
+- [ ] Every pane is a **well** — an 8px corner and a 1px hairline, with 14px of app
+      background between it and the window on every side. Split it and both halves are
+      bounded on their own, with the divider between two edges rather than through one.
+      Focus each in turn: the teal hairline follows the corner instead of cutting
+      across it. *`app.zones.dom.test.tsx` asserts the corner and the border are
+      declared and that the pane box takes the same radius; jsdom lays nothing out, so
+      whether they line up on screen is this box.*
+- [ ] Run `seq 1 400` in a pane and confirm the **status rail is still on screen** and
+      the window has not grown a scrollbar of its own. Then do it again with a notice
+      showing — pull the network and start a Thread — which is the case that puts a
+      band between the bar and the surface area.
+- [ ] The right-hand end of the tab row names two chords. Rebind **Split right** in
+      Settings → Keybindings and watch the hint change with it. A hint still naming ⌘D
+      is a chord that was written out beside the control instead of read from the
+      keymap, which is the defect this replaced twice before.
 
 ## 9b. Writing a theme
 

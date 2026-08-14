@@ -987,6 +987,16 @@ fn status_of(
     git.status(&repo).map(Some).map_err(CommandError::from)
 }
 
+/// How many untracked files [`git_diff`] reads before it stops.
+///
+/// One `git diff --no-index` subprocess per file, so this is a bound on spawns rather
+/// than on bytes: a worktree someone unpacked an archive into would otherwise start
+/// thousands of them before Review drew anything. Two hundred is far past the point
+/// where the changed-file tree stops being something a person reads — the inspector's
+/// footer gives up at twelve and points here — and nothing is unreachable beyond it,
+/// because asking for one path still answers for any untracked file.
+const UNTRACKED_DIFF_LIMIT: usize = 200;
+
 #[tauri::command]
 pub async fn git_diff(
     state: State<'_, Arc<AppState>>,
@@ -999,13 +1009,39 @@ pub async fn git_diff(
         let Some(repo) = git.repo_root(&root) else {
             return Ok(Vec::new());
         };
+        // An untracked file is uncommitted, and every one of `git diff`'s three modes is
+        // blind to it — so the two scopes that claim to cover uncommitted work say so
+        // with the files in them. `Staged` is left alone: a file in the index is tracked
+        // by definition, and adding untracked ones there would make the scope a lie in
+        // the other direction.
+        let untracked = !matches!(mode, DiffMode::Staged);
         match path {
-            Some(p) => Ok(git
-                .diff_file(&repo, mode, &p)
-                .map_err(CommandError::from)?
-                .into_iter()
-                .collect()),
-            None => git.diff(&repo, mode).map_err(CommandError::from),
+            Some(p) => {
+                let tracked = git.diff_file(&repo, mode, &p).map_err(CommandError::from)?;
+                match tracked {
+                    Some(diff) => Ok(vec![diff]),
+                    // No tracked change under that path. It is either untracked — the
+                    // route the inspector's changed-file footer takes, which promises
+                    // this exact file rather than whichever one Review had open — or it
+                    // has no change at all, and then this is empty and says so.
+                    None if untracked => Ok(git
+                        .diff_untracked(&repo, &p)
+                        .map_err(CommandError::from)?
+                        .into_iter()
+                        .collect()),
+                    None => Ok(Vec::new()),
+                }
+            }
+            None => {
+                let mut diffs = git.diff(&repo, mode).map_err(CommandError::from)?;
+                if untracked {
+                    diffs.extend(
+                        git.diff_untracked_all(&repo, UNTRACKED_DIFF_LIMIT)
+                            .map_err(CommandError::from)?,
+                    );
+                }
+                Ok(diffs)
+            }
         }
     })
     .await

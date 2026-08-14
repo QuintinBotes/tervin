@@ -10,7 +10,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { keymapFor } from "../lib/keymap";
-import { defaultPaneFields, useWorkspace, type Surface } from "../lib/store";
+import { defaultPaneFields, LAYOUT_MODES, useWorkspace, type Surface } from "../lib/store";
+import { chooseProject } from "../App";
 import { writeToPane } from "./TerminalPane";
 
 interface Entry {
@@ -107,7 +108,6 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       run: () => {
         s.startNewThread();
         s.setSurface("agents");
-        s.setInspectorTab("thread");
       },
     });
     // One entry per named terminal, so opening a profile is a search rather than a
@@ -154,6 +154,33 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       hint: chord("directory.jump"),
       run: () => s.setDirectoryJump(true),
     });
+    // The project root decides what the file index holds, what `@path` completes
+    // against and where a Thread starts, and it is inferred at launch — an inference
+    // that is wrong whenever the binary was started from a subdirectory. The top bar
+    // used to carry this on the button showing the project; that button is now the
+    // identity button and opens this palette, so this row is the route. Losing it
+    // would have been invisible: nothing in the interface says the root is a guess.
+    out.push({
+      id: "project.open",
+      label: "Open a different project",
+      category: "Workspace",
+      hint: s.environment?.project_root ?? undefined,
+      run: () => void chooseProject(s),
+    });
+    // Also the last two entries of the top bar's overflow menu, which was removed
+    // when Settings was promoted to a button beside it. `search.open` acts on a pane,
+    // so the surface is switched first — asking to find something in the terminal
+    // from the Review surface otherwise opens a search over a terminal nobody can see.
+    out.push({
+      id: "search.terminal",
+      label: "Find in terminal",
+      category: "Workspace",
+      hint: chord("search.open"),
+      run: () => {
+        s.setSurface("terminal");
+        s.setSearch(true);
+      },
+    });
     // The two entries whose id is not the binding's id: the palette named these before
     // the keymap did. The lookup names the binding rather than the entry being renamed
     // to match — an entry id is the key React lists it under and the handle the
@@ -196,6 +223,16 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         s.toggleBroadcast();
       },
     });
+    // Labelled for what it does next, like Broadcast above it, and it runs the store's
+    // rule rather than flipping the flag here — so the surface where the inspector
+    // cannot act says so from this row exactly as it does from the chord.
+    out.push({
+      id: "inspector.toggle",
+      label: s.inspectorOpen ? "Hide the context inspector" : "Show the context inspector",
+      category: "Workspace",
+      hint: chord("inspector.toggle"),
+      run: () => s.toggleInspector(),
+    });
     out.push({
       id: "pane.swap",
       label: "Swap pane with next",
@@ -227,6 +264,20 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         label: `Go to ${label}`,
         category: "Surface",
         run: () => s.setSurface(id),
+      });
+    }
+    // Layout modes, which are surfaces with zone 4 arranged: a row here is the whole of
+    // what a mode is. They sit beside the Surface rows rather than replacing them because
+    // they are not the same request — "Go to Review" leaves the inspector however the
+    // user left it, and Review Desk is the arrangement. The category column says which is
+    // which, and the hint says what the row will do before it is pressed.
+    for (const mode of LAYOUT_MODES) {
+      out.push({
+        id: `layout.${mode.id}`,
+        label: mode.label,
+        category: "Layout",
+        hint: mode.hint,
+        run: () => s.applyLayoutMode(mode),
       });
     }
     // The list of every binding, reachable from the surface people already open when

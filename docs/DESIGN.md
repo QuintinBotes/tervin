@@ -24,7 +24,7 @@ These hex values and no others.
 |---|---|---|
 | `--graphite-950` | `#141514` | App background |
 | `--graphite-900` | `#1B1D1C` | Panels, terminal surfaces, hovered overlay rows |
-| `--graphite-800` | `#232624` | Raised surfaces, selected segment, dividers-as-fill |
+| `--graphite-800` | `#232624` | Raised surfaces, selected rows, dividers-as-fill |
 | `--line` | `#323634` | Borders on overlays and inputs |
 | `--hairline` | `#1B1D1C` | Borders inside lists and panels |
 | `--ink` | `#E5E8E5` | Primary text |
@@ -131,8 +131,16 @@ place.
 
 4px base unit; padding and gaps are multiples: 4, 6, 8, 9, 11, 13, 16, 18, 22.
 
-Controls are 22 / 24 / 26 / 28px tall. Chrome: top bar **42**, tab strip **29**,
-panel header **~38**, status rail **25**.
+Controls are 22 / 24 / 26 / 28px tall. Chrome: top bar **44**, tab strip **29**,
+panel header **~38**, status rail **26**. The top bar was 42 until it took the
+surface navigation; no surface changes it. The rail was 25 until it took a fill of
+its own: it is the only zone painted `panel` rather than `bg`, and 26 divides evenly
+around the 1px rule along its top.
+
+The surface area between the bar and the rail is inset **14** and separates the zones
+inside it by the same **14**, so the gutter beside the terminal reads like the gutter
+around it. 14 is not on the multiples list above deliberately: it is chrome geometry,
+like the four heights in the paragraph before it, rather than a gap between controls.
 
 Radius: 4 (chips) / 5 (buttons, inputs) / 6–8 (panels, overlays) / 12 (system
 notifications only).
@@ -156,6 +164,11 @@ label or a sibling line: never a silent grey button.
 **Status chip**: h19–24, 1px border in the state colour, same colour text,
 transparent fill, 10.5px.
 
+**Waiting chip**: h26, radius 5, 12px sans, 1px amber border and amber text. A
+separate control from the status chip on purpose — it is the only chip that is asking
+for a decision rather than reporting a state, and it is a button. It renders only
+while something is waiting; there is no empty or disabled form of it.
+
 **Dot**: 6–7px circle in the state colour. Success dots at 0.55 opacity.
 
 **Event tag**: 10.5px uppercase monospace, letter-spacing .04em, coloured by event
@@ -172,10 +185,27 @@ metadata: exit code · duration · time, in that order. Output indented 16px in
 transparent → `#68AEA5` when selected with `#1B1D1C` background. Max two lines,
 both truncating.
 
-**Tabs**: 29px tall, 1px teal bottom border when active, session dot, close ×
-that stops propagation, draggable to reorder and to move between panes.
+**Tabs**: 29px tall, mono at 11.5px, with no chrome at all — no border, no fill, no
+radius, on any of the four sides the strip can sit on. Selection is weight and colour
+only: `--ink` at 600 against `--muted` at 400. It costs no layout, because a
+monospaced face draws both weights on the same advance, so the selected tab is exactly
+as wide as it was. This replaced a teal underline and a filled active tab: the well
+below is the subject of that zone, and a tab that looks like a button competes with it.
+Session dot, close × that stops propagation, draggable to reorder and to move between
+panes.
 
-**Segmented control**: 26px pills, active is `#232624` fill + 600 weight.
+**Well**: one per pane, radius 8, 1px `#323634`, `overflow: hidden` so the corner
+actually cuts the terminal's rows. That is the line colour rather than the
+between-regions `#232624` because it is also the fill already painted behind the panes,
+so the sliver the corner reveals continues the border instead of showing a hole. The
+pane box behind it takes the same radius, so the accent hairline marking the focused
+pane follows the corner instead of crossing it.
+
+**Surface navigation**: 26px labels in `--muted` at 400, active is `--ink` at 600
+over a 2px `#68AEA5` bottom border. Counts beside a label are a bare mono number in
+`--dim`, never a chip. This replaced a row of filled pills: the top bar is the only
+place surfaces are switched, and a pill per surface reads as a row of buttons rather
+than as a statement of where you are.
 
 **Toggle**: 30×17 track, 13px knob, teal when on, `#2A2E2C` when off.
 
@@ -197,7 +227,6 @@ does not use Tervin's palette.
 
 ## Layout
 
-- **Two columns maximum** at any time. A third pane means something collapses.
 - Agent UI never exceeds ~30% of the window by default.
 - **Collapse, never squeeze.** Below a threshold, hide a pane or fold controls into
   a `⋯` menu. Never shrink buttons until labels wrap or clip.
@@ -209,6 +238,29 @@ does not use Tervin's palette.
 - Nothing is fixed-position over terminal output.
 - Under ~860px the supporting column hides entirely and returns via a button: no
   two-column compromise.
+- **The context inspector force-closes below the width at which the well would hold
+  fewer than 80 columns, and that width is computed rather than chosen.** 330 of
+  inspector, 14 of surface padding each side and 14 of gap, the pane's own 8 each side,
+  two 1px well borders and xterm's 15px scrollbar gutter; plus the file explorer and a
+  vertical tab strip when either is on, because both stand between the window edge and
+  the well; against a cell measured at 8.0361px at the default `fontSize: 13` and scaled
+  from there with the size, which is a control on ⌘= and on every terminal profile. At
+  the defaults that is **1048px**; with the explorer open it is around 1374, and at
+  `fontSize: 20` around 1395. A threshold frozen at 1048 kept the inspector open beside a
+  45-column well at 1100px with the explorer on, which is the outcome it exists to
+  prevent. A
+  force-close is the *layout's* answer and is held apart from the user's, so widening the
+  window reopens what was asked for; and while it is in force `⌘B` says why rather than
+  toggling a column that cannot be drawn.
+- **Every field in the status rail is derived on render, and a field with nothing
+  behind it draws nothing.** No task progress until something counts steps, no
+  latency because SSH exposes none, no cost for a runtime that has reported none.
+  An empty slot is the honest rendering of an empty fact; a zero is a claim.
+- **Output that arrives while you are scrolled up is announced in the pane, not in
+  the rail.** The count and its jump-to-bottom button belong beside the output they
+  are about, and the counter is coalesced into an animation frame so a fast-scrolling
+  command costs one render rather than one per line. Routing it through the rail
+  would move the message away from its subject and undo the coalescing to do it.
 
 ## Interaction
 
@@ -217,7 +269,7 @@ Keyboard first:
 | Key | Action |
 |---|---|
 | `⌘K` | Command palette |
-| `⌘B` | Thread drawer |
+| `⌘B` | Context inspector |
 | `⌘⇧P` | Agent profile |
 | `⌘D` | Split |
 | `⌘⇧A` | Approve |
@@ -226,8 +278,14 @@ Keyboard first:
 
 Every action is in the palette; mouse support is additive.
 
-Motion is 150–220ms and only for orientation: pane open/close, drawer, state
-change. No looping or ornamental animation. Respect `prefers-reduced-motion`.
+Motion is 150–220ms and only for orientation: pane open/close, state change. No
+looping or ornamental animation. Respect `prefers-reduced-motion`.
+
+**The context inspector is the exception and does not animate.** It is a column
+beside the terminal, so animating its width or its position reflows output for
+the length of the animation — moving text somebody is in the middle of reading,
+which is the one thing a terminal must never do. Colour and opacity may change;
+no layout property may.
 
 Show real capability per agent runtime: absent or explicitly disabled controls,
 never fake parity. **"Unknown" is a valid state**: show it in muted grey instead

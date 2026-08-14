@@ -20,7 +20,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
-import { toneForState } from "../App";
+import { threadStatus } from "../lib/threadstate";
 import { TwoColumn } from "../App";
 
 interface Step {
@@ -208,6 +208,10 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
       : "The agent has moved on from this plan and is working. Nothing to approve.";
 
   const active = steps[selected];
+  // The same value the Deck row, the Thread header and the status rail draw. A plan
+  // is read while a decision is pending, so a stale chip here would be a stale answer
+  // to the question the surface exists to ask.
+  const status = threadStatus(thread, s.pendingApprovals);
 
   return (
     <TwoColumn
@@ -222,8 +226,18 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
               {thread.title}
             </span>
             <span className="meta tabular">{revision}</span>
-            <span className={`chip chip-${toneForState(thread.state) === "amber" ? "amber" : "teal"}`}>
-              {thread.state.replace(/_/g, " ")}
+            {/* Amber or teal, as this chip has always mapped it, and `base.css`
+                defines no `chip-muted` — an idle Thread would otherwise lose its
+                outline entirely. Preserved rather than revisited: narrowing five
+                tones to two is a design decision, not a consequence of moving the
+                derivation out of the shell. */}
+            <span
+              className={`chip chip-${status.tone === "amber" ? "amber" : "teal"}`}
+              data-testid="plan-thread-state"
+              title={status.note ?? undefined}
+            >
+              {status.label}
+              {!status.enforceable && " · observed"}
             </span>
           </div>
 

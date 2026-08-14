@@ -12,8 +12,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import * as api from "../lib/api";
-import { describeError, useWorkspace } from "../lib/store";
+import { canAnswerInInspector, useWorkspace } from "../lib/store";
 
 export function ApprovalSheet() {
   const s = useWorkspace();
@@ -39,17 +38,17 @@ export function ApprovalSheet() {
   // narrowing from the early return above.
   const requestId = request.id;
 
+  // The decision itself goes through the store rather than straight to `rules_resolve`,
+  // so there is one call site and one audit entry per decision however many renderings
+  // of the request there are to answer from. What stays here is this rendering's own:
+  // the edit in the textarea, and whether a decision is in flight. A refused decision
+  // keeps the edit, because nothing was decided and it is still the answer the user
+  // typed.
   async function resolve(outcome: Record<string, unknown>) {
     setBusy(true);
-    try {
-      await api.rulesResolve(requestId, outcome);
-      setEdited(null);
-      await s.refreshApprovals();
-    } catch (e) {
-      s.pushNotice(describeError(e));
-    } finally {
-      setBusy(false);
-    }
+    const decided = await s.resolveApproval(requestId, outcome);
+    if (decided) setEdited(null);
+    setBusy(false);
   }
 
   return (
@@ -198,6 +197,39 @@ export function ApprovalSheet() {
           >
             Deny
           </button>
+
+          {/*
+            Not a decision, and the title says so: the request stays pending, the action
+            stays blocked, and the agent goes on waiting. It moves the question into the
+            inspector's thread card, which is the only way that card can be a control
+            somebody can reach — this sheet covers the window, so two answering surfaces
+            cannot both be on screen. Closing the inspector brings the sheet straight
+            back, because its visibility is derived rather than stored.
+
+            Absent, rather than shown disabled, when the request has nowhere to go: a
+            request belonging to no Thread, or one whose Thread the workspace has never
+            seen, has no card to be moved into.
+          */}
+          {canAnswerInInspector(s, request) && (
+            <button
+              className="btn btn-ghost"
+              data-testid="approval-to-inspector"
+              disabled={busy}
+              title="Nothing is decided. The request stays pending and the action stays blocked; you answer it in the inspector instead of here."
+              onClick={() => {
+                // Two writes, and deliberately not a third. The request's Thread may not
+                // be the one in focus, and a card that followed the focus away would take
+                // the question with it — but the fix for that is in `inspectorSubjectId`,
+                // which holds the panel on a deferred request's Thread for as long as it
+                // is pending. This used to press Pin on the user's behalf, which outlived
+                // the request by the rest of the session.
+                s.setInspectorOpen(true);
+                s.deferApproval(requestId);
+              }}
+            >
+              Answer in the inspector
+            </button>
+          )}
 
           <div className="grow" />
 

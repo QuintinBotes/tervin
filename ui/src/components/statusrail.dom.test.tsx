@@ -1,0 +1,607 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Zone 5: the status rail.
+ *
+ * Every claim here is the same claim in a different field: what the rail says is
+ * derived from the store on render, and a field with nothing behind it draws nothing.
+ * That second half is the one worth testing, because it is the half that decays. A
+ * `$0.00` for a runtime that reports no price, or a `0 waiting` beside a workspace with
+ * no agents, is the kind of thing that reads as working software and is a claim Tervin
+ * cannot support.
+ *
+ * The rail is mounted on its own rather than through the whole workspace. It is a
+ * function of the store and nothing else — no IPC, no pane, no terminal — and mounting
+ * `App` to reach it would put an xterm instance behind assertions about a line of text.
+ * The store is the real one; `App.tsx` is the real component; only the height test
+ * needs anything else, and what it needs is the shipped stylesheet read off disk.
+ *
+ * ## What the height assertion proves, and what it does not
+ *
+ * jsdom does no layout and does not substitute `var()` into a property, so nothing here
+ * says the rail paints 26 device-independent pixels. It says the rail's height is the
+ * chrome token and that the token is 26px — the pair that actually goes wrong, either a
+ * component that stopped reading the token or a token that moved. The painted pixel is
+ * spec 22's job.
+ *
+ * ## Where the cost fixtures come from
+ *
+ * `cost.updated` carries `CostSnapshot` from `crates/tervin-core/src/events.rs`, whose
+ * every field is `skip_serializing_if = "Option::is_none"` — so a figure the runtime did
+ * not report is *absent from the JSON*, not null and not zero. The two fixtures below
+ * are the two adapters as they actually behave: Claude Code fills the token fields and
+ * `total_cost_usd` (`claude/normalize.rs`, `ingest_result`), and Codex fills the token
+ * fields with `total_cost_usd: None` because it reports usage and not money
+ * (`codex/normalize.rs`, `TurnCompleted`). The field names are transcribed across a
+ * seam no compiler checks, which is why they are written out here in full rather than
+ * built by a helper that could quietly agree with a mistake.
+ */
+
+import { beforeAll, beforeEach, afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, render } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type * as api from "../lib/api";
+import { useWorkspace, type Pane, type Tab, type ThreadView } from "../lib/store";
+import { leaf } from "../lib/panes";
+import { StatusRail } from "../App";
+
+const THREAD = "thr_rail";
+
+/** The shipped stylesheet, found from either root the suite is run from. */
+function baseCss(): string {
+  for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`base.css was not found from ${process.cwd()}`);
+}
+
+/**
+ * A declared height, with the one indirection followed.
+ *
+ * `getComputedStyle(el).height` comes back as the literal `var(--statusrail-h)` in
+ * jsdom; the token itself resolves, so the chain is walked by hand rather than asserted
+ * as a string, which would pass while the token said any number at all.
+ */
+function declaredHeight(el: Element): string {
+  const declared = getComputedStyle(el).height;
+  const token = /^var\((--[\w-]+)\)$/.exec(declared);
+  if (!token) return declared;
+  return getComputedStyle(document.documentElement).getPropertyValue(token[1]!).trim();
+}
+
+/** Every capability, with `cost_reporting` set to whatever the test is about. */
+function capabilities(cost: api.CapabilityLevel): api.Capabilities {
+  const unknown: api.CapabilityLevel = { level: "unknown" };
+  return {
+    tier: "structured",
+    plan_mode: unknown,
+    resume: unknown,
+    tool_events: unknown,
+    file_edits: unknown,
+    native_permission_bridge: unknown,
+    mcp: unknown,
+    hooks: unknown,
+    subagents: unknown,
+    image_input: unknown,
+    cost_reporting: cost,
+    model_selection: unknown,
+    remote_execution: unknown,
+    multi_turn: unknown,
+    interrupt: unknown,
+  };
+}
+
+/** Session facts as `thread_info` returns them. */
+function info(
+  metadata: Partial<api.SessionMetadata> = {},
+  cost: api.CapabilityLevel = { level: "unknown" },
+): api.ThreadInfo {
+  return {
+    thread_id: THREAD,
+    profile_id: "p1",
+    runtime_id: "claude-code",
+    running: true,
+    metadata: {
+      resume_id: null,
+      model: null,
+      permission_mode: null,
+      runtime_version: null,
+      tools: [],
+      mcp_servers: [],
+      slash_commands: [],
+      instruction_sources: [],
+      hook_runs: [],
+      modes: [],
+      ...metadata,
+    },
+    permissions: { mode: "", tervin_can_intercept: true, explanation: "", denials: [] },
+    capabilities: capabilities(cost),
+    diagnostics: [],
+  };
+}
+
+/** A Thread as the store holds one. */
+function thread(over: Partial<ThreadView> = {}): ThreadView {
+  return {
+    id: THREAD,
+    profileId: "p1",
+    runtimeId: "claude-code",
+    title: "apply the pending migration",
+    state: "executing",
+    events: [],
+    capabilities: null,
+    permissions: null,
+    paneId: null,
+    info: null,
+    ...over,
+  };
+}
+
+/** A `cost.updated`, carrying exactly the fields the runtime reported and no others. */
+function costUpdated(snapshot: Record<string, number>): api.TervinEvent {
+  return {
+    id: `evt_${Math.random().toString(36).slice(2)}`,
+    thread_id: THREAD,
+    ts: new Date().toISOString(),
+    agent: { runtime_id: "claude-code", display_name: "Claude Code", tier: "1" },
+    project: "proj",
+    cwd: "/Users/dev/proj",
+    summary: "Usage updated",
+    raw: null,
+    links: [],
+    payload: { type: "cost.updated", snapshot },
+  };
+}
+
+/** A pane as the store holds one. */
+function pane(over: Partial<Pane> = {}): Pane {
+  return {
+    id: "pane_1",
+    title: "Shell",
+    cwd: "/Users/dev/proj",
+    threadId: null,
+    exited: false,
+    exitCode: null,
+    bell: false,
+    ...over,
+  };
+}
+
+/** The environment as the backend reports one, with only the fields the rail reads set. */
+function environment(): api.ShellEnvironment {
+  return {
+    shell: "zsh",
+    integration: [],
+    aliases: {
+      aliases: {},
+      functions: [],
+      global_aliases: {},
+      shell: "zsh",
+      notes: [],
+      enumerated: true,
+    },
+    project_root: "/Users/dev/proj",
+    home: "/Users/dev",
+    notices: [],
+    completion: null,
+  };
+}
+
+/** A tab holding that one pane, which is how the rail finds the active pane at all. */
+function tab(): Tab {
+  return {
+    id: "tab_1",
+    title: "Tab",
+    titlePinned: false,
+    root: leaf("pane_1"),
+    activePaneId: "pane_1",
+    zoomedPaneId: null,
+  };
+}
+
+/** The rail, mounted over whatever the test put in the store. */
+function rail(): HTMLElement {
+  const { container } = render(<StatusRail />);
+  const footer = container.querySelector("footer");
+  if (!footer) throw new Error("the rail is not on screen");
+  return footer;
+}
+
+/** What one slot says, or null where the slot drew nothing at all. */
+function slot(el: HTMLElement, testid: string): string | null {
+  return el.querySelector(`[data-testid="${testid}"]`)?.textContent ?? null;
+}
+
+beforeAll(() => {
+  const sheet = document.createElement("style");
+  sheet.textContent = baseCss();
+  document.head.append(sheet);
+});
+
+beforeEach(() => {
+  useWorkspace.setState({
+    threads: {},
+    activeThreadId: null,
+    pendingApprovals: [],
+    agents: null,
+    notices: [],
+    gitStatus: null,
+    blocks: [],
+    tabs: [],
+    panes: {},
+    activeTabId: null,
+    activeMode: "",
+    broadcast: null,
+  });
+});
+
+afterEach(cleanup);
+
+describe("the status rail", () => {
+  it("measures the chrome token, and the token is 26px", () => {
+    expect(declaredHeight(rail())).toBe("26px");
+  });
+
+  it("names the shell and the directory the focused pane is in, not the project it started from", () => {
+    // A pane that has `cd`'d somewhere is the case this exists for: the project root is
+    // where the workspace opened, and the rail is about where the next command will run.
+    useWorkspace.setState({
+      environment: environment(),
+      panes: { pane_1: pane({ cwd: "/Users/dev/proj/crates/terminal-core" }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+    });
+    // Shortened by `shortenPath`, which keeps the tail: the leading directories are the
+    // part a person already knows, and the rail is one line.
+    expect(slot(rail(), "rail-shell")).toBe("zsh · …/crates/terminal-core");
+  });
+
+  it("leaves the dirty count to the identity in zone 1 and says what the identity does not", () => {
+    // Both zones read the same `gitStatus`, so the division is the only thing keeping
+    // one fact from being drawn twice in one window. What is here is the part the
+    // identity button has no room for: the branch against its upstream, and an
+    // operation caught mid-flight.
+    useWorkspace.setState({
+      gitStatus: {
+        root: "/Users/dev/proj",
+        branch: "v1",
+        head_sha: "3f2ad19",
+        detached: false,
+        upstream: "origin/v1",
+        ahead: 2,
+        behind: 1,
+        files: [
+          {
+            path: "ui/src/App.tsx",
+            original_path: null,
+            stage: "unstaged",
+            index_change: null,
+            worktree_change: "modified",
+          },
+        ],
+        dirty: true,
+        operation_in_progress: "rebase",
+      },
+    });
+    const el = rail();
+
+    expect(slot(el, "rail-git")).toBe("v1 ↑2 ↓1 · rebase");
+    // The one changed file is not counted here. Two renderings of one number is what
+    // this spec is removing, not adding.
+    expect(el.textContent).not.toContain("1 changed");
+  });
+
+  it("counts the agents running and the agents waiting, and drops the half that is zero", () => {
+    useWorkspace.setState({
+      threads: {
+        a: thread({ id: "a", state: "editing" }),
+        b: thread({ id: "b", state: "testing" }),
+        c: thread({ id: "c", state: "waiting_for_permission" }),
+      },
+    });
+    const el = rail();
+    expect(slot(el, "rail-agents")).toBe("2 running · 1 waiting");
+
+    // One store update, and the phrase loses a half rather than printing a zero. The
+    // two running Threads are untouched by it, which is what makes this a claim about
+    // the waiting half alone.
+    act(() =>
+      useWorkspace.getState().setThreadState("c", "completed"),
+    );
+    expect(slot(el, "rail-agents")).toBe("2 running");
+  });
+
+  it("says nothing about agents in a workspace that has none", () => {
+    // Absent, not "0 running". A slot that is always there teaches the eye to stop
+    // reading it, and a zero is a sentence about nothing.
+    expect(slot(rail(), "rail-agents")).toBeNull();
+  });
+
+  it("shows no cost at all for a runtime that has reported none", () => {
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: thread({
+          info: info({ model: "claude-opus-4" }, { level: "unsupported", reason: "ACP reports no usage" }),
+        }),
+      },
+      activeThreadId: THREAD,
+    });
+    const el = rail();
+
+    expect(slot(el, "rail-cost")).toBeNull();
+    // And nothing that looks like money anywhere else in the line, which is the failure
+    // a missing element would still allow: a zero rendered into a neighbouring slot.
+    expect(el.textContent).not.toContain("$");
+    expect(el.textContent).not.toContain("tok");
+    // The model beside it is drawn, which is what makes the absence above a statement
+    // about cost rather than about a rail that has stopped reading the session at all.
+    expect(slot(el, "rail-model")).toBe("claude-opus-4");
+  });
+
+  it("shows no cost for a runtime that promises one until it has actually reported it", () => {
+    // The honesty rule in the direction that is easy to get wrong. `supported` is a
+    // declaration; a snapshot is the thing itself, and the rail draws the second.
+    useWorkspace.setState({
+      threads: { [THREAD]: thread({ info: info({}, { level: "supported" }) }) },
+      activeThreadId: THREAD,
+    });
+    expect(slot(rail(), "rail-cost")).toBeNull();
+  });
+
+  it("puts the numbers a session reported into the rail, and adds up only the fields it sent", () => {
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: thread({
+          events: [
+            costUpdated({ input_tokens: 12_000, output_tokens: 3400 }),
+            // The newest snapshot is the current one; a Thread accumulates one per turn.
+            costUpdated({
+              input_tokens: 14_000,
+              output_tokens: 4200,
+              cache_read_tokens: 2000,
+              total_cost_usd: 0.0342,
+            }),
+          ],
+          info: info({}, { level: "supported" }),
+        }),
+      },
+      activeThreadId: THREAD,
+    });
+    const el = rail();
+
+    expect(slot(el, "rail-cost")).toBe("20.2k tok · $0.03");
+    // The composition is inspectable rather than asserted: `cache_write_tokens` was not
+    // sent, so it is in neither the sum nor the breakdown.
+    expect(el.querySelector("[data-testid='rail-cost']")?.getAttribute("title")).toBe(
+      "Reported by this session:\n14,000 input\n4,200 output\n2,000 cache read",
+    );
+  });
+
+  it("never turns a token count into a price", () => {
+    // Codex's shape: usage without money. A rail that filled in `$0.00` here would be
+    // reporting a free turn, which is a claim about billing nobody made.
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: thread({
+          events: [costUpdated({ input_tokens: 812, output_tokens: 96 })],
+        }),
+      },
+      activeThreadId: THREAD,
+    });
+    const el = rail();
+
+    expect(slot(el, "rail-cost")).toBe("908 tok");
+    expect(el.textContent).not.toContain("$");
+  });
+
+  it("adds a codex turn up to the tokens it processed and not to one bucket twice", () => {
+    // The rail adds the four token fields, which is only sound because `CostSnapshot`
+    // makes them disjoint by contract. Codex is the adapter that has to do work to keep
+    // that contract: OpenAI counts the cached prefix *inside* `input_tokens`, so this
+    // fixture is `codex/normalize.rs`'s own — `{input_tokens: 1200, output_tokens: 340,
+    // cached_input_tokens: 900}` — after the adapter has taken the cached 900 back out.
+    // Read straight across it would render `2.4k tok` for a turn that processed 1,540,
+    // a 58% overstatement presented as an observed measurement.
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: thread({
+          events: [
+            costUpdated({ input_tokens: 300, output_tokens: 340, cache_read_tokens: 900 }),
+          ],
+        }),
+      },
+      activeThreadId: THREAD,
+    });
+    const el = rail();
+
+    expect(slot(el, "rail-cost")).toBe("1.5k tok");
+    expect(el.querySelector("[data-testid='rail-cost']")?.getAttribute("title")).toBe(
+      "Reported by this session:\n300 input\n340 output\n900 cache read",
+    );
+  });
+
+  it("writes a cost too small to round to a cent as less than one, never as zero", () => {
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: thread({ events: [costUpdated({ total_cost_usd: 0.0021 })] }),
+      },
+      activeThreadId: THREAD,
+    });
+    expect(slot(rail(), "rail-cost")).toBe("<$0.01");
+  });
+
+  it("shows the mode the running session is in, not the one the next Thread will start in", () => {
+    // The distinction the rail has no room to spell out, so it renders only the half it
+    // can state without qualification. `activeMode` governs the *next* Thread; the
+    // picker that sets it says so beside itself, and a rail slot cannot.
+    useWorkspace.setState({
+      activeMode: "plan",
+      threads: {
+        [THREAD]: thread({
+          info: info({
+            permission_mode: "acceptEdits",
+            modes: [
+              { id: "plan", name: "Plan", description: "Proposes a plan and writes nothing." },
+              {
+                id: "acceptEdits",
+                name: "Accept edits",
+                description: "File edits go through without asking; commands still do.",
+              },
+            ],
+          }),
+        }),
+      },
+      activeThreadId: THREAD,
+    });
+    const el = rail();
+
+    expect(slot(el, "rail-mode")).toBe("accept edits");
+    expect(el.querySelector("[data-testid='rail-mode']")?.getAttribute("title")).toBe(
+      "File edits go through without asking; commands still do.",
+    );
+    // "Where known" for the model too: this session reported none, so there is no slot
+    // for it rather than an empty one or a guess at the account default.
+    expect(slot(el, "rail-model")).toBeNull();
+  });
+
+  it("shows a mode the session did not list under the name the session gave it", () => {
+    // A runtime is allowed to report a mode Tervin has no entry for. Renaming it to
+    // something recognisable would be the interface inventing a state.
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: thread({ info: info({ permission_mode: "danger-full-access" }) }),
+      },
+      activeThreadId: THREAD,
+    });
+    expect(slot(rail(), "rail-mode")).toBe("danger-full-access");
+  });
+
+  it("names the host a remote pane runs on and says when that session ended", () => {
+    useWorkspace.setState({
+      panes: { pane_1: pane({ title: "prod-web-01", remote: true, exited: true, exitCode: 255 }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+    });
+    expect(slot(rail(), "rail-host")).toBe("prod-web-01 · disconnected");
+  });
+
+  it("says nothing about a host for a pane on this machine", () => {
+    // "local" in every window Tervin will ever draw is a word that carries nothing, and
+    // the shell and directory beside it already say which machine this is.
+    useWorkspace.setState({
+      panes: { pane_1: pane() },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+    });
+    const el = rail();
+
+    expect(slot(el, "rail-host")).toBeNull();
+    expect(el.textContent).not.toContain("local");
+  });
+});
+
+/**
+ * The rail's one control, and zone 4's only on-screen affordance.
+ *
+ * Spec 15.5 asks for it and it was not built: on Terminal, Plan, Review and History
+ * there was nothing to press, and zone 4 could only be reached by `⌘B` — a chord a
+ * first-run user has not been told — or by finding a row in the palette. Everything else
+ * in this line is text on purpose, so the assertions below are as much about the count of
+ * buttons as about the one that is there.
+ */
+describe("the rail's inspector toggle", () => {
+  /**
+   * Mount once and hold the button.
+   *
+   * `rail()` above renders a fresh tree per call, which is right for a test that asserts
+   * one snapshot and wrong for these: a control has to be the same node before and after
+   * it is pressed, or what is being asserted is a second component's first render.
+   */
+  function mountToggle(): HTMLButtonElement {
+    const { container } = render(<StatusRail />);
+    const button = container.querySelector('[data-testid="rail-inspector"]');
+    if (!button) throw new Error("the rail has no inspector toggle");
+    return button as HTMLButtonElement;
+  }
+
+  it("is the only control in the zone, and the rest of the rail is text", () => {
+    useWorkspace.setState({
+      panes: { pane_1: pane() },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+      gitStatus: {
+        root: "/Users/dev/proj",
+        branch: "v1",
+        head_sha: null,
+        detached: false,
+        upstream: null,
+        ahead: 0,
+        behind: 0,
+        files: [],
+        dirty: false,
+        operation_in_progress: null,
+      },
+    });
+    const buttons = rail().querySelectorAll("button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]!.getAttribute("data-testid")).toBe("rail-inspector");
+  });
+
+  it("names what pressing it does rather than the state it is in", () => {
+    // A control reading `inspector` beside an open inspector reads as a label for the
+    // column rather than as a way to close it. `aria-pressed` carries the state for
+    // anything that cannot see the column itself.
+    useWorkspace.setState({ surface: "terminal", inspectorOpen: false });
+    const toggle = mountToggle();
+    expect(toggle.textContent).toBe("show inspector");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+
+    act(() => useWorkspace.setState({ inspectorOpen: true }));
+    expect(toggle.textContent).toBe("hide inspector");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("opens and closes zone 4 from the rail", () => {
+    useWorkspace.setState({ surface: "terminal", inspectorOpen: false });
+    const toggle = mountToggle();
+
+    act(() => toggle.click());
+    expect(useWorkspace.getState().inspectorOpen).toBe(true);
+
+    act(() => toggle.click());
+    expect(useWorkspace.getState().inspectorOpen).toBe(false);
+  });
+
+  it("says why it cannot act before it is pressed, on both surfaces where it cannot", () => {
+    // 15.4's defect-not-to-copy, and the reason this is a tooltip rather than only a
+    // notice: a control that changes a label and does nothing is bad enough, and one
+    // that will not say why until it has been clicked is worse.
+    useWorkspace.setState({ surface: "agents", inspectorOpen: true });
+    const toggle = mountToggle();
+    expect(toggle.getAttribute("title")).toContain("The Agents surface is the Thread");
+
+    act(() => useWorkspace.setState({ surface: "terminal", inspectorForceClosed: true }));
+    expect(toggle.getAttribute("title")).toContain("under 80 columns");
+
+    // And when it can act, the tooltip names the control and the chord that runs it. The
+    // chord itself is not written out here: `withChord` reads it from the keymap, which
+    // renders it per platform, and a literal would be this file asserting the wrong half.
+    act(() => useWorkspace.setState({ inspectorForceClosed: false }));
+    expect(toggle.getAttribute("title")).toMatch(/^The context inspector · \S+$/);
+  });
+
+  it("refuses through the store rather than silently, so the reason reaches the rail", () => {
+    useWorkspace.setState({ surface: "agents", inspectorOpen: true, notices: [] });
+    const toggle = mountToggle();
+    act(() => toggle.click());
+
+    // The preference is untouched — pressing a control that cannot act must not record
+    // an answer — and the sentence is on the notice rail where the user is looking.
+    expect(useWorkspace.getState().inspectorOpen).toBe(true);
+    expect(useWorkspace.getState().notices.join(" ")).toContain(
+      "The Agents surface is the Thread",
+    );
+  });
+});

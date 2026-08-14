@@ -330,7 +330,6 @@ const INVENTORY: Record<string, { bundled: boolean; note: string }> = {
   // ---- marks and rules the chrome draws itself
   "▾": { bundled: false, note: "Disclosure triangle, open. Falls to the system face, where it measures 5.05px against a reserved 10px column — the column is reserved precisely so the fallback's advance cannot move anything." },
   "▸": { bundled: false, note: "Disclosure triangle, closed. Same column, same reason." },
-  "⋯": { bundled: false, note: "Overflow menu button. Alone in its button, so nothing is beside it to mismatch." },
   "✓": { bundled: false, note: "The selected agent profile. Alone in its span." },
   "✕": { bundled: false, note: "Close: the search overlay's button, where it is alone, and each tab's close affordance, where it sits after a title in the same line. The title is Plex Mono and this is not, so the two are measured together — it is given a fixed 14px slot so the fallback's advance cannot move the tab beside it." },
   "─": { bundled: false, note: "Written into xterm as a session-restore rule, so it is terminal content in the user's own mono face and never touches a bundled one." },
