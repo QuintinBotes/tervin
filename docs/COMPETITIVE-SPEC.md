@@ -39,7 +39,7 @@ measured one. Tervin never answers `allow` on a runtime's behalf.
 **Not present, and worth saying:** no Linux or Windows build, no signing (§5, a decision
 rather than a gap), no kitty keyboard
 or graphics protocol, no scripting API, no plugin system, no team or sync features, no
-instant replay, no broadcast input, no vi-mode scrollback, no tmux control mode, no CLI flag
+instant replay, no tmux control mode, no CLI flag
 completion.
 
 ---
@@ -62,7 +62,7 @@ specific matters more than being reassuring.
 | **Blocks over SSH** | Shell integration, blocks and AI survive an SSH hop and subshells (`nvm`, venv, `docker exec`, `kubectl exec`). | **Close it.** §3.3. |
 | **Notebook blocks** | A command, its output and prose, shared as a link with execution context. | Partly. §4.4. |
 | **Team features** | SAML SSO, zero data retention, shared rules. | **Deliberately not.** §5. |
-| **Multi-cursor input** | The prompt editor has multi-cursor. | Minor; §3.6. |
+| **Multi-cursor input** | The prompt editor has multi-cursor. | **Deliberately not.** §3.6. |
 | **Window opacity and blur** | Appearance settings for window transparency and background blur. | **Deliberately not.** §3.6. |
 
 **What Tervin has that Warp does not:**
@@ -105,7 +105,12 @@ X" questions from experienced users.
   arguments, a directory, environment additions, and a theme and font for that pane. What
   iTerm2 has and Tervin does not is the per-profile *window* appearance: Tervin's chrome is
   one theme per window, and only the terminal grid follows the profile.
-- **Composer, paste history, copy mode with vi keys, annotations.**
+- **Composer.** Copy mode with vi keys and paste history are built — the latter narrower
+  than iTerm2's by necessity, and §3.6 says why.
+- **Annotations.** Built for everything a Block can hold: a note on the run, and a note on a
+  range of lines *inside* a Block's output, both stored and both back after a relaunch. What
+  iTerm2 also has is a note on a region of scrollback that no command owns, and that is
+  **deliberately not** built — a pane has no anchor that survives a reflow. §3.6.
 
 **Where Tervin is ahead:** Blocks as first-class records, agent integration, and a design
 system rather than fifteen years of preference panes. iTerm2's own LLM chat is a side panel;
@@ -136,7 +141,8 @@ Originated the kitty graphics and keyboard protocols, now adopted by Ghostty, We
 others. Python "kittens" as an extension system. Built-in tiling layouts. Broadcast input to
 all panes. An SSH kitten that copies terminfo to the remote host automatically.
 
-**Gaps:** the two protocols, broadcast input, and a scriptable extension system. The
+**Gaps:** the two protocols and a scriptable extension system. Broadcast input is built,
+in the narrower shape §3.6 records. The
 terminfo-copying SSH trick quietly fixes one of the most common remote annoyances and was on
 this list until §3.3 asked what it would fix here: kitty needs it because it advertises
 `TERM=xterm-kitty`, and Tervin advertises `xterm-256color`, which every host already knows.
@@ -155,8 +161,8 @@ Deliberately omits tabs, splits, ligatures and images. ~20MB resident, fastest r
 Vi mode for scrollback with regex hints.
 
 **The lesson, not a gap:** Alacritty is a reminder that every feature in this document has a
-cost. Tervin should not become the terminal that does everything badly. Vi-mode scrollback is
-worth taking.
+cost. Tervin should not become the terminal that does everything badly. Vi-mode scrollback
+was the one thing here worth taking, and it is built — §3.6 for the shape it was given.
 
 ### Apple Terminal.app
 
@@ -191,7 +197,6 @@ Native session persistence is still on its roadmap as of 2026.
 - **Floating panes.** §3.9.
 - **Layout files as a shareable artefact.** Tervin saves a session automatically; zellij lets
   you commit `layout.kdl` to a repository. §3.10.
-- **Broadcast input.**
 - **A keybinding hint bar** for discoverability.
 
 ### Shells and the tools people bolt on
@@ -408,9 +413,159 @@ behind Tervin Rules like anything else that runs, and never let a trigger execut
 without either a rule or a confirmation.
 
 ### 3.6 Smaller parity items
-`P3.` Vi-mode scrollback with regex hints (Alacritty). Broadcast input to all panes (kitty,
-zellij). Multi-cursor in the composer (Warp). A keybinding hint bar (zellij). Paste history (iTerm2).
-Annotations on scrollback regions (iTerm2).
+`P3.` A keybinding hint bar (zellij).
+
+**A note on a Block is built.** Open a Block in History and there is one line to write on
+it; it is stored on the Block and indexed into FTS5 beside the command and the output, so a
+word that was never printed finds the run later. Clearing it stores `NULL` rather than an
+empty string — an empty annotation would be indexed and carried by every search for the
+life of the Block.
+
+**A note on a region of a Block's output is built too.** An expanded Block numbers its
+output; clicking a line number and shift-clicking a second selects a range, and the note
+written on it is stored as `block_annotations(block_id, first_line, last_line, text)` with
+`ON DELETE CASCADE`. The marked lines carry a 2px hairline and the note is drawn under the
+last of them.
+
+The anchor is the whole of why that works, and the whole of why the next paragraph refuses
+its counterpart. A Block's output is written once when the command ends and never rewritten,
+so line 12 is the same text tomorrow. Two limits come with it and are said where they
+matter rather than only here: the gutter is drawn for outputs up to 2000 lines, and past
+that the output says so.
+
+The text is searchable, in an FTS5 index of its own — `annotations_fts(annotation_id,
+block_id, text)` — which History's text filter matches alongside `blocks_fts`. A separate
+table because SQLite refuses `ALTER TABLE ... ADD COLUMN` on a virtual table, so widening
+`blocks_fts` would mean dropping it and rebuilding every row from `blocks` on the first
+launch after an upgrade. It is rebuilt outright on open, which is what backfills notes
+written before the index existed; hand-written notes are tens of rows, so the cost is not
+worth a scheme for finding the missing ones.
+
+**A note on scrollback that no Block owns is deliberately not built**, and this is a
+refusal rather than an item still to do. There is no anchor for it. A pane's scrollback
+lives inside its xterm instance and is saved as one serialised blob, keyed by the pane id
+the pane had when it was written — pane ids are minted per process, so a restore has to map
+that key onto a pane with a new id before it can put anything back. And reflow re-wraps
+every row the moment the window changes width. A line number against any of that points at
+different text after the next restore and says nothing about having moved. The cheap
+version — store the row index anyway — is exactly the version that would be wrong silently,
+which is the one thing the honesty rule will not trade for coverage. If a pane ever gains a
+durable anchor (a mark tied to the bytes rather than to a row), this becomes buildable on
+the same table; nothing in the Block-scoped half prejudges that anchor's shape.
+
+**Vi-mode scrollback is built** (Alacritty). ⇧⌘Space, and `hjkl 0 ^ $ w b gg G v V y / n N`
+inside it. Two things about its shape are worth writing down, because both were decisions
+rather than defaults.
+
+The keys are **not** in the keybindings table, and that is a deviation from what this
+document originally asked for — a new `scrollback` scope in the keymap. The keymap declines
+that arrangement in four separate places: `reservedByTerminal` refuses a chord with no
+modifier in every scope by design, every binding needs a row in `ACTION_STATUS`, the
+keybindings test presses every binding in its own context, and resolution falls back to the
+global bindings from any context — so `h` bound in a scrollback scope would resolve outside
+the mode. Fourteen rebindable bare-key rows would fight all four. The arrangement already in
+the tree is the composer's vim mode: `ui/src/lib/editing.ts` owns the keys and only the mode
+*boundary* is a binding. Vi-mode scrollback is that, one pane over — one chord in the table,
+and `ui/src/lib/scrollback.ts` answering the rest before the keymap is consulted.
+
+**Every unmodified key is the mode's, including the ones it does nothing with.** That is the
+safety property rather than an oversight: a mode you have forgotten you are in must not let a
+stray `r`, `m` and Return reach a prompt. Anything carrying Command, Control or Option is not
+claimed at all, so the workspace's own chords — including the way out — keep working from
+inside it, and the mode ends by itself the moment the pane stops holding the keyboard.
+`ARCHITECTURE.md:225-228` is the invariant underneath, and the assertion that pins it is that
+a bare `j` reaches the shell as the byte `j` once Escape has been pressed.
+
+**Broadcast input is built** (kitty, zellij; Warp calls it synchronised inputs). ⌥⌘B, or
+the palette. What is worth writing down is the shape it was given rather than the fact of
+it, because two obvious choices were declined.
+
+Membership is every pane in the tab, fixed at the moment it is switched on, and it only
+ever shrinks: a pane that closes leaves the set, and a pane opened afterwards does not
+join. A set that grew on its own would enrol the shell you just split off to watch a log,
+and it would do it silently. Switching the mode off and on again is the only way in, and
+that is the point — the set is what somebody confirmed.
+
+**Not a subset of a tab, and not two tabs at once.** kitty offers both. Here the mark in
+each member pane is the entire safety mechanism: nothing gates this, because Tervin Rules
+classify a command a *shell* reports and a keystroke is not a command yet. One tab is the
+largest set every member of which is guaranteed to be on screen wearing a mark, and a
+broadcast writing into a pane the user cannot see is the failure this feature is one
+mistake away from at all times.
+
+**What fans out is what the user typed, and nothing else.** `onData` is not a keystroke
+channel — xterm fires it for the answers the *terminal* writes back on a program's behalf
+(cursor position, device attributes, DECRQM, focus reports) and for mouse reports. A
+broadcast that carried those let `printf '\e[6n'` in one member put `^[[24;1R` at every
+other member's prompt with nobody having touched a key, and sent a click at one pane's
+cell coordinates to panes showing something else. The fan-out is gated on
+`CoreService.onUserInput`, which is the flag xterm already keeps, minus anything emitted
+inside a mouse gesture.
+
+**A paste is carried to each pane separately, and confirmed against all of them.** The
+bracketed-paste question is a fact about the program *receiving* the text, so the bytes
+xterm framed for the pane with focus are the wrong bytes for a member that never asked —
+`[200~` at a `dash` prompt in one direction, bare newlines a shell runs line by line in the
+other. Each member is pasted into through its own terminal, and `pasteNeedsConfirmation` is
+asked about the worst shell in the set rather than the focused one: two lines pasted from
+`zsh` into a tab containing `docker exec … sh` raises the confirmation, because that is
+where the lines would run.
+
+**Paste history is built** (iTerm2), on ⇧⌘H — iTerm2's own chord for it — or from the
+palette. It is narrower than iTerm2's and the name is the part that had to be got right.
+
+macOS keeps no clipboard history for an application to read. The pasteboard holds one
+item, and every clipboard manager on the platform has its list because it polls
+`changeCount` in the background and keeps a copy of whatever it finds, including what you
+copied out of a password manager. Tervin does not do that and will not, so this holds
+exactly what crossed Tervin: a paste into a pane, a copy out of one — the selection, a
+vi-mode yank, the context menu, a commit reference, a Block's command or output, a prompt —
+and the clipboard write a program asked for through OSC 52 and was granted. The setting,
+the palette row and the picker's own empty state all say "what you copy or paste inside
+Tervin", because "paste history" left unqualified is a capability claimed by a title. That
+sentence is a rule and `store.ts`'s `noteClipboardText` is where it is kept: an enumeration
+of sites is what went out of date last time, when four recorded and six others did not.
+
+**Recall pastes rather than writes.** An entry is arbitrary text somebody copied and
+several lines is the ordinary case, so Enter goes through the pane's own paste — framed by
+whatever that pane's program asked for, and put behind the same confirmation ⌘V would raise
+when there is no framing to be had. Bytes handed straight to the PTY, which is what this
+did first, made the picker's own "Enter fills the pane; it does not run" false for exactly
+the entries most worth recalling. One trailing newline is dropped on recall, and only that
+one: it is what a paste meant to run ends with, and `summarise` already counts it as no
+line at all, so the row and the recall describe the same entry.
+
+**In memory, capped at 25, and gone at quit.** `ui/src/lib/pasteboard.ts` imports nothing
+at all, which is what makes that checkable rather than asserted — a module with no imports
+cannot reach the IPC boundary, so there is no write to SQLite to get wrong and no delete
+path to forget. The cap is small on purpose in both directions: a picker longer than a
+screen stops being a picker, and every entry past the ones anybody reaches for is a copy of
+a credential kept for nothing. Switching the setting off empties it on the spot rather than
+at the next launch, and the picker carries a Clear of its own for the minute after you
+paste a password into `ssh`.
+
+Enter fills the pane and does not run, which is the rule the directory, history and
+saved-command pickers already state in their own footers and the one this list needs most:
+an entry is arbitrary text somebody copied, and the moment of recall is exactly when it is
+worth reading first.
+
+**Not multi-cursor in the composer.** Warp has it and this listed it as a gap for a while,
+which was a misreading of what it would cost. The composer is a `<textarea>`
+(`ui/src/components/ThreadPanel.tsx`), and a textarea has exactly one selection:
+`selectionStart` and `selectionEnd` are two numbers, and no pair of numbers is two carets.
+So a second visible caret is not a feature added to the composer, it is a different
+composer — a `contenteditable` or an editor painted by hand — and the bill is IME
+composition, dead keys, spellcheck, the platform's own undo, VoiceOver, and the `@path`
+completion that reads `selectionStart` on every keystroke. `ui/src/lib/editing.ts` names
+IME and dead keys as the things it will not break, and it is not worth breaking them for a
+prompt box.
+
+The cheap version is the trap, the same shape as the opacity one below: a textarea can edit
+several ranges at once while drawing a caret at only one of them. That is an invisible modal
+state, which the composer already refuses elsewhere — vim's NORMAL gets a visible chip
+precisely because a mode you cannot see is worse than a mode you do not have. Editing four
+lines at once is what the editor one pane away is for, and Tervin's job is to make that pane
+easy to reach rather than to become it.
 
 **Not window opacity, and not background blur.** Warp has both under Appearance, and they
 are the two settings Tervin declines rather than defers. They arrive through one door.
@@ -672,7 +827,8 @@ a cloud agent's PR being the part nobody else has (§4.3). Local models as real 
 
 **Alongside: parity polish.** Blocks over SSH (§3.3 — built, and never yet run against a real
 host or a real container), triggers (§3.5), tmux control mode (§3.4), `.tervin/` as a
-committed workspace (§4.4), vi-mode scrollback and broadcast input (§3.6).
+committed workspace (§4.4). The three §3.6 items that were beside these — broadcast input,
+vi-mode scrollback, and the refusal of multi-cursor — are settled.
 
 **Later, or never.** Floating panes, layout artefacts, history sync, the MCP server, instant
 replay. Each is defensible; none changes the argument for using Tervin.

@@ -19,6 +19,7 @@ import {
   type RemoteIntegrationAnswer,
 } from "../lib/store";
 import { ProjectInstructions } from "./ProjectInstructions";
+import { PASTE_HISTORY_CAP } from "../lib/pasteboard";
 import { attachedRenderers } from "./TerminalPane";
 import {
   forceRenderer,
@@ -522,6 +523,12 @@ function AppearanceSection() {
           label="Copy on select"
         />
         <Toggle
+          checked={a.scrollOnInput}
+          onChange={(scrollOnInput) => s.setAppearance({ scrollOnInput })}
+          label="Jump to the bottom when you type"
+          hint="xterm's own behaviour, on by default: a keystroke returns the viewport to the live end. It says nothing about output. A pane you have scrolled up stays where you put it either way — output never drags the view along — and the strip on the pane's bottom edge says how far behind it has fallen."
+        />
+        <Toggle
           checked={a.visualBell}
           onChange={(visualBell) => s.setAppearance({ visualBell })}
           label="Visual bell"
@@ -589,6 +596,27 @@ function AppearanceSection() {
             }
           }}
           label={a.restoreSession ? "Reopening the last session" : "Starting with one empty pane"}
+        />
+      </Field>
+
+      <Field
+        label="Paste history"
+        hint={`What you copy or paste inside Tervin is kept, so the paste-history picker can put it back — the palette and the keyboard reference name its chord, which is why this row does not. It is not the system clipboard's history: Tervin cannot read that and does not watch it, so anything copied in another application is absent. The list is held in memory only — never in the database, never on disk — is capped at ${PASTE_HISTORY_CAP} entries, and is gone when Tervin quits. It holds whatever was on the clipboard, which routinely includes a password or a token, so switching this off empties it immediately rather than at the next launch.`}
+      >
+        <Toggle
+          checked={a.pasteHistory}
+          onChange={(pasteHistory) => {
+            s.setAppearance({ pasteHistory });
+            // Said now rather than discovered later, the same as the session control
+            // above: switching this off deletes what was already held, and finding that
+            // out afterwards is not the same as being told.
+            if (!pasteHistory) {
+              s.pushNotice(
+                "Paste history has been emptied. Nothing further will be kept.",
+              );
+            }
+          }}
+          label={a.pasteHistory ? `Keeping the last ${PASTE_HISTORY_CAP}` : "Keeping nothing"}
         />
       </Field>
 

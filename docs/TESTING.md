@@ -822,7 +822,14 @@ result looks right on screen is the half it cannot.*
       *manual: the suite runs commands that succeed.*
 - [x] ⌘⇧S, save `echo {{name}}`, use it. You are asked for `name` and shown the filled line.
       *(automated: saved through the panel, filled in, and sent.)*
-- [x] In all three: **Enter fills the pane and does not run.** Verify by pressing Enter and
+- [ ] ⇧⌘H after pasting into a pane. The paste is offered back, and Enter fills the pane
+      without running it. *Not in the desktop lane: `pastehistory.dom.test.tsx` drives it
+      through the mounted application instead — a real paste event, the real chord, and the
+      bytes the pane sends read back — which leaves two claims for a person.* **Both are in
+      `docs/MANUAL-TEST.md` §1h:** that something copied in another application is absent,
+      which is the honest limit of what Tervin can see, and that the list is empty after a
+      relaunch, which is what "in memory only" means.
+- [x] In all three of the above: **Enter fills the pane and does not run.** Verify by pressing Enter and
       confirming nothing executed until you pressed Return again. *(automated: each
       scenario asserts no Block exists, then presses Return in the pane and asserts the
       Block that appears carries exactly the line the picker put there.)*

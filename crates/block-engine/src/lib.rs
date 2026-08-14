@@ -42,8 +42,8 @@ pub mod store;
 
 pub use builder::{BlockBuilder, BlockEvent, PaneIntegration};
 pub use model::{
-    Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedDiagnostic, ParsedOutput,
-    PathHit, RecentDir, TestSummary,
+    Annotation, Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedDiagnostic,
+    ParsedOutput, PathHit, RecentDir, TestSummary,
 };
 pub use nested::{NestedEnvironment, NestedKind};
 pub use query::{BlockFilter, BlockSummary, SortOrder};
@@ -250,6 +250,173 @@ mod tests {
             .unwrap();
         assert_eq!(hits.len(), 1, "tag change should be searchable");
         assert_eq!(store.all_tags().unwrap(), vec!["release".to_string()]);
+    }
+
+    #[test]
+    fn a_note_makes_a_block_findable_by_a_word_it_never_printed() {
+        // The whole point of annotating scrollback: the command and the output are fixed
+        // and neither says why the run mattered. A note is the only searchable text on a
+        // Block that the machine did not produce.
+        let store = Store::open_in_memory().unwrap();
+        let block = sample("cargo build --release", BlockStatus::Failed, "error[E0308]");
+        store.upsert_block(&block).unwrap();
+        store
+            .set_note(&block.id, Some("the linker flag Marta suggested"))
+            .unwrap();
+
+        let hits = store
+            .query_blocks(&BlockFilter {
+                text: Some("Marta".to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            hits.len(),
+            1,
+            "a note has to be searchable to be worth writing"
+        );
+        assert_eq!(hits[0].command, "cargo build --release");
+        // And the note comes back on the row, so the list can draw what was written
+        // without a second fetch per Block.
+        assert_eq!(
+            hits[0].note.as_deref(),
+            Some("the linker flag Marta suggested")
+        );
+    }
+
+    #[test]
+    fn clearing_a_note_takes_its_words_out_of_the_search_index() {
+        // A note removed from the row but left in the index is worse than no annotation
+        // at all: History keeps returning a Block for a word that is nowhere on it, and
+        // there is nothing on screen to delete to make it stop.
+        let store = Store::open_in_memory().unwrap();
+        let block = sample("terraform apply", BlockStatus::Succeeded, "12 added");
+        store.upsert_block(&block).unwrap();
+        store.set_note(&block.id, Some("staging teardown")).unwrap();
+        store.set_note(&block.id, None).unwrap();
+
+        let hits = store
+            .query_blocks(&BlockFilter {
+                text: Some("teardown".to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(hits.is_empty(), "cleared note still indexed: {hits:?}");
+        assert_eq!(store.get_block(&block.id).unwrap().unwrap().note, None);
+    }
+
+    #[test]
+    fn an_annotation_makes_its_block_findable_by_a_word_the_command_never_printed() {
+        // The half of "survives a relaunch, and is findable in History" that the Block's
+        // own `note` column was standing in for. An annotation is anchored to lines, so
+        // reaching it by expanding the Block means already knowing which Block it is on —
+        // which is the question History exists to answer. Three weeks later "flaky" is all
+        // that is left of the memory.
+        let store = Store::open_in_memory().unwrap();
+        let block = sample(
+            "cargo test -p rules-engine",
+            BlockStatus::Failed,
+            "1 failed",
+        );
+        store.upsert_block(&block).unwrap();
+        store
+            .add_annotation(&block.id, 40, 42, "flaky, rerun passed")
+            .unwrap();
+
+        let hits = store
+            .query_blocks(&BlockFilter {
+                text: Some("flaky".to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            hits.len(),
+            1,
+            "an annotation nobody can search for is a note in a drawer"
+        );
+        assert_eq!(hits[0].command, "cargo test -p rules-engine");
+
+        // And the two indexes do not shadow one another: what the command printed is
+        // still findable on the same Block.
+        let printed = store
+            .query_blocks(&BlockFilter {
+                text: Some("failed".to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            printed.len(),
+            1,
+            "output search broke when annotations joined it"
+        );
+    }
+
+    #[test]
+    fn removing_an_annotation_takes_its_words_out_of_the_search_index() {
+        // The same failure `clearing_a_note_takes_its_words_out_of_the_search_index`
+        // guards against, one table over: a Block returned for a word that is no longer
+        // written anywhere on it, with nothing on screen to delete to make it stop.
+        let store = Store::open_in_memory().unwrap();
+        let block = sample("terraform plan", BlockStatus::Succeeded, "no changes");
+        store.upsert_block(&block).unwrap();
+        let annotation = store
+            .add_annotation(&block.id, 1, 1, "zebraphant marker word")
+            .unwrap();
+        store.remove_annotation(&annotation.id).unwrap();
+
+        let hits = store
+            .query_blocks(&BlockFilter {
+                text: Some("zebraphant".to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(
+            hits.is_empty(),
+            "removed annotation still indexed: {hits:?}"
+        );
+    }
+
+    #[test]
+    fn an_annotation_written_before_the_index_existed_is_findable_after_a_reopen() {
+        // What an upgrade looks like. The rows are already in `block_annotations`; the
+        // index is not, because it did not exist when they were written. A feature that
+        // only worked for notes written after the update would be a search box that
+        // answers differently depending on when you wrote the thing you are looking for.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+
+        let block_id = {
+            let store = Store::open(&path).unwrap();
+            let block = sample("pytest -k auth", BlockStatus::Failed, "AssertionError");
+            store.upsert_block(&block).unwrap();
+            store
+                .add_annotation(&block.id, 3, 5, "quarantined until the fixture lands")
+                .unwrap();
+            block.id
+        };
+
+        // The state a database written before this change is in: the note is stored and
+        // nothing indexed it. Emptied through SQLite directly rather than through a
+        // method added for the test, because a production API for un-indexing is a way to
+        // reach the broken state from the running app.
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute("DELETE FROM annotations_fts", []).unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        let hits = store
+            .query_blocks(&BlockFilter {
+                text: Some("quarantined".to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            hits.len(),
+            1,
+            "opening the database did not backfill the index"
+        );
+        assert_eq!(hits[0].id, block_id);
     }
 
     #[test]

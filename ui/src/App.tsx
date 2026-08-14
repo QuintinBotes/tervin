@@ -58,8 +58,10 @@ import {
   currentLine,
   goToBlock,
   paneObservability,
+  scrollbackKey,
   selectAllInPane,
   serialisePane,
+  toggleScrollback,
 } from "./components/TerminalPane";
 import { PaneTree } from "./components/PaneTree";
 import { SearchOverlay } from "./components/SearchOverlay";
@@ -80,6 +82,7 @@ import { FileExplorer } from "./components/FileExplorer";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
 import { CommandHistory } from "./components/CommandHistory";
+import { PasteHistory } from "./components/PasteHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
@@ -322,6 +325,25 @@ export default function App() {
       // consuming it as well would stop the recorder from ever seeing it.
       if (store.recordingBinding !== null) return;
 
+      // A pane in vi-mode scrollback answers its own keys, and answers them first.
+      //
+      // Before the keymap rather than through it, because the mode's keys are bare —
+      // `j`, `y`, `/` — and `reservedByTerminal` refuses a bare chord in every scope by
+      // design. `lib/scrollback.ts` has the full argument. What matters here is the
+      // contract: this returns false for everything it does not claim, including every
+      // modified chord and every key while the mode is off, so ⌘K, ⌘1 and the terminal
+      // all still get theirs. Window plus capture is the earliest listener in the app,
+      // which is what stops a bare `j` reaching xterm's helper textarea; it decides for
+      // itself whether the keystroke belongs to a pane, so that question has one answer
+      // rather than one here and another there.
+      const tab = store.tabs.find((t) => t.id === store.activeTabId);
+      const pane = tab?.activePaneId ?? null;
+      if (pane && scrollbackKey(pane, e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
       // The same function the hint bar asks about `document.activeElement`, so a bar
       // that says ⌘K clears the terminal is looking at the context this key will
       // actually resolve in.
@@ -334,10 +356,9 @@ export default function App() {
       const action = keymap.resolve(e, context);
       if (!action) return;
 
-      const tab = store.tabs.find((t) => t.id === store.activeTabId);
       // Only a handled action consumes the key. Anything else falls through to
       // the program in the pane, which is what keeps vim and emacs usable.
-      if (runAction(action, tab?.activePaneId ?? null)) {
+      if (runAction(action, pane)) {
         e.preventDefault();
         e.stopPropagation();
       }
@@ -388,6 +409,7 @@ export default function App() {
       {s.connectionsOpen && <ConnectionsOverlay />}
       {s.savedCommandsOpen && <SavedCommands />}
       {s.commandHistoryOpen && <CommandHistory />}
+      {s.pasteHistoryOpen && <PasteHistory />}
       {s.directoryJumpOpen && <DirectoryJump />}
       {s.completionMenu && <CompletionMenu subject={s.completionMenu} />}
       {s.referenceOpen && <KeyReference />}
@@ -1853,6 +1875,13 @@ function StatusRail() {
     return tab?.activePaneId ? s.panes[tab.activePaneId] : undefined;
   })();
   const meta = thread?.info?.metadata;
+  // What the broadcast covers, named rather than left as "somewhere": the rail is on
+  // screen from every surface, including the ones that are not showing the panes.
+  const broadcastTab = (() => {
+    if (!s.broadcast) return null;
+    const tab = s.tabs.find((t) => t.id === s.broadcast!.tabId);
+    return tab ? tabDisplayTitle(tab, s.panes) : null;
+  })();
 
   return (
     <footer
@@ -1892,6 +1921,23 @@ function StatusRail() {
           title={pane.noBlocksReason}
         >
           no Blocks
+        </span>
+      )}
+
+      {/* One word, and only while the mode is on. The rail is the workspace's line, not a
+          pane's, so it says that broadcast exists somewhere and the tooltip says where —
+          the count and the reachability belong to the marks in the panes themselves,
+          which are the thing you are looking at when you type. Amber for the reason
+          "no Blocks" is: it is not an error, it is a state worth noticing. */}
+      {s.broadcast && (
+        <span
+          className="tone-amber"
+          data-testid="rail-broadcast"
+          title={`Keystrokes in the ${s.broadcast.paneIds.length} panes of ${
+            broadcastTab ? `“${broadcastTab}”` : "that tab"
+          } go to all of them. Panes in other tabs are unaffected.`}
+        >
+          broadcast
         </span>
       )}
 
@@ -2310,6 +2356,10 @@ function runAction(action: string, pane: string | null): boolean {
       // The completion menu, for the same reason and one more: it holds the keyboard,
       // so this handler answers Escape before the panel's own listener ever sees it.
       s.setCompletionMenu(null);
+      // Paste history, and this is the only place it can be: this handler runs on
+      // `window` in capture and consumes the key, so an Escape branch inside the
+      // overlay's own filter box would never be reached.
+      s.setPasteHistory(false);
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably
       // dismisses a dialog would be consumed here and do nothing.
@@ -2347,6 +2397,13 @@ function runAction(action: string, pane: string | null): boolean {
     case "commands.saved":
       s.setSavedCommands(true);
       return true;
+    // Opened whether or not the list is on and whether or not it has anything in it. The
+    // overlay says which of those it is; a chord that quietly did nothing would leave a
+    // user pressing it again, and the case worth hearing about — the setting is off, so
+    // nothing is being kept — is exactly the one where nothing appears.
+    case "paste.history":
+      s.setPasteHistory(true);
+      return true;
     case "directory.jump":
       s.setDirectoryJump(true);
       return true;
@@ -2381,6 +2438,19 @@ function runAction(action: string, pane: string | null): boolean {
     case "rail.toggle":
       s.setSurface(s.surface === "review" ? "terminal" : "review");
       return true;
+    // Handled whatever the store decides, including the refusal. The chord's whole job
+    // while the mode is on is to switch it off, and one that sometimes fell through to
+    // the shell instead would send ⌥⌘B into whatever is running there — in every pane at
+    // once, which is the one place a stray keystroke is multiplied rather than absorbed.
+    // The store says on the rail what happened; nothing is decided here.
+    case "input.broadcast":
+      // Switching it on brings the panes back on screen. The marks each member draws are
+      // the whole of the safety here, and a mode switched on from a surface that is not
+      // showing them would be a mode with no indicator at all. Switching it off moves
+      // nothing: the panes it covered have stopped being special.
+      if (!s.broadcast) s.setSurface("terminal");
+      s.toggleBroadcast();
+      return true;
 
     case "agent.stop":
       if (s.activeThreadId) void api.threadInterrupt(s.activeThreadId).catch(() => {});
@@ -2395,6 +2465,20 @@ function runAction(action: string, pane: string | null): boolean {
       // the chord that summons it also dismisses it.
       s.setProfileMenu(!s.profileMenuOpen);
       return true;
+
+    // A toggle, because the chord is a way out of the mode as well as the way in — the
+    // other being Escape. Handled either way, including the refusal: the pane says why it
+    // declined, and a chord that fell through to the shell instead would send ⇧⌘Space
+    // into whatever is running there.
+    case "scrollback.vi": {
+      if (!pane) return false;
+      const outcome = toggleScrollback(pane);
+      // Said rather than left as nothing happening. The alternate screen is the case that
+      // matters: `vim` is running, the chord looks broken, and the reason is that there is
+      // no scrollback there to move a cursor over.
+      if (outcome.kind === "refused") s.pushNotice(outcome.reason);
+      return true;
+    }
 
     case "terminal.clear":
       if (pane) clearPane(pane);

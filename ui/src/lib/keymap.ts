@@ -126,6 +126,10 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // `mod+r` for "run again", matching the muscle memory of a shell's reverse search while
   // being a different key, because Ctrl-R still belongs to the shell.
   { id: "commands.history", label: "Command history", keys: "mod+r", when: "global" },
+  // ⇧⌘H is iTerm2's own chord for this list, which is where the feature comes from, and
+  // it is unclaimed both here and by macOS — ⌘H hides the application and Hide Others is
+  // ⌥⌘H, so the shifted pair belongs to whatever is in front.
+  { id: "paste.history", label: "Paste history", keys: "mod+shift+h", when: "global" },
   { id: "search.next", label: "Find next", keys: "mod+g", when: "global" },
   { id: "search.prev", label: "Find previous", keys: "mod+shift+g", when: "global" },
   // ⌘/ because a shortcut list is what ⌘/ opens in almost everything that has one, and
@@ -194,9 +198,36 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // time and the same reason as Saved commands and the directory picker: zsh and fish
   // completion is better than anything Tervin would write for arbitrary commands, and
   // taking Tab would replace something good with something worse. ⌘E is unclaimed by the
-  // other forty-five bindings, and `terminal` scope keeps it from shadowing anything
+  // other forty-eight bindings, and `terminal` scope keeps it from shadowing anything
   // outside a pane — there is nothing to complete anywhere else.
   { id: "completion.open", label: "Complete this command", keys: "mod+e", when: "terminal" },
+  // ⌥⌘B beside ⌘B and ⇧⌘B, which are the two other things `b` does here — and unclaimed
+  // by the other forty-eight bindings, which ⇧⌘B is not. `global` rather than `terminal`
+  // for the reason ⌘⇧↵ is: switching the mode off is the thing a user wants most while
+  // it is on, and a scope that required a focused pane would drop the chord exactly when
+  // an overlay or another surface had taken focus with the mode still running.
+  {
+    id: "input.broadcast",
+    label: "Broadcast input to this tab",
+    keys: "mod+alt+b",
+    when: "global",
+  },
+  // The one binding vi-mode scrollback has. Everything the mode does once it is on —
+  // `hjkl`, `/`, `n`, `v`, `y` — is answered by `lib/scrollback.ts` before this table is
+  // consulted, and deliberately: those are bare keys, `reservedByTerminal` refuses a bare
+  // chord in every scope, and a rebindable row per motion would put fourteen of them in
+  // an editor that has to warn about every one. The module comment has the full argument;
+  // the composer's vim mode is the same arrangement one pane over.
+  //
+  // ⇧⌘Space is unclaimed by the other forty-eight bindings, and `terminal` scope is
+  // right for it in a way it is not for ⌥⌘B: this mode belongs to one pane's buffer, and
+  // there is nothing for it to do anywhere else.
+  {
+    id: "scrollback.vi",
+    label: "Vi-mode scrollback",
+    keys: "mod+shift+space",
+    when: "terminal",
+  },
 
   // Blocks.
   { id: "block.prev", label: "Previous block", keys: "mod+up", when: "terminal" },
@@ -244,7 +275,7 @@ export const KEY_CONTEXTS: [KeyContext, string, string][] = [
  * case for it, the bool comes back false and the key reaches the pane. That is the
  * right behaviour and it is invisible in a list — five of the ids above reach nothing
  * through the keymap, in one way or another. An editor or a reference sheet that drew
- * all forty-six rows identically would be claiming a working shortcut for each, which
+ * all forty-nine rows identically would be claiming a working shortcut for each, which
  * is the fake feature parity `docs/DESIGN.md` rejects, arrived at by rendering rather
  * than by writing a false sentence.
  *
@@ -299,6 +330,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "commands.saved": { where: "window" },
   "directory.jump": { where: "window" },
   "commands.history": { where: "window" },
+  "paste.history": { where: "window" },
   "search.next": {
     where: "none",
     reason:
@@ -316,6 +348,8 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "overlay.close": { where: "window" },
   "inspector.toggle": { where: "window" },
   "rail.toggle": { where: "window" },
+  "input.broadcast": { where: "window" },
+  "scrollback.vi": { where: "window" },
   "settings.open": { where: "window" },
   "surface.terminal": { where: "window" },
   "surface.plan": { where: "window" },

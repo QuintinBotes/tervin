@@ -31,6 +31,7 @@ import {
   type SplitDirection,
 } from "./panes";
 import { beginPaneMove } from "./panemove";
+import { clear as clearPasteHistory, record as recordPasteboardText } from "./pasteboard";
 import {
   keymapFor,
   type BindingOverrides,
@@ -255,6 +256,101 @@ export function tabDisplayTitle(tab: Tab, panes: Record<string, Pane>): string {
   if (tab.titlePinned) return tab.title;
   const active = tab.activePaneId ? panes[tab.activePaneId] : undefined;
   return active?.oscTitle ?? tab.title;
+}
+
+/**
+ * The panes one keystroke goes to while broadcast is on.
+ *
+ * The membership is fixed at the moment it is switched on and only ever shrinks. A pane
+ * that closes leaves the set; a pane opened afterwards does **not** join it, because a
+ * pane joining a broadcast nobody re-confirmed is exactly the surprise this mode has to
+ * avoid — you split a shell to watch a log and it starts receiving what you type at a
+ * production prompt.
+ *
+ * Scoped to one tab, which is also what makes the indicator possible: the members are on
+ * screen together, so each of them can carry its own mark. A set spanning tabs would be
+ * writing into shells with nothing on screen to say so, and there is no gate underneath
+ * this to catch that — Tervin Rules classify commands a *shell* reports, not keystrokes.
+ *
+ * The one case where they are not all visible is a zoomed pane, which hides its siblings
+ * without stopping them, and it is why each mark carries the *count* rather than being an
+ * on/off dot: the one pane you can see says how many shells are receiving what you type.
+ *
+ * Not persisted, and not in `SavedPane`'s neighbourhood for the reason `bell` is not: it
+ * describes shells that will not exist after a restart, and a mode that writes to several
+ * of them at once must never be found already on.
+ */
+export interface Broadcast {
+  tabId: string;
+  /** Every member, including the pane focus happens to be in. */
+  paneIds: string[];
+}
+
+/**
+ * What the mark in each member pane says.
+ *
+ * The count is what is actually reachable, never the size of the set. A member whose
+ * shell has exited receives nothing, and a strip reading "3 panes" over two live shells
+ * would be claiming a delivery that did not happen — which is the whole failure this
+ * indicator exists to prevent, in miniature.
+ *
+ * Two ways to be unreachable and they are told apart, because the answer to each is
+ * different: an exited shell is over and the pane is one short for good, while a pane
+ * whose session has not started yet will join within a frame or two of opening.
+ *
+ * The digits are unseparated: these are counts of panes on one screen, never large
+ * enough for a thousands separator to be doing anything but adding a character.
+ */
+export function describeBroadcast(total: number, exited: number, starting: number): string {
+  const reachable = total - exited - starting;
+  if (reachable === total) return `Broadcast · ${total} panes`;
+
+  const why: string[] = [];
+  if (exited > 0) {
+    why.push(exited === 1 ? "one shell has exited" : `${exited} shells have exited`);
+  }
+  if (starting > 0) {
+    why.push(starting === 1 ? "one has no session yet" : `${starting} have no session yet`);
+  }
+  return `Broadcast · ${reachable} of ${total} panes; ${why.join(", ")}`;
+}
+
+/**
+ * What is said on the rail the moment broadcast is switched on.
+ *
+ * One fixed sentence rather than a formatted one, so {@link WorkspaceState.clearNotice}
+ * can take it back by text when the mode ends. The count belongs in the pane marks, which
+ * is where it stays true as panes close.
+ *
+ * It says the three things a user cannot see: that the keystrokes leave the pane they
+ * were typed in, that nothing gates them on the way — Tervin Rules classify commands a
+ * shell reports, and a keystroke is not a command yet — and that a paste answered once by
+ * the focused pane's own confirmation is then sent to every member.
+ */
+const BROADCAST_NOTICE =
+  "Broadcast is on: what you type in this tab goes to every pane it covers at once. " +
+  "Nothing gates it — Tervin Rules classify commands a shell reports, not keystrokes — " +
+  "and a paste you confirm once is sent to all of them. Panes opened from now on do not " +
+  "join; switch it off and on again to include them.";
+
+/**
+ * The broadcast that survives a change to the pane tree.
+ *
+ * Only shrinks, never grows: this is what a pane closing does to the set, and the panes
+ * it names are filtered against the tree rather than the pane records, so a pane detached
+ * into a tab of its own leaves too.
+ *
+ * Null when one member is left, because a broadcast to one pane is ordinary typing with a
+ * mark over it, and a mark that means nothing is worse than no mark.
+ */
+function survivingBroadcast(broadcast: Broadcast | null, tabs: Tab[]): Broadcast | null {
+  if (!broadcast) return null;
+  const tab = tabs.find((t) => t.id === broadcast.tabId);
+  if (!tab?.root) return null;
+  const live = new Set(listPanes(tab.root));
+  const paneIds = broadcast.paneIds.filter((id) => live.has(id));
+  if (paneIds.length === broadcast.paneIds.length) return broadcast;
+  return paneIds.length > 1 ? { ...broadcast, paneIds } : null;
 }
 
 /**
@@ -537,6 +633,34 @@ export interface Appearance {
   /** Lines of live scrollback held per pane. */
   scrollback: number;
   /**
+   * Typing at the prompt jumps the viewport back to the live end.
+   *
+   * On by default, and it is xterm's own `scrollOnUserInput` rather than a mechanism of
+   * Tervin's — the setting exposes a behaviour that was always there, it does not add
+   * one. Off is for reading scrollback with a shell that echoes: every keystroke would
+   * otherwise take the screen away from what is being read.
+   *
+   * It says nothing about output. Output never moves a viewport that has been scrolled
+   * up, whatever this is set to, because xterm advances the view only when the view is
+   * already at the bottom. There is no separate scroll-lock for that reason.
+   */
+  scrollOnInput: boolean;
+  /**
+   * Keep a list of what was copied or pasted through Tervin, for the ⇧⌘H picker.
+   *
+   * On by default, and the disclosure rather than the switch is what makes that
+   * defensible: the list is in memory only, capped, and gone when the app quits, and the
+   * Settings row says all three. It is not the system pasteboard's history — Tervin
+   * cannot read that and does not poll for it — so nothing copied in another application
+   * is here.
+   *
+   * Switching it off empties it on the spot in `setAppearance` rather than at the next
+   * launch. The list routinely holds a password, and a control labelled "keep" that left
+   * the kept copy in memory would not be doing what its label says at the moment it is
+   * used.
+   */
+  pasteHistory: boolean;
+  /**
    * Characters that end a word for double-click selection.
    *
    * Excludes `/`, `.`, `-` and `_` so a path or a flag selects as one token,
@@ -759,6 +883,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   clipboardWrites: "ask",
   blocksEnabled: true,
   scrollback: 10_000,
+  scrollOnInput: true,
+  pasteHistory: true,
   wordSeparators: " ()[]{}',\"`;<>",
   screenReaderMode: false,
   composerMode: "native",
@@ -862,6 +988,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.savedCommandsOpen ||
     state.commandHistoryOpen ||
     state.directoryJumpOpen ||
+    state.pasteHistoryOpen ||
     state.completionMenu !== null ||
     state.referenceOpen ||
     state.profileMenuOpen ||
@@ -913,6 +1040,14 @@ interface WorkspaceState {
   /** The directory jump overlay. */
   directoryJumpOpen: boolean;
   /**
+   * The paste-history overlay.
+   *
+   * In `overlayOpen` below like the other pickers, and it has to be: it is a filter box
+   * with a list under it, so a pane still holding the keyboard would mean what was typed
+   * into the box reached the shell instead.
+   */
+  pasteHistoryOpen: boolean;
+  /**
    * The command line the completion menu is open for, or null while it is closed.
    *
    * The subject rather than a boolean, and held here rather than in `App`, for the
@@ -960,6 +1095,11 @@ interface WorkspaceState {
    * calls with nothing but the store.
    */
   pendingTabClose: TabClose | null;
+  /**
+   * The panes a keystroke is fanned out to, or null when input goes only where it is
+   * typed. Null at launch and after every restart — see {@link Broadcast}.
+   */
+  broadcast: Broadcast | null;
 
   // data
   appearance: Appearance;
@@ -1173,6 +1313,7 @@ interface WorkspaceActions {
   setSavedCommands: (open: boolean) => void;
   setCommandHistory: (open: boolean) => void;
   setDirectoryJump: (open: boolean) => void;
+  setPasteHistory: (open: boolean) => void;
   /** Open the completion menu on a command line, or close it with null. */
   setCompletionMenu: (subject: CompletionSubject | null) => void;
   setReference: (open: boolean) => void;
@@ -1250,6 +1391,19 @@ interface WorkspaceActions {
    */
   detachPane: (paneId: string) => boolean;
   toggleZoom: () => void;
+  /**
+   * Switch broadcast on over the active tab's panes, or off.
+   *
+   * Switching on takes the tab's panes as they are now; see {@link Broadcast} for why the
+   * set never grows afterwards. Declined when there is only one pane, because a broadcast
+   * to one pane is typing — and it says why on the rail rather than doing nothing, since
+   * the chord and the palette row both promise something happens.
+   *
+   * Both routes to it — the chord and the palette — call this rather than repeating the
+   * sentence, so a mode with this much consequence cannot end up disclosed on one path
+   * and silent on the other.
+   */
+  toggleBroadcast: () => void;
   markPaneExited: (paneId: string, exitCode: number | null) => void;
   /**
    * A spawn for this pane is in flight, or is not any more.
@@ -1649,6 +1803,34 @@ const APPEARANCE_KEY = "appearance";
 const KEYBINDINGS_KEY = "keybindings";
 
 /**
+ * Note text that crossed the clipboard here, if the user is keeping a list.
+ *
+ * One function for every site, because the guard is the whole of the setting:
+ * `pasteboard` itself has no opinion about whether it should be recording, so a site
+ * that called `record` directly would go on filling a list the user had switched off,
+ * and would do it silently.
+ *
+ * Here rather than in `TerminalPane` — where it used to live, beside four of its callers
+ * — because the sites are not all in a pane. The Blocks panel copies a command and an
+ * output, prompt history copies a prompt, and a program's OSC 52 write is answered a few
+ * lines below this. Settings and the picker both say "what you copy or paste inside
+ * Tervin", and a recorder only a pane could reach made that sentence broader than the
+ * code: you copied a failed Block's output with the button, opened the picker for it, and
+ * found an empty list beside a control that looked switched off.
+ *
+ * **The rule this enforces is one sentence: text this application puts on the clipboard,
+ * or takes off it into a pane, passes through here.** It is a rule rather than a list
+ * because a list is what went out of date.
+ *
+ * Not in `lib/pasteboard.ts`, which imports nothing on purpose — that is what makes
+ * process exit the only eraser, and `pasteboard.test.ts` asserts it.
+ */
+export function noteClipboardText(text: string): void {
+  if (!useWorkspace.getState().appearance.pasteHistory) return;
+  recordPasteboardText(text);
+}
+
+/**
  * Put text on the system clipboard, having been told to, and say whether it landed.
  *
  * One function, so the two routes here — a request answered by hand, and one from a host
@@ -1660,6 +1842,11 @@ const KEYBINDINGS_KEY = "keybindings";
  * fire-and-forget, and the rail asserted the second one having only observed the first.
  */
 async function writeSystemClipboard(text: string): Promise<boolean> {
+  // Before the attempt, the same way the pane's own copy sites record: whether the
+  // webview accepted the write is a permission fact about the window, not a fact about
+  // what the program asked to put on the clipboard. The user approved this text leaving
+  // a pane, so it is theirs to get back.
+  noteClipboardText(text);
   const clipboard = navigator.clipboard;
   // Absent where the webview never exposed one. Awaiting the `undefined` that
   // `clipboard?.writeText(…)` returns would resolve, and read as a write that worked.
@@ -1837,6 +2024,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   savedCommandsOpen: false,
   commandHistoryOpen: false,
   directoryJumpOpen: false,
+  pasteHistoryOpen: false,
   completionMenu: null,
   referenceOpen: false,
   profileMenuOpen: false,
@@ -1845,6 +2033,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   panes: {},
   activeTabId: null,
   pendingTabClose: null,
+  broadcast: null,
 
   appearance: DEFAULT_APPEARANCE,
   customThemes: [],
@@ -1917,6 +2106,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
   setCommandHistory: (commandHistoryOpen) => set({ commandHistoryOpen }),
   setDirectoryJump: (directoryJumpOpen) => set({ directoryJumpOpen }),
+  setPasteHistory: (pasteHistoryOpen) => set({ pasteHistoryOpen }),
   setCompletionMenu: (completionMenu) => set({ completionMenu }),
   setReference: (referenceOpen) => set({ referenceOpen }),
   setProfileMenu: (profileMenuOpen) => set({ profileMenuOpen }),
@@ -2013,7 +2203,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];
     if (!active) return false;
-    set({ tabs, panes, activeTabId: active.id });
+    // Every pane here is new, so any broadcast in force names panes that no longer exist.
+    // It is null at launch, which is when this runs; cleared rather than assumed, because
+    // a set that survived a restore would be a mode nobody switched on.
+    set({ tabs, panes, activeTabId: active.id, broadcast: null });
     return true;
   },
 
@@ -2138,11 +2331,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         // finds it gone and returns.
         remoteIntegrationOffer:
           s.remoteIntegrationOffer?.paneId === paneId ? null : s.remoteIntegrationOffer,
+        // A closed pane leaves the broadcast. It has to leave from here rather than being
+        // skipped at the write: a set that still named it would keep saying "3 panes"
+        // over two, which is the one claim this feature must not make.
+        broadcast: survivingBroadcast(s.broadcast, tabs),
         activeTabId: tabs.some((t) => t.id === s.activeTabId)
           ? s.activeTabId
           : (tabs[0]?.id ?? null),
       };
     });
+    // The mode can end here — one pane left is not a broadcast — and the sentence on the
+    // rail describes a thing that is now off.
+    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
   },
 
   setActivePane: (paneId) =>
@@ -2179,7 +2379,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     return id;
   },
 
-  closeTab: (tabId) =>
+  closeTab: (tabId) => {
     set((s) => {
       const tab = s.tabs.find((t) => t.id === tabId);
       if (!tab) return {};
@@ -2202,6 +2402,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         runningBlocks,
         // Whatever raised the question, it has been answered by the tab going away.
         pendingTabClose: s.pendingTabClose?.tabId === tabId ? null : s.pendingTabClose,
+        // Every member went with the tab, since a broadcast covers one tab.
+        broadcast: survivingBroadcast(s.broadcast, tabs),
         // The same fallback `removePane` uses: keep the selection when it survived, take
         // the first tab when it did not, and null when there are none left — which is the
         // empty state, not a broken one.
@@ -2209,7 +2411,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           ? s.activeTabId
           : (tabs[0]?.id ?? null),
       };
-    }),
+    });
+    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+  },
 
   moveTab: (tabId, toIndex) =>
     set((s) => {
@@ -2382,12 +2586,45 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // `clipboard://read-refused` and `block://started`. An exit arriving in that
     // window was simply lost, and the tab
     // came back later drawn as a live shell with a command still running in it.
-    set({ tabs, activeTabId: tabs[index + 1]!.id });
+    // The pane has left the tab the broadcast covers, so it leaves the broadcast — the
+    // set is filtered against the tree rather than against the pane records, which is
+    // what makes a move look the same as a close here even though the shell lives on.
+    set({
+      tabs,
+      activeTabId: tabs[index + 1]!.id,
+      broadcast: survivingBroadcast(s.broadcast, tabs),
+    });
+    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
     // Through the action rather than by setting the field, so the markers a hidden
     // pane collected are answered the same way they are on every other route back
     // to the panes.
     get().setSurface("terminal");
     return true;
+  },
+
+  toggleBroadcast: () => {
+    const s = get();
+    if (s.broadcast) {
+      set({ broadcast: null });
+      // The sentence on the rail was about a mode that is now off, and a warning about
+      // something that has stopped being true is the kind of stale copy that teaches
+      // people to ignore the rail.
+      get().clearNotice(BROADCAST_NOTICE);
+      return;
+    }
+
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    const paneIds = tab?.root ? listPanes(tab.root) : [];
+    if (!tab || paneIds.length < 2) {
+      s.pushNotice(
+        "Broadcast needs a second pane in this tab: it covers the panes that are open " +
+          "when you switch it on, and panes opened afterwards do not join.",
+      );
+      return;
+    }
+
+    set({ broadcast: { tabId: tab.id, paneIds } });
+    s.pushNotice(BROADCAST_NOTICE);
   },
 
   toggleZoom: () =>
@@ -2512,6 +2749,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setAppearance: (patch) => {
     const appearance = { ...get().appearance, ...patch };
     set({ appearance });
+    // Emptied here rather than in the control that switched it off, so every route to
+    // that decision — Settings today, a restored record or a future control tomorrow —
+    // arrives at the same erase. The list holds whatever was on the clipboard, which
+    // routinely includes a credential; a switch that stopped *adding* to it and left what
+    // was already there until quit would be a control that does not do what it says.
+    if (patch.pasteHistory === false) clearPasteHistory();
     // Persisted best-effort: a settings write must never block the UI, and a
     // failure to save a font size is not worth an error dialog.
     void api.settingsSet(APPEARANCE_KEY, JSON.stringify(appearance)).catch(() => {});

@@ -10,9 +10,9 @@
  * quarter-megabyte per row across the IPC boundary.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import * as api from "../lib/api";
-import { useWorkspace, type RunningBlock } from "../lib/store";
+import { describeError, noteClipboardText, useWorkspace, type RunningBlock } from "../lib/store";
 import { writeToPane } from "./TerminalPane";
 
 /**
@@ -24,6 +24,30 @@ import { writeToPane } from "./TerminalPane";
  * idle workspace has no timer at all: this is a clock, not an animation.
  */
 const ELAPSED_TICK_MS = 1000;
+
+/**
+ * Lines an expanded Block draws a numbered gutter for.
+ *
+ * A gutter costs a row, a button and a text node per line, against one text node for
+ * the whole output without it — so a build log of a hundred thousand lines would spend
+ * a visible pause building rows nobody scrolls to. Two thousand covers every output
+ * anybody picks a range out of by eye, and it is also the widest the gutter can be
+ * asked to draw: four digits, which is what `GUTTER_WIDTH` is sized for. Past it the
+ * output renders as plain text and says so, with any annotations listed under it rather
+ * than drawn on it.
+ */
+const ANNOTATABLE_LINES = 2000;
+
+/**
+ * Width of the line-number gutter, in pixels.
+ *
+ * Four digits of the mono face at `--text-meta`, right-aligned, which is exactly as far
+ * as `ANNOTATABLE_LINES` can count. One constant rather than two literals: the note
+ * drawn under an annotated region is indented by the same number so it lines up with
+ * the text it is about, and the two drifting apart is a misalignment nothing would
+ * catch.
+ */
+const GUTTER_WIDTH = 40;
 
 interface Props {
   /**
@@ -48,6 +72,16 @@ export function BlocksPanel({ failuresOnly = false }: Props) {
   const s = useWorkspace();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [fullOutput, setFullOutput] = useState<Record<string, string>>({});
+  /**
+   * Why the full output is not here, when it is not.
+   *
+   * This used to be swallowed, and the preview rendering in its place was close enough
+   * that nobody had to know. It stopped being close enough once annotations existed: a
+   * line number is counted over the full output, so a Block whose output could not be
+   * read has no gutter and no way to annotate it — and a control that is simply absent
+   * reads as a bug in the panel rather than as a missing file.
+   */
+  const [outputError, setOutputError] = useState<Record<string, string>>({});
 
   const blocks = useMemo(
     () => (failuresOnly ? s.blocks.filter((b) => b.status === "failed" || b.error_count > 0) : s.blocks),
@@ -82,8 +116,16 @@ export function BlocksPanel({ failuresOnly = false }: Props) {
       try {
         const text = await api.blockOutput(block.id);
         setFullOutput((prev) => ({ ...prev, [block.id]: text }));
-      } catch {
-        // The spill file may have been cleaned up; the preview still shows.
+        setOutputError((prev) => {
+          if (!(block.id in prev)) return prev;
+          const next = { ...prev };
+          delete next[block.id];
+          return next;
+        });
+      } catch (e) {
+        // The spill file may have been cleaned up; the preview still shows, and now
+        // says why it is all there is.
+        setOutputError((prev) => ({ ...prev, [block.id]: describeError(e) }));
       }
     }
   }
@@ -122,6 +164,7 @@ export function BlocksPanel({ failuresOnly = false }: Props) {
               block={block}
               expanded={expanded === block.id}
               output={fullOutput[block.id]}
+              outputError={outputError[block.id]}
               onToggle={() => void expand(block)}
             />
           ))
@@ -191,11 +234,13 @@ function BlockRow({
   block,
   expanded,
   output,
+  outputError,
   onToggle,
 }: {
   block: api.BlockSummary;
   expanded: boolean;
   output: string | undefined;
+  outputError: string | undefined;
   onToggle: () => void;
 }) {
   const s = useWorkspace();
@@ -309,6 +354,25 @@ function BlockRow({
         </button>
       </div>
 
+      {/* A note on a collapsed row, drawn as itself rather than as a marker saying one
+          exists. An annotation nobody can read without opening the row is an annotation
+          you have to remember having written, which is the thing it was for. Hidden while
+          the row is open only because the field below then holds the same words. */}
+      {!expanded && block.note !== null && block.note !== "" && (
+        <div
+          className="truncate tone-ink2"
+          title={block.note}
+          style={{
+            // Aligned under the command rather than under the status dot: the note is
+            // about the command, and a second column edge would read as a new group.
+            padding: "0 18px 9px 26px",
+            fontSize: "var(--text-control)",
+          }}
+        >
+          {block.note}
+        </div>
+      )}
+
       {expanded && (
         <div style={{ padding: "0 var(--sp-3) var(--sp-3)" }}>
           <div className="row meta" style={{ gap: "var(--sp-3)", flexWrap: "wrap" }}>
@@ -340,36 +404,38 @@ function BlockRow({
             )}
           </div>
 
-          <pre
-            className="mono selectable"
-            style={{
-              margin: "var(--sp-2) 0 0 16px",
-              padding: "var(--sp-4)",
-              background: "var(--tervin-bg)",
-              border: "1px solid var(--tervin-line)",
-              borderRadius: "var(--radius-control)",
-              color: "var(--tervin-ink-2)",
-              maxHeight: 320,
-              overflow: "auto",
-              fontSize: "var(--font-mono-size)",
-              lineHeight: "var(--font-mono-line-height)",
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-word",
-            }}
-          >
-            {output ?? block.preview}
-          </pre>
+          <NoteField block={block} />
+
+          <OutputRegion
+            block={block}
+            text={output ?? block.preview}
+            // Numbered only against the full output. The preview is a different text —
+            // a bounded head of it — so a gutter drawn over it would anchor notes to
+            // lines that are not the lines that were stored.
+            numbered={output !== undefined}
+            unreadable={outputError ?? null}
+          />
 
           <div className="row" style={{ marginTop: "var(--sp-2)", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+            {/* Both record before the write, the way every copy out of a pane does:
+                these are copies made inside Tervin, which is what the paste-history
+                picker offers to give back. */}
             <button
               className="btn"
-              onClick={() => void navigator.clipboard.writeText(block.command)}
+              onClick={() => {
+                noteClipboardText(block.command);
+                void navigator.clipboard.writeText(block.command);
+              }}
             >
               Copy command
             </button>
             <button
               className="btn"
-              onClick={() => void navigator.clipboard.writeText(output ?? block.preview)}
+              onClick={() => {
+                const text = output ?? block.preview;
+                noteClipboardText(text);
+                void navigator.clipboard.writeText(text);
+              }}
             >
               Copy output
             </button>
@@ -386,6 +452,455 @@ function BlockRow({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * The one line a person writes about a Block, and the only writer of `block_set_note`.
+ *
+ * Written when the field is left, and Return leaves it — never per keystroke. A note goes
+ * into SQLite and into the FTS5 index in one transaction, so saving on every character
+ * would mean a transaction and a re-query per letter, with a history search racing the
+ * typing that is about to change its answer.
+ *
+ * Escape puts the stored text back. Without it there is no way out of a half-typed edit
+ * except deleting it by hand, since leaving the field is what commits.
+ */
+function NoteField({ block }: { block: api.BlockSummary }) {
+  const s = useWorkspace();
+  const stored = block.note ?? "";
+  const [draft, setDraft] = useState(stored);
+
+  // The stored value wins whenever it changes underneath the field. Saving re-runs the
+  // query and a new `BlockSummary` arrives; a draft left over from the previous one would
+  // put the pre-save text back on screen and make the save look like it failed.
+  useEffect(() => setDraft(stored), [stored]);
+
+  async function commit(text: string) {
+    const next = text.trim();
+    // Nothing to write when the words did not change. This is also what keeps blurring a
+    // field nobody typed in from touching the database at all.
+    if (next === stored) return;
+    try {
+      // Null rather than "": the column is nullable, and an empty note is an annotation
+      // of nothing that the search index would keep and return.
+      await api.blockSetNote(block.id, next === "" ? null : next);
+      await s.refreshBlocks();
+    } catch (e) {
+      // Said out loud rather than swallowed. The draft stays in the field, because a
+      // failed write that also cleared what was typed would lose the note twice; and a
+      // note that silently did not save is one you find missing months later, looking
+      // for the Block it was supposed to make findable.
+      s.pushNotice(describeError(e));
+    }
+  }
+
+  return (
+    <div style={{ marginTop: "var(--sp-2)" }}>
+      <input
+        value={draft}
+        aria-label="Note"
+        // Says where the words end up. A note is indexed with the command and the output,
+        // so it is the one field here that makes a Block findable by something that was
+        // never printed.
+        placeholder="Add a note. Searchable in History."
+        spellCheck={false}
+        style={{ width: "100%" }}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={(e) => void commit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            // Blur rather than a second call to `commit`: leaving the field is already
+            // what writes, and doing both would send the same note twice.
+            e.preventDefault();
+            e.currentTarget.blur();
+          } else if (e.key === "Escape") {
+            // Deliberately without a blur. React flushes this state change after the
+            // handler returns, so blurring here would commit the text Escape just
+            // discarded — the DOM still holds it at the moment blur would fire.
+            e.preventDefault();
+            setDraft(stored);
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+/** A range of output lines: 1-based, inclusive at both ends, exactly as stored. */
+interface LineRange {
+  first: number;
+  last: number;
+}
+
+/** How a range is said, everywhere it is said. */
+function describeRange(first: number, last: number): string {
+  return first === last ? `line ${first}` : `lines ${first} to ${last}`;
+}
+
+/**
+ * The output as numbered lines.
+ *
+ * A trailing newline ends the last line rather than starting another one, so the empty
+ * string `split` leaves behind is dropped — otherwise almost every Block would draw a
+ * numbered blank row at the bottom that no command produced, and every line number
+ * would still be right while the count was wrong. A carriage return at the end of a
+ * line is the terminal's own cursor move, not a character of the output.
+ */
+function splitLines(text: string): string[] {
+  const lines = text
+    .split("\n")
+    .map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+
+/**
+ * The box the output sits in, shared by both ways of drawing it so the numbered view
+ * and the plain one are the same object with different contents.
+ */
+const OUTPUT_BOX: CSSProperties = {
+  padding: "var(--sp-4)",
+  background: "var(--tervin-bg)",
+  border: "1px solid var(--tervin-line)",
+  borderRadius: "var(--radius-control)",
+  color: "var(--tervin-ink-2)",
+  maxHeight: 320,
+  overflow: "auto",
+  fontSize: "var(--font-mono-size)",
+  lineHeight: "var(--font-mono-line-height)",
+};
+
+/**
+ * A Block's output, with the annotations written on it drawn where they point.
+ *
+ * The whole feature rests on one property of the anchor: a Block's output is written
+ * once when the command ends and never rewritten, so "lines 2 to 4" means the same text
+ * after a relaunch as it did when it was written. That is why annotation is offered here
+ * and not over a pane's live scrollback, where reflow re-wraps every row and a restored
+ * pane is keyed by an id minted per process — the reason is in `docs/COMPETITIVE-SPEC.md`
+ * 3.6, and the refusal is deliberate rather than pending.
+ *
+ * Numbers are counted over the text `blockOutput` returned, which is the text below.
+ * When that text is not available — the spill file is gone, or the output is longer than
+ * a gutter can be drawn for — the lines are not numbered, the reason is said in words,
+ * and any annotations already on the Block are listed underneath rather than dropped.
+ */
+function OutputRegion({
+  block,
+  text,
+  numbered,
+  unreadable,
+}: {
+  block: api.BlockSummary;
+  text: string;
+  numbered: boolean;
+  unreadable: string | null;
+}) {
+  const pushNotice = useWorkspace((s) => s.pushNotice);
+  const [annotations, setAnnotations] = useState<api.Annotation[]>([]);
+  /** Where a shift-click measures from: the line that started the selection. */
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const [range, setRange] = useState<LineRange | null>(null);
+  const [draft, setDraft] = useState("");
+
+  const lines = useMemo(() => splitLines(text), [text]);
+  const tooLong = lines.length > ANNOTATABLE_LINES;
+  const gutter = numbered && !tooLong;
+
+  const reload = useCallback(async () => {
+    try {
+      setAnnotations(await api.annotationList(block.id));
+    } catch (e) {
+      pushNotice(describeError(e));
+    }
+  }, [block.id, pushNotice]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  /** Which drawn lines carry an annotation, so a row knows whether to wear the border. */
+  const covered = useMemo(() => {
+    const set = new Set<number>();
+    for (const a of annotations) {
+      // Clamped to what is on screen. An annotation reaching past the end of the output
+      // is not dropped — it is listed below with its numbers, because a note that
+      // vanished would be worse than one that cannot be drawn in place.
+      for (let n = a.first_line; n <= Math.min(a.last_line, lines.length); n += 1) {
+        set.add(n);
+      }
+    }
+    return set;
+  }, [annotations, lines.length]);
+
+  /** Annotations drawn under the last line of their range, in reading order. */
+  const endingAt = useMemo(() => {
+    const map = new Map<number, api.Annotation[]>();
+    for (const a of annotations) {
+      if (a.last_line > lines.length) continue;
+      map.set(a.last_line, [...(map.get(a.last_line) ?? []), a]);
+    }
+    return map;
+  }, [annotations, lines.length]);
+
+  /** The ones with no row to sit under, listed instead of lost. */
+  const unplaced = gutter ? annotations.filter((a) => a.last_line > lines.length) : annotations;
+
+  function selectLine(line: number, extend: boolean) {
+    if (extend && anchor !== null) {
+      // Shift-click extends in either direction, so the second click can be above the
+      // first — which is what someone does after scrolling up to find where a failure
+      // started.
+      setRange({ first: Math.min(anchor, line), last: Math.max(anchor, line) });
+      return;
+    }
+    setAnchor(line);
+    setRange({ first: line, last: line });
+  }
+
+  function clearSelection() {
+    setAnchor(null);
+    setRange(null);
+    setDraft("");
+  }
+
+  async function write() {
+    if (!range) return;
+    try {
+      // Deliberately sent as typed rather than checked for emptiness here. The store
+      // owns that answer and says it in words; a second copy of the rule in the panel
+      // would be a control that quietly does nothing when the two disagree.
+      await api.annotationAdd(block.id, range.first, range.last, draft);
+      await reload();
+      clearSelection();
+    } catch (e) {
+      // The draft stays in the field. It is the only copy of what was typed, and the
+      // range stays selected with it, so the answer to a refusal is to edit and try
+      // again rather than to find the lines a second time.
+      pushNotice(describeError(e));
+    }
+  }
+
+  async function remove(id: string) {
+    try {
+      await api.annotationRemove(id);
+      await reload();
+    } catch (e) {
+      pushNotice(describeError(e));
+    }
+  }
+
+  return (
+    <div style={{ margin: "var(--sp-2) 0 0 16px" }}>
+      {gutter ? (
+        <div className="mono" style={OUTPUT_BOX}>
+          {lines.map((line, index) => {
+            const n = index + 1;
+            const marked = covered.has(n);
+            const selected = range !== null && n >= range.first && n <= range.last;
+            return (
+              <div key={n}>
+                <div
+                  // The row's identity: which line of the stored output it is. This is
+                  // the number an annotation written here will carry.
+                  data-line={n}
+                  style={{
+                    display: "flex",
+                    gap: "var(--sp-3)",
+                    alignItems: "baseline",
+                    // A 2px hairline in the accent, the same mark a Block wears when it
+                    // is open. Transparent rather than absent when there is nothing to
+                    // mark, so a line does not shift sideways as annotations arrive.
+                    borderLeft: `2px solid ${marked ? "var(--tervin-accent)" : "transparent"}`,
+                    background: selected ? "var(--tervin-block-hover)" : undefined,
+                  }}
+                >
+                  {/* A bare number, not a control with a box round it: the gutter is
+                      read far more often than it is clicked. The reset in base.css
+                      already strips a button back to its text. */}
+                  <button
+                    type="button"
+                    className="mono tabular dim"
+                    aria-label={`Line ${n}`}
+                    aria-pressed={selected}
+                    onClick={(e) => selectLine(n, e.shiftKey)}
+                    style={{
+                      flex: "0 0 auto",
+                      width: GUTTER_WIDTH,
+                      textAlign: "right",
+                      fontSize: "var(--text-meta)",
+                      userSelect: "none",
+                    }}
+                  >
+                    {n}
+                  </button>
+                  {/* A space for an empty line, so the row keeps its height and the
+                      numbers beside it stay in step with the output. */}
+                  <span
+                    className="selectable"
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      whiteSpace: "pre-wrap",
+                      wordBreak: "break-word",
+                    }}
+                  >
+                    {line || " "}
+                  </span>
+                </div>
+                {(endingAt.get(n) ?? []).map((a) => (
+                  <AnnotationLine
+                    key={a.id}
+                    annotation={a}
+                    indent
+                    onRemove={() => void remove(a.id)}
+                  />
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <pre
+          className="mono selectable"
+          style={{ ...OUTPUT_BOX, whiteSpace: "pre-wrap", wordBreak: "break-word", margin: 0 }}
+        >
+          {text}
+        </pre>
+      )}
+
+      {gutter &&
+        (range === null ? (
+          <div className="meta" style={{ marginTop: "var(--sp-2)" }}>
+            Click a line number to annotate it. Shift-click a second to cover a range.
+          </div>
+        ) : (
+          <>
+            <div
+              className="row"
+              style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}
+            >
+              <span className="label" style={{ flex: "0 0 auto" }}>
+                Annotate {describeRange(range.first, range.last)}
+              </span>
+              <input
+                className="grow"
+                aria-label="Annotation"
+                placeholder="What this shows"
+                spellCheck={false}
+                autoFocus
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void write();
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    clearSelection();
+                  }
+                }}
+              />
+              <button className="btn btn-primary" onClick={() => void write()}>
+                Save
+              </button>
+              <button className="btn" onClick={clearSelection}>
+                Cancel
+              </button>
+            </div>
+            <div className="meta" style={{ marginTop: "var(--sp-1)", textWrap: "pretty" }}>
+              Kept against these lines of this Block's stored output, so it is still here
+              after a relaunch, and searchable from History by what it says.
+            </div>
+          </>
+        ))}
+
+      {!numbered && unreadable !== null && (
+        <div className="meta tone-amber" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
+          The full output could not be read: {unreadable}. Line numbers are counted over
+          it, so what is above is the stored preview and there is nothing here to
+          annotate.
+        </div>
+      )}
+
+      {numbered && tooLong && (
+        <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
+          This output is {lines.length} lines. The line gutter is drawn up to{" "}
+          {ANNOTATABLE_LINES}, so annotating a region of it is not offered here.
+        </div>
+      )}
+
+      {unplaced.length > 0 && (
+        <div style={{ marginTop: "var(--sp-2)" }}>
+          {/* Listed rather than drawn in place, and never silently absent: an
+              annotation whose lines are not on screen is still an annotation, and the
+              only way to remove it is to be able to see it. */}
+          <div className="meta" style={{ marginBottom: "var(--sp-1)" }}>
+            {gutter
+              ? "Annotations pointing past the end of this output"
+              : "Annotations on this Block"}
+          </div>
+          {unplaced.map((a) => (
+            <AnnotationLine
+              key={a.id}
+              annotation={a}
+              indent={false}
+              onRemove={() => void remove(a.id)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One annotation, in the register `.block-explain` uses for a Block's own second line:
+ * a 2px hairline and quiet text, no card and no icon.
+ */
+function AnnotationLine({
+  annotation,
+  indent,
+  onRemove,
+}: {
+  annotation: api.Annotation;
+  indent: boolean;
+  onRemove: () => void;
+}) {
+  const where = describeRange(annotation.first_line, annotation.last_line);
+  return (
+    <div
+      className="row"
+      style={{
+        gap: "var(--sp-3)",
+        alignItems: "baseline",
+        // Indented to the text column when it is drawn under its lines, so it reads as
+        // being about them rather than as a new group starting at the gutter.
+        marginLeft: indent ? GUTTER_WIDTH : 0,
+        padding: "2px 0 3px var(--sp-3)",
+        borderLeft: "2px solid var(--tervin-accent)",
+        fontSize: "var(--text-secondary)",
+        color: "var(--tervin-ink-2)",
+      }}
+    >
+      <span className="grow" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+        {annotation.text}
+      </span>
+      <span
+        className="mono dim tabular"
+        style={{ flex: "0 0 auto", fontSize: "var(--text-meta)" }}
+      >
+        {where}
+      </span>
+      <button
+        className="btn btn-xs btn-ghost"
+        aria-label={`Remove the annotation on ${where}`}
+        onClick={onRemove}
+      >
+        Remove
+      </button>
     </div>
   );
 }

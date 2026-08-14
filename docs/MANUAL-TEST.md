@@ -335,7 +335,7 @@ it is drawn.
 
 What is left is what jsdom cannot answer, plus the round trip through a restart. The
 suite presses a synthetic `/`, so it never exercises a layout where the printed slash
-sits somewhere else; and it lays nothing out, so it cannot say whether forty-six rows
+sits somewhere else; and it lays nothing out, so it cannot say whether forty-nine rows
 in one scroll region are readable.
 
 - [ ] Press ⌘/ with a pane focused. The sheet opens and the pane stops receiving
@@ -497,6 +497,175 @@ where the flags came from.
       rather than served from the cache, which is what says the setting takes effect on
       the next keystroke and not the next launch.
 
+## 1f. Scrolling while output arrives
+
+*Partly automated.* `terminal-scroll.dom.test.tsx` drives a real terminal over the
+callback PTY output arrives through, scrolls it with a real key event, and reads the
+distance out of the strip rather than out of the buffer. What it cannot do is scroll with
+a trackpad: xterm moves the wheel by writing `scrollTop` on its viewport element, and
+jsdom performs no layout, so nothing there scrolls. Every item below is that gesture.
+
+- [ ] Run `yes | head -c 20000000` and scroll up with the trackpad while it streams. The
+      screen stays where you put it, and a strip appears along the bottom saying how many
+      lines are below it. The number climbs as output arrives — if it freezes, the pane is
+      showing a distance that stopped being true, which is worse than showing none.
+- [ ] Press **Jump to bottom** on that strip. The view goes to the end, the strip goes
+      with it, and the next thing you type appears at the prompt rather than being eaten
+      by the button you just pressed.
+- [ ] Now the case with no output under it, which is the one the strip exists for and the
+      one no test here can reach. Let the command finish, then scroll up with the
+      trackpad: the strip appears and says how far back you are. Scroll back down to the
+      bottom with the trackpad rather than the button: the strip goes. xterm reports a
+      wheel scroll only as a DOM event on its viewport element and suppresses its own
+      `onScroll` for it, so a strip that is absent on the way up, or stuck on a number on
+      the way down, means the pane is listening to the buffer and not to the viewport.
+- [ ] Scroll up again and type a character. The view returns to the bottom. Turn
+      Settings → Appearance → **Jump to the bottom when you type** off and repeat: the
+      view stays where it is and the character still reaches the shell — you can see it on
+      the prompt when you scroll back down.
+- [ ] With that setting still off, let the output keep streaming. The screen still does
+      not move, which is the half of this that is not a setting: output never drags a
+      viewport that has been scrolled up, so there is no scroll-lock control and the
+      absence is deliberate. A switch that turned on something already true would be the
+      honesty rule broken in the least visible way there is.
+- [ ] Scroll up and start `vim`. The strip is gone, not stacked over the editor. Quit
+      `vim`: you are at the bottom of the output again.
+- [ ] Scroll up in a pane whose SSH session has ended. The connection strip is what
+      appears on that edge; the scroll strip stays out of its way rather than the two
+      stacking.
+
+## 1f2. Vi-mode scrollback
+
+*Largely automated.* `lib/scrollback.test.ts` covers every motion against a buffer written
+as a list of strings, and `terminal-scrollback-vi.dom.test.tsx` drives the whole
+application — a real terminal fed real PTY output, the real window key handler, the real
+search addon — for the cursor, the search, the clipboard, and the one that matters most:
+that a bare `j` reaches the shell as the byte `j` once Escape has been pressed. What that
+lane cannot do is prove a *shell* received it, and it cannot look at the cursor cell: jsdom
+performs no layout, so the decoration is an element with no size. Both are below.
+
+- [ ] Print a few screens of output, press **⇧⌘Space**, and look for two things: a strip
+      along the bottom of the pane naming the mode, the line the cursor is on and the keys,
+      and an outlined cell on the buffer. The outline is not filled — the character under
+      it stays readable, which is the point of a cursor you read output through.
+- [ ] Press `k` twenty times. The cursor climbs, and the view follows it up when it reaches
+      the top of the screen rather than the cursor disappearing off it. `gg` goes to the
+      oldest line still held, `G` back to the last row.
+- [ ] Press `/`, type `error`, and press Return. The cursor lands on a match, every other
+      match stays lit behind it, and `n` and `N` step forward and back. Type a pattern that
+      matches nothing: the strip says `No match for` and keeps the field open, and the
+      cursor has not moved to a match that does not exist. *The stepping is automated in
+      `n_and_N_step_between_matches_rather_than_repeating_the_first_one`; what is manual
+      is that the other matches stay lit, which is a decoration jsdom cannot draw.*
+- [ ] Press `v`, move with `l` and `j`, then `y`. Paste elsewhere: you get exactly the
+      cells that were lit, across the rows they crossed, and the selection ends with the
+      yank. Then `V`, `j`, `y` — whole lines this time. `y` with nothing selected copies
+      the line the cursor is on.
+- [ ] While the mode is on, press `r`, `m` and Return. **Nothing reaches the prompt.** This
+      is deliberate: a mode you have forgotten you are in must not type at a shell, and the
+      strip is what tells you which keys do work. Now press **⌘K**, **⌘1** and ⌥⌘B: those
+      still do what they always do, because a chord with a modifier is never the mode's.
+- [ ] Press **Escape**. The strip and the cursor cell both go, and the next `j` you type
+      appears at the prompt. This is `ARCHITECTURE.md:225-228` and it is the whole
+      contract — press `hjkl` a few times and watch them arrive as characters.
+- [ ] Turn the mode on and switch tabs, or open the palette with ⌘K. The mode ends by
+      itself. Nothing is left eating keystrokes for a pane you are no longer looking at.
+- [ ] Start `vim` and press ⇧⌘Space. The mode is refused and the rail says why: the
+      alternate screen keeps no scrollback, so there is nothing to move a cursor over. Turn
+      the mode on first and *then* start `vim` — it ends as the editor takes the screen,
+      and `vim`'s own `hjkl` work.
+
+## 1g. Broadcasting input to a tab
+
+*Partly automated.* `terminal-broadcast.dom.test.tsx` mounts three real terminals in one
+tab, types a real key event into one of them, and asserts the same byte reached all three
+shells and that all three panes wear the mark — including the two without focus. What it
+cannot do is prove anything about a *shell*: there is no PTY in that lane, so "the
+character appeared at three prompts" is this list's claim and not the suite's.
+
+- [ ] Split a tab into three panes and press **⌥⌘B**. Every pane grows a strip along its
+      top reading `Broadcast · 3 panes`, and the rail says `broadcast`. Type: the
+      characters appear at all three prompts, and the echo comes from each shell rather
+      than being painted into the panes.
+- [ ] Read the sentence on the notice rail. It says three things, and all three are true:
+      the keystrokes go to every pane, nothing gates them — Tervin Rules classify commands
+      a shell reports, and a keystroke is not a command yet — and a paste confirmed once is
+      sent to every pane. Confirm the last one: copy two lines, paste into the focused
+      pane, answer the paste question once, and watch both lines arrive in all three.
+- [ ] The version of that with real shells, which is the half the suite cannot reach. Run
+      `sh` with no readline in the second pane — `docker exec -it something sh`, or
+      `/bin/dash` — leave `zsh` in the first, and paste two lines into the first. **The
+      question is asked even though zsh has bracketed paste on**, because the pane next to
+      it does not, and the lines would run there. Answer yes and look at the second pane:
+      it ran the two commands and there is no `[200~` anywhere on its prompt. *Automated
+      against real terminals in `confirms_a_paste_a_member_shell_would_run_line_by_line`
+      and `frames_a_broadcast_paste_for_each_pane_rather_than_for_the_one_it_was_made_in`;
+      what is manual is that real shells behave as those tests assume.*
+- [ ] With the mode on, run `printf '\e[6n'` in one member. Nothing appears at the other
+      prompts. That sequence makes the terminal answer on the program's behalf, and the
+      answer belongs to the shell that asked — a `^[[24;1R` at the other two would be a
+      program typing into panes nobody touched.
+- [ ] Press **⌘D** to open a fourth pane. It has no mark and receives nothing: the set is
+      the panes that were open when you switched the mode on. Press ⌥⌘B twice to take it
+      in, which is the only way in and is meant to be.
+- [ ] Zoom a member with **⇧⌘↵**. Its mark still reads `Broadcast · 3 panes`: the other two
+      are hidden and still receiving, and the count is what says so while they are off
+      screen. Unzoom and check all three marks agree again.
+- [ ] Type `exit` in one member and press Return. Its mark and the others change to
+      `Broadcast · 2 of 3 panes; one shell has exited`, and what you type next reaches two
+      prompts. A count that stayed at three would be the one lie this feature must not
+      tell.
+- [ ] Close panes until one is left. The mode ends by itself, the marks go, and the
+      sentence is taken off the rail — a broadcast to one pane is typing.
+- [ ] Switch to another tab while it is on. Nothing you type there is broadcast, and the
+      rail's `broadcast` still names the tab it belongs to in its tooltip. **Not built:** a
+      broadcast covering a subset of a tab's panes, or panes in two tabs. Membership is the
+      whole tab, which is what keeps every pane it writes to on screen wearing a mark.
+- [ ] Open `vim` in one member and press ⌥⌘B off. The keystrokes go back to one pane;
+      nothing was left holding the keyboard.
+
+## 1h. Paste history
+
+*Largely automated.* `lib/pasteboard.test.ts` covers the ring — the cap, the
+de-duplication, and the assertion that the module imports nothing, which is what makes
+"never written anywhere" checkable rather than asserted. `pastehistory.dom.test.tsx`
+drives the whole application: a real paste event into a real pane fills the list, ⇧⌘H
+opens it, and Enter is asserted to send exactly the entry with no trailing `\r`. What that
+lane cannot do is quit the application, or reach a system clipboard — jsdom has neither.
+Both are below.
+
+- [ ] Copy a line from somewhere else and paste it into a pane with ⌘V. Press **⇧⌘H**: it
+      is the first row, with its size beside it. Paste two more things and check the newest
+      is on top. Paste the first one again — it moves to the top rather than appearing
+      twice.
+- [ ] Press Return on a row. The text lands at the prompt **and does not run**, which is
+      the same rule ⌘J, ⌘R and ⇧⌘S state in their own footers. Look at it, then press
+      Return yourself.
+- [ ] The multi-line version, in a real shell. Copy three lines, paste them into a `zsh`
+      pane and let them run, then press ⇧⌘H and Return on that row. All three lines appear
+      at the prompt together **and none of them runs** — zsh has bracketed paste on, so
+      Tervin frames the recall the same way it frames a ⌘V. Now do the same in a shell
+      without it (`/bin/dash`, or `sh` inside a container): the paste question is asked
+      before anything is sent, because there is no framing to be had and the shell would
+      run each line as it arrived.
+- [ ] Copy something in another application — a browser, a password manager — and open the
+      list. It is **not** there, and that is the feature working. Tervin holds what crossed
+      Tervin; reading the system clipboard's history would mean polling the pasteboard in
+      the background and keeping a copy of everything you ever copy, which is what every
+      clipboard manager does and what this deliberately does not.
+- [ ] Copy a two-line command and paste it into a pane with bracketed paste off, so the
+      confirmation appears, and press Cancel. The entry is in the list anyway: it is what
+      Tervin saw on the clipboard, and the gate decides what the *shell* receives, which is
+      a different question.
+- [ ] Press **Clear** in the footer. The list empties and the button goes with it. Now
+      paste something and switch Settings → Appearance → **Paste history** off: the list
+      empties the moment you switch it, the rail says so, and ⇧⌘H then says it is switched
+      off rather than drawing a blank list. Switch it back on, paste, and the list fills
+      again.
+- [ ] With entries in the list, quit Tervin and reopen it. **It is empty.** Nothing here is
+      written to the database — this is the item the automated lane cannot make, and the
+      one worth doing by hand before a release.
+
 ## 2. Blocks
 
 *Partly automated at the base.* Every scenario that types into a pane asserts
@@ -512,9 +681,39 @@ diagnostics, the search results.
       `echo 'a;b' "c d"`.
 - [ ] A large burst stays whole: `for i in $(seq 1 5000); do echo line-$i; done`
       then check both ends are present.
-- [ ] Bookmark a Block. It survives a restart. *Tags and notes are stored on a Block
-      and searched over, and nothing in the interface writes either one yet — so the
-      tag filter in History has an empty vocabulary and nothing here to check.*
+- [ ] Bookmark a Block. It survives a restart. *Tags are stored on a Block and
+      searched over, and nothing in the interface writes one yet — so the tag filter
+      in History has an empty vocabulary and nothing here to check. Notes now have a
+      writer; the box below is it.*
+- [ ] Open a Block in History and type a note into the field under its metadata —
+      a word that appears nowhere in the command or the output. Press Return. The
+      row shows the note under the command when it is closed again, and searching
+      History for that word returns the Block. Quit and relaunch: both still hold.
+      Then clear the field and press Return; the line goes, and the same search
+      returns nothing. *Automated either side of the boundary — the round trip in
+      `ui/src/components/blocks-note.dom.test.tsx`, the index in `block-engine`'s
+      `a_note_makes_a_block_findable_by_a_word_it_never_printed` — but the two are
+      joined only by a name, so surviving a real relaunch is read by eye.*
+- [ ] With that Block still open, click the line number beside a line of its
+      output, then shift-click a line three below it. The composer names the range
+      it is about to annotate. Type a sentence and press Return: the three lines
+      gain a 2px hairline down their left edge and the sentence appears under the
+      last of them. Quit and relaunch, and open the same Block: the same three
+      lines carry it. *Automated either side — the round trip through the IPC
+      boundary in `ui/src/components/blocks-annotation.dom.test.tsx`, the storage
+      in `block-engine`'s `an_annotation_survives_reopening_the_database` — with a
+      real relaunch read by eye.*
+- [ ] There is no way to annotate a region of live scrollback outside a Block, and
+      that is deliberate rather than missing: a line number in a pane means a
+      different line after any reflow or restore. The refusal and its reason are in
+      `COMPETITIVE-SPEC.md` 3.6. **What to check is that nothing offers it** — no
+      control on a pane, nothing in the palette.
+- [ ] Searching History for a word that appears only in a region annotation returns
+      the Block it is on. Delete the annotation and search again: the Block is gone
+      from the results. *Automated in `block-engine`'s
+      `an_annotation_makes_its_block_findable_by_a_word_the_command_never_printed`
+      and `removing_an_annotation_takes_its_words_out_of_the_search_index`; what is
+      manual is that the History search box reaches the same index.*
 - [ ] Block search finds a command by its text.
 - [ ] After a few commands with long output, `⌘↑` moves back one command per
       press and `⌘↓` forward, stopping at the oldest and newest rather than

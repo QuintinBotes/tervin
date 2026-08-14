@@ -138,6 +138,15 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       hint: chord("commands.saved"),
       run: () => s.setSavedCommands(true),
     });
+    // Labelled for what the list actually holds. "Paste history" alone would read as the
+    // system pasteboard's, which is a list Tervin cannot see and does not keep.
+    out.push({
+      id: "paste.history",
+      label: "Paste history: what was copied or pasted here",
+      category: "Workspace",
+      hint: chord("paste.history"),
+      run: () => s.setPasteHistory(true),
+    });
     out.push({
       id: "directory.jump",
       label: "Jump to a directory",
@@ -170,6 +179,22 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       category: "Workspace",
       hint: chord("pane.zoom"),
       run: () => s.toggleZoom(),
+    });
+    // Reachable without the chord, and labelled for the state it is in: "Broadcast" on a
+    // row that switches it off would be a control whose label describes what is already
+    // true. The store does the deciding and the saying — a mode that writes into shells
+    // you are not looking at cannot be disclosed on the keyboard path and silent here.
+    out.push({
+      id: "input.broadcast",
+      label: s.broadcast
+        ? "Stop broadcasting input"
+        : "Broadcast input to every pane in this tab",
+      category: "Workspace",
+      hint: chord("input.broadcast"),
+      run: () => {
+        if (!s.broadcast) s.setSurface("terminal");
+        s.toggleBroadcast();
+      },
     });
     out.push({
       id: "pane.swap",

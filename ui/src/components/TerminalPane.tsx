@@ -50,7 +50,27 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { nextMarkLine } from "../lib/blocknav";
 import { stickyCommandFor } from "../lib/sticky";
-import { Terminal, type ILink, type IMarker, type IViewportRange } from "@xterm/xterm";
+import { describeBehind, linesBehind } from "../lib/viewport";
+import {
+  apply as applyScrollback,
+  describeScrollback,
+  enterAt,
+  placeAt,
+  reanchor,
+  selectionSpan,
+  withQuery,
+  type BufferView,
+  type ScrollbackCursor,
+  type ScrollbackState,
+} from "../lib/scrollback";
+import {
+  Terminal,
+  type IDecoration,
+  type IEvent,
+  type ILink,
+  type IMarker,
+  type IViewportRange,
+} from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
@@ -62,7 +82,10 @@ import "@xterm/xterm/css/xterm.css";
 
 import * as api from "../lib/api";
 import {
+  describeBroadcast,
   describeError,
+  keyContextFor,
+  noteClipboardText,
   overlayOpen,
   paneAppearance,
   useWorkspace,
@@ -176,6 +199,92 @@ interface Handles {
    */
   started: boolean;
   disposed: boolean;
+  /**
+   * The vi-mode cursor over this pane's scrollback, or null when the mode is off.
+   *
+   * Out here with `marks` and `prompt` for the same reason those are: the keystrokes
+   * that drive it arrive at `App`'s window listener, outside React entirely, and a pane
+   * that reached its own mode through the component tree could not answer them.
+   */
+  scrollback: ScrollbackMode | null;
+  /**
+   * Told whenever the mode's state changes, so the pane can draw its strip.
+   *
+   * One callback rather than a store field. The mode is one pane's, it ends when that
+   * pane stops holding the keyboard, and the mark it needs is inside the pane — so
+   * nothing outside this component has a question about it to answer.
+   */
+  onScrollback: ((view: ScrollbackView | null) => void) | null;
+  /**
+   * Whether the data xterm is emitting right now is something the user did here.
+   *
+   * `onData` is not a keystroke channel, and treating it as one is what let a program in
+   * one pane type into every other. xterm fires it for the answers the *terminal* writes
+   * back on a program's behalf — cursor position (DSR/CPR), device attributes, DECRQM,
+   * the focus reports — and those are replies to output with no keystroke anywhere near
+   * them: `printf '\e[6n'` in one member put `^[[24;1R` at the prompt of every other.
+   *
+   * Set from `CoreService.onUserInput`, which fires immediately before `onData` for
+   * exactly the sites that pass `wasUserInput` — keys, IME composition, paste, mouse
+   * reports — and not at all for a reply. It is not on the public `Terminal`, so
+   * `userInputHook` reaches through `_core`; the alternative was a hand-kept list of
+   * reply sequences, and that list goes stale silently the next time xterm learns a new
+   * one. If a future xterm moves the event, this stays false and the broadcast delivers
+   * nothing rather than delivering replies — `terminal-broadcast.dom.test.tsx` fails on
+   * its first assertion, which is where that should be discovered.
+   *
+   * Consumed by the `onData` handler: one `triggerDataEvent`, one answer.
+   */
+  userInput: boolean;
+  /**
+   * True while a mouse gesture in this pane is being dispatched.
+   *
+   * `onUserInput` counts a mouse report as input, and for xterm's purposes it is one. For
+   * a broadcast it is not: a report names a cell in *this* pane's grid, and the member
+   * next to it has a different program at a different scroll position, so the click lands
+   * somewhere nobody pointed at. Same for xterm's alt-click-moves-cursor, which sends
+   * arrow keys counted out against this pane's prompt. Both are emitted synchronously
+   * inside the DOM mouse event, which is what makes a flag cleared on the way out of it
+   * exact rather than approximate.
+   */
+  pointerGesture: boolean;
+  /**
+   * Ask this pane to put the paste confirmation up, or null when none is mounted.
+   *
+   * A callback for the reason `onScrollback` is one: the dialog is one pane's, and the
+   * caller that needs it — the paste-history picker — is an overlay that knows a pane id
+   * and nothing else about the pane.
+   */
+  requestPasteConfirm: ((paste: PasteConfirm) => void) | null;
+}
+
+/** The live half of vi-mode scrollback: the state, and what xterm is drawing for it. */
+interface ScrollbackMode {
+  state: ScrollbackState;
+  /**
+   * Markers on the cursor's row and the selection anchor's.
+   *
+   * Rows are absolute, and a session under load trims the oldest ones away — which
+   * renumbers every row below them. A marker follows its line through that and through
+   * reflow, and disposes itself when the line leaves scrollback, so reading the row back
+   * off a marker is the whole of the bookkeeping this would otherwise get wrong.
+   */
+  cursor: IMarker | null;
+  anchor: IMarker | null;
+  /** The cell drawn under the cursor, re-registered on every move. */
+  decoration: IDecoration | null;
+  /** True while the pattern field is open and holding the keyboard. */
+  searching: boolean;
+  /** The last pattern that matched nothing, or null. */
+  missed: string | null;
+}
+
+/** What the pane's strip draws, recomputed on every change to the mode. */
+interface ScrollbackView {
+  /** Where the cursor is and what it is selecting, in words. */
+  label: string;
+  searching: boolean;
+  missed: string | null;
 }
 
 const handlesByPane = new Map<string, Handles>();
@@ -395,6 +504,162 @@ export function writeToPane(paneId: string, text: string): void {
 }
 
 /**
+ * Send what was typed in one pane to the others the broadcast covers.
+ *
+ * Here rather than in the mount effect so `handlesByPane` stays private to this module,
+ * and beside `writeToPane` because it is the same act — bytes to a PTY — done to several
+ * panes at once. It writes to shells the user is not looking at, and **nothing gates it**:
+ * Tervin Rules classify a command a shell reports, and a keystroke is not a command yet.
+ * The mark each member pane draws is the whole of the safety, which is why membership is
+ * a tab (`Broadcast` in the store says why) — every member is on screen, wearing one.
+ *
+ * Which panes those are, and which are skipped, is {@link broadcastTargets}.
+ *
+ * Keystrokes only. A paste does not come through here — {@link deliverPaste} carries it
+ * to each pane separately, because bracketed-paste framing is a fact about the program
+ * *receiving* it and the bytes xterm made for one pane are the wrong bytes for another.
+ * Nor do the answers xterm writes back on a program's behalf, or mouse reports; `onData`
+ * carries all three and the caller is what tells them apart.
+ */
+function broadcastWrite(fromPaneId: string, bytes: Uint8Array): void {
+  if (fanningOut) return;
+  for (const handles of broadcastTargets(fromPaneId)) {
+    // Present by construction — a pane with no session is not a target — and checked
+    // rather than asserted, because the alternative to a check here is a `!`.
+    if (handles.backendPaneId) void api.ptyWrite(handles.backendPaneId, bytes);
+  }
+}
+
+/**
+ * The panes a broadcast from `fromPaneId` reaches, itself excluded.
+ *
+ * Empty unless the source is a member: typing in another tab writes only where it was
+ * typed, and a pane that has left the set stops fanning out at the same instant it stops
+ * being marked.
+ *
+ * A member that cannot receive is skipped rather than counted: no terminal, a disposed
+ * one, no session yet, or a shell the store has recorded as exited. The mark reads its
+ * count the same way, so what it claims and what is delivered are the same number.
+ */
+function broadcastTargets(fromPaneId: string): Handles[] {
+  const state = useWorkspace.getState();
+  const broadcast = state.broadcast;
+  if (!broadcast?.paneIds.includes(fromPaneId)) return [];
+  const targets: Handles[] = [];
+  for (const id of broadcast.paneIds) {
+    if (id === fromPaneId) continue;
+    const handles = handlesByPane.get(id);
+    if (!handles || handles.disposed || !handles.backendPaneId) continue;
+    // The store rather than the handle: a pane whose shell has ended keeps its backend id
+    // until it is asked for a new session, and writing into that is writing into nothing.
+    if (state.panes[id]?.exited) continue;
+    targets.push(handles);
+  }
+  return targets;
+}
+
+/**
+ * True while {@link deliverPaste} is writing into the panes a broadcast covers.
+ *
+ * It pastes through each member's own terminal, which fires that member's `onData` — and
+ * a member is itself a member, so without this each pane would fan the paste out to all
+ * the others in turn and every shell would receive it once per pane in the set.
+ */
+let fanningOut = false;
+
+/**
+ * The terminal's "that came from the user" event, or null on an xterm that has none.
+ *
+ * `Handles.userInput` says why this is the signal and why nothing public will do. This is
+ * the one place that reaches past the published API, so the reach is named, checked, and
+ * allowed to fail: an xterm that has moved `coreService` returns null here, and the
+ * broadcast then fans out nothing rather than fanning out cursor-position replies.
+ */
+function userInputEvent(term: Terminal): IEvent<void> | null {
+  const core = (term as unknown as { _core?: { coreService?: { onUserInput?: unknown } } })._core;
+  const event = core?.coreService?.onUserInput;
+  return typeof event === "function" ? (event as IEvent<void>) : null;
+}
+
+/**
+ * Whether every pane a paste made in `fromPaneId` would reach has bracketed paste on.
+ *
+ * This is the question `pasteNeedsConfirmation` is actually asking. Asked of the focused
+ * pane alone it was the wrong question under broadcast: focus in zsh, which has bracketed
+ * paste on, and a three-line paste is exempt — then the same paste lands in a member
+ * running `docker exec … sh`, or dash, or a raw `ssh` to a host without it, whose tty is
+ * in canonical mode and which runs every line of it. A gate skipped on the strength of an
+ * observation about a different shell is the honesty rule's own example.
+ *
+ * `false` from a single member is enough, because the confirmation is about the worst
+ * shell in the set rather than the average one.
+ */
+function bracketedPasteEverywhere(fromPaneId: string, ownMode: boolean): boolean {
+  if (!ownMode) return false;
+  return broadcastTargets(fromPaneId).every((h) => h.term.modes.bracketedPasteMode);
+}
+
+/**
+ * Paste text into a pane, and into the panes a broadcast from it covers.
+ *
+ * Each terminal frames the text itself, which is the whole reason this exists rather than
+ * letting the fan-out carry whatever bytes the source produced. `term.paste` adds the
+ * bracketed-paste markers only when *that* pane's program asked for them, so a member
+ * receives exactly what it would have received had the paste been made into it by hand —
+ * markers if it asked for them, and none of the `[200~` litter at its prompt if it did
+ * not. Newline normalisation is xterm's too, and doing it here would be a second copy of
+ * a rule that is already written down once.
+ *
+ * The gate is the caller's. Nothing here asks whether the text is safe.
+ */
+function deliverPaste(fromPaneId: string, text: string): void {
+  const source = handlesByPane.get(fromPaneId);
+  if (!source || source.disposed || !source.backendPaneId) return;
+  const targets = broadcastTargets(fromPaneId);
+  fanningOut = true;
+  try {
+    source.term.paste(text);
+    for (const handles of targets) handles.term.paste(text);
+  } finally {
+    fanningOut = false;
+  }
+}
+
+/**
+ * Put text into a pane the way a paste made in it would go, gate included.
+ *
+ * The paste-history picker recalls arbitrary text somebody copied, and multi-line entries
+ * are the ordinary case — `onPaste` records what was pasted before the gate runs, so a
+ * paste the user cancelled is in the list precisely because they meant to come back for
+ * it. Written to the PTY directly, as this used to be, that text reached the shell with
+ * no bracketed-paste framing and no confirmation, and a shell runs each line as it
+ * arrives: "Enter fills the pane; it does not run", printed on the picker's own footer,
+ * was false for exactly the entries most worth recalling.
+ *
+ * Says which of the three things happened, because a caller that closes an overlay over
+ * the pane needs to tell "it is in the pane" from "the pane is asking about it" from
+ * "there was nothing to put it in".
+ */
+export function pasteIntoPane(paneId: string, text: string): "sent" | "asked" | "no-pane" {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed || !handles.backendPaneId) return "no-pane";
+  const verdict = pasteNeedsConfirmation(
+    text,
+    bracketedPasteEverywhere(paneId, handles.term.modes.bracketedPasteMode),
+  );
+  if (verdict.needed) {
+    // The pane owns the dialog, because the pane is where the answer is carried out.
+    // A pane with no dialog mounted sends nothing rather than falling through to the
+    // write this gate exists to stop.
+    if (!handles.requestPasteConfirm) return "no-pane";
+    handles.requestPasteConfirm({ text, reason: verdict.reason ?? "", lines: verdict.lines });
+    return "asked";
+  }
+  deliverPaste(paneId, text);
+  return "sent";
+}
+
+/**
  * Start a new session in a pane whose own has ended.
  *
  * **This is not a reconnection**, and no copy in this file says it is. Tervin cannot
@@ -611,6 +876,419 @@ export function paneUsesAltScreen(paneId: string): boolean {
   return term ? term.buffer.active.type === "alternate" : false;
 }
 
+// ------------------------------------------------------ vi-mode scrollback
+//
+// `lib/scrollback.ts` owns the motions and the reasoning behind them; this half is the
+// part that needs a terminal: a cell drawn under the cursor, a selection made through
+// xterm's own API, a search run through the addon that already does regex, and the
+// keystroke path that has to give every key back the moment the mode ends.
+//
+// The mode lasts exactly as long as the pane holds the keyboard. Leaving it on behind a
+// dialog or in a background tab would mean a window-level handler eating every bare key
+// for a pane nobody is looking at — you would switch tabs, type `ls`, and watch nothing
+// happen with no mark on screen to explain it. So `TerminalPane`'s focus effect ends the
+// mode when `active` goes false or an overlay opens, and `scrollbackKey` answers only
+// for a keystroke that resolved in `terminal` context.
+
+/** What asking for the mode did, and what the user should be told about it. */
+export type ScrollbackOutcome =
+  | { kind: "entered" }
+  | { kind: "left" }
+  /** Not available here, in the words the caller should say. */
+  | { kind: "refused"; reason: string };
+
+/**
+ * Turn vi-mode scrollback on for a pane, or off again.
+ *
+ * A toggle rather than two actions because the chord is the way out as well as the way
+ * in: Escape leaves, and so does the chord that started it. Pressing it twice and
+ * getting a mode that silently restarted its cursor would be worse than either.
+ *
+ * Refused on the alternate screen, with a reason rather than by doing nothing. A
+ * full-screen program keeps no scrollback — xterm declines to register a decoration
+ * there at all — so there is nothing to move a cursor over, and `vim` has its own.
+ */
+export function toggleScrollback(paneId: string): ScrollbackOutcome {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed) {
+    return {
+      kind: "refused",
+      reason: "This pane has no terminal yet, so there is no scrollback to move through.",
+    };
+  }
+  if (handles.scrollback) {
+    exitScrollback(paneId);
+    return { kind: "left" };
+  }
+
+  const term = handles.term;
+  const buffer = term.buffer.active;
+  if (buffer.type !== "normal") {
+    return {
+      kind: "refused",
+      reason:
+        "Vi-mode scrollback is not available while a full-screen program is running: " +
+        "the alternate screen keeps no scrollback, so there is nothing to move a " +
+        "cursor over.",
+    };
+  }
+
+  // Where the terminal's own cursor is, when that row is on screen — so the mode starts
+  // where you were typing. Scrolled up into a build log it starts at the top of what is
+  // visible instead, which is what you are reading and what you came here to move
+  // through.
+  const cursorRow = buffer.baseY + buffer.cursorY;
+  const onScreen = cursorRow >= buffer.viewportY && cursorRow < buffer.viewportY + term.rows;
+  const start = onScreen
+    ? { row: cursorRow, col: buffer.cursorX }
+    : { row: buffer.viewportY, col: 0 };
+
+  handles.scrollback = {
+    state: enterAt(start.row, start.col),
+    cursor: null,
+    anchor: null,
+    decoration: null,
+    searching: false,
+    missed: null,
+  };
+  // Through the same path a motion takes, so the cursor is marked and drawn by the one
+  // piece of code that knows how to do it.
+  showScrollback(handles, handles.scrollback.state);
+  return { kind: "entered" };
+}
+
+/**
+ * Leave the mode, giving the keyboard and the screen back.
+ *
+ * Everything the mode drew goes with it: the cursor cell, both markers, the selection it
+ * made, and the search addon's match highlights. A decoration left behind would sit on a
+ * row of a terminal that is taking input again, which reads as a rendering fault.
+ */
+function exitScrollback(paneId: string): void {
+  const handles = handlesByPane.get(paneId);
+  const mode = handles?.scrollback;
+  if (!handles || !mode) return;
+
+  handles.scrollback = null;
+  // The decoration explicitly as well as its marker. Disposing either removes the cell
+  // from the screen — xterm ties a decoration's life to its marker's — and saying both
+  // out loud is cheaper than the next reader working out which of the two does it.
+  mode.decoration?.dispose();
+  mode.cursor?.dispose();
+  mode.anchor?.dispose();
+  if (!handles.disposed) {
+    handles.term.clearSelection();
+    handles.search.clearDecorations();
+  }
+  handles.onScrollback?.(null);
+}
+
+/** Where the mode's cursor is, or null when the mode is off. */
+export function scrollbackCursor(paneId: string): ScrollbackCursor | null {
+  const mode = handlesByPane.get(paneId)?.scrollback;
+  if (!mode) return null;
+  const row = markerRow(mode.cursor);
+  return { row: row ?? mode.state.row, col: mode.state.col };
+}
+
+/**
+ * Answer a keystroke while the mode is on, and say whether it was answered.
+ *
+ * False for every key this does not claim, which is the `ARCHITECTURE.md:225-228`
+ * contract in the one place a new mode is most likely to break it: the caller consumes
+ * the event only when this returns true, so a modified chord still resolves through the
+ * keymap and everything reaches the terminal the moment the mode is off.
+ *
+ * The context is derived here rather than passed in. Both callers would otherwise have
+ * to agree about which keystrokes belong to a pane, and the answer is one function —
+ * the same one the keymap and the hint bar ask. It matters for the composer in
+ * particular: the Agents surface can hold the keyboard while a pane in another surface
+ * is still the active one, and a mode that swallowed those keys would stop a prompt
+ * being typed with no mark anywhere near it.
+ */
+export function scrollbackKey(paneId: string, event: KeyboardEvent): boolean {
+  const handles = handlesByPane.get(paneId);
+  const mode = handles?.scrollback;
+  if (!handles || handles.disposed || !mode) return false;
+  // The pattern field is a text input with focus. While it is open the keys are its,
+  // including the letters that are motions everywhere else in the mode.
+  if (mode.searching) return false;
+  if (keyContextFor(event.target as Element | null, useWorkspace.getState()) !== "terminal") {
+    return false;
+  }
+
+  const view = bufferView(handles.term);
+  const step = applyScrollback(
+    currentScrollbackState(mode),
+    {
+      key: event.key,
+      ctrl: event.ctrlKey,
+      alt: event.altKey,
+      meta: event.metaKey,
+      shift: event.shiftKey,
+    },
+    view,
+  );
+
+  switch (step.kind) {
+    case "unhandled":
+      return false;
+    // Claimed and idle: see `lib/scrollback.ts` on why a key the mode does not use must
+    // not become input to whatever is sitting at the prompt.
+    case "inert":
+      return true;
+    case "exit":
+      exitScrollback(paneId);
+      return true;
+    case "move":
+      showScrollback(handles, step.state);
+      return true;
+    case "search":
+      mode.searching = true;
+      mode.missed = null;
+      showScrollback(handles, step.state);
+      return true;
+    case "find":
+      // `n` with nothing to repeat opens the field instead of doing nothing. Null is a
+      // different state from a pattern that matched nothing — no search has been made —
+      // and the answer to it is the question the key was asking to repeat.
+      if (step.state.query === null) {
+        mode.missed = null;
+        mode.searching = true;
+        showScrollback(handles, step.state);
+        return true;
+      }
+      findInScrollback(paneId, step.state, step.state.query, step.forward);
+      return true;
+    case "copy": {
+      // Read before the state is applied: clearing the anchor clears the selection with
+      // it, and the terminal is the authority on what its own selection says.
+      const text =
+        step.source === "selection"
+          ? handles.term.getSelection()
+          : view.line(step.state.row);
+      showScrollback(handles, step.state);
+      // The same two calls the context menu and copy-on-select make, in the same order.
+      // A yank is a copy out of a pane, so it belongs in the list on the same terms as
+      // one made with the mouse — the picker's empty state offers "what you copy or paste
+      // inside Tervin", and a route that skipped this would be a copy that never appears.
+      // A rejected clipboard permission is not worth a dialog over a yank.
+      if (text) {
+        noteClipboardText(text);
+        void navigator.clipboard.writeText(text).catch(() => {});
+      }
+      return true;
+    }
+  }
+}
+
+/** A marker's row, or null once its line has been trimmed out of scrollback. */
+function markerRow(marker: IMarker | null): number | null {
+  if (!marker || marker.isDisposed) return null;
+  return marker.line >= 0 ? marker.line : null;
+}
+
+/** The state with both rows read back off the markers that have been following them. */
+function currentScrollbackState(mode: ScrollbackMode): ScrollbackState {
+  const row = markerRow(mode.cursor);
+  return reanchor(mode.state, row ?? mode.state.row, markerRow(mode.anchor));
+}
+
+/** What `lib/scrollback.ts` needs to know about a live buffer. */
+function bufferView(term: Terminal): BufferView {
+  const buffer = term.buffer.active;
+  return {
+    // Always zero: xterm trims from the front and renumbers, so row 0 is the oldest
+    // line still held rather than the oldest line the session ever produced.
+    top: 0,
+    bottom: Math.max(0, buffer.length - 1),
+    cols: term.cols,
+    // Trailing blanks removed, which is what puts `$` on the last character of the line
+    // rather than in the padding at the right-hand edge of the grid.
+    line: (row) => buffer.getLine(row)?.translateToString(true) ?? "",
+  };
+}
+
+/**
+ * Put a state on screen: the cursor cell, the selection, the viewport, and the strip.
+ *
+ * The decoration and its marker are disposed and registered again on every move rather
+ * than being moved. xterm has no way to move a marker — its whole purpose is to stay
+ * with the line it was made on — so a cursor that travels is a new marker each time, and
+ * the old one has to go or it pins a row in scrollback for nothing.
+ */
+function showScrollback(handles: Handles, state: ScrollbackState): void {
+  const mode = handles.scrollback;
+  if (!mode || handles.disposed) return;
+  const term = handles.term;
+  mode.state = state;
+
+  // The viewport follows the cursor, because a cursor drawn on a row that is not on
+  // screen is a mode that appears to have stopped responding.
+  const buffer = term.buffer.active;
+  if (state.row < buffer.viewportY) term.scrollToLine(state.row);
+  else if (state.row > buffer.viewportY + term.rows - 1) {
+    term.scrollToLine(state.row - term.rows + 1);
+  }
+
+  mode.decoration?.dispose();
+  mode.decoration = null;
+  mode.cursor?.dispose();
+  // `registerMarker` counts from the terminal's own cursor rather than from the top of
+  // the buffer, so the offset is the distance between the two.
+  const fromCursor = (row: number) => row - (buffer.baseY + buffer.cursorY);
+  mode.cursor = term.registerMarker(fromCursor(state.row)) ?? null;
+  if (mode.cursor) {
+    mode.decoration =
+      term.registerDecoration({ marker: mode.cursor, x: state.col, width: 1 }) ?? null;
+    mode.decoration?.onRender(paintScrollbackCursor);
+  }
+
+  if (!state.anchor) {
+    mode.anchor?.dispose();
+    mode.anchor = null;
+  } else if (markerRow(mode.anchor) !== state.anchor.row) {
+    // Only when the anchor is somewhere new — which is `v`, and nothing else. Registering
+    // a second marker on the same row every time the cursor moved would leave one per
+    // keystroke pinned to a line nobody is reading.
+    mode.anchor?.dispose();
+    mode.anchor = term.registerMarker(fromCursor(state.anchor.row)) ?? null;
+  }
+
+  const span = selectionSpan(state, term.cols);
+  if (!span) term.clearSelection();
+  else if (span.kind === "lines") term.selectLines(span.from, span.to);
+  else term.select(span.col, span.row, span.length);
+
+  handles.onScrollback?.({
+    label: describeScrollback(state, bufferView(term)),
+    searching: mode.searching,
+    missed: mode.missed,
+  });
+}
+
+/**
+ * The cell under the vi cursor.
+ *
+ * An outline rather than a filled block, so the character underneath stays readable —
+ * this cursor sits over output that is being read, which is the whole point of it, and
+ * a solid block would hide the one character the eye is on. Styled in `onRender` with
+ * the interface's own tokens rather than through the decoration's `backgroundColor`
+ * option, which takes only a literal `#RRGGBB` and would have to be re-derived from the
+ * theme on every change.
+ */
+function paintScrollbackCursor(element: HTMLElement): void {
+  element.dataset.tervin = "scrollback-cursor";
+  element.style.boxSizing = "border-box";
+  element.style.border = "1px solid var(--tervin-accent)";
+  element.style.background = "color-mix(in srgb, var(--tervin-accent) 25%, transparent)";
+  // A mark over output, not a control: clicks belong to the terminal underneath.
+  element.style.pointerEvents = "none";
+}
+
+/**
+ * True while a search is moving the terminal's selection about.
+ *
+ * Neither end of that is a selection the user made: the one-cell anchor below says where
+ * to start looking, and the one the addon leaves behind is the match. With copy-on-select
+ * on, both would reach the clipboard and the paste-history list — a stray character and a
+ * search hit for every press of `n` — so the recorder skips them and records what
+ * `showScrollback` sets afterwards, which is the selection the mode actually describes.
+ */
+let searchDrivesSelection = false;
+
+/**
+ * Run a pattern through the search addon and put the cursor on what it found.
+ *
+ * `SearchAddon` is why the spec chose `/` here rather than a scan of its own: it already
+ * does regex, case sensitivity and whole-word over the buffer, and it lights every match
+ * with its own decorations. Regex on, because `/` in vi is a regex and a user typing
+ * `error:.*ref` should get what they asked for.
+ *
+ * The addon selects the match it lands on. That selection is replaced by whatever the vi
+ * state describes — usually nothing — so `y` copies what the mode says is selected
+ * rather than a match the mode has no record of. The match stays visible: the addon's
+ * highlight is a decoration, not the selection.
+ *
+ * **Which is why the search starts from a selection this puts there.** `SearchAddon` has
+ * no option for a starting point: `_findNextAndSelect` reads `getSelectionPosition()` and
+ * falls back to row 0, column 0 when there is none. `showScrollback` clears the selection
+ * on every move the vi state does not describe one for — which is every search outside
+ * visual mode — so `n` restarted at the top of the buffer and returned the first match
+ * for ever, and `N` restarted at the bottom and returned the last. A one-cell selection
+ * on the vi cursor is the starting point the mode already means: `findNext` resumes from
+ * its end, the cell after the cursor, and `findPrevious` from its start.
+ */
+function findInScrollback(
+  paneId: string,
+  state: ScrollbackState,
+  query: string,
+  forward: boolean,
+): void {
+  const handles = handlesByPane.get(paneId);
+  const mode = handles?.scrollback;
+  if (!handles || !mode) return;
+
+  const term = handles.term;
+  searchDrivesSelection = true;
+  let found: boolean;
+  try {
+    // Clamped, because a cursor resting past the last column has no cell to select and
+    // `getSelectionPosition` would answer nothing — which is the state this is here to
+    // avoid.
+    term.select(Math.min(Math.max(state.col, 0), Math.max(0, term.cols - 1)), state.row, 1);
+    found = searchInPane(paneId, query, forward, { regex: true });
+  } finally {
+    searchDrivesSelection = false;
+  }
+  if (!found) {
+    mode.missed = query;
+    showScrollback(handles, withQuery(state, query));
+    return;
+  }
+
+  mode.missed = null;
+  const at = handles.term.getSelectionPosition();
+  const view = bufferView(handles.term);
+  const moved = at
+    ? placeAt(withQuery(state, query), at.start.y, at.start.x, view)
+    : withQuery(state, query);
+  showScrollback(handles, moved);
+}
+
+/**
+ * Run what was typed into the pattern field.
+ *
+ * The field closes on a match and stays open on a miss, which is the difference between
+ * "here is what you asked for" and "that is still the thing you are working on". A field
+ * that closed either way would leave the user retyping a pattern to find out it was the
+ * pattern rather than the buffer that was wrong.
+ */
+function runScrollbackPattern(paneId: string, query: string): void {
+  const handles = handlesByPane.get(paneId);
+  const mode = handles?.scrollback;
+  if (!handles || !mode) return;
+  if (!query) {
+    closeScrollbackPattern(paneId);
+    return;
+  }
+
+  findInScrollback(paneId, currentScrollbackState(mode), query, true);
+  if (mode.missed !== null) return;
+  mode.searching = false;
+  showScrollback(handles, mode.state);
+}
+
+/** Put the pattern field away, leaving the mode itself on. */
+function closeScrollbackPattern(paneId: string): void {
+  const handles = handlesByPane.get(paneId);
+  const mode = handles?.scrollback;
+  if (!handles || !mode) return;
+  mode.searching = false;
+  mode.missed = null;
+  showScrollback(handles, mode.state);
+}
+
 // -------------------------------------------------------- selection expansion
 
 /** A widened span in a pane's buffer: what to select, and the row it sits on. */
@@ -772,6 +1450,35 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
   const exitCode = useWorkspace((s) => s.panes[paneId]?.exitCode ?? null);
   const connecting = useWorkspace((s) => s.panes[paneId]?.connecting ?? false);
+  /**
+   * What this pane's broadcast mark says, or null when this pane is not in a broadcast.
+   *
+   * Subscribed here, in every member, rather than drawn once beside the focused pane:
+   * `08-input-parity.md` asks for the state to be visible in every affected pane, and an
+   * unfocused member is exactly the pane whose user needs telling. A store subscription
+   * is what makes an unfocused member redraw when the set changes underneath it.
+   *
+   * The selector returns the finished sentence rather than the set, so zustand's identity
+   * comparison is over one string: a pane re-renders when what it *says* changes and not
+   * when a sibling's cwd moves.
+   *
+   * It reads `handlesByPane`, which is not reactive, and that is sound here rather than
+   * lucky: the only two moments a member's handle gains or loses its backend id are the
+   * spawn resolving and a reconnect starting, and each of those writes to the store in
+   * the same breath — `markPaneRunning` and `setPaneConnecting` — so the selector is
+   * re-run at exactly the points its answer changes.
+   */
+  const broadcastLabel = useWorkspace((s) => {
+    const broadcast = s.broadcast;
+    if (!broadcast?.paneIds.includes(paneId)) return null;
+    let exited = 0;
+    let starting = 0;
+    for (const id of broadcast.paneIds) {
+      if (s.panes[id]?.exited) exited++;
+      else if (!handlesByPane.get(id)?.backendPaneId) starting++;
+    }
+    return describeBroadcast(broadcast.paneIds.length, exited, starting);
+  });
   const markPaneExited = useWorkspace((s) => s.markPaneExited);
   const setPaneConnecting = useWorkspace((s) => s.setPaneConnecting);
   const markPaneRunning = useWorkspace((s) => s.markPaneRunning);
@@ -803,6 +1510,32 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
    * you are reading.
    */
   const [sticky, setSticky] = useState<string | null>(null);
+  /**
+   * Lines between the bottom of the screen and the live end of the output, or 0.
+   *
+   * Nonzero is the whole of the pane's scroll state: it means the user scrolled up and
+   * the viewport is being held there while output continues below. Held in React because
+   * it changes at most once a frame and only while somebody is scrolled up — unlike the
+   * bytes themselves, which never come near it.
+   */
+  const [behind, setBehind] = useState(0);
+  /**
+   * What vi-mode scrollback is doing, or null when the mode is off.
+   *
+   * Pushed here by `showScrollback` rather than read out of the handles, because the
+   * keystrokes that change it arrive outside React and a component cannot subscribe to a
+   * plain object. It changes once per keystroke, which is nothing beside the bytes.
+   */
+  const [scrollbackView, setScrollbackView] = useState<ScrollbackView | null>(null);
+  /**
+   * What has been typed into the pattern field.
+   *
+   * React's, unlike everything else about the mode: the field is an ordinary input with
+   * focus, so the keys reaching it are the platform's and never pass through
+   * `scrollbackKey` at all.
+   */
+  const [pattern, setPattern] = useState("");
+  const patternRef = useRef<HTMLInputElement | null>(null);
 
   // Kept in a ref so the xterm callbacks below always read the current value
   // without needing to be rebuilt when settings change.
@@ -821,12 +1554,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const onFocusRef = useRef(onFocus);
   onFocusRef.current = onFocus;
 
+  // The answer to the dialog, carried out. Through `deliverPaste` rather than
+  // `term.paste` so that a confirmed paste is framed by each pane that receives it, the
+  // way an unconfirmed one is — the confirmation changed the answer, not the route.
   const sendPaste = useCallback((text: string) => {
-    const handles = handlesByPane.get(paneId);
-    if (!handles?.backendPaneId) return;
-    // Let xterm frame the paste: it adds the bracketed-paste markers when the
-    // application has asked for them, which is the whole safety mechanism.
-    handles.term.paste(text);
+    deliverPaste(paneId, text);
   }, [paneId]);
 
   // Create the terminal and its PTY exactly once per pane — and adopt the one this pane
@@ -876,6 +1608,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         fontSize: fontRef.current.fontSize,
         lineHeight: a.lineHeight,
         scrollback: a.scrollback,
+        // Built with it rather than set a microtask later: the first keystroke into a
+        // restored pane arrives before the appearance effect below has run, and that
+        // pane is the one most likely to be opened already scrolled up.
+        scrollOnUserInput: a.scrollOnInput,
         theme: toXtermTheme(findTheme(themeIdRef.current)),
         convertEol: false,
         macOptionIsMeta: true,
@@ -1006,6 +1742,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         respawn: null,
         started: false,
         disposed: false,
+        scrollback: null,
+        onScrollback: null,
+        userInput: false,
+        pointerGesture: false,
+        requestPasteConfirm: null,
       };
       handlesByPane.set(paneId, handles);
     }
@@ -1064,15 +1805,55 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const onPaste = (event: ClipboardEvent) => {
       const text = event.clipboardData?.getData("text") ?? "";
       if (!text) return;
-      const verdict = pasteNeedsConfirmation(text, term.modes.bracketedPasteMode);
-      if (!verdict.needed) return;
+      // Recorded here, ahead of the gate below, because this is the point where Tervin
+      // saw the text — which is what the list claims to hold. Whether the paste then
+      // reaches the shell is a different question with a different answer, and a paste
+      // somebody cancelled is one of the entries they are most likely to come back for.
+      noteClipboardText(text);
+      // Every pane this paste will reach, not only the one with focus. See
+      // `bracketedPasteEverywhere`: under broadcast the focused pane's answer was being
+      // used to exempt shells that had never been asked.
+      const shared = broadcastTargets(paneId);
+      const verdict = pasteNeedsConfirmation(
+        text,
+        bracketedPasteEverywhere(paneId, term.modes.bracketedPasteMode),
+      );
+      // Nothing to arrange and nothing to ask: xterm's own handler does exactly what
+      // `deliverPaste` would, so it is left to.
+      if (!verdict.needed && shared.length === 0) return;
       event.preventDefault();
       // Stops the event reaching xterm at all. `preventDefault` alone would not:
       // xterm's handler ignores it and writes regardless.
       event.stopPropagation();
-      setPasteConfirm({ text, reason: verdict.reason ?? "", lines: verdict.lines });
+      if (verdict.needed) {
+        setPasteConfirm({ text, reason: verdict.reason ?? "", lines: verdict.lines });
+        return;
+      }
+      // Taken over from xterm so each member frames it for itself rather than receiving
+      // the framing this pane's program asked for.
+      deliverPaste(paneId, text);
     };
     host.addEventListener("paste", onPaste, true);
+
+    // Mouse reports and xterm's alt-click cursor move are input this pane made about
+    // *this* pane's grid. `Handles.pointerGesture` says why they must not fan out, and
+    // why a flag around the DOM event is exact: both are emitted inside it.
+    const onPointerEvent = (event: MouseEvent) => {
+      // Only when something could actually be emitted — a program that has asked for
+      // mouse reporting, or the Option-click xterm answers with arrow keys. Without this
+      // the pane would arm and disarm a flag on every `mousemove`, which is sixty times a
+      // second for a pointer crossing a pane that is not listening for it.
+      if (term.modes.mouseTrackingMode === "none" && !event.altKey) return;
+      handles.pointerGesture = true;
+      // After the whole dispatch, not after this listener: xterm's own handlers run later
+      // in the same event, and they are the ones that emit.
+      queueMicrotask(() => {
+        handles.pointerGesture = false;
+      });
+    };
+    for (const kind of ["mousedown", "mouseup", "mousemove", "wheel"] as const) {
+      host.addEventListener(kind, onPointerEvent as EventListener, true);
+    }
 
     // ------------------------------------------------- selection expansion
     //
@@ -1120,9 +1901,17 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 
     // -------------------------------------------------------- copy on select
     const selectionSub = term.onSelectionChange(() => {
+      // A search is not a selection somebody made — see `searchDrivesSelection`.
+      if (searchDrivesSelection) return;
       if (!appearanceRef.current.copyOnSelect) return;
       const selection = term.getSelection();
-      if (selection) void navigator.clipboard.writeText(selection).catch(() => {});
+      if (!selection) return;
+      // A copy through this path is a copy the user made in Tervin, so it belongs in the
+      // list on the same terms as a paste. Recorded before the write rather than in its
+      // `.then`: the clipboard call is best-effort — it is swallowed on refusal, which is
+      // a permission fact about the browser and not a fact about what was selected.
+      noteClipboardText(selection);
+      void navigator.clipboard.writeText(selection).catch(() => {});
     });
 
     // ------------------------------------------------------------------- bell
@@ -1345,10 +2134,74 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       );
     };
 
-    const scrollSub = term.onScroll(recomputeSticky);
+    /**
+     * How far the screen is from the live end, at most once a frame.
+     *
+     * Coalesced, and the coalescing is the point rather than a refinement. xterm fires
+     * `onScroll` once per line the *buffer* scrolls, whether or not the view moved with
+     * it — which is what keeps this number true while a build log streams under a pane
+     * that is scrolled up, and is also what would put a React render on every line of
+     * that log. The header beside it can afford to be synchronous because its value is
+     * the same string on almost every one of those events and React drops a set that
+     * changes nothing; this value changes on all of them.
+     */
+    let behindFrame: number | null = null;
+    /** The last distance handed to React, so the common case can be recognised here. */
+    let reportedBehind = 0;
+    const scheduleBehind = () => {
+      if (behindFrame !== null) return;
+      const buffer = term.buffer.active;
+      // Nothing behind and nothing drawn: a pane at the live end, which is where a pane
+      // spends nearly all of its life and all of the time it is under load. It costs two
+      // property reads per scrolled line here, against a frame callback and a React
+      // update that would change nothing.
+      if (reportedBehind === 0 && buffer.baseY === buffer.viewportY) return;
+      behindFrame = requestAnimationFrame(() => {
+        behindFrame = null;
+        if (handles.disposed) return;
+        const live = term.buffer.active;
+        reportedBehind = linesBehind(live.viewportY, live.baseY);
+        setBehind(reportedBehind);
+      });
+    };
+
+    const viewportMoved = () => {
+      recomputeSticky();
+      scheduleBehind();
+    };
+
+    const scrollSub = term.onScroll(viewportMoved);
+    // `onScroll` is not the whole of scrolling, and the half it misses is the half a
+    // human performs. xterm's `Viewport.handleWheel` scrolls by writing the viewport
+    // element's `scrollTop`; the DOM `scroll` event that follows reaches its own
+    // `_handleScroll`, which asks the buffer to move with `suppressScrollEvent: true`,
+    // and `BufferService.scrollLines` then fires nothing. So wheel, trackpad and dragging
+    // the scrollbar move the view in silence — leaving the strip absent in the one case
+    // it exists for, and leaving a stale "N lines below" behind after a trackpad scroll
+    // back to the bottom, where Jump to bottom is already a no-op because there is
+    // nothing left to jump.
+    //
+    // Registered after `open()`, so it runs after the listener xterm attached in the
+    // Viewport's constructor and reads a buffer position that has already moved. Passive:
+    // this only reads.
+    const viewportElement = host.querySelector<HTMLElement>(".xterm-viewport");
+    viewportElement?.addEventListener("scroll", viewportMoved, { passive: true });
     // Also on resize: reflow moves every marker, so a header correct a moment ago can
     // become the wrong one without any scrolling at all.
-    const resizeStickySub = term.onResize(recomputeSticky);
+    const resizeStickySub = term.onResize(viewportMoved);
+    // And on the buffer changing under both of them. A full-screen program switches to
+    // the alternate screen, which scrolls nothing and so emits none of the events above
+    // — leaving whatever the normal buffer was showing when `vim` started: a header for a
+    // command whose output is no longer on screen, and a strip offering to jump to the
+    // bottom of a buffer nobody is looking at.
+    const bufferSub = term.buffer.onBufferChange(viewportMoved);
+
+    // And the mode goes with it. A full-screen program keeps no scrollback, so a vi
+    // cursor drawn over `vim`'s own screen would be a second cursor on rows that are not
+    // the ones it was placed on — and the keys it swallows are the ones the editor needs.
+    const altScreenSub = term.buffer.onBufferChange(() => {
+      if (term.buffer.active.type !== "normal") exitScrollback(paneId);
+    });
 
     const startedUnlisten = api.on<api.BlockSummary>("block://started", (block) => {
       if (handles.disposed || block.pane_id !== handles.backendPaneId) return;
@@ -1388,18 +2241,41 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       });
     });
 
-    const dataSub = term.onData((data) => {
-      if (handles.backendPaneId) {
-        void api.ptyWrite(handles.backendPaneId, new TextEncoder().encode(data));
-      }
+    // Fires immediately before every `onData` that xterm attributes to the user, and not
+    // at all for the answers it writes back on a program's behalf. `Handles.userInput`
+    // holds the whole argument, including what happens if a future xterm has no such
+    // event.
+    const userInputSub = userInputEvent(term)?.(() => {
+      handles.userInput = true;
     });
 
-    // Binary data from some paste and mouse paths must not be UTF-8 encoded.
+    // The one place input becomes bytes for this shell — typing, IME composition, a paste
+    // xterm has framed, a mouse report, and the text `writeToPane` hands the terminal. All
+    // of it goes to this pane's own PTY. Only what the user typed here fans out, which is
+    // what the rail's sentence has always claimed and what `broadcastWrite` now delivers.
+    // Nothing is written back into any terminal: the echo on screen is each shell's own,
+    // as it is when you type there.
+    const dataSub = term.onData((data) => {
+      // Read and cleared together: one `triggerDataEvent` is one answer, and a flag left
+      // standing would make the next reply look like something somebody typed.
+      const typed = handles.userInput && !handles.pointerGesture;
+      handles.userInput = false;
+      const bytes = new TextEncoder().encode(data);
+      if (handles.backendPaneId) {
+        void api.ptyWrite(handles.backendPaneId, bytes);
+      }
+      if (typed) broadcastWrite(paneId, bytes);
+    });
+
+    // Binary data from some paste and mouse paths must not be UTF-8 encoded. It never
+    // fans out: in xterm 5.5 the only thing that triggers a binary event is
+    // `CoreMouseService`, and a mouse report names a cell in this pane's grid.
     const binarySub = term.onBinary((data) => {
-      if (!handles.backendPaneId) return;
       const bytes = new Uint8Array(data.length);
       for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i) & 0xff;
-      void api.ptyWrite(handles.backendPaneId, bytes);
+      if (handles.backendPaneId) {
+        void api.ptyWrite(handles.backendPaneId, bytes);
+      }
     });
 
     const resizeSub = term.onResize(({ cols, rows }) => {
@@ -1697,9 +2573,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     );
 
     // A pane that arrived here already scrolled — into the middle of a build log, say —
-    // has a header to draw, and this component's `sticky` starts empty. Computed once
-    // rather than waiting for a scroll that may never come.
-    if (readopted) recomputeSticky();
+    // has a header and a distance to draw, and this component's state starts empty.
+    // Computed once rather than waiting for a scroll that may never come.
+    if (readopted) viewportMoved();
 
     return () => {
       /**
@@ -1727,13 +2603,30 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // detached node, which is harmless, and would hold the node until it fired, which
       // is not.
       if (bellTimer !== null) clearTimeout(bellTimer);
+      userInputSub?.dispose();
       dataSub.dispose();
       binarySub.dispose();
       resizeSub.dispose();
       scrollSub.dispose();
+      viewportElement?.removeEventListener("scroll", viewportMoved);
       resizeStickySub.dispose();
+      bufferSub.dispose();
+      altScreenSub.dispose();
+      // The mode's callback goes before the mode does, so leaving it cannot set state on
+      // a component that is on its way out. Left on across a move, the mode would come
+      // back drawing a cursor with no strip to say so: the mount on the other side starts
+      // with no view of it and has no way to be told about one it did not enter.
+      handles.onScrollback = null;
+      exitScrollback(paneId);
+      // A frame scheduled and not yet run would call a setter belonging to a component
+      // that is going away — and on a pane that is only moving, would do it from the
+      // mount that no longer owns the terminal.
+      if (behindFrame !== null) cancelAnimationFrame(behindFrame);
       void startedUnlisten.then((un) => un());
       host.removeEventListener("paste", onPaste, true);
+      for (const kind of ["mousedown", "mouseup", "mousemove", "wheel"] as const) {
+        host.removeEventListener(kind, onPointerEvent as EventListener, true);
+      }
       host.removeEventListener("mousedown", onExpandClick, true);
       void cwdUnlisten.then((un) => un());
       void integrationUnlisten.then((un) => un());
@@ -1817,6 +2710,42 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     }
   }, [active, blocked, paneId]);
 
+  // Let the pane's own strip be told what vi-mode scrollback is doing. Declared after
+  // the mount effect above, so the handles it reaches for already exist — and reassigned
+  // on the far side of a move, where the terminal is adopted and the component is new.
+  useEffect(() => {
+    const handles = handlesByPane.get(paneId);
+    if (!handles) return;
+    handles.onScrollback = setScrollbackView;
+    // And the paste dialog, for the same reason and on the same terms: `pasteIntoPane` is
+    // called from the paste-history picker, which is an overlay holding a pane id. A pane
+    // with nothing mounted here refuses the paste rather than sending it ungated.
+    handles.requestPasteConfirm = setPasteConfirm;
+    return () => {
+      if (handles.onScrollback === setScrollbackView) handles.onScrollback = null;
+      if (handles.requestPasteConfirm === setPasteConfirm) handles.requestPasteConfirm = null;
+    };
+  }, [paneId]);
+
+  // The mode lasts exactly as long as the pane holds the keyboard. Without this it would
+  // survive a tab switch and an overlay opening — a window-level handler eating every
+  // bare key for a pane that is not on screen, with its one mark out of sight. Escape
+  // and the chord are the ways out that a user performs; this is the one the workspace
+  // performs on their behalf, and it is the same condition that decides focus above.
+  useEffect(() => {
+    if (!active || blocked) exitScrollback(paneId);
+  }, [active, blocked, paneId]);
+
+  // The pattern field takes the keyboard the moment it opens, and starts empty. Keyed on
+  // the flag rather than on the whole view, so typing into the field — which changes the
+  // view on every keystroke — cannot clear what is being typed.
+  const searching = scrollbackView?.searching ?? false;
+  useEffect(() => {
+    if (!searching) return;
+    setPattern("");
+    patternRef.current?.focus();
+  }, [searching]);
+
   // Close the context menu on any outside interaction.
   useEffect(() => {
     if (!menu) return;
@@ -1861,6 +2790,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       onMouseDown={onFocus}
       onContextMenu={onContextMenu}
     >
+      {/*
+        The mark, in every pane the broadcast covers — including the ones without focus,
+        which is the point of it. Above the sticky header rather than over it, because
+        both are true at once and the one that says where your keystrokes are going is
+        not a thing to hide under a command name.
+      */}
+      {broadcastLabel && <BroadcastStrip label={broadcastLabel} announce={active} />}
+
       {sticky && (
         <div
           // Pinned over the output rather than pushing it down: the terminal's row count
@@ -1868,7 +2805,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           // everything and misalign a full-screen program.
           style={{
             position: "absolute",
-            top: 0,
+            // Below the broadcast strip when there is one, so the two stack instead of
+            // one covering the other.
+            top: broadcastLabel ? BROADCAST_STRIP_H : 0,
             left: 0,
             right: 0,
             zIndex: 5,
@@ -1897,6 +2836,59 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // element behind, it cannot silently stack and shrink the real terminal.
         style={{ width: "100%", height: "100%", display: "flex", minHeight: 0 }}
       />
+
+      {/*
+        The mark for vi-mode scrollback, on the bottom edge where a modal editor puts its
+        own status and command line — which is also where `/` belongs.
+
+        It takes the edge from `BehindStrip` below rather than stacking with it, for the
+        reason that strip gives about the connection strip: two strips on one edge read as
+        a mistake. Nothing is lost by it. The distance to the bottom is what `BehindStrip`
+        says, and this one says where the cursor is in the whole buffer and offers `G` to
+        reach the end of it, which is more than the distance and the jump between them.
+      */}
+      {scrollbackView && (
+        <ScrollbackStrip
+          view={scrollbackView}
+          pattern={pattern}
+          inputRef={patternRef}
+          onPattern={setPattern}
+          onSubmit={() => {
+            runScrollbackPattern(paneId, pattern);
+            // Back to the terminal whenever the field has closed itself, so the motions
+            // are answerable again; on a miss the field is still open and keeps focus.
+            if (!handlesByPane.get(paneId)?.scrollback?.searching) {
+              handlesByPane.get(paneId)?.term.focus();
+            }
+          }}
+          onCancel={() => {
+            closeScrollbackPattern(paneId);
+            handlesByPane.get(paneId)?.term.focus();
+          }}
+        />
+      )}
+
+      {/*
+        Where the bottom is, while you are not at it.
+
+        Suppressed under the connection strip below rather than stacked over it: both sit
+        on the same edge, and a pane whose session has ended has one thing worth saying
+        and it is not how far up the output you are.
+      */}
+      {behind > 0 && !scrollbackView && !(remote && (exited || connecting)) && (
+        <BehindStrip
+          behind={behind}
+          onJump={() => {
+            const handles = handlesByPane.get(paneId);
+            if (!handles) return;
+            handles.term.scrollToBottom();
+            // The keyboard goes back where it was. A button inside the terminal surface
+            // keeps focus after a click, so without this the keystroke that follows
+            // "jump to the bottom" would go to the button rather than to the shell.
+            handles.term.focus();
+          }}
+        />
+      )}
 
       {/*
         Only for a pane that reaches off this machine. A local shell that exits has
@@ -1958,6 +2950,239 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 }
 
 // -------------------------------------------------------------------- pieces
+
+/**
+ * Height of the broadcast strip, in pixels.
+ *
+ * 3px above and below a 16px line box, which is the sticky header's own geometry — the
+ * two sit on the same edge and a stack of two strips of different heights reads as a
+ * mistake. A number rather than a measurement because the sticky header has to be offset
+ * by exactly this much, and reading a rendered height back would mean a frame in which
+ * one strip is drawn over the other.
+ */
+const BROADCAST_STRIP_H = 22;
+
+/**
+ * The mark a pane wears while a broadcast is writing to it.
+ *
+ * Drawn by every member, which is the exit criterion of `08-input-parity.md` 08.2 and
+ * also the whole safety story: keystrokes are going to shells the user is not looking at,
+ * and there is no gate under this — Tervin Rules classify commands a *shell* reports, and
+ * a keystroke is not a command yet. So the interface is not a convenience here, it is the
+ * mechanism.
+ *
+ * An accent hairline and a label, in the register of `ConnectionStrip`: no dot, no
+ * animation, nothing that pulses. A mode that stays on for minutes at a time cannot be
+ * announced by movement without becoming something people learn to stop seeing.
+ *
+ * `role="status"` only in the focused pane. The label is identical in every member, so a
+ * live region per pane would announce the same sentence three times on one keypress; the
+ * pane with focus is the one whose user is typing, and it says it once.
+ */
+function BroadcastStrip({ label, announce }: { label: string; announce: boolean }) {
+  return (
+    <div
+      data-testid="broadcast-strip"
+      role={announce ? "status" : undefined}
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        // Over the sticky header rather than under it: this one is about what is
+        // happening to the shell, and that outranks a reminder of what produced the
+        // output on screen.
+        zIndex: 7,
+        height: BROADCAST_STRIP_H,
+        display: "flex",
+        alignItems: "center",
+        padding: "3px var(--sp-3)",
+        lineHeight: "16px",
+        background: "color-mix(in srgb, var(--tervin-terminal-bg) 92%, var(--tervin-ink))",
+        borderBottom: "1px solid var(--tervin-accent)",
+        fontSize: "var(--text-meta)",
+        fontFamily: "var(--tervin-font-mono, monospace)",
+        color: "var(--tervin-ink-2)",
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        // A label, not a control. Clicks belong to the terminal underneath, and the way
+        // out of the mode is the chord or the palette entry that put it on.
+        pointerEvents: "none",
+      }}
+    >
+      {label}
+    </div>
+  );
+}
+
+/**
+ * What vi-mode scrollback is doing, and how to get out of it.
+ *
+ * A mode that swallows every unmodified key must be visible for as long as it is on, and
+ * this is the whole of that: the position, what is being selected, and the keys. The
+ * legend is not decoration — the mode's keys are vi's rather than the keymap's, so they
+ * are in no reference sheet and in no settings editor, and a strip that named only the
+ * mode would be an interface saying "your keyboard now means something else" and
+ * stopping there.
+ *
+ * On the bottom edge, where vi puts its own status line and where `/` belongs. It covers
+ * the last row rather than taking one, for the reason `BehindStrip` gives below: the
+ * terminal's row count is what the shell was told, and reflowing a running program to
+ * make space for a hint is not a trade to make.
+ *
+ * No `role="status"`, and the same reason as `BehindStrip`: the label carries a line
+ * number that changes on every motion, so a polite live region would queue an
+ * announcement per keystroke. The field, which is the one thing here that takes the
+ * keyboard, names itself instead.
+ */
+function ScrollbackStrip({
+  view,
+  pattern,
+  inputRef,
+  onPattern,
+  onSubmit,
+  onCancel,
+}: {
+  view: ScrollbackView;
+  pattern: string;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  onPattern: (value: string) => void;
+  onSubmit: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      className="row"
+      data-testid="scrollback-strip"
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 6,
+        gap: "var(--sp-3)",
+        padding: "3px var(--sp-3)",
+        lineHeight: "16px",
+        alignItems: "center",
+        background: "color-mix(in srgb, var(--tervin-terminal-bg) 92%, var(--tervin-ink))",
+        borderTop: "1px solid var(--tervin-accent)",
+        fontSize: "var(--text-meta)",
+        fontFamily: "var(--tervin-font-mono, monospace)",
+        color: "var(--tervin-ink-2)",
+      }}
+    >
+      <span className="tabular" data-testid="scrollback-label">
+        {view.label}
+      </span>
+
+      {view.searching ? (
+        <>
+          {/* The prompt character vi uses, so the field is recognised rather than read. */}
+          <span aria-hidden="true">/</span>
+          <input
+            ref={inputRef}
+            className="grow"
+            aria-label="Search scrollback"
+            value={pattern}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(e) => onPattern(e.target.value)}
+            onKeyDown={(e) => {
+              // Answered here rather than by the window handler, which the field is
+              // deliberately invisible to while it holds the keyboard. Escape puts the
+              // field away and leaves the mode on — the mode's own exit is Escape at the
+              // terminal, one key later.
+              if (e.key === "Enter") {
+                e.preventDefault();
+                onSubmit();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                onCancel();
+              }
+            }}
+            style={{
+              minWidth: 0,
+              border: "none",
+              outline: "none",
+              background: "transparent",
+              color: "var(--tervin-ink)",
+              fontSize: "var(--text-meta)",
+              fontFamily: "var(--tervin-font-mono, monospace)",
+            }}
+          />
+          {view.missed !== null && (
+            <span data-testid="scrollback-missed">No match for “{view.missed}”</span>
+          )}
+        </>
+      ) : (
+        // The keys, because they are the mode and nothing else in the product lists them.
+        <span
+          className="grow"
+          style={{
+            opacity: 0.75,
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+          }}
+        >
+          hjkl move · w b words · gg G ends · / search · n next · v V select · y copy ·
+          Esc leave
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * How far the viewport is from the live end, and the way back.
+ *
+ * WHAT THIS IS NOT: a scroll lock. Holding position while output streams needs no
+ * mechanism of Tervin's — xterm advances the view only when the view is already at the
+ * bottom — so a control offering to "lock" it would be a switch with nothing behind it,
+ * which is the thing the honesty rule exists to refuse. What was actually missing is
+ * this: at the bottom of a fast log there is no way to tell a paused screen from a
+ * finished one, and no way back except dragging. The strip answers both.
+ *
+ * Absolutely positioned inside the pane surface, like the sticky header above it and the
+ * connection strip below — `DESIGN.md:209` refuses a fixed-position element over terminal
+ * output, and over the last row is where a jump-to-bottom has to be to mean anything.
+ * It covers a row rather than taking one: the terminal's row count is what the shell was
+ * told, and reflowing a running program to make space for a hint is not a trade to make.
+ *
+ * No `role="status"`. The count changes with every frame of arriving output, and a polite
+ * live region would queue an announcement for each of them; the distance is carried in
+ * the button's accessible name instead, where it is read once, when it is reached.
+ */
+function BehindStrip({ behind, onJump }: { behind: number; onJump: () => void }) {
+  const distance = describeBehind(behind);
+  return (
+    <div
+      className="row"
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 6,
+        gap: "var(--sp-3)",
+        padding: "var(--sp-2) var(--sp-3)",
+        alignItems: "center",
+        justifyContent: "flex-end",
+        background: "color-mix(in srgb, var(--tervin-terminal-bg) 92%, var(--tervin-ink))",
+        borderTop: "1px solid var(--tervin-line)",
+      }}
+    >
+      <span className="meta tabular" data-testid="scroll-behind">
+        {distance}
+      </span>
+      <button className="btn btn-sm" onClick={onJump} aria-label={`Jump to bottom, ${distance}`}>
+        Jump to bottom
+      </button>
+    </div>
+  );
+}
 
 /**
  * What happened to a remote pane's session, and the one thing that can be done next.
@@ -2070,12 +3295,24 @@ function ContextMenu({
     {
       label: "Copy",
       disabled: !state.selection,
-      run: () => void navigator.clipboard.writeText(state.selection),
+      run: () => {
+        noteClipboardText(state.selection);
+        void navigator.clipboard.writeText(state.selection);
+      },
     },
     {
       label: "Paste",
       run: () => {
-        void navigator.clipboard.readText().then((text) => writeToPane(paneId, text));
+        // The one route that does not raise a `paste` event — it reads the clipboard and
+        // hands the text over itself — so it records here or the list quietly misses
+        // whatever was pasted through this menu. Through `pasteIntoPane`, because a paste
+        // is a paste however it was asked for: the same framing and the same gate as one
+        // made with ⌘V, rather than raw bytes down the PTY with neither.
+        void navigator.clipboard.readText().then((text) => {
+          if (!text) return;
+          noteClipboardText(text);
+          pasteIntoPane(paneId, text);
+        });
       },
     },
     { label: "Select all", run: () => selectAllInPane(paneId) },
@@ -2373,7 +3610,9 @@ export async function activateLink(
     case "commit":
     case "issue":
       // No unambiguous destination exists — the remote and issue tracker are
-      // project-specific — so the reference is copied rather than guessed at.
+      // project-specific — so the reference is copied rather than guessed at. Recorded
+      // like every other copy out of a pane, and before the write for the same reason.
+      noteClipboardText(match.text);
       await navigator.clipboard.writeText(match.text).catch(() => {});
       return;
   }
@@ -2422,6 +3661,7 @@ function applyAppearance(
   term.options.cursorStyle = a.cursorStyle;
   term.options.cursorBlink = a.cursorBlink;
   term.options.scrollback = a.scrollback;
+  term.options.scrollOnUserInput = a.scrollOnInput;
   term.options.wordSeparator = a.wordSeparators;
   term.options.screenReaderMode = a.screenReaderMode;
 }

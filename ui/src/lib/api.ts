@@ -60,6 +60,23 @@ export interface BlockSummary {
   preview: string;
 }
 
+/**
+ * A note attached to a range of lines in one Block's output.
+ *
+ * `first_line` and `last_line` are 1-based and inclusive, counted over the text
+ * `blockOutput` returns — which is the text the panel draws, escape sequences already
+ * removed. They mean nothing against anything else, which is why an annotation always
+ * carries the Block it was written on.
+ */
+export interface Annotation {
+  id: string;
+  block_id: string;
+  first_line: number;
+  last_line: number;
+  text: string;
+  created_at: string;
+}
+
 export interface ParsedDiagnostic {
   severity: Severity;
   message: string;
@@ -881,7 +898,43 @@ export const blockOutput = (blockId: string) => invoke<string>("block_output", {
 export const blockSetBookmark = (blockId: string, bookmarked: boolean) =>
   invoke<void>("block_set_bookmark", { blockId, bookmarked });
 
+/**
+ * Attach a note to a Block, or take one off.
+ *
+ * Clearing sends `null` and never `""`. The column is nullable and the note is indexed
+ * into FTS5 alongside the command and the output, so an empty string would be an
+ * annotation of nothing that the index carries around for the life of the Block.
+ */
+export const blockSetNote = (blockId: string, note: string | null) =>
+  invoke<void>("block_set_note", { blockId, note });
+
 export const blockTagsAll = () => invoke<string[]>("block_tags_all");
+
+/**
+ * Annotations on a Block, in the order they appear in its output.
+ *
+ * Only a Block's output has them. A region of live scrollback has no anchor that
+ * survives a reflow or a restore, so there is no pane-scoped call here to reach for —
+ * the refusal and its reason are in `docs/COMPETITIVE-SPEC.md` 3.6.
+ */
+export const annotationList = (blockId: string) =>
+  invoke<Annotation[]>("annotation_list", { blockId });
+
+/**
+ * Attach a note to lines `firstLine` to `lastLine`, 1-based and inclusive.
+ *
+ * Returns nothing on purpose. The panel re-reads `annotationList` afterwards, so what it
+ * draws is what the database holds — an echo of the write would look identical whether
+ * the row landed or not.
+ */
+export const annotationAdd = (
+  blockId: string,
+  firstLine: number,
+  lastLine: number,
+  text: string,
+) => invoke<void>("annotation_add", { blockId, firstLine, lastLine, text });
+
+export const annotationRemove = (id: string) => invoke<void>("annotation_remove", { id });
 
 /**
  * The machines Blocks have been recorded on, most recent first.

@@ -910,6 +910,54 @@ pub async fn block_hosts_all(state: State<'_, Arc<AppState>>) -> Result<Vec<Stri
     blocking(move || store.all_hosts().map_err(CommandError::from)).await
 }
 
+/// Attach a note to a range of lines in a Block's output.
+///
+/// The lines are 1-based and inclusive, counted over what [`block_output`] returned —
+/// the same text the panel drew, escape sequences already off. There is deliberately no
+/// counterpart for a region of live scrollback: the reason a Block's output can carry an
+/// anchor and a pane cannot is written out on `Store::add_annotation`.
+///
+/// Returns nothing, though the store hands back the row it wrote. The panel re-reads the
+/// list instead, so what it draws is what the database holds rather than what the write
+/// said it would hold — the same reason the note field re-queries rather than trusting
+/// its own draft.
+#[tauri::command]
+pub async fn annotation_add(
+    state: State<'_, Arc<AppState>>,
+    block_id: String,
+    first_line: u32,
+    last_line: u32,
+    text: String,
+) -> Result<()> {
+    let store = state.store.clone();
+    let id = BlockId::from_external(block_id);
+    blocking(move || {
+        store
+            .add_annotation(&id, first_line, last_line, &text)
+            .map(|_| ())
+            .map_err(CommandError::from)
+    })
+    .await
+}
+
+/// Every annotation on a Block, in the order they appear in its output.
+#[tauri::command]
+pub async fn annotation_list(
+    state: State<'_, Arc<AppState>>,
+    block_id: String,
+) -> Result<Vec<block_engine::Annotation>> {
+    let store = state.store.clone();
+    let id = BlockId::from_external(block_id);
+    blocking(move || store.annotations_for(&id).map_err(CommandError::from)).await
+}
+
+/// Forget one annotation. The Block and its output are untouched.
+#[tauri::command]
+pub async fn annotation_remove(state: State<'_, Arc<AppState>>, id: String) -> Result<()> {
+    let store = state.store.clone();
+    blocking(move || store.remove_annotation(&id).map_err(CommandError::from)).await
+}
+
 // ============================================================ git
 
 #[tauri::command]

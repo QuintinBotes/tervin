@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../lib/api";
-import { describeError, useWorkspace } from "../lib/store";
+import { describeError, noteClipboardText, useWorkspace } from "../lib/store";
 
 export function PromptHistory() {
   const s = useWorkspace();
@@ -188,6 +188,10 @@ export function PromptHistory() {
                       className="btn btn-xs"
                       onClick={(e) => {
                         e.stopPropagation();
+                        // Recorded first, as every copy made inside Tervin is: the
+                        // paste-history picker offers it back and the two sentences that
+                        // say so do not distinguish between surfaces.
+                        noteClipboardText(hit.text);
                         void navigator.clipboard.writeText(hit.text);
                       }}
                     >

@@ -122,6 +122,7 @@ export function resetWorkspace(): void {
     savedCommandsOpen: false,
     commandHistoryOpen: false,
     directoryJumpOpen: false,
+    pasteHistoryOpen: false,
     completionMenu: null,
     referenceOpen: false,
     profileMenuOpen: false,

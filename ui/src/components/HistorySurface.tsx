@@ -230,7 +230,7 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search commands and output"
+              placeholder="Search commands, output and notes"
               aria-label="Search history"
               style={{ width: "100%" }}
               spellCheck={false}
@@ -329,6 +329,12 @@ function HistoryDetail() {
               Search runs over command text <em>and</em> output. A shell's history holds
               only what you typed, so the flag that fixed a build six months ago is
               findable here and nowhere else.
+              {/* Notes are the one thing here that was never printed, which is why they
+                  are named separately from the two that were. */}
+              <div style={{ marginTop: "var(--sp-2)" }}>
+                Notes are searched too. Open a Block and write one, and the words you chose
+                find it later even when nothing in the output contains them.
+              </div>
             </div>
           </>
         )}

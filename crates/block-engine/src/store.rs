@@ -10,7 +10,8 @@
 //! full output is fetched only when something expands.
 
 use crate::model::{
-    Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedOutput, RecentDir,
+    Annotation, Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedOutput, RecentDir,
+    MAX_ANNOTATION,
 };
 use crate::query::{BlockFilter, BlockSummary, SortOrder};
 use chrono::{DateTime, Utc};
@@ -123,6 +124,49 @@ impl Store {
                 output,
                 tags,
                 note,
+                tokenize = 'unicode61'
+            );
+
+            -- Notes anchored to a range of lines inside one Block's output.
+            --
+            -- A separate table rather than more columns on `blocks`: a Block carries any
+            -- number of these, and the one it carries at most one of — the note about the
+            -- command as a whole — is already the `note` column.
+            --
+            -- `ON DELETE CASCADE` rather than a sweep that runs later. The line numbers
+            -- mean nothing except against that Block's output, so an annotation that
+            -- outlived its Block would point at text that no longer exists. `foreign_keys`
+            -- is ON for every connection this module opens, in `configure`.
+            CREATE TABLE IF NOT EXISTS block_annotations (
+                id         TEXT PRIMARY KEY,
+                block_id   TEXT NOT NULL REFERENCES blocks(id) ON DELETE CASCADE,
+                -- 1-based and inclusive, over the output as `block_output` returns it.
+                first_line INTEGER NOT NULL,
+                last_line  INTEGER NOT NULL,
+                text       TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            -- Every read is "the annotations on this Block"; nothing asks the question
+            -- the other way round.
+            CREATE INDEX IF NOT EXISTS block_annotations_block ON block_annotations(block_id);
+
+            -- What a note says, searchable from History alongside the output it points at.
+            --
+            -- A table of its own rather than a fifth column on `blocks_fts`. SQLite
+            -- refuses `ALTER TABLE ... ADD COLUMN` on a virtual table, so widening that
+            -- one means dropping it and rebuilding every row from `blocks` — including
+            -- re-stripping every spilled output — on the first launch after an upgrade,
+            -- to store text that has nothing to do with what the command printed. Folding
+            -- the notes into its `note` column instead would make a column named after one
+            -- thing hold two, and `set_note` would evict them every time the Block's own
+            -- note was edited.
+            --
+            -- `block_id` is what the search needs back; the annotation's own id is here so
+            -- `remove_annotation` can take one row out without rebuilding the rest.
+            CREATE VIRTUAL TABLE IF NOT EXISTS annotations_fts USING fts5(
+                annotation_id UNINDEXED,
+                block_id UNINDEXED,
+                text,
                 tokenize = 'unicode61'
             );
 
@@ -252,6 +296,27 @@ impl Store {
         )?;
 
         Self::add_missing_columns(conn)?;
+        Self::reindex_annotations(conn)?;
+        Ok(())
+    }
+
+    /// Rebuild the annotation search index from the annotations themselves.
+    ///
+    /// Outright, on every open, and that is cheaper than it sounds: annotations are notes
+    /// somebody typed by hand a few lines at a time, so this table is tens of rows where
+    /// `blocks` is tens of thousands. Any scheme for working out which rows were missing
+    /// would be longer than the two statements and would have a state to get wrong.
+    ///
+    /// It is also the backfill. A database written before this index existed already
+    /// holds annotations, and they become findable at the next launch rather than only
+    /// the ones written from now on — which is the difference between a feature that
+    /// arrived and one that arrived for new notes.
+    fn reindex_annotations(conn: &Connection) -> Result<()> {
+        conn.execute_batch(
+            "DELETE FROM annotations_fts;
+             INSERT INTO annotations_fts (annotation_id, block_id, text)
+                  SELECT id, block_id, text FROM block_annotations;",
+        )?;
         Ok(())
     }
 
@@ -443,9 +508,19 @@ impl Store {
         // Full-text terms go through FTS5; everything else is plain SQL so the
         // indexes apply.
         if let Some(text) = filter.text.as_ref().filter(|t| !t.trim().is_empty()) {
+            // Two indexes, one query. A Block is a hit if the words are in what it ran or
+            // printed, or in a note anchored to a range of its output — the annotation
+            // that says "flaky, rerun passed" is exactly the thing somebody comes back for
+            // three weeks later, and the search box is the only way they have of finding
+            // which Block it was on. Parenthesised as one clause because the rest of the
+            // filters are joined with `AND`, and bound twice because SQLite numbers
+            // positional parameters by occurrence.
             wheres.push(
-                "b.id IN (SELECT block_id FROM blocks_fts WHERE blocks_fts MATCH ?)".to_string(),
+                "(b.id IN (SELECT block_id FROM blocks_fts WHERE blocks_fts MATCH ?) \
+                 OR b.id IN (SELECT block_id FROM annotations_fts WHERE annotations_fts MATCH ?))"
+                    .to_string(),
             );
+            binds.push(Box::new(fts_query(text)));
             binds.push(Box::new(fts_query(text)));
         }
         if let Some(p) = &filter.project {
@@ -624,6 +699,157 @@ impl Store {
         )?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
+    }
+
+    // ----------------------------------------------------------- annotations
+
+    /// Attach a note to a range of lines in a Block's output.
+    ///
+    /// **Only a Block's output can carry one, and that is a decision rather than an
+    /// omission.** What a line number needs, to still mean the same region tomorrow, is
+    /// text that is never rewritten — which is exactly what `output_inline` and
+    /// `output_spill` are: written once when the command ends, read back byte for byte
+    /// afterwards. Live scrollback has nothing of the kind. `pane_scrollback` holds one
+    /// serialised blob per run under a `pane_key` that is minted per process, and reflow
+    /// re-wraps every row the moment the window changes width, so "line 12 of that pane"
+    /// would point at different text after the next restore and would say nothing about
+    /// it. An anchor that drifts silently is worse than a refusal that is written down,
+    /// so this takes a [`BlockId`] and there is no pane-scoped counterpart.
+    ///
+    /// The range is not checked against the output's length. Doing that would mean
+    /// reading the whole spill file — up to [`crate::model::DEFAULT_MAX_SPILL`] — and
+    /// stripping it a second time to count lines the same way `block_output` does, and
+    /// the two counts drifting apart is a worse failure than the one it would catch. The
+    /// interface only offers lines that exist, and an annotation whose range runs past
+    /// the end is still listed with its numbers rather than hidden.
+    pub fn add_annotation(
+        &self,
+        block_id: &BlockId,
+        first_line: u32,
+        last_line: u32,
+        text: &str,
+    ) -> Result<Annotation> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(StoreError::Invalid(
+                "An annotation needs something written on it.".to_string(),
+            ));
+        }
+        if text.len() > MAX_ANNOTATION {
+            return Err(StoreError::Invalid(format!(
+                "That annotation is {} bytes and the limit is {}.",
+                text.len(),
+                MAX_ANNOTATION
+            )));
+        }
+        // Numbered from 1 because that is what the reader is looking at. Line 0 is not a
+        // line anybody can point to on screen.
+        if first_line == 0 {
+            return Err(StoreError::Invalid(
+                "Lines are numbered from 1, so an annotation cannot start at line 0.".to_string(),
+            ));
+        }
+        if last_line < first_line {
+            return Err(StoreError::Invalid(format!(
+                "An annotation over lines {first_line} to {last_line} ends before it starts."
+            )));
+        }
+
+        let annotation = Annotation {
+            id: format!("ann_{}", uuid::Uuid::new_v4().simple()),
+            block_id: block_id.clone(),
+            first_line,
+            last_line,
+            text: text.to_string(),
+            created_at: tervin_core::now(),
+        };
+
+        let mut conn = self.conn.lock();
+        // The foreign key would refuse this on its own, and it stays there because it is
+        // what makes the cascade work. This lookup is for the sentence: "FOREIGN KEY
+        // constraint failed" tells whoever just wrote the note nothing they can act on.
+        let known = conn
+            .query_row(
+                "SELECT 1 FROM blocks WHERE id = ?1",
+                params![block_id.as_str()],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !known {
+            return Err(StoreError::Invalid(
+                "That Block is not in the database, so there is no output to anchor a note to."
+                    .to_string(),
+            ));
+        }
+
+        // Both rows or neither. A note that was stored but not indexed is the failure this
+        // whole table exists to fix, and it would be invisible until somebody searched for
+        // a word they had written three weeks earlier and got nothing back.
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO block_annotations (id, block_id, first_line, last_line, text, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                annotation.id,
+                block_id.as_str(),
+                first_line,
+                last_line,
+                annotation.text,
+                rfc3339(&annotation.created_at),
+            ],
+        )?;
+        tx.execute(
+            "INSERT INTO annotations_fts (annotation_id, block_id, text) VALUES (?1, ?2, ?3)",
+            params![annotation.id, block_id.as_str(), annotation.text],
+        )?;
+        tx.commit()?;
+        Ok(annotation)
+    }
+
+    /// Every annotation on a Block, in the order they appear in its output.
+    ///
+    /// Output order rather than newest first: these are read against the lines they
+    /// point at, and a list that jumped up and down the output would have to be
+    /// re-sorted by eye. Two notes on the same line keep the order they were written in.
+    pub fn annotations_for(&self, block_id: &BlockId) -> Result<Vec<Annotation>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, block_id, first_line, last_line, text, created_at
+             FROM block_annotations WHERE block_id = ?1
+             ORDER BY first_line ASC, last_line ASC, created_at ASC",
+        )?;
+        let rows = stmt.query_map(params![block_id.as_str()], |r| {
+            Ok(Annotation {
+                id: r.get(0)?,
+                block_id: BlockId::from_external(r.get::<_, String>(1)?),
+                first_line: r.get::<_, i64>(2)?.max(0) as u32,
+                last_line: r.get::<_, i64>(3)?.max(0) as u32,
+                text: r.get(4)?,
+                created_at: parse_ts(&r.get::<_, String>(5)?),
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Forget one annotation. The Block and its output are untouched.
+    ///
+    /// The index goes with it in the same transaction: a note removed but left searchable
+    /// would put its Block in a result for a word that is no longer written anywhere.
+    pub fn remove_annotation(&self, id: &str) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM block_annotations WHERE id = ?1", params![id])?;
+        tx.execute(
+            "DELETE FROM annotations_fts WHERE annotation_id = ?1",
+            params![id],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     // ---------------------------------------------------------------- events
@@ -2746,5 +2972,201 @@ mod command_history_tests {
             .unwrap();
         // `ctw` matches nothing by substring but everything by subsequence.
         assert_eq!(store.command_history(None, 10).unwrap().len(), 1);
+    }
+}
+
+/// Annotations anchored to a range of a Block's output.
+///
+/// On disk in a temporary directory rather than in memory, because the claim these
+/// exist for is that a line range written today is still there after the process that
+/// wrote it is gone — and an in-memory database cannot be reopened at all.
+#[cfg(test)]
+mod annotation_tests {
+    use super::*;
+
+    fn stored_block(store: &Store) -> BlockId {
+        let mut b = Block::new(
+            PaneId::new(),
+            SessionId::new(),
+            "cargo test --workspace",
+            "/proj",
+            "local",
+        );
+        b.status = BlockStatus::Failed;
+        b.output.inline = b"running 12 tests\nthread 'a' panicked\ntest result: FAILED\n".to_vec();
+        b.output.total_bytes = b.output.inline.len() as u64;
+        store.upsert_block(&b).unwrap();
+        b.id
+    }
+
+    #[test]
+    fn an_annotation_survives_reopening_the_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+
+        let id = {
+            let store = Store::open(&path).unwrap();
+            let id = stored_block(&store);
+            store
+                .add_annotation(&id, 2, 3, "the panic is in the fixture, not the code")
+                .unwrap();
+            id
+        };
+
+        // A new connection to the same file, which is what a relaunch is.
+        let store = Store::open(&path).unwrap();
+        let found = store.annotations_for(&id).unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        // The range and not just the text: an annotation that came back pointing at
+        // different lines would be a note about output nobody wrote it against.
+        assert_eq!((found[0].first_line, found[0].last_line), (2, 3));
+        assert_eq!(found[0].text, "the panic is in the fixture, not the code");
+        assert_eq!(found[0].block_id, id);
+    }
+
+    #[test]
+    fn deleting_a_block_takes_its_annotations_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let kept = stored_block(&store);
+        let doomed = stored_block(&store);
+        store.add_annotation(&kept, 1, 1, "still relevant").unwrap();
+        store.add_annotation(&doomed, 1, 2, "about to go").unwrap();
+
+        // Through the store's own connection deliberately: `ON DELETE CASCADE` only
+        // fires where `foreign_keys` is ON, and that pragma is per-connection. A second
+        // connection opened by the test would delete the Block and silently leave the
+        // annotation behind, which would prove the opposite of what this claims.
+        {
+            let conn = store.conn.lock();
+            conn.execute("DELETE FROM blocks WHERE id = ?1", params![doomed.as_str()])
+                .unwrap();
+        }
+
+        assert!(
+            store.annotations_for(&doomed).unwrap().is_empty(),
+            "the annotation outlived the output its line numbers refer to"
+        );
+        assert_eq!(store.annotations_for(&kept).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_annotation_on_a_block_that_was_never_stored_is_refused_with_a_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let err = store
+            .add_annotation(&BlockId::from_external("blk_nothing"), 1, 1, "nowhere")
+            .unwrap_err();
+        // Guidance rather than a failure, and in words: the alternative is SQLite's own
+        // "FOREIGN KEY constraint failed" reaching the person who wrote the note.
+        assert!(matches!(err, StoreError::Invalid(_)), "{err:?}");
+        assert!(err.to_string().contains("Block"), "{err}");
+    }
+
+    #[test]
+    fn an_annotation_with_no_words_is_refused_rather_than_stored_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let id = stored_block(&store);
+        // A blank annotation is a marked region that says nothing, which on screen is a
+        // border with no explanation for it.
+        let err = store.add_annotation(&id, 1, 1, "   \n ").unwrap_err();
+        assert!(matches!(err, StoreError::Invalid(_)), "{err:?}");
+        assert!(store.annotations_for(&id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_annotation_longer_than_the_ceiling_is_refused_with_both_numbers() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let id = stored_block(&store);
+        let pasted = "x".repeat(MAX_ANNOTATION + 1);
+        let err = store.add_annotation(&id, 1, 1, &pasted).unwrap_err();
+        assert!(matches!(err, StoreError::Invalid(_)), "{err:?}");
+        // Both numbers, so the message says how much to cut rather than that it is too
+        // long — the same shape `upsert_saved_command` uses for the same reason.
+        let message = err.to_string();
+        assert!(
+            message.contains(&(MAX_ANNOTATION + 1).to_string()),
+            "{message}"
+        );
+        assert!(message.contains(&MAX_ANNOTATION.to_string()), "{message}");
+    }
+
+    #[test]
+    fn a_range_that_ends_before_it_starts_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let id = stored_block(&store);
+        assert!(matches!(
+            store.add_annotation(&id, 9, 4, "backwards").unwrap_err(),
+            StoreError::Invalid(_)
+        ));
+        // And line 0, which is a line nobody can point at: the first line a reader sees
+        // is 1, so a region starting at 0 marks nothing on screen.
+        assert!(matches!(
+            store.add_annotation(&id, 0, 3, "from nowhere").unwrap_err(),
+            StoreError::Invalid(_)
+        ));
+        assert!(store.annotations_for(&id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn annotations_come_back_in_the_order_they_appear_in_the_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let id = stored_block(&store);
+        store.add_annotation(&id, 30, 31, "third").unwrap();
+        store.add_annotation(&id, 1, 1, "first").unwrap();
+        store.add_annotation(&id, 4, 9, "second").unwrap();
+
+        // Written out of order, read in reading order: these are looked at beside the
+        // lines they point at, not as a feed.
+        let texts: Vec<String> = store
+            .annotations_for(&id)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.text)
+            .collect();
+        assert_eq!(texts, vec!["first", "second", "third"]);
+    }
+
+    #[test]
+    fn removing_one_annotation_leaves_the_others_and_the_block() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let id = stored_block(&store);
+        let gone = store.add_annotation(&id, 1, 1, "wrong line").unwrap();
+        store.add_annotation(&id, 2, 2, "right line").unwrap();
+
+        store.remove_annotation(&gone.id).unwrap();
+
+        let left = store.annotations_for(&id).unwrap();
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert_eq!(left[0].text, "right line");
+        // Removing a note about output must not touch the output.
+        assert!(store.get_block(&id).unwrap().is_some());
+    }
+
+    #[test]
+    fn an_installed_database_gains_the_annotations_table() {
+        // The table is new, and `CREATE TABLE IF NOT EXISTS` runs on every open rather
+        // than only on a fresh file — which is the whole of the upgrade path here, since
+        // nothing was added to an existing table. A database that already exists is the
+        // case a fresh-install test cannot see.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("CREATE TABLE something_older (id TEXT PRIMARY KEY);")
+                .unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        let id = stored_block(&store);
+        store
+            .add_annotation(&id, 1, 2, "written after the upgrade")
+            .unwrap();
+        assert_eq!(store.annotations_for(&id).unwrap().len(), 1);
     }
 }

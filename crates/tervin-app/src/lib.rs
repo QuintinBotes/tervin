@@ -141,6 +141,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::block_set_note,
             commands::block_tags_all,
             commands::block_hosts_all,
+            commands::annotation_add,
+            commands::annotation_list,
+            commands::annotation_remove,
             // git
             commands::git_status,
             commands::git_diff,
