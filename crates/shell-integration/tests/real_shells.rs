@@ -96,15 +96,23 @@ fn find(names: &[&str]) -> Option<PathBuf> {
 /// A temp directory that removes itself, so a failed run leaves nothing behind.
 struct Scratch(PathBuf);
 
+/// Handed out once per scratch directory, so that no two of them can be the same.
+static SCRATCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 impl Scratch {
     fn new(tag: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "tervin-shells-{tag}-{}-{}",
+            "tervin-shells-{tag}-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .expect("system clock is before the unix epoch")
-                .as_nanos()
+                .as_nanos(),
+            // The wall clock steps in microseconds and two test threads fit inside one
+            // of them, so pid and clock alone are not a unique name; `injection.rs`'s
+            // `uuid_like` records the failure that came of it. The tag narrows it and
+            // does not close it, and nothing here guarantees the tags stay distinct.
+            SCRATCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).expect("could not create a scratch directory");
         Self(dir)

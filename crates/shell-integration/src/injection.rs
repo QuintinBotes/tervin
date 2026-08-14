@@ -528,14 +528,31 @@ mod tests {
         dir
     }
 
+    /// Handed out once per scratch directory, so that no two of them can be the same.
+    ///
+    /// The name used to be the pid and the wall clock in nanoseconds, and that is not
+    /// unique: `CLOCK_REALTIME` on this machine steps in microseconds — measured, 1µs at
+    /// best and 11µs typically — which is far wider than the window in which two of
+    /// libtest's threads can both be inside `uuid_like`. The same expression from sixteen
+    /// threads repeats about two names in three. Two tests then got the same path,
+    /// `create_dir_all` succeeded for both without saying so, and whichever finished
+    /// first removed the directory the other was still reading:
+    /// `bash_wrapper_reproduces_the_shell_startup_order` failed with `NotFound` on a file
+    /// that had just been written for it, once, in a full-workspace run.
+    static SCRATCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
     fn uuid_like() -> String {
+        // The clock stays, and it is not redundant with the counter: a test that panics
+        // leaks its directory, pids are reused, and a name made of pid and counter alone
+        // would eventually land on a leftover from a crashed run and inherit its files.
         format!(
-            "{}-{:?}",
+            "{}-{:?}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            SCRATCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         )
     }
 

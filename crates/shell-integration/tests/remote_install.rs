@@ -63,15 +63,25 @@ fn find(name: &str) -> Option<PathBuf> {
 /// A home directory of this test's own, removed when the test ends.
 struct Home(PathBuf);
 
+/// Handed out once per scratch home, so that no two of them can be the same.
+static SCRATCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 impl Home {
     fn new(tag: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "tervin-remote-{tag}-{}-{}",
+            "tervin-remote-{tag}-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .expect("system clock is before the unix epoch")
-                .as_nanos()
+                .as_nanos(),
+            // The counter, for the reason `injection.rs`'s `uuid_like` records at
+            // length: the wall clock steps in microseconds and two test threads fit
+            // inside one of them, so a name made of pid and clock is not unique. The
+            // tag narrows it and does not close it — `furnished("bash-bare")` and the
+            // `furnished("{binary}-bare")` in `remote_pane` are the same tag whenever
+            // that binary is bash, and those two tests run at the same time.
+            SCRATCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).expect("could not create a scratch home");
         Self(dir)
@@ -508,15 +518,60 @@ const DONE: &str = "tervin-remote-done";
 /// The same command, written so that its echo is not its output.
 ///
 /// `observe` stops as soon as the text it is waiting for appears, and the pty echoes
-/// what is typed: an unquoted `echo tervin-remote-done` matches on its own echo, in
-/// the same chunk, before the shell has had a chance to report anything. Every other
-/// test here survives that by coalescing — the echo and the report land in one read —
-/// which is a race rather than a guarantee. The quotes split the two: the echo reads
-/// `tervin-remote-"done"` and only the command's output is `tervin-remote-done`.
+/// what is typed: an unquoted `echo tervin-remote-done` matches on its own echo, before
+/// the shell has had a chance to report anything. The quotes split the two — the echo
+/// reads `tervin-remote-"done"` and only the command's output is `tervin-remote-done` —
+/// so a run that stops on `DONE` has stopped on the command having *run*.
+///
+/// **Every command typed in this file is written this way now**, `remote_pane`'s
+/// included. It used to type the unquoted form and survive on coalescing: the echo and
+/// the hook's report landing in one read. That is a race and it was lost.
+/// `a_remote_fish_reports_blocks_only_when_the_ssh_marker_arrived` failed with fish's
+/// own `133;C` in the captured output — the line had been submitted and was running —
+/// because fish redraws the line it is highlighting, so its echo arrives in a read of
+/// its own and the loop stopped one read before the report. Two assertions were resting
+/// on the same mistake: "the shell never ran the command, so nothing was observed" was
+/// satisfied by the echo of a command that had not run.
 const SPLIT_DONE: &str = "echo tervin-remote-\"done\"\r";
 
 /// What the install script prints when it has finished writing.
 const INSTALLED: &str = "tervin: hook at";
+
+/// Answer the terminal queries a shell will not draw a prompt without.
+///
+/// Terminal behaviour rather than shell-integration behaviour — xterm.js answers both
+/// of these in the product — and the same two queries `real_shells.rs` answers, for the
+/// same reasons it gives. The two copies have to stay in step: this file had only the
+/// first of them, and the half that was missing is what the paragraph below is about.
+///
+/// `ESC[6n` is nushell's line editor asking where the cursor is. `ESC[c` is fish asking
+/// what the terminal is, and fish waits **ten seconds** for an answer before printing a
+/// warning and going on without it. Ten seconds of silence is not merely slow here: it
+/// is indistinguishable, to the `settled` heuristic in `observe`, from a shell that has
+/// drawn its prompt and finished — so the command was typed 1.2 seconds into the wait,
+/// into a fish whose line editor had not started, and whether it survived the
+/// `tcsetattr` that starts it was a race. The remote-fish test below lost that race
+/// intermittently and then sat out the whole 45s deadline waiting for the output of a
+/// command that was never submitted. Answering the query took that test from 23.2s to
+/// 3.0s, which is the two ten-second waits — one per shell `remote_pane` starts.
+///
+/// The reply is a plain VT100 with an advanced video option, which is the least this can
+/// claim to be: every feature a shell turns on from a richer answer is a feature nothing
+/// here is emulating.
+fn answer_queries(session: &PtySession, bytes: &[u8]) {
+    for _ in 0..bytes.windows(4).filter(|w| *w == b"\x1b[6n").count() {
+        session.write(b"\x1b[1;1R").expect("could not answer a DSR");
+    }
+    // `ESC[c` and `ESC[0c` are the same request written two ways, and fish sends the
+    // second.
+    let da = bytes.windows(3).filter(|w| *w == b"\x1b[c").count()
+        + bytes.windows(4).filter(|w| *w == b"\x1b[0c").count();
+    for _ in 0..da {
+        session
+            .write(b"\x1b[?1;2c")
+            .expect("could not answer a device attributes request");
+    }
+}
 
 /// Start a shell as the far side of an `ssh` hop and watch what it reports.
 ///
@@ -536,6 +591,17 @@ fn observe(
     input: &str,
     until: &str,
 ) -> Observed {
+    // The harness's one rule, checked rather than left to a doc comment: the pty echoes
+    // what is typed, so a sentinel that appears in the input is satisfied by the echo and
+    // the run stops before the shell has done anything. That failure is a race — it
+    // depends on whether the echo and the report land in one read — so it shows up as an
+    // intermittent red rather than as a wrong test, which is what it cost the last time.
+    // See `SPLIT_DONE` for how a command is written so this holds.
+    assert!(
+        !input.contains(until),
+        "the input contains {until:?}, so its echo would end the run before the shell ran it"
+    );
+
     let mut config = PtyConfig::command(
         PaneId::new(),
         program.display().to_string(),
@@ -585,11 +651,7 @@ fn observe(
                     .signals
                     .extend(chunk.signals.iter().map(|s| s.signal.clone()));
 
-                // nushell's line editor will not draw a prompt until something
-                // answers this; see `real_shells.rs`, which found it the hard way.
-                for _ in 0..chunk.bytes.windows(4).filter(|w| *w == b"\x1b[6n").count() {
-                    session.write(b"\x1b[1;1R").expect("could not answer a DSR");
-                }
+                answer_queries(&session, &chunk.bytes);
 
                 if typed && observed.text.contains(until) {
                     break;
@@ -635,6 +697,9 @@ enum OwnMarks {
 /// and it is the half that is easy to leave out: a hook that loaded whenever it was
 /// installed would report the user's commands to whatever terminal they reached
 /// that host from next — a disclosure they did not agree to and could not see.
+///
+/// `command` has to be written so that its echo does not contain [`DONE`]; see
+/// [`SPLIT_DONE`] for what went wrong when it was not.
 fn remote_pane(
     shell: Shell,
     binary: &str,
@@ -830,7 +895,7 @@ fn a_remote_zsh_reports_blocks_only_when_the_ssh_marker_arrived() {
         Shell::Zsh,
         "zsh",
         &["-i", "-l"],
-        "echo tervin-remote-done",
+        "echo tervin-remote-\"done\"",
         OwnMarks::None,
     ) else {
         return;
@@ -838,7 +903,7 @@ fn a_remote_zsh_reports_blocks_only_when_the_ssh_marker_arrived() {
     assert!(
         observed
             .reported_commands()
-            .contains(&"echo tervin-remote-done".to_string()),
+            .contains(&"echo tervin-remote-\"done\"".to_string()),
         "zsh never reported the submitted command. Output was:\n{}",
         observed.text
     );
@@ -868,7 +933,7 @@ fn a_remote_bash_loads_the_hook_only_when_the_ssh_marker_arrived() {
         Shell::Bash,
         "bash",
         &["-i", "-l"],
-        "echo tervin-remote-done",
+        "echo tervin-remote-\"done\"",
         OwnMarks::None,
     ) else {
         return;
@@ -946,7 +1011,7 @@ fn a_remote_fish_reports_blocks_only_when_the_ssh_marker_arrived() {
         Shell::Fish,
         "fish",
         &["-i", "-l"],
-        "echo tervin-remote-done",
+        "echo tervin-remote-\"done\"",
         OwnMarks::Osc133,
     ) else {
         return;
@@ -954,7 +1019,7 @@ fn a_remote_fish_reports_blocks_only_when_the_ssh_marker_arrived() {
     assert!(
         observed
             .reported_commands()
-            .contains(&"echo tervin-remote-done".to_string()),
+            .contains(&"echo tervin-remote-\"done\"".to_string()),
         "fish never reported the submitted command. Output was:\n{}",
         observed.text
     );
@@ -967,11 +1032,14 @@ fn a_remote_nushell_reports_the_command_only_when_the_ssh_marker_arrived() {
     // only starting `nu` does. The directory it lands in is asked of `nu` too, and
     // the first version of that question was wrong in a way no reading would have
     // caught: see `install_vendor_autoload`.
+    // The split `SPLIT_DONE` uses is `sh` quoting, which nushell does not read that way;
+    // joining two strings is how the same split is written here. Either way the echo
+    // holds no `DONE` and only the output does.
     let Some(observed) = remote_pane(
         Shell::Nushell,
         "nu",
         &[],
-        "print tervin-remote-done",
+        "print (\"tervin-remote-\" + \"done\")",
         OwnMarks::Osc133,
     ) else {
         return;
@@ -979,7 +1047,7 @@ fn a_remote_nushell_reports_the_command_only_when_the_ssh_marker_arrived() {
     assert!(
         observed
             .reported_commands()
-            .contains(&"print tervin-remote-done".to_string()),
+            .contains(&"print (\"tervin-remote-\" + \"done\")".to_string()),
         "nushell never reported the submitted command. Output was:\n{}",
         observed.text
     );

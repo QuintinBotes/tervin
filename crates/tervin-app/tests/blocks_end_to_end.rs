@@ -94,15 +94,24 @@ static ONE_SHELL_AT_A_TIME: Mutex<()> = Mutex::new(());
 /// A scratch directory that cleans itself up.
 struct Scratch(std::path::PathBuf);
 
+/// Handed out once per scratch directory, so that no two of them can be the same.
+static SCRATCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 impl Scratch {
     fn new(tag: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "tervin-e2e-{tag}-{}-{}",
+            "tervin-e2e-{tag}-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            // The wall clock steps in microseconds and two test threads fit inside one
+            // of them, so pid and clock alone are not a unique name; `injection.rs`'s
+            // `uuid_like` records the failure that came of it. The tag narrows it and
+            // does not close it — `Scratch::new("bare-user-zdotdir")` is written twice
+            // in this file, in two tests that run at the same time.
+            SCRATCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
