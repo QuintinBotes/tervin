@@ -37,7 +37,7 @@ pub use model::{
     RepoStatus, StageState, Worktree,
 };
 
-use model::change_kind_from_code;
+use model::{change_kind_from_code, is_null_oid};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -49,8 +49,86 @@ pub enum GitError {
     NotARepository(String),
     #[error("git {args:?} failed: {stderr}")]
     CommandFailed { args: Vec<String>, stderr: String },
+    /// A path that cannot be spelled as UTF-8 cannot be handed to `git` through
+    /// this crate's `&str` argument lists. Refusing is the only honest option:
+    /// lossy conversion would send git a *different* path and report success for
+    /// work done somewhere else.
+    #[error("path is not valid UTF-8: {0}")]
+    NonUtf8Path(String),
+    /// `git worktree add` reported success and `git worktree list` does not show
+    /// the result. Nothing in this crate can reconcile that, and inventing a
+    /// `Worktree` to return would be reporting a checkout nobody has seen.
+    #[error("git created a worktree on branch {branch} but did not list it")]
+    WorktreeNotListed { branch: String },
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+/// Branch names Tervin creates for Thread worktrees all start here.
+///
+/// The prefix is what lets a user reading `git branch` tell which refs an agent
+/// made without keeping a list of them, and delete the set with one glob. `/`
+/// rather than `-` because git namespaces refs by `/`: `git branch --list
+/// 'tervin/*'` is then a whole-set query rather than a substring guess, and
+/// shell and git completion group the names together.
+pub const THREAD_BRANCH_PREFIX: &str = "tervin/";
+
+/// A git-legal branch name under [`THREAD_BRANCH_PREFIX`].
+///
+/// Thread labels are written by users and by agents, so they arrive with spaces,
+/// quotes, `~`, and `..` in them — all of which `git check-ref-format` rejects,
+/// and `worktree add` would fail on the name rather than on anything real.
+///
+/// Uniqueness is the caller's problem, not this function's: two labels can
+/// sanitise to the same string, and `worktree add -b` fails with "a branch named
+/// … already exists" when they do. Callers that need a branch per Thread put the
+/// Thread id in `label`.
+pub fn thread_branch_name(label: &str) -> String {
+    // A ref component's real ceiling is the length of `.git/refs/heads/<name>` on
+    // disk, so 200 characters leaves a repository several directories deep still
+    // clear of a 255-byte filename limit. Nothing legible is that long anyway.
+    const MAX_LABEL: usize = 200;
+
+    // The conservative subset of what `git check-ref-format` permits. `/` is left
+    // out although refs allow it: a component may not be empty, so a label with a
+    // trailing or doubled slash would produce an illegal name, and the prefix
+    // already supplies the one level of hierarchy wanted here.
+    let mut out = String::with_capacity(label.len());
+    for c in label.chars().take(MAX_LABEL) {
+        // `..` is rejected anywhere in a ref name, not only at the ends, and the trim
+        // below only ever sees the ends. A label reading `fix..the bug` therefore came
+        // through as `tervin/fix..the-bug`, which `git worktree add -b` refuses — the
+        // one sequence this function's own documentation promises to handle.
+        if c == '.' && out.ends_with('.') {
+            continue;
+        }
+        if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+            out.push(c);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+
+    // A component may not begin with `.` or end with `.` or `.lock`; trailing and
+    // leading `-` is just noise from the collapse above. Truncation can also land
+    // on a separator, which is why this runs after `take`.
+    let trimmed = out.trim_matches(['-', '.']);
+    if trimmed.is_empty() {
+        // Every character was rejected — a CJK-only label reaches here. Failing
+        // would be failing on the name rather than on the work, so the prefix
+        // alone stands in and the caller's id makes it unique.
+        format!("{THREAD_BRANCH_PREFIX}thread")
+    } else if let Some(stem) = trimmed.strip_suffix(".lock") {
+        format!("{THREAD_BRANCH_PREFIX}{stem}")
+    } else {
+        format!("{THREAD_BRANCH_PREFIX}{trimmed}")
+    }
+}
+
+/// git argument lists in this crate are `&str`; a path has to survive that.
+fn path_arg(path: &Path) -> Result<&str> {
+    path.to_str()
+        .ok_or_else(|| GitError::NonUtf8Path(path.display().to_string()))
 }
 
 type Result<T> = std::result::Result<T, GitError>;
@@ -377,12 +455,19 @@ impl GitService {
         ) {
             if let Some(p) = path.take() {
                 let is_current = current.as_deref() == Some(p.as_str());
+                // An all-zero id is git saying the branch has no commit, not a
+                // commit whose id happens to be zeros. Reporting it as a sha
+                // would put a checkout's worth of confidence behind an empty
+                // directory.
+                let raw_head = head.take();
+                let unborn = raw_head.as_deref().is_some_and(is_null_oid);
                 out.push(Worktree {
                     path: p,
                     branch: branch.take(),
-                    head_sha: head.take(),
+                    head_sha: raw_head.filter(|_| !unborn),
                     is_current,
                     locked: *locked,
+                    unborn,
                 });
             }
             *locked = false;
@@ -416,6 +501,70 @@ impl GitService {
             &mut out,
         );
         Ok(out)
+    }
+
+    /// Create a worktree at `path`, checked out on a new branch.
+    ///
+    /// Returns the worktree as `git worktree list` then describes it, not as it
+    /// was asked for, because those differ in a case that matters: in a
+    /// repository with no commits `git worktree add -b` does not fail. git prints
+    /// "No possible source branch, inferring '--orphan'" and succeeds, leaving an
+    /// empty directory on an unborn branch that holds none of the project. The
+    /// returned worktree carries `unborn` for exactly that, so a caller about to
+    /// hand the directory to an agent can say what it is instead of presenting an
+    /// empty checkout as a copy of the repository.
+    ///
+    /// The new worktree is checked out at HEAD, so it does not carry `root`'s
+    /// uncommitted changes. That is the isolation property, and it is also the
+    /// surprise: work in progress in the main tree is not there.
+    ///
+    /// `path` may be absent or an existing empty directory; git refuses one with
+    /// anything in it ("already exists"). `branch` must not exist ("a branch named
+    /// … already exists"). Both refusals are returned verbatim.
+    pub fn add_worktree(&self, root: &Path, path: &Path, branch: &str) -> Result<Worktree> {
+        self.run(root, &["worktree", "add", "-b", branch, path_arg(path)?])?;
+
+        // Located by branch rather than by path: git reports the path it resolved,
+        // and on macOS a caller's `/var/…` comes back as `/private/var/…`. The
+        // branch was just created by `-b`, so it names exactly one worktree.
+        self.worktrees(root)?
+            .into_iter()
+            .find(|w| w.branch.as_deref() == Some(branch))
+            .ok_or_else(|| GitError::WorktreeNotListed {
+                branch: branch.to_string(),
+            })
+    }
+
+    /// Remove a worktree and delete its directory.
+    ///
+    /// `force` is a parameter and is never defaulted true. Without it git refuses
+    /// a worktree that "contains modified or untracked files", and that refusal is
+    /// the only thing between a Thread ending and an agent's uncommitted work
+    /// being deleted. The message comes back as `CommandFailed` so the caller can
+    /// show git's own words rather than a paraphrase of them.
+    ///
+    /// Removing a worktree does not delete its branch; see [`Self::delete_branch`].
+    pub fn remove_worktree(&self, root: &Path, path: &Path, force: bool) -> Result<()> {
+        let mut args = vec!["worktree", "remove"];
+        if force {
+            args.push("--force");
+        }
+        args.push(path_arg(path)?);
+        self.run(root, &args)?;
+        Ok(())
+    }
+
+    /// Delete a branch, keeping commits that exist nowhere else.
+    ///
+    /// `git branch -d`, never `-D`. git refuses a branch whose commits are not
+    /// merged anywhere ("the branch 'x' is not fully merged") and refuses one that
+    /// a worktree still has checked out, and both refusals are returned. There is
+    /// deliberately no force variant: discarding unmerged commits is a decision
+    /// with a consequence the user can see, and it belongs with the code that
+    /// makes that decision rather than behind a `bool` here.
+    pub fn delete_branch(&self, root: &Path, name: &str) -> Result<()> {
+        self.run(root, &["branch", "-d", name])?;
+        Ok(())
     }
 
     /// Recent commits. `tervin_marker` identifies commits Tervin made itself, so
@@ -933,6 +1082,278 @@ mod tests {
         let worktrees = svc().worktrees(repo.path()).unwrap();
         assert_eq!(worktrees.len(), 1);
         assert_eq!(worktrees[0].branch.as_deref(), Some("main"));
+        assert!(!worktrees[0].unborn);
+    }
+
+    /// Worktrees are created beside the repository, never inside it: one added
+    /// under the repo's own directory turns up as untracked noise in status.
+    fn scratch() -> tempfile::TempDir {
+        tempfile::tempdir().unwrap()
+    }
+
+    fn git_in(dir: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?} in {} failed: {}",
+            dir.display(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn a_new_worktree_is_listed_on_its_own_branch() {
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        let scratch = scratch();
+        let path = scratch.path().join("thread-1");
+
+        let created = svc()
+            .add_worktree(repo.path(), &path, "tervin/thread-1")
+            .unwrap();
+        assert_eq!(created.branch.as_deref(), Some("tervin/thread-1"));
+        assert!(!created.is_current, "the new worktree is not where we are");
+        assert!(!created.unborn, "a repository with a commit is not unborn");
+        assert!(created.head_sha.is_some());
+
+        let listed = svc().worktrees(repo.path()).unwrap();
+        assert_eq!(listed.len(), 2, "got {listed:?}");
+        assert!(listed
+            .iter()
+            .any(|w| w.branch.as_deref() == Some("tervin/thread-1")));
+        assert!(
+            path.join("a.txt").exists(),
+            "the project was not checked out"
+        );
+    }
+
+    #[test]
+    fn a_new_worktree_does_not_carry_the_main_trees_uncommitted_changes() {
+        // The isolation property two Threads depend on, and the surprise that
+        // comes with it: a worktree starts at HEAD, so work in progress in the
+        // main tree is not in it.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "committed\n", "initial");
+        repo.write("a.txt", "uncommitted edit\n");
+        let scratch = scratch();
+        let path = scratch.path().join("thread-1");
+
+        svc()
+            .add_worktree(repo.path(), &path, "tervin/thread-1")
+            .unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(path.join("a.txt")).unwrap(),
+            "committed\n",
+            "the main tree's uncommitted edit leaked into the new worktree"
+        );
+        assert!(
+            svc().status(repo.path()).unwrap().dirty,
+            "and the main tree still has it"
+        );
+    }
+
+    #[test]
+    fn a_dirty_worktree_is_not_removed_without_force() {
+        // 16.2's cleanup policy is built on top of this refusal rather than
+        // around it: an agent's uncommitted work is not deleted by a Thread
+        // simply ending.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        let scratch = scratch();
+        let path = scratch.path().join("thread-1");
+        svc()
+            .add_worktree(repo.path(), &path, "tervin/thread-1")
+            .unwrap();
+        std::fs::write(path.join("a.txt"), "agent's unsaved work\n").unwrap();
+
+        let err = svc()
+            .remove_worktree(repo.path(), &path, false)
+            .expect_err("a dirty worktree was removed without force");
+        let GitError::CommandFailed { stderr, .. } = &err else {
+            panic!("expected git's own refusal, got {err:?}");
+        };
+        assert!(
+            stderr.contains("contains modified or untracked files"),
+            "git's own message must reach the caller, got {stderr:?}"
+        );
+
+        assert!(path.join("a.txt").exists(), "the work was deleted anyway");
+        assert_eq!(svc().worktrees(repo.path()).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn forcing_removal_deletes_a_dirty_worktree() {
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        let scratch = scratch();
+        let path = scratch.path().join("thread-1");
+        svc()
+            .add_worktree(repo.path(), &path, "tervin/thread-1")
+            .unwrap();
+        std::fs::write(path.join("untracked.log"), "noise\n").unwrap();
+
+        svc().remove_worktree(repo.path(), &path, true).unwrap();
+
+        assert!(!path.exists(), "the directory survived a forced removal");
+        let listed = svc().worktrees(repo.path()).unwrap();
+        assert_eq!(listed.len(), 1, "got {listed:?}");
+    }
+
+    #[test]
+    fn a_worktree_created_before_the_first_commit_is_reported_as_unborn() {
+        // `worktree add -b` does not fail here. git infers `--orphan` and hands
+        // back an empty directory, which must not be presented as a checkout of
+        // the project.
+        let repo = TempRepo::new();
+        repo.write("a.txt", "never committed\n");
+        let scratch = scratch();
+        let path = scratch.path().join("thread-1");
+
+        let created = svc()
+            .add_worktree(repo.path(), &path, "tervin/thread-1")
+            .unwrap();
+
+        assert!(
+            created.unborn,
+            "an orphan worktree was presented as a normal one: {created:?}"
+        );
+        assert_eq!(
+            created.head_sha, None,
+            "git's all-zero id must not be reported as a commit"
+        );
+        assert!(
+            !path.join("a.txt").exists(),
+            "the checkout is empty; this test exists because that is not obvious"
+        );
+
+        // The main worktree of a repository with no commits is unborn too, and
+        // listing says so rather than reporting forty zeros as a sha.
+        let main = svc()
+            .worktrees(repo.path())
+            .unwrap()
+            .into_iter()
+            .find(|w| w.branch.as_deref() == Some("main"))
+            .expect("main worktree not listed");
+        assert!(main.unborn);
+        assert_eq!(main.head_sha, None);
+    }
+
+    #[test]
+    fn deleting_a_branch_with_unmerged_commits_is_refused() {
+        // The end of a Thread: remove the worktree, then try to delete its
+        // branch. Commits that exist nowhere else keep the branch alive.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        let scratch = scratch();
+        let path = scratch.path().join("thread-1");
+        svc()
+            .add_worktree(repo.path(), &path, "tervin/thread-1")
+            .unwrap();
+        std::fs::write(path.join("a.txt"), "agent's committed work\n").unwrap();
+        git_in(&path, &["commit", "-am", "work from the thread"]);
+
+        svc().remove_worktree(repo.path(), &path, false).unwrap();
+
+        let err = svc()
+            .delete_branch(repo.path(), "tervin/thread-1")
+            .expect_err("a branch holding the only copy of a commit was deleted");
+        let GitError::CommandFailed { stderr, .. } = &err else {
+            panic!("expected git's own refusal, got {err:?}");
+        };
+        assert!(
+            stderr.contains("not fully merged"),
+            "git's own message must reach the caller, got {stderr:?}"
+        );
+        assert!(svc()
+            .branches(repo.path())
+            .unwrap()
+            .iter()
+            .any(|b| b.name == "tervin/thread-1"));
+    }
+
+    #[test]
+    fn a_merged_thread_branch_is_deleted() {
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        let scratch = scratch();
+        let path = scratch.path().join("thread-1");
+        svc()
+            .add_worktree(repo.path(), &path, "tervin/thread-1")
+            .unwrap();
+        svc().remove_worktree(repo.path(), &path, false).unwrap();
+
+        svc().delete_branch(repo.path(), "tervin/thread-1").unwrap();
+
+        assert!(!svc()
+            .branches(repo.path())
+            .unwrap()
+            .iter()
+            .any(|b| b.name == "tervin/thread-1"));
+    }
+
+    #[test]
+    fn a_thread_branch_name_is_one_git_will_accept() {
+        // Checked by git itself, because the rules for a ref name are git's and
+        // a hand-written approximation of them is what would drift.
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+
+        for label in [
+            "Fix the parser bug",
+            "  spaces  everywhere  ",
+            "feature/nested~weird^chars:here",
+            "trailing.dot.",
+            "..leading",
+            // Interior, which is the case the ends-trim cannot reach. A label like this
+            // is what an agent writes when it names a range or elides a phrase.
+            "fix..the bug",
+            "a...b",
+            "index.lock",
+            "日本語だけ",
+            "",
+        ] {
+            let name = thread_branch_name(label);
+            assert!(
+                name.starts_with(THREAD_BRANCH_PREFIX),
+                "{label:?} produced {name:?}"
+            );
+            git_in(
+                repo.path(),
+                &["check-ref-format", &format!("refs/heads/{name}")],
+            );
+        }
+
+        assert_eq!(
+            thread_branch_name("Fix the parser bug"),
+            "tervin/Fix-the-parser-bug"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_worktree_path_that_is_not_utf8_is_refused_rather_than_mangled() {
+        // Lossy conversion would hand git a different path and then report
+        // success for a worktree created somewhere else.
+        use std::os::unix::ffi::OsStrExt as _;
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "one\n", "initial");
+        let bad = PathBuf::from(std::ffi::OsStr::from_bytes(b"/tmp/tervin-\xff-wt"));
+
+        let err = svc()
+            .add_worktree(repo.path(), &bad, "tervin/thread-1")
+            .expect_err("a non-UTF-8 path was accepted");
+        assert!(matches!(err, GitError::NonUtf8Path(_)), "got {err:?}");
+        assert!(
+            svc().branches(repo.path()).unwrap().len() == 1,
+            "the branch was created before the path was checked"
+        );
     }
 
     #[test]

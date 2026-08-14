@@ -1065,6 +1065,90 @@ collapsing of repeated events are all judgements about a real model's output.*
 - [ ] Attach a Block to a prompt and confirm the agent actually received it.
 - [ ] `@path` in a prompt attaches that file, and nothing is sent implicitly.
 
+**Two Threads, one file.** The claim worktree isolation makes, driven end to end.
+Use the testbed (`./scripts/testbed.sh`), never Tervin's own source.
+
+- [ ] Start a Thread and ask it to change one specific file. While it works, press
+      **New Thread** and start a second one on *the same file*, with a different
+      change.
+- [ ] Both run at once, each in its own timeline, and neither write fails.
+- [ ] `git worktree list` in the testbed shows two extra checkouts, on two
+      `tervin/…` branches. Each Thread's change is in its own worktree and in
+      neither of the others.
+- [ ] `git status` in the testbed itself is unchanged by either Thread. Nothing
+      they did landed in the tree you are looking at.
+- [ ] The header and the Deck row for each name that Thread's own branch — two
+      different branches, not one.
+
+**Who changed the file.** Attribution is read from the recorded event stream, so this
+is also the check that the stream is complete enough to answer with.
+
+- [ ] With the two isolated Threads above still running, open **Review** on the testbed.
+      The **Working tree** picker names both Threads' branches. On **Project tree** the
+      changed-file list is empty and the empty state says the worktrees hold the changes
+      — never that agent edits appear here, which is what it used to say while showing
+      none of them.
+- [ ] Switch the picker to one Thread's branch. Its changed files appear, and each says
+      "Uncommitted. Authored by <runtime> in thread <id>." Switch to the other: a
+      different set of files, attributed to the other Thread.
+- [ ] Back on **Project tree**, any file the testbed itself has open changes in says "No
+      Thread reported changing this file." That is correct rather than broken, and the
+      sentence names both reasons — a change made in a Thread's own worktree belongs to
+      that checkout, and a shell command leaves no record at all.
+- [ ] Stage a hunk from a Thread's worktree, then run `git status` in *the testbed*. It
+      is unchanged: the hunk went into the checkout its diff came from, not the tree with
+      the same relative path.
+- [ ] End one Thread with **End Thread**. It confirms first. If its worktree was dirty
+      the notice names the path, the branch and the number of files kept; if it was clean
+      the notice says the checkout and the branch are gone, and `git worktree list`
+      agrees. A worktree kept this way is named at the top of Review on the next visit as
+      one Tervin does not read.
+- [ ] Now start two Threads with **Share the project directory** ticked and ask each to
+      change the same file. In Review, that file reads "Uncommitted. Authored by
+      <runtime> in thread <id>." and, below it, "Also changed by <runtime> in thread
+      <id>. Tervin does not merge these."
+- [ ] Nothing on the surface offers to merge, resolve, or pick a side. Surfacing the
+      overlap is the whole of what Tervin does with it.
+- [ ] Ask a Thread to change a file with a shell command instead — `sed -i '' …` or a
+      heredoc — rather than with its edit tool. Review shows the change and says no
+      Thread reported it. Tervin does not name the Thread that ran the command as the
+      author, because a command is not a report of what it wrote.
+
+## 6b. Background work
+
+The Deck's second half and the rail's task slot. Neither producer is an agent — they
+are the project walk behind `@path` completion and the retention prune — so nothing
+here needs an account.
+
+**What the tests cannot reach.** `deck.tasks.dom.test.tsx` asserts every rendering
+against tasks put into the store by hand. The two producers themselves are Rust, and
+what is unverified anywhere is the pair meeting: a real walk of a real project,
+announced by the real host, arriving over the real event. That is this section.
+
+- [ ] Launch against a **large** project — Tervin's own tree is big enough — and open
+      **Agents** immediately. Below the Thread groups there is a **Background** heading
+      with a count, and the index walk is on it, `running`, with a clock counting up.
+      The rail names it at the same time.
+- [ ] While it is running there is **no bar, no spinner, no percentage and no
+      ellipsis** on that row. The walk cannot be asked how far through it is, and every
+      one of those would say it had been.
+- [ ] It flips to `succeeded` with a count in the walk's own word — `1,204 files` — and
+      the clock goes. That change arrives on its own; nothing was clicked and no
+      surface was reopened.
+- [ ] The rail's task slot is gone once the walk is over, and the Deck's row is not. A
+      record of what happened belongs in the Deck; the rail is what is happening now.
+- [ ] On a small project the walk may finish before the window paints. Then the row is
+      already `succeeded` when Agents opens, which is the same fact arriving by the
+      other route — `tasks_list` at mount rather than the event — and is not a failure.
+- [ ] The retention prune is on the list too, on any launch that had something old to
+      delete, counted in `events`.
+- [ ] Move the project directory aside and launch Tervin pointed at where it was. The
+      row is **failed** and says the index is now empty and that path completion and
+      file search will find nothing — rather than a successful walk of zero files.
+- [ ] Quit and reopen. The Deck lists this launch's walk and not the last one's. Tasks
+      are a record of the running session; the durable half of what Tervin did is in
+      the Blocks and the event stream.
+
 ## 7. Model and effort
 
 *Manual throughout: needs a real Claude account. The claim is that an alias
@@ -1108,6 +1192,25 @@ new Thread are unwritten.*
       than pinning to nothing.
 - [ ] A running Thread shows the directory the runtime reports, under its title.
 
+**What that directory is.** In the testbed, which is a git repository with at least
+one commit.
+
+- [ ] Under the directory, a running Thread says it is working in its own worktree,
+      names the branch, and says uncommitted changes there are kept when it stops.
+- [ ] It also says the worktree was checked out at HEAD. Prove that: edit a file in
+      the testbed and do *not* commit it, then ask the Thread to read that file. It
+      reads the committed version and does not see your change.
+- [ ] Tick **Share the project directory**, start a Thread, and the header instead
+      says it is editing the project directory directly, with the reason. Its edits
+      show up in the testbed's own `git status`.
+- [ ] The tick does not persist. Start another Thread: it gets a worktree again.
+- [ ] Let a Thread change a file, then stop it. The worktree is still on disk with
+      the change in it — nothing in the interface removes one yet, which
+      `docs/AGENTS.md` states under "Where a Thread works". Clean it up by hand with
+      `git worktree remove`.
+- [ ] Start a Thread in a directory that is **not** a git repository. It says it is
+      editing the directory directly and why, rather than saying nothing.
+
 ## 7c. Plan mode
 
 *Manual throughout: needs a real Claude account. A plan is something an agent
@@ -1136,6 +1239,52 @@ to an `Explore` subagent.*
       right now.
 - [ ] It disappears when the subagent finishes, and the finish is a timeline row.
 - [ ] The Thread never looks stopped while a subagent is working. That was the bug.
+
+## 7e. Three runtimes at once, in Mission Control
+
+*Manual throughout, and the one pass that needs three accounts or endpoints
+configured at the same time. `parallel_threads.rs` already proves three Threads run
+simultaneously and keep their streams apart, and `app.missioncontrol.dom.test.tsx`
+already proves the mode composes the zones it is made of. What neither can reach is
+three **real** agents, on three real runtimes, being read by one person in one window
+— which is `spec_file.md`'s fourth acceptance criterion in full.*
+
+Run every Thread against the testbed (`./scripts/testbed.sh`). **Never point any of them
+at Tervin's own source**: an agent editing the tree you are testing from makes the
+result unreadable and the mistake unrecoverable.
+
+Three profiles in `agents.toml`, on three different runtimes — Claude Code, Codex, and
+an ACP agent or a local endpoint. The three Threads are deliberately given three
+different endings.
+
+- [ ] Open the palette, type **Mission Control**, and press it. The Agents surface
+      arrives with the Deck on the left and the selected Thread beside it.
+- [ ] Start three Threads, one per profile, without waiting for any of them: the
+      **New Thread** button between each. All three are on screen at once, each with
+      its own runtime named on its row.
+- [ ] Ask the first for something that needs a permission and **deny** it. Ask the
+      second for a long run and **stop it mid-turn**. Let the third finish normally.
+- [ ] While all three are live, the Deck's headings and the top bar agree: the count
+      beside **Agents** is how many are working, and the waiting chip is how many have
+      stopped to ask. Answer the permission and both move together.
+- [ ] The three end in three different groups — **Failed** for the interrupted one,
+      **Done** for the one that finished, and the denied one back under **Working** or
+      **Done** depending on what it did next. No Thread is filed under a heading that
+      describes another Thread's outcome.
+- [ ] Each timeline holds only its own work. Scroll all three: no event from one
+      Thread appears in another, and each names its own runtime and directory.
+- [ ] While a Thread is mid-turn, its composer refuses a second prompt and says why in
+      that runtime's own words. Send is disabled *and* the reason is on screen; a
+      disabled control with no sentence beside it is the defect.
+- [ ] Nothing about the mode widened. There is no third column beside the Deck and the
+      Thread, the divider drags the same list column Review and History use, and
+      dragging it there moves it here.
+- [ ] Switch to **Terminal First** and back. The terminal is unchanged: the inspector
+      is the only agent column beside the well, and the three Threads are still on the
+      Deck when you return.
+- [ ] `git worktree list` in the testbed shows a checkout per Thread. The one you
+      stopped mid-turn is kept if it has uncommitted work in it, and the Thread's own
+      line said so before you stopped it.
 
 ## 8. The permission gate
 

@@ -38,6 +38,12 @@ Each turn is a separate process: the first is `codex exec`, every follow-up is
 context: nothing is held open in between, which is why multi-turn is reported as partial
 rather than supported.
 
+That gap is why the composer asks whether a session *accepts input* rather than whether a
+process is alive. On Codex nothing is alive between turns, and a composer reading liveness
+started a new Thread for every prompt after the first. While a turn is running the Send
+button is disabled and shows the runtime's own reason for refusing, so the one-turn limit
+is read before it is met rather than met as a protocol error.
+
 **Tervin never passes `--dangerously-bypass-approvals-and-sandbox`.** Codex's own sandbox
 is the only thing between an agent and your filesystem here, since Tervin has no gate of
 its own to put in its place. Disabling it to make the integration look smoother would be
@@ -104,6 +110,66 @@ message names the account it ran as, for exactly this reason.
 Nothing is adopted automatically. Discovery reads your aliases by asking your shell to
 list them, and that output is parsed, never executed, so a discovered profile is
 *offered*.
+
+## Where a Thread works
+
+**A Thread gets a git worktree of its own.** That is what lets two agents work in one
+repository at once: they edit different checkouts of the same history, so neither lands
+in the other's files and neither lands in yours. The checkout goes under Tervin's data
+directory — `worktrees/<thread id>` — on a branch named `tervin/` plus the first eight
+characters of the Thread's id, and the agent starts at the same position inside it that
+you opened the project at: a project opened at `repo/crates` gives the Thread
+`<worktree>/crates`.
+
+Two consequences worth knowing before they surprise you:
+
+> **A worktree is checked out at HEAD.** Work you have not committed is not in it. An
+> agent asked about a change you have made but not committed will not find it.
+
+> **A worktree is kept when it holds uncommitted work.** Tervin never passes
+> `--force`, so git's own refusal to remove a checkout with modified or untracked files
+> in it is what stands between a Thread ending and an agent's work being deleted.
+
+The Thread panel says which of the two arrangements a Thread got, under its title, and
+the Deck names the branch on the same line as the directory. Attachments are rebased
+into the worktree where the same path exists there; one that does not exist in the
+checkout is left pointing where it was and named in a notice, rather than being
+rewritten to a path that is not there.
+
+**Sharing your working tree is opt-in, per Thread.** Tick *Share the project directory*
+in the composer before starting one. There is one honest reason to: work in progress
+that is not committed, and is therefore in no worktree. It costs the guarantee above —
+another Thread editing the same files will conflict — so it is asked for each time and
+never remembered.
+
+Some projects cannot have a worktree per Thread, and each case is stated on the Thread
+rather than silently shared:
+
+- the directory is not inside a git repository;
+- the repository has no commits yet, where `git worktree add -b` does not fail but
+  infers `--orphan` and hands back an empty directory containing none of the project;
+- the directory exists in your tree but not in the last commit — untracked, or a build
+  output — so a worktree cut from the repository does not contain it. Tervin undoes the
+  checkout rather than starting the agent at the top of a repository it was not pointed
+  at;
+- git refused, in which case git's own words are the reason shown.
+
+**Ending a Thread is a decision, and it is taken in one place.** **Interrupt** in the
+Thread header stops the turn in flight and leaves the session open for the next prompt;
+⌘. is the same action. **End Thread** shuts the session down and retires the worktree,
+after a confirmation that says in advance what will happen to it. A clean checkout and
+its branch are removed. A dirty one is kept whole — Tervin never passes `--force`, so
+what stands between a Thread ending and an agent's uncommitted work being deleted is
+git's own refusal — and the notice names the path, the branch and how many files are in
+it, because a kept checkout nobody can name is work nobody can get back to.
+
+**Worktrees from earlier sessions are listed, not read.** A worktree kept because it
+held work outlives the process that made it, and Review names those at the top of the
+surface with their branches and paths. It does not open them: the git commands accept a
+checkout this process still holds for a Thread, and accepting one on the strength of its
+branch name would make the shape of a path the check. Remove one with `git worktree
+remove <path>` followed by `git branch -d tervin/<id>`; git refuses both if there is work
+in them, which is the same refusal Tervin relies on.
 
 ## Reading the permission status
 

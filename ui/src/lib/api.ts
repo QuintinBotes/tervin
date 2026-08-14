@@ -369,6 +369,12 @@ export interface Capabilities {
   model_selection: CapabilityLevel;
   remote_execution: CapabilityLevel;
   multi_turn: CapabilityLevel;
+  /**
+   * Whether two turns can be in flight in one session. Every adapter currently says
+   * no, each for its own reason, and the reason is what the composer shows when it
+   * has to refuse a prompt — so a limit is read before it is met.
+   */
+  concurrent_turns: CapabilityLevel;
   interrupt: CapabilityLevel;
 }
 
@@ -649,6 +655,22 @@ export interface ThreadInfo {
   profile_id: string;
   runtime_id: string;
   running: boolean;
+  /**
+   * Whether the next prompt continues this Thread instead of starting a new one.
+   *
+   * Not the same question as `running`, and they disagree on Codex: each turn there is
+   * its own `codex exec resume`, so no process is alive between turns while the session
+   * stays perfectly resumable. The composer keys on this; `running` still answers "is
+   * there something to stop".
+   */
+  accepts_input: boolean;
+  /**
+   * Whether a prompt sent right now would be refused because a turn is in flight.
+   *
+   * Narrower than "the agent is working", which `state` already answers. Claude accepts
+   * a prompt mid-answer — it joins the same stdin — so this stays false there.
+   */
+  turn_active: boolean;
   metadata: SessionMetadata;
   permissions: PermissionState;
   capabilities: Capabilities;
@@ -1004,20 +1026,79 @@ export const fsListDir = (path: string | null) =>
 export const gitStatus = (path?: string) =>
   invoke<RepoStatus | null>("git_status", { path: path ?? null });
 
-export const gitDiff = (mode: DiffMode, path?: string) =>
-  invoke<FileDiff[]>("git_diff", { mode, path: path ?? null });
+/**
+ * The diffs in one working tree.
+ *
+ * `path` is a git pathspec inside that tree; `root` is the tree itself, and defaults to
+ * the project. The second argument exists because a Thread's edits are not in the
+ * project checkout at all — Review points this at the Thread's own worktree, which is
+ * the only reading under which the surface says anything true about an agent's work.
+ * Rust confines it to the project or to a worktree Tervin cut and still holds.
+ */
+export const gitDiff = (mode: DiffMode, path?: string, root?: string) =>
+  invoke<FileDiff[]>("git_diff", { mode, path: path ?? null, root: root ?? null });
 
 export const gitStage = (paths: string[]) => invoke<void>("git_stage", { paths });
 
 export const gitUnstage = (paths: string[]) => invoke<void>("git_unstage", { paths });
 
+/** Stage or revert selected hunks, in the same tree the diff was read from. */
 export const gitApplyHunks = (
   path: string,
   mode: DiffMode,
   hunks: number[],
   reverse: boolean,
   cached: boolean,
-) => invoke<void>("git_apply_hunks", { path, mode, hunks, reverse, cached });
+  root?: string,
+) =>
+  invoke<void>("git_apply_hunks", {
+    path,
+    mode,
+    hunks,
+    reverse,
+    cached,
+    root: root ?? null,
+  });
+
+/** One Thread's recorded claim on one file. */
+export interface ThreadClaim {
+  thread_id: string;
+  runtime_id: string;
+  /** What the runtime calls itself, or its id where this build does not know it. */
+  runtime_name: string;
+  /** RFC3339, when Tervin recorded the change. */
+  ts: string;
+}
+
+/** Who changed one file, and who else did. */
+export interface PathAttribution {
+  /** Repository-relative, the same spelling `gitDiff` uses. */
+  path: string;
+  author: ThreadClaim;
+  /**
+   * Every other Thread that also changed the file, newest first.
+   *
+   * Non-empty is an overlap. Tervin surfaces it and stops: there is nothing here that
+   * merges or resolves two agents' work, and there is not meant to be.
+   */
+  also: ThreadClaim[];
+}
+
+/**
+ * Which Thread changed each file, from the recorded event stream.
+ *
+ * File-level, because that is what the events carry: `patch.applied` has no line
+ * ranges. A file changed some other way — an agent editing through a shell command, a
+ * pane Tervin can only watch — is absent rather than attributed to whichever Thread was
+ * running.
+ *
+ * `root` is the working tree the paths are read against, and must be the one `gitDiff`
+ * was given: a claim recorded inside a Thread's worktree is not a claim about the
+ * project's copy of the same file, and answering as though it were would name a Thread
+ * as the author of an edit it never made to that tree.
+ */
+export const reviewAttribution = (root?: string) =>
+  invoke<PathAttribution[]>("review_attribution", { root: root ?? null });
 
 // ------------------------------------------------------------------ rules
 
@@ -1108,7 +1189,40 @@ export interface ThreadStartRequest {
   permission_mode?: string | null;
   task_title?: string | null;
   resume_id?: string | null;
+  /**
+   * Run in the project's working tree instead of a checkout of this Thread's own.
+   *
+   * Absent means isolated, which is the decision rather than the default: a worktree
+   * per Thread is what lets two agents edit one repository at once. Sharing is asked
+   * for per Thread because it costs that guarantee.
+   */
+  share_worktree?: boolean;
 }
+
+/** The git worktree Tervin cut for one Thread. */
+export interface ThreadWorktree {
+  /** The top of the checkout, as git resolved it. */
+  path: string;
+  /** Where the agent was actually launched — `path` plus the project's own offset. */
+  cwd: string;
+  /** The repository it was cut from. */
+  repo: string;
+  branch: string;
+}
+
+/**
+ * Where a Thread's edits land, and — when they land where everything else does — why.
+ *
+ * Mirrors `ThreadPlacement` in `crates/tervin-app/src/commands.rs`, including the
+ * `kind` tag. Not every project can have a worktree per Thread (no repository, no
+ * commits, a git that refused), and each of those is a value with a reason rather
+ * than a silent fallback: "the agent has a checkout of its own" and "the agent is
+ * editing the files you are looking at" are different situations and the interface
+ * has to be able to say which one is happening.
+ */
+export type ThreadPlacement =
+  | { kind: "isolated"; worktree: ThreadWorktree }
+  | { kind: "shared"; path: string; reason: string };
 
 export interface ThreadStartResponse {
   thread_id: string;
@@ -1116,19 +1230,93 @@ export interface ThreadStartResponse {
   runtime_id: string;
   capabilities: Capabilities;
   permissions: PermissionState;
+  /** Where this Thread's edits go, and the reason when they go into your own tree. */
+  placement: ThreadPlacement;
+  /**
+   * Attachments that do not exist in the Thread's worktree, left pointing where they
+   * were and named here. Pointing an agent at a file that is not there is worse than
+   * pointing it at one it may not open; doing either silently is worse than both.
+   */
+  attachment_notices: string[];
 }
 
 export const threadStart = (request: ThreadStartRequest) =>
   invoke<ThreadStartResponse>("thread_start", { request });
 
+/**
+ * Continue a Thread. Returns a notice per attachment that could not be rebased.
+ *
+ * Same rewrite and same notices as `threadStart`: a file attached to a reply is
+ * pointed at the Thread's own checkout when it exists there, and named when it does
+ * not. A reply that attached a main-tree path to an agent confined to a worktree is
+ * either refused or answered from a copy of the file the agent is not editing, and
+ * neither of those says anything on screen unless this does.
+ */
 export const threadSend = (
   threadId: string,
   content: string,
   attachments: Record<string, unknown>[] = [],
-) => invoke<void>("thread_send", { threadId, content, attachments });
+) => invoke<string[]>("thread_send", { threadId, content, attachments });
 
 export const threadInterrupt = (threadId: string) =>
   invoke<void>("thread_interrupt", { threadId });
+
+/**
+ * What became of a Thread's worktree when the Thread ended.
+ *
+ * Mirrors `WorktreeOutcome` in `crates/tervin-app/src/commands.rs`. Tervin never passes
+ * `--force`, so `kept` is git refusing to throw away uncommitted work and is the reason
+ * this is a value with a path in it rather than a `void`: the checkout that survives has
+ * to be nameable by whoever has to decide about it.
+ */
+export type WorktreeOutcome =
+  | { kind: "none" }
+  | { kind: "removed"; path: string; branch: string }
+  | { kind: "branch_kept"; path: string; branch: string; reason: string }
+  | {
+      kind: "kept";
+      path: string;
+      branch: string;
+      /** Files git reports as changed there; null when git could not be asked again. */
+      uncommitted: number | null;
+      reason: string;
+    };
+
+/**
+ * End a Thread: shut the session down and decide about its worktree.
+ *
+ * Not `threadInterrupt`, which stops the turn in flight and leaves the session open.
+ * This is the one call that retires a checkout, and until something invoked it every
+ * Thread ever started left a worktree and a `tervin/` branch behind for good.
+ */
+export const threadStop = (threadId: string) =>
+  invoke<WorktreeOutcome>("thread_stop", { threadId });
+
+/** A worktree Tervin cut for a Thread and has not removed. */
+export interface KeptWorktree {
+  path: string;
+  branch: string;
+  /**
+   * True while this process still holds the worktree for a Thread.
+   *
+   * It is also exactly what Tervin may read: the git commands accept a directory the
+   * registry holds, so a checkout kept from a previous run is listed here and cannot be
+   * opened in Review. Naming it on the strength of its branch would make the shape of a
+   * path the check.
+   */
+  in_use: boolean;
+  /** Files git reports as changed there; null when git could not be asked. */
+  uncommitted: number | null;
+}
+
+/**
+ * Every Thread worktree the open repository still has on disk.
+ *
+ * Read from git rather than from the registry, so a checkout kept because it held
+ * uncommitted work is still listed after a restart. Never forcing a removal means these
+ * accumulate; this is what makes that visible instead of leaving it to be found.
+ */
+export const threadWorktrees = () => invoke<KeptWorktree[]>("thread_worktrees");
 
 export const threadSetPermissionMode = (threadId: string, mode: string) =>
   invoke<void>("thread_set_permission_mode", { threadId, mode });
@@ -1796,6 +1984,75 @@ export function atPathQuery(
   if (/\s/.test(query)) return null;
   return { at, query };
 }
+
+// ------------------------------------------------------------------ tasks
+
+/**
+ * What kind of background work a task is.
+ *
+ * A closed set on both sides: `tervin_core::task::TaskKind` gains a variant together
+ * with the code that produces one, so a kind arriving here that this union does not
+ * name means the host is newer than the interface rather than that a task was
+ * mis-typed.
+ */
+export type TaskKind = "project_index" | "history_retention";
+
+export type TaskState = "running" | "succeeded" | "failed" | "cancelled";
+
+/**
+ * How much a task has done, as its source counts it.
+ *
+ * A count and the word for what was counted, and **no total** — the absence is the
+ * whole reason the type exists, and the argument for it is in
+ * `crates/tervin-core/src/task.rs`. Nothing on this side may divide by anything to
+ * turn it into a fraction, because there is no denominator to divide by: a bar drawn
+ * from an invented one is a picture of a number Tervin does not have.
+ */
+export interface TaskProgress {
+  done: number;
+  /** `files`, `events`. The source's own word, already plural and lower case. */
+  unit: string;
+}
+
+/** One unit of background work. `tervin_core::task::Task`. */
+export interface Task {
+  id: string;
+  kind: TaskKind;
+  /** One line naming this work: which project was indexed, not "Indexing". */
+  title: string;
+  state: TaskState;
+  started_at: string;
+  /** Absent for exactly as long as it is running. */
+  ended_at?: string | null;
+  /** Why a failure failed, or the caveat on a success that was not complete. */
+  detail?: string | null;
+  /**
+   * The count the source reported, where it reported one.
+   *
+   * Absent rather than zero for a task whose source counted nothing — the host skips
+   * the field rather than sending a `0`, because a zero would be a measurement and it
+   * would be wrong. A row with no progress draws no progress.
+   */
+  progress?: TaskProgress | null;
+}
+
+/**
+ * Background work this session, newest first.
+ *
+ * Read once when the workspace mounts, because the two producers Tervin has both run
+ * before there is a window to announce to: the startup index walk and the retention
+ * prune are finished and in this list before `task://changed` can carry anything.
+ */
+export const tasksList = () => invoke<Task[]>("tasks_list");
+
+/**
+ * Where a task change arrives, carrying the whole task each time.
+ *
+ * One event for started, finished and everything between — `tasks.rs` explains why
+ * that is one name rather than a pair — so a listener that re-renders from the
+ * payload cannot end up showing half an update.
+ */
+export const TASK_EVENT = "task://changed";
 
 // -------------------------------------------------------------- ui logging
 

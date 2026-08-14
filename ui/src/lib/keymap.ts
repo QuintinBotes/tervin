@@ -174,7 +174,11 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "thread.new", label: "New Thread", keys: "mod+shift+i", when: "global" },
   { id: "agent.profile", label: "Switch agent profile", keys: "mod+shift+p", when: "global" },
   { id: "agent.approve", label: "Approve pending request", keys: "mod+shift+a", when: "global" },
-  { id: "agent.stop", label: "Stop Thread", keys: "mod+.", when: "global" },
+  // "Interrupt", not "Stop Thread", because that is what it does: the turn in flight is
+  // cancelled and the session stays open for the next prompt. Ending a Thread also
+  // decides what happens to the worktree it was editing, which is not a decision a
+  // chord should take on a keystroke — it is a button, and it confirms.
+  { id: "agent.stop", label: "Interrupt the current turn", keys: "mod+.", when: "global" },
   { id: "agent.mode", label: "Cycle agent mode", keys: "shift+tab", when: "composer" },
   { id: "composer.send", label: "Send to agent", keys: "mod+enter", when: "composer" },
 

@@ -28,15 +28,17 @@ pub mod events;
 pub mod ids;
 pub mod paths;
 pub mod risk;
+pub mod task;
 pub mod thread;
 
 pub use capability::{Capabilities, CapabilityLevel, Tier};
 pub use events::{EventPayload, Link, RawRef, TervinEvent};
 pub use ids::{
     ArtifactId, BlockId, DiagnosticId, EventId, PaneId, ProjectId, RequestId, SessionId, TabId,
-    ThreadId, WorkspaceId,
+    TaskId, ThreadId, WorkspaceId,
 };
 pub use risk::{RiskAssessment, RiskCategory, RiskLevel};
+pub use task::{Task, TaskKind, TaskProgress, TaskState};
 pub use thread::{AgentIdentity, ThreadState};
 
 /// Wall-clock instant used across every module, so timeline ordering is

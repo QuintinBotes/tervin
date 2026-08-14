@@ -259,6 +259,25 @@ pub struct Worktree {
     pub head_sha: Option<String>,
     pub is_current: bool,
     pub locked: bool,
+    /// True when the worktree's branch has no commit yet, so the directory is
+    /// empty and holds none of the project.
+    ///
+    /// This is not a rare corner. `git worktree add -b` in a repository with no
+    /// commits does not fail: git infers `--orphan` and hands back an empty
+    /// checkout. Handing that to an agent as if it were a copy of the project is
+    /// exactly the kind of claim Tervin does not make, so the state is carried
+    /// rather than smoothed over.
+    pub unborn: bool,
+}
+
+/// Whether git's object id stands for "no commit".
+///
+/// `worktree list --porcelain` prints an all-zero id for an unborn branch. The
+/// test is "every character is zero" rather than a comparison against forty
+/// zeros because a SHA-256 repository prints sixty-four of them, and both spell
+/// the same absent commit.
+pub(crate) fn is_null_oid(sha: &str) -> bool {
+    !sha.is_empty() && sha.chars().all(|c| c == '0')
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

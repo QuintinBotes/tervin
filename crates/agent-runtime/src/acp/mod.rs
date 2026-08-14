@@ -239,6 +239,13 @@ impl AcpRuntime {
                  session.",
             ),
             multi_turn: CapabilityLevel::Supported,
+            // Said before it is hit rather than discovered by hitting it: this is
+            // the refusal in `AcpSession::send_input`, in words.
+            concurrent_turns: CapabilityLevel::unsupported(
+                "ACP runs one turn at a time. A prompt sent while the agent is working \
+                 is refused rather than queued, because queuing would reorder the \
+                 conversation. Interrupt it first, or start a second Thread.",
+            ),
             interrupt: CapabilityLevel::Supported,
         }
     }
@@ -1120,6 +1127,14 @@ impl AgentSession for AcpSession {
 
     fn is_running(&self) -> bool {
         self.conn.shared.running.load(Ordering::SeqCst)
+    }
+
+    /// The same flag `send_input` refuses on, so the limit can be stated before it is hit.
+    ///
+    /// `accepts_input` keeps the trait's default: the session is the process, and a busy
+    /// agent still owns the next prompt — it just wants the current turn interrupted first.
+    fn turn_active(&self) -> bool {
+        self.conn.shared.turn_active.load(Ordering::SeqCst)
     }
 
     async fn shutdown(&self) -> Result<()> {

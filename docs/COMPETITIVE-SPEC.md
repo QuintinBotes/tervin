@@ -226,9 +226,15 @@ way.
   that carry context to a suggested next agent.
 - **Cursor** has cloud agents alongside local ones.
 
-**The gap that matters most:** Tervin speaks ACP to *one* agent at a time. Zed runs several
-**in parallel, in one window, with a thread each**. Tervin has the Threads model and the Deck
-to do this and does not yet do it. **§4.1.**
+**The gap that mattered most, and what closed it:** Tervin spoke ACP to *one* agent at a
+time; Zed runs several **in parallel, in one window, with a thread each**. Tervin now runs N
+Threads at once. `crates/agent-runtime/tests/parallel_threads.rs` holds three of them at a
+filesystem barrier in the middle of their turns — two ACP agents over real pipes and a local
+endpoint over real chunked SSE — and reads each stream back carrying its own thread id and
+neither of the other two. What no runtime does is a *second turn inside one Thread*:
+`Capabilities::concurrent_turns` is `Unsupported` on all four with each one's own reason, and
+where a runtime refuses the composer shows that reason rather than a control that is disabled
+and silent. **§4.1.**
 
 **AGENTS.md** is read by 30+ tools and adopted in 60,000+ repositories. Tervin does not read
 it. **§4.2: small work, real interoperability.**
@@ -651,19 +657,65 @@ together, and it never lies about which of them did what.**
 model, the Deck and the capability system to do this better, because it can also say what each
 agent is *allowed* to do.
 
-*Specification:*
-- N concurrent Threads, each with its own runtime, model and permission state.
-- The Deck becomes the primary surface: one row per Thread with state, current action, cost,
-  and whether Tervin can gate it.
-- **Per-Thread worktree isolation.** Two agents editing one working tree is the fastest way to
-  produce a mess neither of them understands. Each Thread gets a git worktree by default;
-  sharing one is opt-in and labelled.
-- Review aggregates diffs across Threads and attributes every change to the Thread that made
-  it, with the Block that produced it linked.
-- A conflict between two Threads' edits is surfaced as a conflict, not silently resolved.
+*Specification, and where each line of it now stands:*
+- **N concurrent Threads, each with its own runtime, model and permission state.** Built. The
+  limit that turned out to be real is per Thread rather than per workspace, and it is
+  declared rather than discovered: **no runtime runs two turns of one Thread at once**, and
+  `Capabilities::concurrent_turns` is `Unsupported` on all four with the reason taken from
+  each one's own code — ACP would reorder the conversation, `codex exec` holds nothing open
+  between turns so a second would be two processes resuming one thread, and the local
+  endpoint would send a history missing the reply it is answering. Claude is the one that
+  does not refuse: a prompt sent mid-answer is written onto the same input stream, where it
+  joins the conversation instead of running beside it. Where a runtime does refuse, the
+  composer's Send is disabled *and* that runtime's sentence is on screen above it.
+- **The Deck becomes the primary surface: one row per Thread with state, current action, cost,
+  and whether Tervin can gate it.** Built except the cost column. A row carries the state
+  group, the last event, the runtime, the Thread's branch or `shared tree`, `· observed`
+  where the state is something Tervin saw rather than gated, and `provider-gated` where the
+  runtime gates its own tool calls. Cost is in the status rail for the Thread being read, and
+  only where that runtime reported one — a Deck column that was blank for every runtime that
+  prices nothing would say less than the rail does.
+- **Per-Thread worktree isolation.** Built, by default, with the end of life decided rather
+  than left open: a clean worktree is removed and its branch deleted, a worktree with
+  uncommitted work is kept whole and reported with git's own words for the refusal, and
+  `--force` appears nowhere in the application. **End Thread** in the Thread header is what
+  takes that decision, confirmed and with the outcome named — the decision was implemented
+  and reachable from nothing for a while, which is the same as not having it. Sharing the
+  project directory is opt-in per Thread and labelled on the Thread's own line, along with
+  what stopping it will do.
+- **Review aggregates diffs across Threads and attributes every change to the Thread that made
+  it, with the Block that produced it linked.** Attribution is built and is **file-level, not
+  region-level** — `patch.applied` and `file.changed` name a path and not a span — and every
+  claim drawn on the surface says so in place. The link to the Block that produced it is not
+  built. **"Aggregates" overstates what is there**: Review shows one working tree at a time
+  and the tree is chosen — the project's, or the checkout a running Thread is editing — with
+  the diff, the attribution and the hunk that gets staged all following that choice. Two
+  Threads' diffs are not merged into one list, and the ordinary consequence of that is stated
+  where it happens: a change a Thread made in its own worktree is not attributed to the same
+  relative path in the project tree, because that is a different file. A worktree kept from an
+  earlier session is named on the surface with its branch and path and is not readable, since
+  what the git commands accept is a checkout this process still holds.
+- **A conflict between two Threads' edits is surfaced as a conflict, not silently resolved.**
+  Overlap is surfaced — "Also changed by Codex in thread 91b7. Tervin does not merge these."
+  — and no control anywhere on the surface merges, resolves, or picks a side. What is
+  surfaced is two Threads claiming one file, which is a weaker statement than two Threads
+  claiming one region, and it is written that way wherever it is drawn.
+
+**Background work is a task, not a Thread**, and the Deck's last group holds it. `TaskKind`
+has exactly the two kinds that have a producer today — the project index walk and the history
+retention prune — and a row draws a count only where its source reported one, with no bar,
+no spinner and no total: neither producer can be asked how far through it is. **A workflow is
+not among them**, because spec 06 has not run and a `Workflow` variant would be a row
+describing something that cannot happen yet.
+
+**The mode that puts all of this in one window is Mission Control**, and it is the Agents
+surface with no inspector beside it rather than a fourth design: the same two columns, at the
+same shared list width, as Review and History. That is what stops it becoming a second
+workspace, and `ui/src/app.missioncontrol.dom.test.tsx` is what holds it there.
 
 *Why Tervin can do this better than an editor:* the terminal is where the commands actually
-run, so attribution is a fact rather than an inference.
+run, so attribution is a fact rather than an inference. The qualification the build added is
+that it is a fact about a *file*, and the surfaces say which.
 
 ### 4.2 Read what the ecosystem already writes
 `P1.` **Discovery and reporting are now built** (`crates/agent-runtime/src/instructions.rs`,

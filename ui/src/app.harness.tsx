@@ -105,6 +105,9 @@ export function resetWorkspace(): void {
     recordingBinding: null,
     threads: {},
     activeThreadId: null,
+    // Background work left behind by one test would draw a group in the next one's
+    // Deck and a slot in its rail, from a host neither test spoke to.
+    tasks: [],
     appearance: DEFAULT_APPEARANCE,
     // An observation left behind by one test would decide which half of a theme pair
     // the next one paints with, from a system setting the next test never mentions.

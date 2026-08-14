@@ -443,6 +443,34 @@ pub trait AgentSession: Send + Sync {
     /// True while the underlying process is alive.
     fn is_running(&self) -> bool;
 
+    /// True when another prompt belongs to *this* session rather than to a new Thread.
+    ///
+    /// Separate from `is_running` because the two only coincide for a runtime whose
+    /// session is a process held open for the whole conversation. Codex's is not: each
+    /// turn is its own `codex exec resume`, so `is_running` is false for the entire gap
+    /// between two turns of a perfectly resumable session. A composer that asked
+    /// `is_running` there started a *new* Thread for every prompt after the first, and
+    /// the Deck filled with one-turn Threads that each looked like separate work.
+    ///
+    /// The default is liveness, which is the right answer wherever the session is the
+    /// process.
+    fn accepts_input(&self) -> bool {
+        self.is_running()
+    }
+
+    /// True when one turn is in flight *and* a second prompt would be refused for it.
+    ///
+    /// This is the narrow question "would `send_input` refuse right now", not the broad
+    /// one "is the agent working" — `ThreadState` answers that from the event stream,
+    /// and the two differ on purpose. Claude has no turn boundary of its own: a prompt
+    /// sent mid-answer is written onto the same stdin and joins the conversation, so
+    /// nothing is refused and this stays false while the agent works. The runtimes that
+    /// do refuse report it here, so the limit can be shown before it is met instead of
+    /// arriving as a protocol error after.
+    fn turn_active(&self) -> bool {
+        false
+    }
+
     /// The raw payloads behind this session's events, if the runtime keeps them.
     ///
     /// Handed out once, like the event stream, because there is one consumer. Events

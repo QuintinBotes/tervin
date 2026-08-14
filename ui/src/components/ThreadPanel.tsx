@@ -23,7 +23,8 @@ import {
   type EditResult,
   type VimMode,
 } from "../lib/editing";
-import { borderForKind, threadStatus } from "../lib/threadstate";
+import { borderForKind, deckGroup, threadStatus } from "../lib/threadstate";
+import { placementNote } from "../lib/placement";
 import { PathComplete } from "./PathComplete";
 
 export function ThreadPanel() {
@@ -32,6 +33,15 @@ export function ThreadPanel() {
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [showReasoning, setShowReasoning] = useState(false);
+  /**
+   * Whether the next Thread edits the project's tree instead of a worktree of its own.
+   *
+   * Component state, and it resets, which is the intent: sharing costs the isolation
+   * that lets two agents work at once, so it is answered per Thread rather than
+   * inherited by every Thread started after it. There is one honest reason to ask for
+   * it — work in progress that is not committed, and therefore is in no worktree.
+   */
+  const [shareWorktree, setShareWorktree] = useState(false);
   const editMode = s.appearance.composerMode;
   // A session someone started in a pane. Tervin observes it and cannot drive it, so
   // there is nothing for a composer to do.
@@ -105,16 +115,45 @@ export function ThreadPanel() {
       ? `${requestedModel} → ${resolvedModel}`
       : (resolvedModel ?? (requestedModel || null));
 
+  /**
+   * Would a prompt sent right now be refused because a turn is in flight?
+   *
+   * Narrower than "the agent is working" — Claude accepts a prompt mid-answer, because
+   * it joins the same stdin — so this is the runtime's own answer and not a guess from
+   * the Thread's state.
+   */
+  const turnActive = thread?.info?.turn_active === true;
+
   // Poll live session facts while a Thread is working. Metadata such as cost and
   // MCP state is push-free on the runtime side, so it is pulled at a low rate
   // rather than on every event.
+  //
+  // The second half of the condition — keep asking while the runtime still says a turn
+  // is in flight — is what makes the composer usable for a second prompt. `turn_active`
+  // is what disables Send, and every adapter clears it within microseconds of the event
+  // that takes the Thread out of the working set: ACP stores `false` and then emits
+  // `turn_ended`, the local endpoint emits `AwaitingInput` and then stores `false`. A
+  // guard on `thread.state` alone therefore tears the interval down while the last
+  // answer read is still `true`, and nothing ever corrects it — so every later prompt
+  // was refused, with an amber line quoting the runtime's turn limit at an idle session.
+  // Polling until the flag itself clears makes the reading settle regardless of which
+  // side of the event the adapter clears it on.
   useEffect(() => {
-    if (!thread || !["starting", "understanding", "planning", "reading", "editing", "executing", "testing"].includes(thread.state))
-      return;
+    if (!thread) return;
+    // `deckGroup` rather than a list written here, for the reason the module says: the
+    // partition was four hand-written copies once, and this was a fifth — it left
+    // `waiting_for_external_tool` out, which is the one working state whose whole
+    // character is that it lasts.
+    const working = deckGroup(thread.state) === "working";
+    if (!working && !turnActive) return;
+    // Asked once immediately as well: when this re-runs because the turn just ended,
+    // the answer that re-enables the composer is already true on the Rust side, and
+    // waiting a whole interval for it is a second of a dead Send button.
+    void s.refreshThreadInfo(thread.id);
     const id = setInterval(() => void s.refreshThreadInfo(thread.id), 1500);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thread?.id, thread?.state]);
+  }, [thread?.id, thread?.state, turnActive]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
@@ -189,9 +228,23 @@ export function ThreadPanel() {
     return out;
   }, [visible]);
 
+  /**
+   * Does the next prompt belong to this Thread, or does it start a new one?
+   *
+   * `accepts_input` rather than `running`, and the difference is not cosmetic. On Codex
+   * each turn is its own `codex exec resume`, so nothing is alive between turns and
+   * `running` is false the whole time the session is perfectly resumable. Keyed on
+   * `running`, every prompt after the first started a *new* Thread, and one piece of
+   * work arrived in the Deck as a row of unrelated one-turn Threads.
+   */
+  const continuesThread = thread?.info?.accepts_input === true;
+
   async function send() {
     const text = prompt.trim();
     if (!text || busy) return;
+    // The same guard the Send button applies, because ⌘⏎ reaches here without it and a
+    // prompt typed into a busy session comes back as a protocol error.
+    if (turnActive) return;
     setBusy(true);
     try {
       // Anything staged from the terminal, plus every `@path` written in the
@@ -202,8 +255,12 @@ export function ThreadPanel() {
         ...referenced.map((path) => ({ kind: "file", path })),
       ];
 
-      if (thread && thread.info?.running) {
-        await api.threadSend(thread.id, text, attachments);
+      if (thread && continuesThread) {
+        // Same notices as a Thread's first prompt, for the same reason: an attachment
+        // that is not in the Thread's worktree was left pointing where it was, and the
+        // agent will not mention it.
+        const notices = await api.threadSend(thread.id, text, attachments);
+        for (const notice of notices) s.pushNotice(notice);
         s.clearAttachments();
       } else {
         const started = await api.threadStart({
@@ -226,6 +283,9 @@ export function ThreadPanel() {
           // mode chosen after the fact cannot produce one.
           permission_mode: s.activeMode || null,
           task_title: text.slice(0, 80),
+          // Asked for per Thread, never remembered. Off means a worktree of this
+          // Thread's own, which is what keeps a second agent out of these files.
+          share_worktree: shareWorktree,
         });
         s.clearAttachments();
         s.upsertThread({
@@ -238,7 +298,14 @@ export function ThreadPanel() {
           capabilities: started.capabilities,
           permissions: started.permissions,
           info: null,
+          // Where its edits land, so the header and the Deck can say so from the
+          // moment it starts rather than after the runtime first reports a directory.
+          placement: started.placement,
         });
+        // An attachment that is not in the Thread's worktree was left pointing where it
+        // was rather than rewritten to somewhere it is not. Tervin knows that at start
+        // and the agent will not mention it, so it is said here or nowhere.
+        for (const notice of started.attachment_notices) s.pushNotice(notice);
         s.setActiveThread(started.thread_id);
         void s.refreshThreadInfo(started.thread_id);
       }
@@ -252,6 +319,24 @@ export function ThreadPanel() {
 
   const caps = thread?.capabilities;
   const perms = thread?.permissions;
+  /**
+   * Why the composer is refusing, in the runtime's own words.
+   *
+   * Taken from `concurrent_turns` rather than written here: every adapter refuses for a
+   * different cause and names a different way out — ACP would reorder the conversation,
+   * the local endpoint would send a history missing the reply it answers, Codex would
+   * be two processes resuming one thread. A sentence written in this file would be
+   * wrong for three of them, and a disabled button with no sentence at all is worse
+   * than either.
+   *
+   * Every adapter carries a reason today. The fallback exists for the one that stops
+   * doing so: not knowing why is a thing to say, not a thing to go quiet about.
+   */
+  const turnLimit = !turnActive
+    ? null
+    : caps?.concurrent_turns && "reason" in caps.concurrent_turns
+      ? caps.concurrent_turns.reason
+      : "This runtime reports a turn already in flight. It did not say why a second is refused.";
   // The same derivation the Deck, the Plan surface and the status rail call, so the
   // header cannot disagree with any of them about what this Thread is doing.
   const status = thread ? threadStatus(thread, s.pendingApprovals) : null;
@@ -270,6 +355,16 @@ export function ThreadPanel() {
    */
   const nextCwd = s.activeCwd ?? focusedCwd ?? s.environment?.project_root ?? null;
   const threadCwd = thread?.info?.metadata?.cwd ?? (thread ? null : nextCwd);
+
+  /**
+   * And what that directory *is* — a checkout of this Thread's own, or your tree.
+   *
+   * The line above says where; this says what it means, which is the half that is
+   * otherwise found out afterwards. Both sides are passed in: what Tervin did with the
+   * Thread, and what the runtime says it is doing, so a disagreement between them is
+   * reported rather than smoothed over.
+   */
+  const placement = placementNote(thread?.placement, thread?.info?.metadata?.cwd);
 
   return (
     // `width: 100%` and `minWidth: 0` are load-bearing: this renders as a flex item,
@@ -315,10 +410,19 @@ export function ThreadPanel() {
               <button
                 className="btn btn-danger"
                 onClick={() => void api.threadInterrupt(thread.id).catch(() => {})}
-                title="Stop this Thread"
+                title="Stop the turn in flight. The session stays open and can be given another prompt."
               >
-                Stop
+                Interrupt
               </button>
+            )}
+            {/* The other half, and until it existed nothing in the product ever ended a
+                Thread: every session stayed in the registry and every worktree Tervin
+                cut stayed on disk with its `tervin/` branch, for good. Shown whenever
+                there is a session to end — including one holding no process between
+                turns, which is Codex's normal resting state and the case where "just
+                interrupt it" ends nothing at all. */}
+            {thread.info && (thread.info.running || thread.info.accepts_input) && (
+              <EndThreadButton threadId={thread.id} />
             )}
             <HandoffButton threadId={thread.id} />
           </>
@@ -334,6 +438,25 @@ export function ThreadPanel() {
           </span>
         )}
       </div>
+
+      {/* What that directory is, and what stopping the Thread will do to it.
+          Its own line under the header rather than inside it: the header's columns
+          truncate, and a sentence that says uncommitted work is kept is worth
+          nothing as "Uncommitted changes are ke…". Absent, rather than reassuring,
+          for a Thread Tervin did not start — there is no placement to report. */}
+      {placement && (
+        <div
+          className="meta selectable"
+          data-testid="thread-placement"
+          style={{
+            padding: "var(--sp-1) var(--sp-3)",
+            borderBottom: "1px solid var(--tervin-line)",
+            flex: "none",
+          }}
+        >
+          {placement.claim} <span className="dim">{placement.detail}</span>
+        </div>
+      )}
 
       {/* Timeline. */}
       <div
@@ -433,6 +556,22 @@ export function ThreadPanel() {
               Claude Code offers four, an ACP agent offers whatever it defines, and
               a control offering a mode the agent would reject is worse than none. */}
           {thread && <ModePicker thread={thread} />}
+
+          {/* The exception to worktree isolation, asked for rather than offered as a
+              mode. Beside the pickers because it is a launch flag like they are, and
+              always reachable for the reason they are: the moment you want it is
+              usually the moment you are watching a Thread that needed it. */}
+          <label className="meta row" style={{ gap: "var(--sp-1)", cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={shareWorktree}
+              onChange={(e) => setShareWorktree(e.target.checked)}
+              title={`A Thread gets a git worktree of its own by default, which is what keeps two agents out of each other's files. Sharing gives it the directory you are working in: the one reason to is work in progress that is not committed, and is therefore in no worktree.${
+                continuesThread ? " Applies to the next Thread, not the one running." : ""
+              }`}
+            />
+            <span>Share the project directory</span>
+          </label>
 
           {/* Only shown in vim mode, and only because the mode changes what every
               keystroke means — an invisible modal state is the one thing worse than
@@ -602,7 +741,7 @@ export function ThreadPanel() {
             // because rebinding it changes nothing, and a `keysFor` lookup would print
             // whatever it had been rebound to and be wrong.
             placeholder={
-              thread?.info?.running
+              continuesThread
                 ? "Reply to the agent…  @ attaches a file"
                 : "Describe a task. @ attaches a file, ⌘⏎ sends."
             }
@@ -630,6 +769,18 @@ export function ThreadPanel() {
           </div>
         )}
 
+        {/* The refusal is shown next to the control it disables, before the control is
+            reached. A disabled button on its own is a silent no. */}
+        {turnLimit && (
+          <div
+            className="meta tone-amber"
+            data-testid="thread-turn-limit"
+            style={{ marginTop: "var(--sp-2)" }}
+          >
+            {turnLimit}
+          </div>
+        )}
+
         <div className="row" style={{ marginTop: "var(--sp-2)" }}>
           <span className="meta truncate grow" data-testid="thread-profile-line">
             {profile ? `${profile.name} · ${profile.runtime_id}` : "No agent profile configured"}
@@ -642,9 +793,9 @@ export function ThreadPanel() {
             className="btn btn-primary"
             data-testid="thread-send"
             onClick={() => void send()}
-            disabled={busy || !prompt.trim()}
+            disabled={busy || turnActive || !prompt.trim()}
           >
-            {busy ? "Working…" : thread?.info?.running ? "Send" : "Start Thread"}
+            {busy ? "Working…" : continuesThread ? "Send" : "Start Thread"}
           </button>
         </div>
       </div>
@@ -1029,6 +1180,93 @@ function ModePicker({ thread }: { thread: ThreadView }) {
  * is loaded into the composer rather than sent, because the user picks who receives it
  * — and should see what is being shared before it goes anywhere.
  */
+/**
+ * End a Thread, and say what happened to the checkout it was working in.
+ *
+ * Confirmed rather than immediate, because it shuts down a running agent — and the
+ * confirmation states the outcome in advance, since "uncommitted work is kept" is
+ * exactly what someone needs to know *before* the click rather than after.
+ *
+ * The outcome is read out because it is a decision, not a formality. A clean worktree
+ * and its branch are gone; a dirty one survives whole, and then the path is the only way
+ * back to the work in it. Tervin never passes `--force`, so a kept worktree is git
+ * refusing to destroy an agent's uncommitted changes, and the sentence says so.
+ */
+function EndThreadButton({ threadId }: { threadId: string }) {
+  const s = useWorkspace();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  if (!confirming) {
+    return (
+      <button
+        className="btn"
+        data-testid="thread-end"
+        title="Shut this session down and decide what happens to its worktree"
+        onClick={() => setConfirming(true)}
+      >
+        End Thread
+      </button>
+    );
+  }
+
+  return (
+    <>
+      <span className="meta tone-amber">
+        End it? Uncommitted work in its worktree is kept.
+      </span>
+      <button
+        className="btn btn-danger"
+        data-testid="thread-end-confirm"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void api
+            .threadStop(threadId)
+            .then((outcome) => {
+              s.pushNotice(describeOutcome(outcome));
+              // The registry no longer holds this session, so `thread_info` now answers
+              // null — which is what clears the composer's reading of a session that has
+              // ended rather than leaving it asserting a turn on a dead Thread.
+              void s.refreshThreadInfo(threadId);
+            })
+            .catch((e) => s.pushNotice(describeError(e)))
+            .finally(() => {
+              setBusy(false);
+              setConfirming(false);
+            });
+        }}
+      >
+        {busy ? "Ending…" : "End Thread"}
+      </button>
+      <button className="btn btn-ghost" onClick={() => setConfirming(false)}>
+        Cancel
+      </button>
+    </>
+  );
+}
+
+/** What became of the worktree, in one sentence a reader can act on. */
+function describeOutcome(outcome: api.WorktreeOutcome): string {
+  switch (outcome.kind) {
+    case "none":
+      return "Thread ended. It had no worktree of its own, so nothing was removed.";
+    case "removed":
+      return `Thread ended. Its worktree was clean, so ${outcome.path} and the branch ${outcome.branch} are gone.`;
+    case "branch_kept":
+      // The commits are the point: `git branch -d` refuses a branch whose work is on no
+      // other branch, and naming the branch is what makes that work reachable again.
+      return `Thread ended. ${outcome.path} was removed; the branch ${outcome.branch} was kept because git would not delete it (${outcome.reason}).`;
+    case "kept":
+      return (
+        `Thread ended. Its worktree ${outcome.path} was kept whole` +
+        (outcome.uncommitted === null
+          ? ` on branch ${outcome.branch}: ${outcome.reason}`
+          : ` on branch ${outcome.branch} with ${outcome.uncommitted} uncommitted file(s): ${outcome.reason}`)
+      );
+  }
+}
+
 function HandoffButton({ threadId }: { threadId: string }) {
   const s = useWorkspace();
   const [busy, setBusy] = useState(false);

@@ -9,15 +9,53 @@
  *
  * Reverting is a destructive edit to the working tree, so it is confirmed and
  * always states the rollback path — never applied on a single click.
+ *
+ * **Which tree is a question this surface has to ask.** A Thread gets a worktree of its
+ * own by default, so the checkout an agent edits is not the project's, and Review read
+ * only the project's. The result was the surface whose whole job is showing what an
+ * agent changed drawing an empty list under a sentence promising that agent edits would
+ * appear in it, with nothing on screen saying the edits were in another checkout. So the
+ * tree is chosen here and travels with every call — the diff, the attribution, and the
+ * hunk that gets staged, because a hunk applied to the tree the diff did *not* come from
+ * is the one failure git would happily accept.
+ *
+ * What can be chosen is what Rust will read: a worktree this process still holds for a
+ * Thread. One kept from an earlier run is on disk and in no registry, so it is named as
+ * a leftover rather than offered — the confinement is the registry and not the shape of
+ * the path, and this surface does not get to argue with it.
  */
 
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 
+/**
+ * How many leftover worktrees are listed by path before the rest become a count.
+ *
+ * Six is two more than anyone has open Threads at once, so the ordinary case lists
+ * every one of them; past that the list stops being read and the number is the
+ * information. Nothing is unreachable beyond it — `git worktree list` in the project
+ * prints the whole set, and the line below says so.
+ */
+const LISTED_LEFTOVERS = 6;
+
 export function ReviewPanel() {
   const s = useWorkspace();
   const [mode, setMode] = useState<api.DiffMode>("working_tree");
+  /**
+   * The working tree being reviewed: a Thread's worktree, or `null` for the project's.
+   *
+   * Local, like the scope beside it, and for the same reason: it is about one visit to
+   * this surface. It is also not a preference to remember — a worktree is gone once its
+   * Thread ends clean, and restoring a selection that names a directory that no longer
+   * exists would open Review on an error.
+   */
+  const [root, setRoot] = useState<string | null>(null);
+  /**
+   * Thread worktrees still on disk. `null` is "not read", which is not "there are none":
+   * a failed call must not draw the sentence that says nothing accumulated.
+   */
+  const [worktrees, setWorktrees] = useState<api.KeptWorktree[] | null>(null);
   // The rendering choice is the store's, not this component's. Everything else here is
   // about one visit to the surface — which scope is showing, which file is selected —
   // and is meant to be forgotten on the way out; how someone reads a diff is not.
@@ -29,11 +67,15 @@ export function ReviewPanel() {
   // mount showing the first file in the list instead of the one that was clicked.
   const selected = s.reviewFile;
   const [loading, setLoading] = useState(false);
+  // `null` is "not read", which is not the same as "nothing is attributed" and must not
+  // render as it: a failed call that drew "no Thread reported changing this file" under
+  // every path would be a claim Tervin never checked.
+  const [attribution, setAttribution] = useState<api.PathAttribution[] | null>(null);
 
   async function load() {
     setLoading(true);
     try {
-      let next = await api.gitDiff(mode);
+      let next = await api.gitDiff(mode, undefined, root ?? undefined);
       // Read when the answer arrives rather than from the closure this started in: the
       // selection can be made while the call is in flight — by the inspector, or by a
       // click on the tree — and a stale copy would overwrite it with the first file.
@@ -44,7 +86,7 @@ export function ReviewPanel() {
         // listing is bounded, and a file can change between the status read and this one.
         // Falling straight through to `next[0]` is what made that promise a lie — Review
         // opened someone else's diff and said nothing.
-        const one = await api.gitDiff(mode, current);
+        const one = await api.gitDiff(mode, current, root ?? undefined);
         if (one.length > 0) {
           next = [...next, ...one];
         } else {
@@ -66,14 +108,53 @@ export function ReviewPanel() {
     } finally {
       setLoading(false);
     }
+
+    // Its own call and its own failure: a diff Tervin can show but cannot attribute is
+    // still worth showing, and the reverse is not true.
+    try {
+      // The same tree the diff came from. A claim recorded inside one checkout is not a
+      // claim about another checkout's copy of the same file.
+      setAttribution(await api.reviewAttribution(root ?? undefined));
+    } catch (e) {
+      setAttribution(null);
+      s.pushNotice(describeError(e));
+    }
+
+    // Third call, third failure: which trees exist is what the scope picker offers and
+    // what the leftovers line reports, and neither is a reason to withhold a diff.
+    try {
+      setWorktrees(await api.threadWorktrees());
+    } catch (e) {
+      setWorktrees(null);
+      s.pushNotice(describeError(e));
+    }
   }
 
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode]);
+  }, [mode, root]);
 
   const active = diffs.find((d) => d.path === selected);
+  // Split on what Tervin may actually read. `in_use` is the registry answering, which is
+  // the same check Rust applies to the directory — so an option that is offered is an
+  // option that works, and the rest are stated instead of being offered and refused.
+  const readable = (worktrees ?? []).filter((w) => w.in_use);
+  const leftovers = (worktrees ?? []).filter((w) => !w.in_use);
+  const chosen = readable.find((w) => w.path === root) ?? null;
+
+  // A tree stops being readable the moment its Thread ends: the registry is what the git
+  // commands accept, and a Thread that ended clean took the checkout with it. Said and
+  // stepped back rather than left pointing at a directory every call now refuses, which
+  // would read as Review breaking rather than as the Thread having finished.
+  useEffect(() => {
+    if (!root || worktrees === null || chosen) return;
+    setRoot(null);
+    s.pushNotice(
+      "That Thread's worktree is no longer open. Review is showing the project tree.",
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [root, worktrees, chosen]);
 
   return (
     // `width: 100%` and `minWidth: 0` are load-bearing: this renders as a flex item,
@@ -94,6 +175,32 @@ export function ReviewPanel() {
           <option value="unstaged">Unstaged</option>
           <option value="staged">Staged</option>
         </select>
+        {/* Only when there is a second tree to choose. A picker with one option is a
+            control that says nothing, and the empty state below says what the project
+            tree is showing anyway. */}
+        {readable.length > 0 && (
+          <select
+            value={root ?? ""}
+            onChange={(e) => {
+              setRoot(e.target.value || null);
+              // The file open in one tree is not the file to open in another, and
+              // carrying the selection across produced a diff request for a path that
+              // was not in the new list.
+              s.setReviewFile(null);
+            }}
+            aria-label="Working tree"
+            data-testid="review-tree"
+            title="Which checkout to review: the project's, or the one a Thread is editing"
+          >
+            <option value="">Project tree</option>
+            {readable.map((w) => (
+              <option key={w.path} value={w.path} title={w.path}>
+                {w.branch}
+                {w.uncommitted !== null && ` · ${w.uncommitted} changed`}
+              </option>
+            ))}
+          </select>
+        )}
         {/*
           Labelled with the rendering it switches to, not the one already on screen.
           A button that names the current state reads as a state, and the diff below it
@@ -108,10 +215,15 @@ export function ReviewPanel() {
         </button>
       </div>
 
+      {/* Worktrees Tervin cut and cannot read, said where the trees are chosen.
+          Never forcing a removal means these outlive the process that made them, so
+          the alternative to naming them is a user finding a pile of checkouts and a
+          row of `tervin/*` branches with nothing that ever mentioned either. */}
+      {leftovers.length > 0 && <Leftovers worktrees={leftovers} />}
+
       {diffs.length === 0 ? (
-        <div className="empty">
-          No uncommitted changes. When an agent edits files, the changed-file tree
-          and its diffs appear here, and Tervin never commits on your behalf.
+        <div className="empty" data-testid="review-empty">
+          {emptyStateFor(chosen, readable)}
         </div>
       ) : (
         <>
@@ -148,6 +260,13 @@ export function ReviewPanel() {
             ))}
           </div>
 
+          {active && attribution && (
+            <Attribution
+              mode={mode}
+              claim={attribution.find((a) => a.path === active.path) ?? null}
+            />
+          )}
+
           <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
             {!active ? (
               <div className="empty">Select a file to see its diff.</div>
@@ -164,6 +283,7 @@ export function ReviewPanel() {
                   hunk={hunk}
                   index={i}
                   mode={mode}
+                  root={root}
                   sideBySide={side}
                   onApplied={() => void load()}
                 />
@@ -176,11 +296,190 @@ export function ReviewPanel() {
   );
 }
 
+/**
+ * What an empty list means, which depends on which tree produced it.
+ *
+ * The sentence this replaced said agent edits would appear here, and after Threads
+ * were given worktrees of their own that was false in the default arrangement: the
+ * agents were editing a checkout Review never read, and the surface said nothing about
+ * it. Copy that promises a capability the code no longer has is the honesty rule failing
+ * in the direction that costs the most, because the reader has no way to tell.
+ */
+function emptyStateFor(chosen: api.KeptWorktree | null, readable: api.KeptWorktree[]): string {
+  if (chosen) {
+    return (
+      `No uncommitted changes in ${chosen.branch}. This is the checkout that Thread edits; ` +
+      `work it has committed to the branch is not uncommitted and is not shown here.`
+    );
+  }
+
+  const changed = readable.filter((w) => (w.uncommitted ?? 0) > 0).length;
+  if (changed > 0) {
+    return (
+      `No uncommitted changes in the project tree. ${changed} Thread worktree` +
+      `${changed === 1 ? " has changes of its own" : "s have changes of their own"} — choose ` +
+      `one above to review them. Tervin never commits on your behalf.`
+    );
+  }
+  return (
+    "No uncommitted changes in the project tree. A Thread edits a worktree of its own " +
+    "unless it was started with the project directory shared, so an agent's changes " +
+    "appear here only when that worktree is chosen above. Tervin never commits on your behalf."
+  );
+}
+
+/**
+ * Thread worktrees on disk that this Review cannot open.
+ *
+ * They exist because Tervin never passes `--force`: a Thread that ended with uncommitted
+ * work keeps its whole checkout, and that checkout outlives the process that made it. The
+ * git commands accept a directory the running process still holds for a Thread, so one
+ * from an earlier session is readable by git and not by Tervin — and the honest thing is
+ * to name it and the command that removes it, not to offer a control that would be
+ * refused.
+ */
+function Leftovers({ worktrees }: { worktrees: api.KeptWorktree[] }) {
+  const shown = worktrees.slice(0, LISTED_LEFTOVERS);
+  const rest = worktrees.length - shown.length;
+
+  return (
+    <div
+      className="col selectable"
+      data-testid="review-leftovers"
+      style={{
+        flex: "none",
+        gap: "var(--sp-1)",
+        padding: "var(--sp-1) var(--sp-3)",
+        borderBottom: "1px solid var(--tervin-line)",
+      }}
+    >
+      <div className="meta">
+        {worktrees.length} Thread worktree{worktrees.length === 1 ? "" : "s"} from an earlier
+        session {worktrees.length === 1 ? "is" : "are"} still on disk. Tervin kept{" "}
+        {worktrees.length === 1 ? "it" : "them"} rather than discard uncommitted work, and
+        does not read {worktrees.length === 1 ? "it" : "them"} here. Remove one with{" "}
+        <code className="mono">git worktree remove</code>.
+      </div>
+      {shown.map((w) => (
+        <div key={w.path} className="meta mono truncate" title={w.path}>
+          {w.branch}
+          {w.uncommitted !== null && ` · ${w.uncommitted} changed`} · {w.path}
+        </div>
+      ))}
+      {rest > 0 && (
+        <div className="meta">
+          {rest} more; <code className="mono">git worktree list</code> prints all of them.
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Who changed the file on screen, and who else did.
+ *
+ * The mockup's sentence — "Uncommitted. Authored by Claude Code in thread 3f2a." — and
+ * the two things it must not be read as saying.
+ *
+ * The first is *the same file, not the same region*. `patch.applied` carries a path and
+ * no line ranges; only `patch.proposed` has an optional unified diff, and only two of
+ * the four adapters emit one. Line-level attribution is therefore not derivable, and an
+ * overlap line that said "the same lines" would be inventing the part Tervin cannot see.
+ *
+ * The second is *no author is not this author*. Two ordinary causes, and the one that is
+ * now the common one is named first: a Thread working in a worktree of its own recorded a
+ * path in *that* checkout, and the project tree's copy of the same file is a different
+ * file it never touched — which is what
+ * `a_change_inside_a_threads_own_worktree_is_not_a_change_to_the_project_tree` pins down.
+ * The other is a file changed through a shell command, or by a Tier 3 pane Tervin can
+ * only watch, which produces no attribution event at all. Naming a single cause left the
+ * reader concluding the agent had bypassed its edit tool and that Tervin's event stream
+ * was incomplete, when the events exist and were declined for this tree. Naming whichever
+ * Thread was running would be a guess printed as a record, so the absence is stated
+ * instead.
+ *
+ * There is deliberately no control here. COMPETITIVE-SPEC 4.1 asks for overlap to be
+ * surfaced and not resolved; a "merge" or "take theirs" button would be Tervin deciding
+ * whose work survives, which is the user's decision and git's job.
+ */
+function Attribution({ mode, claim }: { mode: api.DiffMode; claim: api.PathAttribution | null }) {
+  return (
+    <div
+      className="col"
+      data-testid="review-attribution"
+      style={{
+        flex: "none",
+        // The tightest rung on the scale: these two or three lines are one statement
+        // about one file, and a gap that reads as separation would make them three.
+        gap: "var(--sp-1)",
+        padding: "var(--sp-1) var(--sp-3)",
+        borderBottom: "1px solid var(--tervin-line)",
+      }}
+    >
+      {claim ? (
+        <>
+          <div className="meta">
+            {scopeWord(mode)}. Authored by {claim.author.runtime_name} in thread{" "}
+            <span className="mono">{shortThread(claim.author.thread_id)}</span>.
+          </div>
+          {claim.also.length > 0 && (
+            <div className="meta tone-amber">
+              {claim.also.map((other) => (
+                <span key={other.thread_id}>
+                  Also changed by {other.runtime_name} in thread{" "}
+                  <span className="mono">{shortThread(other.thread_id)}</span>.{" "}
+                </span>
+              ))}
+              Tervin does not merge these.
+            </div>
+          )}
+          <div className="meta">
+            Attribution is file-level: the events name the file that changed, not the
+            lines
+            {claim.also.length > 0 ? ", so this is the same file and not necessarily the same region." : "."}
+          </div>
+        </>
+      ) : (
+        <div className="meta">
+          No Thread reported changing this file. A change a Thread made inside a worktree
+          of its own is attributed to that checkout and not to this one; an agent editing
+          through a shell command leaves no record at all. Tervin does not guess an author
+          from what was running.
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What the scope on screen calls the state of the change.
+ *
+ * The mockup's word is "Uncommitted", which is true of the working-tree scope and of
+ * neither of the other two on its own — a staged file is uncommitted *and* staged, and
+ * saying only the first in the staged scope loses the distinction the scope exists for.
+ */
+function scopeWord(mode: api.DiffMode): string {
+  switch (mode) {
+    case "staged":
+      return "Staged";
+    case "unstaged":
+      return "Unstaged";
+    default:
+      return "Uncommitted";
+  }
+}
+
+/** The tail of a Thread id, as the inspector already prints it. */
+function shortThread(id: string): string {
+  return id.slice(-4);
+}
+
 function HunkView({
   path,
   hunk,
   index,
   mode,
+  root,
   sideBySide,
   onApplied,
 }: {
@@ -188,6 +487,8 @@ function HunkView({
   hunk: api.Hunk;
   index: number;
   mode: api.DiffMode;
+  /** The tree this hunk was read from; `null` is the project's. */
+  root: string | null;
   sideBySide: boolean;
   onApplied: () => void;
 }) {
@@ -196,7 +497,10 @@ function HunkView({
 
   async function apply(reverse: boolean) {
     try {
-      await api.gitApplyHunks(path, mode, [index], reverse, !reverse);
+      // The tree the diff came from, never the default. Two checkouts of one repository
+      // hold the same relative paths, so staging into the project tree a hunk read from a
+      // Thread's worktree is a change git may well apply — to a file nobody was looking at.
+      await api.gitApplyHunks(path, mode, [index], reverse, !reverse, root ?? undefined);
       onApplied();
     } catch (e) {
       s.pushNotice(describeError(e));

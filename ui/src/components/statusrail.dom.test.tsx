@@ -89,6 +89,7 @@ function capabilities(cost: api.CapabilityLevel): api.Capabilities {
     model_selection: unknown,
     remote_execution: unknown,
     multi_turn: unknown,
+    concurrent_turns: unknown,
     interrupt: unknown,
   };
 }
@@ -103,6 +104,10 @@ function info(
     profile_id: "p1",
     runtime_id: "claude-code",
     running: true,
+    // A live Claude session: the next prompt continues it, and it refuses nothing —
+    // a prompt sent mid-answer joins the same stdin.
+    accepts_input: true,
+    turn_active: false,
     metadata: {
       resume_id: null,
       model: null,

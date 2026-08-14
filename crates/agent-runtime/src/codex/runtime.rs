@@ -109,6 +109,11 @@ pub fn codex_capabilities() -> Capabilities {
         multi_turn: CapabilityLevel::Partial {
             note: "Each turn is a separate `codex exec resume`. The conversation continues; nothing is held open between turns.".to_string(),
         },
+        // The limit `CodexHandle::send_input` enforces, stated where it can be read
+        // before it is met.
+        concurrent_turns: CapabilityLevel::Unsupported {
+            reason: "`codex exec` runs one turn at a time, and nothing is held open between them: a second turn is a fresh `codex exec resume` of the same thread, so two at once would be two processes resuming the same conversation. Tervin refuses the second and says so. Start another Thread to work in parallel.".to_string(),
+        },
         interrupt: CapabilityLevel::Partial {
             note: "Tervin kills the running turn. Codex is not asked to wind down first, because a one-shot invocation has nothing to ask.".to_string(),
         },
@@ -508,6 +513,20 @@ impl AgentSession for CodexHandle {
         self.inner.state.lock().running
     }
 
+    /// A thread id is the whole requirement, and it is exactly what `send_input` checks.
+    ///
+    /// The trait's liveness default is wrong here: nothing is held open between turns, so
+    /// `is_running` is false the moment a turn ends and stays false however resumable the
+    /// session is. Keyed on liveness, every prompt after the first forked a new Thread.
+    fn accepts_input(&self) -> bool {
+        self.inner.state.lock().thread_id.is_some()
+    }
+
+    /// The condition `send_input` refuses on, read before it is met rather than after.
+    fn turn_active(&self) -> bool {
+        self.inner.state.lock().running
+    }
+
     async fn shutdown(&self) -> Result<()> {
         if let Some(child) = self.inner.child.lock().await.as_mut() {
             let _ = child.start_kill();
@@ -568,6 +587,29 @@ mod tests {
     }
 
     #[test]
+    fn the_one_turn_at_a_time_limit_is_declared_rather_than_left_to_be_hit() {
+        // `send_input` refuses a second turn. A user who only finds that out by being
+        // refused has been told too late, and has no idea a second Thread is the answer.
+        match codex_capabilities().concurrent_turns {
+            CapabilityLevel::Unsupported { ref reason } => {
+                assert!(
+                    reason.contains("codex exec"),
+                    "the reason should name what imposes the limit: {reason}"
+                );
+                assert!(
+                    reason.contains("resume"),
+                    "and that nothing is held open between turns: {reason}"
+                );
+                assert!(
+                    reason.contains("Thread"),
+                    "and what to do instead: {reason}"
+                );
+            }
+            ref other => panic!("Codex cannot run concurrent turns: {other:?}"),
+        }
+    }
+
+    #[test]
     fn cost_reporting_promises_tokens_and_not_money() {
         match codex_capabilities().cost_reporting {
             CapabilityLevel::Partial { ref note } => {
@@ -590,6 +632,7 @@ mod tests {
             ("mcp", &caps.mcp),
             ("image_input", &caps.image_input),
             ("multi_turn", &caps.multi_turn),
+            ("concurrent_turns", &caps.concurrent_turns),
             ("interrupt", &caps.interrupt),
             ("cost_reporting", &caps.cost_reporting),
         ] {
@@ -667,6 +710,71 @@ mod tests {
         assert!(!launched.session.is_running());
         // Nothing has run, so Codex has issued no id to resume from yet.
         assert_eq!(launched.session.session_metadata().resume_id, None);
+    }
+
+    #[tokio::test]
+    async fn a_codex_session_between_turns_takes_the_next_prompt_rather_than_a_new_thread() {
+        // The bug this pins down: `is_running` on Codex means "a turn is in flight", not
+        // "the session is alive", and there is no process between turns. A composer that
+        // read liveness started a brand-new Thread for every prompt after the first, and
+        // the work of one session arrived in the Deck as a row of unrelated one-turn
+        // Threads. `accepts_input` is the question that actually gets asked.
+        let runtime = CodexRuntime::new();
+        let mut config = LaunchConfig::new(
+            tervin_core::ThreadId::new(),
+            std::env::temp_dir().display().to_string(),
+        );
+        // Named so the resume that follows cannot reach a real Codex on this machine:
+        // the claim under test is which refusal comes back, not what Codex would answer.
+        config.binary = Some("codex-that-does-not-exist".to_string());
+        let launched = runtime
+            .resume("thread-from-an-earlier-turn", config)
+            .await
+            .expect("resuming should not need the binary until a turn runs");
+
+        assert!(
+            !launched.session.is_running(),
+            "nothing is held open between Codex turns"
+        );
+        assert!(
+            launched.session.accepts_input(),
+            "a session with a thread id is exactly the one the next prompt continues"
+        );
+        assert!(
+            !launched.session.turn_active(),
+            "no turn is in flight, so nothing should be refused"
+        );
+
+        // And it means it: the session tries to resume rather than sending the user off
+        // to start a new Thread. Failing on the binary is the proof it got that far.
+        let error = launched
+            .session
+            .send_input("the next turn".to_string(), Vec::new())
+            .await
+            .expect_err("the binary does not exist, so the turn cannot run");
+        let message = error.to_string();
+        assert!(
+            !message.contains("new Thread"),
+            "a resumable session must not be told to start over: {message}"
+        );
+        assert!(
+            message.contains("codex-that-does-not-exist"),
+            "the failure should be the launch, which means the resume was attempted: {message}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_codex_session_with_no_thread_id_does_not_pretend_to_accept_input() {
+        // The other half. Reached when the first turn died before Codex announced an id,
+        // and `send_input` has nothing to resume — so the composer must offer to start a
+        // Thread rather than a control that can only fail.
+        let runtime = CodexRuntime::new();
+        let config = LaunchConfig::new(
+            tervin_core::ThreadId::new(),
+            std::env::temp_dir().display().to_string(),
+        );
+        let launched = runtime.launch(config).await.expect("should launch");
+        assert!(!launched.session.accepts_input());
     }
 
     #[tokio::test]

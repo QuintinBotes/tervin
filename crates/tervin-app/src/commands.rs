@@ -21,9 +21,10 @@
 //! `the_path_audit_names_every_command_that_takes_one` fails when one is added
 //! without a line in it.
 //!
-//! *Confined to the open project* by [`confined_to_project`], which canonicalises
-//! before it compares, so `..` and a symlink pointing out of the tree are the same
-//! case rather than one caught and one missed:
+//! *Confined to the open project **and to the worktrees Tervin cut for Threads*** by
+//! [`confined_to_project`], which canonicalises before it compares, so `..` and a
+//! symlink pointing out of the tree are the same case rather than one caught and one
+//! missed:
 //!
 //! - [`fs_list_dir`] — the file explorer. It expands one directory at a time from
 //!   paths a previous listing gave it, so nothing it legitimately asks for is
@@ -36,11 +37,35 @@
 //!   directory is confined. The repository git then finds by walking up from it may
 //!   still enclose the project, because that is also true of the default, and a
 //!   project opened at `repo/crates` has to keep reporting `repo`'s status.
+//! - [`git_diff`], [`git_apply_hunks`] and [`review_attribution`] — each takes an
+//!   optional `root`, which is the working tree the question is about rather than a
+//!   file inside it. Review reads a Thread's own checkout through it, which is the
+//!   only way the surface says anything true while isolated worktrees are the default.
+//!   The `path` arguments beside it stay bounded by git, as below.
+//!
+//! The second root exists because a Thread's edits are outside the project on
+//! purpose — [`place_thread`] checks each one out under
+//! `tervin_core::paths::worktrees_dir()`, so a confinement that knew only the project
+//! root would refuse every question about the work agents are actually doing. What is
+//! accepted is what `AppState::worktrees` holds: a checkout this process created and
+//! has not removed. The registry is the check, never the shape of the path.
+//!
+//! That registry is also the limit on what Review can be pointed at. A worktree kept
+//! because it held uncommitted work outlives the process that made it, and after a
+//! restart it is on disk, listed by [`thread_worktrees`], and in no registry — so it
+//! is named there and not readable here. Accepting it on the strength of its branch
+//! prefix would make the shape of a path the check, which is the thing this boundary
+//! exists to not do.
+//!
+//! The remaining git commands — [`git_stage`], [`git_unstage`], [`git_branches`],
+//! [`git_log`] — still resolve against `AppState::project_root` alone. That is a limit
+//! and not a protection, and it is why Review's staging controls act on the tree its
+//! diff came from and its branch and log panels do not.
 //!
 //! *Bounded by something other than a check here*, which is why adding one would be
 //! duplication that later reads as the only protection:
 //!
-//! - [`git_diff`], [`git_stage`], [`git_unstage`], [`git_apply_hunks`] — every path
+//! - [`git_diff`], [`git_stage`], [`git_unstage`], [`git_apply_hunks`] — every `path`
 //!   is a git pathspec run with the repository root as the working directory, and
 //!   git exits 128 with "is outside repository" for `../x` and for `/etc/x` alike.
 //!   `git_apply_hunks` never applies a caller-supplied patch either: the patch is
@@ -116,7 +141,7 @@
 //!   path at all: the directory is Tervin's own and the file name is the theme's id,
 //!   which must be a file name before anything is written.
 
-use crate::state::{AppState, PaneState, ThreadRuntime};
+use crate::state::{AppState, PaneState, ThreadRuntime, ThreadWorktree};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
 use agent_runtime::{AgentProfile, ImportCandidate, ProfileConfig};
 use block_engine::{
@@ -967,20 +992,22 @@ pub async fn git_status(
 ) -> Result<Option<RepoStatus>> {
     let git = state.git.clone();
     let root = state.project_root();
-    blocking(move || status_of(&git, path, &root)).await
+    let worktrees = state.worktree_roots();
+    blocking(move || status_of(&git, path, &root, &worktrees)).await
 }
 
 /// All of [`git_status`] but the state lookup, so a test drives what the command runs
 /// rather than a second copy of it.
-fn status_of(
+pub fn status_of(
     git: &git_service::GitService,
     requested: Option<String>,
     project_root: &Path,
+    thread_worktrees: &[PathBuf],
 ) -> Result<Option<RepoStatus>> {
     // `path` selects the directory git is asked about, and git will report whichever
     // repository encloses it — including one that has nothing to do with the open
     // project. This is the only `git_*` argument git itself does not bound.
-    let dir = confined_to_project(requested, project_root)?;
+    let dir = confined_to_project(requested, project_root, thread_worktrees)?;
     let Some(repo) = git.repo_root(&dir) else {
         return Ok(None);
     };
@@ -1002,11 +1029,14 @@ pub async fn git_diff(
     state: State<'_, Arc<AppState>>,
     mode: DiffMode,
     path: Option<String>,
+    root: Option<String>,
 ) -> Result<Vec<FileDiff>> {
     let git = state.git.clone();
-    let root = state.project_root();
+    let project = state.project_root();
+    let worktrees = state.worktree_roots();
     blocking(move || {
-        let Some(repo) = git.repo_root(&root) else {
+        let dir = confined_to_project(root, &project, &worktrees)?;
+        let Some(repo) = git.repo_root(&dir) else {
             return Ok(Vec::new());
         };
         // An untracked file is uncommitted, and every one of `git diff`'s three modes is
@@ -1110,11 +1140,18 @@ pub async fn git_apply_hunks(
     hunks: Vec<usize>,
     reverse: bool,
     cached: bool,
+    root: Option<String>,
 ) -> Result<()> {
     let git = state.git.clone();
-    let root = state.project_root();
+    let project = state.project_root();
+    let worktrees = state.worktree_roots();
     blocking(move || {
-        let Some(repo) = git.repo_root(&root) else {
+        // The same checkout the diff was read from. Staging a hunk against the project
+        // tree because that is where this command used to look would apply an agent's
+        // change to a file it never edited — the failure worth spending an argument on,
+        // because git would accept it whenever the two trees are close enough.
+        let dir = confined_to_project(root, &project, &worktrees)?;
+        let Some(repo) = git.repo_root(&dir) else {
             return Err(CommandError::new("no_repo", "Not a git repository."));
         };
         let diff = git
@@ -1128,6 +1165,183 @@ pub async fn git_apply_hunks(
             .map_err(CommandError::from)
     })
     .await
+}
+
+/// One Thread's claim on one file, ready to be read out in a sentence.
+#[derive(Debug, Clone, Serialize)]
+pub struct ThreadClaim {
+    pub thread_id: String,
+    pub runtime_id: String,
+    /// The runtime's own name where this build knows it, and the runtime id where it
+    /// does not. An adapter registered after this list was built is named by its key
+    /// rather than by a guess at what it calls itself.
+    pub runtime_name: String,
+    /// RFC3339, when Tervin recorded the change.
+    pub ts: String,
+}
+
+/// Who changed one file, and who else did.
+#[derive(Debug, Clone, Serialize)]
+pub struct PathAttribution {
+    /// Repository-relative, which is how `git diff` names files and therefore how
+    /// Review does.
+    pub path: String,
+    /// The Thread that changed it most recently.
+    pub author: ThreadClaim,
+    /// Every other Thread that also changed it, newest first.
+    ///
+    /// Non-empty is the overlap §4.1 asks to be surfaced. Tervin shows it and stops
+    /// there: nothing here merges, resolves, or ranks two agents' work.
+    pub also: Vec<ThreadClaim>,
+}
+
+/// How many recorded file changes attribution reads.
+///
+/// A bound on rows, not on answers — a `patch.applied` for twenty files is one row.
+/// Two thousand covers a working day of several agents editing steadily, and the cost
+/// of the query is one indexed scan of `events` by kind; the alternative, a window in
+/// days, would make attribution disappear from a file nobody had touched for a while,
+/// which is exactly when someone asks who changed it.
+const ATTRIBUTION_EVENTS: usize = 2000;
+
+/// Which Thread changed each file Review can show, and who else changed it.
+///
+/// Two limits are real and are stated wherever this is rendered rather than left in a
+/// comment. Attribution is **file-level**: `patch.applied` carries no line ranges, so
+/// "the same file" is derivable and "the same region" is not. And a change with no
+/// `file.changed` or `patch.applied` behind it — an agent editing through a shell
+/// command, a Tier 3 pane — has no author here, rather than being handed to whichever
+/// Thread happened to be running.
+///
+/// `root` answers *which tree*, and it has to, because a Thread working in a worktree
+/// of its own records paths that are under no part of the project checkout: with the
+/// project root as the only frame, every claim an isolated Thread ever made was
+/// dropped by [`repo_relative`] and every file in Review read "no Thread reported
+/// changing this file". It is confined the same way [`git_status`]'s directory is —
+/// the project, or a worktree this process cut and still holds.
+#[tauri::command]
+pub async fn review_attribution(
+    state: State<'_, Arc<AppState>>,
+    root: Option<String>,
+) -> Result<Vec<PathAttribution>> {
+    let store = state.store.clone();
+    let git = state.git.clone();
+    let project = state.project_root();
+    let worktrees = state.worktree_roots();
+    // Resolved before the hop onto the blocking pool: the registry is a lock in this
+    // process, and holding it across a thread boundary would put every Thread launch
+    // behind a Review refresh.
+    let names = runtime_display_names(&state.agents.read());
+    blocking(move || {
+        let dir = confined_to_project(root, &project, &worktrees)?;
+        // Review shows one working tree, so a repository is what makes any of these
+        // claims addressable. Without one there is no diff to attribute.
+        let Some(repo) = git.repo_root(&dir) else {
+            return Ok(Vec::new());
+        };
+        let rows = store
+            .file_attributions(ATTRIBUTION_EVENTS)
+            .map_err(CommandError::from)?;
+        Ok(attribute_paths(&repo, rows, &names))
+    })
+    .await
+}
+
+/// Runtime id → the name that runtime calls itself.
+pub fn runtime_display_names(
+    registry: &agent_runtime::RuntimeRegistry,
+) -> std::collections::HashMap<String, String> {
+    let mut names: std::collections::HashMap<String, String> = agent_runtime::GENERIC_AGENTS
+        .iter()
+        .map(|a| (a.runtime_id.to_string(), a.display_name.to_string()))
+        .collect();
+    // Adapters last, so a structured adapter's own name wins over the generic entry
+    // for the same binary — "Codex" the adapter and "Codex" the managed pane are the
+    // same product, and the adapter is the one that produced the event.
+    for adapter in registry.snapshot() {
+        names.insert(
+            adapter.runtime_id().to_string(),
+            adapter.identity().display_name,
+        );
+    }
+    names
+}
+
+/// Group recorded claims by the file they name, newest first.
+///
+/// Separate from the command so it can be driven against a real store and a real
+/// repository without a Tauri handle.
+pub fn attribute_paths(
+    repo: &Path,
+    rows: Vec<block_engine::FileAttribution>,
+    names: &std::collections::HashMap<String, String>,
+) -> Vec<PathAttribution> {
+    // Insertion order is the answer's order — the store hands these over newest first,
+    // and a map that sorted by path would lose that.
+    let mut order: Vec<String> = Vec::new();
+    let mut claims: std::collections::HashMap<String, Vec<ThreadClaim>> =
+        std::collections::HashMap::new();
+
+    for row in rows {
+        let Some(path) = repo_relative(repo, &row.path, row.cwd.as_deref()) else {
+            continue;
+        };
+        let entry = claims.entry(path.clone()).or_insert_with(|| {
+            order.push(path);
+            Vec::new()
+        });
+        // A Thread that edited one file forty times is one claim on it. The count is
+        // not the point; who touched it is.
+        if entry.iter().any(|c| c.thread_id == row.thread_id) {
+            continue;
+        }
+        entry.push(ThreadClaim {
+            runtime_name: names
+                .get(&row.runtime_id)
+                .cloned()
+                .unwrap_or_else(|| row.runtime_id.clone()),
+            thread_id: row.thread_id,
+            runtime_id: row.runtime_id,
+            ts: row.ts,
+        });
+    }
+
+    order
+        .into_iter()
+        .filter_map(|path| {
+            let mut threads = claims.remove(&path)?.into_iter();
+            let author = threads.next()?;
+            Some(PathAttribution {
+                path,
+                author,
+                also: threads.collect(),
+            })
+        })
+        .collect()
+}
+
+/// A recorded path as `git diff` would name it, or nothing.
+///
+/// Nothing in three cases, and each is a claim Tervin declines to make rather than a
+/// failure: a relative path with no directory to resolve it against; a path that is
+/// not valid UTF-8, which would have to be mangled to be reported at all; and a path
+/// outside this repository. The last one is the common one and the important one — a
+/// Thread working in its own worktree changed `src/lib.rs` *there*, and the project
+/// tree's `src/lib.rs` is a different file that Thread never touched.
+fn repo_relative(repo: &Path, path: &str, cwd: Option<&str>) -> Option<String> {
+    let raw = Path::new(path);
+    let absolute = if raw.is_absolute() {
+        raw.to_path_buf()
+    } else {
+        Path::new(cwd?).join(raw)
+    };
+    // `strip_prefix` rather than a string comparison, because it matches whole
+    // components: a repository at `/src/tervin` must not swallow `/src/tervin-app`.
+    absolute
+        .strip_prefix(repo)
+        .ok()?
+        .to_str()
+        .map(str::to_string)
 }
 
 // ============================================================ rules
@@ -1733,6 +1947,405 @@ pub fn agents_save_profiles(
     Ok(path.display().to_string())
 }
 
+// ============================================================ thread worktrees
+
+/// Where a Thread's edits go, and — when they go where everything else does — why.
+///
+/// A Thread gets a git worktree of its own by default, which is what lets two agents
+/// edit one repository without landing in each other's working tree. Not every
+/// project can have one, and each case where it cannot is a value here rather than a
+/// silent fallback: "the agent is editing a checkout of its own" and "the agent is
+/// editing the files you are looking at" are different situations, and the interface
+/// has to be able to say which one is happening.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ThreadPlacement {
+    /// The Thread has a checkout to itself.
+    Isolated { worktree: ThreadWorktree },
+    /// The Thread edits the directory it was given, alongside everything else there.
+    Shared { path: PathBuf, reason: String },
+}
+
+impl ThreadPlacement {
+    /// The directory the agent is actually launched in.
+    pub fn cwd(&self) -> &Path {
+        match self {
+            Self::Isolated { worktree } => &worktree.cwd,
+            Self::Shared { path, .. } => path,
+        }
+    }
+
+    pub fn worktree(&self) -> Option<&ThreadWorktree> {
+        match self {
+            Self::Isolated { worktree } => Some(worktree),
+            Self::Shared { .. } => None,
+        }
+    }
+}
+
+/// How much of a Thread id goes into its branch name.
+///
+/// A `ThreadId` is `thr_` and thirty-two hex characters; a `git branch` listing of
+/// those is a wall of noise, and the branch name is the part of this a person reads.
+/// Eight hex characters is 2^32 values against the handful of Threads one repository
+/// holds at a time, and the worktree directory still carries the whole id, so the
+/// mapping back to a Thread is exact rather than a prefix search.
+///
+/// A collision is not silent. `git worktree add -b` refuses a branch that exists, and
+/// the Thread is then placed with git's own refusal as the stated reason.
+const BRANCH_ID_CHARS: usize = 8;
+
+/// The label [`git_service::thread_branch_name`] turns into this Thread's branch.
+fn branch_label(thread_id: &ThreadId) -> String {
+    let id = thread_id.as_str();
+    // `ThreadId::new` builds `thr_<uuid>`; an id adopted from a runtime may have no
+    // separator at all, and then the whole of it is the label.
+    let stem = id.rsplit('_').next().unwrap_or(id);
+    stem.chars().take(BRANCH_ID_CHARS).collect()
+}
+
+/// Give a Thread a worktree of its own, or say why it has none.
+///
+/// **Blocking**: up to three git subprocesses and a checkout. Callers on the async
+/// runtime move it to the blocking pool.
+///
+/// `worktrees_root` is a parameter rather than [`tervin_core::paths::worktrees_dir`]
+/// so a test can drive the real thing without writing into the user's data
+/// directory.
+///
+/// Two fallbacks, each stated rather than assumed:
+///
+/// - **Not a git repository.** There is no worktree to make, so the Thread edits the
+///   directory it was given.
+/// - **A repository with no commits.** `git worktree add -b` does *not* fail there:
+///   git infers `--orphan` and hands back an empty directory containing none of the
+///   project. An agent started in it would find nothing to work on, which is worse
+///   than sharing, so the Thread edits the directory it was given.
+pub fn place_thread(
+    git: &git_service::GitService,
+    thread_id: &ThreadId,
+    cwd: &Path,
+    worktrees_root: &Path,
+    share: bool,
+) -> ThreadPlacement {
+    let shared = |reason: String| ThreadPlacement::Shared {
+        path: cwd.to_path_buf(),
+        reason,
+    };
+
+    if share {
+        return shared(
+            "This Thread was started with the project's working tree shared, so its \
+             edits land in the files you are looking at."
+                .to_string(),
+        );
+    }
+
+    let Some(repo) = git.repo_root(cwd) else {
+        return shared(format!(
+            "{} is not inside a git repository, so there is no worktree to cut. This \
+             Thread edits the directory directly.",
+            cwd.display()
+        ));
+    };
+
+    match git.worktrees(&repo) {
+        Ok(existing) => {
+            if existing.iter().any(|w| w.is_current && w.unborn) {
+                return shared(format!(
+                    "{} has no commits yet, and a worktree cut from it would be an empty \
+                     directory rather than a copy of the project. This Thread edits the \
+                     directory directly; commit once and the next Thread gets its own.",
+                    repo.display()
+                ));
+            }
+        }
+        Err(e) => {
+            // Not "no worktree exists" — "nothing here knows". Creating one on the
+            // strength of an unanswered question is how an orphan checkout gets handed
+            // to an agent as if it were the project.
+            return shared(format!(
+                "git could not describe the worktrees of {} ({e}), so this Thread edits \
+                 the directory directly.",
+                repo.display()
+            ));
+        }
+    }
+
+    // The whole id, so the directory names the Thread exactly; the branch gets the
+    // short form because that is the one people read.
+    let path = worktrees_root.join(thread_id.as_str());
+    if let Err(e) = std::fs::create_dir_all(worktrees_root) {
+        return shared(format!(
+            "Tervin could not create {} ({e}), so this Thread edits the directory \
+             directly.",
+            worktrees_root.display()
+        ));
+    }
+
+    let branch = git_service::thread_branch_name(&branch_label(thread_id));
+    let created = match git.add_worktree(&repo, &path, &branch) {
+        Ok(created) => created,
+        Err(e) => {
+            return shared(format!(
+                "Tervin could not create a worktree for this Thread ({e}), so it edits {} \
+                 directly.",
+                cwd.display()
+            ))
+        }
+    };
+
+    // git's resolved path, not the one asked for. Everything downstream — the
+    // confinement widening, the attachment rewrite, the removal at the end — compares
+    // against this, and on macOS the two differ by `/private`.
+    let root = PathBuf::from(&created.path);
+
+    // A project opened at `repo/crates` gets `<worktree>/crates`. Without this the
+    // agent is silently moved to the top of a repository it was not pointed at.
+    let inner = match relative_within(cwd, &repo) {
+        // The empty case is excluded rather than left to `join`, which appends a
+        // separator for it: `cwd` is written into `LaunchConfig` and onto the
+        // persisted Thread, and a trailing slash there is a second spelling of the
+        // same directory for everything downstream to compare against.
+        Some(relative) if !relative.as_os_str().is_empty() => root.join(relative),
+        _ => root.clone(),
+    };
+    if !inner.is_dir() {
+        // The directory exists in the main tree and not at HEAD — it is untracked, or
+        // it only ever existed as a build output. Rather than start the agent
+        // somewhere it did not ask for, undo the checkout and say so.
+        //
+        // `false` here too, although nothing has touched this worktree since git made
+        // it a moment ago and it is clean by construction. If a checkout filter has
+        // left it dirty anyway, git refuses and the directory is left for
+        // [`thread_worktrees`] to report — Tervin passing `--force` on a path it
+        // chose, in a branch nobody is watching, is exactly the habit this slice's
+        // cleanup policy exists to not have.
+        let _ = git.remove_worktree(&repo, &root, false);
+        let _ = git.delete_branch(&repo, &branch);
+
+        return shared(format!(
+            "{} is not in the last commit, so a worktree cut from {} does not contain it. \
+             This Thread edits the directory directly.",
+            cwd.display(),
+            repo.display()
+        ));
+    }
+
+    ThreadPlacement::Isolated {
+        worktree: ThreadWorktree {
+            path: root,
+            cwd: inner,
+            repo,
+            // git's own name for the branch it made, falling back to the requested one
+            // only if `worktree list` reported none.
+            branch: created.branch.unwrap_or(branch),
+        },
+    }
+}
+
+/// `path`'s position inside `root`, canonicalising both before comparing.
+///
+/// `None` when it is not inside, which includes the case where either has gone away
+/// between one git call and the next.
+fn relative_within(path: &Path, root: &Path) -> Option<PathBuf> {
+    let path = path.canonicalize().ok()?;
+    let root = root.canonicalize().ok()?;
+    path.strip_prefix(&root).ok().map(Path::to_path_buf)
+}
+
+/// What became of a Thread's worktree when the Thread stopped.
+///
+/// The cleanup policy in one type. Tervin never passes `--force` on its own, so git's
+/// refusal to remove a worktree with work in it is the whole of what stands between a
+/// Thread ending and an agent's uncommitted changes being deleted. Discarding them is
+/// a user action, taken deliberately, on a worktree that has been named.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum WorktreeOutcome {
+    /// The Thread had no worktree of its own; nothing was removed.
+    None,
+    /// It was clean, so the checkout and its branch are both gone.
+    Removed { path: String, branch: String },
+    /// The checkout is gone and the branch is not: it carries commits that are on no
+    /// other branch, and `git branch -d` will not throw those away.
+    BranchKept {
+        path: String,
+        branch: String,
+        reason: String,
+    },
+    /// Kept whole, because removing it would have destroyed uncommitted work.
+    Kept {
+        path: String,
+        branch: String,
+        /// Files git reports as changed there.
+        ///
+        /// `None` when git could not be asked a second time. The refusal in `reason`
+        /// has already established that there is something in the worktree; a `0`
+        /// here would say the opposite.
+        uncommitted: Option<usize>,
+        /// git's own words for why it refused.
+        reason: String,
+    },
+}
+
+/// Remove a Thread's worktree if git will let go of it, and say what happened.
+///
+/// **Blocking**: two or three git subprocesses.
+pub fn retire_worktree(
+    git: &git_service::GitService,
+    worktree: &ThreadWorktree,
+) -> WorktreeOutcome {
+    let path = worktree.path.display().to_string();
+    let branch = worktree.branch.clone();
+
+    // `false`, always. See [`git_service::GitService::remove_worktree`]: without it
+    // git refuses a worktree that "contains modified or untracked files", and that
+    // refusal is the policy rather than an obstacle to it.
+    if let Err(e) = git.remove_worktree(&worktree.repo, &worktree.path, false) {
+        // Counted *after* the refusal, never before. What keeps a worktree is git's
+        // answer; this is only the sentence that describes it, and a count taken first
+        // would be a second opinion competing with the one that decided.
+        let uncommitted = git.status(&worktree.path).map(|s| s.files.len()).ok();
+        return WorktreeOutcome::Kept {
+            path,
+            branch,
+            uncommitted,
+            reason: e.to_string(),
+        };
+    }
+
+    if let Err(e) = git.delete_branch(&worktree.repo, &worktree.branch) {
+        return WorktreeOutcome::BranchKept {
+            path,
+            branch,
+            reason: e.to_string(),
+        };
+    }
+    WorktreeOutcome::Removed { path, branch }
+}
+
+/// A worktree Tervin made for a Thread and has not removed.
+#[derive(Debug, Clone, Serialize)]
+pub struct KeptWorktree {
+    pub path: String,
+    pub branch: String,
+    /// True while a Thread is still registered against it.
+    pub in_use: bool,
+    /// Files git reports as changed there. `None` when git could not be asked.
+    pub uncommitted: Option<usize>,
+}
+
+/// Every Thread worktree the open project still has on disk.
+///
+/// Read from git rather than from [`AppState::worktrees`], and that is the point: a
+/// worktree kept because it held uncommitted work outlives the Tervin that made it,
+/// and a list assembled from running Threads would show none of them after a restart.
+/// Accumulation is the cost of never forcing a removal, so it is made visible rather
+/// than left to be discovered.
+///
+/// Only branches under [`git_service::THREAD_BRANCH_PREFIX`] are reported. A worktree
+/// the user made themselves is theirs and is not Tervin's to list as leftovers.
+#[tauri::command]
+pub async fn thread_worktrees(state: State<'_, Arc<AppState>>) -> Result<Vec<KeptWorktree>> {
+    let git = state.git.clone();
+    let root = state.project_root();
+    let registered = state.worktree_roots();
+    blocking(move || kept_worktrees(&git, &root, &registered)).await
+}
+
+/// All of [`thread_worktrees`] but the state lookup, so a test drives what the command
+/// runs rather than a second copy of it.
+pub fn kept_worktrees(
+    git: &git_service::GitService,
+    project_root: &Path,
+    registered: &[PathBuf],
+) -> Result<Vec<KeptWorktree>> {
+    let Some(repo) = git.repo_root(project_root) else {
+        return Ok(Vec::new());
+    };
+    Ok(git
+        .worktrees(&repo)
+        .map_err(CommandError::from)?
+        .into_iter()
+        .filter(|w| {
+            w.branch
+                .as_deref()
+                .is_some_and(|b| b.starts_with(git_service::THREAD_BRANCH_PREFIX))
+        })
+        .map(|w| {
+            let path = PathBuf::from(&w.path);
+            KeptWorktree {
+                in_use: registered.iter().any(|r| r == &path),
+                uncommitted: git.status(&path).map(|s| s.files.len()).ok(),
+                branch: w.branch.unwrap_or_default(),
+                path: w.path,
+            }
+        })
+        .collect())
+}
+
+/// Point attached file paths at the Thread's own checkout.
+///
+/// An `Attachment::File` becomes the line "Relevant file: <path>" and the agent opens
+/// it itself — Tervin does not read it, which is what keeps "never send anything the
+/// user did not attach" true. That makes the path the agent's problem, and an agent
+/// rooted in a worktree is confined to that worktree: a path under the main tree is
+/// refused there, and the user sees an agent that appears to have been given nothing.
+///
+/// So a path is rewritten only when the same position inside the worktree actually
+/// exists. One that does not — a file that was never committed, a path outside the
+/// project altogether — is left exactly as it was and named in the returned notices.
+/// Pointing an agent at a file that is not there would be worse than pointing it at
+/// one it may not open, and doing either without saying so would be worse than both.
+///
+/// Only `File` is touched. A `Diff` carries its patch inline and a `Block` its output,
+/// so their paths are labels on text that has already been sent, not instructions to
+/// go and read something.
+pub fn rebase_attachments(
+    attachments: Vec<Attachment>,
+    worktree: Option<&ThreadWorktree>,
+) -> (Vec<Attachment>, Vec<String>) {
+    let Some(worktree) = worktree else {
+        return (attachments, Vec::new());
+    };
+
+    let mut notices = Vec::new();
+    let rebased = attachments
+        .into_iter()
+        .map(|attachment| match attachment {
+            Attachment::File { path } => match rebase_path(&path, &worktree.repo, &worktree.path) {
+                Some(moved) => Attachment::File { path: moved },
+                None => {
+                    notices.push(format!(
+                        "{path} is not in this Thread's worktree ({}), so it was attached \
+                         as it is. The agent may not be allowed to open it.",
+                        worktree.path.display()
+                    ));
+                    Attachment::File { path }
+                }
+            },
+            other => other,
+        })
+        .collect();
+    (rebased, notices)
+}
+
+/// The same relative path under `to`, if it is under `from` and exists over there.
+fn rebase_path(path: &str, from: &Path, to: &Path) -> Option<String> {
+    let requested = PathBuf::from(shellexpand_tilde(path));
+    // Relative to the tree it was attached from, which is the only reading under which
+    // a relative attachment means anything at all.
+    let absolute = if requested.is_absolute() {
+        requested
+    } else {
+        from.join(requested)
+    };
+    let relative = relative_within(&absolute, from)?;
+    let moved = to.join(relative);
+    moved.exists().then(|| moved.display().to_string())
+}
+
 // ============================================================ threads
 
 #[derive(Debug, Deserialize)]
@@ -1749,6 +2362,15 @@ pub struct ThreadStartRequest {
     pub task_title: Option<String>,
     /// Resume a previous session by its runtime-issued id.
     pub resume_id: Option<String>,
+    /// Run in the project's own working tree instead of a worktree of this Thread's.
+    ///
+    /// Off by default, which is the decision: isolation is what makes two agents in
+    /// one repository safe, so it is what happens when nobody chooses. Sharing is
+    /// per Thread and opt-in — there is one legitimate reason for it (work in
+    /// progress that is not committed and therefore is not in any worktree) and it
+    /// costs the guarantee, so it is asked for rather than inherited.
+    #[serde(default)]
+    pub share_worktree: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -1758,6 +2380,12 @@ pub struct ThreadStartResponse {
     pub runtime_id: String,
     pub capabilities: tervin_core::Capabilities,
     pub permissions: agent_runtime::PermissionState,
+    /// Where this Thread's edits go — its own checkout, or the directory itself
+    /// together with the reason it has none.
+    pub placement: ThreadPlacement,
+    /// Attached files that are not in the Thread's worktree, named rather than
+    /// silently rewritten to somewhere they are not or silently left to be refused.
+    pub attachment_notices: Vec<String>,
 }
 
 /// Start an agent Thread.
@@ -1811,13 +2439,37 @@ pub async fn thread_start(
         })?;
 
     let thread_id = ThreadId::new();
-    let cwd = request
+    let requested_cwd = request
         .cwd
         .unwrap_or_else(|| state.project_root().display().to_string());
 
+    // A checkout and up to three git subprocesses, so it does not run on the async
+    // runtime. It happens before `LaunchConfig` is built because `cwd` is the thing
+    // it decides, and the ACP adapter confines the agent to `config.cwd` — the
+    // worktree is the isolation boundary, not a directory the agent starts in.
+    let placement = {
+        let git = state.git.clone();
+        let id = thread_id.clone();
+        let dir = PathBuf::from(&requested_cwd);
+        let share = request.share_worktree;
+        blocking(move || {
+            Ok(place_thread(
+                &git,
+                &id,
+                &dir,
+                &tervin_core::paths::worktrees_dir(),
+                share,
+            ))
+        })
+        .await?
+    };
+    let cwd = placement.cwd().display().to_string();
+    let (attachments, attachment_notices) =
+        rebase_attachments(request.attachments, placement.worktree());
+
     let mut config = LaunchConfig::new(thread_id.clone(), cwd.clone());
     config.prompt = Some(request.prompt.clone());
-    config.attachments = request.attachments;
+    config.attachments = attachments;
     // An empty selection means "whatever the profile or the CLI already chooses",
     // which is not the same as passing an empty flag value.
     config.model = request
@@ -1837,11 +2489,33 @@ pub async fn thread_start(
     config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
     config.extra_args = profile.args.clone();
 
-    let launched = match &request.resume_id {
+    let launched = match match &request.resume_id {
         Some(id) => runtime.resume(id, config).await,
         None => runtime.launch(config).await,
+    } {
+        Ok(launched) => launched,
+        Err(e) => {
+            // A worktree for a Thread that never started is an empty checkout nobody
+            // will ever look at. It is clean by construction, so this is the one
+            // removal that cannot destroy work.
+            if let Some(worktree) = placement.worktree() {
+                let git = state.git.clone();
+                let worktree = worktree.clone();
+                let _ = blocking(move || Ok(retire_worktree(&git, &worktree))).await;
+            }
+            return Err(CommandError::new("launch", e));
+        }
+    };
+
+    // Registered only once the agent is running, and before the first event can
+    // arrive. This is what widens the project confinement, so an entry that stands
+    // for no live Thread would be a standing grant to a directory nothing is using.
+    if let Some(worktree) = placement.worktree() {
+        state
+            .worktrees
+            .write()
+            .insert(thread_id.clone(), worktree.clone());
     }
-    .map_err(|e| CommandError::new("launch", e))?;
 
     // Persist the Thread so it survives a restart.
     let mut thread = tervin_core::thread::Thread::new(
@@ -1853,6 +2527,10 @@ pub async fn thread_start(
     );
     thread.id = thread_id.clone();
     thread.state = tervin_core::ThreadState::Starting;
+    // Recorded on the Thread itself, so a restart can still say where a kept
+    // worktree came from. Both fields already existed and were never filled.
+    thread.worktree = placement.worktree().map(|w| w.path.display().to_string());
+    thread.git_branch = placement.worktree().map(|w| w.branch.clone());
     let _ = state.store.upsert_thread(&thread);
 
     let capabilities = launched.session.capabilities();
@@ -1949,21 +2627,37 @@ pub async fn thread_start(
         runtime_id: profile.runtime_id,
         capabilities,
         permissions,
+        placement,
+        attachment_notices,
     })
 }
 
+/// Continue a Thread, and say what happened to what was attached.
+///
+/// The rebase is [`thread_start`]'s, for the reason [`rebase_attachments`] gives: an
+/// agent rooted in a worktree is confined to it, so `@src/lib.rs` resolved against the
+/// project tree is a path the agent is either refused or — worse, because it looks like
+/// it worked — allowed to read a stale copy of. Doing it only on the first prompt meant
+/// every reply after it attached a file from a tree the agent is not in, silently.
+///
+/// The notices are returned rather than pushed, so the surface that knows a prompt was
+/// just sent is the one that says a file went with it unchanged.
 #[tauri::command]
 pub async fn thread_send(
     state: State<'_, Arc<AppState>>,
     thread_id: String,
     content: String,
     attachments: Vec<Attachment>,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     let session = session_for(&state, &thread_id)?;
+    let id = ThreadId::from_external(thread_id);
+    let worktree = state.thread_worktree(&id);
+    let (attachments, notices) = rebase_attachments(attachments, worktree.as_ref());
     session
         .send_input(content, attachments)
         .await
-        .map_err(|e| CommandError::new("send", e))
+        .map_err(|e| CommandError::new("send", e))?;
+    Ok(notices)
 }
 
 #[tauri::command]
@@ -2005,6 +2699,14 @@ pub struct ThreadInfo {
     pub profile_id: String,
     pub runtime_id: String,
     pub running: bool,
+    /// Whether the next prompt continues this Thread instead of starting one.
+    ///
+    /// Reported separately from `running` because they disagree on Codex, where a
+    /// session is resumable for the whole time no process is alive. The composer keys
+    /// on this one; `running` still answers "is there a process to stop".
+    pub accepts_input: bool,
+    /// Whether a prompt sent right now would be refused because a turn is in flight.
+    pub turn_active: bool,
     pub metadata: agent_runtime::SessionMetadata,
     pub permissions: agent_runtime::PermissionState,
     pub capabilities: tervin_core::Capabilities,
@@ -2020,6 +2722,8 @@ pub fn thread_info(state: State<'_, Arc<AppState>>, thread_id: String) -> Option
         profile_id: t.profile_id.clone(),
         runtime_id: t.runtime_id.clone(),
         running: t.session.is_running(),
+        accepts_input: t.session.accepts_input(),
+        turn_active: t.session.turn_active(),
         metadata: t.session.session_metadata(),
         permissions: t.session.permissions(),
         capabilities: t.session.capabilities(),
@@ -2152,15 +2856,42 @@ pub async fn threads_list(
     .await
 }
 
+/// Stop a Thread, and decide what to do with the worktree it was working in.
+///
+/// The end of life for a Thread worktree, stated once here because "decide,
+/// implement, and say which" is the whole of what the spec asks for. A clean
+/// worktree is removed and its branch deleted; a dirty one is kept, whole, with its
+/// path and how much is in it in the returned [`WorktreeOutcome`]. Tervin never
+/// passes `--force`: throwing away an agent's uncommitted work is a decision for the
+/// person whose repository it is, taken on a worktree that has been named.
+///
+/// A kept worktree stays in [`AppState::worktrees`] although its Thread is gone. The
+/// registry is what lets `git_status` and the file explorer look outside the project,
+/// and the reason the checkout was kept — there is work in it — is exactly the reason
+/// someone needs to be able to look at it.
 #[tauri::command]
-pub async fn thread_stop(state: State<'_, Arc<AppState>>, thread_id: String) -> Result<()> {
+pub async fn thread_stop(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+) -> Result<WorktreeOutcome> {
     let id = ThreadId::from_external(thread_id);
     let runtime = state.threads.write().remove(&id);
     if let Some(runtime) = runtime {
         let _ = runtime.session.shutdown().await;
     }
     state.rules.clear_task_grants(&id);
-    Ok(())
+
+    // After the shutdown, not before: git counts what is on disk, and a process still
+    // writing to the worktree would be counted mid-write.
+    let Some(worktree) = state.thread_worktree(&id) else {
+        return Ok(WorktreeOutcome::None);
+    };
+    let git = state.git.clone();
+    let outcome = blocking(move || Ok(retire_worktree(&git, &worktree))).await?;
+    if !matches!(outcome, WorktreeOutcome::Kept { .. }) {
+        state.worktrees.write().remove(&id);
+    }
+    Ok(outcome)
 }
 
 // ============================================================ environment
@@ -2935,25 +3666,31 @@ pub struct DirEntry {
 /// The listing is bounded: a directory with a hundred thousand entries in it would
 /// otherwise stall the UI thread rendering rows nobody will scroll to.
 ///
-/// It is also confined to the open project. The explorer only ever asks for a path a
-/// previous listing handed it, so the confinement costs it nothing — except for a
-/// symlinked directory that leaves the project, which the tree used to follow and now
-/// refuses with the destination named.
+/// It is also confined to the open project, and to the worktrees Tervin cut for
+/// running Threads. The explorer only ever asks for a path a previous listing handed
+/// it, so the confinement costs it nothing — except for a symlinked directory that
+/// leaves the project, which the tree used to follow and now refuses with the
+/// destination named.
 #[tauri::command]
 pub async fn fs_list_dir(
     state: State<'_, Arc<AppState>>,
     path: Option<String>,
 ) -> Result<Vec<DirEntry>> {
     let root = state.project_root();
-    blocking(move || list_project_directory(path, &root)).await
+    let worktrees = state.worktree_roots();
+    blocking(move || list_project_directory(path, &root, &worktrees)).await
 }
 
 /// All of [`fs_list_dir`] but the state lookup, so a test drives what the command runs
 /// rather than a second copy of it.
-fn list_project_directory(requested: Option<String>, project_root: &Path) -> Result<Vec<DirEntry>> {
+pub fn list_project_directory(
+    requested: Option<String>,
+    project_root: &Path,
+    thread_worktrees: &[PathBuf],
+) -> Result<Vec<DirEntry>> {
     const MAX_ENTRIES: usize = 2_000;
 
-    let target = confined_to_project(requested, project_root)?;
+    let target = confined_to_project(requested, project_root, thread_worktrees)?;
 
     let read = std::fs::read_dir(&target)
         .map_err(|e| CommandError::new("read_dir", format!("{}: {e}", target.display())))?;
@@ -3022,10 +3759,12 @@ pub fn path_index_status(state: State<'_, Arc<AppState>>) -> IndexStatus {
 /// rather than correctness.
 #[tauri::command]
 pub async fn path_index_rebuild(state: State<'_, Arc<AppState>>) -> Result<IndexStatus> {
-    let files = state.files.clone();
+    let app = state.inner().clone();
     let root = state.project_root();
     blocking(move || {
-        let snapshot = files.rebuild(&root);
+        // Through the task producer rather than straight to `FileIndex`, so a rebuild
+        // started from Settings appears in the rail exactly as the startup walk does.
+        let snapshot = crate::tasks::index_project(&app.tasks, &app.files, &root);
         Ok(IndexStatus {
             root: snapshot.root.display().to_string(),
             files: snapshot.file_count(),
@@ -3035,6 +3774,22 @@ pub async fn path_index_rebuild(state: State<'_, Arc<AppState>>) -> Result<Index
         })
     })
     .await
+}
+
+// ============================================================ tasks
+
+/// Background work this session, newest first.
+///
+/// The whole registry rather than a page of it: it is bounded at sixty-four entries
+/// and a limit argument would be a bound on top of a bound, with the outer one free
+/// to disagree with what `task://changed` has already delivered.
+///
+/// Read on mount as well as listened to, because both producers run inside
+/// `AppState::new` — before Tauri has a handle to announce through. A UI that only
+/// listened would miss the startup prune every single launch.
+#[tauri::command]
+pub fn tasks_list(state: State<'_, Arc<AppState>>) -> Vec<tervin_core::task::Task> {
+    state.tasks.list()
 }
 
 // ======================================================== frontend logging
@@ -3377,6 +4132,23 @@ fn contained_by(path: &Path, project_root: &Path, home: Option<&Path>) -> bool {
         .any(|root| path.starts_with(root))
 }
 
+/// Whether `path` is inside a worktree Tervin cut for a Thread.
+///
+/// `worktrees` comes from [`AppState::worktree_roots`], which holds only checkouts
+/// this process created and has not removed. That is the entire grant: a Thread's
+/// work is outside the project by design, and this is how a question about it is
+/// answered without also answering questions about the rest of the disk.
+///
+/// Canonicalised the same way [`contained_by`] canonicalises, and for the same
+/// reason — a temporary directory on macOS is reached through `/var`, which is a
+/// symlink to `/private/var`.
+fn inside_a_thread_worktree(path: &Path, worktrees: &[PathBuf]) -> bool {
+    worktrees
+        .iter()
+        .filter_map(|root| root.canonicalize().ok())
+        .any(|root| path.starts_with(root))
+}
+
 /// Resolve a directory the webview asked about, refusing anything outside the project.
 ///
 /// `None` means the project root itself, and it is returned unresolved. That value is
@@ -3395,7 +4167,19 @@ fn contained_by(path: &Path, project_root: &Path, home: Option<&Path>) -> bool {
 /// printed in your own terminal is a request about one named file; these commands
 /// enumerate, and "list anything under my home directory" is a wider grant than
 /// either caller has a use for.
-fn confined_to_project(requested: Option<String>, project_root: &Path) -> Result<PathBuf> {
+///
+/// `thread_worktrees` is the one widening, and it is narrow on purpose. A Thread's
+/// edits live in a checkout outside the project ([`tervin_core::paths::worktrees_dir`]),
+/// so a confinement that knew only about the project root would refuse every question
+/// about the work agents are actually doing. What is accepted is a directory Tervin
+/// itself created and still holds in [`AppState::worktrees`] — the registry, never the
+/// shape of the path. `worktrees_dir()` is a directory anyone can name a child of, and
+/// "it looks like one of ours" is a check the caller can satisfy by typing.
+fn confined_to_project(
+    requested: Option<String>,
+    project_root: &Path,
+    thread_worktrees: &[PathBuf],
+) -> Result<PathBuf> {
     let Some(requested) = requested else {
         return Ok(project_root.to_path_buf());
     };
@@ -3407,7 +4191,9 @@ fn confined_to_project(requested: Option<String>, project_root: &Path) -> Result
         )
     })?;
 
-    if !contained_by(&resolved, project_root, None) {
+    if !contained_by(&resolved, project_root, None)
+        && !inside_a_thread_worktree(&resolved, thread_worktrees)
+    {
         // The resolved path is named whenever it differs, for the reason the open
         // prompt names it: when a link is involved, it is the only string in the
         // exchange that says where the request actually went.
@@ -3637,6 +4423,11 @@ pub async fn theme_import(path: String) -> Result<String> {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    /// No Thread has a worktree registered, which is what these tests are about: the
+    /// project root is the only boundary here, and the widening is proved against
+    /// real worktrees in `tests/thread_worktrees.rs` rather than described here.
+    const NO_WORKTREES: &[PathBuf] = &[];
 
     // The tests below pass `decide_and_open` a closure that records the path instead
     // of [`open_with_default_application`], which launches the user's editor — not
@@ -4275,12 +5066,14 @@ mod tests {
 
         // Listed first as its own project, so what follows is the boundary refusing
         // and not a directory that is empty, missing, or unreadable.
-        let its_own = list_project_directory(Some(outside.display().to_string()), &outside)
-            .expect("a directory could not be listed as its own project");
+        let its_own =
+            list_project_directory(Some(outside.display().to_string()), &outside, NO_WORKTREES)
+                .expect("a directory could not be listed as its own project");
         assert_eq!(names(&its_own), vec!["id_rsa"]);
 
-        let error = list_project_directory(Some(outside.display().to_string()), &project)
-            .expect_err("a directory outside the project was listed");
+        let error =
+            list_project_directory(Some(outside.display().to_string()), &project, NO_WORKTREES)
+                .expect_err("a directory outside the project was listed");
 
         assert_eq!(error.code, "outside_project");
         assert!(
@@ -4302,8 +5095,9 @@ mod tests {
         let link = project.join("keys");
         std::os::unix::fs::symlink(&outside, &link).unwrap();
 
-        let error = list_project_directory(Some(link.display().to_string()), &project)
-            .expect_err("a symlink out of the project was followed");
+        let error =
+            list_project_directory(Some(link.display().to_string()), &project, NO_WORKTREES)
+                .expect_err("a symlink out of the project was followed");
 
         assert_eq!(error.code, "outside_project");
         // Named by destination, not by link: the link path is the one string in the
@@ -4326,11 +5120,11 @@ mod tests {
 
         // Directories first, then by name — asserted here because the sort is the
         // rest of what this function does.
-        let root = list_project_directory(None, &project).unwrap();
+        let root = list_project_directory(None, &project, NO_WORKTREES).unwrap();
         assert_eq!(names(&root), vec!["src", "Cargo.toml"]);
 
         let src = project.join("src").display().to_string();
-        let nested = list_project_directory(Some(src), &project).unwrap();
+        let nested = list_project_directory(Some(src), &project, NO_WORKTREES).unwrap();
         assert_eq!(names(&nested), vec!["main.rs"]);
     }
 
@@ -4364,7 +5158,7 @@ mod tests {
 
         // Reported in full when it is the open project, so the refusal below is the
         // boundary rather than git declining this repository for its own reasons.
-        let its_own = status_of(&git, None, &other)
+        let its_own = status_of(&git, None, &other, NO_WORKTREES)
             .unwrap()
             .expect("a real repository reported no status");
         assert!(
@@ -4372,8 +5166,13 @@ mod tests {
             "the repository under test reports nothing: {its_own:?}"
         );
 
-        let error = status_of(&git, Some(other.display().to_string()), &project)
-            .expect_err("another repository's status was reported");
+        let error = status_of(
+            &git,
+            Some(other.display().to_string()),
+            &project,
+            NO_WORKTREES,
+        )
+        .expect_err("another repository's status was reported");
         assert_eq!(error.code, "outside_project");
     }
 
@@ -4384,7 +5183,18 @@ mod tests {
     /// Both halves are needed. `pty_spawn` and `thread_start` take a request struct,
     /// so a scan that only looked at parameter names would miss the two commands with
     /// the widest reach while reporting that it had checked everything.
-    const PATH_SHAPED_PARAMS: &[&str] = &["path", "paths", "cwd", "relative_to", "binary", "dir"];
+    /// `root` is here because the git commands needed a second path-shaped word: `path`
+    /// on those already means a pathspec git bounds itself, and the working tree the
+    /// question is *about* is the argument that has to be confined.
+    const PATH_SHAPED_PARAMS: &[&str] = &[
+        "path",
+        "paths",
+        "cwd",
+        "relative_to",
+        "binary",
+        "dir",
+        "root",
+    ];
 
     /// (type, the field that is a path, where it is declared, relative to the
     /// workspace root).

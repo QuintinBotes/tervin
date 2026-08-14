@@ -48,7 +48,7 @@ pub use model::{
 pub use nested::{NestedEnvironment, NestedKind};
 pub use query::{BlockFilter, BlockSummary, SortOrder};
 pub use saved::{Parameter, SavedCommand};
-pub use store::{AuditRecord, PromptHit, Store, StoreError};
+pub use store::{AuditRecord, FileAttribution, PromptHit, Store, StoreError};
 
 #[cfg(test)]
 mod tests {

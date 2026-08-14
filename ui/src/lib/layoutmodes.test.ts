@@ -145,10 +145,18 @@ describe("a layout mode arranges the zones that already exist", () => {
     ];
 
     for (const { id, from, changes } of cases) {
-      // A pinned Thread among the starting state, because "a mode is an arrangement of
-      // zones, not a choice of subject" is a claim that can only fail when there is a
-      // subject to lose.
-      useWorkspace.setState({ ...from, inspectorPin: "thr_pinned" });
+      // A pinned Thread and a selected one among the starting state, because "a mode is
+      // an arrangement of zones, not a choice of subject" is a claim that can only fail
+      // when there is a subject to lose. `activeThreadId` was left at its default here
+      // and the default is `null`, so a mode that cleared it changed nothing this walk
+      // could see — and the surface it left behind was the composer where the Thread had
+      // been. `app.missioncontrol.dom.test.tsx` caught that on screen; this is the same
+      // failure caught one level down, where the message names the field.
+      useWorkspace.setState({
+        ...from,
+        inspectorPin: "thr_pinned",
+        activeThreadId: "thr_selected",
+      });
 
       const moved = changedBy(() => useWorkspace.getState().applyLayoutMode(mode(id)));
 
@@ -163,6 +171,24 @@ describe("a layout mode arranges the zones that already exist", () => {
     useWorkspace.getState().applyLayoutMode(mode("review-desk"));
 
     expect(written).toEqual([["inspectorOpen", "true"]]);
+  });
+
+  it("a_mode_is_five_fields_and_none_of_them_is_a_geometry", () => {
+    // The same claim as the walk above, made at the definition instead of at the store.
+    // Spec 16.6 asks Mission Control for "a compact task timeline" and "a Deck summary",
+    // and the tempting way to build either is a width, a dock or a component hung off
+    // this table — at which point a mode is a fourth design and the two rows beside it
+    // are the odd ones out. A mode names a surface and an inspector state; everything
+    // else on the row is the label a reader picks it by.
+    //
+    // Read off the objects rather than off the type: `LayoutMode` is erased at runtime,
+    // and an added field would compile.
+    for (const mode of LAYOUT_MODES) {
+      expect({ id: mode.id, fields: Object.keys(mode).sort() }).toEqual({
+        id: mode.id,
+        fields: ["hint", "id", "inspector", "label", "surface"],
+      });
+    }
   });
 
   it("no_two_modes_are_the_same_arrangement_under_two_names", () => {

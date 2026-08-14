@@ -54,6 +54,9 @@ import {
   type LaunchConfiguration,
   type SavedLayouts,
 } from "./layouts";
+// The direction is one-way and stays that way: `threadstate` imports `api` and nothing
+// else, so the store may read it and it may never read the store.
+import { deckGroup } from "./threadstate";
 
 /** The surfaces the top bar switches between. */
 export type Surface = "terminal" | "plan" | "agents" | "review" | "history";
@@ -1184,6 +1187,21 @@ export function keyContextFor(target: Element | null, state: WorkspaceState): Ke
   return "global";
 }
 
+/**
+ * How many tasks the workspace mirrors from the host's registry.
+ *
+ * Sixty-four, which is `tasks::MAX_TASKS` in `crates/tervin-app/src/tasks.rs`, and it
+ * is that number because this list may not be longer than the thing it mirrors. The
+ * host announces a task when it starts and again when it ends, and it announces
+ * nothing at all for one its own bound has already evicted — so a mirror without this
+ * cap would keep a row the host can no longer describe, and the row it would keep
+ * longest is one that says "running" about work nobody can report the end of.
+ *
+ * The two bounds are held equal by hand rather than by a shared definition, which is
+ * what a comment on each side is for: the number crosses no wire.
+ */
+const MAX_MIRRORED_TASKS = 64;
+
 interface WorkspaceState {
   // layout
   surface: Surface;
@@ -1443,6 +1461,21 @@ interface WorkspaceState {
    */
   activeCwd: string | null;
 
+  // tasks
+  /**
+   * Background work this session, newest first, as the host reports it.
+   *
+   * Not a Thread and not a Block: work Tervin started that outlives the keystroke
+   * asking for it. The host's registry is the record — this is a mirror of it, read
+   * once at mount and patched by `task://changed` — so nothing here invents, ages out
+   * or completes a task on its own.
+   *
+   * Bounded by {@link MAX_MIRRORED_TASKS} for the same reason the registry behind it is
+   * bounded, and never longer than it: a row past that is one the host has already
+   * dropped, so nothing could ever correct it again.
+   */
+  tasks: api.Task[];
+
   // threads
   threads: Record<string, ThreadView>;
   activeThreadId: string | null;
@@ -1526,6 +1559,16 @@ export interface ThreadView {
    * composer is hidden rather than shown and silently doing nothing.
    */
   paneId?: string | null;
+  /**
+   * Where this Thread's edits land: its own worktree, or the project's tree.
+   *
+   * Taken from the start response and kept beside `capabilities` and `permissions`,
+   * which arrive the same way and have the same lifetime. Absent — rather than a
+   * guess — for a Thread Tervin did not start in this session: a session observed in
+   * a pane has no placement, and neither does one from before a restart, and the
+   * surfaces say nothing about a checkout nobody watched being made.
+   */
+  placement?: api.ThreadPlacement | null;
 }
 
 interface WorkspaceActions {
@@ -1850,6 +1893,25 @@ interface WorkspaceActions {
    * killed mid-command would show it running for the rest of the session.
    */
   clearRunningBlocks: (paneId: string) => void;
+
+  /**
+   * Read the host's task registry.
+   *
+   * Called once at startup, and it is not redundant with the live feed: both producers
+   * Tervin has run inside `AppState::new`, before there is a window to announce to, so
+   * the startup index walk and the retention prune have already happened and been
+   * finished by the time anything can subscribe. Without this read they would be
+   * invisible for the life of the session.
+   */
+  refreshTasks: () => Promise<void>;
+  /**
+   * One task started, or moved, or ended.
+   *
+   * Replaces by id rather than appending, because `task://changed` carries the whole
+   * task on every change: a finish that appended would leave the started copy on the
+   * Deck for ever, saying the work is still running.
+   */
+  noteTaskChanged: (task: api.Task) => void;
 
   /**
    * A program asked to write the system clipboard.
@@ -2398,6 +2460,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   activeMode: "",
   activeCwd: null,
   activeProfileId: null,
+
+  tasks: [],
 
   threads: {},
   activeThreadId: null,
@@ -3512,6 +3576,34 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return { runningBlocks };
     }),
 
+  // ------------------------------------------------------------------- tasks
+
+  refreshTasks: async () => {
+    try {
+      set({ tasks: (await api.tasksList()).slice(0, MAX_MIRRORED_TASKS) });
+    } catch (e) {
+      // Said, not swallowed. Background work that cannot be listed is background work
+      // the Deck shows nothing for and the rail says nothing about, which on screen is
+      // indistinguishable from a session that has done none — and the index walk this
+      // hides is the one that decides whether `@path` completion finds anything.
+      get().pushNotice(
+        `Tervin could not read what background work it has done this session, so the ` +
+          `Deck lists none of it. ${describeError(e)}`,
+      );
+    }
+  },
+
+  noteTaskChanged: (task) =>
+    set((s) => {
+      const at = s.tasks.findIndex((t) => t.id === task.id);
+      if (at >= 0) {
+        const tasks = [...s.tasks];
+        tasks[at] = task;
+        return { tasks };
+      }
+      return { tasks: [task, ...s.tasks].slice(0, MAX_MIRRORED_TASKS) };
+    }),
+
   // --------------------------------------------------------------- clipboard
 
   requestClipboardWrite: (request) => {
@@ -4104,10 +4196,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   refreshThreadInfo: async (threadId) => {
     try {
       const info = await api.threadInfo(threadId);
-      if (!info) return;
       set((s) => {
         const existing = s.threads[threadId];
         if (!existing) return {};
+        // A `null` is the registry answering that it holds no such session — an answer,
+        // not a failure to ask, which is what the `catch` below covers. Keeping the last
+        // `info` would leave the composer reading `turn_active` and `accepts_input` off a
+        // session that has ended: Send stays disabled and the runtime's turn-limit
+        // sentence stays on screen for a Thread that is gone. Dropped rather than
+        // rewritten, because nothing here knows what those fields became.
+        if (!info) {
+          return { threads: { ...s.threads, [threadId]: { ...existing, info: null } } };
+        }
         return {
           threads: {
             ...s.threads,
@@ -4209,22 +4309,18 @@ export function errorCode(error: unknown): string | null {
   return null;
 }
 
-/** Threads that are actively working, which is what the Deck counts. */
+/**
+ * Threads that are actively working, which is what the top bar and the rail count.
+ *
+ * The membership test is `deckGroup`, not a list written here. This function used to
+ * carry its own copy of the eight working states, so the rail could say "2 running"
+ * beside a Deck whose Working group held three rows — two renderings of one fact,
+ * disagreeing, with nothing on either screen to say which was right.
+ */
 export function activeThreadCount(state: WorkspaceState): number {
-  const working: api.ThreadState[] = [
-    "starting",
-    "understanding",
-    "planning",
-    "reading",
-    "editing",
-    "executing",
-    "testing",
-    "waiting_for_external_tool",
-  ];
-  return Object.values(state.threads).filter((t) => working.includes(t.state)).length;
+  return Object.values(state.threads).filter((t) => deckGroup(t.state) === "working").length;
 }
 
-/** Threads blocked on the user, which the top bar surfaces. */
 /**
  * Threads that have proposed a plan and are waiting on a decision.
  *
@@ -4255,13 +4351,26 @@ export function runningInPanes(
     .sort((a, b) => a.startedAt - b.startedAt);
 }
 
+/**
+ * Background work still going, newest first.
+ *
+ * The rail's task slot reads this and draws nothing when it is empty, so background
+ * work that has finished leaves the rail rather than sitting there as a record. The
+ * Deck keeps the finished ones — a failed index walk is the row worth reading when
+ * path completion has gone quiet — which is why this narrows and the Deck does not.
+ */
+export function runningTasks(state: WorkspaceState): api.Task[] {
+  return state.tasks.filter((t) => t.state === "running");
+}
+
+/**
+ * Threads blocked on the user, which the top bar's waiting chip surfaces.
+ *
+ * Same derivation as the Deck's "Waiting on you" group, so the chip's count and the
+ * heading's count are the same number rather than two numbers that agree today.
+ */
 export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
-  const needs: api.ThreadState[] = [
-    "awaiting_input",
-    "waiting_for_permission",
-    "review_required",
-  ];
-  return Object.values(state.threads).filter((t) => needs.includes(t.state));
+  return Object.values(state.threads).filter((t) => deckGroup(t.state) === "waiting");
 }
 
 /**

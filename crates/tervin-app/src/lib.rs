@@ -29,6 +29,7 @@ pub mod connection_profiles;
 pub mod hotkey;
 pub mod pane_agents;
 pub mod state;
+pub mod tasks;
 
 use parking_lot::RwLock;
 use shell_integration::ShellAliases;
@@ -92,6 +93,7 @@ pub fn run() -> anyhow::Result<()> {
     // that can reach the window only exists once Tauri has one.
     let watch_state = Arc::clone(&state);
     let hotkey_state = Arc::clone(&state);
+    let task_state = Arc::clone(&state);
 
     builder
         .plugin(tauri_plugin_opener::init())
@@ -109,6 +111,18 @@ pub fn run() -> anyhow::Result<()> {
             // the moment Tervin is up rather than from the first paint of the webview.
             // A profile that never set one — every fresh profile — registers nothing.
             hotkey::restore(&handle, &hotkey_state);
+
+            // Background work becomes visible from here on. The startup prune has
+            // already finished by now and the first index walk may still be running —
+            // both are in `tasks_list`, which is what the UI reads when it mounts, so
+            // nothing is replayed and nothing is lost.
+            let task_handle = handle.clone();
+            task_state.tasks.announce_to(move |task| {
+                // Dropped rather than logged when the window is gone, for the reason
+                // the config watcher's emit is: the only failure this can have is that
+                // there is nothing left to tell.
+                let _ = task_handle.emit(tasks::TASK_EVENT, task);
+            });
 
             config_watch::spawn(
                 watch_state,
@@ -152,6 +166,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_stage,
             commands::git_unstage,
             commands::git_apply_hunks,
+            commands::review_attribution,
             // rules
             commands::rules_list,
             commands::rules_pending,
@@ -180,6 +195,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::history_set_retention,
             commands::threads_list,
             commands::thread_stop,
+            commands::thread_worktrees,
+            // background work
+            commands::tasks_list,
             // environment and settings
             commands::path_complete,
             commands::shell_complete,

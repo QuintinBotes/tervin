@@ -33,6 +33,20 @@ pub fn shell_dir() -> PathBuf {
     config_dir().join("shell")
 }
 
+/// Where a Thread's own git worktree is checked out.
+///
+/// Outside the project, deliberately. A worktree created *inside* the checkout is an
+/// untracked directory in the user's own `git status`, is walked by the file index
+/// and by every `grep -r` they run, and is the sort of thing a clean-up aimed at
+/// build output takes with it. Under `data_dir` it is Tervin's to create and remove,
+/// and a project looks the same whether or not a Thread is running in it.
+///
+/// Not under [`runtime_dir`], which is cleared between runs: a worktree holding
+/// uncommitted work outlives the Tervin that made it, on purpose.
+pub fn worktrees_dir() -> PathBuf {
+    data_dir().join("worktrees")
+}
+
 /// Sockets and generated per-session files, valid only while Tervin runs.
 ///
 /// Separate from `data_dir` because nothing here should survive a restart, and

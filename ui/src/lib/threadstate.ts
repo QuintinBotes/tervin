@@ -21,6 +21,11 @@
  * the inspector's activity card both colour a row by the event's kind, and two copies
  * of that mapping would mean a permission event reading amber in one place and grey in
  * the other after the first of them was edited.
+ *
+ * `deckGroup` is the same rule applied to the coarse view of a state — which of five
+ * buckets it falls in. The Deck's headings, the store's two counts and the tone table
+ * all read it, so "1 agent waiting on you" in the top bar and "Waiting on you · 1" in
+ * the Deck cannot disagree: they are not two counts that happen to match, they are one.
  */
 
 import type * as api from "./api";
@@ -169,18 +174,93 @@ export function borderForKind(kind: string): string {
 }
 
 /**
- * State to colour.
+ * The five things a Thread can be, from the reader's side of the screen.
+ *
+ * Seventeen states is the right vocabulary for a runtime and the wrong one for an
+ * overview: nobody scans a column of `understanding`, `reading`, `editing` and reads
+ * "three agents are working". The Deck groups on this, and so does every count drawn
+ * about a group.
+ */
+export type DeckGroup = "waiting" | "working" | "failed" | "done" | "idle";
+
+/**
+ * State to group. The one table.
+ *
+ * It was four tables. `AgentDeck`'s `rank`, `activeThreadCount` and
+ * `threadsNeedingUser` in the store, and `toneForState` below each wrote the same
+ * partition out by hand, which is four chances for a state added to the vocabulary to
+ * be counted as working in the top bar, coloured as idle in the Deck, and left out of
+ * the Deck's headings entirely — each of which looks right on the screen it is on.
+ *
+ * A `Record` rather than a chain of `includes`, so that adding a member to
+ * `api.ThreadState` is a type error here rather than a state that silently falls
+ * through to a default.
+ *
+ * There is a fifth copy, in Rust: `ThreadState::needs_user`, `is_working` and
+ * `is_terminal` in `crates/tervin-core/src/thread.rs`. That one cannot be deleted from
+ * here — it is what the runtime side decides with — so `threadstate.grouping.test.ts`
+ * reads that file and fails when the two partitions stop agreeing.
+ */
+const GROUP_FOR_STATE: Record<api.ThreadState, DeckGroup> = {
+  awaiting_input: "waiting",
+  waiting_for_permission: "waiting",
+  review_required: "waiting",
+
+  starting: "working",
+  understanding: "working",
+  planning: "working",
+  reading: "working",
+  editing: "working",
+  executing: "working",
+  testing: "working",
+  // Named "waiting" and grouped with work on purpose: the wait belongs to the runtime,
+  // not to the user. Under "Waiting on you" it would ask for a decision nobody can make.
+  waiting_for_external_tool: "working",
+
+  // Three ways of stopping without finishing. They are one group because the question
+  // a reader has about all three is the same one, and it is not the question they have
+  // about a Thread that completed.
+  failed: "failed",
+  interrupted: "failed",
+  disconnected: "failed",
+
+  completed: "done",
+
+  idle: "idle",
+  // With `idle` rather than in a group of its own, and the heading says both words.
+  // `Unknown` is a first-class state — for a Tier 3 agent Tervin genuinely cannot tell
+  // — so the group may hold it but the heading may not call it idle.
+  unknown: "idle",
+};
+
+/** Which group a state belongs to. Every count and every heading reads this. */
+export function deckGroup(state: api.ThreadState): DeckGroup {
+  // A state from a runtime newer than this build is filed with `unknown`, not with the
+  // working group `toneForState` used to default to. "This agent is working" is a claim
+  // about an agent; "Tervin cannot say" is what is true about a value it cannot read.
+  return GROUP_FOR_STATE[state] ?? "idle";
+}
+
+/**
+ * Group to colour.
  *
  * Amber is "this is waiting on you" rather than "this is wrong", which is why
  * `review_required` shares it with `waiting_for_permission` and `failed` does not.
  * `unknown` and `idle` are muted because neither is an event: a Thread nobody has
  * heard from should not draw the eye of someone reading output.
+ *
+ * Through the group rather than off the state directly, because the tone table and the
+ * grouping table were the same partition written twice — and the copy that drifts is
+ * the one where a dot says teal beside a heading that says the Thread has stopped.
  */
+const TONE_FOR_GROUP: Record<DeckGroup, Tone> = {
+  waiting: "amber",
+  working: "teal",
+  failed: "red",
+  done: "green",
+  idle: "muted",
+};
+
 function toneForState(state: api.ThreadState): Tone {
-  if (["awaiting_input", "waiting_for_permission", "review_required"].includes(state))
-    return "amber";
-  if (state === "completed") return "green";
-  if (["failed", "interrupted", "disconnected"].includes(state)) return "red";
-  if (state === "unknown" || state === "idle") return "muted";
-  return "teal";
+  return TONE_FOR_GROUP[deckGroup(state)];
 }

@@ -12,6 +12,7 @@ use file_index::FileIndex;
 use git_service::GitService;
 use parking_lot::{Mutex, RwLock};
 use rules_engine::{ActionContext, ActionKind, Decision, RulesEngine};
+use serde::Serialize;
 use session_manager::TerminalProfileConfig;
 use shell_integration::completion::{self, CompletionError, ShellCompletions, UndrivableShell};
 use shell_integration::HelpParsing;
@@ -45,6 +46,29 @@ pub struct ThreadRuntime {
     pub session: Arc<dyn AgentSession>,
     pub profile_id: String,
     pub runtime_id: String,
+}
+
+/// A git worktree Tervin cut for one Thread, so two agents editing one repository
+/// cannot land in each other's working tree.
+///
+/// Every path here is git's own answer rather than the one Tervin asked for. On
+/// macOS a request under `/var/…` comes back as `/private/var/…`, and this record is
+/// what the confinement check compares against — a boundary written from the
+/// request would not match the directory the agent is actually in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ThreadWorktree {
+    /// The root of the checkout, and the whole of what
+    /// [`crate::commands`] widens the project confinement to.
+    pub path: PathBuf,
+    /// Where inside it the Thread runs. The same position in the tree the caller
+    /// asked for, so a project opened at `repo/crates` gets `<worktree>/crates`
+    /// rather than being moved to the top of a repository it did not ask about.
+    pub cwd: PathBuf,
+    /// The repository it was cut from. `git worktree remove` has to run there, not
+    /// in the worktree it is removing.
+    pub repo: PathBuf,
+    /// The branch `git worktree add -b` created, under `tervin/`.
+    pub branch: String,
 }
 
 /// The terminal's reported light/dark state, and who wants to hear about changes.
@@ -452,6 +476,20 @@ pub struct AppState {
     /// saved configurations, the other is the running sessions themselves.
     pub terminal_profiles: RwLock<TerminalProfileConfig>,
     pub threads: RwLock<HashMap<ThreadId, ThreadRuntime>>,
+    /// Worktrees Tervin created for Threads and has not removed.
+    ///
+    /// Two jobs, and the second is the reason it is a registry rather than a field
+    /// on [`ThreadRuntime`]. It says where each Thread's edits go; and it is the
+    /// *only* thing that widens the project confinement, so a path outside the open
+    /// project is accepted by `git_status` and `fs_list_dir` exactly when Tervin
+    /// itself created it. Keyed on what was created rather than on what a path looks
+    /// like: `paths::worktrees_dir()` is a directory anyone can name, and "it is
+    /// shaped like one of ours" is a check a caller can satisfy by typing.
+    ///
+    /// An entry outlives its Thread when the worktree does. A Thread that stops with
+    /// uncommitted work keeps its checkout, and the reason it was kept — there is
+    /// work in there — is also the reason Review must still be able to look at it.
+    pub worktrees: RwLock<HashMap<ThreadId, ThreadWorktree>>,
     /// Directory large Block outputs spill to.
     pub spill_dir: PathBuf,
     /// The project the workspace is currently pointed at.
@@ -474,6 +512,13 @@ pub struct AppState {
     pub color_scheme: Mutex<ColorSchemeState>,
     /// Commands agents ran, being turned into Blocks.
     pub agent_blocks: crate::agent_blocks::AgentBlocks,
+    /// Background work this session: index walks and retention prunes.
+    ///
+    /// Built before the rest of this struct, because the retention prune runs in
+    /// [`AppState::new`] before there is an `AppState` for it to report into — and a
+    /// task that had to wait for one would be a task recorded after its work was
+    /// over.
+    pub tasks: crate::tasks::Tasks,
     /// What the user's shell offers, per prefix, directory and shell.
     ///
     /// `Arc` so a command can take a handle and hand it to the blocking pool without
@@ -516,8 +561,11 @@ impl AppState {
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(DEFAULT_RETENTION_DAYS);
         let mut notices = Vec::new();
+        // The registry exists before the state that owns it, because the first task
+        // Tervin performs is the prune immediately below.
+        let tasks = crate::tasks::Tasks::new();
         if retention > 0 {
-            match store.prune_events(retention) {
+            match crate::tasks::prune_history(&tasks, &store, retention) {
                 Ok(0) => {}
                 Ok(removed) => {
                     tracing::info!("pruned {removed} agent events older than {retention} days")
@@ -593,12 +641,14 @@ impl AppState {
             profiles: RwLock::new(profiles),
             terminal_profiles: RwLock::new(terminal_profiles),
             threads: RwLock::new(HashMap::new()),
+            worktrees: RwLock::new(HashMap::new()),
             spill_dir,
             project_root: Mutex::new(project_root),
             startup_notices: RwLock::new(notices),
             pane_agents: crate::pane_agents::PaneAgents::new(),
             color_scheme: Mutex::new(ColorSchemeState::default()),
             agent_blocks: crate::agent_blocks::AgentBlocks::new(),
+            tasks,
             completions: Arc::new(CompletionCache::new()),
             // Nothing registered until `hotkey::restore` has asked the OS and been
             // answered, which happens in `run`'s setup rather than here: this type is
@@ -608,11 +658,16 @@ impl AppState {
 
         // Build the file index off the startup path: walking a large project takes
         // long enough to delay the first window paint.
+        //
+        // As a task rather than only a log line, because this is the one piece of
+        // startup work a user can notice — completion is empty until it finishes, and
+        // on a large tree that is long enough to look broken.
         {
             let files = state.files.clone();
             let root = state.project_root();
+            let indexing = Arc::clone(&state);
             std::thread::spawn(move || {
-                let snapshot = files.rebuild(&root);
+                let snapshot = crate::tasks::index_project(&indexing.tasks, &files, &root);
                 tracing::info!(
                     "indexed {} files and {} directories in {}ms{}",
                     snapshot.file_count(),
@@ -666,6 +721,25 @@ impl AppState {
 
     pub fn project_root(&self) -> PathBuf {
         self.project_root.lock().clone()
+    }
+
+    /// The directories outside the open project that path-taking commands accept.
+    ///
+    /// Read as a snapshot rather than held, because the confinement check
+    /// canonicalises each root and that touches the filesystem — doing it under the
+    /// registry lock would put a `stat` per Thread in the way of every Thread that
+    /// wanted to start.
+    pub fn worktree_roots(&self) -> Vec<PathBuf> {
+        self.worktrees
+            .read()
+            .values()
+            .map(|w| w.path.clone())
+            .collect()
+    }
+
+    /// The worktree a Thread's edits go to, if it has one of its own.
+    pub fn thread_worktree(&self, id: &ThreadId) -> Option<ThreadWorktree> {
+        self.worktrees.read().get(id).cloned()
     }
 
     /// How shell integration reaches a new pane.

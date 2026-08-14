@@ -32,6 +32,7 @@ import {
   NO_INSPECTOR_ON_AGENTS,
   profileAppearance,
   runningInPanes,
+  runningTasks,
   tabDisplayTitle,
   threadsAwaitingPlan,
   threadsNeedingUser,
@@ -259,6 +260,11 @@ export default function App() {
         s.refreshGit(),
         s.refreshBlocks(),
         s.refreshAgents(),
+        // Both task producers run inside `AppState::new`, before there is a window to
+        // announce to, so the startup index walk and the retention prune are already
+        // over by the time the subscription below exists. Read once here or they are
+        // invisible for the whole session.
+        s.refreshTasks(),
         // Before any pane is made, and that order is load-bearing rather than tidy:
         // `makePane` reads the default terminal profile synchronously, so a first pane
         // opened before this landed would be a plain login shell in a workspace whose
@@ -314,6 +320,10 @@ export default function App() {
       // An agent someone started in a pane. Arrives before that Thread's events,
       // which are dropped for a Thread the UI has not been told about.
       api.on<api.ObservedThread>("thread://observed", (thread) => store().observeThread(thread)),
+      // Background work starting, and the same task again when it ends. Beside the
+      // Thread feed because the Deck draws both: a task is the third thing the
+      // workspace has in flight, and the only one with no pane and no conversation.
+      api.on<api.Task>(api.TASK_EVENT, (task) => store().noteTaskChanged(task)),
       // `agents.toml` or `mcp.json` changed under the running app. The host has already
       // decided what to keep — a file that does not parse leaves the configuration in
       // force and arrives here with `applied: false` — so this refetches only when
@@ -2179,17 +2189,24 @@ function formatUsd(n: number): string {
  *
  * Its fields are the ones `spec_file.md:280-290` asks for, and every one of them is
  * derived on render: shell and cwd, the host where the pane reaches off this machine,
- * the branch, how many agents are running and how many are waiting, the running
- * session's mode and model, its state, and what it has cost. Nothing here is stored,
- * because the rail is on screen from every surface — a value written down here would
- * be the one a user goes on reading longest after it stopped being true.
+ * the branch, how many agents are running and how many are waiting, what background
+ * work is in flight, the running session's mode and model, its state, and what it has
+ * cost. Nothing here is stored, because the rail is on screen from every surface — a
+ * value written down here would be the one a user goes on reading longest after it
+ * stopped being true.
  *
- * **Three of the spec's slots draw nothing, and that is the feature.** *Task progress*
- * has no source yet: no event counts steps, and the Tasks work in spec 16 is what
- * produces one. *Remote latency* is refused rather than missing — SSH exposes no
- * round-trip time, so a number labelled "latency" would be a measurement of something
- * else (`api.ts`, on `Reachability`). *Token and cost* draw only for a Thread that has
- * emitted a snapshot. An empty slot is the honest rendering of an empty fact.
+ * **Two of the spec's slots draw nothing, and that is the feature.** *Remote latency*
+ * is refused rather than missing — SSH exposes no round-trip time, so a number
+ * labelled "latency" would be a measurement of something else (`api.ts`, on
+ * `Reachability`). *Token and cost* draw only for a Thread that has emitted a
+ * snapshot. An empty slot is the honest rendering of an empty fact.
+ *
+ * *Task progress* is the third, and it has a source now — spec 16.5's tasks — so it
+ * draws while background work is running and not otherwise. What it still does not
+ * draw is a number, for both producers Tervin has: a directory walk and a `DELETE`
+ * each report their count once, at the end. So the slot names the work rather than
+ * measuring it, and there is no denominator anywhere in the model for a bar to be
+ * drawn from.
  *
  * **The new-lines affordance is not here, deliberately.** Output arriving while the
  * user is scrolled up is already announced by `BehindStrip`, inside the pane it
@@ -2235,6 +2252,29 @@ export function StatusRail() {
   const agents = [running > 0 ? `${running} running` : null, waiting > 0 ? `${waiting} waiting` : null]
     .filter(Boolean)
     .join(" · ");
+
+  // Background work in flight, in the same shape as the phrase above: absent entirely
+  // when there is none, rather than a slot that says "0 tasks".
+  //
+  // One task is named, because a name is what makes the slot worth a glance — "Index
+  // /Users/dev/proj" answers what is happening, where "1 task" only says that something
+  // is. Several are counted instead and the tooltip lists them: the rail is one line,
+  // and two long titles in it would push the agent counts off the end.
+  //
+  // No number beside it for either producer Tervin has, and that is the honest state of
+  // the "task progress" field spec 16.5 asks for rather than an omission: neither the
+  // walk nor the prune can be asked partway through, so both count once, at the end. A
+  // task that *does* report a count while running says it here — `subagent.progress`
+  // has the same shape and a future producer may fill it — and one that reports nothing
+  // gets no bar and no spinner, because there is no measurement to draw one from.
+  const tasks = runningTasks(s);
+  const taskPhrase = (() => {
+    if (tasks.length === 0) return null;
+    if (tasks.length > 1) return `${tasks.length} background tasks`;
+    const only = tasks[0]!;
+    if (!only.progress) return only.title;
+    return `${only.title} · ${only.progress.done.toLocaleString()} ${only.progress.unit}`;
+  })();
 
   // The mode the *running* session reports, resolved through the modes that session
   // listed — the same expression `ModePicker` uses, so the rail cannot disagree with
@@ -2369,6 +2409,22 @@ export function StatusRail() {
           title="Threads working, and Threads stopped waiting on you. The Agents surface lists them."
         >
           {agents}
+        </span>
+      )}
+
+      {/* Spec 15.5's "task progress" slot, next to the agents phrase and built the same
+          way. Truncated rather than wrapped, with the full title in the tooltip: the
+          rail is one line and an index task names an absolute path. */}
+      {taskPhrase && (
+        <span
+          className="truncate"
+          data-testid="rail-tasks"
+          title={[
+            ...tasks.map((t) => t.title),
+            "Background work Tervin started. The Deck lists it, including what has finished.",
+          ].join("\n")}
+        >
+          {taskPhrase}
         </span>
       )}
 

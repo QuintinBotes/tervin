@@ -108,6 +108,14 @@ beforeEach(() => {
   vi.spyOn(api, "settingsGet").mockImplementation(async (key) => stored[key] ?? null);
   vi.spyOn(api, "colorSchemeSet").mockResolvedValue(0);
   vi.spyOn(api, "gitDiff").mockResolvedValue([fileDiff()]);
+  // Review asks who changed the file it is showing. Nothing here is a claim about
+  // attribution — `review.attribution.dom.test.tsx` makes those — but an unstubbed call
+  // would reject against no host and put a notice in the store the silence test counts.
+  vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
+  // And which trees it could be pointed at. Empty is the ordinary case — no Thread has a
+  // worktree here — and it is stubbed for the same reason as above rather than left to
+  // reject and leave a notice behind.
+  vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
   freshStore();
 });
 

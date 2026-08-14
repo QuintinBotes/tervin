@@ -227,7 +227,14 @@ does not use Tervin's palette.
 
 ## Layout
 
-- Agent UI never exceeds ~30% of the window by default.
+- Agent UI never exceeds ~30% of the window by default. **This governs the terminal-first
+  arrangement**, where the agent chrome is the inspector beside the well and a chip in the
+  top bar — it is a cap on how much of a terminal the agents may take, not a cap on a
+  surface. The Agents surface and its Mission Control mode are agent UI end to end and use
+  the full window, the way Review and History do; read as a cap on those, the rule would
+  forbid the surface rather than the encroachment it exists to prevent. Written down here
+  because a rule with an unrecorded exception is a rule the next reader repairs the wrong
+  side of.
 - **Collapse, never squeeze.** Below a threshold, hide a pane or fold controls into
   a `⋯` menu. Never shrink buttons until labels wrap or clip.
 - Every flex child holding text: `min-width:0` plus

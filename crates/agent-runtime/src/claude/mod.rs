@@ -242,6 +242,15 @@ impl ClaudeCodeRuntime {
                 "Runs as a local process. Remote work happens through the pane's own session.",
             ),
             multi_turn: CapabilityLevel::Supported,
+            // A session is one conversation on one stdin. `send_input` writes the
+            // second prompt onto the same stream, so it joins the conversation
+            // rather than running beside it; nothing here starts a second turn.
+            concurrent_turns: CapabilityLevel::unsupported(
+                "A session is one conversation: a prompt sent while the agent is working \
+                 is written onto the same input stream, not run alongside it. Start a \
+                 second Thread to work on two things at once — Threads are separate \
+                 processes and do not share a session.",
+            ),
             interrupt: CapabilityLevel::Supported,
         }
     }
@@ -835,6 +844,11 @@ impl AgentSession for ClaudeSession {
     fn is_running(&self) -> bool {
         self.shared.running.load(Ordering::SeqCst)
     }
+
+    // `accepts_input` and `turn_active` both keep the trait's defaults, and neither is an
+    // oversight. The session is the process, so liveness is the right answer to "does the
+    // next prompt belong here"; and there is no turn to refuse a second prompt for,
+    // because `send_input` writes it onto the same stdin, where it joins the conversation.
 
     fn take_raw_stream(&self) -> Option<mpsc::UnboundedReceiver<(String, String)>> {
         self.raw_rx.lock().take()

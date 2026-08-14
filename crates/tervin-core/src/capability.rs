@@ -116,6 +116,16 @@ pub struct Capabilities {
     /// Whether the runtime accepts further input on a live session, as opposed
     /// to being a one-shot invocation.
     pub multi_turn: CapabilityLevel,
+    /// Whether *one session* will work on a second turn while the first is still
+    /// running.
+    ///
+    /// Not the same question as running several Threads at once. Threads are
+    /// separate processes or connections that share nothing, and
+    /// `agent-runtime/tests/parallel_threads.rs` drives three of them on three
+    /// runtimes simultaneously. This is the narrower limit, which differs per
+    /// runtime and is otherwise only discovered by hitting it: what happens to a
+    /// prompt sent into a session that is already busy.
+    pub concurrent_turns: CapabilityLevel,
     pub interrupt: CapabilityLevel,
 }
 
@@ -137,6 +147,7 @@ impl Capabilities {
             model_selection: CapabilityLevel::Unknown,
             remote_execution: CapabilityLevel::Unknown,
             multi_turn: CapabilityLevel::Unknown,
+            concurrent_turns: CapabilityLevel::Unknown,
             interrupt: CapabilityLevel::Unknown,
         }
     }
@@ -165,6 +176,11 @@ impl Capabilities {
             model_selection: no_adapter(),
             remote_execution: CapabilityLevel::partial("Inherits the pane's session, local or remote."),
             multi_turn: CapabilityLevel::partial("Type directly into the pane."),
+            concurrent_turns: CapabilityLevel::unsupported(
+                "There are no turns to run in parallel: keystrokes go to the process as \
+                 typed, and what it does with a second request is its own business. Open \
+                 another pane to run something alongside it.",
+            ),
             interrupt: CapabilityLevel::partial("Signals the process; the agent may not exit cleanly."),
         }
     }
@@ -186,7 +202,41 @@ impl Capabilities {
             ("Model selection", &self.model_selection),
             ("Remote execution", &self.remote_execution),
             ("Multi-turn session", &self.multi_turn),
+            ("Concurrent turns", &self.concurrent_turns),
             ("Interrupt", &self.interrupt),
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_baseline_capability_set_claims_nothing_at_all() {
+        // `unknown()` is what an adapter starts from. If it declared a limit here,
+        // every runtime would inherit a claim nobody made about it.
+        let caps = Capabilities::unknown(Tier::Structured);
+        assert_eq!(caps.concurrent_turns, CapabilityLevel::Unknown);
+        assert!(caps.concurrent_turns.note().is_none());
+    }
+
+    #[test]
+    fn an_unmanaged_command_says_why_it_has_no_turns_and_what_to_do_instead() {
+        let caps = Capabilities::generic_terminal();
+        let CapabilityLevel::Unsupported { reason } = &caps.concurrent_turns else {
+            panic!("expected a stated absence, got {:?}", caps.concurrent_turns);
+        };
+        assert!(
+            reason.contains("pane"),
+            "the reason should say what to do instead: {reason}"
+        );
+    }
+
+    #[test]
+    fn the_capability_panel_lists_concurrent_turns() {
+        // A limit the panel does not list is a limit the user meets by hitting it.
+        let caps = Capabilities::unknown(Tier::Structured);
+        assert!(caps.entries().iter().any(|(l, _)| *l == "Concurrent turns"));
     }
 }

@@ -996,6 +996,71 @@ impl Store {
         Ok(out)
     }
 
+    /// Which Thread changed which file, newest first.
+    ///
+    /// `patch.applied` and `file.changed` are the only two events that say a file's
+    /// contents changed, so they are the whole of what attribution can be built from.
+    /// A change made any other way — an agent rewriting a file through a shell tool, a
+    /// Tier 3 pane Tervin can only watch — produces neither, and is therefore absent
+    /// from this list rather than assigned to whichever Thread happened to be running.
+    /// Guessing an author is the quiet lie; saying nothing is the honest answer.
+    ///
+    /// Ordered on `ts` because that is what an interface shows, with `rowid` breaking
+    /// ties: two events recorded in the same millisecond are otherwise unordered, and
+    /// "newest" would then be whichever SQLite felt like returning first.
+    ///
+    /// `limit` bounds the events read, not the claims returned — one `patch.applied`
+    /// for a ten-file edit is a single row and ten entries.
+    pub fn file_attributions(&self, limit: usize) -> Result<Vec<FileAttribution>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            r#"SELECT thread_id, runtime_id, cwd, ts, payload
+               FROM events
+               WHERE kind IN ('patch.applied', 'file.changed') AND thread_id IS NOT NULL
+               ORDER BY ts DESC, rowid DESC LIMIT ?1"#,
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })?;
+
+        // Decoded here rather than with `json_extract`, because `patch.applied` carries
+        // an array of files: one row is one claim per file in it, and SQL would have to
+        // unnest the array to say that.
+        let mut out = Vec::new();
+        for row in rows {
+            let (thread_id, runtime_id, cwd, ts, payload) = row?;
+            let Ok(payload) = serde_json::from_str::<tervin_core::EventPayload>(&payload) else {
+                // A payload this build cannot parse was written by a newer one. The
+                // event itself is still in the timeline with its raw body; what is not
+                // done here is inventing a path for it.
+                continue;
+            };
+            let changes = match payload {
+                tervin_core::EventPayload::PatchApplied { files, .. } => files,
+                tervin_core::EventPayload::FileChanged { change } => vec![change],
+                // The `kind` filter above selects exactly those two. Anything else here
+                // means a wire name and its variant have drifted apart.
+                _ => continue,
+            };
+            for change in changes {
+                out.push(FileAttribution {
+                    path: change.path,
+                    thread_id: thread_id.clone(),
+                    runtime_id: runtime_id.clone(),
+                    cwd: cwd.clone(),
+                    ts: ts.clone(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
     /// The stored raw payload behind an event, for the "show raw" affordance.
     pub fn raw_payload(&self, pointer: &str) -> Result<Option<String>> {
         let conn = self.conn.lock();
@@ -1600,6 +1665,29 @@ fn escape_like(input: &str) -> String {
 /// FTS5's query syntax would otherwise let stray quotes or operators raise a
 /// parse error mid-typing. Each term is quoted and given a prefix wildcard so
 /// search feels incremental.
+/// One Thread's recorded claim on one file.
+///
+/// File-level, and that is a limit of the events rather than of this type.
+/// `patch.applied` carries no line ranges; only `patch.proposed` has an optional
+/// `unified_diff`, and only two of the four adapters emit it. So "the same file" is
+/// derivable and "the same region" is not, and anything built on this says the first.
+///
+/// The line counts on `FileChange` are deliberately not carried: no adapter fills them
+/// in, and Review computes real ones from `git diff` for the file it is showing.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct FileAttribution {
+    /// The path exactly as the runtime reported it — absolute for every adapter Tervin
+    /// has, but nothing in the event vocabulary requires that, which is why `cwd`
+    /// comes with it.
+    pub path: String,
+    pub thread_id: String,
+    pub runtime_id: String,
+    /// The directory the event was recorded in, for resolving a relative `path`.
+    pub cwd: Option<String>,
+    /// RFC3339, as stored.
+    pub ts: String,
+}
+
 /// One prompt or reply found by search.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PromptHit {
@@ -1984,6 +2072,145 @@ mod history_tests {
         store.append_event(&prompt("recent", 1), None).unwrap();
         assert_eq!(store.prune_events(30).unwrap(), 0);
         assert_eq!(store.search_prompts("recent", 10).unwrap().len(), 1);
+    }
+
+    /// A `patch.applied` from one Thread, at a chosen age so ordering is not a race.
+    fn applied(
+        runtime_id: &str,
+        thread_id: &tervin_core::ThreadId,
+        path: &str,
+        minutes_ago: i64,
+    ) -> TervinEvent {
+        let mut event = TervinEvent::new(
+            AgentIdentity::new(runtime_id, runtime_id, Tier::Structured),
+            format!("Changed {path}"),
+            EventPayload::PatchApplied {
+                files: vec![tervin_core::events::FileChange {
+                    path: path.to_string(),
+                    kind: tervin_core::events::FileChangeKind::Modified,
+                    added_lines: None,
+                    removed_lines: None,
+                }],
+                authority: tervin_core::events::DecisionAuthority::ProviderNative,
+            },
+        );
+        event.ts = tervin_core::now() - chrono::Duration::minutes(minutes_ago);
+        event.thread_id = Some(thread_id.clone());
+        event.cwd = Some("/work/project".to_string());
+        event
+    }
+
+    #[test]
+    fn two_threads_editing_one_file_both_keep_their_claim_on_it() {
+        // The overlap case, and the reason attribution is a list rather than a field:
+        // the newer claim must not evict the older one, because "Codex also changed
+        // this" is the whole of what §4.1 asks Tervin to surface.
+        let store = Store::open_in_memory().unwrap();
+        let claude = tervin_core::ThreadId::new();
+        let codex = tervin_core::ThreadId::new();
+
+        // Appended oldest first, so passing cannot come from insertion order alone.
+        store
+            .append_event(
+                &applied("codex", &codex, "/work/project/src/lib.rs", 20),
+                None,
+            )
+            .unwrap();
+        store
+            .append_event(
+                &applied("claude-code", &claude, "/work/project/src/lib.rs", 5),
+                None,
+            )
+            .unwrap();
+
+        let rows = store.file_attributions(100).unwrap();
+        assert_eq!(rows.len(), 2, "both claims survive: {rows:?}");
+
+        assert_eq!(rows[0].thread_id, claude.as_str(), "newest first");
+        assert_eq!(rows[0].runtime_id, "claude-code");
+        assert_eq!(rows[0].path, "/work/project/src/lib.rs");
+        assert_eq!(rows[0].cwd.as_deref(), Some("/work/project"));
+
+        assert_eq!(rows[1].thread_id, codex.as_str());
+        assert_eq!(
+            rows[1].runtime_id, "codex",
+            "each claim carries the runtime that made it, not the newest one"
+        );
+    }
+
+    #[test]
+    fn a_change_with_no_event_behind_it_has_no_author() {
+        // An agent that rewrote a file through a shell tool produces a command, not a
+        // `file.changed`. Attributing that to the Thread that ran the command would be
+        // a guess dressed as a record, so the file simply has no claim on it.
+        let store = Store::open_in_memory().unwrap();
+        let thread = tervin_core::ThreadId::new();
+        let mut event = TervinEvent::new(
+            agent(),
+            "$ sed -i '' s/a/b/ src/lib.rs",
+            EventPayload::CommandStarted {
+                command: "sed -i '' s/a/b/ src/lib.rs".to_string(),
+                block_id: None,
+            },
+        );
+        event.thread_id = Some(thread);
+        store.append_event(&event, None).unwrap();
+
+        assert!(store.file_attributions(100).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_file_change_outside_any_thread_is_not_attributed_to_one() {
+        // Events without a Thread exist — a pane Tervin is watching, an import. They
+        // have no author to name, and a row here would invite one to be invented.
+        let store = Store::open_in_memory().unwrap();
+        let event = TervinEvent::new(
+            agent(),
+            "Changed src/lib.rs",
+            EventPayload::FileChanged {
+                change: tervin_core::events::FileChange {
+                    path: "/work/project/src/lib.rs".to_string(),
+                    kind: tervin_core::events::FileChangeKind::Modified,
+                    added_lines: None,
+                    removed_lines: None,
+                },
+            },
+        );
+        store.append_event(&event, None).unwrap();
+
+        assert!(store.file_attributions(100).unwrap().is_empty());
+    }
+
+    #[test]
+    fn one_patch_over_several_files_is_one_claim_per_file() {
+        // `limit` counts events, and this is why that distinction is written down: a
+        // ten-file edit is one row in `events` and ten things Review can attribute.
+        let store = Store::open_in_memory().unwrap();
+        let thread = tervin_core::ThreadId::new();
+        let file = |path: &str| tervin_core::events::FileChange {
+            path: path.to_string(),
+            kind: tervin_core::events::FileChangeKind::Modified,
+            added_lines: None,
+            removed_lines: None,
+        };
+        let mut event = TervinEvent::new(
+            agent(),
+            "Changed 2 files",
+            EventPayload::PatchApplied {
+                files: vec![file("/work/project/a.rs"), file("/work/project/b.rs")],
+                authority: tervin_core::events::DecisionAuthority::Tervin,
+            },
+        );
+        event.thread_id = Some(thread);
+        store.append_event(&event, None).unwrap();
+
+        let paths: Vec<String> = store
+            .file_attributions(1)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.path)
+            .collect();
+        assert_eq!(paths, vec!["/work/project/a.rs", "/work/project/b.rs"]);
     }
 }
 

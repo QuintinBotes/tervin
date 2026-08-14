@@ -27,6 +27,7 @@ import {
 import { CompletionMenu, insertionFor, wordBeingCompleted } from "./CompletionMenu";
 import { BlocksPanel } from "./BlocksPanel";
 import { ThreadPanel, abbreviatePath } from "./ThreadPanel";
+import { AgentDeck } from "./AgentDeck";
 import { GitPanel } from "./GitPanel";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { SavedCommands } from "./SavedCommands";
@@ -241,6 +242,277 @@ describe("the Thread's working directory", () => {
     const { getByRole } = render(<ThreadPanel />);
     // The pane's directory wins, and the project root is not what is offered.
     expect(getByRole("button", { name: /block-engine/ })).toBeTruthy();
+  });
+});
+
+/**
+ * A Thread gets a git worktree of its own, and both halves of that have to be said.
+ *
+ * The checkout is invisible from the outside: the timeline reads the same either way,
+ * and the difference only shows up afterwards — in a branch nobody was told about, or
+ * in a file that changed under an open editor. Two surfaces say it, from the same
+ * derivation, so the header and the Deck cannot disagree about where a Thread works.
+ */
+const WORKTREE: api.ThreadWorktree = {
+  path: "/Users/dev/Library/Application Support/tervin/worktrees/thr_9f2c1a4b",
+  cwd: "/Users/dev/Library/Application Support/tervin/worktrees/thr_9f2c1a4b/crates",
+  repo: "/Users/dev/Projects/tervin",
+  branch: "tervin/9f2c1a4b",
+};
+
+/**
+ * Tervin's own reason for a shared tree, copied from `place_thread` in
+ * `crates/tervin-app/src/commands.rs`.
+ *
+ * Verbatim, because the claim is that the interface repeats the reason the backend
+ * gave rather than writing a general one: sharing happens for four different causes —
+ * asked for, no repository, no commits, git refused — and only one sentence of those
+ * four is true at a time.
+ */
+const SHARED_BY_CHOICE =
+  "This Thread was started with the project's working tree shared, so its edits land " +
+  "in the files you are looking at.";
+
+/** A Thread as the store holds one, placed and with a directory the runtime reported. */
+function placedThread(over: {
+  id?: string;
+  placement?: api.ThreadPlacement | null;
+  cwd?: string | null;
+  state?: api.ThreadState;
+}): ThreadView {
+  return {
+    id: over.id ?? "thr_placed",
+    profileId: "p1",
+    runtimeId: "claude-code",
+    title: "port the parser",
+    state: over.state ?? "executing",
+    events: [],
+    capabilities: null,
+    permissions: null,
+    paneId: null,
+    placement: over.placement,
+    info: {
+      running: true,
+      metadata: { hook_runs: [], cwd: over.cwd ?? null },
+    } as unknown as api.ThreadInfo,
+  } as ThreadView;
+}
+
+describe("what a Thread says about where it is working", () => {
+  it("names the branch it has to itself, and what stopping it will do", () => {
+    useWorkspace.setState({
+      activeThreadId: "thr_placed",
+      threads: {
+        thr_placed: placedThread({
+          placement: { kind: "isolated", worktree: WORKTREE },
+          cwd: WORKTREE.cwd,
+        }),
+      },
+    });
+    const shown = render(<ThreadPanel />).getByTestId("thread-placement").textContent ?? "";
+
+    // The branch, because it is the only handle on the work afterwards: the checkout
+    // is under the data directory and nobody would find it by looking.
+    expect(shown).toContain("Working in its own worktree on tervin/9f2c1a4b.");
+    // The consequence, because "kept" and "deleted" are both plausible and only one
+    // of them is what Tervin does.
+    expect(shown).toContain("Uncommitted changes are kept when this Thread stops.");
+    // The sentence the spec does not ask for and a user otherwise learns by watching
+    // an agent read a file that does not have their last hour of work in it.
+    expect(shown).toContain("checked out at HEAD");
+  });
+
+  it("says a Thread is in the project's own tree only when it is", () => {
+    useWorkspace.setState({
+      activeThreadId: "thr_shared",
+      threads: {
+        thr_shared: placedThread({
+          id: "thr_shared",
+          placement: {
+            kind: "shared",
+            path: "/Users/dev/Projects/tervin",
+            reason: SHARED_BY_CHOICE,
+          },
+          cwd: "/Users/dev/Projects/tervin",
+        }),
+      },
+    });
+    const shared = render(<ThreadPanel />).getByTestId("thread-placement").textContent ?? "";
+    expect(shared).toContain("Editing the project directory directly.");
+    expect(shared).toContain("Another Thread editing the same files will conflict.");
+    // Why it is shared, in Tervin's words rather than the interface's.
+    expect(shared).toContain(SHARED_BY_CHOICE);
+
+    cleanup();
+    useWorkspace.setState({
+      activeThreadId: "thr_placed",
+      threads: {
+        thr_placed: placedThread({
+          placement: { kind: "isolated", worktree: WORKTREE },
+          cwd: WORKTREE.cwd,
+        }),
+      },
+    });
+    // The other half of the same claim: a Thread that is isolated must never carry
+    // the sentence that says another agent could collide with it.
+    const isolated = render(<ThreadPanel />).getByTestId("thread-placement").textContent ?? "";
+    expect(isolated).not.toContain("Editing the project directory directly");
+  });
+
+  it("does not claim isolation when the runtime reports working elsewhere", () => {
+    // Tervin knows where it put the Thread; the runtime knows where it is. They can
+    // differ — a resumed session, an adapter that answers with the project root — and
+    // "Tervin cut a worktree" is a different statement from "this agent's edits are
+    // isolated". Only the first is Tervin's to make on its own.
+    useWorkspace.setState({
+      activeThreadId: "thr_placed",
+      threads: {
+        thr_placed: placedThread({
+          placement: { kind: "isolated", worktree: WORKTREE },
+          cwd: "/Users/dev/Projects/tervin",
+        }),
+      },
+    });
+    const shown = render(<ThreadPanel />).getByTestId("thread-placement").textContent ?? "";
+    expect(shown).not.toContain("Working in its own worktree");
+    expect(shown).toContain("reports working in /Users/dev/Projects/tervin");
+    expect(shown).toContain("does not claim");
+  });
+
+  it("says nothing about a checkout for a Thread it did not start", () => {
+    // A session observed in a pane, or one from before a restart. There is no
+    // placement to report, and the shape of the directory is not evidence of one.
+    useWorkspace.setState({
+      activeThreadId: "thr_placed",
+      threads: {
+        thr_placed: placedThread({ placement: null, cwd: "/Users/dev/Projects/tervin" }),
+      },
+    });
+    expect(render(<ThreadPanel />).queryByTestId("thread-placement")).toBeNull();
+  });
+});
+
+describe("the Deck's line for where a Thread works", () => {
+  it("names each Thread's own branch beside its directory", () => {
+    useWorkspace.setState({
+      threads: {
+        thr_placed: placedThread({
+          placement: { kind: "isolated", worktree: WORKTREE },
+          cwd: WORKTREE.cwd,
+        }),
+      },
+    });
+    const shown = render(<AgentDeck />).container.textContent ?? "";
+    // On the row's second line, not in a column of its own: a fourth fixed column
+    // would take its width from the summary, which is the row's only live content.
+    expect(shown).toContain("tervin/9f2c1a4b");
+    expect(shown).toContain("worktrees");
+    expect(shown).not.toContain("shared tree");
+  });
+
+  it("marks the Thread that is editing the project's tree", () => {
+    // The Deck is where Threads are compared, and this is the comparison that
+    // matters: which of these is in the files I have open.
+    useWorkspace.setState({
+      threads: {
+        thr_shared: placedThread({
+          id: "thr_shared",
+          placement: {
+            kind: "shared",
+            path: "/Users/dev/Projects/tervin",
+            reason: SHARED_BY_CHOICE,
+          },
+          cwd: "/Users/dev/Projects/tervin",
+        }),
+      },
+    });
+    expect(render(<AgentDeck />).container.textContent).toContain("shared tree");
+  });
+
+  it("says nothing on the line for a Thread it did not place", () => {
+    useWorkspace.setState({
+      threads: {
+        thr_placed: placedThread({ placement: null, cwd: "/Users/dev/Projects/tervin" }),
+      },
+    });
+    const shown = render(<AgentDeck />).container.textContent ?? "";
+    expect(shown).toContain("~/Projects/tervin");
+    expect(shown).not.toContain("shared tree");
+    expect(shown).not.toContain("tervin/");
+  });
+});
+
+describe("asking for the project's tree instead of a worktree", () => {
+  /** A start response, with the placement the backend would have chosen. */
+  function started(placement: api.ThreadPlacement, notices: string[] = []) {
+    return {
+      thread_id: "thr_new",
+      profile_id: "p1",
+      runtime_id: "claude-code",
+      capabilities: null,
+      permissions: null,
+      placement,
+      attachment_notices: notices,
+    } as unknown as api.ThreadStartResponse;
+  }
+
+  function compose(text: string) {
+    const rendered = render(<ThreadPanel />);
+    fireEvent.change(rendered.getByTestId("thread-composer"), { target: { value: text } });
+    return rendered;
+  }
+
+  it("starts a Thread in a worktree of its own unless sharing was asked for", async () => {
+    const start = vi
+      .spyOn(api, "threadStart")
+      .mockResolvedValue(started({ kind: "isolated", worktree: WORKTREE }));
+
+    const { getByTestId } = compose("fix the parser");
+    fireEvent.click(getByTestId("thread-send"));
+    await waitFor(() => expect(start).toHaveBeenCalled());
+
+    // Isolation is the decision, not the absence of one: the flag is sent as false
+    // rather than left out for the backend's default to stand in for a choice.
+    expect(start.mock.calls[0]![0]!.share_worktree).toBe(false);
+  });
+
+  it("sends the choice with the Thread it was made for, and then says it happened", async () => {
+    const start = vi.spyOn(api, "threadStart").mockResolvedValue(
+      started({
+        kind: "shared",
+        path: "/Users/dev/Projects/tervin",
+        reason: SHARED_BY_CHOICE,
+      }),
+    );
+
+    const { getByLabelText, getByTestId } = compose("use my uncommitted work");
+    fireEvent.click(getByLabelText("Share the project directory"));
+    fireEvent.click(getByTestId("thread-send"));
+    await waitFor(() => expect(start).toHaveBeenCalled());
+
+    expect(start.mock.calls[0]![0]!.share_worktree).toBe(true);
+    // The loop closes on the surface, not in the request: the Thread that comes back
+    // carries the placement, and the header says which one it got.
+    await waitFor(() =>
+      expect(useWorkspace.getState().threads.thr_new?.placement?.kind).toBe("shared"),
+    );
+  });
+
+  it("names an attachment the Thread's worktree does not have", async () => {
+    // The file was left pointing where it was rather than rewritten to a path that
+    // does not exist in the checkout. The agent will not mention it, so this is said
+    // here or nowhere.
+    const notice =
+      "`notes/scratch.md` is not in this Thread's worktree, so it was attached from " +
+      "the project directory instead.";
+    vi.spyOn(api, "threadStart").mockResolvedValue(
+      started({ kind: "isolated", worktree: WORKTREE }, [notice]),
+    );
+
+    const { getByTestId } = compose("read @notes/scratch.md");
+    fireEvent.click(getByTestId("thread-send"));
+
+    await waitFor(() => expect(useWorkspace.getState().notices).toContain(notice));
   });
 });
 

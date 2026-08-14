@@ -172,6 +172,16 @@ impl LocalModelRuntime {
                 "Runs wherever the endpoint is. Tervin does not execute anything for it.",
             ),
             multi_turn: CapabilityLevel::Supported,
+            // Not a server limit — a correctness one. The conversation is assembled
+            // here, and the assistant reply only joins it once the stream ends, so a
+            // turn started mid-answer would be sent a conversation missing the answer
+            // it is replying to.
+            concurrent_turns: CapabilityLevel::unsupported(
+                "One request at a time. A prompt sent while the model is still answering \
+                 is refused rather than queued, because the conversation Tervin sends \
+                 would be missing the reply that has not finished arriving. Interrupt \
+                 it, or start a second Thread.",
+            ),
             interrupt: CapabilityLevel::Supported,
         }
     }
@@ -631,6 +641,12 @@ impl AgentSession for LocalSession {
 
     fn is_running(&self) -> bool {
         self.shared.running.load(Ordering::SeqCst)
+    }
+
+    /// The same flag `send_input` refuses on. The conversation is assembled here, so a
+    /// prompt sent mid-answer would be sent a history missing the reply it answers.
+    fn turn_active(&self) -> bool {
+        self.shared.turn_active.load(Ordering::SeqCst)
     }
 
     async fn shutdown(&self) -> Result<()> {
