@@ -441,8 +441,12 @@ impl ClaudeCodeRuntime {
             .ok_or_else(|| RuntimeError::Protocol("child stderr was not piped".to_string()))?;
 
         let identity = AgentIdentity::new("claude-code", "Claude Code", Tier::Structured);
-        let mut normalizer =
-            Normalizer::new(config.thread_id.clone(), identity, config.cwd.clone());
+        let mut normalizer = Normalizer::new(
+            config.thread_id.clone(),
+            identity,
+            config.cwd.clone(),
+            config.project_name(),
+        );
         // So a sign-in message can name which account failed. Taken from the launch
         // environment, which is what actually decides, rather than from the profile
         // name, which is only a label.

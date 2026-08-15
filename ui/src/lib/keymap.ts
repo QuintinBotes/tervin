@@ -116,6 +116,16 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // Overlays.
   { id: "palette.open", label: "Command palette", keys: "mod+k", when: "global" },
   { id: "search.open", label: "Find in terminal", keys: "mod+f", when: "global" },
+  // ⇧⌘F, which is how every editor with two kinds of search spells the wider one: ⌘F
+  // above searches the buffer in front of you and this searches everything that was
+  // stored. Unclaimed by the other forty-eight bindings — ⌘K is the palette, ⌘1-5 are the
+  // surfaces — and by macOS, which puts nothing on the shifted pair.
+  {
+    id: "search.everywhere",
+    label: "Search everywhere",
+    keys: "mod+shift+f",
+    when: "global",
+  },
   // `mod+shift+s` — "saved". Not a Tab override, for the same reason as the directory
   // picker: the shell's own completion is better than anything Tervin would write.
   { id: "commands.saved", label: "Saved commands", keys: "mod+shift+s", when: "global" },
@@ -331,6 +341,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "tab.move.next": { where: "window" },
   "palette.open": { where: "window" },
   "search.open": { where: "window" },
+  "search.everywhere": { where: "window" },
   "commands.saved": { where: "window" },
   "directory.jump": { where: "window" },
   "commands.history": { where: "window" },

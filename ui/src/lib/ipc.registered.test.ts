@@ -128,8 +128,6 @@ describe("the IPC surface", () => {
       "alias_expand",
       "block_get",
       "block_set_tags",
-      "git_branches",
-      "git_log",
       "path_index_rebuild",
       "path_index_status",
       "rules_add",

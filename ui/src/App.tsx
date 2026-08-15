@@ -86,6 +86,7 @@ import { ReviewPanel } from "./components/ReviewPanel";
 import { ApprovalSheet } from "./components/ApprovalSheet";
 import { ContextInspector } from "./components/ContextInspector";
 import { CommandPalette } from "./components/CommandPalette";
+import { UniversalSearch } from "./components/UniversalSearch";
 import { KeyReference } from "./components/KeyReference";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { AgentDeck } from "./components/AgentDeck";
@@ -201,8 +202,15 @@ const triggerNoticePorts: TriggerNoticePorts = {
   now: () => Date.now(),
 };
 
-/** The surfaces, in the order the switcher shows them. */
-const SURFACES: { id: Surface; label: string }[] = [
+/**
+ * The surfaces, in the order the switcher shows them.
+ *
+ * Exported because the palette lists them too, and it used to list them from a literal
+ * of its own: that copy had four members to this one's five, so History — bound to ⌘5,
+ * in `ACTION_STATUS`, and in the nav below — was the one surface a search could not
+ * find. Two lists cannot disagree if there is one.
+ */
+export const SURFACES: { id: Surface; label: string }[] = [
   { id: "terminal", label: "Terminal" },
   { id: "plan", label: "Plan" },
   { id: "agents", label: "Agents" },
@@ -716,6 +724,10 @@ export default function App() {
       {s.paletteOpen && (
         <CommandPalette onNewPane={() => useWorkspace.getState().addPane(makePane())} />
       )}
+      {/* An overlay rather than a sixth surface. The nav and `Surface` are spec 15's
+          five zones; searching is something you do over the workspace and leave, like
+          the palette beside it, and it puts you back where you were. */}
+      {s.universalSearchOpen && <UniversalSearch />}
       {s.settingsOpen && <SettingsPanel />}
       {s.connectionsOpen && <ConnectionsOverlay />}
       {s.savedCommandsOpen && <SavedCommands />}
@@ -2992,8 +3004,15 @@ function requestCloseTab(tabId: string): void {
  *
  * Returns whether it was handled. An unhandled action falls through to the
  * program in the pane, which is what keeps vim, emacs and readline working.
+ *
+ * Exported for the palette, which offers a row for every bound action it does not
+ * already have an entry of its own for — nineteen of them, from Close pane to Vi-mode
+ * scrollback, which until now existed only as chords. The row calls this rather than
+ * repeating the branch beside it: a second dispatcher would be free to close a pane
+ * differently from the way ⌘W closes one, and the bool is what the palette reads to
+ * tell a decline from a done thing, exactly as the window handler does.
  */
-function runAction(action: string, pane: string | null): boolean {
+export function runAction(action: string, pane: string | null): boolean {
   const s = useWorkspace.getState();
 
   switch (action) {
@@ -3010,14 +3029,21 @@ function runAction(action: string, pane: string | null): boolean {
       s.setSurface("terminal");
       s.splitFocusedPane("column", makePane());
       return true;
+    // Handled with nothing to close as well, because there is no shell to hand ⌘W to
+    // either — and then it says so. The bool here answers "was the keystroke consumed",
+    // never "did anything happen", and the palette offers this as a row: a row somebody
+    // read and pressed that changes nothing and says nothing is the silent disabled
+    // control `docs/DESIGN.md` rejects by name.
     case "pane.close":
       if (pane) s.removePane(pane);
+      else s.pushNotice("No pane is focused, so there is none to close.");
       return true;
     // The tab and everything in it, which ⌘W above cannot express: it removes one pane,
-    // and a tab with panes left keeps them. Handled even when there is no tab to close —
-    // there is no shell to hand ⇧⌘W to either.
+    // and a tab with panes left keeps them. Handled even when there is no tab to close,
+    // and saying so for the same reason ⌘W says it.
     case "tab.close":
       if (s.activeTabId) requestCloseTab(s.activeTabId);
+      else s.pushNotice("No tab is open, so there is none to close.");
       return true;
     // The tab moves and the selection stays on it, so pressing ⌘⌥→ three times moves one
     // tab three places. Acting on the tab at the new index instead would move a different
@@ -3080,12 +3106,23 @@ function runAction(action: string, pane: string | null): boolean {
       s.setSurface("terminal");
       s.setSearch(true);
       return true;
+    // No surface switch, unlike ⌘F above, and the difference is the whole distinction
+    // between the two: find-in-terminal acts on a pane, so it has to put that pane on
+    // screen first. This searches what was stored, from wherever you are, and moving the
+    // workspace to open it would throw away the thing you were looking at.
+    case "search.everywhere":
+      s.setUniversalSearch(true);
+      return true;
     case "keybindings.reference":
       s.setReference(true);
       return true;
     case "overlay.close":
       s.setPalette(false);
       s.setSearch(false);
+      // Universal search, and this is the only place it can be answered: this handler
+      // runs on `window` in capture and consumes the key, so an Escape branch inside the
+      // overlay's own query field would never be reached.
+      s.setUniversalSearch(false);
       s.setSettings(false);
       s.setReference(false);
       // The profile menu is in `overlayOpen` too, and Escape is the only way out of it
@@ -3207,6 +3244,14 @@ function runAction(action: string, pane: string | null): boolean {
 
     case "agent.stop":
       if (s.activeThreadId) void api.threadInterrupt(s.activeThreadId).catch(() => {});
+      // Said rather than left as nothing happening, the way `block.prev` below says it.
+      // The action is answered either way — a false here would send ⌘. to whatever is
+      // running in the pane — so with no Thread selected the sentence is the only thing
+      // that separates "the turn was interrupted" from "there was no turn". It matters
+      // more now that this is a palette row as well as a chord: a row that could be
+      // pressed and change nothing is the silent disabled control `docs/DESIGN.md`
+      // rejects, and pressing one is deliberate in a way a stray chord is not.
+      else s.pushNotice("No Thread is selected, so there is no turn to interrupt.");
       return true;
     // `agent.approve` is deliberately absent, and `ACTION_STATUS` carries the sentence
     // a row shows instead of a chord. It switched surface here — under an approval
@@ -3233,11 +3278,17 @@ function runAction(action: string, pane: string | null): boolean {
       return true;
     }
 
+    // Both act on one pane's buffer, and both are handled with no pane for the reason
+    // ⌘W is — with nothing focused there is nothing the keystroke could have reached.
+    // What they must not do is change nothing quietly: each of these is a palette row,
+    // and a row is pressed deliberately in a way a stray chord is not.
     case "terminal.clear":
       if (pane) clearPane(pane);
+      else s.pushNotice("No pane is focused, so there is no terminal to clear.");
       return true;
     case "terminal.selectAll":
       if (pane) selectAllInPane(pane);
+      else s.pushNotice("No pane is focused, so there is no terminal to select in.");
       return true;
     // Movement between recorded command starts, not a scroll of a fixed distance.
     // These used to move ten lines, which is navigation only for as long as no command
@@ -3249,7 +3300,13 @@ function runAction(action: string, pane: string | null): boolean {
     // key the user did not press.
     case "block.prev":
     case "block.next": {
-      if (!pane) return true;
+      if (!pane) {
+        // The third reason there is nothing to move between, said beside the two the
+        // pane itself raises below. Left silent, this was the one case where the answer
+        // came from having no pane at all and the surface said nothing about it.
+        s.pushNotice("No pane is focused, so there are no command boundaries to move between.");
+        return true;
+      }
       const outcome = goToBlock(pane, action === "block.next");
       if (outcome.kind === "no-integration") {
         // The pane's own sentence, which is also the one it raised when the shell

@@ -117,6 +117,17 @@ impl Attachment {
 pub struct LaunchConfig {
     pub thread_id: ThreadId,
     pub cwd: String,
+    /// The project this Thread's work belongs to, named by whoever started it.
+    ///
+    /// Here because the directory cannot answer it. A Thread given a worktree of its
+    /// own runs in `<worktrees_dir>/<thread-id>`, so the last component of `cwd` is the
+    /// Thread's own id — and every event and every Block it produced would be recorded
+    /// under that id, where searching "this project" can never find them again.
+    ///
+    /// Read through [`project_name`](Self::project_name), never directly, so a caller
+    /// that names nothing still gets the directory's own answer.
+    #[serde(default)]
+    pub project: Option<String>,
     /// Executable to run instead of the adapter's default.
     ///
     /// This is what makes a profile mean something: two profiles can drive the same
@@ -169,6 +180,7 @@ impl LaunchConfig {
         Self {
             thread_id,
             cwd: cwd.into(),
+            project: None,
             binary: None,
             extra_args: Vec::new(),
             prompt: None,
@@ -186,6 +198,23 @@ impl LaunchConfig {
     pub fn with_prompt(mut self, prompt: impl Into<String>) -> Self {
         self.prompt = Some(prompt.into());
         self
+    }
+
+    /// The project every event from this Thread is recorded under.
+    ///
+    /// The caller's answer where there is one, and the working directory's last
+    /// component where there is not. The fallback is what a Thread launched by
+    /// something other than the app — a test, a tool driving an adapter directly —
+    /// has always used, and it is right whenever the Thread runs in the directory it
+    /// belongs to. It is wrong exactly when it does not, which is why the app names
+    /// the project rather than letting each adapter infer one.
+    pub fn project_name(&self) -> Option<String> {
+        self.project.clone().or_else(|| {
+            std::path::Path::new(&self.cwd)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(String::from)
+        })
     }
 }
 

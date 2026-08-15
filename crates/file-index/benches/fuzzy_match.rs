@@ -10,6 +10,15 @@
 //! `session_manager` below unrelated files, because sliding matched positions rightwards
 //! *maximises* spread rather than minimising it. The DP is the cost of correct ranking,
 //! and this benchmark is what keeps that cost honest.
+//!
+//! **What this cannot see, and what to read beside it.** The loop below is
+//! `Matcher::score` and nothing else: not the `collect` and full sort [`file_index::rank`]
+//! does around it, and not the other three stores a search reaches. Universal search asks
+//! FTS5 twice and runs `git log` in the same pass, so the number a person waits for is
+//! several times the one here — measured at
+//! `crates/tervin-app/tests/universal_search.rs` and published in `docs/PERFORMANCE.md`
+//! under "Universal search". Read this bench as the file source's own cost, which is what
+//! it is, rather than as the cost of a keystroke.
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use file_index::fuzzy::Matcher;

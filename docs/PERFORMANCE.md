@@ -1,8 +1,8 @@
 # Performance
 
 Measured numbers, the budgets they are measured against, and the limits that are still
-real. Everything here comes from `cargo bench` on an Apple M-series laptop; reproduce
-with:
+real. Almost everything here comes from `cargo bench` on an Apple M-series laptop;
+reproduce with:
 
 ```sh
 cargo bench -p terminal-core --bench osc_scan
@@ -11,8 +11,15 @@ cargo bench -p file-index    --bench fuzzy_match
 cargo bench -p rules-engine  --bench classify
 ```
 
+[Universal search](#universal-search) is the exception and says so on its own section: a
+query that reaches SQLite, a fuzzy matcher and a `git` subprocess in one pass has no
+bench harness that can see all three, so it is measured by a test that prints, run under
+`--release` so its numbers can be read beside these.
+
 Numbers from a different machine will differ. The *ratios* and the limits are the
-durable part.
+durable part — and the universal-search figures were taken on a slower machine than the
+rest of this document, which is stated where they are, with the same benchmark re-run
+there so the two can be compared.
 
 > **In development.** Tervin has not been released and its local data formats are not
 > stable. This document describes the code as it stands, including the parts that are
@@ -27,7 +34,7 @@ felt. Everything else is dominated by a subprocess, a disk, or a network.
 | --- | --- | --- | --- |
 | OSC scanning | every byte of terminal output | faster than output arrives | Fall behind and the terminal lags in a way no profile localises. |
 | Trigger matching | every byte of terminal output that is not a full-screen repaint, whether or not a trigger exists | the pump's per-chunk work, on the thread that drains the PTY | It is not in front of the frame — the chunk reaches the renderer first — so what it can cost is the reader falling behind the process it is reading. |
-| Fuzzy matching | every keystroke in the picker | one frame (~16 ms) | Slower and the list visibly trails your typing. |
+| Fuzzy matching | every keystroke in the picker that you pause after — 60 ms of debounce, so a burst of typing is one query | one frame (~16 ms) | Slower and the list visibly trails your typing. It is over budget at the index's cap; see [The limit that is still real](#the-limit-that-is-still-real). |
 | Risk classification | every gated agent action | imperceptible | Under ACP the agent is *blocked* waiting for the answer. |
 
 ## OSC scanning
@@ -361,14 +368,163 @@ was invisible to the other, and neither would have been found without measuring.
 prefilter cannot help it, one character matches nearly everything, so the DP runs for
 almost every candidate, and the allocations are already gone.
 
-Extrapolated to the 200,000-entry cap that is ~29 ms: still a perceptible hitch on the
-first keystroke in a very large repository, down from ~53 ms. It is not a hang, it
-affects only the least selective query possible, and it resolves as soon as a second
-character is typed.
+**The ~29 ms this section extrapolated to the 200,000-entry cap was too small**, and the
+measurement that replaced it is in [Universal search](#universal-search). The
+extrapolation scaled the loop this benchmark times, and the picker does not stop where
+the benchmark does: `file_index::rank` collects every candidate it scored and sorts all
+of them before taking the top few, and the caller walks the index once more to answer
+`is_dir`. Measured through the search's own file arm — `rank` plus that lookup, which is
+the same two pieces of work `FileIndex::complete` does for the palette — a
+one-character query over a 200,000-entry index is **69.64 ms**. That figure comes from a
+machine roughly 1.5× slower than the one this table was measured on — `fuzzy_match`,
+re-run there in the same sitting, gives **4.37 ms** for `s` at 20,000 files where this
+table says 2.87, and **427 µs** at 2,000 where it says 277 — so the honest correction is
+a *ratio* rather than a number: the real path is about 1.6× a linear extrapolation of
+the loop, and what the loop is missing is the sort.
 
-Stated here rather than left to be discovered. Going further would mean not scoring the
-whole corpus, capping candidates, or indexing by first character, which trades exact
-ranking for speed. That is a real trade and is not being made silently.
+The shape of the sentence survives and the number does not. It is still not a hang, it
+still affects only the least selective query possible, and it still resolves as soon as
+a second character is typed. But a perceptible hitch at 29 ms and a perceptible hitch at
+70 ms are two different sentences, and a repository at the cap gets the second one.
+
+Stated here rather than left to be discovered. Going further in the *matcher* would mean
+not scoring the whole corpus, capping candidates, or indexing by first character, which
+trades exact ranking for speed. That is a real trade and is not being made silently.
+
+What is **not** a trade, and is the first thing to do here: select the top `limit`
+instead of sorting everything scored. `rank` is handed the limit it is being asked for
+and then sorts all 200,000 candidates to return twenty of them; a bounded selection
+returns the same rows in the same order. Between that sort and the second walk for
+`is_dir` lies the whole gap between 43.7 ms of scoring and 69.64 ms of answering. It is
+not done here — this was measured rather than optimised — and it is written down so the
+next person does not have to find it again.
+
+## Universal search
+
+⇧⌘F asks four stores in one pass and ⌘K asks one of them, so the number a person waits
+for is not any single figure in the sections above. `cargo bench -p file-index` cannot
+produce it — that bench measures the fuzzy matcher and cannot see FTS5, a `git log`
+subprocess, or a walk of a pane's scrollback. So it is measured where the four stores
+meet, in `crates/tervin-app/tests/universal_search.rs`, which prints rather than
+asserts:
+
+```sh
+cargo test -p tervin-app --release --test universal_search -- --nocapture reports_what_it_cost
+```
+
+`--release` is part of the command rather than an optimisation of it. Everything else in
+this document comes from `cargo bench`, and a debug-profile number printed beside those
+would be compared with them; the test names the profile it ran under for that reason.
+
+**Measured 2026-08-15**, release profile, median of nine passes after a discarded
+warm-up, query `s`, on an Apple M-series laptop with Apple Git 2.50.1. The corpus is a
+season of one person's history in a large monorepo: 3,000 Blocks with real build and
+test output, 600 agent events, a 20,000-entry project index, a 500-commit repository
+with 30 branches. The database is on disk, not in memory, because an in-memory one
+answers out of pages that were never written.
+
+| Source | What it does | Time |
+| --- | --- | --- |
+| Blocks | FTS5 prefix `"s"*` over two indexes, 3,000 rows | 9.92 ms |
+| Prompts | FTS5 prefix over 600 events | 0.86 ms |
+| Files | fuzzy rank over 20,000 paths | 5.54 ms |
+| Commits | `git rev-parse` then `git log -500` | **37.34 ms** |
+| **All four in one pass** | | **55.83 ms** |
+| Files alone | the same, at the 200,000-entry index cap | **69.64 ms** |
+
+**Read the last decimal place as noise.** That table is one run rather than a best of
+several. Across nine release runs taken while this was written, Blocks ranged 9.56–10.55,
+Prompts 0.85–0.92, Files 5.52–5.69, Commits 37.34–41.12, the total 55.60–64.94, and the
+200,000-entry row 69.00–71.60. The one outlier — Files at 8.16 ms — was measured while a
+compile was finishing, which is the honest warning about all of it: a subprocess start is
+at the mercy of everything else the machine is doing. The shape is what to trust, and the
+shape is that one source is an order of magnitude above the others.
+
+**This is not per keystroke, and saying so is not a defence.** Both surfaces debounce —
+60 ms in the palette, 140 ms in universal search — so a burst of typing produces one
+query when you pause rather than one per character, and `search_all` runs on the
+blocking pool, so what these numbers buy is latency to the first result and not a frozen
+window. What they cost is that the list trails the pause by its own width.
+
+### Where the time actually goes, which decides what would fix it
+
+Two thirds of it is the commit source, and almost none of *that* is history:
+
+| | Time |
+| --- | --- |
+| `/usr/bin/true` — a process at all, on this machine | 1.59 ms |
+| `git --version` — git started, no repository opened | 16.56 ms |
+| `git rev-parse --show-toplevel` | 16.26 ms |
+| `git log`, 1 commit | 17.77 ms |
+| The commit source: `rev-parse` **and** `git log -500` | 37.34 ms |
+
+Reading five hundred commits instead of one costs about **3 ms**. Starting `git` costs
+sixteen, against 1.59 ms for a trivial binary on the same machine — so it is git's own
+startup and not the operating system's, and lowering `COMMIT_SCAN` would buy almost
+nothing. The commit arm runs **two** `git` processes per query: `repo_root` answers
+"is there a repository here" before the query is looked at, and then the log. About 32
+of its 37 ms is those two process starts.
+
+So the three things that would actually move the number, and what each one costs:
+
+- **Ask whether this is a repository once instead of once per query.** `repo_root` is a
+  fact about the open directory, not about what was typed, and it is over two fifths of
+  the commit source's cost. Nothing is traded except a cache that has to be dropped when
+  the project changes.
+- **Read the log when the surface opens rather than on every query**, which is exactly
+  what the palette already does for its own commit rows and what universal search does
+  not. The trade is real and was made deliberately the other way in the fan-out: a
+  commit made a minute ago that the search cannot find is worse than the subprocess it
+  costs to look. Moving it would need the surface to re-read on some signal, or to say
+  it is showing the log as of when it opened.
+- **Select rather than sort, in `fuzzy::rank`.** The Files row and the 200,000-entry row
+  above differ by more than the corpus does; see the section above this one. This trades
+  nothing.
+
+The two FTS5 sources are left alone. 9.92 ms for a prefix term matching nearly every row
+of a 3,000-Block index is the posting list being walked, and the ways to make it smaller
+— not searching the output column, capping the term — each remove something the search
+is for.
+
+### The two sources that are not in that table
+
+**Commits and branches in the palette are read once when it opens**, never on `[query]`,
+so they are not on this path at all and are measured separately for that reason:
+
+| What the palette runs when it opens | Time |
+| --- | --- |
+| `api.gitBranches()` — `rev-parse` then `for-each-ref` over 30 branches | 36.22 ms |
+| `api.gitLog(200)` — `rev-parse` then `git log -200` | 36.07 ms |
+| **One opening, both calls** | **72.29 ms** |
+
+**Four `git` processes per opening, not two**, and that is the correction. Both
+`git_branches` and `git_log` call `repo_root` before they read anything — the same
+`rev-parse --show-toplevel` measured at 16 ms above, and the same pattern the commit arm
+pays per query. This document previously published 20.32 ms and 19.42 ms here, which were
+`branches()` and `log()` timed directly: the figures the *service* costs, not the ones the
+*command* costs. They left a whole `rev-parse` out of each call and put an opening at
+roughly 40 ms when it is roughly 72.
+
+So the first bullet above buys more than it appears to. Caching `repo_root` for the open
+directory removes one process per query *and* two per palette opening — half of this
+table, and nothing is traded but a cache dropped when the project changes.
+
+Re-measured 2026-08-15 on the machine, profile and corpus the section above used, median
+of nine per figure, across three release runs: branches 35.78–37.64, commits 35.17–36.79,
+an opening 70.95–74.43. The table is the middle of those three, not the best of them.
+
+A subprocess measured as though it ran per character would be a number that misrepresents
+the design; one measured without the process the command actually runs first is simply
+wrong.
+
+**The scrollback source is not measured here and has not been measured anywhere.** It is
+a renderer walk: a pane's buffer lives inside its xterm instance and never crosses IPC,
+so nothing in a Rust benchmark can reach it and jsdom is not the WebView that draws it.
+What is known is the bound rather than the cost — `SCROLLBACK_SEARCH_LINES` is 2,000
+rows per pane, over the panes that have a terminal mounted, with a per-pane hit cap — and
+it runs in the renderer beside the host round trip rather than inside it, so it is not
+part of the 55.83 ms above. Whether it is perceptible with a dozen panes open is a
+question for a person: `docs/MANUAL-TEST.md` §3c asks it.
 
 ## Risk classification
 
@@ -426,3 +582,9 @@ Deliberately. Shared runners vary enough between jobs that a threshold either fi
 constantly or is set so loose it catches nothing, and a check nobody trusts is worse
 than no check. Run them locally before and after a change to a hot path, and put the
 numbers in the pull request.
+
+The universal-search measurement is the one that *does* run in the suite, and the same
+reasoning is why it asserts nothing about time. What it asserts is that every source
+answered and filled its limit, which is what makes its printed timings describe four
+stores doing work rather than three standing down; the timings themselves are read by a
+person running the command above, not by an assertion on somebody else's laptop.

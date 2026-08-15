@@ -76,12 +76,17 @@ struct SubagentRun {
 }
 
 impl Normalizer {
-    pub fn new(thread_id: ThreadId, agent: AgentIdentity, cwd: impl Into<String>) -> Self {
+    /// `project` is what the launcher named, which is not always what the directory
+    /// would say: a Thread in a worktree of its own works in a directory named after
+    /// the Thread. See [`LaunchConfig::project_name`](crate::LaunchConfig::project_name),
+    /// which is where every caller in the product gets it.
+    pub fn new(
+        thread_id: ThreadId,
+        agent: AgentIdentity,
+        cwd: impl Into<String>,
+        project: Option<String>,
+    ) -> Self {
         let cwd = cwd.into();
-        let project = std::path::Path::new(&cwd)
-            .file_name()
-            .and_then(|s| s.to_str())
-            .map(|s| s.to_string());
         Self {
             thread_id,
             agent,
@@ -1432,10 +1437,14 @@ mod tests {
     use tervin_core::Tier;
 
     fn normalizer() -> Normalizer {
+        // No project named, so the directory answers — which is what a caller outside
+        // the app gets, and what every one of these tests was written against.
+        let cwd = "/Users/dev/proj";
         Normalizer::new(
             ThreadId::new(),
             AgentIdentity::new("claude-code", "Claude Code", Tier::Structured),
-            "/Users/dev/proj",
+            cwd,
+            crate::LaunchConfig::new(ThreadId::new(), cwd).project_name(),
         )
     }
 

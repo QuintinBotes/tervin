@@ -272,6 +272,20 @@ This is not a mocked suite, which is why it is worth running:
   hand, one claim stays out of reach: the system *accepting* a registration is not proof the
   chord is delivered, since a combination the window server keeps can be accepted and then
   swallowed. The interface says "registered with the system", never "working".
+- **A real corpus, for the one number a benchmark cannot produce.** The last test in
+  `tervin-app/tests/universal_search.rs` fans one query across four real stores: 3,000
+  Blocks with real build output in a real on-disk SQLite database, 600 agent events, a
+  20,000-entry project index, and a 500-commit repository built by a real `git
+  fast-import` and read back by a real `git log`. **What it proves:** that the least
+  selective query there is — one character — still gets an answer out of every source at
+  that size, and that each fills the limit it was asked for, which is what makes its
+  printed timings mean anything. **What it does not prove:** anything about speed. It has
+  no threshold and is not a gate; the numbers go in `PERFORMANCE.md` and are read by a
+  person. It also cannot see the scrollback source at all — a pane's buffer lives inside
+  its xterm instance and never crosses IPC — so that one is measured nowhere and
+  `PERFORMANCE.md` says so rather than implying the total covers it. Two things only a
+  person can answer are `MANUAL-TEST.md` §3c: whether the measured hitch is *felt*, and
+  whether the grouped list is readable at reading speed.
 - **The shipped `claude` binary itself** for the instruction-file readership table. Which
   files a runtime reads is a claim about someone else's software, so it was read out of the
   binary rather than taken from documentation. The table then exists twice, in Rust and in
@@ -353,6 +367,23 @@ published — so `osc_scan` was re-run in the same sitting and both sets are rec
 together. If you touch either hot path, re-run *both* and say which pair you are
 comparing: a trigger figure read against an OSC figure from someone else's laptop is not
 a comparison.
+
+**One measurement is a test rather than a bench, and the reason is that no bench harness
+can see it.** Universal search reaches SQLite, a fuzzy matcher and a `git` subprocess in
+one pass, and those live in four crates that meet only in `tervin-app` — which has no
+bench target, and adding one to a Tauri crate is a build-graph change for a number.
+`crates/tervin-app/tests/universal_search.rs` measures it instead:
+
+```sh
+cargo test -p tervin-app --release --test universal_search -- --nocapture reports_what_it_cost
+```
+
+It runs in the ordinary suite and asserts nothing about time, which is deliberate: a
+wall-clock threshold is either flaky on a contributor's laptop or so loose it catches
+nothing. What it does assert is that every source answered and filled its limit, so the
+printed timings describe four stores doing work rather than three standing down. Read
+them under `--release`; the report names the profile it ran in so a debug figure cannot
+be quoted beside `PERFORMANCE.md`'s bench numbers.
 
 ### Desktop end-to-end tests
 
@@ -865,6 +896,76 @@ result looks right on screen is the half it cannot.*
       `permission-gate.e2e.ts` and `failure-modes.e2e.ts` switch agent profile through the
       palette, so it opens, filters and runs an action. Panes and Blocks are not searched
       by any scenario.*
+- [x] ⌘K, then type something no row matches. The empty state offers the next action
+      instead of stopping: **Enter puts what you typed in the focused pane and does not
+      run it**, which is the same rule as the box below and the reason the mockup's
+      *"⌘⏎ runs it"* was not built. With no pane open it says there is none rather than
+      naming a key that would do nothing. *(automated:
+      `ui/src/components/palette.ranking.dom.test.tsx` reads the bytes back and asserts
+      no newline is among them, and that no Block exists afterwards.)*
+- [x] ⌘K, a Keyboard row with nothing to act on. Every bound action has a row, and six of
+      them are *handled* with no focused pane — declining would send the chord to whatever
+      is running in the pane instead — so the palette could not tell them from a row that
+      worked. **Each one says what it could not do**, from the chord and from the row
+      alike. *(automated: `ui/src/components/palette.sources.dom.test.tsx` empties the
+      workspace of panes and presses all six, asserting a sentence for each; the sentences
+      are `runAction`'s, so the two routes cannot drift apart.)*
+- [x] ⇧⌘F, keyboard navigation. Arrowing past the fold **scrolls the selected row into
+      view**: five sources at twenty rows apiece do not fit 72vh, and Return on a row
+      nobody can see fills the pane with a command nobody read. *(automated:
+      `ui/src/components/search.universal.dom.test.tsx` records `scrollIntoView` and
+      asserts the element it was called on is the selected row, in both directions —
+      jsdom does no layout, so the call is the claim rather than a pixel.)*
+- [x] ⇧⌘F, universal search. Results are grouped by kind, and **a Block row fills the pane
+      and does not run it** — the same rule, over a list of things that already happened.
+      A prompt row opens its Thread instead, which is the other thing a picker may do.
+      *(automated: `ui/src/components/search.universal.dom.test.tsx` reads the bytes back
+      and asserts no newline is among them.)* **Manual, and not automatable in either
+      lane:** whether the sentence an empty group shows is the true one for the workspace
+      you are in — the Blocks group blaming shell integration on a machine that has it
+      would be a wrong answer no assertion here can tell from a right one.
+- [x] ⇧⌘F, the Scrollback group. It searches every pane rather than the one in front of
+      you, and **the search itself moves nothing**: no pane's viewport jumps to a match and
+      no pane is left holding a selection nobody made. Opening a row focuses that pane and
+      scrolls to the line, which is opening a place and not running anything.
+      *(automated: `ui/src/components/search.scrollback.dom.test.tsx` drives two real
+      xterm instances holding different output, parks one of them away from the live end,
+      and asserts both viewports and both selections after the scan — plus that nothing
+      crossed to any pty when a row was opened.)* **Manual:** how it reads with a dozen
+      panes across several tabs, where the per-pane bound is what decides whether the list
+      is usable, and whether the row's tab-and-pane label is enough to tell two shells in
+      the same project apart.
+- [x] ⇧⌘F, the eight filters. Each one narrows and two narrow further than either, and a
+      source that cannot answer one **says which filter stood it down** rather than
+      drawing "no match" about a store nothing looked at — a path has no branch, a prompt
+      has no exit status, and a line of scrollback has none of the eight. A control whose
+      vocabulary cannot change the answer is not drawn at all: one machine means no host
+      control, and an empty tag vocabulary means no tag control. **Seven of the eight can
+      be set from the box today.** Tag is written, tested against SQLite and unreachable:
+      nothing in the interface writes a tag — `block_set_tags` has no caller, which
+      `ui/src/lib/ipc.registered.test.ts` asserts — so its vocabulary is empty on every
+      install and its control is drawn nowhere. A vocabulary that could not be *read* is a
+      different matter and says so, because a control missing for a failed query and one
+      missing for an empty store look identical. *(automated in three
+      places, deliberately: the SQL is `crates/block-engine/src/store.rs`'s `filter_tests`
+      against a real database on disk and a real deleted git branch; the per-source
+      answerability table is `crates/tervin-app/tests/universal_search.rs` against real
+      stores and a real repository; the controls, the request they send and the rows drawn
+      are `ui/src/components/search.filters.dom.test.tsx`, which also fails one vocabulary
+      read and asserts the box names the control it could not build.)* **Manual, and not automatable
+      here:** whether the branch and agent vocabularies read as useful on a machine with a
+      year of history behind them — a hundred dead branches in one dropdown is a control
+      that technically works, and the tests cannot tell that from one that is usable.
+- [ ] ⇧⌘F, one character, against real history. **The cost is measured and published**
+      — 55.83 ms across all four stores at 3,000 Blocks, 20,000 files and 500 commits,
+      two thirds of it the commit source and most of that two `git` processes merely
+      starting (`PERFORMANCE.md`, Universal search). *The measurement is automated and
+      gates nothing: `crates/tervin-app/tests/universal_search.rs` prints it and asserts
+      only that every source answered.* **Manual, because a measured number is not a felt
+      one:**
+      `docs/MANUAL-TEST.md` §3c asks whether that keystroke is a pause you notice, and
+      whether the grouped list is readable at the speed you would actually read it. Both
+      need a workspace with history in it; the testbed is too small to answer either.
 
 #### What that rule is, and what it is not
 
@@ -874,8 +975,8 @@ product. It is not one any more, so read it in its real shape before you rely on
 > **A picker fills the pane. A sequence consented to in full may submit.**
 
 The first half is unchanged and covers everything that offers you a line: the directory
-jump, saved commands, command and paste history, the palette, the file explorer, and the
-command stored in a launch configuration. All of them go through `writeToPane`, which
+jump, saved commands, command and paste history, the palette, universal search, the file
+explorer, and the command stored in a launch configuration. All of them go through `writeToPane`, which
 sends no newline, and the reason is in `layouts.ts`'s own header — the command was
 written at one time and read at another, so the person at the keyboard gets the last
 word. If a picker you are adding submits, that is a defect regardless of how safe its

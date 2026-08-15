@@ -135,6 +135,7 @@ export function resetWorkspace(): void {
     reviewFile: null,
     paletteOpen: false,
     searchOpen: false,
+    universalSearchOpen: false,
     settingsOpen: false,
     connectionsOpen: false,
     savedCommandsOpen: false,

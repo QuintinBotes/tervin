@@ -156,6 +156,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::block_set_note,
             commands::block_tags_all,
             commands::block_hosts_all,
+            commands::block_branches_all,
+            commands::block_agents_all,
             commands::annotation_add,
             commands::annotation_list,
             commands::annotation_remove,
@@ -168,6 +170,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::git_unstage,
             commands::git_apply_hunks,
             commands::review_attribution,
+            // universal search
+            commands::search_all,
             // rules
             commands::rules_list,
             commands::rules_pending,

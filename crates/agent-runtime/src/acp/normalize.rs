@@ -48,12 +48,16 @@ pub struct Normalizer {
 }
 
 impl Normalizer {
-    pub fn new(thread_id: ThreadId, agent: AgentIdentity, cwd: impl Into<String>) -> Self {
+    /// `project` is what the launcher named rather than what the directory says — a
+    /// Thread in its own worktree runs in a directory named after the Thread. See
+    /// [`LaunchConfig::project_name`](crate::LaunchConfig::project_name).
+    pub fn new(
+        thread_id: ThreadId,
+        agent: AgentIdentity,
+        cwd: impl Into<String>,
+        project: Option<String>,
+    ) -> Self {
         let cwd = cwd.into();
-        let project = std::path::Path::new(&cwd)
-            .file_name()
-            .and_then(|s| s.to_str())
-            .map(String::from);
         Self {
             thread_id,
             agent,
@@ -666,10 +670,14 @@ mod tests {
     use serde_json::json;
 
     fn normalizer() -> Normalizer {
+        // Nothing names a project, so the directory does — the fallback every caller
+        // outside the app takes.
+        let cwd = "/Users/dev/proj";
         Normalizer::new(
             ThreadId::new(),
             AgentIdentity::new("acp", "ACP agent", Tier::Structured),
-            "/Users/dev/proj",
+            cwd,
+            crate::LaunchConfig::new(ThreadId::new(), cwd).project_name(),
         )
     }
 

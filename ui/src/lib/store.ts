@@ -1148,6 +1148,10 @@ export function overlayOpen(state: WorkspaceState): boolean {
   return (
     state.paletteOpen ||
     state.searchOpen ||
+    // Universal search, and it has to be here for the ordinary reason: it is a query
+    // field with a list under it, so a pane still holding the keyboard would send what
+    // was typed into the box to the shell instead of to the box.
+    state.universalSearchOpen ||
     state.settingsOpen ||
     state.connectionsOpen ||
     state.savedCommandsOpen ||
@@ -1275,6 +1279,16 @@ interface WorkspaceState {
   reviewFile: string | null;
   paletteOpen: boolean;
   searchOpen: boolean;
+  /**
+   * The universal-search overlay: one query over Blocks, prompts, files and commits.
+   *
+   * A second flag rather than a mode of `searchOpen` above, because the two are not the
+   * same feature wearing different settings. That one is find-in-this-terminal: it runs
+   * inside one pane's buffer, in the frontend, over text that is already on screen. This
+   * one asks the host and is about everything Tervin has stored, most of which belongs to
+   * panes that are closed and days that are over.
+   */
+  universalSearchOpen: boolean;
   settingsOpen: boolean;
   /** The Connections overlay: SSH hosts, tmux sessions, serial ports. */
   connectionsOpen: boolean;
@@ -1719,6 +1733,7 @@ interface WorkspaceActions {
   setReviewFile: (path: string | null) => void;
   setPalette: (open: boolean) => void;
   setSearch: (open: boolean) => void;
+  setUniversalSearch: (open: boolean) => void;
   setSettings: (open: boolean) => void;
   setConnections: (open: boolean) => void;
   setSavedCommands: (open: boolean) => void;
@@ -2248,6 +2263,32 @@ interface WorkspaceActions {
   stageAttachment: (attachment: Record<string, unknown>) => void;
   clearAttachments: () => void;
   refreshConnections: () => Promise<void>;
+  /**
+   * Resolve one connection and open it in a pane.
+   *
+   * The host builds the command, which is what makes this worth a trip out: an `ssh`
+   * session Tervin opens carries `-t` and the one marker a hook on the far side reads,
+   * and a caller assembling `ssh <alias>` for itself would be opening a connection that
+   * silently reports nothing back. Which kinds reach beyond this machine is decided
+   * here too, for the same reason: it is one fact, and two readings of it would be two
+   * answers to what a destructive command in that pane means.
+   *
+   * Failure is a notice rather than a rejection — the host's refusals are sentences
+   * about a session it could not build — so a caller has nothing to catch.
+   */
+  openConnection: (kind: api.SessionKind, title: string) => Promise<void>;
+  /**
+   * Open a saved connection, the way the row that named it opens it.
+   *
+   * The spec is the host's from when the list was read, not a fresh one: the surface
+   * that offers a saved connection has already shown the command on the row, and
+   * resolving again on the way to the pane would be a second answer to a question the
+   * screen has already answered. The two arguments it fills in are the ones that could
+   * diverge — the pane wears the user's own label rather than the alias `ssh` looks up,
+   * and `remote` is the host's answer — so both surfaces that open one come through
+   * here rather than each deciding.
+   */
+  launchConnectionProfile: (entry: api.SavedConnection) => void;
 
   pushNotice: (message: string) => void;
   /**
@@ -2487,6 +2528,36 @@ function paneFromSaved(
 }
 
 /**
+ * The pane a resolved connection becomes. The one place a connection becomes a pane.
+ *
+ * Everything in it is the host's answer: the command, its arguments, and the one
+ * environment entry an `ssh` session needs for a hook on the far side to run at all.
+ * The directory is the exception — the host returns none for a session that starts
+ * wherever the other end puts you, and the project is what a pane opened any other way
+ * falls back to.
+ */
+function connectionPane(
+  spec: api.LaunchSpec,
+  title: string,
+  remote: boolean,
+  fallbackCwd: string,
+): Pane {
+  return {
+    id: crypto.randomUUID(),
+    title,
+    cwd: spec.cwd ?? fallbackCwd,
+    threadId: null,
+    exited: false,
+    exitCode: null,
+    bell: false,
+    program: spec.program,
+    args: spec.args,
+    env: spec.env,
+    remote,
+  };
+}
+
+/**
  * What a new pane takes from the default terminal profile, when one is set.
  *
  * Everything except the id and the running state, so `makePane` can spread it and keep
@@ -2577,6 +2648,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   reviewFile: null,
   paletteOpen: false,
   searchOpen: false,
+  universalSearchOpen: false,
   settingsOpen: false,
   connectionsOpen: false,
   savedCommandsOpen: false,
@@ -2748,6 +2820,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   setPalette: (paletteOpen) => set({ paletteOpen }),
   setSearch: (searchOpen) => set({ searchOpen }),
+  setUniversalSearch: (universalSearchOpen) => set({ universalSearchOpen }),
   setSettings: (settingsOpen) => set({ settingsOpen }),
   setConnections: (connectionsOpen) => set({ connectionsOpen }),
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
@@ -4466,6 +4539,37 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     } catch (e) {
       get().pushNotice(describeError(e));
     }
+  },
+
+  openConnection: async (kind, title) => {
+    let spec: api.LaunchSpec;
+    try {
+      spec = await api.connectionLaunchSpec(kind);
+    } catch (e) {
+      get().pushNotice(describeError(e));
+      return;
+    }
+    // An ssh or serial session reaches beyond this machine, and the two local kinds do
+    // not. Read off the kind here and nowhere else.
+    get().addPane(
+      connectionPane(
+        spec,
+        title,
+        kind.kind === "ssh" || kind.kind === "serial",
+        get().environment?.project_root ?? ".",
+      ),
+    );
+  },
+
+  launchConnectionProfile: (entry) => {
+    get().addPane(
+      connectionPane(
+        entry.spec,
+        entry.profile.label,
+        entry.remote,
+        get().environment?.project_root ?? ".",
+      ),
+    );
   },
 
   pushNotice: (message) =>

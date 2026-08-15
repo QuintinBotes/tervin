@@ -479,8 +479,21 @@ function Filter({
   );
 }
 
-/** The project name the workspace is currently pointed at. */
-function currentProject(): string | null {
+/**
+ * The project name the workspace is currently pointed at.
+ *
+ * The last component of the open root, which is exactly how `pty_spawn` derives the
+ * `project` it writes on every Block, and — since `thread_project` — how `thread_start`
+ * derives the one written on every agent event and every Block an agent produced. That
+ * second half was not always true: a Thread is normally placed in a worktree of its own,
+ * and the project used to be read off the directory it ran in, which is named after the
+ * Thread. Everything it recorded was filed under a uuid this filter can never match.
+ *
+ * Exported so universal search's own "This project" filter asks the same question this
+ * one does — two spellings of "the project I am in" would be two filters wearing one
+ * name.
+ */
+export function currentProject(): string | null {
   const root = useWorkspace.getState().environment?.project_root ?? null;
   if (!root) return null;
   const parts = root.split("/").filter(Boolean);

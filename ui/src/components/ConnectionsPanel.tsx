@@ -119,33 +119,17 @@ export function ConnectionsPanel() {
     }
   }
 
+  // Resolved and opened by the store, so this panel and the palette — which lists the
+  // same SSH aliases — cannot build two different sessions out of one of them. The busy
+  // flag stays here because it is this panel's rows that are disabled while it runs; a
+  // refusal is already a notice by the time this returns.
   async function open(kind: api.SessionKind, title: string) {
     setBusy(true);
     try {
-      const spec = await api.connectionLaunchSpec(kind);
-      openSpec(spec, title, kind.kind === "ssh" || kind.kind === "serial");
-    } catch (e) {
-      s.pushNotice(describeError(e));
+      await s.openConnection(kind, title);
     } finally {
       setBusy(false);
     }
-  }
-
-  /** Put a resolved command in a pane. The one place a connection becomes a pane. */
-  function openSpec(spec: api.LaunchSpec, title: string, remote: boolean) {
-    s.addPane({
-      id: crypto.randomUUID(),
-      title,
-      cwd: spec.cwd ?? s.environment?.project_root ?? ".",
-      threadId: null,
-      exited: false,
-      exitCode: null,
-      bell: false,
-      program: spec.program,
-      args: spec.args,
-      env: spec.env,
-      remote,
-    });
   }
 
   /**
@@ -274,7 +258,9 @@ export function ConnectionsPanel() {
                 </button>
               </>
             }
-            onOpen={() => openSpec(entry.spec, entry.profile.label, entry.remote)}
+            // Through the store, so this row and the palette row for the same saved
+            // connection cannot open it two different ways.
+            onOpen={() => s.launchConnectionProfile(entry)}
             disabled={busy}
           />
         ))}
@@ -883,7 +869,15 @@ function NameEditor({
   );
 }
 
-function sshDetail(host: api.SshHostInfo): string {
+/**
+ * The machine an alias reaches, in one line: `user@hostname:port`.
+ *
+ * Exported for the palette, which lists the same hosts. Two lists describing one host
+ * differently — the panel saying `deploy@10.0.0.4:2222` and a palette row saying
+ * something else assembled from the same fields — is a difference a reader has to
+ * resolve, and there is nothing here for them to resolve it against.
+ */
+export function sshDetail(host: api.SshHostInfo): string {
   const target = host.hostname ?? host.alias;
   const user = host.user ? `${host.user}@` : "";
   const port = host.port && host.port !== 22 ? `:${host.port}` : "";

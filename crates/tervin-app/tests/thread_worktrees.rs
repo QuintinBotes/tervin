@@ -15,12 +15,12 @@
 //! - a Thread that ends dirty leaves everything behind, and says what is in there;
 //! - a path outside the project that is not a registered worktree is still refused.
 
-use agent_runtime::runtime::Attachment;
+use agent_runtime::runtime::{Attachment, LaunchConfig};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tervin_app::commands::{
-    kept_worktrees, place_thread, rebase_attachments, retire_worktree, status_of, ThreadPlacement,
-    WorktreeOutcome,
+    kept_worktrees, place_thread, rebase_attachments, retire_worktree, status_of, thread_project,
+    ThreadPlacement, WorktreeOutcome,
 };
 use tervin_core::ThreadId;
 
@@ -782,4 +782,75 @@ fn an_attached_file_the_worktree_does_not_have_is_left_alone_and_said_out_loud()
         "the notice names neither the file nor where it is missing from: {}",
         notices[0]
     );
+}
+
+#[test]
+fn a_thread_in_its_own_worktree_records_the_project_it_was_started_from() {
+    // The isolation this file is about has a cost nothing else here measures: the
+    // directory a Thread runs in stops being the project it belongs to. Every adapter
+    // names a Thread's project by taking the last component of its working directory,
+    // and once `place_thread` has moved the Thread into `<worktrees_dir>/<thread-id>`
+    // that component is the Thread's own id — so every prompt and every agent Block was
+    // filed under a uuid. "This project" in universal search then matched none of them
+    // and said "no prompt or reply matches", blaming an exclusion that had nothing to do
+    // with it.
+    //
+    // The composition is what is asserted, against a real repository and a real
+    // worktree, because each half is fine on its own and only the pair is wrong.
+    //
+    // **What this does not reach:** `thread_start` is a `#[tauri::command]` taking a
+    // `State<Arc<AppState>>`, so nothing here calls it. This asserts the two functions it
+    // composes — `thread_project` and `project_name` — against a placement git really
+    // made. Deleting the assignment in `thread_start` would put the defect back and this
+    // test would still pass; the guard against that is that `thread_project` exists for
+    // no other caller, and its doc comment says what it is for.
+    if !have_git() {
+        return;
+    }
+    let repo = Repo::new();
+    repo.commit("committed.txt", "one\n", "first");
+    let root_dir = tempfile::tempdir().expect("no temporary directory");
+    let thread_id = ThreadId::new();
+    let placement = place_thread(
+        &git(),
+        &thread_id,
+        &repo.path(),
+        &worktrees_root(&root_dir),
+        false,
+    );
+    let ThreadPlacement::Isolated { worktree } = &placement else {
+        panic!("no worktree was cut, so this test proves nothing: {placement:?}");
+    };
+    let project = repo
+        .path()
+        .file_name()
+        .and_then(|s| s.to_str())
+        .expect("the repository has no directory name")
+        .to_string();
+
+    // Built the way `thread_start` builds it: the placement decides `cwd`, and the
+    // project is named from the directory that was asked for.
+    let mut config = LaunchConfig::new(thread_id.clone(), placement.cwd().display().to_string());
+    config.project = thread_project(&repo.path());
+
+    assert_eq!(
+        config.cwd,
+        worktree.path.display().to_string(),
+        "the Thread was not placed in its worktree, so the rest of this proves nothing"
+    );
+    assert_eq!(
+        config.project_name(),
+        Some(project.clone()),
+        "a Thread in its own worktree is filed under something other than its project"
+    );
+
+    // And the half that shows the defect was real rather than hypothetical: with nobody
+    // naming the project, the directory answers, and the answer is the Thread's id.
+    let unnamed = LaunchConfig::new(thread_id.clone(), placement.cwd().display().to_string());
+    assert_eq!(
+        unnamed.project_name().as_deref(),
+        Some(thread_id.as_str()),
+        "the worktree is no longer named after the Thread; rewrite this test"
+    );
+    assert_ne!(unnamed.project_name(), Some(project));
 }

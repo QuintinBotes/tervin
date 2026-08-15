@@ -144,12 +144,26 @@ export interface BlockFilter {
   project?: string | null;
   cwd_prefix?: string | null;
   host?: string | null;
+  /**
+   * The branch checked out when the command ran, as the shell hook reported it.
+   *
+   * What was recorded, never what is checked out now — which is why a Block from a
+   * branch that has since been deleted is still findable by its name.
+   */
+  branch?: string | null;
+  /**
+   * A runtime id. Blocks are reached through the Threads that runtime ran, so a Block
+   * from a plain pane — which has no Thread — is excluded by any agent filter.
+   */
+  agent?: string | null;
   thread_id?: string | null;
   pane_id?: string | null;
   statuses?: BlockStatus[];
   tags?: string[];
   command_contains?: string | null;
   bookmarked_only?: boolean;
+  /** Only Blocks whose output parsed into at least one error, whatever they exited with. */
+  errors_only?: boolean;
   since?: string | null;
   until?: string | null;
   sort?: "newest_first" | "oldest_first" | "longest_first";
@@ -994,6 +1008,24 @@ export const annotationRemove = (id: string) => invoke<void>("annotation_remove"
  */
 export const blockHostsAll = () => invoke<string[]>("block_hosts_all");
 
+/**
+ * The branches Blocks have been recorded on, most recent first.
+ *
+ * Deliberately not `gitBranches`, which lists what the repository has *now*. Work done
+ * on a branch outlives the branch, and the one somebody comes back looking for is very
+ * often the one that was merged and deleted — so a control built from this offers it and
+ * a control built from git would hide it.
+ */
+export const blockBranchesAll = () => invoke<string[]>("block_branches_all");
+
+/**
+ * The agent runtimes that have actually produced events, most recent first.
+ *
+ * From what has run rather than from what is configured: a runtime that is installed and
+ * set up but has never been used is a filter with no answer behind it.
+ */
+export const blockAgentsAll = () => invoke<string[]>("block_agents_all");
+
 /** One prompt or agent reply found by search. */
 export interface PromptHit {
   event_id: string;
@@ -1068,6 +1100,42 @@ export const fsReadText = (path: string) => invoke<TextFile>("fs_read_text", { p
 
 export const gitStatus = (path?: string) =>
   invoke<RepoStatus | null>("git_status", { path: path ?? null });
+
+/** One local branch. Mirrors `git_service::Branch`. */
+export interface Branch {
+  name: string;
+  /**
+   * The repository's own answer to which branch is checked out.
+   *
+   * Carried rather than worked out from `gitStatus`, because the two questions differ
+   * exactly where it matters: a detached HEAD has no branch at all, and a comparison
+   * by name would mark whichever branch happened to point at the same commit.
+   */
+  is_head: boolean;
+  upstream: string | null;
+  last_commit_sha: string | null;
+  last_commit_subject: string | null;
+  last_commit_date: string | null;
+}
+
+/**
+ * Every local branch in the open project, newest ref order as git reports it.
+ *
+ * One `git for-each-ref` per call, which is why every caller reads this when a surface
+ * opens rather than on a keystroke: a call per character is a subprocess per character.
+ * Outside a repository the answer is an empty list rather than an error.
+ */
+export const gitBranches = () => invoke<Branch[]>("git_branches");
+
+/**
+ * The most recent commits in the open project, newest first.
+ *
+ * `Commit` is declared with the search types below, because the host reads this same
+ * log for both readers and `external` has to mean one thing in both. The host clamps
+ * `limit` at 500 and answers with an empty list outside a repository. One `git log`
+ * subprocess per call, so the same rule as `gitBranches` applies to when it is asked.
+ */
+export const gitLog = (limit: number) => invoke<Commit[]>("git_log", { limit });
 
 /**
  * The diffs in one working tree.
@@ -2766,6 +2834,106 @@ export function atPathQuery(
   if (/\s/.test(query)) return null;
   return { at, query };
 }
+
+// ------------------------------------------------------- universal search
+
+/**
+ * One commit, as `git log` reports it.
+ *
+ * `external` is true when the commit carries no Tervin trailer, which is the whole
+ * reason the host reads the log rather than the UI: agent and external work must be
+ * visibly distinct from the user's own.
+ */
+export interface Commit {
+  sha: string;
+  short_sha: string;
+  subject: string;
+  author_name: string;
+  author_email: string;
+  date: string;
+  external: boolean;
+}
+
+/**
+ * Where one hit came from.
+ *
+ * `sessions` never produces a hit. It is in the list because the original spec asks
+ * for it and the history schema has no session record to search, and a source that is
+ * named and unavailable is the only way to say that without either faking it or
+ * quietly dropping it.
+ */
+export type SearchSource = "blocks" | "prompts" | "files" | "commits" | "sessions";
+
+/**
+ * What one source had to say, present whether or not it found anything.
+ *
+ * `unavailable` is why the source answered nothing at all — a directory that is not a
+ * repository, a database that could not be read. `partial` is narrower and is the
+ * honest half of a bounded search: the source *was* searched, but not in full, so
+ * `matches: 0` is not evidence of absence. A section rendering "no matches" without
+ * reading these two says something it does not know.
+ */
+export interface SourceReport {
+  source: SearchSource;
+  matches: number;
+  unavailable: string | null;
+  partial: string | null;
+}
+
+/** One thing a search found, carrying whatever that surface already draws. */
+export type SearchHit =
+  | { kind: "block"; block: BlockSummary }
+  | { kind: "prompt"; prompt: PromptHit }
+  | { kind: "file"; file: Completion }
+  | { kind: "commit"; commit: Commit };
+
+/**
+ * Hits, and the account of where they came from.
+ *
+ * `hits` arrives source by source in the order of `sources`, not merged by relevance:
+ * a FTS5 rank, a fuzzy path score and a commit date are not comparable numbers, and
+ * ordering them as though they were would be a claim about relevance nobody computed.
+ */
+export interface SearchResults {
+  hits: SearchHit[];
+  sources: SourceReport[];
+}
+
+/**
+ * The eight narrowings a search can carry.
+ *
+ * **No source answers all eight.** A path in the project index has no branch and no exit
+ * status; an event has a runtime, a project and a time and nothing else; a commit has an
+ * author and a date. A source asked something it cannot answer comes back as *not
+ * searched* with `unavailable` naming the filter — never searched-and-ignored, which
+ * would list rows under a filter that did not apply to them.
+ *
+ * `kinds` is the spec's "content type": which sources to ask at all. A source left out
+ * of a non-empty list is not reported, because the user is the one who left it out.
+ */
+export interface SearchFilters {
+  project?: string | null;
+  branch?: string | null;
+  host?: string | null;
+  agent?: string | null;
+  /** RFC3339, as the host parses it. */
+  since?: string | null;
+  until?: string | null;
+  statuses?: BlockStatus[];
+  tags?: string[];
+  /** The spec's "Errors": a narrowing of Blocks, not a source of its own. */
+  errors_only?: boolean;
+  kinds?: SearchSource[];
+}
+
+/**
+ * Search Blocks, agent history, project files and commits in one pass.
+ *
+ * `limit` is per source rather than overall, so one noisy store cannot crowd the
+ * others out of the answer.
+ */
+export const searchAll = (query: string, limit = 20, filters: SearchFilters = {}) =>
+  invoke<SearchResults>("search_all", { request: { query, limit, filters } });
 
 // ------------------------------------------------------------------ tasks
 

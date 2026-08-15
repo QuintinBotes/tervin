@@ -24,12 +24,33 @@ pub struct BlockFilter {
     /// Match this directory and everything under it.
     pub cwd_prefix: Option<String>,
     pub host: Option<String>,
+    /// The branch checked out when the command ran, as the shell hook reported it.
+    ///
+    /// What was recorded, never what is checked out now. A Block keeps the branch it
+    /// ran on for as long as the Block exists, so this still finds the work done on a
+    /// branch that was merged and deleted a month ago — which is most of the reason
+    /// anybody asks the question.
+    pub branch: Option<String>,
+    /// The runtime id of the agent whose Thread this Block belongs to.
+    ///
+    /// A Block carries a [`ThreadId`] and nothing else about the agent, so this is
+    /// answered through the Thread's events rather than from a column. **A Block run in
+    /// a plain pane has no Thread, so an agent filter excludes it** — which is correct
+    /// (nobody's agent ran it) and is stated in the interface rather than left to be
+    /// noticed as a shrinking list.
+    pub agent: Option<String>,
     pub thread_id: Option<ThreadId>,
     pub pane_id: Option<PaneId>,
     pub statuses: Vec<BlockStatus>,
     pub tags: Vec<String>,
     pub command_contains: Option<String>,
     pub bookmarked_only: bool,
+    /// Only Blocks whose output parsed into at least one error.
+    ///
+    /// Narrower than [`BlockStatus::Failed`] and deliberately separate from it: a build
+    /// that printed forty errors and still exited zero is the case this finds and the
+    /// status filter misses.
+    pub errors_only: bool,
     pub since: Option<Timestamp>,
     pub until: Option<Timestamp>,
     pub sort: SortOrder,
@@ -44,12 +65,15 @@ impl Default for BlockFilter {
             project: None,
             cwd_prefix: None,
             host: None,
+            branch: None,
+            agent: None,
             thread_id: None,
             pane_id: None,
             statuses: Vec::new(),
             tags: Vec::new(),
             command_contains: None,
             bookmarked_only: false,
+            errors_only: false,
             since: None,
             until: None,
             sort: SortOrder::NewestFirst,

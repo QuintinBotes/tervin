@@ -325,7 +325,7 @@ const INVENTORY: Record<string, { bundled: boolean; note: string }> = {
   "⌦": { bundled: false, note: "Forward delete, from formatChord." },
   "←": { bundled: false, note: "Left arrow, from formatChord. Plex has up and down but neither horizontal arrow." },
   "→": { bundled: false, note: "Right arrow: formatChord, and the `old → new` in rename and diff summaries." },
-  "⏎": { bundled: false, note: "Return again, written as a literal in hint strings in SearchOverlay, SettingsPanel and ThreadPanel rather than coming from formatChord, which spells the same key ↵. Two glyphs for one key is a real inconsistency; it is a copy decision rather than a font one, so it is recorded here instead of being settled quietly." },
+  "⏎": { bundled: false, note: "Return again, written as a literal in hint strings in SearchOverlay, SettingsPanel and ThreadPanel rather than coming from formatChord, which spells the same key ↵. Two glyphs for one key is a real inconsistency; it is a copy decision rather than a font one, so it is recorded here instead of being settled quietly. A fourth site was declined on that ground: CommandPalette quotes the mockup's ⌘⏎ empty-state line in a comment, and the empty state it actually draws says Return as a word." },
 
   // ---- marks and rules the chrome draws itself
   "▾": { bundled: false, note: "Disclosure triangle, open. Falls to the system face, where it measures 5.05px against a reserved 10px column — the column is reserved precisely so the fallback's advance cannot move anything." },

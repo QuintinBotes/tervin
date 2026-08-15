@@ -92,6 +92,19 @@ describe("the type rungs the newer surfaces read", () => {
   });
 });
 
+describe("the rung the palette's category column was measured at", () => {
+  it("keeps meta text at 11.5px, which is what that column's width was chosen from", () => {
+    // `components/palette.ranking.dom.test.tsx` carries a measured width for every
+    // category the command palette can draw — summed glyph advances from the shipped
+    // Plex Sans at this size — and `CATEGORY_COLUMN` is the widest of them rounded up.
+    // Nothing clips that column, so a rung that moved without the measurement being
+    // retaken would put a category name across the label beside it. It lives here
+    // because vitest stubs a CSS import to an empty string, and this file reads the
+    // stylesheet off disk.
+    expect(resolve("--text-meta")).toBe("11.5px");
+  });
+});
+
 describe("the sticky command header's face", () => {
   it("follows whatever mono face the appearance setting resolves", () => {
     // The header is painted over the terminal, so a literal of its own would draw

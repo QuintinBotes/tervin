@@ -117,6 +117,12 @@ impl Store {
             CREATE INDEX IF NOT EXISTS blocks_status   ON blocks(status);
             CREATE INDEX IF NOT EXISTS blocks_pane     ON blocks(pane_id);
             CREATE INDEX IF NOT EXISTS blocks_bookmark ON blocks(bookmarked);
+            -- Branch earns an index for the same reason project does, and pays less for
+            -- it: the column is written once when a Block is finished and never updated,
+            -- and its cardinality is a working set of branches rather than one value per
+            -- row, so the index is small and every write costs one insert into it. What
+            -- it buys is the branch filter not being a scan of every command ever run.
+            CREATE INDEX IF NOT EXISTS blocks_branch   ON blocks(git_branch);
 
             CREATE VIRTUAL TABLE IF NOT EXISTS blocks_fts USING fts5(
                 block_id UNINDEXED,
@@ -190,6 +196,13 @@ impl Store {
             CREATE INDEX IF NOT EXISTS events_kind   ON events(kind);
             -- Retention prunes by age, so the timestamp needs an index of its own.
             CREATE INDEX IF NOT EXISTS events_ts     ON events(ts);
+            -- Which agent said something is not a question this table was built to be
+            -- asked, and the agent filter asks it twice per search: once over the prompts
+            -- themselves and once as the subquery that turns a runtime into the set of
+            -- Threads it ran. Without an index that subquery is a scan of the whole event
+            -- stream — the largest table here, and the one retention lets grow for thirty
+            -- days — on every keystroke that reaches the host.
+            CREATE INDEX IF NOT EXISTS events_runtime ON events(runtime_id);
 
             -- Full-text search over what was said, not over the whole event stream.
             --
@@ -535,6 +548,27 @@ impl Store {
             wheres.push("b.host = ?".to_string());
             binds.push(Box::new(h.clone()));
         }
+        if let Some(b) = &filter.branch {
+            wheres.push("b.git_branch = ?".to_string());
+            binds.push(Box::new(b.clone()));
+        }
+        if let Some(a) = &filter.agent {
+            // A Block records which Thread it belongs to and nothing about the runtime;
+            // the runtime is on every event that Thread produced. So the set of Threads a
+            // runtime ran is the subquery, and `blocks_thread` and `events_runtime` are
+            // the two indexes that make it cheap.
+            //
+            // `thread_id IS NOT NULL` inside is not redundant with the NULL semantics
+            // outside. Without it the subquery yields a NULL row, and while `NULL IN (…)`
+            // is still never true, the comparison then has to be evaluated against it for
+            // every Block rather than against a set SQLite can probe.
+            wheres.push(
+                "b.thread_id IN (SELECT DISTINCT thread_id FROM events \
+                 WHERE runtime_id = ? AND thread_id IS NOT NULL)"
+                    .to_string(),
+            );
+            binds.push(Box::new(a.clone()));
+        }
         if let Some(t) = &filter.thread_id {
             wheres.push("b.thread_id = ?".to_string());
             binds.push(Box::new(t.as_str().to_string()));
@@ -553,9 +587,21 @@ impl Store {
         if filter.bookmarked_only {
             wheres.push("b.bookmarked = 1".to_string());
         }
+        if filter.errors_only {
+            // The count lives inside the `parsed` JSON rather than in a column of its
+            // own, so this reads it out with SQLite's own JSON1 functions. No index: the
+            // value is derived from the output at write time and a partial index over an
+            // expression would have to be rebuilt whenever the parser's idea of an error
+            // changed. This narrowing is only ever combined with a text query or another
+            // filter, so what it scans is already a bounded set.
+            wheres.push("json_extract(b.parsed, '$.error_count') > 0".to_string());
+        }
         for tag in &filter.tags {
             // Tags are a JSON array; match the quoted element to avoid `api`
-            // matching `api-tests`.
+            // matching `api-tests`. That is `tag_filter_does_not_match_a_longer_tag` in
+            // `lib.rs` — named here because the only tag test *in this file* asserts an
+            // injection payload matches nothing, and a reader who finds that one first
+            // concludes this clause is untried when it is not.
             wheres.push("b.tags LIKE ? ESCAPE '\\'".to_string());
             binds.push(Box::new(format!("%\"{}\"%", escape_like(tag))));
         }
@@ -696,6 +742,52 @@ impl Store {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
             "SELECT host FROM blocks WHERE host != '' GROUP BY host ORDER BY MAX(started_at) DESC",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
+    }
+
+    /// Distinct branches Blocks were recorded on, most recently used first.
+    ///
+    /// **From the Blocks, never from `git branch`.** The two answer different questions
+    /// and only this one is the right one here: a branch that was merged and deleted last
+    /// month still has every command anybody ran on it, and a vocabulary built from the
+    /// live repository would hide exactly those. It would also be wrong in the other
+    /// direction — a branch created five minutes ago and never worked in would be offered
+    /// as a filter with nothing behind it.
+    ///
+    /// Recency for the same reason as [`all_hosts`](Self::all_hosts): the branch somebody
+    /// filters by is nearly always one they were on recently, and nobody scans an
+    /// alphabetical list of branch names.
+    pub fn all_branches(&self) -> Result<Vec<String>> {
+        let conn = self.conn.lock();
+        // `git_branch` is nullable — a Block from a pane outside a repository, or one
+        // whose shell hook reported nothing, has no branch — and an unnamed entry is a
+        // control the user cannot act on.
+        let mut stmt = conn.prepare(
+            "SELECT git_branch FROM blocks WHERE git_branch IS NOT NULL AND git_branch != '' \
+             GROUP BY git_branch ORDER BY MAX(started_at) DESC",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
+    }
+
+    /// Distinct agent runtimes that have produced events, most recently heard from first.
+    ///
+    /// From the event stream rather than from the runtime registry, which is the same
+    /// argument [`all_hosts`](Self::all_hosts) makes about the SSH config: a runtime that
+    /// is installed and configured but has never run is a filter with no answer behind
+    /// it, and offering it would be upgrading a capability on the strength of
+    /// configuration.
+    ///
+    /// Note that this vocabulary outlives what it describes in one direction only —
+    /// retention prunes events by age, so a runtime nobody has used for longer than the
+    /// window drops out of the list while the Blocks its Threads ran remain.
+    pub fn all_agents(&self) -> Result<Vec<String>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT runtime_id FROM events WHERE runtime_id != '' \
+             GROUP BY runtime_id ORDER BY MAX(ts) DESC",
         )?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
@@ -912,29 +1004,76 @@ impl Store {
     /// history, and no agent keeps a searchable record of what you asked it. Reasoning
     /// passages are excluded — see [`searchable_text`].
     pub fn search_prompts(&self, query: &str, limit: usize) -> Result<Vec<PromptHit>> {
-        // Tested on the *input*: `fts_query` deliberately returns a query that matches
-        // nothing for empty input, which is right for Blocks and wrong here.
-        if query.trim().is_empty() {
-            // An empty query means "the most recent", not "everything ever".
-            let conn = self.conn.lock();
-            let mut stmt = conn.prepare(
-                r#"SELECT f.event_id, f.thread_id, f.kind, f.text, e.ts, e.runtime_id, e.project
-                   FROM prompts_fts f JOIN events e ON e.id = f.event_id
-                   ORDER BY e.ts DESC LIMIT ?1"#,
-            )?;
-            let rows = stmt.query_map(params![limit as i64], prompt_hit)?;
-            return Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+        self.search_prompts_filtered(query, limit, &PromptFilter::default())
+    }
+
+    /// The same search, narrowed by what an event records about itself.
+    ///
+    /// Separate from [`search_prompts`](Self::search_prompts) rather than an extra
+    /// argument on it, because the unnarrowed question is the one nearly every caller
+    /// asks and a `&PromptFilter::default()` at four call sites would be noise around
+    /// the one that means something.
+    ///
+    /// **Only the four fields an event actually carries.** There is no branch, host, tag
+    /// or exit status here, and adding one by joining through something else would be
+    /// inventing a fact about a prompt. What a filter cannot narrow is reported by the
+    /// caller as a source that was not searched, rather than quietly ignored here.
+    pub fn search_prompts_filtered(
+        &self,
+        query: &str,
+        limit: usize,
+        filter: &PromptFilter,
+    ) -> Result<Vec<PromptHit>> {
+        let mut wheres: Vec<&'static str> = Vec::new();
+        let mut binds: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+
+        // Tested on the *input*: `fts_query` deliberately returns an expression that
+        // matches nothing for empty input, which is right for Blocks and wrong here. An
+        // empty query means "the most recent", so it contributes no clause at all.
+        if !query.trim().is_empty() {
+            wheres.push("prompts_fts MATCH ?");
+            binds.push(Box::new(fts_query(query)));
+        }
+        if let Some(agent) = &filter.agent {
+            wheres.push("e.runtime_id = ?");
+            binds.push(Box::new(agent.clone()));
+        }
+        if let Some(project) = &filter.project {
+            wheres.push("e.project = ?");
+            binds.push(Box::new(project.clone()));
+        }
+        if let Some(since) = &filter.since {
+            wheres.push("e.ts >= ?");
+            binds.push(Box::new(rfc3339(since)));
+        }
+        if let Some(until) = &filter.until {
+            wheres.push("e.ts <= ?");
+            binds.push(Box::new(rfc3339(until)));
         }
 
-        let sanitised = fts_query(query);
-        let conn = self.conn.lock();
-        let mut stmt = conn.prepare(
+        let where_clause = if wheres.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", wheres.join(" AND "))
+        };
+        // The same rule `query_blocks` states at length: the only thing interpolated into
+        // this string is text written in this function. Every value the caller supplied —
+        // the sanitised FTS5 expression included — arrives as a bound parameter, so a
+        // runtime id or a project name can never become SQL.
+        let sql = format!(
             r#"SELECT f.event_id, f.thread_id, f.kind, f.text, e.ts, e.runtime_id, e.project
                FROM prompts_fts f JOIN events e ON e.id = f.event_id
-               WHERE prompts_fts MATCH ?1
-               ORDER BY e.ts DESC LIMIT ?2"#,
+               {where_clause}
+               ORDER BY e.ts DESC LIMIT ?"#
+        );
+        binds.push(Box::new(limit as i64));
+
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(
+            params_from_iter(binds.iter().map(|b| b.as_ref())),
+            prompt_hit,
         )?;
-        let rows = stmt.query_map(params![sanitised, limit as i64], prompt_hit)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
@@ -1711,6 +1850,20 @@ pub struct PromptHit {
     pub ts: String,
     pub runtime_id: String,
     pub project: Option<String>,
+}
+
+/// The ways a prompt search can be narrowed.
+///
+/// Exactly the four things an event row records about itself, and no more. A prompt has
+/// no branch, no host, no tag and no exit status, so there is nothing here for those —
+/// see [`Store::search_prompts_filtered`].
+#[derive(Debug, Clone, Default)]
+pub struct PromptFilter {
+    /// The runtime that said it, or that it was said to.
+    pub agent: Option<String>,
+    pub project: Option<String>,
+    pub since: Option<Timestamp>,
+    pub until: Option<Timestamp>,
 }
 
 fn prompt_hit(row: &rusqlite::Row<'_>) -> rusqlite::Result<PromptHit> {
@@ -2505,6 +2658,470 @@ mod host_tests {
         // most, and the surface is built to show no control below two.
         let store = Store::open_in_memory().unwrap();
         assert!(store.all_hosts().unwrap().is_empty());
+    }
+}
+
+/// The two filters the schema could not answer before: branch, and agent.
+///
+/// Everything here runs against a real database on disk rather than an in-memory one,
+/// because both filters lean on indexes created in `migrate` and an index is exactly the
+/// thing that is right in the abstract and absent in the file.
+///
+/// The claims worth stating up front, because each one is a decision:
+///
+/// - **A branch filter answers from the Blocks, not from the repository.** A branch that
+///   was merged and deleted still holds every command run on it, and a vocabulary built
+///   from `git branch` would hide precisely those. Proved against a real repository with
+///   a real deleted branch.
+/// - **An agent filter reaches Blocks through the Threads that runtime ran**, because a
+///   Block has no runtime column. A Block with no Thread is therefore *excluded*, which
+///   is the correct answer — nobody's agent ran it — and is the sentence the interface
+///   has to say out loud rather than let somebody infer from a shorter list.
+/// - **Every filter value is a bound parameter.** `query_blocks` assembles its statement
+///   from literals it writes itself; a value appended into that string instead would be
+///   the one place a Block's own text becomes SQL.
+#[cfg(test)]
+mod filter_tests {
+    use super::*;
+    use tervin_core::{AgentIdentity, EventPayload, TervinEvent, Tier};
+
+    fn on_disk(dir: &tempfile::TempDir) -> Store {
+        Store::open(&dir.path().join("workspace.db")).unwrap()
+    }
+
+    /// A finished Block, optionally on a branch and optionally belonging to a Thread.
+    fn recorded(
+        store: &Store,
+        command: &str,
+        branch: Option<&str>,
+        thread: Option<&ThreadId>,
+    ) -> Block {
+        let mut block = Block::new(PaneId::new(), SessionId::new(), command, "/proj", "local");
+        block.status = BlockStatus::Succeeded;
+        block.git.branch = branch.map(str::to_string);
+        block.thread_id = thread.cloned();
+        store.upsert_block(&block).unwrap();
+        block
+    }
+
+    /// One event from a runtime, on a Thread, so `events.runtime_id` has something in it.
+    fn spoke(store: &Store, runtime: &str, thread: &ThreadId, text: &str) {
+        let mut event = TervinEvent::new(
+            AgentIdentity::new(runtime, runtime, Tier::Structured),
+            "asked something",
+            EventPayload::UserPrompted {
+                text: text.to_string(),
+            },
+        );
+        event.thread_id = Some(thread.clone());
+        store.append_event(&event, None).unwrap();
+    }
+
+    fn commands(store: &Store, filter: BlockFilter) -> Vec<String> {
+        let mut out: Vec<String> = store
+            .query_blocks(&filter)
+            .unwrap()
+            .into_iter()
+            .map(|b| b.command)
+            .collect();
+        // Two Blocks written in the same millisecond come back in whatever order the
+        // index yields, and nothing here is a claim about ordering.
+        out.sort();
+        out
+    }
+
+    /// The tables the database actually has, read back rather than assumed.
+    fn tables(store: &Store) -> Vec<String> {
+        let conn = store.conn.lock();
+        let mut stmt = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+            .unwrap();
+        stmt.query_map([], |r| r.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<String>>>()
+            .unwrap()
+    }
+
+    /// Run git in `dir`, or `None` when git is not installed.
+    ///
+    /// A contributor without git should not see a red suite — the same rule the PTY
+    /// tests follow about `vim`.
+    fn git(dir: &Path, args: &[&str]) -> Option<String> {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            // The contributor's own git configuration is not part of any claim here, and
+            // a test that read it would pass or fail on a setting the test never mentions
+            // — `commit.gpgsign = true` alone would break the commit below. So the
+            // committer comes from the environment rather than from a config file, and
+            // both config files are read out of the picture. Nothing the user owns is
+            // read, and nothing is written outside the temporary directory.
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "Tervin Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+            .env("GIT_COMMITTER_NAME", "Tervin Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).to_string())
+    }
+
+    #[test]
+    fn blocks_can_be_narrowed_to_one_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+        recorded(&store, "cargo test", Some("v1"), None);
+        recorded(&store, "cargo clippy", Some("v1"), None);
+        recorded(&store, "npm run build", Some("main"), None);
+        // A pane outside a repository records no branch at all, which is a third answer
+        // and not a member of either branch.
+        recorded(&store, "uptime", None, None);
+
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    branch: Some("v1".to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["cargo clippy", "cargo test"]
+        );
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    branch: Some("main".to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["npm run build"]
+        );
+        // No branch asked for is every Block, including the one that has no branch.
+        assert_eq!(commands(&store, BlockFilter::default()).len(), 4);
+        // An exact match rather than a prefix: `v` is not a branch, and returning `v1`'s
+        // commands for it would be a claim about where they ran.
+        assert!(commands(
+            &store,
+            BlockFilter {
+                branch: Some("v".to_string()),
+                ..Default::default()
+            }
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn a_branch_filter_still_finds_blocks_from_a_deleted_branch() {
+        // The whole reason the vocabulary is `SELECT DISTINCT git_branch` and not
+        // `git branch`: work done on a branch outlives the branch, and it is precisely
+        // the deleted ones somebody comes looking for. Against a real repository, with a
+        // real `git branch -D`, because "the store never asks git" is only worth
+        // asserting where git would have given a different answer.
+        let repo = tempfile::tempdir().unwrap();
+        let Some(_) = git(repo.path(), &["init", "--quiet"]) else {
+            return; // No git installed; nothing to prove against.
+        };
+        std::fs::write(repo.path().join("README"), "x").unwrap();
+        git(repo.path(), &["add", "README"]).unwrap();
+        git(repo.path(), &["commit", "--quiet", "-m", "first"]).unwrap();
+        git(repo.path(), &["branch", "hotfix"]).unwrap();
+
+        let store = on_disk(&repo);
+        recorded(&store, "cargo test --lib", Some("hotfix"), None);
+        recorded(&store, "npm run build", Some("main"), None);
+
+        git(repo.path(), &["branch", "-D", "hotfix"]).unwrap();
+        assert_eq!(
+            git(repo.path(), &["branch", "--list", "hotfix"]).unwrap(),
+            "",
+            "the fixture is wrong: the branch was not deleted"
+        );
+
+        // Still offered, and still filters.
+        assert!(store
+            .all_branches()
+            .unwrap()
+            .contains(&"hotfix".to_string()));
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    branch: Some("hotfix".to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["cargo test --lib"]
+        );
+    }
+
+    #[test]
+    fn an_agent_filter_narrows_blocks_through_the_threads_that_runtime_ran() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+
+        let claude = ThreadId::new();
+        let codex = ThreadId::new();
+        spoke(&store, "claude-code", &claude, "fix the flaky auth test");
+        spoke(&store, "codex", &codex, "add a retention policy");
+
+        recorded(&store, "cargo test -p rules-engine", None, Some(&claude));
+        recorded(&store, "cargo fmt", None, Some(&claude));
+        recorded(&store, "npm run typecheck", None, Some(&codex));
+
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    agent: Some("claude-code".to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["cargo fmt", "cargo test -p rules-engine"]
+        );
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    agent: Some("codex".to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["npm run typecheck"]
+        );
+        // A runtime nobody has run is not a runtime with everybody's Blocks.
+        assert!(commands(
+            &store,
+            BlockFilter {
+                agent: Some("gemini".to_string()),
+                ..Default::default()
+            }
+        )
+        .is_empty());
+
+        // And the vocabulary a control is built from is what has actually spoken.
+        let mut agents = store.all_agents().unwrap();
+        agents.sort();
+        assert_eq!(agents, vec!["claude-code".to_string(), "codex".to_string()]);
+    }
+
+    #[test]
+    fn a_block_with_no_thread_is_excluded_by_an_agent_filter_rather_than_silently_included() {
+        // The limit of the filter, asserted rather than described. A command typed into a
+        // plain pane has no Thread and therefore no runtime, so an agent filter cannot
+        // claim it — and cannot pretend it never happened either, which is why the
+        // interface says this out loud instead of letting a shorter list imply it.
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+
+        let thread = ThreadId::new();
+        spoke(&store, "claude-code", &thread, "run the tests");
+        recorded(&store, "cargo test", None, Some(&thread));
+        recorded(&store, "ls -la", None, None);
+
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    agent: Some("claude-code".to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["cargo test"],
+            "a Block with no Thread was folded into an agent's results"
+        );
+        // It is still there with no agent asked for, which is what makes the exclusion a
+        // narrowing rather than a deletion.
+        assert_eq!(
+            commands(&store, BlockFilter::default()),
+            vec!["cargo test", "ls -la"]
+        );
+    }
+
+    #[test]
+    fn a_filter_value_containing_sql_is_matched_as_text() {
+        // The bound-parameter proof, and both halves of it matter. A value appended into
+        // the statement would either execute — which the schema check catches — or change
+        // what the statement means, which the positive match catches: a branch whose name
+        // is that payload is found by asking for that payload, the same as any other name.
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+        let payload = "v1'; DROP TABLE blocks; --";
+
+        let thread = ThreadId::new();
+        spoke(&store, payload, &thread, "what does this do");
+        recorded(&store, "git switch weird", Some(payload), Some(&thread));
+        recorded(&store, "cargo test", Some("v1"), None);
+
+        let schema = tables(&store);
+        assert!(
+            schema.contains(&"blocks".to_string()),
+            "the fixture is wrong: {schema:?}"
+        );
+
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    branch: Some(payload.to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["git switch weird"]
+        );
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    agent: Some(payload.to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["git switch weird"]
+        );
+        // A tag and a host carry the same payload through two different clauses — one a
+        // `LIKE` with an escape, one an equality — so neither is proved by the other.
+        assert!(commands(
+            &store,
+            BlockFilter {
+                tags: vec![payload.to_string()],
+                ..Default::default()
+            }
+        )
+        .is_empty());
+        assert!(commands(
+            &store,
+            BlockFilter {
+                host: Some(payload.to_string()),
+                ..Default::default()
+            }
+        )
+        .is_empty());
+
+        // "It returned rows" is the weak half: a statement that ran the payload would
+        // also return cleanly. The schema and the rows are what say it did not.
+        assert_eq!(tables(&store), schema, "the schema changed while filtering");
+        assert_eq!(commands(&store, BlockFilter::default()).len(), 2);
+        assert_eq!(store.search_prompts("", 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn two_filters_narrow_further_than_either_on_its_own() {
+        // The spec's own exit criterion for this slice, asserted where the narrowing
+        // actually happens. Every predicate is joined with `AND`, so this is a claim
+        // about the statement rather than about the interface stacking two requests.
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+
+        let mut failed = Block::new(
+            PaneId::new(),
+            SessionId::new(),
+            "cargo test",
+            "/proj",
+            "local",
+        );
+        failed.status = BlockStatus::Failed;
+        failed.git.branch = Some("v1".to_string());
+        store.upsert_block(&failed).unwrap();
+
+        recorded(&store, "cargo build", Some("v1"), None);
+        let mut elsewhere = Block::new(
+            PaneId::new(),
+            SessionId::new(),
+            "npm test",
+            "/proj",
+            "local",
+        );
+        elsewhere.status = BlockStatus::Failed;
+        elsewhere.git.branch = Some("main".to_string());
+        store.upsert_block(&elsewhere).unwrap();
+
+        let branch_only = BlockFilter {
+            branch: Some("v1".to_string()),
+            ..Default::default()
+        };
+        let status_only = BlockFilter {
+            statuses: vec![BlockStatus::Failed],
+            ..Default::default()
+        };
+        let both = BlockFilter {
+            branch: Some("v1".to_string()),
+            statuses: vec![BlockStatus::Failed],
+            ..Default::default()
+        };
+
+        assert_eq!(commands(&store, branch_only).len(), 2);
+        assert_eq!(commands(&store, status_only).len(), 2);
+        assert_eq!(commands(&store, both), vec!["cargo test"]);
+    }
+
+    #[test]
+    fn an_errors_filter_finds_a_command_that_printed_errors_and_still_exited_zero() {
+        // Why this is not the status filter wearing a different name. A build that
+        // printed forty errors and exited zero is the case somebody is looking for, and
+        // `status = failed` is exactly the filter that misses it.
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+
+        let mut noisy = Block::new(PaneId::new(), SessionId::new(), "make -k", "/proj", "local");
+        noisy.status = BlockStatus::Succeeded;
+        noisy.exit_code = Some(0);
+        noisy.parsed.error_count = 40;
+        store.upsert_block(&noisy).unwrap();
+        recorded(&store, "cargo build", None, None);
+
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    errors_only: true,
+                    ..Default::default()
+                }
+            ),
+            vec!["make -k"]
+        );
+        assert!(commands(
+            &store,
+            BlockFilter {
+                statuses: vec![BlockStatus::Failed],
+                ..Default::default()
+            }
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn an_agent_filter_narrows_prompts_to_what_that_runtime_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+        let claude = ThreadId::new();
+        let codex = ThreadId::new();
+        spoke(
+            &store,
+            "claude-code",
+            &claude,
+            "why does the retry loop stop",
+        );
+        spoke(&store, "codex", &codex, "why does the retry loop stop");
+
+        let hits = store
+            .search_prompts_filtered(
+                "retry",
+                10,
+                &PromptFilter {
+                    agent: Some("claude-code".to_string()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].runtime_id, "claude-code");
+
+        // Unfiltered still finds both, so the narrowing is the filter and not the query.
+        assert_eq!(store.search_prompts("retry", 10).unwrap().len(), 2);
     }
 }
 

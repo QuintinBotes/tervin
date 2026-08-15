@@ -1024,6 +1024,60 @@ construct the viewer has to refuse as well as the ones it renders.
       refusal says the file is not text rather than showing replacement
       characters.
 
+## 3c. Universal search, at speed and against real history
+
+*Measured as far as a machine can measure it.
+`crates/tervin-app/tests/universal_search.rs` prints what one query costs across every
+store and `docs/PERFORMANCE.md` publishes the figures; `search.universal.dom.test.tsx`
+and `search.filters.dom.test.tsx` assert what the rows do. Two questions are left, and
+neither is a question about correctness: whether a number that has been measured is
+**felt**, and whether a list that is provably grouped is **readable**. Both need history
+behind them, so this is the one section to run against a checkout you have actually
+worked in rather than the testbed — `scripts/testbed.sh` makes exactly one commit and no
+Blocks at all, and every answer below would be yes against it.*
+
+**The one-character hitch, which is the number this pass exists to check.**
+
+- [ ] Open a project with real history: Blocks in the thousands, a repository with
+      hundreds of commits, an index in the tens of thousands of files. `⇧⌘F`, then type a
+      single character and stop. The published cost of that one query is **55.83 ms**
+      (`docs/PERFORMANCE.md`, Universal search), two thirds of it the commit source and
+      most of that two `git` processes merely starting.
+      Say what you saw: a list that arrives late and complete, or a pause you notice and
+      wait through. There is no right answer to tick — the cost is measured and the
+      perception is not, and this box is the only place the second one is recorded.
+- [ ] Type a whole word without pausing. Nothing is asked until you stop, which is the
+      140 ms debounce: the list catching up in one step after your hands do is right, and
+      a list redrawing three times while you type is not.
+- [ ] Do the same in a directory that is **not** a repository. It should be visibly
+      faster, and the Commits group should say so — *"… is not a git repository, so there
+      are no commits to search"* — rather than reading as no matches. If it is not
+      faster, the git subprocesses are being paid for somewhere they cannot help.
+- [ ] `⌘K` in the same project, and type one character. Per keystroke the palette asks
+      one store rather than four — everything else it draws was read when it opened — so
+      it should be the faster of the two. If it is not, that is the file index, and it is
+      the number `docs/PERFORMANCE.md` corrected upward rather than down.
+
+**Whether the grouped list is readable at the speed you would actually read it.**
+
+- [ ] Type something that matches in several stores at once — a word that is in a command
+      you ran, in a file path, and in a commit subject. Read the result once, at reading
+      speed, without going back over it. Then say which group each of the first five rows
+      came from. Getting that wrong is the finding; the groups are correct either way.
+- [ ] The groups are drawn in a fixed order and never sorted against each other, because
+      an FTS5 rank, a fuzzy score and a commit date are not comparable numbers. Judge
+      whether that reads as deliberate or as arbitrary — the row you want being third
+      from the bottom of a screen you did not scroll is the failure mode.
+- [ ] A group at its limit says "the most asked for" rather than an exact total, and a
+      group that was searched in full but found nothing says what it searched. Confirm
+      you can tell those two apart at a glance, and that a group nothing looked in reads
+      as neither.
+- [ ] Open a dozen panes across several tabs, put different output in them, and search.
+      The Scrollback group walks 2,000 lines of each and says so. Judge whether its rows
+      name their tab and pane well enough to tell two shells in the same project apart —
+      this is the one source with no measured cost anywhere, so how it feels is all there
+      is.
+
 ## 4. Git
 
 *Not automated here, though the fixture makes it cheap to add:

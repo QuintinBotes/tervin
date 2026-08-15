@@ -458,6 +458,188 @@ export function clearSearch(paneId: string): void {
   handlesByPane.get(paneId)?.search.clearDecorations();
 }
 
+/**
+ * How a scan across every pane compares a row against the query.
+ *
+ * The two of {@link SearchOptions} a literal scan can honour, and deliberately not the
+ * third. `regex` belongs to {@link searchInPane}: that is one pane, one cursor, and a
+ * user who reached for the mode. Here the query is always a literal, which is also what
+ * makes a half-typed pattern harmless — `[` is a search for a bracket that finds nothing,
+ * which is the "no match yet, not a failure" reading `SearchOverlay` argues for, reached
+ * by having no pattern to parse rather than by catching the parse error.
+ *
+ * The same shape as its sibling on purpose: a caller searching a pane should not have to
+ * learn two ways of saying "match case". No control in the interface reaches these two
+ * today — the universal search box has one field and no modes, and passes neither — so
+ * this is an argument the callers here agree on rather than a pair of toggles somewhere.
+ */
+export type ScrollbackMatch = Pick<SearchOptions, "caseSensitive" | "wholeWord">;
+
+/** One line of one pane's scrollback that a search across panes matched. */
+export interface ScrollbackHit {
+  paneId: string;
+  /**
+   * The buffer row the line begins on, which is what {@link revealPaneLine} scrolls to.
+   *
+   * Absolute rather than relative to the viewport, and it is the *first* row of a line
+   * that wrapped — so a match found in the tail of a wrapped line opens where the line
+   * starts rather than halfway through it.
+   */
+  line: number;
+  /** The line as it reads on screen, joined back across any rows it wrapped onto. */
+  text: string;
+}
+
+/**
+ * How far back into one pane's buffer a search across panes reads.
+ *
+ * The same order as `serialisePane`'s default, for a related reason. A pane holds up to
+ * `appearance.scrollback` rows — ten thousand by default — this walks them in the
+ * renderer with nothing else to do the work, and it runs on a debounce while somebody is
+ * still typing. The bound is what keeps a keystroke a frame rather than a stall. Two
+ * thousand rows is around eighty screenfuls, which is where something you have just seen
+ * is; further back than that is what the Block index holds, and the same query searches
+ * that too.
+ *
+ * Exported so the sentence naming the bound is read from the bound itself.
+ */
+export const SCROLLBACK_SEARCH_LINES = 2000;
+
+/**
+ * Most lines any one pane may contribute, for a caller with no opinion.
+ *
+ * A pane can be one command's output and nothing else — `yes | head -c 20000000` is the
+ * shape of it — and with no bound per pane that pane's matches become the whole answer
+ * while every other pane's fall off the end. The caller drawing the results owns the
+ * number, because it owns the list; this is the fallback, the same way `serialisePane`
+ * carries one for its line count.
+ */
+const SCROLLBACK_HITS_PER_PANE = 10;
+
+/**
+ * What ends a word, for the whole-word option.
+ *
+ * `SearchAddon`'s own list, character for character (`@xterm/addon-search@0.15.0`,
+ * `_isWholeWord`), rather than a `\w` of this module's own — so a query that is
+ * whole-word in ⌘F is whole-word here, and `_` is inside a word in both.
+ */
+const WORD_SEPARATORS = " ~!@#$%^&*()+`-=[]{}|\\;:\"',./<>?";
+
+/**
+ * Search every live pane's scrollback at once.
+ *
+ * The one source in universal search that cannot come from the host: scrollback lives
+ * inside each xterm instance and never enters React state or crosses IPC, which is a
+ * named invariant rather than an implementation detail. So the scan runs here, over the
+ * pane registry itself.
+ *
+ * **Not `SearchAddon`, on purpose.** That addon is a per-pane cursor: `findNext` moves
+ * the viewport onto the match and paints a selection over it. Driving it across every
+ * pane would scroll panes nobody is looking at and leave selections behind in them — a
+ * search that edited the workspace it was asked to read. Nothing here writes to a
+ * terminal.
+ *
+ * **Not `serialisePane` either.** That emits escape sequences, so the query would be
+ * compared against colour codes and cursor moves as well as against text, and a match
+ * could be scored against something nobody can see.
+ *
+ * A line that wrapped is joined before it is compared. Comparing row by row would miss a
+ * match landing across the wrap, and a bounded search must not add a silent gap of its
+ * own on top of the bound it declares.
+ *
+ * `buffer.active`, so a pane running a full-screen program contributes what that program
+ * is drawing rather than the scrollback underneath it. That is the honest answer to "is
+ * this text in a pane" — it is on screen, and the row opens the pane it is on — where
+ * reading the normal buffer past it would offer a line the alternate screen is covering
+ * up. There is nothing to scroll to on an alternate screen, and nothing needs scrolling
+ * to: every row of it is already visible.
+ */
+export function searchScrollback(
+  query: string,
+  options: ScrollbackMatch = {},
+  perPaneLimit = SCROLLBACK_HITS_PER_PANE,
+): ScrollbackHit[] {
+  const hits: ScrollbackHit[] = [];
+  if (!query) return hits;
+  const needle = options.caseSensitive ? query : query.toLowerCase();
+
+  for (const [paneId, handles] of handlesByPane) {
+    // The guard every export in this block uses. A pane is marked and then dropped from
+    // the map in the same teardown, so this covers the window between the two — and
+    // reading a buffer out of a terminal that has been disposed is what it is for.
+    if (handles.disposed) continue;
+
+    const buffer = handles.term.buffer.active;
+    const end = buffer.length;
+    let row = Math.max(0, end - SCROLLBACK_SEARCH_LINES);
+    // Begin at a line boundary. The row the window opens on may be the tail of something
+    // that started above it, and joining from there would report a fragment at a row
+    // whose text is not what that row says.
+    while (row < end && buffer.getLine(row)?.isWrapped) row++;
+
+    let found = 0;
+    while (row < end && found < perPaneLimit) {
+      const start = row;
+      // `false` rather than xterm's trim: a row that wrapped is full, so the spaces at
+      // its end are text a program wrote rather than padding the grid added. The join is
+      // trimmed once at the end, which is the same answer for a line that never wrapped.
+      let text = buffer.getLine(row)?.translateToString(false) ?? "";
+      row++;
+      while (row < end && buffer.getLine(row)?.isWrapped) {
+        text += buffer.getLine(row)?.translateToString(false) ?? "";
+        row++;
+      }
+      text = text.trimEnd();
+      if (!text) continue;
+
+      const hay = options.caseSensitive ? text : text.toLowerCase();
+      if (!containsMatch(hay, needle, options.wholeWord ?? false)) continue;
+      hits.push({ paneId, line: start, text });
+      found++;
+    }
+  }
+  return hits;
+}
+
+/** Whether the needle occurs in the line, optionally only where a whole word does. */
+function containsMatch(hay: string, needle: string, wholeWord: boolean): boolean {
+  if (!wholeWord) return hay.includes(needle);
+  for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + 1)) {
+    const before = at === 0 || WORD_SEPARATORS.includes(hay[at - 1]!);
+    const behind = at + needle.length;
+    const after = behind === hay.length || WORD_SEPARATORS.includes(hay[behind]!);
+    if (before && after) return true;
+  }
+  return false;
+}
+
+/**
+ * Which panes a search across panes can actually read.
+ *
+ * Asked separately from {@link searchScrollback} because "nothing matched" and "there was
+ * nothing to look in" are different facts, and a result list that drew them the same way
+ * would be reporting an absence in something nothing read. A tab that has never been on
+ * screen has no terminal mounted at all, so its panes are not in here — which is the
+ * honest scope of the word "every" above, and the reason this is exported rather than
+ * counted from the store.
+ */
+export function searchablePanes(): string[] {
+  return [...handlesByPane].filter(([, h]) => !h.disposed).map(([paneId]) => paneId);
+}
+
+/**
+ * Put a row of a pane's scrollback at the top of its viewport.
+ *
+ * False when there is no terminal left to move — the pane closed between the search and
+ * the click — so a caller can say that instead of appearing to have opened something.
+ */
+export function revealPaneLine(paneId: string, line: number): boolean {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed) return false;
+  handles.term.scrollToLine(line);
+  return true;
+}
+
 export function selectionInPane(paneId: string): string {
   return handlesByPane.get(paneId)?.term.getSelection() ?? "";
 }

@@ -210,12 +210,10 @@ async fn start(config: LaunchConfig, resume: Option<String>) -> Result<LaunchedS
             normalizer: CodexNormalizer::new(
                 CodexRuntime::identity_for(None),
                 config.cwd.clone(),
-                // The project name is derived from the directory: `LaunchConfig` does not
-                // carry one, and the app layer stamps it on the Thread instead.
-                std::path::Path::new(&config.cwd)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .map(str::to_string),
+                // What the launcher named, falling back to the directory. Derived from
+                // the directory alone, a Thread placed in a worktree of its own recorded
+                // every event under the worktree's name, which is the Thread's id.
+                config.project_name(),
             ),
             thread_id: resume.clone(),
             diagnostics: Vec::new(),

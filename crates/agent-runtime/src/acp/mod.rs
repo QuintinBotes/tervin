@@ -316,6 +316,7 @@ impl AcpRuntime {
                 config.thread_id.clone(),
                 identity,
                 config.cwd.clone(),
+                config.project_name(),
             )),
             metadata: Mutex::new(SessionMetadata::default()),
             diagnostics: Mutex::new(Vec::new()),
