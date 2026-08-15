@@ -173,9 +173,10 @@ describe("a command stored with a launch configuration", () => {
   });
 
   it("says_the_command_out_loud_when_no_prompt_ever_arrives", async () => {
-    // bash whose rc files set `PS1` after Tervin's hook appended the marker to it draws
-    // a prompt Tervin cannot see. Typing blind into it is the one outcome that could put
-    // a stored line somewhere nobody reads, so the command is handed back in words.
+    // A pane whose shell loads no hook — one opened on `ssh`, or on a shell Tervin was
+    // told not to inject — draws a prompt Tervin cannot see. Typing blind into it is the
+    // one outcome that could put a stored line somewhere nobody reads, so the command is
+    // handed back in words.
     // `shouldAdvanceTime` keeps the clock moving on its own, which is what lets the
     // pane's own asynchronous startup — the spawn round trip and xterm's write queue —
     // finish under a fake clock instead of deadlocking against it.

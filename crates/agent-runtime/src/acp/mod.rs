@@ -267,7 +267,14 @@ impl AcpRuntime {
         let mut args = config.extra_args.clone();
         args.extend(self.spec.args.iter().cloned());
 
-        let mut command = tokio::process::Command::new(&binary);
+        // Spawn the resolved absolute path. A `.app` launched from Finder has
+        // launchd's PATH, so a bare name that runs in a terminal does not start
+        // here — the same blindness that made discovery report it missing. The
+        // profile's own `PATH` wins when it sets one: `config.binary` above and a
+        // pinned `PATH` are two spellings of the same instruction, and they must
+        // not select different executables.
+        let program = crate::path::spawn_name_for(&binary, &config.env);
+        let mut command = tokio::process::Command::new(&program);
         // Removals must remove, not set an empty value: see `apply_env`.
         crate::runtime::apply_env(&mut command, &config.env);
 
@@ -551,24 +558,30 @@ impl AgentRuntime for AcpRuntime {
     }
 
     async fn discover(&self) -> Discovery {
-        let path = crate::which(&self.spec.binary);
+        let located = crate::path::locate(&self.spec.binary);
+        let path = located.path().map(|p| p.display().to_string());
         let available = path.is_some();
 
         let mut notes = vec![self.spec.note.clone()];
-        if !available {
-            notes.insert(0, format!("`{}` was not found on PATH.", self.spec.binary));
-            if !self.spec.install_hint.is_empty() {
-                notes.push(self.spec.install_hint.clone());
-            }
+        // `Located` owns the wording, so "not installed" and "installed where Tervin
+        // cannot see it" cannot drift apart between here and the other adapters.
+        if let Some(note) = located.note(&self.spec.binary) {
+            notes.insert(0, note);
+        }
+        if !available && !self.spec.install_hint.is_empty() {
+            notes.push(self.spec.install_hint.clone());
         }
 
         // A version is reported only when the binary answers `--version` plainly.
         // Guessing at the format of every agent's version output would print a
         // misleading number.
-        let version = if available {
+        let version = if let Some(program) = &path {
+            // The resolved path rather than the name: a bare name would be looked up
+            // again by the OS, against the PATH this process inherited, and miss the
+            // binary `locate` just found through the login shell.
             match tokio::time::timeout(
                 std::time::Duration::from_secs(5),
-                tokio::process::Command::new(&self.spec.binary)
+                tokio::process::Command::new(program)
                     .arg("--version")
                     .output(),
             )
@@ -2093,7 +2106,13 @@ mod tests {
         let rt = AcpRuntime::new(spec());
         let d = rt.discover().await;
         assert!(!d.available);
-        assert!(d.notes.iter().any(|n| n.contains("not found on PATH")));
+        assert!(
+            d.notes
+                .iter()
+                .any(|n| n.contains("not installed") || n.contains("cannot tell")),
+            "{:?}",
+            d.notes
+        );
         assert!(d.notes.iter().any(|n| n.contains("install it")));
     }
 

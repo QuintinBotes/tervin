@@ -155,28 +155,69 @@ pub fn probe_tcp(host: &str, port: u16, timeout: Duration) -> Reachability {
     let mut last = Reachability::Timeout;
     for addr in addrs {
         match TcpStream::connect_timeout(&addr, timeout) {
-            Ok(stream) => {
-                // Closed immediately: this is a reachability check, not a session, and
-                // leaving a socket open would show up in the host's logs as a connection
-                // that did nothing.
-                drop(stream);
-                return Reachability::Open {
-                    connect_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-                };
-            }
-            Err(e) => {
-                last = match e.kind() {
-                    std::io::ErrorKind::ConnectionRefused => Reachability::Refused,
-                    std::io::ErrorKind::TimedOut => Reachability::Timeout,
-                    // Anything else — unreachable network, host down — is indistinguishable
-                    // from silence at this level, and naming it would overstate what a
-                    // failed connect tells us.
-                    _ => Reachability::Timeout,
-                };
-            }
+            // A returned `TcpStream` is not by itself a connection. `connect_timeout`
+            // polls the socket and treats anything that is not `POLLHUP` as success,
+            // and macOS wakes a *refused* connect in a way that does not always carry
+            // that flag — so std hands back a stream whose socket is already CLOSED.
+            // Caught twice in 60 runs of this crate's suite: `peer_addr()` gave
+            // `EINVAL` and `lsof` showed the socket in CLOSED with nothing listening at
+            // the far end. Reported as `Open`, that is the most confident wrong answer
+            // this module can produce — "port open · 0 ms to connect" about a port that
+            // refused — so the connection is confirmed before it is claimed.
+            Ok(stream) => match stream.peer_addr() {
+                // A connected socket has a peer, and `getpeername` is the cheapest
+                // question that separates the two on a path that has already paid for
+                // a handshake.
+                Ok(_) => {
+                    // Closed immediately: this is a reachability check, not a session, and
+                    // leaving a socket open would show up in the host's logs as a connection
+                    // that did nothing.
+                    drop(stream);
+                    return Reachability::Open {
+                        connect_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                    };
+                }
+                // No peer, so nothing was established. The socket's pending error says
+                // what came back — observed once as `ECONNRESET`, which is why this goes
+                // through the same classifier as a plain failure rather than assuming a
+                // refusal. When the kernel kept no error, Tervin does not know what woke
+                // the poll, and says the least it can rather than inventing a cause.
+                Err(_) => {
+                    last = stream
+                        .take_error()
+                        .ok()
+                        .flatten()
+                        .map(|e| classify(e.kind()))
+                        .unwrap_or(Reachability::Timeout);
+                }
+            },
+            Err(e) => last = classify(e.kind()),
         }
     }
     last
+}
+
+/// What a failed connect lets Tervin say about the host.
+///
+/// Separate from [`probe_tcp`] so the claim each error kind makes can be asserted
+/// directly: a refusal reported as silence is a wrong sentence in the UI, not a wrong
+/// socket, and nothing about a socket is needed to catch it.
+fn classify(kind: std::io::ErrorKind) -> Reachability {
+    match kind {
+        std::io::ErrorKind::ConnectionRefused => Reachability::Refused,
+        // An RST is an answer, so it is a refusal rather than silence. macOS reports
+        // one as `ConnectionReset` rather than `ConnectionRefused` whenever the reset
+        // lands after the SYN was already queued — measured at 77 of 200 connects to a
+        // listener that closed mid-handshake, which is the shape an sshd restart has.
+        // Reading those as `Timeout` said "no answer" about a host that had answered.
+        std::io::ErrorKind::ConnectionReset => Reachability::Refused,
+        std::io::ErrorKind::TimedOut => Reachability::Timeout,
+        // Anything else — unreachable network, host down — is indistinguishable from
+        // silence at this level, and naming it would overstate what a failed connect
+        // tells us. `Timeout` is the variant that claims the least: "no answer", and
+        // nothing about whether the host is up.
+        _ => Reachability::Timeout,
+    }
 }
 
 #[cfg(test)]
@@ -209,45 +250,100 @@ mod tests {
         }
     }
 
+    /// A port with nothing listening on it, found without putting anything there.
+    ///
+    /// Two things had to go, and both were in the obvious spelling — bind port 0, keep
+    /// the number, drop the listener, probe it.
+    ///
+    /// The number came from `net.inet.ip.portrange.first`-`last`, 49152-65535 on a
+    /// stock macOS, which is the pool every `bind(0)` on the machine draws from,
+    /// including the one the test above makes on another test thread. A precondition
+    /// another thread can take away makes the test fail for something other than the
+    /// behaviour it names. Below the range the kernel hands out nothing, so only a
+    /// process asking for this exact number could take it, and searching rather than
+    /// hard-coding keeps it from being a bet about one particular number.
+    ///
+    /// The bigger one: proving a port is free *by binding it* leaves a listening
+    /// socket on the port about to be probed, and closing a socket is not instant.
+    /// The probe's SYN would sometimes reach the dying listener and be accepted —
+    /// `Open { connect_ms: 0 }`, a genuine peer — or land as it went, and come back
+    /// `ECONNRESET`. That is the whole of the "one run in ten" flake: not another
+    /// thread stealing the port, but this test racing its own socket. Measured on
+    /// this machine at 4 failures in 120 suite runs with the proving bind, and 0 in
+    /// 120 without it. So freeness is proved by a connection attempt that fails,
+    /// which leaves nothing of ours on the port.
+    ///
+    /// This is weaker than a bind — it says nothing is listening, not that nothing is
+    /// bound — but that is exactly the precondition the test needs, and the assertion
+    /// is about how `probe_tcp` *classifies* a refusal, which a bare `is_err()` here
+    /// cannot smuggle in.
+    fn a_port_with_nothing_listening() -> u16 {
+        // Downwards from the bottom of the ephemeral range, so the search starts next
+        // to the ports the OS already avoids and stops well above the registered range,
+        // where a real service is far likelier to be configured.
+        (32768u16..49152)
+            .rev()
+            .find(|port| {
+                TcpStream::connect_timeout(
+                    &SocketAddr::from(([127, 0, 0, 1], *port)),
+                    // Loopback answers or refuses at once; this bound only exists so a
+                    // firewall rule that swallows the packet cannot hang the search.
+                    Duration::from_millis(250),
+                )
+                .is_err()
+            })
+            .expect("no closed port below the ephemeral range")
+    }
+
     #[test]
     fn a_closed_port_reads_as_refused_rather_than_as_a_timeout() {
-        // Bound then dropped, so nothing is listening on it. A refusal and a silence
-        // mean different things to a user: refused means the host answered.
-        let released_port = || {
-            let port = {
-                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-                listener.local_addr().unwrap().port()
-            };
-            probe_tcp("127.0.0.1", port, Duration::from_millis(500))
-        };
+        // Nothing is listening here, and nothing can start listening here while the
+        // probe runs. A refusal and a silence mean different things to a user: refused
+        // means the host answered.
+        let port = a_port_with_nothing_listening();
 
-        // Three attempts rather than one, because a released ephemeral port is not a
-        // port that is guaranteed to stay closed. The number comes out of 49152-65535,
-        // which every other socket on the machine also draws from, and once it is
-        // released anything may take it — including the listener the test above binds
-        // on another test thread.
-        //
-        // Measured rather than reasoned: this failed with `Open { connect_ms: 0 }` on
-        // roughly one run in ten under the default thread count, and not once in
-        // twenty runs at `--test-threads=1`, so whatever takes the port is concurrent
-        // with this test. A hundred consecutive runs have passed since the retry. The
-        // exact mechanism was not pinned down — an immediate rebind by the sibling
-        // test is the obvious candidate but measured at 0 in 2000 tries on this
-        // kernel, so it is written here as an open question rather than a conclusion.
-        //
-        // Retry rather than a fixed port: hard-coding a number is a bet that nothing
-        // on the developer's machine listens there, which is the worse bet.
-        let mut result = released_port();
-        for _ in 0..2 {
-            if !matches!(result, Reachability::Open { .. }) {
-                break;
-            }
-            result = released_port();
-        }
+        // Refused exactly, not "refused or timeout". Over loopback the kernel answers a
+        // port with no listener with an RST immediately — there is no network in the way
+        // to swallow it — so a timeout here means `probe_tcp` turned an answer into
+        // silence. The two states exist to be told apart: refused means the host is up
+        // and the port is not, timeout means Tervin does not know. A test that accepts
+        // either cannot fail for confusing them, which is the whole claim in its name.
+        assert_eq!(
+            probe_tcp("127.0.0.1", port, Duration::from_millis(500)),
+            Reachability::Refused,
+            "a closed loopback port must read as refused, not as silence"
+        );
+    }
 
-        assert!(
-            matches!(result, Reachability::Refused | Reachability::Timeout),
-            "expected a refusal or a timeout, got {result:?}"
+    #[test]
+    fn a_reset_is_an_answer_and_not_a_silence() {
+        // The failure that hid inside the catch-all arm. A peer that sends an RST has
+        // answered, and `Timeout` reads as "no answer", so classifying one as the other
+        // describes a host that replied as one that is gone. macOS raises
+        // `ConnectionReset` for a reset that lands after the SYN was queued — measured
+        // at 77 of 200 connects to a listener closed mid-handshake, the shape an sshd
+        // restart has.
+        //
+        // Driven through the classifier rather than a live socket: that window could
+        // only be hit about two times in five, so a socket-level test of it would be
+        // the flake this change removes.
+        assert_eq!(
+            classify(std::io::ErrorKind::ConnectionReset),
+            Reachability::Refused,
+            "an RST is an answer from the host, not silence"
+        );
+        assert_eq!(
+            classify(std::io::ErrorKind::ConnectionRefused),
+            Reachability::Refused
+        );
+        assert_eq!(
+            classify(std::io::ErrorKind::TimedOut),
+            Reachability::Timeout
+        );
+        // Everything Tervin cannot attribute stays the variant that claims the least.
+        assert_eq!(
+            classify(std::io::ErrorKind::PermissionDenied),
+            Reachability::Timeout
         );
     }
 

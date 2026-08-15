@@ -62,6 +62,13 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
   // real, and the control that would call it has not been built. So this row renders
   // nothing on a fresh install, which is the honest rendering of an empty vocabulary and
   // not a filter that has stopped working.
+  //
+  // A failed read is swallowed, and this is the one place in the sweep where that is
+  // the honest choice rather than the lazy one: this effect re-runs on every change in
+  // the Block count, so a sentence here would be re-raised by the next command to
+  // finish, and the row it would explain is a *narrowing* filter — losing it leaves
+  // every Block visible rather than hiding any. What is unreadable is the vocabulary,
+  // not the history; the list below is read by `refreshBlocks`, which does say so.
   useEffect(() => {
     void api.blockTagsAll().then(setTags).catch(() => {});
   }, [blockCount]);
@@ -78,6 +85,7 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
         setHosts(found);
         setHost((current) => (current && found.includes(current) ? current : null));
       })
+      // Swallowed on the same reasoning as the tags above, including the re-run.
       .catch(() => {});
   }, [blockCount]);
 

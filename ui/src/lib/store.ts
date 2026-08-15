@@ -628,10 +628,10 @@ export interface TabClose {
  * take a suffix computed against text that is no longer there.
  *
  * `line` is nullable because Tervin genuinely may not know what is typed. `null` is
- * a pane whose shell has never sent OSC 133;B — bash whenever the user's rc files set
- * `PS1` after Tervin's hook appended the marker to it — or a cursor that has left the
- * prompt's row. `""` is a prompt with nothing on it, which is a different fact and
- * gets a different sentence.
+ * a pane whose shell has never sent OSC 133;B — one opened on `ssh`, or on a shell
+ * whose hook was declined — or a cursor that has left the prompt's row. `""` is a
+ * prompt with nothing on it, which is a different fact and gets a different
+ * sentence.
  */
 export interface CompletionSubject {
   /** The UI's pane id, which is what `currentLine` and `writeToPane` are keyed on. */
@@ -1537,6 +1537,14 @@ interface WorkspaceState {
   agents: api.AgentsOverview | null;
   /** Null until discovery answers, and stays null if it never does. */
   agentsDiscovery: api.AgentsDiscovery | null;
+  /**
+   * What each runtime has sent that no adapter could classify.
+   *
+   * Null until the store has been asked, which is a different answer from the empty
+   * array: "not counted yet" and "nothing was dropped" would otherwise draw the same
+   * blank, and only one of them is a claim Tervin has earned.
+   */
+  agentsUnclassified: api.UnclassifiedRuntime[] | null;
   activeProfileId: string | null;
   /** Empty string means "whatever the profile already selects", not an empty flag. */
   activeModel: string;
@@ -1569,6 +1577,25 @@ interface WorkspaceState {
   // threads
   threads: Record<string, ThreadView>;
   activeThreadId: string | null;
+  /**
+   * Prompts Tervin is holding, per Thread, because the runtime would refuse them.
+   *
+   * ACP, Codex and the local endpoint all report `concurrent_turns: unsupported` and
+   * all three refuse a second prompt outright — a compare-and-swap in `send_input`, so
+   * the refusal arrives as a protocol error rather than as a queue. That left the
+   * composer two honest options, a dead Send button or that error, and this is the
+   * third: Tervin holds the prompt itself and sends it when the turn ends.
+   *
+   * **Tervin's queue, not the runtime's.** Every sentence about an entry here has to
+   * say so, because cancelling one is possible precisely and only while the runtime
+   * has never been told about it.
+   *
+   * A list per Thread rather than one slot: a second prompt typed while the first is
+   * held has to go somewhere other than over the top of it, and dropping it silently is
+   * the bug this exists to fix. Never populated for a runtime that accepts a mid-turn
+   * prompt — Claude does, and there the prompt really does go through.
+   */
+  queuedPrompts: Record<string, QueuedPrompt[]>;
 
   // rules
   pendingApprovals: api.ApprovalRequest[];
@@ -1685,6 +1712,28 @@ export interface ThreadView {
    * surfaces say nothing about a checkout nobody watched being made.
    */
   placement?: api.ThreadPlacement | null;
+}
+
+/** One prompt Tervin is holding until the Thread's current turn ends. */
+export interface QueuedPrompt {
+  /**
+   * Identity, so the cancel control names an entry rather than a position.
+   *
+   * The release takes from the head while the list is on screen, so a control keyed on
+   * index would cancel whichever prompt had moved into that slot.
+   */
+  id: string;
+  /** Exactly the text that will be sent — already trimmed, never re-derived. */
+  text: string;
+  /**
+   * What this prompt carries, resolved when it was held rather than when it is sent.
+   *
+   * `stagedAttachments` is cleared as the prompt is held, so staging a different file
+   * during the turn cannot change what a prompt held before it sends. The alternative —
+   * reading the staging area at release time — would attach one prompt's context to
+   * another's text, which is the honesty rule failing in the direction that leaks.
+   */
+  attachments: Record<string, unknown>[];
 }
 
 interface WorkspaceActions {
@@ -2138,6 +2187,16 @@ interface WorkspaceActions {
    */
   refreshAgentProfiles: () => Promise<boolean>;
   /**
+   * Re-count what each runtime has sent that Tervin could not classify.
+   *
+   * Its own call rather than part of {@link refreshAgents} because it is the one of
+   * the three that is a database read: profiles come off disk, discovery spawns a
+   * subprocess per agent, and this is a `count(*)` — putting it behind discovery would
+   * mean a slow probe deciding when a number gets drawn. It is also the one that keeps
+   * changing while the app runs, so the surface reading it asks again on mount.
+   */
+  refreshAgentsUnclassified: () => Promise<void>;
+  /**
    * Re-read `terminals.toml` into the store, and resolve what the default opens.
    *
    * Resolves to whether the read succeeded. A failure is reported and leaves whatever
@@ -2258,7 +2317,35 @@ interface WorkspaceActions {
    * has seen.
    */
   openStoredThread: (threadId: string) => Promise<void>;
+  /**
+   * Re-read one Thread's live facts, and release a held prompt if the turn has ended.
+   *
+   * The release lives here because this is the only place that learns a turn is over:
+   * nothing pushes `turn_active`, it arrives on this call and on no other, and the
+   * ThreadPanel keeps polling until the flag clears specifically so the reading settles.
+   */
   refreshThreadInfo: (threadId: string) => Promise<void>;
+  /**
+   * Hold a prompt for a Thread whose runtime refuses a second turn.
+   *
+   * Whether to hold is the caller's reading of `concurrent_turns` and `turn_active`,
+   * which the composer has in front of it; this only records the decision. Nothing is
+   * sent, and nothing has been told — {@link refreshThreadInfo} releases it.
+   */
+  queuePrompt: (
+    threadId: string,
+    text: string,
+    attachments: Record<string, unknown>[],
+  ) => void;
+  /**
+   * Drop a held prompt without sending it.
+   *
+   * A turn runs for minutes, and the common reason to type during one is realising the
+   * last instruction was wrong — so a hold that cannot be undone for the length of a
+   * turn is its own trap. Safe in a way cancelling a sent prompt is not: the runtime
+   * has never been told this exists.
+   */
+  cancelQueuedPrompt: (threadId: string, id: string) => void;
 
   stageAttachment: (attachment: Record<string, unknown>) => void;
   clearAttachments: () => void;
@@ -2614,7 +2701,8 @@ const nextTabId = () => `tab-${++tabCounter}`;
  * Cuts at a word boundary rather than mid-word, and collapses whitespace so a
  * pasted multi-line prompt does not become a title with newlines in it.
  *
- * Not exported: the one caller is the Thread title below.
+ * Not exported: every caller is in this file — the Thread title, and the two sentences
+ * that have to name a held prompt that will not be sent after all.
  */
 function summarise(text: string, max: number): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -2626,6 +2714,33 @@ function summarise(text: string, max: number): string {
   const body = lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut;
   return `${body.replace(/[\s,;:.\-]+$/, "")}…`;
 }
+
+/**
+ * Threads whose held prompt is already on its way to the runtime.
+ *
+ * `refreshThreadInfo` runs on a 1500ms interval and again the moment the queue changes,
+ * so two calls can be in flight over one turn boundary. Without this the second reads a
+ * `turn_active` the first has already invalidated and releases a prompt into a turn
+ * that has just started — which the runtime answers with the protocol error the queue
+ * exists to prevent.
+ *
+ * Module scope rather than store state, and a `Set` rather than a field, because
+ * nothing renders it: it lives exactly as long as one `thread_send` call.
+ */
+const releasing = new Set<string>();
+
+/**
+ * How many prompts have been released to each Thread.
+ *
+ * Closes the other half of the same race: a `thread_info` answered *after* a release
+ * may have been asked before it, and its `turn_active: false` is then a fact about a
+ * turn that is over rather than about the one now running. Compared across the await
+ * rather than trusted.
+ *
+ * One entry per Thread that has ever held a prompt in this session, which is fewer than
+ * `threads` holds and grows no faster.
+ */
+const releaseGeneration = new Map<string, number>();
 
 export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get) => ({
   surface: "terminal",
@@ -2692,6 +2807,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   recordingBinding: null,
   agents: null,
   agentsDiscovery: null,
+  agentsUnclassified: null,
   activeModel: "",
   activeEffort: "",
   activeMode: "",
@@ -2702,6 +2818,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   threads: {},
   activeThreadId: null,
+  queuedPrompts: {},
 
   pendingApprovals: [],
   deferredApprovalId: null,
@@ -2738,6 +2855,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // than one that cannot be adjusted.
     const clamped = Math.max(220, Math.min(width, 640));
     set({ listColumnWidth: clamped });
+    // Swallowed for the reason the diff rendering below is, written out here because
+    // this was the one settings write in the file with no account of its own: the
+    // column on screen has already moved, and the only thing a failed write costs is
+    // the memory of it after a restart.
     void api.settingsSet("listColumnWidth", String(clamped)).catch(() => {});
   },
 
@@ -4310,6 +4431,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     }
   },
 
+  refreshAgentsUnclassified: async () => {
+    try {
+      set({ agentsUnclassified: await api.agentsUnclassified() });
+    } catch (e) {
+      // Said, and the previous count left where it was rather than replaced with an
+      // empty list. An empty list here reads as "nothing was dropped", which is the one
+      // thing a failed read is not evidence of.
+      get().pushNotice(describeError(e));
+    }
+  },
+
   refreshApprovals: async () => {
     try {
       set({ pendingApprovals: await api.rulesPending() });
@@ -4434,12 +4566,24 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       };
     }),
 
-  setThreadState: (threadId, state) =>
+  setThreadState: (threadId, state) => {
     set((s) => {
       const existing = s.threads[threadId];
       if (!existing) return {};
       return { threads: { ...s.threads, [threadId]: { ...existing, state } } };
-    }),
+    });
+    // A prompt held for a Thread the user has since switched away from still has to be
+    // released. The ThreadPanel's poll follows the selected Thread and only that one,
+    // so without this the hold would last until someone came back to look at it —
+    // which is the silence this queue exists to end, moved one surface along.
+    //
+    // Whether the turn is actually over is `refreshThreadInfo`'s to decide off
+    // `turn_active`; this only makes sure the question gets asked, and only for a
+    // Thread that has something waiting.
+    if ((get().queuedPrompts[threadId]?.length ?? 0) > 0) {
+      void get().refreshThreadInfo(threadId);
+    }
+  },
 
   setActiveThread: (activeThreadId) => set({ activeThreadId }),
 
@@ -4495,36 +4639,122 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   },
 
   refreshThreadInfo: async (threadId) => {
+    // Read before the call and checked after it. A reading issued before a release and
+    // answered after one describes a turn that has since started, and acting on its
+    // `turn_active: false` would hand the runtime the second prompt this queue exists
+    // to keep out of it.
+    const generation = releaseGeneration.get(threadId) ?? 0;
+    let info: api.ThreadInfo | null;
     try {
-      const info = await api.threadInfo(threadId);
-      set((s) => {
-        const existing = s.threads[threadId];
-        if (!existing) return {};
-        // A `null` is the registry answering that it holds no such session — an answer,
-        // not a failure to ask, which is what the `catch` below covers. Keeping the last
-        // `info` would leave the composer reading `turn_active` and `accepts_input` off a
-        // session that has ended: Send stays disabled and the runtime's turn-limit
-        // sentence stays on screen for a Thread that is gone. Dropped rather than
-        // rewritten, because nothing here knows what those fields became.
-        if (!info) {
-          return { threads: { ...s.threads, [threadId]: { ...existing, info: null } } };
-        }
-        return {
-          threads: {
-            ...s.threads,
-            [threadId]: {
-              ...existing,
-              info,
-              capabilities: info.capabilities,
-              permissions: info.permissions,
-            },
-          },
-        };
-      });
+      info = await api.threadInfo(threadId);
     } catch {
       // The Thread may have ended between render and fetch.
+      return;
+    }
+    set((s) => {
+      const existing = s.threads[threadId];
+      if (!existing) return {};
+      // A `null` is the registry answering that it holds no such session — an answer,
+      // not a failure to ask, which is what the `catch` above covers. Keeping the last
+      // `info` would leave the composer reading `turn_active` and `accepts_input` off a
+      // session that has ended: Send stays disabled and the runtime's turn-limit
+      // sentence stays on screen for a Thread that is gone. Dropped rather than
+      // rewritten, because nothing here knows what those fields became.
+      if (!info) {
+        return { threads: { ...s.threads, [threadId]: { ...existing, info: null } } };
+      }
+      return {
+        threads: {
+          ...s.threads,
+          [threadId]: {
+            ...existing,
+            info,
+            capabilities: info.capabilities,
+            permissions: info.permissions,
+          },
+        },
+      };
+    });
+
+    const held = get().queuedPrompts[threadId] ?? [];
+    if (held.length === 0) return;
+
+    // The same reasoning as dropping `info` above, carried through to the prompt. There
+    // is no session left to release into, and holding text for a Thread that is gone is
+    // a wait that would never end. Said out loud rather than dropped quietly: Tervin
+    // took responsibility for this text when it held it.
+    if (!info) {
+      set((s) => ({ queuedPrompts: { ...s.queuedPrompts, [threadId]: [] } }));
+      get().pushNotice(
+        held.length === 1
+          ? `The session ended before a held prompt could be sent: “${summarise(held[0]!.text, 60)}”`
+          : `The session ended before ${held.length} held prompts could be sent.`,
+      );
+      return;
+    }
+
+    if (info.turn_active) return;
+    // A release already on its way out owns this Thread's turn, even though the flag
+    // it sets has not been read back yet.
+    if (releasing.has(threadId)) return;
+    if ((releaseGeneration.get(threadId) ?? 0) !== generation) return;
+
+    // One prompt per release, in order. Taken out of the queue before the send is
+    // awaited rather than after, so a poll landing in the meantime cannot find it and
+    // send it a second time; the cost is that a failed send is a sentence below rather
+    // than an entry that reappears, which is the trade the `catch` explains.
+    const next = held[0]!;
+    releaseGeneration.set(threadId, generation + 1);
+    releasing.add(threadId);
+    set((s) => ({
+      queuedPrompts: {
+        ...s.queuedPrompts,
+        [threadId]: (s.queuedPrompts[threadId] ?? []).filter((p) => p.id !== next.id),
+      },
+    }));
+    try {
+      // Same notices as a prompt typed at an idle Thread, for the same reason: an
+      // attachment outside the Thread's worktree still points where it was.
+      for (const notice of await api.threadSend(threadId, next.text, next.attachments)) {
+        get().pushNotice(notice);
+      }
+    } catch (e) {
+      // Not put back. A send refused for a reason the runtime will keep giving would be
+      // retried on every poll for the rest of the session, and a prompt that reappears
+      // in the queue after failing is indistinguishable from one that never left. Said
+      // once, naming the text, so what was lost can be identified rather than guessed.
+      get().pushNotice(
+        `A held prompt was not sent: ${describeError(e)} — “${summarise(next.text, 60)}”`,
+      );
+    } finally {
+      releasing.delete(threadId);
     }
   },
+
+  queuePrompt: (threadId, text, attachments) =>
+    set((s) => {
+      if (!s.threads[threadId]) return {};
+      return {
+        queuedPrompts: {
+          ...s.queuedPrompts,
+          [threadId]: [
+            ...(s.queuedPrompts[threadId] ?? []),
+            { id: crypto.randomUUID(), text, attachments },
+          ],
+        },
+      };
+    }),
+
+  cancelQueuedPrompt: (threadId, id) =>
+    set((s) => {
+      const held = s.queuedPrompts[threadId];
+      if (!held) return {};
+      const rest = held.filter((p) => p.id !== id);
+      // A prompt already released is gone from this list and on its way to the runtime.
+      // Nothing to do rather than a second answer about it.
+      if (rest.length === held.length) return {};
+      return { queuedPrompts: { ...s.queuedPrompts, [threadId]: rest } };
+    }),
 
   // --------------------------------------------------------------- notices
 

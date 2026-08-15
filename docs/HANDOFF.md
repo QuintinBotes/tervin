@@ -119,13 +119,24 @@ so the Plan surface could never fill; `task_progress` was parsed nowhere while a
 `subagents` capability was advertised; `SessionMetadata` had no `cwd` though the
 normalizer tracked it; `set_project_root` was correct and called from nowhere; the
 dialog plugin was a dependency with permission granted and never invoked. All 63
-Tauri commands are now called — but check new fields, not just commands.
+Tauri commands are now called — but check new fields, not just commands. Checking
+the fields found a seventh: `ThreadInfo.diagnostics` crossed the boundary, reached
+`api.ts` and was drawn nowhere, so every runtime's stderr was collected and
+discarded at the same time. See `docs/INDICATION.md` §6, which lists what the same
+scan found still unread and why each is acceptable.
 
 **The app does something and does not say so.** A plan proposed with no
 indication. A button that appears dead because the agent already moved on. A
 message queued silently while the agent is busy. A divider that looked
 unresizable because the target was 5px. Each was fixed individually; the pattern
 was not. This is what the user meant by "unclear what to do where and when".
+
+The pattern now has a list rather than a seventh instance:
+[`docs/INDICATION.md`](./INDICATION.md) records every asynchronous transition in
+`ui/src` — the store actions, the timers and debounces, the disabled controls, the
+swallowed failures — with what indicates it and a verdict of present, fixed, or
+recorded with a reason. Add a row when you add a transition; §1 is the five greps
+that rebuild the list from scratch.
 
 ---
 
@@ -211,21 +222,42 @@ agent is mid-turn queues it with no acknowledgement — no busy state, no "queue
 nothing changes. The user reported this as "the agent is useless in responding".
 Same root as the Plan surface's Approve button appearing to do nothing.
 
-### 3. Surface unmodelled runtime messages (task #18)
+### 3. ~~Surface unmodelled runtime messages~~ (task #18) — **done**
 
-`runtime.unclassified` is filtered out of the timeline entirely, so anything the
-normalizer does not model is invisible rather than plain. That is exactly how
+`runtime.unclassified` was filtered out of the timeline entirely, so anything the
+normalizer did not model was invisible rather than plain. That is exactly how
 subagent `task_progress` hid — the data was never missing, it was in the discard
-bucket. A count in the Bridge panel turns the next such discovery from a bug
-report into a glance.
+bucket.
+
+The filter in `ThreadPanel` is gone, so an unmodelled event is a timeline row
+carrying the adapter's own summary. The count lives in **Settings → Agents**, not
+in a Bridge panel: there is no Bridge panel yet, and `21-new-surfaces.md` 21.8
+builds one. That slice should *move* the `UnclassifiedRuntimes` field rather than
+add a second count — the fact it needs is `agents_unclassified`.
+
+Counted in SQL (`Store::unclassified_counts`) rather than over the Threads a
+session has loaded, so the number does not shrink because the app restarted. Only
+runtimes that have produced one get a row; "0 unclassified" for every installed
+runtime would be a capability claimed from configuration. The stored body behind
+the newest one is readable through `event_raw_payload`, which is what finally
+gives `Store::raw_payload` a caller in production.
 
 ### 4. Smaller, well-understood
 
 - **#10** Block output captures the next prompt's bytes past its `133;D`. Escapes
   are stripped for display now, so it is invisible rather than absent.
-- **#8** bash never emits `PromptEnd` (`133;B`) in the injected login shell: the
-  marker goes on `PS1` and anything setting `PS1` afterwards drops it. Blocks
-  still form; anything keyed on `PromptEnd` gets nothing from bash.
+- **#8** ~~bash never emits `PromptEnd` (`133;B`) in the injected login shell~~
+  **Fixed, and the diagnosis was wrong.** `PS1` was never the cause. bash reads
+  neither `--init-file` nor `--rcfile` when it is a login shell, and every pane
+  was launched with `-l`, so the injected wrapper never ran: no `133;A`, no
+  `133;B`, no `133;C`, no `133;D`, no command text, no exit status and no cwd —
+  a bash pane had no shell integration at all, and the Connections panel showed
+  it as fully hooked. `Injection::apply_args` now takes the flag off the launch
+  and points bash at a wrapper that reproduces login startup (`/etc/profile`,
+  then the first of `.bash_profile`, `.bash_login`, `.profile`). What it cannot
+  reproduce: `shopt -q login_shell` answers false, `$0` is not `-bash`, and
+  `~/.bash_logout` does not run on exit. Observed in
+  `shell-integration`'s `a_login_bash_pane_reports_all_four_prompt_marks_and_a_whole_command`.
 - **#17** `session-manager`'s `a_closed_port_reads_as_refused_rather_than_as_a_timeout`
   failed once under full-workspace load and passes in isolation. An
   intermittently red suite trains people to re-run rather than read.

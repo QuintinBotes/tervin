@@ -42,6 +42,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use tervin_core::binaries::run_briefly;
 
 /// Variables that select which account or configuration an agent uses.
 ///
@@ -438,7 +439,7 @@ pub fn import_candidates() -> Vec<ImportCandidate> {
 /// profile that appeared on its own would not give them that.
 fn candidates_from_codex() -> Vec<ImportCandidate> {
     let binary = crate::codex::runtime::DEFAULT_BINARY;
-    let Some(path) = crate::which(binary) else {
+    let Some(path) = crate::path::which(binary) else {
         return Vec::new();
     };
     vec![ImportCandidate {
@@ -467,7 +468,7 @@ fn candidates_from_acp_agents() -> Vec<ImportCandidate> {
     crate::acp::known_acp_agents()
         .into_iter()
         .filter_map(|spec| {
-            let path = crate::which(&spec.binary)?;
+            let path = crate::path::which(&spec.binary)?;
             Some(ImportCandidate {
                 profile: AgentProfile {
                     id: spec.runtime_id.clone(),
@@ -492,50 +493,6 @@ fn candidates_from_acp_agents() -> Vec<ImportCandidate> {
 
 /// How long the user's shell gets to list its aliases before Tervin stops caring.
 const ALIAS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-
-/// Run a command, collect its standard output, and give up after `limit`.
-///
-/// `std::process::Command` offers no timeout, and the one thing worse than a
-/// discovery that finds nothing is a discovery that never returns. Returns `None`
-/// if the command could not start, ran out of time, or was killed — all of which
-/// mean the same thing to every caller here: no answer.
-fn run_briefly(command: &mut std::process::Command, limit: std::time::Duration) -> Option<Vec<u8>> {
-    let mut child = command
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .ok()?;
-
-    // Drain the pipe on another thread. A child that fills the pipe buffer blocks
-    // until someone reads it, so waiting for exit without draining would be waiting
-    // for a child that is itself waiting for us.
-    let mut pipe = child.stdout.take()?;
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = std::io::Read::read_to_end(&mut pipe, &mut buf);
-        let _ = tx.send(buf);
-    });
-
-    let deadline = std::time::Instant::now() + limit;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(25));
-            }
-            // Out of time, or a child that cannot be waited on at all. Kill it either
-            // way: whatever the rc files are still doing, nobody is waiting for it now.
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
-
-    rx.recv_timeout(limit).ok()
-}
 
 /// Ask the user's shell for its aliases and parse agent-launching ones.
 ///

@@ -930,9 +930,12 @@ describe("ThreadPanel", () => {
     expect(() => render(<ThreadPanel />)).not.toThrow();
   });
 
-  it("renders a timeline including an event type it does not model", () => {
-    // `runtime.unclassified` exists precisely so an unmodelled event is kept. The panel
-    // filters it out, and a payload with none of the fields it expects must not throw.
+  it("shows an event type it does not model instead of discarding it", () => {
+    // The inversion of what this used to assert. `runtime.unclassified` exists
+    // precisely so an unmodelled event is kept, and the panel then filtered it out —
+    // which undid the adapter's work one layer higher and is how subagent
+    // `task_progress` stayed invisible while being recorded the whole time. A payload
+    // with none of the fields the row reads must still not throw.
     const event = (type: string, payload: Record<string, unknown> = {}): api.TervinEvent => ({
       id: `evt_${type}_${Math.random()}`,
       thread_id: "thr_1",
@@ -960,7 +963,13 @@ describe("ThreadPanel", () => {
           state: "failed",
           events: [
             event("user.prompted", { text: "do the thing", summaryText: "do the thing" }),
-            event("runtime.unclassified", { source_type: "something/new" }),
+            event("runtime.unclassified", {
+              source_type: "rate_limit_event",
+              // The adapter's own wording, from `claude/normalize.rs`. The row shows
+              // this, not the payload, so asserting a summary this component never
+              // composes is what proves the adapter's line reaches the reader.
+              summaryText: "Unrecognised runtime message: rate_limit_event",
+            }),
             event("thread.failed", { reason: "line one\n\nline two with advice" }),
             // A payload missing the field the row reads.
             event("permission.denied"),
@@ -973,6 +982,13 @@ describe("ThreadPanel", () => {
     });
     const { container } = render(<ThreadPanel />);
     expect(container.textContent).toContain("do the thing");
+
+    // The row is there, found by the event's own kind rather than by a string that
+    // could have come from anywhere else on the panel.
+    const row = container.querySelector('[data-event-kind="runtime.unclassified"]');
+    expect(row).not.toBeNull();
+    expect(row?.textContent).toContain("Unrecognised runtime message: rate_limit_event");
+
     // A multi-line failure reason is shown expanded, because that is where a runtime
     // says what to do next.
     expect(container.textContent).toContain("line two with advice");

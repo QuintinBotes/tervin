@@ -314,6 +314,15 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
         >
           {request.interceptable ? "Approve once" : "Acknowledge"}
         </button>
+        {/* The same sentence the approval sheet shows for the same window, because it
+            is the same decision taking the same round trip. Both controls above go
+            dead together while it is in flight, and a card that goes quiet at the
+            moment a gate is being answered reads as a card that has stopped working. */}
+        {busy && (
+          <span className="meta" data-testid="inspector-deciding">
+            Recording your decision…
+          </span>
+        )}
         <span className="grow" />
         <button
           className="btn btn-xs btn-ghost"

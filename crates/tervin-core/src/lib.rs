@@ -23,6 +23,7 @@
     )
 )]
 
+pub mod binaries;
 pub mod capability;
 pub mod events;
 pub mod ids;

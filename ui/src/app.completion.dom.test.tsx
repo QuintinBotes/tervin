@@ -524,11 +524,10 @@ describe("the completion menu", () => {
   });
 
   it("says_why_it_has_nothing_when_the_pane_has_no_readable_command_line", async () => {
-    // A shell that never sends OSC 133;B — bash whenever the user's rc files set `PS1`
-    // after Tervin's hook appended its marker — leaves this pane in this state for its
-    // whole life. The chord is still handled, and the menu names the cause: silence here
-    // would be a shortcut that does nothing in exactly the panes where the reason is
-    // worth hearing.
+    // A shell that never sends OSC 133;B — a pane opened on `ssh`, or on a shell whose
+    // hook was declined — leaves this pane in this state for its whole life. The chord is
+    // still handled, and the menu names the cause: silence here would be a shortcut that
+    // does nothing in exactly the panes where the reason is worth hearing.
     const { container } = await openWorkspace();
     await output(`${PROMPT}git commit -`);
 

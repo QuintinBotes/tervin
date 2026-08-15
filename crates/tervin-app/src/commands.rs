@@ -321,15 +321,21 @@ pub async fn pty_spawn(
         integration_active = true;
     } else if let Some(shell) = shell.filter(|_| injectable_launch(&request.program, &launch_argv))
     {
-        let injection =
-            shell_integration::prepare_injection(shell, &shell_dir, state.injection_mode());
+        let injection = shell_integration::prepare_injection(
+            shell,
+            &config.program,
+            &shell_dir,
+            state.injection_mode(),
+        );
         if let Some(reason) = &injection.unavailable {
             integration_note = Some(reason.clone());
         } else if injection.is_active() {
             integration_active = true;
-            // `apply_args` owns the ordering: `--init-file` has to precede
-            // the shell's own arguments and PowerShell's `-Command` has to
-            // follow them, because it consumes everything after itself.
+            // `apply_args` owns the ordering and the removals: `--init-file` has
+            // to precede the shell's own arguments, PowerShell's `-Command` has to
+            // follow them because it consumes everything after itself, and bash's
+            // `-l` has to come off entirely — a login bash reads no `--init-file`,
+            // so leaving it is a pane with no hook and no complaint.
             config.args = injection.apply_args(&config.args);
             config.env.extend(injection.env);
         }
@@ -2135,6 +2141,83 @@ pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsD
         discovered,
         import_candidates,
     })
+}
+
+/// One runtime's blind spot, with the name a person reads instead of the id.
+#[derive(Debug, Serialize)]
+pub struct UnclassifiedRuntime {
+    pub runtime_id: String,
+    /// What the runtime calls itself, falling back to the id when nothing installed
+    /// answers to it — an event recorded by a runtime later removed still has to say
+    /// whose it was.
+    pub runtime_name: String,
+    pub count: u64,
+    pub newest_summary: String,
+    pub newest_ts: String,
+    pub raw_pointer: Option<String>,
+    /// `None` means no body is stored, which is not the same as stored-and-intact.
+    pub raw_redacted: Option<bool>,
+}
+
+/// What Tervin has recorded but could not classify, per runtime.
+///
+/// The honesty rule's own instrumentation. `CONTRIBUTING.md` requires an adapter to
+/// keep what it cannot model rather than dropping it, and every adapter does — but a
+/// kept event nobody counts is only a slower kind of silence. This is the count that
+/// turns the next protocol change from a bug report into a glance.
+///
+/// Answered from the store rather than from the Threads this session has loaded,
+/// because the question is about everything the machine has seen. Runtimes with
+/// nothing unclassified are absent from the answer rather than present with zero.
+#[tauri::command]
+pub async fn agents_unclassified(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<UnclassifiedRuntime>> {
+    let store = state.store.clone();
+    // Resolved before the hop onto the blocking pool, for the reason
+    // `review_attribution` resolves it there: the registry is a lock in this process,
+    // and holding it across a thread boundary would put every Thread launch behind
+    // whatever this is waiting on.
+    let names = runtime_display_names(&state.agents.read());
+    blocking(move || {
+        let rows = store.unclassified_counts().map_err(CommandError::from)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| UnclassifiedRuntime {
+                runtime_name: names
+                    .get(&row.runtime_id)
+                    .cloned()
+                    .unwrap_or_else(|| row.runtime_id.clone()),
+                runtime_id: row.runtime_id,
+                count: row.count,
+                newest_summary: row.newest_summary,
+                newest_ts: row.newest_ts,
+                raw_pointer: row.raw_pointer,
+                raw_redacted: row.raw_redacted,
+            })
+            .collect())
+    })
+    .await
+}
+
+/// The body a runtime actually sent, behind an event's raw pointer.
+///
+/// Read-only and local: `raw_payloads` holds only what an adapter already stashed
+/// while normalising, and this hands back exactly that text. `None` means nothing is
+/// stored under the pointer — an event whose adapter kept no body, or one whose body
+/// retention has already pruned — and the caller has to say so rather than draw an
+/// empty sheet.
+///
+/// Whether the stored text was redacted is *not* answered here; it is on the event and
+/// on [`UnclassifiedRuntime::raw_redacted`], and a payload shown without that mark
+/// claims to be the original.
+#[tauri::command]
+pub async fn event_raw_payload(
+    state: State<'_, Arc<AppState>>,
+    pointer: String,
+) -> Result<Option<String>> {
+    let store = state.store.clone();
+    blocking(move || store.raw_payload(&pointer).map_err(CommandError::from)).await
 }
 
 /// What other tools have already written into this project.

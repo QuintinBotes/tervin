@@ -527,6 +527,33 @@ export interface AgentsDiscovery {
   import_candidates: ImportCandidate[];
 }
 
+/**
+ * One runtime's blind spot: how much it has sent that no adapter could classify.
+ *
+ * A runtime with nothing unclassified is absent from the list rather than present with
+ * a zero. `CONTRIBUTING.md` requires the adapter to keep what it cannot model, and this
+ * is the count of what it kept — so the number growing is the first sign a runtime
+ * changed its protocol under Tervin.
+ */
+export interface UnclassifiedRuntime {
+  runtime_id: string;
+  /** What the runtime calls itself, falling back to the id. */
+  runtime_name: string;
+  count: number;
+  /** The newest example's summary — the adapter's own line about what it could not read. */
+  newest_summary: string;
+  newest_ts: string;
+  /** Pass to {@link eventRawPayload}. Null when the adapter stashed no body. */
+  raw_pointer: string | null;
+  /**
+   * Whether the stored body had anything stripped before it was written.
+   *
+   * Null means nothing is stored under `raw_pointer` at all, which is not the same as
+   * `false`: a payload shown without the mark claims to be the runtime's own words.
+   */
+  raw_redacted: boolean | null;
+}
+
 /** A kind of instruction file, named after the tool that established it. */
 export type InstructionKind =
   | "agents"
@@ -1270,6 +1297,25 @@ export const auditRecent = (limit: number) =>
 
 export const agentsOverview = () => invoke<AgentsOverview>("agents_overview");
 export const agentsDiscovery = () => invoke<AgentsDiscovery>("agents_discovery");
+
+/**
+ * How much each runtime has sent that Tervin could not classify.
+ *
+ * Counted over the whole event store rather than over the Threads this session has
+ * loaded, so the number does not shrink because the app restarted.
+ */
+export const agentsUnclassified = () =>
+  invoke<UnclassifiedRuntime[]>("agents_unclassified");
+
+/**
+ * The body a runtime actually sent, behind an event's raw pointer.
+ *
+ * Null means nothing is stored under that pointer — the adapter kept no body, or
+ * retention has pruned it. Whether what comes back was redacted is carried separately,
+ * on the event and on {@link UnclassifiedRuntime}, and has to be shown with it.
+ */
+export const eventRawPayload = (pointer: string) =>
+  invoke<string | null>("event_raw_payload", { pointer });
 
 /** Instruction files and MCP config other tools already wrote into this project. */
 export const projectInstructions = () =>

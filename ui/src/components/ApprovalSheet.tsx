@@ -231,6 +231,19 @@ export function ApprovalSheet() {
             </button>
           )}
 
+          {/* Six controls go dead at once while a decision is on its way to the rules
+              engine, and "Silent disabled controls" is an instant reject. Without this
+              the sheet is indistinguishable from one that has stopped responding — at
+              the moment a person is waiting to learn whether an action they were asked
+              about is going ahead. The wording is what is actually happening: the
+              decision is being written to the audit log and the pending set re-read,
+              which is a round trip, not a spinner. */}
+          {busy && (
+            <span className="meta" data-testid="approval-deciding">
+              Recording your decision…
+            </span>
+          )}
+
           <div className="grow" />
 
           {edited !== null && edited !== request.action ? (

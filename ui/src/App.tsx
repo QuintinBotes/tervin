@@ -3243,7 +3243,19 @@ export function runAction(action: string, pane: string | null): boolean {
       return true;
 
     case "agent.stop":
-      if (s.activeThreadId) void api.threadInterrupt(s.activeThreadId).catch(() => {});
+      // Both halves say something, and the failing half used to say nothing at all.
+      // ⌘. is a chord: pressed, released, and believed. A refusal swallowed here left
+      // the turn running with the person who stopped it certain that they had, and no
+      // event anywhere corrects that — an interrupt that never reached the runtime
+      // produces none.
+      if (s.activeThreadId)
+        void api
+          .threadInterrupt(s.activeThreadId)
+          .catch((e) =>
+            s.pushNotice(
+              `The turn was not interrupted, so it is still running: ${describeError(e)}`,
+            ),
+          );
       // Said rather than left as nothing happening, the way `block.prev` below says it.
       // The action is answered either way — a false here would send ⌘. to whatever is
       // running in the pane — so with no Thread selected the sentence is the only thing

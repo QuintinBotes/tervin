@@ -401,8 +401,14 @@ impl ClaudeCodeRuntime {
         let (gate, gate_notes) = self.start_gate(&config, events_tx.clone()).await;
         let args = self.build_args(&config, resume, gate.as_ref().map(|g| g.settings_path()));
         let binary = self.binary_for(&config);
+        // Spawn the resolved absolute path. A `.app` launched from Finder has
+        // launchd's PATH, which contains no Homebrew, npm-global or Nix directory,
+        // so a bare name that runs in a terminal does not start here. Resolved
+        // against the profile's own `PATH` when it sets one, or a profile that pins
+        // an install would be overruled by whichever `claude` Tervin found first.
+        let program = crate::path::spawn_name_for(&binary, &config.env);
 
-        let mut command = tokio::process::Command::new(&binary);
+        let mut command = tokio::process::Command::new(&program);
         // Removals must remove. An empty `CLAUDE_CONFIG_DIR` is an empty path, not
         // an absent one, and it would silently select the wrong account.
         crate::runtime::apply_env(&mut command, &config.env);
@@ -568,7 +574,11 @@ impl AgentRuntime for ClaudeCodeRuntime {
 
     async fn discover(&self) -> Discovery {
         let mut notes = Vec::new();
-        let output = tokio::process::Command::new(&self.binary)
+        let located = crate::path::locate(&self.binary);
+        // The resolved path when there is one, and the bare name when there is not:
+        // an unresolvable name still has to reach the OS so the failure is `NotFound`.
+        let program = crate::path::spawn_name(&self.binary);
+        let output = tokio::process::Command::new(&program)
             .arg("--version")
             .output()
             .await;
@@ -591,7 +601,16 @@ impl AgentRuntime for ClaudeCodeRuntime {
             notes.push("Install Claude Code to use it here. Tervin runs without it.".to_string());
         }
 
-        let path = which(&self.binary);
+        // First, because it says whether the rest of the notes are about an absent
+        // install or about Tervin's own PATH being short. Withheld when the version
+        // probe contradicts it: a binary that answered `--version` is installed,
+        // whatever the search concluded.
+        if located.path().is_some() || !available {
+            if let Some(note) = located.note(&self.binary) {
+                notes.insert(0, note);
+            }
+        }
+        let path = located.path().map(|p| p.display().to_string());
 
         Discovery {
             runtime_id: "claude-code".to_string(),
@@ -1138,20 +1157,6 @@ fn account_hint(config: &LaunchConfig) -> Option<String> {
     ))
 }
 
-/// Resolve a binary on `PATH`, for the Bridge panel's "where is this from".
-fn which(binary: &str) -> Option<String> {
-    if binary.contains('/') {
-        return std::path::Path::new(binary)
-            .exists()
-            .then(|| binary.to_string());
-    }
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(binary))
-        .find(|candidate| candidate.is_file())
-        .map(|p| p.display().to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1530,8 +1535,10 @@ mod tests {
     }
 
     #[test]
-    fn which_resolves_a_known_binary() {
-        assert!(which("sh").is_some());
-        assert!(which("definitely-not-a-real-binary-xyz").is_none());
+    fn resolution_goes_through_the_one_shared_path_module() {
+        // This adapter used to carry a byte-identical copy of `which`, blind to the
+        // login shell's PATH in exactly the same way. There is one now.
+        assert!(crate::path::which("sh").is_some());
+        assert!(crate::path::which("definitely-not-a-real-binary-xyz").is_none());
     }
 }

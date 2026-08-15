@@ -325,6 +325,15 @@ rounded cards · Icons in coloured circles · Chat bubbles · Dashboard card clu
 · Looping animation · Colour as decoration · Fake feature parity · Silent disabled
 controls · Body text below 12px
 
+**Silent disabled controls** is the one of those that generalises, and
+[`INDICATION.md`](./INDICATION.md) is where it is enforced: every asynchronous
+transition in `ui/src` — each disabled control, each swallowed failure, each
+debounce and poll — with what indicates it and a verdict of present, fixed, or
+recorded with a reason. Add a row when you add a transition. Prefer a sentence
+beside the control or a label that changes over a `title`: a browser is not
+obliged to open a tooltip over a `disabled` element, so a reason that lives only
+there may never reach the one reader who needs it.
+
 ## Fonts in the desktop app
 
 The mockups in [`docs/reference/`](./reference/) load Geist and JetBrains Mono

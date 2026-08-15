@@ -166,6 +166,18 @@ injection off in Settings.
 is treated as untrusted input and only ever parsed, never executed, which is why
 discovered profiles are *offered* rather than adopted.
 
+**PATH resolution** runs `$SHELL -lic` once per launch and asks it to print `$PATH`. An
+app opened from Finder, the Dock or Spotlight inherits launchd's PATH —
+`/usr/bin:/bin:/usr/sbin:/sbin` — so without this Tervin cannot see any agent installed
+by Homebrew, npm, MacPorts or Nix, and reports each as missing. It is a *login*
+interactive shell, not the `-i` alias enumeration uses, because `brew shellenv`
+conventionally goes in `~/.zprofile`, which only a login shell reads. This sources your
+rc files exactly as alias enumeration does, and the output is treated the same way: one
+marked line, parsed, never executed. If `$SHELL` is unset or the shell does not answer
+within five seconds, Tervin falls back to the PATH it inherited and says it could not
+check — rather than guessing at `/opt/homebrew/bin`, which would be right on one
+machine and wrong on the next.
+
 ## Why unsigned is a decision, not a gap
 
 Tervin will not be code-signed or notarised. This is a choice, so here is the reasoning

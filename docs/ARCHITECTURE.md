@@ -53,6 +53,13 @@ Two events exist beyond the specified 27. `thread.state` so the UI can render st
 without re-deriving it from every event, and `runtime.unclassified` so an unmodelled
 message is *kept and labelled* rather than dropped or guessed at.
 
+Kept is not enough on its own, and that took a while to learn: the UI filtered
+`runtime.unclassified` out of the timeline, which undid the adapter's work one layer
+higher and is how subagent `task_progress` stayed invisible while being recorded the
+whole time. So the row is on the timeline, and Settings → Agents counts them per
+runtime out of the store — a growing number there is usually a runtime that changed
+its output format under Tervin.
+
 ### Provider-specific things do not become events
 
 Claude Code hook runs are session metadata, not events: except the two cases that
@@ -111,6 +118,16 @@ A PTY read can end mid-escape-sequence. The first version leaked partial marker 
 into Block output; the fix is `OscHit.start_offset` plus a `PendingMarker` on each
 chunk and a `marker_carry` in the builder. A split-chunk test enforces it, because
 this is invisible until it is not.
+
+A read and a chunk are not the same thing, and the difference has its own defect.
+`OscScanner` reports no start offset for a sequence that began in an earlier *call*,
+and the pump coalesces several reads into one chunk — so a marker split across two
+reads of the same chunk arrived with its head bytes inside `chunk.bytes` and no offset
+naming them. The builder read that as "the head is in an earlier chunk" and advanced
+its cursor past it, silently discarding the output in front of the marker. The head is
+now carried across reads by `ChunkAssembler`, which is also what `block-engine`'s tests
+build chunks with: they used to hand-write the same arithmetic, which is why they
+agreed with the pump about an answer both were getting wrong.
 
 ### The alternate screen pauses capture
 
@@ -256,9 +273,21 @@ Blocks need the shell to report prompt boundaries. Asking a user to edit their r
 first would mean the product does not work when they open it.
 
 So Tervin injects: `ZDOTDIR` for zsh (with all four rc shims, sourcing the user's own
-first and then restoring `ZDOTDIR`), `--init-file` for bash, `vendor_conf.d` for fish,
-`-NoExit -Command` for pwsh. **It never modifies a file the user owns**, asserted by
-test, and a hook the user sourced themselves is detected so it is not loaded twice.
+first and then restoring `ZDOTDIR`), `--init-file` for bash, `$ENV` for a bash invoked
+as `sh`, `vendor_conf.d` for fish, `-NoExit -Command` for pwsh. **It never modifies a
+file the user owns**, asserted by test, and a hook the user sourced themselves is
+detected so it is not loaded twice.
+
+bash also has a flag *removed*, and that asymmetry is worth knowing before touching
+`Injection::apply_args`. A login bash reads neither `--init-file` nor `--rcfile` — only
+`/etc/profile` and the first of `.bash_profile`, `.bash_login`, `.profile` — and every
+pane is launched with `-l`, so for a long time a bash pane loaded no hook at all and
+said nothing about it. `apply_args` takes `-l` off a bash launch and points it at a
+second wrapper that reproduces the login sequence. `sh` keeps its `-l`: a POSIX-mode
+shell reads the profile files itself and reads `$ENV` either way, so there is nothing
+to gain and a profile to lose. What no wrapper can reproduce is `shopt login_shell`,
+`$0` being `-bash`, and `~/.bash_logout` on exit; that is the price of the pane having
+Blocks at all, and it is stated in Connections rather than hidden.
 
 ### A pane's integration state is read from the command line, not inferred from output
 

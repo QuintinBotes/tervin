@@ -184,6 +184,8 @@ pub fn run() -> anyhow::Result<()> {
             // agents
             commands::agents_overview,
             commands::agents_discovery,
+            commands::agents_unclassified,
+            commands::event_raw_payload,
             commands::project_instructions,
             commands::agents_add_acp,
             commands::agents_add_local_model,

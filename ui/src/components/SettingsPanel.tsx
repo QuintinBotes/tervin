@@ -1638,22 +1638,35 @@ function ShellSection() {
             >
               {status.installed ? status.rc_path : status.proposed_line}
             </code>
+            {/* Both buttons say what they are doing while they are doing it. Each
+                writes to a file the user owns and then re-reads the whole environment,
+                which is a subprocess and two round trips — long enough that a button
+                that only went dim read as a click that had not registered, and long
+                enough for a second click at a half-written rc file. */}
             {status.installed ? (
               <button
                 className="btn"
+                data-testid={`shell-remove-${status.shell}`}
                 disabled={busy === status.shell}
-                onClick={() =>
+                onClick={() => {
+                  setBusy(status.shell);
                   void api
                     .shellIntegrationUninstall(status.shell)
                     .then(() => s.refreshEnvironment())
                     .catch((e) => s.pushNotice(describeError(e)))
-                }
+                    .finally(() => setBusy(null));
+                }}
               >
-                Remove
+                {busy === status.shell ? "Removing…" : "Remove"}
               </button>
             ) : (
-              <button className="btn btn-primary" disabled={busy === status.shell} onClick={() => void install(status.shell)}>
-                Install
+              <button
+                className="btn btn-primary"
+                data-testid={`shell-install-${status.shell}`}
+                disabled={busy === status.shell}
+                onClick={() => void install(status.shell)}
+              >
+                {busy === status.shell ? "Installing…" : "Install"}
               </button>
             )}
           </div>
@@ -2491,6 +2504,161 @@ function AgentsSection() {
           </div>
         ))}
       </Field>
+
+      <UnclassifiedRuntimes />
+    </div>
+  );
+}
+
+/**
+ * What each runtime has sent that no adapter could read, counted.
+ *
+ * `CONTRIBUTING.md` requires an adapter to keep what it cannot classify rather than
+ * dropping it, and every adapter does — but a kept event nobody counts is only a
+ * slower kind of silence. Subagent `task_progress` sat in that bucket for months:
+ * *"the data was never missing, it was in the discard bucket."* This is the number
+ * that makes the next one a glance instead of a bug report.
+ *
+ * Only the shortfall is drawn, for the reason the completion row gives: a runtime with
+ * nothing unclassified renders no row, because "0 unclassified" would claim Tervin has
+ * looked at everything that runtime sends, and it only knows that about one that has
+ * sent something.
+ *
+ * `21-new-surfaces.md` 21.8 builds Bridge as a Settings tab and puts runtime
+ * diagnostics in it. That slice should MOVE this field rather than add its own — two
+ * places counting the same thing is how one of them goes stale — and the fact it needs
+ * is already here: `agentsUnclassified()`.
+ */
+function UnclassifiedRuntimes() {
+  const rows = useWorkspace((s) => s.agentsUnclassified);
+  // Asked on mount rather than at startup: this number changes while the app runs, and
+  // startup's copy would be however many events old the session is. Guarded by a ref
+  // rather than by state because StrictMode runs effect → cleanup → effect inside one
+  // commit, and a state flag still reads its old value there.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    void useWorkspace.getState().refreshAgentsUnclassified();
+  }, []);
+
+  // Null is "not counted yet" and empty is "nothing was dropped". Neither is worth a
+  // row, and the second is worth no sentence either — it is the ordinary case.
+  if (!rows || rows.length === 0) return null;
+
+  return (
+    <Field
+      label="Messages Tervin could not classify"
+      hint="Anything a runtime sent that no adapter could model is kept rather than dropped, and counted here. A number that grows usually means that runtime changed its output format — the stored message is the evidence, and it is what Tervin saw, not what it made of it."
+    >
+      {rows.map((row) => (
+        <UnclassifiedRow key={row.runtime_id} row={row} />
+      ))}
+    </Field>
+  );
+}
+
+/** One runtime's count, with the newest message it sent readable underneath. */
+function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
+  const [shown, setShown] = useState(false);
+  /** Undefined until asked; null when the store holds nothing under the pointer. */
+  const [body, setBody] = useState<string | null | undefined>(undefined);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function toggle() {
+    if (shown) {
+      setShown(false);
+      return;
+    }
+    setShown(true);
+    // Fetched once. The stored body cannot change — `raw_payloads` is keyed on a
+    // pointer that belongs to a single event — so a second read would only be a
+    // second chance to fail.
+    if (body !== undefined || !row.raw_pointer) return;
+    try {
+      setBody(await api.eventRawPayload(row.raw_pointer));
+    } catch (e) {
+      setProblem(describeError(e));
+    }
+  }
+
+  return (
+    <div
+      className="col"
+      data-testid="unclassified-runtime"
+      data-runtime-id={row.runtime_id}
+      style={{ padding: "var(--sp-2)", borderBottom: "1px solid var(--tervin-line)", gap: "var(--sp-1)" }}
+    >
+      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
+        <span className="dot dot-muted" />
+        <span style={{ width: 150, flex: "none" }}>{row.runtime_name}</span>
+        <span className="meta tabular" style={{ flex: "none" }}>
+          {row.count === 1 ? "1 message" : `${row.count} messages`}
+        </span>
+        <span
+          className="meta grow truncate"
+          title={`Most recent, ${new Date(row.newest_ts).toLocaleString()}`}
+        >
+          {row.newest_summary}
+        </span>
+        {row.raw_pointer ? (
+          <button className="btn btn-xs" onClick={() => void toggle()}>
+            {shown ? "Hide message" : "Show message"}
+          </button>
+        ) : (
+          // No control, because there is nothing behind one. A disabled button here
+          // would be the silent dead end DESIGN.md rejects.
+          <span className="meta" style={{ flex: "none" }}>
+            No message body was kept
+          </span>
+        )}
+      </div>
+
+      {shown && (
+        <div className="col" style={{ gap: "var(--sp-1)", paddingLeft: 22 }}>
+          {/* Stated above the text rather than beside it. The field exists so an export
+              can say what it stripped, and a payload shown without the mark is claiming
+              to be the runtime's message verbatim. */}
+          {row.raw_redacted === true && (
+            <div className="meta tone-amber" data-testid="unclassified-redacted">
+              Parts of this message were removed before it was stored. What follows is
+              not what the runtime sent, in full.
+            </div>
+          )}
+          {problem && <div className="meta tone-red selectable">{problem}</div>}
+          {!problem && body === undefined && <div className="meta">Reading…</div>}
+          {!problem && body === null && (
+            <div className="meta">
+              Nothing is stored under this event's pointer. Either the adapter kept no
+              body with it, or retention has already removed it.
+            </div>
+          )}
+          {typeof body === "string" && (
+            <pre
+              className="mono selectable"
+              data-testid="unclassified-raw"
+              style={{
+                margin: 0,
+                padding: "var(--sp-3)",
+                background: "var(--tervin-bg)",
+                border: "1px solid var(--tervin-line)",
+                borderRadius: "var(--radius-md)",
+                fontSize: "var(--text-meta)",
+                lineHeight: 1.5,
+                // Wrapped rather than clipped, and bounded: this is a message nobody
+                // designed for reading, and one long line of JSON must neither push the
+                // panel sideways nor take the whole section over.
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word",
+                maxHeight: 240,
+                overflow: "auto",
+              }}
+            >
+              {body}
+            </pre>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -2614,8 +2782,12 @@ function AddAcpAgent() {
       setResult(
         discovery.available
           ? `Added ${discovery.display_name}${discovery.version ? ` (${discovery.version})` : ""}.`
-          : // Registered but not runnable: say so now rather than at launch.
-            `Added, but \`${parts[0]}\` was not found on PATH. Threads will fail to start until it is.`,
+          : // Registered, and Tervin could not run it. Discovery already knows which of
+            // the two reasons applies — the binary is absent, or the login shell would
+            // not say — and only one of those is the user's to fix. Repeating a flat
+            // "not found on PATH" here would state an absence Tervin has not
+            // established, which is the case `Located::Unproven` exists to keep open.
+            `Added. ${discovery.notes[0] ?? "Tervin could not confirm the command runs."}`,
       );
       setName("");
       setCommand("");
@@ -2677,10 +2849,30 @@ function RulesSection() {
   const s = useWorkspace();
   const [rules, setRules] = useState<api.PolicyRule[]>([]);
   const [audit, setAudit] = useState<api.AuditRecord[]>([]);
+  /**
+   * Why a list below is empty, when the reason is that it was never read.
+   *
+   * Both reads used to end in `.catch(() => {})`, and an empty list is not a blank
+   * here — it is a sentence. An empty policy list under a heading that says "Tervin
+   * owns approvals" claims there are no rules; the audit log's own empty state says
+   * "Nothing recorded yet", which is a claim about an append-only record that a failed
+   * read is no evidence for. Kept per list, because one can fail while the other
+   * answers.
+   */
+  const [unread, setUnread] = useState<{ rules: string | null; audit: string | null }>({
+    rules: null,
+    audit: null,
+  });
 
   useEffect(() => {
-    void api.rulesList().then(setRules).catch(() => {});
-    void api.auditRecent(60).then(setAudit).catch(() => {});
+    void api
+      .rulesList()
+      .then(setRules)
+      .catch((e) => setUnread((u) => ({ ...u, rules: describeError(e) })));
+    void api
+      .auditRecent(60)
+      .then(setAudit)
+      .catch((e) => setUnread((u) => ({ ...u, audit: describeError(e) })));
   }, []);
 
   return (
@@ -2749,6 +2941,13 @@ function RulesSection() {
         label="Policy rules"
         hint="Tervin owns approvals, whichever agent is acting. An approval is keyed to the exact action: approving `rm -rf build` never approves `rm -rf /`."
       >
+        {unread.rules && (
+          <div className="meta tone-amber" data-testid="rules-unread">
+            Tervin could not read its policy rules, so none are listed here. This says
+            nothing about which rules are in force — the engine has its own copy.{" "}
+            {unread.rules}
+          </div>
+        )}
         {rules.map((r) => (
           <div key={r.id} className="row" style={{ padding: "var(--sp-2)", borderBottom: "1px solid var(--tervin-line)", gap: "var(--sp-2)" }}>
             <span className={`chip tone-${r.effect === "deny" ? "red" : r.effect === "allow" ? "green" : "amber"}`}>
@@ -2762,7 +2961,14 @@ function RulesSection() {
 
       <Field label="Audit log" hint="Append-only. Records what was requested, what was decided, by whom, and what ran.">
         <div style={{ maxHeight: 260, overflow: "auto", border: "1px solid var(--tervin-line)", borderRadius: "var(--radius-sm)" }}>
-          {audit.length === 0 ? (
+          {unread.audit ? (
+            // Deliberately not the empty state. "Nothing recorded yet" is a claim about
+            // an append-only log, and a read that failed is no evidence for it.
+            <div className="empty tone-amber" data-testid="audit-unread">
+              Tervin could not read the audit log, so this shows none of it. Entries are
+              written by the rules engine and are not lost by a failed read. {unread.audit}
+            </div>
+          ) : audit.length === 0 ? (
             <div className="empty">Nothing recorded yet.</div>
           ) : (
             audit.map((r) => (

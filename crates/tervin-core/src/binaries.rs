@@ -1,0 +1,787 @@
+//! One PATH resolution, shared by every lookup and every spawn.
+//!
+//! A macOS `.app` launched from Finder, the Dock or Spotlight inherits launchd's
+//! PATH — `/usr/bin:/bin:/usr/sbin:/sbin` — rather than the one the user's shell
+//! builds. Every Homebrew, npm-global, MacPorts and Nix install is invisible to a
+//! process that only reads `std::env::var_os("PATH")`, so a released Tervin found
+//! none of its agents and reported each as "not found on PATH": Tervin's own short
+//! PATH, worded as the user's mistake.
+//!
+//! Resolution therefore happens here, once, over two search paths: the one this
+//! process inherited, and the one an interactive login shell would build. Every
+//! `which`-shaped lookup and every adapter spawn goes through it, because a report
+//! that finds the binary and a launch that cannot is the same bug twice.
+//!
+//! ## Why this lives in `tervin-core`
+//!
+//! It was written in `agent-runtime`, which fixed it for `claude`, `codex` and the
+//! ACP agents and for nothing else. `session-manager` kept its own `which` over
+//! `std::env::var_os("PATH")` alone, so on the same Finder-launched bundle a
+//! Homebrew `tmux` or `zellij` was invisible and the multiplexer list was silently
+//! empty, and `picocom` fell back to `screen` for the same reason. Shell discovery
+//! escaped only by carrying a hardcoded list of directories, which is the fix this
+//! module exists to replace.
+//!
+//! `tervin-core` is the crate every other one already depends on, so putting it here
+//! is what makes "one resolution" true rather than aspirational. It is also why this
+//! module is plain blocking code with no runtime of its own: `session-manager` has no
+//! async, and a caller that must not block a shared thread wraps
+//! [`prime_login_search_path`] itself — `agent-runtime` does exactly that.
+
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Duration;
+
+/// How long the user's shell gets to print its PATH before Tervin stops waiting.
+///
+/// The same budget alias enumeration gives the same rc files, and for the same
+/// reason: an interactive login shell runs version managers and prompt frameworks,
+/// some of which hit the network. It is paid at most once per process, so a shell
+/// that spends the whole of it costs one discovery rather than every lookup.
+const LOGIN_PATH_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Marks the PATH in the shell's output, so rc-file chatter cannot be mistaken for
+/// it. A banner printed without a trailing newline would otherwise run straight
+/// into the value.
+const PATH_MARKER: &str = "__tervin_path__";
+
+/// What the login shell is asked to print. Its output is parsed, never executed.
+const PATH_PROBE: &str = "printf '\\n__tervin_path__%s\\n' \"$PATH\"";
+
+/// The same question in nushell, which needs asking differently.
+///
+/// nushell does not interpolate inside `"…"` and keeps `PATH` as a list rather than
+/// a colon-joined string, so the POSIX spelling above *succeeds* under it and prints
+/// the three characters `$PATH` — a non-empty answer that is not a search path, which
+/// is worse than no answer. It accepts `-lic` like the others, so nothing else in the
+/// probe changes. `char esep` is the platform's entry separator and `char nl` the
+/// newline the marker needs in front of it.
+///
+/// Verified against nu 0.114.1: the POSIX probe returns `__tervin_path__$PATH`, this
+/// one returns the real search path.
+const NUSHELL_PATH_PROBE: &str =
+    "print $\"(char nl)__tervin_path__($env.PATH | str join (char esep))\"";
+
+/// Where a binary is, and what finding it there says about Tervin's own PATH.
+///
+/// The three failure shapes are separate because they need different things from
+/// the reader: install it, nothing, or "Tervin could not check".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Located {
+    /// Found on the PATH this process inherited — the ordinary case.
+    OnPath(PathBuf),
+    /// Found only on the login shell's PATH. Tervin's own PATH does not reach it,
+    /// which is what a `.app` launched from Finder always looks like.
+    OnLoginPath(PathBuf),
+    /// On neither PATH, and the login shell did answer. It really is absent.
+    NotInstalled,
+    /// Absent from the inherited PATH, with the login shell's PATH unknown.
+    /// Absence is *not* established, so nothing here may say it is.
+    Unproven { reason: String },
+}
+
+impl Located {
+    /// The absolute path, when one was found.
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            Self::OnPath(p) | Self::OnLoginPath(p) => Some(p),
+            Self::NotInstalled | Self::Unproven { .. } => None,
+        }
+    }
+
+    /// The sentence a user reads about this binary, or `None` when there is
+    /// nothing worth saying.
+    ///
+    /// One place owns the wording so discovery cannot drift between adapters —
+    /// three copies of this message drifting apart is how the original bug stayed
+    /// three separate bugs.
+    pub fn note(&self, binary: &str) -> Option<String> {
+        match self {
+            Self::OnPath(_) => None,
+            Self::OnLoginPath(path) => Some(format!(
+                "`{binary}` is not on the PATH Tervin itself was started with. \
+                 It was found at {} through your login shell, and Tervin launches it from there.",
+                path.display()
+            )),
+            // An explicit path is a different claim from a name: nothing was searched,
+            // so "not installed" would be answering a question nobody asked.
+            Self::NotInstalled if binary.contains('/') => {
+                Some(format!("`{binary}` is not an executable file."))
+            }
+            Self::NotInstalled => Some(format!(
+                "`{binary}` is not installed: it is on neither Tervin's PATH nor your login shell's PATH."
+            )),
+            Self::Unproven { reason } => Some(format!(
+                "`{binary}` was not found on the PATH Tervin was started with, and your \
+                 login shell's PATH could not be read ({reason}), so Tervin cannot tell \
+                 whether it is installed."
+            )),
+        }
+    }
+}
+
+/// Find `binary` in an explicit search path.
+///
+/// Pure: it reads no environment of its own, which is what lets the tests exercise
+/// a short PATH without mutating the process's.
+pub fn resolve_in(binary: &str, search_path: &OsStr) -> Option<PathBuf> {
+    if binary.contains('/') {
+        let given = PathBuf::from(binary);
+        return is_executable_file(&given).then_some(given);
+    }
+    std::env::split_paths(search_path)
+        // An empty PATH entry means the working directory to a shell. Tervin does not
+        // honour it: a pane's directory is often a repository someone else wrote, and
+        // a `claude` checked into it must not win over the installed one.
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .map(|dir| dir.join(binary))
+        .find(|candidate| is_executable_file(candidate))
+}
+
+/// A file that can actually be run.
+///
+/// The mode check is not pedantry. A directory on PATH can hold a non-executable
+/// file of the same name — a partly-written install, a README, a wrapper someone
+/// forgot to `chmod` — and spawning that fails with `EACCES`, which surfaces as a
+/// broken launch instead of as "keep looking".
+#[cfg(unix)]
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    match std::fs::metadata(path) {
+        // `metadata` follows symlinks on purpose: a Homebrew `bin` is all symlinks.
+        Ok(meta) => meta.is_file() && meta.permissions().mode() & 0o111 != 0,
+        Err(_) => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn is_executable_file(path: &Path) -> bool {
+    path.is_file()
+}
+
+/// Resolve a binary against both PATHs Tervin knows about.
+pub fn locate(binary: &str) -> Located {
+    locate_with(
+        binary,
+        std::env::var_os("PATH").as_deref(),
+        login_search_path().as_deref().map_err(String::as_str),
+    )
+}
+
+/// [`locate`] over search paths given rather than discovered.
+///
+/// The inherited PATH is tried first so the answer records *which* PATH found it:
+/// that distinction is the whole difference between "you have not installed this"
+/// and "Tervin cannot see what you installed".
+pub fn locate_with(
+    binary: &str,
+    inherited: Option<&OsStr>,
+    login: Result<&OsStr, &str>,
+) -> Located {
+    if let Some(found) = inherited.and_then(|path| resolve_in(binary, path)) {
+        return Located::OnPath(found);
+    }
+    match login {
+        Ok(path) => match resolve_in(binary, path) {
+            Some(found) => Located::OnLoginPath(found),
+            None => Located::NotInstalled,
+        },
+        // A binary named by an explicit path was never a PATH question, so a shell
+        // that would not answer tells us nothing we did not already know.
+        Err(_) if binary.contains('/') => Located::NotInstalled,
+        Err(reason) => Located::Unproven {
+            reason: reason.to_string(),
+        },
+    }
+}
+
+/// Resolve a binary to an absolute path, on either PATH Tervin can see.
+///
+/// The only `which` in this crate. Discovery, profiles and every adapter answer
+/// "where does this come from" through it, or the launchd-PATH bug comes back in
+/// whichever copy was missed — which is how it arrived with three copies.
+pub fn which(binary: &str) -> Option<String> {
+    locate(binary).path().map(|p| p.display().to_string())
+}
+
+/// The program to hand `Command::new` for `binary`.
+///
+/// The absolute path when one resolves, and `binary` unchanged when none does: an
+/// unresolvable name still has to reach the spawn, so the failure stays `NotFound`
+/// and is reported as not installed rather than becoming a different error here.
+pub fn spawn_name(binary: &str) -> String {
+    which(binary).unwrap_or_else(|| binary.to_string())
+}
+
+/// [`spawn_name`] for a child that will be given `env`.
+///
+/// A profile that sets `PATH` is choosing an install. Before resolution moved in
+/// here, that worked by accident and correctly: `Command::new("claude")` hands a bare
+/// name to `execvp`, which resolves it against the *child's* environment, so the
+/// profile's `PATH` picked the executable. Resolving against Tervin's own PATH and
+/// then handing the child a different one runs one install while the profile names
+/// another — with no way to see it, because the version Settings reports comes from
+/// the resolution rather than from the process that started.
+///
+/// So when the profile sets a `PATH`, that is the only search path consulted. Falling
+/// back to Tervin's would reintroduce the bug in the case that matters most: a profile
+/// pinning an install precisely because the ambient one is wrong.
+pub fn spawn_name_for(binary: &str, env: &[(String, String)]) -> String {
+    match path_override(env) {
+        Some(path) => resolve_in(binary, &path)
+            .map(|p| p.display().to_string())
+            // Unresolvable still has to reach the spawn, so the failure stays
+            // `NotFound` and is reported as not installed rather than as something else.
+            .unwrap_or_else(|| binary.to_string()),
+        None => spawn_name(binary),
+    }
+}
+
+/// The `PATH` a child launched with `env` would see, when the profile sets one.
+///
+/// An empty value is a *removal* rather than an empty path (see `apply_env`), and a
+/// child with no `PATH` is left to the system default — which is not a search path
+/// Tervin can read, so it is not an override either.
+fn path_override(env: &[(String, String)]) -> Option<OsString> {
+    env.iter()
+        // Last wins, the way repeated `Command::env` calls do.
+        .rev()
+        .find(|(key, _)| key == "PATH")
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(_, value)| OsString::from(value))
+}
+
+/// The PATH the user's login shell builds, resolved once per process.
+///
+/// Once, because the probe sources rc files: doing it per lookup would run the
+/// user's shell for every agent in the picker.
+fn login_search_path() -> &'static Result<OsString, String> {
+    LOGIN_PATH.get_or_init(|| {
+        let shell = match std::env::var("SHELL") {
+            Ok(s) if !s.is_empty() => s,
+            // Said plainly rather than guessed at. Falling back to `/opt/homebrew/bin`
+            // would be right on one machine and wrong on a MacPorts or Nix one.
+            _ => return Err("$SHELL is not set".to_string()),
+        };
+        search_path_from(&shell, None)
+    })
+}
+
+static LOGIN_PATH: OnceLock<Result<OsString, String>> = OnceLock::new();
+
+/// Whether the login-shell probe has already been paid for.
+///
+/// Exists so a caller that must not block a thread others are waiting on can tell
+/// the cheap case from the expensive one without running the probe to find out.
+/// `agent-runtime` uses it to decide whether a lookup needs moving off a tokio
+/// worker; once resolved, every later lookup is a map read.
+pub fn login_path_is_resolved() -> bool {
+    LOGIN_PATH.get().is_some()
+}
+
+/// Pay the login-shell probe now, on this thread.
+///
+/// The probe is otherwise paid by whichever lookup happens to be first, which in a
+/// Tauri app is an IPC command with a person waiting on it. A caller that can afford
+/// the wait — a blocking pool, a startup task — calls this so the ones that cannot
+/// find the answer already there.
+pub fn prime_login_search_path() {
+    let _ = login_search_path();
+}
+
+/// Ask a shell for the PATH an interactive login session would have.
+///
+/// `-lic`, not the `-ic` alias enumeration uses. Homebrew's `eval "$(brew
+/// shellenv)"` conventionally goes in `~/.zprofile`, which only a *login* shell
+/// reads, so the interactive-only spelling can miss the single directory this
+/// exists to find. The difference is invisible from a terminal — an interactive
+/// shell inherits its parent's PATH, so both spellings look identical there — and
+/// appears only under launchd's four-entry PATH, which is the case that matters.
+///
+/// `home` overrides the child's `HOME`. Production passes `None`; it is a parameter
+/// so a test can point a real shell at a real profile file that is not the user's.
+fn search_path_from(shell: &str, home: Option<&Path>) -> Result<OsString, String> {
+    let mut command = std::process::Command::new(shell);
+    command
+        .args(["-lic", probe_for(shell)])
+        // The rc files may contain a stray `read`. Nothing is waiting to type at them.
+        .stdin(std::process::Stdio::null());
+    if let Some(home) = home {
+        command.env("HOME", home);
+    }
+
+    let Some(stdout) = run_briefly(&mut command, LOGIN_PATH_TIMEOUT) else {
+        return Err(format!(
+            "`{shell}` did not answer within {}s, or could not be started",
+            LOGIN_PATH_TIMEOUT.as_secs()
+        ));
+    };
+
+    // The rc files are the user's, so their output is untrusted input: it is searched
+    // for one marked line and only ever parsed. A PATH entry that is not valid UTF-8
+    // is mangled by the lossy conversion into a directory that does not exist, so it
+    // resolves to nothing — wrong in the safe direction rather than to a wrong file.
+    let text = String::from_utf8_lossy(&stdout);
+    let value = text
+        .lines()
+        // Last first: the probe runs after every rc file, so the last marked line is
+        // ours even if something earlier echoed the marker back.
+        .rev()
+        .find_map(|line| line.trim_end_matches('\r').split_once(PATH_MARKER))
+        .map(|(_, value)| value);
+
+    match value {
+        Some("") => Err(format!("`{shell}` reported an empty PATH")),
+        Some(value) if looks_like_a_search_path(value) => Ok(OsString::from(value)),
+        // Something came back that is not a search path. Taking it at face value is how
+        // a shell that never answered turns into "not installed": `resolve_in` would
+        // split it into entries that are not directories, find nothing, and Tervin would
+        // report an absence it had no grounds for.
+        Some(_) => Err(format!(
+            "`{shell}` printed something that is not a search path"
+        )),
+        None => Err(format!("`{shell}` printed no PATH")),
+    }
+}
+
+/// The probe to send a given shell.
+///
+/// Chosen by the shell's own name, because `$SHELL` is all Tervin has and running a
+/// POSIX probe to find out whether the shell is POSIX is the question itself.
+fn probe_for(shell: &str) -> &'static str {
+    match Path::new(shell).file_stem().and_then(|s| s.to_str()) {
+        Some("nu") => NUSHELL_PATH_PROBE,
+        _ => PATH_PROBE,
+    }
+}
+
+/// Whether what came back is a search path rather than an unexpanded variable.
+///
+/// A shell that does not expand what it was asked to expand prints the request back,
+/// and a non-empty answer would otherwise be taken at face value. Requiring one
+/// absolute directory is the cheapest thing that tells a real PATH from an echo, and
+/// it is a property every real PATH has: the entries are directories to search, and a
+/// relative one would depend on where Tervin happened to be started.
+///
+/// This is the guard rather than a list of shells, because the next shell that does
+/// not expand `"$PATH"` should reach `Unproven` — "Tervin cannot tell" — rather than a
+/// confident and wrong "not installed".
+fn looks_like_a_search_path(value: &str) -> bool {
+    std::env::split_paths(OsStr::new(value)).any(|dir| dir.is_absolute())
+}
+
+/// Run a command, collect its standard output, and give up after `limit`.
+///
+/// `std::process::Command` offers no timeout, and the one thing worse than a
+/// discovery that finds nothing is a discovery that never returns. Returns `None`
+/// if the command could not start, ran out of time, or was killed — all of which
+/// mean the same thing to every caller here: no answer.
+///
+/// Shared with the login-shell probe below and with `agent-runtime`'s alias
+/// enumeration: both ask the user's shell to source the same rc files, and both need
+/// the same bound on how long it may take about it.
+pub fn run_briefly(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+) -> Option<Vec<u8>> {
+    let mut child = command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+
+    // Drain the pipe on another thread. A child that fills the pipe buffer blocks
+    // until someone reads it, so waiting for exit without draining would be waiting
+    // for a child that is itself waiting for us.
+    let mut pipe = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut pipe, &mut buf);
+        let _ = tx.send(buf);
+    });
+
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            // Out of time, or a child that cannot be waited on at all. Kill it either
+            // way: whatever the rc files are still doing, nobody is waiting for it now.
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+
+    rx.recv_timeout(limit).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    /// A directory holding an executable of the given name, plus a `.profile` that
+    /// puts that directory on PATH. Real files, a real mode bit, a real profile.
+    struct Install {
+        home: tempfile::TempDir,
+    }
+
+    impl Install {
+        fn with(binary: &str) -> Self {
+            let home = tempfile::tempdir().expect("temp dir");
+            let bin = home.path().join("bin");
+            std::fs::create_dir_all(&bin).expect("bin dir");
+
+            let program = bin.join(binary);
+            let mut f = std::fs::File::create(&program).expect("create binary");
+            f.write_all(b"#!/bin/sh\nexit 0\n").expect("write binary");
+            drop(f);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+                    .expect("chmod");
+            }
+
+            let profile = format!("export PATH=\"$PATH:{}\"\n", bin.display());
+            std::fs::write(home.path().join(".profile"), profile).expect("write profile");
+            Self { home }
+        }
+
+        fn bin(&self) -> PathBuf {
+            self.home.path().join("bin")
+        }
+    }
+
+    /// A search path that deliberately contains nothing interesting.
+    fn bare_path() -> OsString {
+        OsString::from("/usr/bin:/bin:/usr/sbin:/sbin")
+    }
+
+    #[test]
+    fn a_binary_only_the_login_shell_can_see_is_still_resolved() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        let install = Install::with("tervin-fake-agent");
+
+        // A real shell, reading a real profile file, with `HOME` pointed at the
+        // fixture so nothing of the user's is touched.
+        let login = search_path_from("/bin/sh", Some(install.home.path()))
+            .expect("a login shell should print its PATH");
+
+        // The PATH handed in omits the directory entirely — this is the launchd case.
+        assert_eq!(
+            resolve_in("tervin-fake-agent", &bare_path()),
+            None,
+            "the fixture must not be reachable from the short PATH, or the test proves nothing"
+        );
+
+        let located = locate_with(
+            "tervin-fake-agent",
+            Some(&bare_path()),
+            Ok(login.as_os_str()),
+        );
+        assert_eq!(
+            located.path(),
+            Some(install.bin().join("tervin-fake-agent").as_path()),
+            "the profile's directory should have supplied it"
+        );
+        assert!(matches!(located, Located::OnLoginPath(_)));
+    }
+
+    #[test]
+    fn a_binary_on_neither_path_reads_as_not_installed_rather_than_as_hidden() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        // The same real shell and the same real profile, asked for a binary the
+        // profile does not supply.
+        let install = Install::with("tervin-fake-agent");
+        let login = search_path_from("/bin/sh", Some(install.home.path())).expect("login PATH");
+
+        let absent = locate_with(
+            "tervin-absent-agent",
+            Some(&bare_path()),
+            Ok(login.as_os_str()),
+        );
+        assert_eq!(absent, Located::NotInstalled);
+
+        let note = absent.note("tervin-absent-agent").expect("a note");
+        assert!(note.contains("not installed"), "{note}");
+        // The other sentence, the one this must not be mistaken for. A binary Tervin
+        // found where its own PATH does not reach needs nothing installed.
+        let hidden = locate_with(
+            "tervin-fake-agent",
+            Some(&bare_path()),
+            Ok(login.as_os_str()),
+        );
+        let hidden_note = hidden.note("tervin-fake-agent").expect("a note");
+        assert!(hidden_note.contains("was found at"), "{hidden_note}");
+        assert!(
+            !note.contains("was found at"),
+            "an absent binary must not be described as one Tervin merely cannot see: {note}"
+        );
+        assert!(
+            !hidden_note.contains("not installed"),
+            "a binary Tervin can see must not be reported as absent: {hidden_note}"
+        );
+    }
+
+    #[test]
+    fn a_shell_that_will_not_answer_leaves_absence_unproven() {
+        let located = locate_with(
+            "tervin-absent-agent",
+            Some(&bare_path()),
+            Err("$SHELL is not set"),
+        );
+        let note = located.note("tervin-absent-agent").expect("a note");
+        assert!(
+            !note.contains("not installed"),
+            "Tervin cannot claim absence it did not check: {note}"
+        );
+        assert!(note.contains("$SHELL is not set"), "{note}");
+        assert!(note.contains("cannot tell"), "{note}");
+    }
+
+    #[test]
+    fn a_binary_found_on_the_inherited_path_says_nothing_extra() {
+        let located = locate_with("sh", Some(&bare_path()), Err("$SHELL is not set"));
+        assert!(matches!(located, Located::OnPath(_)));
+        assert_eq!(located.note("sh"), None);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_executed_is_not_a_resolution() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let dud = dir.path().join("tervin-not-a-program");
+        std::fs::write(&dud, b"README, not a binary\n").expect("write");
+
+        let search = OsString::from(dir.path());
+        assert_eq!(resolve_in("tervin-not-a-program", &search), None);
+    }
+
+    #[test]
+    fn an_empty_path_entry_is_not_taken_as_the_working_directory() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let program = dir.path().join("tervin-cwd-agent");
+        std::fs::write(&program, b"#!/bin/sh\nexit 0\n").expect("write");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod");
+        }
+
+        // `:` around an empty entry is how a shell spells "the current directory".
+        // Tervin resolves nothing from it, whatever the process's cwd happens to be.
+        let search = OsString::from(":/usr/bin:");
+        assert_eq!(resolve_in("tervin-cwd-agent", &search), None);
+    }
+
+    #[test]
+    fn an_explicit_path_is_taken_as_given_rather_than_searched() {
+        assert_eq!(
+            resolve_in("/bin/sh", &OsString::from("")),
+            Some(PathBuf::from("/bin/sh")),
+            "a name with a slash is a path, not something to look up"
+        );
+        let located = locate_with("/nonexistent/agent", Some(&bare_path()), Ok(&bare_path()));
+        let note = located.note("/nonexistent/agent").expect("a note");
+        assert!(
+            note.contains("not an executable file"),
+            "an explicit path is not a PATH question: {note}"
+        );
+    }
+
+    #[test]
+    fn the_name_handed_to_a_spawn_is_absolute_when_it_resolves() {
+        // What the adapters pass to `Command::new`. Resolving correctly and then
+        // spawning a bare name would leave the launch failing on a launchd PATH,
+        // which was half of the original bug.
+        let program = spawn_name("sh");
+        assert!(
+            Path::new(&program).is_absolute(),
+            "a resolvable name should reach the spawn as a path: {program}"
+        );
+
+        // And the resolved path still runs, which is the only thing that makes the
+        // absolute form an improvement rather than a rename.
+        let status = std::process::Command::new(&program)
+            .args(["-c", "exit 7"])
+            .status()
+            .expect("the resolved path should start");
+        assert_eq!(status.code(), Some(7));
+
+        // This one consults the real login shell, so it is also the check that the
+        // production probe answers on this machine rather than hanging. An
+        // unresolvable name passes through untouched, so the spawn still fails with
+        // `NotFound` and is reported as not installed rather than as some other error.
+        assert_eq!(spawn_name("tervin-absent-agent"), "tervin-absent-agent");
+    }
+
+    #[test]
+    fn a_shell_that_does_not_expand_the_probe_leaves_absence_unproven() {
+        // nushell is a shell Tervin supports, and it does not interpolate inside
+        // `"…"` — so the POSIX probe *succeeds* under it and prints the literal
+        // `$PATH`. Taken at face value that is a search path with one entry that is
+        // not a directory, and every binary looked up in it comes back
+        // `NotInstalled`: a confident false absence, stated more strongly than the
+        // message this module was written to remove.
+        let echoed = "$PATH";
+        assert!(
+            !looks_like_a_search_path(echoed),
+            "an unexpanded variable is not a search path"
+        );
+        assert!(
+            looks_like_a_search_path("/usr/bin:/bin"),
+            "a real search path must still be accepted"
+        );
+
+        // What the user is told when it happens: that Tervin cannot tell, never that
+        // the binary is absent.
+        let located = locate_with(
+            "tervin-absent-agent",
+            Some(&bare_path()),
+            Err("`nu` printed something that is not a search path"),
+        );
+        let note = located.note("tervin-absent-agent").expect("a note");
+        assert!(note.contains("cannot tell"), "{note}");
+        assert!(
+            !note.contains("not installed"),
+            "a shell that did not answer is not evidence of absence: {note}"
+        );
+    }
+
+    #[test]
+    fn the_real_nushell_answers_the_probe_written_for_it() {
+        // The real shell, because the whole failure was a probe that looked correct
+        // and was not. A contributor without nushell sees this return rather than fail.
+        let Some(nu) = ["/opt/homebrew/bin/nu", "/usr/local/bin/nu", "/usr/bin/nu"]
+            .into_iter()
+            .find(|p| Path::new(p).exists())
+        else {
+            return;
+        };
+
+        // The POSIX spelling is the bug: it succeeds and answers with a non-path.
+        let posix = std::process::Command::new(nu)
+            .args(["-lic", PATH_PROBE])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("nushell should run");
+        let posix = String::from_utf8_lossy(&posix.stdout);
+        let echoed = posix
+            .lines()
+            .rev()
+            .find_map(|l| l.split_once(PATH_MARKER))
+            .map(|(_, v)| v)
+            .expect("nushell runs the POSIX probe, it just does not expand it");
+        assert!(
+            !looks_like_a_search_path(echoed),
+            "if nushell ever expands this, the guard below is what would go stale: {echoed}"
+        );
+
+        // And the spelling nushell needs produces a real one.
+        let resolved = search_path_from(nu, None).expect("nushell should print its PATH");
+        assert!(
+            looks_like_a_search_path(&resolved.to_string_lossy()),
+            "nushell's own probe must yield a search path: {resolved:?}"
+        );
+        assert!(
+            resolve_in("sh", &resolved).is_some(),
+            "a PATH from a login shell should still find `sh`: {resolved:?}"
+        );
+    }
+
+    #[test]
+    fn a_profile_that_pins_a_path_selects_the_binary_rather_than_only_receiving_it() {
+        // Two installs of the same name. The profile's `PATH` names one; Tervin's own
+        // resolution would find the other first, and the launch would then run an
+        // executable the profile did not choose while reporting the one it did.
+        let pinned = Install::with("tervin-two-installs");
+        let ambient = Install::with("tervin-two-installs");
+
+        let env = vec![("PATH".to_string(), pinned.bin().display().to_string())];
+        assert_eq!(
+            spawn_name_for("tervin-two-installs", &env),
+            pinned
+                .bin()
+                .join("tervin-two-installs")
+                .display()
+                .to_string(),
+            "the profile's PATH must decide which install runs"
+        );
+        assert_ne!(
+            spawn_name_for("tervin-two-installs", &env),
+            ambient
+                .bin()
+                .join("tervin-two-installs")
+                .display()
+                .to_string()
+        );
+
+        // An empty value is a removal, not an empty search path, so it is not an
+        // override and resolution falls back to Tervin's own.
+        let removed = vec![("PATH".to_string(), String::new())];
+        assert_eq!(
+            spawn_name_for("sh", &removed),
+            spawn_name("sh"),
+            "removing PATH is not the same as pinning one"
+        );
+
+        // A profile that pins a PATH the binary is not on must fail as not installed,
+        // not quietly fall back to a different install.
+        assert_eq!(
+            spawn_name_for(
+                "tervin-two-installs",
+                &[("PATH".to_string(), "/usr/bin".to_string())]
+            ),
+            "tervin-two-installs",
+            "an unresolvable pin reaches the spawn unchanged, so it fails as NotFound"
+        );
+    }
+
+    #[test]
+    fn the_probe_prints_the_marker_the_parser_looks_for() {
+        // They are two literals and drifting apart would break resolution silently,
+        // in a way that only shows up on a machine with a short PATH.
+        assert!(PATH_PROBE.contains(PATH_MARKER));
+    }
+
+    #[test]
+    fn rc_file_chatter_does_not_become_the_path() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        let install = Install::with("tervin-fake-agent");
+        // A banner with no trailing newline: without the marker, this would be
+        // glued to the front of the first PATH entry.
+        let profile = format!(
+            "export PATH=\"$PATH:{}\"\nprintf 'welcome back'\n",
+            install.bin().display()
+        );
+        std::fs::write(install.home.path().join(".profile"), profile).expect("write profile");
+
+        let login = search_path_from("/bin/sh", Some(install.home.path())).expect("login PATH");
+        assert_eq!(
+            resolve_in("tervin-fake-agent", &login),
+            Some(install.bin().join("tervin-fake-agent")),
+            "the banner should not have contaminated the first entry"
+        );
+    }
+
+    #[test]
+    fn a_shell_that_does_not_exist_is_a_reason_rather_than_a_panic() {
+        let err = search_path_from("/nonexistent/not-a-shell", None)
+            .expect_err("a missing shell cannot print a PATH");
+        assert!(err.contains("/nonexistent/not-a-shell"), "{err}");
+    }
+}

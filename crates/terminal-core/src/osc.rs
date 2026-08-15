@@ -188,6 +188,16 @@ pub struct OscScanner {
     /// Where the in-progress sequence started, relative to the current `feed`
     /// call. `None` once we know it began in an earlier chunk.
     pending_start: Option<usize>,
+    /// Where the `ESC` of a half-read introducer sits, relative to the current
+    /// `feed` call.
+    ///
+    /// Separate from `pending_start` because it is known one byte *earlier*: at
+    /// `ESC` the sequence's kind is still unread, and `pending_start` is only set
+    /// once the `]` has said it is an OSC. A read that ends in that one-byte gap
+    /// would otherwise report no pending sequence at all, and a consumer excluding
+    /// marker bytes from captured output would take the head of a marker for
+    /// output and the output before it for a marker.
+    escape_start: Option<usize>,
     /// Parameter bytes of the CSI sequence currently being scanned.
     ///
     /// Bounded: a CSI parameter list is a handful of bytes in practice, and a
@@ -212,6 +222,7 @@ impl OscScanner {
             payload: Vec::with_capacity(256),
             overflowed: false,
             pending_start: None,
+            escape_start: None,
             csi_params: Vec::with_capacity(16),
             mode_changes: Vec::new(),
             queries: Vec::new(),
@@ -240,11 +251,15 @@ impl OscScanner {
         if matches!(self.state, State::Osc | State::OscEscape) {
             self.pending_start = None;
         }
+        if matches!(self.state, State::Escape) {
+            self.escape_start = None;
+        }
 
         for (index, &b) in bytes.iter().enumerate() {
             match self.state {
                 State::Ground => {
                     if b == ESC {
+                        self.escape_start = Some(index);
                         self.state = State::Escape;
                     }
                 }
@@ -265,8 +280,13 @@ impl OscScanner {
                     // DCS, APC, PM, SOS: string sequences we must consume so
                     // their contents cannot be mistaken for an OSC start.
                     b'P' | b'_' | b'^' | b'X' => self.state = State::StringPassthrough,
-                    // A second ESC restarts the escape.
-                    ESC => self.state = State::Escape,
+                    // A second ESC restarts the escape, and the head moves with it:
+                    // the first one is abandoned bytes, not the start of what
+                    // follows.
+                    ESC => {
+                        self.escape_start = Some(index);
+                        self.state = State::Escape;
+                    }
                     // Everything else is a short two-byte escape.
                     _ => self.state = State::Ground,
                 },
@@ -292,6 +312,7 @@ impl OscScanner {
                         }
                         ESC => {
                             self.csi_params.clear();
+                            self.escape_start = Some(index);
                             self.state = State::Escape;
                         }
                         CAN | SUB => {
@@ -408,10 +429,21 @@ impl OscScanner {
     /// Valid immediately after a `feed` call; the offset is relative to that
     /// slice.
     pub fn pending_marker(&self) -> PendingMarker {
-        if !matches!(self.state, State::Osc | State::OscEscape) {
-            return PendingMarker::None;
-        }
-        match self.pending_start {
+        let start = match self.state {
+            State::Osc | State::OscEscape => self.pending_start,
+            // The slice ended in the one-byte gap between `ESC` and the byte that
+            // says which kind of sequence it introduces. Reported rather than
+            // ignored: a consumer told nothing is pending takes that `ESC` for
+            // output, and — worse — when the `]` arrives on the next read it sees a
+            // marker with no start offset and reads that as "the head is in an
+            // earlier chunk", which is how output ahead of a marker used to be
+            // dropped. The bytes held back here are released as output by the
+            // consumer's own carry as soon as the sequence turns out to be
+            // something it does not consume.
+            State::Escape => self.escape_start,
+            _ => return PendingMarker::None,
+        };
+        match start {
             Some(i) => PendingMarker::StartedAt(i),
             None => PendingMarker::Earlier,
         }
@@ -571,6 +603,33 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].start_offset, None);
         assert_eq!(hits[0].end_offset, 7);
+    }
+
+    #[test]
+    fn a_slice_ending_on_a_bare_esc_reports_the_esc_as_pending() {
+        // The one-byte gap: `ESC` has arrived and the byte saying what it
+        // introduces has not. Answering `None` here loses the position of a head
+        // that the *next* slice will report as `None` too, and between the two
+        // answers a consumer has no way left to tell output from marker.
+        let mut s = OscScanner::new();
+        s.feed_indexed(b"tail\x1b");
+        assert_eq!(s.pending_marker(), PendingMarker::StartedAt(4));
+
+        // And an `ESC` that turns out to introduce nothing Tervin consumes still
+        // has to release its bytes: the consumer holds them only until the kind
+        // is known.
+        s.feed_indexed(b"[0m");
+        assert_eq!(s.pending_marker(), PendingMarker::None);
+    }
+
+    #[test]
+    fn an_abandoned_escape_moves_the_pending_head_to_the_second_one() {
+        // `ESC ESC` is malformed, and the first byte is not the head of what
+        // follows. Reporting it as one would take a byte of real output for a
+        // marker.
+        let mut s = OscScanner::new();
+        s.feed_indexed(b"out\x1b\x1b");
+        assert_eq!(s.pending_marker(), PendingMarker::StartedAt(4));
     }
 
     #[test]

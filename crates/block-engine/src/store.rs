@@ -1200,6 +1200,66 @@ impl Store {
         Ok(out)
     }
 
+    /// What each runtime has sent that no adapter could classify, counted.
+    ///
+    /// Counted in SQL rather than over the Threads a session happens to have loaded.
+    /// "Per runtime" is a claim about everything this machine has recorded, and the
+    /// store is the only thing that has seen all of it — counting the in-memory
+    /// Threads would report a number that shrinks when the app restarts, which reads
+    /// as a blind spot closing rather than as a window narrowing.
+    ///
+    /// Each row carries its newest example as well as the number, because a count on
+    /// its own says only that a blind spot exists. `raw_pointer` is what makes it
+    /// answerable: the adapter stashed what the runtime actually said, and
+    /// [`Store::raw_payload`] hands it back.
+    ///
+    /// A runtime with nothing unclassified produces no row. Drawing "0" for every
+    /// installed runtime would claim Tervin has looked at everything each of them
+    /// sends, which it only knows for the ones that have sent something.
+    ///
+    /// Newest is `max(rowid)` rather than `max(ts)`: `ts` is RFC3339 text and two
+    /// runtimes need not agree on a UTC offset, so comparing it as a string can order
+    /// events by their timezone. Insertion order is what "most recently recorded"
+    /// means here, and it is what the rowid is.
+    pub fn unclassified_counts(&self) -> Result<Vec<UnclassifiedRuntime>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            // The newest example is joined back in by rowid rather than taken as a bare
+            // column beside the aggregate. SQLite would allow the latter next to a
+            // single `max()`, but that is a dialect quirk, and this query would then
+            // change meaning if a second aggregate were ever added to it.
+            r#"SELECT e.runtime_id, g.n, e.summary, e.ts, e.raw_pointer, r.redacted
+               FROM (SELECT runtime_id, count(*) AS n, max(rowid) AS newest
+                     FROM events WHERE kind = 'runtime.unclassified'
+                     GROUP BY runtime_id) AS g
+               JOIN events AS e ON e.rowid = g.newest
+               LEFT JOIN raw_payloads AS r ON r.pointer = e.raw_pointer
+               ORDER BY g.n DESC, e.runtime_id ASC"#,
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(UnclassifiedRuntime {
+                runtime_id: row.get(0)?,
+                // SQLite counts in `i64` and this side of the boundary counts in
+                // `u64`. `count(*)` is never negative, so the floor is only there so a
+                // dialect that surprised us would send a zero rather than wrap into
+                // eighteen quintillion unclassified messages.
+                count: row.get::<_, i64>(1)?.max(0) as u64,
+                newest_summary: row.get(2)?,
+                newest_ts: row.get(3)?,
+                raw_pointer: row.get(4)?,
+                // NULL here is the outer join finding no body, which is a different
+                // answer from `false`: "nothing was stored" rather than "stored
+                // whole". Only the second is safe to show as the runtime's own words.
+                raw_redacted: row.get::<_, Option<i64>>(5)?.map(|v| v != 0),
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
     /// The stored raw payload behind an event, for the "show raw" affordance.
     pub fn raw_payload(&self, pointer: &str) -> Result<Option<String>> {
         let conn = self.conn.lock();
@@ -1839,6 +1899,33 @@ pub struct FileAttribution {
     pub ts: String,
 }
 
+/// One runtime's blind spot, sized.
+///
+/// The count is the whole point of the type: an unmodelled message is already kept as
+/// `runtime.unclassified`, so the question this answers is not "is anything being
+/// dropped" but "how much, and by which runtime" — which is what turns a protocol
+/// change from a bug report into a glance.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct UnclassifiedRuntime {
+    pub runtime_id: String,
+    pub count: u64,
+    /// The newest example's summary — the adapter's own one-line description of what
+    /// it could not classify, e.g. `Unrecognised runtime message: rate_limit_event`.
+    pub newest_summary: String,
+    /// RFC3339, as stored.
+    pub newest_ts: String,
+    /// Key into `raw_payloads` for the newest example, absent when the adapter stashed
+    /// no body with it. Nothing is inspectable in that case, and saying so is the
+    /// honest row.
+    pub raw_pointer: Option<String>,
+    /// Whether the stored body had anything stripped before it was written.
+    ///
+    /// `None` means no body is stored under `raw_pointer` at all, which is not the
+    /// same as `Some(false)`: showing a payload without the mark claims it is the
+    /// runtime's message verbatim.
+    pub raw_redacted: Option<bool>,
+}
+
 /// One prompt or reply found by search.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PromptHit {
@@ -2376,6 +2463,134 @@ mod history_tests {
             .map(|a| a.path)
             .collect();
         assert_eq!(paths, vec!["/work/project/a.rs", "/work/project/b.rs"]);
+    }
+
+    /// An unmodelled message from one runtime, with the body the adapter stashed.
+    fn unclassified(runtime_id: &str, source_type: &str, body: Option<&str>) -> TervinEvent {
+        let event = TervinEvent::new(
+            AgentIdentity::new(runtime_id, runtime_id, Tier::Structured),
+            format!("Unrecognised runtime message: {source_type}"),
+            EventPayload::RuntimeUnclassified {
+                source_type: source_type.to_string(),
+            },
+        );
+        match body {
+            Some(body) => {
+                // The event's own id, which is what the adapters use: unique per event
+                // without a second counter to keep in step.
+                let pointer = event.id.to_string();
+                event.with_raw(tervin_core::RawRef {
+                    kind: format!("{runtime_id}/stream-json"),
+                    pointer,
+                    byte_len: body.len(),
+                    redacted: false,
+                })
+            }
+            None => event,
+        }
+    }
+
+    #[test]
+    fn each_runtimes_unclassified_events_are_counted_against_that_runtime() {
+        // The claim the Settings row makes. Two runtimes, different numbers, and the
+        // point is that neither number is the total: a single count would say Tervin
+        // has a blind spot without saying whose protocol moved.
+        let store = Store::open_in_memory().unwrap();
+        for source in ["rate_limit_event", "compact_boundary", "rate_limit_event"] {
+            store
+                .append_event(&unclassified("claude-code", source, Some("{}")), Some("{}"))
+                .unwrap();
+        }
+        store
+            .append_event(&unclassified("codex", "item turn.diff", None), None)
+            .unwrap();
+        // Present, classified, and therefore not a blind spot. Without this the query
+        // could be counting every event and still pass.
+        store
+            .append_event(&prompt("do the thing", 0), None)
+            .unwrap();
+
+        let rows = store.unclassified_counts().unwrap();
+        assert_eq!(
+            rows.len(),
+            2,
+            "one row per runtime, and only those: {rows:?}"
+        );
+
+        // Ordered by size, because the runtime dropping the most is the one worth
+        // looking at first.
+        assert_eq!(rows[0].runtime_id, "claude-code");
+        assert_eq!(rows[0].count, 3);
+        assert_eq!(rows[1].runtime_id, "codex");
+        assert_eq!(rows[1].count, 1);
+    }
+
+    #[test]
+    fn a_runtime_with_nothing_unclassified_produces_no_row_at_all() {
+        // The honesty half: drawing "0 unclassified" for a runtime would claim Tervin
+        // has looked at everything it sends, which it only knows for one that has sent
+        // something. Nothing to say means nothing drawn.
+        let store = Store::open_in_memory().unwrap();
+        store
+            .append_event(&prompt("do the thing", 0), None)
+            .unwrap();
+        store
+            .append_event(
+                &applied("codex", &tervin_core::ThreadId::new(), "/a.rs", 1),
+                None,
+            )
+            .unwrap();
+
+        assert!(store.unclassified_counts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_newest_unclassified_event_carries_the_body_the_runtime_actually_sent() {
+        // The count is only actionable if the payload behind it can be read, and the
+        // newest example is the one that describes the protocol as it is now. The
+        // pointer has to lead somewhere: `raw_payload` returning nothing for it would
+        // make the row's disclosure a control that does nothing.
+        let store = Store::open_in_memory().unwrap();
+        let old = unclassified("claude-code", "compact_boundary", Some(r#"{"old":true}"#));
+        let new = unclassified("claude-code", "rate_limit_event", Some(r#"{"new":true}"#));
+        store.append_event(&old, Some(r#"{"old":true}"#)).unwrap();
+        store.append_event(&new, Some(r#"{"new":true}"#)).unwrap();
+
+        let rows = store.unclassified_counts().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0].newest_summary,
+            "Unrecognised runtime message: rate_limit_event"
+        );
+        let pointer = rows[0]
+            .raw_pointer
+            .clone()
+            .expect("a stashed body has a pointer");
+        assert_eq!(
+            store.raw_payload(&pointer).unwrap().as_deref(),
+            Some(r#"{"new":true}"#)
+        );
+        assert_eq!(
+            rows[0].raw_redacted,
+            Some(false),
+            "a body that is stored whole says so, so the row can mark one that is not"
+        );
+    }
+
+    #[test]
+    fn an_unclassified_event_with_no_stored_body_says_so_rather_than_pointing_nowhere() {
+        // Not hypothetical: `pane_agents` and `tasks` both append events with no raw
+        // body. A row that offered "show raw" for one of those would open an empty
+        // sheet, and `raw_redacted` would be claiming a payload was stored intact.
+        let store = Store::open_in_memory().unwrap();
+        store
+            .append_event(&unclassified("codex", "item turn.diff", None), None)
+            .unwrap();
+
+        let rows = store.unclassified_counts().unwrap();
+        assert_eq!(rows[0].count, 1);
+        assert_eq!(rows[0].raw_pointer, None);
+        assert_eq!(rows[0].raw_redacted, None);
     }
 }
 

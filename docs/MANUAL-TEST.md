@@ -811,6 +811,25 @@ diagnostics, the search results.
       the tooltip "it was opened to run `/bin/zsh`, not a shell on this machine",
       which was untrue in both halves and argued against the one repair that would
       have worked.)*
+- [ ] **With `$SHELL` set to bash**, quit Tervin, `chsh -s /bin/bash` or launch it
+      from a bash login shell, and open a pane with ⌘T. Run `ls`: a Block forms with
+      the command text and the exit code. Then check that the pane is still the
+      login shell you asked for — `echo $PATH` matches a bash login shell started in
+      Terminal.app, and anything your `.bash_profile` exports (`echo $EDITOR`, a
+      version manager's shims) is there. *Tervin takes the `-l` off a bash launch,
+      because a login bash reads no `--init-file` and would load no hook at all, and
+      reproduces `/etc/profile` and your profile chain in the file it injects
+      instead. That the four prompt marks arrive is automated against real bash in
+      `crates/shell-integration/tests/real_shells.rs`
+      (`a_login_bash_pane_reports_all_four_prompt_marks_and_a_whole_command`), and
+      that the profile chain runs is automated there too, against a scratch `$HOME`
+      — what no test can check is **your** `.bash_profile`, which is the file most
+      likely to notice.*
+- [ ] In that same bash pane, run `shopt -q login_shell; echo $?`. It prints `1`,
+      and `echo $0` does not begin with a dash. *Stated rather than hidden: these
+      are what dropping `-l` costs, along with `~/.bash_logout` not running when the
+      pane closes. If a prompt framework of yours keys on either, this is where it
+      will show.*
 
 ### Installing the hook on a remote host
 
@@ -1684,6 +1703,22 @@ This is where a recent bug lived, so check it deliberately.
       `emacs` each write a temporary file and rename it over the original, and the
       watcher polls, so the instant where the path does not exist is one it can land
       on.*
+- [ ] **Open the built `.app` from Finder, not `pnpm app`.** `npm run app:build`, then
+      launch the bundle from Finder, the Dock or Spotlight. Settings → Agents finds
+      every agent you have installed through Homebrew, `npm -g`, MacPorts or Nix, and
+      a Thread on one starts and streams. An agent reported as "is not installed" here
+      while `which <agent>` prints a path in your terminal is the launchd-PATH bug
+      back.
+- [ ] Each agent found that way says so — "is not on the PATH Tervin itself was
+      started with … found at `/opt/homebrew/bin/…` through your login shell". That
+      sentence is the point: the same install used to be reported as missing.
+      *Manual because it needs a real bundle opened by Finder. A process started from a
+      terminal inherits that terminal's PATH, so `tauri dev` — and the e2e lane, which
+      drives the dev build — cannot reproduce the short PATH at all. What the automated
+      tests do cover is the resolution itself: `agent-runtime`'s `path` tests drive a
+      real `/bin/sh` against a real profile file and assert a binary resolves while the
+      search path handed in omits its directory. What only a real launch proves is that
+      the app is the process with the short PATH.*
 
 ## 6. Threads
 
@@ -1701,6 +1736,36 @@ collapsing of repeated events are all judgements about a real model's output.*
       filling the panel with duplicates.
 - [ ] Attach a Block to a prompt and confirm the agent actually received it.
 - [ ] `@path` in a prompt attaches that file, and nothing is sent implicitly.
+
+**A prompt typed while the agent is working.** `threadpanel.queue.dom.test.tsx` drives
+the hold and the release against a `thread_info` the test controls. What it cannot reach
+is a real turn boundary: whether the runtime's `turn_active` clears when a person would
+say the turn ended, and whether the released prompt lands as a continuation rather than
+as a second conversation. Use a runtime that refuses a second turn — ACP, Codex or the
+local endpoint, **not** Claude, which accepts a mid-turn prompt and never holds one.
+
+- [ ] While the agent is working, type a follow-up. The button reads **Hold**, not
+      **Send**, and the amber line above it carries the runtime's own reason followed by
+      Tervin's own sentence about holding the prompt. Nothing there says the agent
+      queued anything, because the agent has not been told.
+- [ ] Click it. The prompt leaves the composer and appears below as a held entry with
+      its full text. The timeline shows nothing new — the runtime has not received it.
+- [ ] Type a second follow-up and hold that too. Both are listed, in the order typed.
+- [ ] Cancel the second. It disappears and the first stays.
+- [ ] Let the turn finish. The first held prompt leaves the list and arrives in the
+      timeline as a prompt to the same Thread — not as a new Thread, and not as a
+      protocol error in the notice rail.
+- [ ] Stage a Block, hold a prompt, then stage a *different* Block while the turn runs.
+      When the held prompt goes out it carries the first Block and not the second, and
+      the second is still staged for whatever you type next.
+- [ ] Hold a prompt, then switch to another Thread. It is released while you are looking
+      elsewhere — come back and it is in the timeline, not in the list. **Nothing outside
+      that Thread's own panel says a prompt is being held**: the Deck row does not, and
+      the status rail does not. Switching away is the one place the hold is not visible,
+      and it is a known gap rather than a thing to look for.
+- [ ] Hold a prompt and then **End Thread** before the turn finishes. The held prompt is
+      dropped and the notice rail says the session ended before it could be sent, naming
+      it. It is not silently kept, and it does not reappear on the next Thread.
 
 **Two Threads, one file.** The claim worktree isolation makes, driven end to end.
 Use the testbed (`./scripts/testbed.sh`), never Tervin's own source.
@@ -2234,9 +2299,13 @@ prompt with no newline in it. What is left below needs real shells.
       were saved with; only the profile's theme and font are gone. *This is the one
       thing about a saved arrangement that goes stale without anyone touching it.*
 - [ ] Save an arrangement with a command in a pane running a shell with **no Tervin
-      hook** — `bash` with a `.bashrc` that sets `PS1` at the end, or `sh`. After
-      about five seconds a notice names the pane and prints the command, and nothing
-      was typed into the pane. *Tervin cannot see that shell's prompt, so it cannot
+      hook** — `/bin/bash` with `--norc`, or an SSH pane onto a host that has none.
+      After about five seconds a notice names the pane and prints the command, and
+      nothing was typed into the pane. *`--norc` is a shell that opens and reports
+      nothing, not one that fails to open: the injection puts `-i` after the user's
+      own flags because bash stops reading long options once it has seen a short
+      one. Automated in `real_shells.rs`'s
+      `a_bash_pane_the_user_asked_tervin_to_stay_out_of_still_starts`.* *Tervin cannot see that shell's prompt, so it cannot
       tell a `$` from `Password:` — the command is handed back rather than sent.*
 - [ ] Forget a configuration. It goes from the list and nothing open changes. Quit
       and relaunch: it is still gone, and the **last session still restores** — both
@@ -2355,6 +2424,38 @@ has made — comparing frames to a baseline is spec 22's job, deliberately after
 the redesign, because a baseline regenerated on every spec stops being a test.
 The network-off half of this section cannot be reached that way at all: the lane
 does not control your Wi-Fi.
+
+## 10c. A dim control says why, in the real webview
+
+[`docs/INDICATION.md`](./INDICATION.md) is the list of every asynchronous transition and
+what indicates it, and `ui/src/components/indication.dom.test.tsx` asserts the ones this
+sweep fixed. Section 5 of that document rests on one thing a jsdom test cannot settle: a
+browser is not obliged to open a `title` tooltip over a `disabled` element, because it
+dispatches no pointer events to one. Where that mattered the sweep moved the sentence
+into the row; where it left a `title` alone, it left it on an unverified premise, and
+these boxes are how that premise gets settled rather than inherited.
+
+**Status: not yet run.** Until someone ticks the first box, "these controls explain
+themselves" is a claim about jsdom, not about the shipped app.
+
+- [ ] Open the Notebook (§4d), leave the name field empty, and hover **New notebook**
+      with the pointer still. Either the tooltip "Type a name first." appears, or it
+      does not — write down which. That one answer decides all five `title`-only
+      controls, listed in `INDICATION.md` section 5.
+- [ ] If it does not appear: the same five controls need the sentence in the row rather
+      than in the attribute, the way the pane menu's Copy item carries "nothing
+      selected". Record it in `INDICATION.md` and change their verdict.
+- [ ] Right-click in a pane with nothing selected. **Copy** is dim and the row itself
+      reads `nothing selected` — no hover required. Select a word and right-click again:
+      the row reads `Copy` alone.
+- [ ] With a Thread that has ended, the mode picker beside the composer is dim and the
+      words `no running process to set it on` are beside it. This one is deliberately
+      not a tooltip, for the reason above.
+- [ ] Answer a permission request and watch the moment between the click and the
+      answer: the sheet reads **Recording your decision…** beside the buttons rather
+      than simply going grey. On a fast local database this is brief; the box is
+      whether the words appear at all, which reading the DOM in the inspector settles
+      if the eye cannot.
 
 ## 11. Before distributing
 

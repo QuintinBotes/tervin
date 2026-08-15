@@ -123,7 +123,10 @@ describe("the composer, after a turn ends", () => {
     const { getByTestId, queryByTestId } = render(<ThreadPanel />);
     const composer = getByTestId("thread-composer") as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: "now do the tests" } });
-    expect((getByTestId("thread-send") as HTMLButtonElement).disabled).toBe(true);
+    // Mid-turn the button holds rather than sends, which is the state that used to
+    // persist for the rest of the session — as a dead control, before it had anything
+    // to offer.
+    expect((getByTestId("thread-send") as HTMLButtonElement).textContent).toBe("Hold");
 
     // The event that ends the turn, exactly as `thread://state` delivers it.
     useWorkspace.getState().setThreadState("thr_acp", "completed");

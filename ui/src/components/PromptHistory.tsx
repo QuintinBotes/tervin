@@ -31,6 +31,16 @@ export function PromptHistory() {
   const [hits, setHits] = useState<api.PromptHit[]>([]);
   const [loading, setLoading] = useState(false);
   const [retention, setRetention] = useState<api.RetentionInfo | null>(null);
+  /**
+   * Why the retention row is missing, when it is missing because it was never read.
+   *
+   * The read used to end in `.catch(() => {})`, and the row is the only place in the
+   * product where how long agent transcripts are kept can be seen or changed — so a
+   * failed read removed the control, the current setting, and the sentence saying that
+   * Blocks are not covered by it, and said nothing. A control that disappears is the
+   * same defect as one that is dim and silent, minus the clue that it exists.
+   */
+  const [retentionUnread, setRetentionUnread] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const search = useCallback((text: string) => {
@@ -51,7 +61,13 @@ export function PromptHistory() {
   }, [query, search]);
 
   useEffect(() => {
-    void api.historyRetention().then(setRetention).catch(() => {});
+    void api
+      .historyRetention()
+      .then((info) => {
+        setRetention(info);
+        setRetentionUnread(null);
+      })
+      .catch((e) => setRetentionUnread(describeError(e)));
   }, []);
 
   async function changeRetention(days: number) {
@@ -233,6 +249,27 @@ export function PromptHistory() {
           })
         )}
       </div>
+
+      {retentionUnread && (
+        <div
+          className="col"
+          data-testid="history-retention-unread"
+          style={{
+            flex: "none",
+            padding: "var(--sp-2) var(--sp-3)",
+            borderTop: "1px solid var(--tervin-line)",
+          }}
+        >
+          {/* The setting itself is unaffected: it lives in the database and the
+              retention sweep reads it there. What failed is this panel's reading of
+              it, and saying which of the two is the whole of the difference between a
+              worried user and an informed one. */}
+          <span className="meta tone-amber" style={{ textWrap: "pretty" }}>
+            Tervin could not read how long agent history is kept, so the setting is not
+            shown here. Whatever it is set to is still in force. {retentionUnread}
+          </span>
+        </div>
+      )}
 
       {retention && (
         <div

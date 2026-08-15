@@ -398,6 +398,17 @@ impl BlockBuilder {
                 None => {
                     // The marker began in an earlier chunk; the carried bytes are
                     // its head and must not be captured.
+                    //
+                    // Nothing is dropped by advancing the cursor past it, and that
+                    // rests on a guarantee from the pump rather than on luck: a
+                    // sequence open at the start of a chunk is the first thing in
+                    // that chunk that can end, so `cursor` is still 0 here. When
+                    // the head is inside these bytes — a marker split across two
+                    // reads of one chunk — the pump reports it as `Some` instead,
+                    // and the arm above cuts at it. Before it did, this line was
+                    // discarding every byte between the cursor and the marker,
+                    // which is a command's own output going missing with nothing
+                    // said.
                     self.marker_carry.clear();
                 }
             }
@@ -906,33 +917,30 @@ fn open_spill(dir: &Path, block_id: &BlockId) -> Option<(PathBuf, File)> {
 mod tests {
     use super::*;
     use base64::Engine as _;
-    use terminal_core::{OscScanner, PositionedSignal};
+    use terminal_core::{ChunkAssembler, PositionedSignal};
 
-    /// Build a chunk the way the PTY pump does, so tests exercise the real
-    /// offset arithmetic rather than hand-written offsets.
+    /// Build a chunk with the PTY pump's own assembler, so these tests are
+    /// governed by the same offset arithmetic the product runs.
+    ///
+    /// This helper used to hand-write that arithmetic, which is why it agreed with
+    /// the pump about an answer they were both getting wrong: a marker split
+    /// across two reads of one chunk arrived with no start offset, and the `None`
+    /// arm of [`BlockBuilder::consume`] read that as "the head is in an earlier
+    /// chunk" and discarded the output in front of it.
     fn chunk(pane: &PaneId, bytes: &[u8]) -> PtyChunk {
-        let mut scanner = OscScanner::new();
-        let signals = scanner
-            .feed_indexed(bytes)
-            .into_iter()
-            .filter_map(|hit| {
-                terminal_core::signals::parse(&hit.payload).map(|signal| PositionedSignal {
-                    start: hit.start_offset,
-                    end: hit.end_offset,
-                    signal,
-                })
-            })
-            .collect();
-        PtyChunk {
-            pane_id: pane.clone(),
-            bytes: bytes.to_vec(),
-            signals,
-            pending_marker: scanner.pending_marker(),
-            mode_changes: scanner.mode_changes().to_vec(),
-            queries: Vec::new(),
-            color_scheme_updates: false,
-            alternate_screen: false,
+        chunk_from_reads(pane, &[bytes])
+    }
+
+    /// The same, from several PTY reads coalesced into one chunk.
+    ///
+    /// A read boundary falls wherever the kernel put it, so this is how a test
+    /// puts one somewhere specific — inside a marker, most of all.
+    fn chunk_from_reads(pane: &PaneId, reads: &[&[u8]]) -> PtyChunk {
+        let mut batch = ChunkAssembler::new();
+        for read in reads {
+            batch.push(read);
         }
+        batch.take(pane.clone(), false, false)
     }
 
     fn b64(s: &str) -> String {
@@ -1002,6 +1010,68 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_output_in_front_of_a_completion_mark_that_split_across_two_reads() {
+        // The read boundary lands inside `133;D`, which is where it lands whenever a
+        // command's output fills the read buffer and its completion mark arrives on
+        // the next read — so this is the burst case, not an exotic one.
+        //
+        // The bytes are identical to the single-read stream; only where the reads
+        // were cut differs. Anything but `out` here is output the pipeline saw,
+        // carried into the chunk, and then dropped on the floor.
+        let (mut b, pane) = builder();
+        let head = format!(
+            "\x1b]7373;cmd={}\x07\x1b]133;C\x07out\x1b]133",
+            b64("false")
+        );
+        let events = b.consume(&chunk_from_reads(
+            &pane,
+            &[head.as_bytes(), b";D;1\x07\x1b]133;A\x07user@host $ "],
+        ));
+        let finished = events
+            .iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(b) => Some(b),
+                _ => None,
+            })
+            .expect("no Finished event");
+
+        assert_eq!(
+            finished.output.inline,
+            b"out",
+            "output before the split marker was dropped: {:?}",
+            finished.output.inline_text()
+        );
+        assert_eq!(finished.status, BlockStatus::Failed);
+        assert!(!finished.output.inline_text().contains("user@host"));
+    }
+
+    #[test]
+    fn keeps_the_output_in_front_of_a_mark_split_between_esc_and_its_introducer() {
+        // One byte narrower than the case above, and lost the same way until the
+        // scanner learned to report a head it had seen only the `ESC` of.
+        let (mut b, pane) = builder();
+        let head = format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07out\x1b", b64("false"));
+        let events = b.consume(&chunk_from_reads(
+            &pane,
+            &[head.as_bytes(), b"]133;D;1\x07"],
+        ));
+        let finished = events
+            .iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(b) => Some(b),
+                _ => None,
+            })
+            .expect("no Finished event");
+
+        assert_eq!(
+            finished.output.inline,
+            b"out",
+            "output before the split marker was dropped: {:?}",
+            finished.output.inline_text()
+        );
+    }
+
+    #[test]
     fn ignores_output_produced_outside_a_command() {
         // A bare Enter, or the shell redrawing its prompt, must not create or
         // pollute a Block.
@@ -1016,7 +1086,7 @@ mod tests {
     fn handles_a_cycle_split_across_chunks() {
         // Real PTY reads split anywhere, including mid-escape-sequence.
         let (mut b, pane) = builder();
-        let mut scanner = OscScanner::new();
+        let mut batch = ChunkAssembler::new();
         let full = format!(
             "\x1b]7373;cmd={}\x07\x1b]133;C\x07part-one part-two\x1b]133;D;0\x07",
             b64("ls -la")
@@ -1027,27 +1097,8 @@ mod tests {
         let split = bytes.len() - 5;
         let mut all_events = Vec::new();
         for piece in [&bytes[..split], &bytes[split..]] {
-            let signals = scanner
-                .feed_indexed(piece)
-                .into_iter()
-                .filter_map(|hit| {
-                    terminal_core::signals::parse(&hit.payload).map(|signal| PositionedSignal {
-                        start: hit.start_offset,
-                        end: hit.end_offset,
-                        signal,
-                    })
-                })
-                .collect();
-            all_events.extend(b.consume(&PtyChunk {
-                pane_id: pane.clone(),
-                bytes: piece.to_vec(),
-                signals,
-                pending_marker: scanner.pending_marker(),
-                mode_changes: scanner.mode_changes().to_vec(),
-                queries: Vec::new(),
-                color_scheme_updates: false,
-                alternate_screen: false,
-            }));
+            batch.push(piece);
+            all_events.extend(b.consume(&batch.take(pane.clone(), false, false)));
         }
 
         let finished = all_events

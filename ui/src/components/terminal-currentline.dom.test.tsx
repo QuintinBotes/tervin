@@ -184,9 +184,9 @@ describe("Reading the current command line", () => {
 
   it("answers_nothing_until_the_shell_reports_a_prompt", async () => {
     await openPane();
-    // A shell that draws a prompt and never sends OSC 133;B — bash whose rc files set
-    // `PS1` after Tervin's hook appended the marker to it — leaves this pane in exactly
-    // this state for its whole life. Null says so; `""` would claim an empty prompt.
+    // A shell that draws a prompt and never sends OSC 133;B — a pane opened on `ssh`,
+    // or on a shell whose hook was declined — stays in exactly this state for its whole
+    // life. Null says so; `""` would claim an empty prompt.
     output(PROMPT);
     await waitFor(() => expect(currentLine(PANE)).toBeNull());
   });

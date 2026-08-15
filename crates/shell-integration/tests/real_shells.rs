@@ -218,6 +218,21 @@ impl Observed {
 /// redraws: nushell and PowerShell both re-render the line, and input that
 /// arrives mid-startup is echoed into a prompt that is then thrown away.
 fn observe(shell: Shell, program: &Path, args: &[&str], command: &str) -> Observed {
+    observe_with_env(shell, program, args, command, &[])
+}
+
+/// The same, in a pane that carries `extra_env` on top of the injection's own.
+///
+/// Applied after it, so the last assignment wins. It exists for the tests that
+/// stand a scratch directory in for the user's `$HOME`, which is the only way to
+/// claim that a startup file was read on a machine whose own copy may be empty.
+fn observe_with_env(
+    shell: Shell,
+    program: &Path,
+    args: &[&str],
+    command: &str,
+    extra_env: &[(&str, String)],
+) -> Observed {
     // Nothing to drain: the question every caller of this asks is about the one command
     // it typed, and the prompt after it is the end of the answer.
     observe_written(
@@ -226,6 +241,7 @@ fn observe(shell: Shell, program: &Path, args: &[&str], command: &str) -> Observ
         args,
         &format!("{command}\r"),
         Duration::ZERO,
+        extra_env,
     )
 }
 
@@ -242,9 +258,15 @@ fn observe_written(
     args: &[&str],
     written: &str,
     drain: Duration,
+    extra_env: &[(&str, String)],
 ) -> Observed {
     let scratch = Scratch::new(shell.name());
-    let injection = prepare_injection(shell, &scratch.0, InjectionMode::Automatic);
+    let injection = prepare_injection(
+        shell,
+        &program.display().to_string(),
+        &scratch.0,
+        InjectionMode::Automatic,
+    );
     assert!(
         injection.unavailable.is_none(),
         "{} injection unavailable: {:?}",
@@ -257,13 +279,16 @@ fn observe_written(
     let mut config = PtyConfig::command(
         pane,
         program.display().to_string(),
-        // Through `apply_args`, exactly as a pane does — the ordering is the
-        // thing being exercised, so reproducing it by hand here would test a
-        // different launch from the one that ships.
+        // Through `apply_args`, exactly as a pane does — the ordering and the
+        // removals are the thing being exercised, so reproducing them by hand
+        // here would test a different launch from the one that ships.
         injection.apply_args(&shell_args),
         Some(std::env::temp_dir().display().to_string()),
     );
     config.env.extend(injection.env.clone());
+    config
+        .env
+        .extend(extra_env.iter().map(|(k, v)| ((*k).to_string(), v.clone())));
     config.cols = 100;
     config.rows = 30;
 
@@ -455,7 +480,12 @@ fn observe_nested(
     extra_env: &[(&str, String)],
 ) -> Nested {
     let scratch = Scratch::new(shell.name());
-    let injection = prepare_injection(shell, &scratch.0, InjectionMode::Automatic);
+    let injection = prepare_injection(
+        shell,
+        &program.display().to_string(),
+        &scratch.0,
+        InjectionMode::Automatic,
+    );
     assert!(
         injection.unavailable.is_none(),
         "{} injection unavailable: {:?}",
@@ -825,6 +855,212 @@ fn a_bash_started_as_sh_loads_the_hook_and_reports_a_whole_command() {
     );
 }
 
+#[test]
+fn a_login_bash_pane_reports_all_four_prompt_marks_and_a_whole_command() {
+    // The launch every bash pane actually gets. `PtyConfig::login_shell` gives
+    // each one `-l`, and for the whole life of this project that was concatenated
+    // in front of the injection to produce `bash --init-file W -i -l` — an
+    // argument list in which bash reads no init file at all, because it reads
+    // neither `--init-file` nor `--rcfile` when it is a login shell.
+    //
+    // Measured before the repair, on this machine, against bash 3.2.57 and
+    // 5.3.15: that list produced zero `133;A`, zero `133;B`, zero `133;C` and
+    // zero `133;D`. Not a degraded pane — a pane with no shell integration of any
+    // kind, while the Connections panel reported bash as a shell Tervin reports
+    // from in full. All four marks are asserted here rather than just the one a
+    // Block needs, because each of them is a separate feature: `133;A` and
+    // `133;B` bracket the prompt the UI reads the typed line out of, `133;C`
+    // opens the Block, and `133;D` carries the exit status.
+    //
+    // Goes through `apply_args` deliberately: the removal is the repair, and a
+    // test that built the list by hand would be checking a launch nothing ships.
+    let Some(bash) = find(&["bash"]) else {
+        eprintln!("skipping: bash is not installed");
+        return;
+    };
+
+    let observed = observe(Shell::Bash, &bash, &["-l"], "echo tervin-bash-login-marker");
+
+    for (mark, signal) in [
+        ("133;A", ShellSignal::PromptStart),
+        ("133;B", ShellSignal::PromptEnd),
+        ("133;C", ShellSignal::CommandExecuted),
+    ] {
+        assert!(
+            observed.has(&signal),
+            "a login bash never sent {mark}, so the hook did not load. Output was:\n{}",
+            observed.text
+        );
+    }
+    assert_eq!(
+        observed.exit_codes_after_typing(),
+        vec![Some(0)],
+        "a login bash did not report exactly one successful 133;D. Output was:\n{}",
+        observed.text
+    );
+
+    // The exact line rather than a prefix: the bash hook prefers the history
+    // entry over `$BASH_COMMAND` so a pipeline is not reported as its first stage,
+    // and a pane whose login files disabled history would silently lose that.
+    assert_eq!(
+        observed.reported_commands_after_typing(),
+        vec!["echo tervin-bash-login-marker".to_string()],
+        "a login bash reported the wrong command lines. Output was:\n{}",
+        observed.text
+    );
+    assert!(
+        !observed.reported_cwds().is_empty(),
+        "a login bash never reported a working directory. Output was:\n{}",
+        observed.text
+    );
+    // The claim above would be vacuous if the shell had reported marks for a
+    // command it never ran.
+    assert!(
+        observed.text.contains("tervin-bash-login-marker"),
+        "the command never ran, so nothing above says anything. Output was:\n{}",
+        observed.text
+    );
+}
+
+#[test]
+fn a_login_bash_pane_still_reads_the_startup_files_the_flag_it_lost_would_have() {
+    // The other half of taking `-l` over, and the quieter defect if it is wrong:
+    // a pane that loads the hook but skips `.bash_profile` has lost the user's
+    // PATH, their version manager and their prompt, and nothing about it looks
+    // broken until something is not on PATH.
+    //
+    // A scratch `$HOME` rather than the contributor's, for the reason the nested
+    // zsh test uses one: a machine whose real `.bash_profile` is empty would let
+    // a wrapper that read nothing at all pass this.
+    let Some(bash) = find(&["bash"]) else {
+        eprintln!("skipping: bash is not installed");
+        return;
+    };
+
+    let home = Scratch::new("bash-login-home");
+    std::fs::write(
+        home.0.join(".bash_profile"),
+        "echo TERVIN_PROFILE_RAN\nexport TERVIN_FROM_PROFILE=yes\n",
+    )
+    .expect("could not write a .bash_profile");
+    // A login bash does not read `.bashrc`, and neither may the wrapper: on the
+    // common machine whose `.bash_profile` sources it, reading it here as well
+    // would run the user's PATH edits and PROMPT_COMMAND chain twice.
+    std::fs::write(home.0.join(".bashrc"), "echo TERVIN_BASHRC_RAN\n")
+        .expect("could not write a .bashrc");
+
+    let observed = observe_with_env(
+        Shell::Bash,
+        &bash,
+        &["-l"],
+        "echo from-profile=$TERVIN_FROM_PROFILE",
+        &[("HOME", home.0.display().to_string())],
+    );
+
+    assert!(
+        observed.text.contains("TERVIN_PROFILE_RAN"),
+        "the wrapper did not read .bash_profile, so the pane lost what `-l` gave it. \
+         Output was:\n{}",
+        observed.text
+    );
+    assert!(
+        observed.text.contains("from-profile=yes"),
+        "the profile ran but its environment did not reach the prompt. Output was:\n{}",
+        observed.text
+    );
+    assert!(
+        !observed.text.contains("TERVIN_BASHRC_RAN"),
+        "the login wrapper read .bashrc, which a login bash does not — on a machine whose \
+         .bash_profile sources it, everything in it now runs twice. Output was:\n{}",
+        observed.text
+    );
+}
+
+#[test]
+fn a_bash_pane_the_user_asked_tervin_to_stay_out_of_still_starts() {
+    // `--norc` is how someone asks for a shell with no hook in it, and it is what
+    // MANUAL-TEST hands a reader as that escape hatch. Injecting in front of it
+    // produced `bash --init-file W -i --norc`, and bash stops accepting long
+    // options once it has seen a short one — so the pane did not open a shell
+    // without integration, it printed `--: invalid option` and a usage dump and
+    // died. Measured against 3.2.57 and 5.3.15.
+    //
+    // Two claims, and both are needed: the shell runs, and Tervin stayed out of it.
+    let Some(bash) = find(&["bash"]) else {
+        eprintln!("skipping: bash is not installed");
+        return;
+    };
+
+    let scratch = Scratch::new("bash-norc");
+    let injection = prepare_injection(
+        Shell::Bash,
+        &bash.display().to_string(),
+        &scratch.0,
+        InjectionMode::Automatic,
+    );
+
+    let mut config = PtyConfig::command(
+        PaneId::new(),
+        bash.display().to_string(),
+        injection.apply_args(&["--norc".to_string()]),
+        Some(std::env::temp_dir().display().to_string()),
+    );
+    config.env.extend(injection.env.clone());
+    config.cols = 100;
+    config.rows = 30;
+
+    let (tx, rx) = mpsc::channel::<PtyEvent>();
+    let session = PtySession::spawn(
+        config,
+        Arc::new(move |event: PtyEvent| {
+            let _ = tx.send(event);
+        }),
+    )
+    .expect("could not open a pty");
+
+    // No marker to wait for — that absence is half the subject — so this waits on
+    // the shell's own behaviour, exactly as the nested observations do.
+    let mut text = String::new();
+    let mut signals: Vec<ShellSignal> = Vec::new();
+    let mut typed = false;
+    let deadline = Instant::now() + TIMEOUT;
+    while Instant::now() < deadline {
+        match rx.recv_timeout(NESTED_QUIET) {
+            Ok(PtyEvent::Chunk(chunk)) => {
+                text.push_str(&String::from_utf8_lossy(&chunk.bytes));
+                signals.extend(chunk.signals.iter().map(|s| s.signal.clone()));
+                answer_queries(&session, &chunk.bytes);
+            }
+            Ok(PtyEvent::Exited { .. }) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) if !typed => {
+                typed = true;
+                session
+                    .write(b"echo tervin-norc-marker\r")
+                    .expect("could not write the command");
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => break,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    let _ = session.kill();
+
+    assert!(
+        !text.contains("invalid option"),
+        "bash refused the argument list Tervin built, so the pane is a usage dump \
+         rather than a shell. Output was:\n{text}"
+    );
+    assert!(
+        text.contains("tervin-norc-marker"),
+        "the shell never ran the command, so it is not reading input. Output was:\n{text}"
+    );
+    // And the request was honoured rather than worked around.
+    assert!(
+        signals.is_empty(),
+        "a pane launched with --norc reported {signals:?}, so Tervin loaded a hook \
+         into a shell that asked it not to. Output was:\n{text}"
+    );
+}
+
 /// How long to keep reading after the prompt that closes a pasted submission.
 ///
 /// The failure being measured is a paste that turned into *two* commands, and the second
@@ -850,6 +1086,7 @@ fn observe_pasted(shell: Shell, program: &Path, args: &[&str]) -> Option<Observe
         args,
         &format!("\x1b[200~{TWO_LINES}\x1b[201~\r"),
         PASTE_DRAIN,
+        &[],
     );
     // DECSET 2004, written by the line editor itself. xterm.js reads the same bytes and
     // answers `term.modes.bracketedPasteMode` from them, which is what the UI asks.
@@ -998,7 +1235,12 @@ fn nushell_integration_survives_the_users_own_pre_execution_hook() {
     std::fs::write(config_dir.join("env.nu"), "").expect("could not write a nushell env");
 
     let scratch = Scratch::new("nu-inject");
-    let injection = prepare_injection(Shell::Nushell, &scratch.0, InjectionMode::Automatic);
+    let injection = prepare_injection(
+        Shell::Nushell,
+        &nu.display().to_string(),
+        &scratch.0,
+        InjectionMode::Automatic,
+    );
     assert!(injection.unavailable.is_none());
 
     let pane = PaneId::new();

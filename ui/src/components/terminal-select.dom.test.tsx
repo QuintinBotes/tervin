@@ -339,3 +339,48 @@ describe("sending a selection from a pane to an agent", () => {
     expect(queryByRole("menuitem", { name: "Send selection to agent" })).toBeNull();
   });
 });
+
+/**
+ * The one item in this menu that is ever drawn dim.
+ *
+ * "Silent disabled controls" is an instant reject in `docs/DESIGN.md`, and Copy was
+ * one: right-clicking does not clear a selection, so a reader with nothing selected got
+ * a dim row and no account of what would make it live. Recorded as §5 of
+ * `docs/INDICATION.md`.
+ *
+ * The reason is drawn *in the row* rather than left to a `title`, and that is the part
+ * worth asserting: a browser does not show a tooltip over a disabled control at all —
+ * hit-testing skips it — so the one reader who needs the sentence is the one reader a
+ * `title` cannot reach.
+ */
+describe("the Copy item in the pane menu", () => {
+  it("says_why_it_is_dim_rather_than_being_a_silent_disabled_control", async () => {
+    const { container, getByRole } = await openPaneShowing(LINE);
+
+    fireEvent.contextMenu(container.querySelector(".terminal-surface")!, cellCentre(0));
+
+    const copy = getByRole("menuitem", { name: /^Copy/ }) as HTMLButtonElement;
+    expect(copy.disabled).toBe(true);
+    // In the row's own text, so it survives a pointer that never hovers and a reader
+    // who never waits for a tooltip.
+    expect(copy.textContent).toContain("nothing selected");
+  });
+
+  it("carries_no_note_once_there_is_something_to_copy", async () => {
+    const { container, getByRole } = await openPaneShowing(LINE);
+
+    optionClick(container, LINE.indexOf("main"));
+    expect(selectionInPane(PANE)).toBe("src/main.rs:42:8");
+
+    fireEvent.contextMenu(
+      container.querySelector(".terminal-surface")!,
+      cellCentre(LINE.indexOf("main")),
+    );
+
+    const copy = getByRole("menuitem", { name: /^Copy/ }) as HTMLButtonElement;
+    expect(copy.disabled).toBe(false);
+    // The other half. A row that always carries an explanation is a row nobody reads,
+    // which is how a real one gets missed.
+    expect(copy.textContent).toBe("Copy");
+  });
+});

@@ -18,6 +18,8 @@
 //!   llama.cpp). Conversational, not agentic: they answer and cannot act.
 //! - [`mcp`] — MCP servers Tervin supplies to ACP agents, which have no config of
 //!   their own to read.
+//! - [`path`] — the one PATH resolution, shared by every lookup and every spawn.
+//!   A `.app` launched from Finder has launchd's PATH, not the user's.
 //! - [`profile`] — multiple installs or accounts of the same runtime.
 //! - [`registry`] — discovery across adapters and generic agents.
 
@@ -46,6 +48,7 @@ pub mod handoff;
 pub mod instructions;
 pub mod local;
 pub mod mcp;
+pub mod path;
 pub mod profile;
 pub mod registry;
 pub mod runtime;
@@ -60,6 +63,7 @@ pub use instructions::{
 };
 pub use local::{known_local_endpoints, LocalEndpoint, LocalModelRuntime};
 pub use mcp::{McpConfig, McpServer};
+pub use path::{resolve_in, Located};
 pub use profile::{AgentProfile, ImportCandidate, ProfileConfig};
 pub use registry::{RuntimeRegistry, GENERIC_AGENTS};
 pub use runtime::{
@@ -67,20 +71,3 @@ pub use runtime::{
     LaunchChoice, LaunchConfig, LaunchOptions, LaunchedSession, PermissionArbiter, PermissionState,
     RuntimeError, SessionMetadata,
 };
-
-/// Resolve a binary on `PATH`.
-///
-/// Shared by discovery and profiles so both answer "where does this come from"
-/// the same way.
-pub(crate) fn which(binary: &str) -> Option<String> {
-    if binary.contains('/') {
-        return std::path::Path::new(binary)
-            .exists()
-            .then(|| binary.to_string());
-    }
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(binary))
-        .find(|candidate| candidate.is_file())
-        .map(|p| p.display().to_string())
-}

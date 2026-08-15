@@ -132,7 +132,11 @@ impl AgentRuntime for CodexRuntime {
 
     async fn discover(&self) -> Discovery {
         let mut notes = Vec::new();
-        let output = Command::new(DEFAULT_BINARY)
+        let located = crate::path::locate(DEFAULT_BINARY);
+        // The resolved path when there is one, and the bare name when there is not:
+        // an unresolvable name still has to reach the OS so the failure is `NotFound`.
+        let program = crate::path::spawn_name(DEFAULT_BINARY);
+        let output = Command::new(&program)
             .arg("--version")
             .stdin(Stdio::null())
             .output()
@@ -155,10 +159,18 @@ impl AgentRuntime for CodexRuntime {
             Err(_) => (false, None),
         };
 
+        // `Located` owns the wording: whether Codex is absent, or installed somewhere
+        // this process's PATH does not reach, or unknown because the login shell would
+        // not answer, are three different things to tell the reader. Withheld when the
+        // version probe contradicts it: a binary that answered `--version` is
+        // installed, whatever the search concluded.
+        if located.path().is_some() || !available {
+            if let Some(note) = located.note(DEFAULT_BINARY) {
+                notes.push(note);
+            }
+        }
         if !available {
-            notes.push(
-                "Codex is not on PATH. Install it with `npm i -g @openai/codex`.".to_string(),
-            );
+            notes.push("Install it with `npm i -g @openai/codex`.".to_string());
         } else {
             notes.push(
                 "Tervin reads Codex but cannot gate it: `codex exec` has no approval request to answer. Codex's own sandbox decides what runs."
@@ -171,7 +183,7 @@ impl AgentRuntime for CodexRuntime {
             display_name: "Codex".to_string(),
             available,
             version: version.clone(),
-            path: which(DEFAULT_BINARY).await,
+            path: located.path().map(|p| p.display().to_string()),
             notes,
             capabilities: codex_capabilities(),
         }
@@ -198,6 +210,12 @@ async fn start(config: LaunchConfig, resume: Option<String>) -> Result<LaunchedS
         .clone()
         .filter(|b| !b.trim().is_empty())
         .unwrap_or_else(|| DEFAULT_BINARY.to_string());
+    // Resolved once, here, rather than on each turn: every turn is a fresh
+    // `codex exec`, and a `.app` launched from Finder has launchd's PATH, which
+    // reaches no npm-global or Homebrew directory. Against the profile's `PATH`
+    // when it sets one, so pinning an install selects it rather than only being
+    // handed to the process Tervin had already chosen.
+    let binary = crate::path::spawn_name_for(&binary, &config.env);
 
     let session = Arc::new(CodexSession {
         binary,
@@ -534,22 +552,6 @@ impl AgentSession for CodexHandle {
         self.inner.state.lock().running = false;
         Ok(())
     }
-}
-
-/// Where a binary is, for the Bridge panel. `None` when it is not on PATH.
-async fn which(binary: &str) -> Option<String> {
-    let out = Command::new("/usr/bin/env")
-        .arg("which")
-        .arg(binary)
-        .stdin(Stdio::null())
-        .output()
-        .await
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    Some(path).filter(|p| !p.is_empty())
 }
 
 #[cfg(test)]

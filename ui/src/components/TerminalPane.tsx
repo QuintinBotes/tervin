@@ -41,10 +41,13 @@
  *
  * That reads exactly one row. A command continued with `\` or held open by an
  * unclosed quote spans several, and `currentLine` answers null for it rather than
- * returning the fragment under the cursor. A shell that never sends 133;B — bash,
- * whenever the user's rc files set `PS1` after Tervin's hook appended the marker to
- * it — has no recorded position at all, and answers null for the life of the pane.
- * Both are limitations to state, not to guess around.
+ * returning the fragment under the cursor. A shell that never sends 133;B has no
+ * recorded position at all and answers null for the life of the pane — a pane opened
+ * on `ssh`, or on a shell whose hook was declined, is where that happens. It used to
+ * be claimed of bash as well, on the theory that the user's rc files set `PS1` after
+ * the hook appended the marker to it; that was never the reason, and bash reports
+ * 133;B like every other injected shell. Both remaining cases are limitations to
+ * state, not to guess around.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -323,9 +326,8 @@ const BELL_TONE_SECONDS = 0.09;
  * cache being rebuilt — regularly takes a second or two to draw its first prompt, and a
  * cold machine takes longer, so anything under a few seconds would report a shell that
  * was simply slow. Five seconds is well past that, which makes a prompt that has not
- * arrived by then a shell that does not report one at all: bash whose rc files set
- * `PS1` after Tervin's hook appended the marker to it, or a program started in place of
- * a shell.
+ * arrived by then a shell that does not report one at all: a pane opened on `ssh`, a
+ * shell whose hook was declined, or a program started in place of a shell.
  *
  * It is a deadline for *reporting*, never for writing. What happens on expiry is a
  * sentence naming the command, because typing it blind is the one outcome that could
@@ -3579,10 +3581,20 @@ function ContextMenu({
   onClose: () => void;
 }) {
   const s = useWorkspace();
-  const items: { label: string; run: () => void; disabled?: boolean }[] = [
+  const items: {
+    label: string;
+    run: () => void;
+    disabled?: boolean;
+    /** Why a row is dim, on the row. A dim row with no reason is an instant reject. */
+    note?: string;
+  }[] = [
     {
       label: "Copy",
       disabled: !state.selection,
+      // The one reason it is ever dim, and it is not obvious from the menu: the
+      // right-click that opened this did not clear the selection, so a reader who has
+      // nothing selected sees a dim Copy and no account of what would make it live.
+      note: !state.selection ? "nothing selected" : undefined,
       run: () => {
         noteClipboardText(state.selection);
         void navigator.clipboard.writeText(state.selection);
@@ -3669,12 +3681,21 @@ function ContextMenu({
             width: "100%",
             height: 26,
             padding: "0 var(--sp-6)",
+            gap: "var(--sp-2)",
             fontSize: "var(--text-control)",
             color: item.disabled ? "var(--tervin-dim)" : "var(--tervin-ink)",
             textAlign: "left",
           }}
         >
-          {item.label}
+          <span className="grow truncate">{item.label}</span>
+          {/* Drawn in the row rather than left to the `title`, which a browser does not
+              show over a disabled control at all: hit-testing skips it, so the one
+              reader who needs the sentence is the one reader who cannot reach it. */}
+          {item.note && (
+            <span className="meta truncate" data-testid="pane-menu-note" style={{ flex: "none" }}>
+              {item.note}
+            </span>
+          )}
         </button>
       ))}
     </div>

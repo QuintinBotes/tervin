@@ -192,12 +192,16 @@ impl RuntimeRegistry {
 
 /// Discover a generic agent by looking for its binary.
 pub async fn discover_generic(agent: GenericAgent) -> Discovery {
-    let path = crate::which(agent.binary);
+    let located = crate::path::locate(agent.binary);
+    let path = located.path().map(|p| p.display().to_string());
     let available = path.is_some();
 
     let mut notes = vec![agent.note.to_string()];
-    if !available {
-        notes.insert(0, format!("`{}` was not found on PATH.", agent.binary));
+    // First, because it is the sentence that decides whether the rest is worth
+    // reading. `Located` owns the wording: "not installed", "installed where Tervin
+    // cannot see it" and "could not check" are three different asks of the reader.
+    if let Some(note) = located.note(agent.binary) {
+        notes.insert(0, note);
     }
 
     Discovery {
@@ -262,7 +266,14 @@ mod tests {
         let found = discover_generic(GENERIC_AGENTS[0]).await;
         assert!(!found.notes.is_empty());
         if !found.available {
-            assert!(found.notes[0].contains("not found on PATH"));
+            // Either "not installed" or "Tervin could not read your login shell's
+            // PATH" — never a bare "not found on PATH", which blamed the user for a
+            // directory Tervin had not looked in.
+            assert!(
+                found.notes[0].contains("not installed") || found.notes[0].contains("cannot tell"),
+                "{}",
+                found.notes[0]
+            );
         }
     }
 

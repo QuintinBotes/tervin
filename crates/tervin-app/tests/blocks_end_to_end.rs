@@ -40,17 +40,6 @@ use tervin_core::{PaneId, SessionId};
 /// read as data.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-/// How long after `133;A` to treat a shell that sends **no** `133;B` as ready.
-///
-/// Offered only to a shell whose injection cannot produce the exact marker, which
-/// here means bash and not zsh. That distinction is load-bearing rather than tidy:
-/// zsh writes `133;A` from the prompt expansion and `133;B` from the line editor's
-/// init hook, and it is the line editor that flushes already-typed input. Accepting
-/// `133;A` plus three hundred milliseconds for zsh is the same bet a fixed sleep
-/// was, placed three hundred milliseconds later — and on a loaded machine the gap
-/// between the two markers is exactly what stretches.
-const PROMPT_SETTLE: Duration = Duration::from_millis(300);
-
 /// What waiting for a prompt established.
 ///
 /// These three were one `bool`, and collapsing them is what made this file flaky:
@@ -152,13 +141,14 @@ fn injected_shell(shell_program: &str, shell: Shell) -> Injected {
 /// The same, with somewhere other than `$HOME` standing in for the user's own zsh
 /// configuration.
 ///
-/// Every test but one leaves this alone, because sourcing the real rc files is
-/// half of what they claim: injection has to survive a machine with oh-my-zsh on
-/// it. The exception is the nested-shell test, whose subject is what a *second*
-/// shell in the pane inherits — and on a contributor whose own `.zshrc` sources
-/// the hook, a nested zsh legitimately keeps reporting, so the loss it asserts
-/// would not exist there and the test would be asserting the machine rather than
-/// the product.
+/// Most tests leave this alone, because sourcing the real rc files is half of
+/// what they claim: injection has to survive a machine with oh-my-zsh on it. The
+/// exceptions are the two nested-shell tests, whose subject is what a *second*
+/// shell in the pane inherits — on a contributor whose own `.zshrc` sources the
+/// hook, a nested zsh legitimately keeps reporting, so the loss they assert would
+/// not exist there and they would be asserting the machine rather than the
+/// product — and the burst test, whose subject is byte-for-byte capture and which
+/// anything a user's `preexec` prints would land inside.
 fn injected_shell_in(
     shell_program: &str,
     shell: Shell,
@@ -167,8 +157,12 @@ fn injected_shell_in(
     let scratch = Scratch::new("inject");
     let spill = Scratch::new("spill");
 
-    let injection =
-        shell_integration::prepare_injection(shell, scratch.path(), InjectionMode::Automatic);
+    let injection = shell_integration::prepare_injection(
+        shell,
+        shell_program,
+        scratch.path(),
+        InjectionMode::Automatic,
+    );
     assert!(
         injection.unavailable.is_none(),
         "injection unavailable: {:?}",
@@ -183,10 +177,11 @@ fn injected_shell_in(
         vec!["-l".to_string()],
         Some(std::env::temp_dir().display().to_string()),
     );
-    // Injection arguments come first: `--init-file` has to precede the shell's own.
-    let mut args = injection.args.clone();
-    args.extend(config.args.clone());
-    config.args = args;
+    // Through `apply_args`, exactly as `pty_spawn` does. Building the list here
+    // instead is what hid the bash defect for the whole life of this file: the
+    // obvious concatenation produces `bash --init-file W -i -l`, and a login bash
+    // reads no init file at all, so the wrapper never ran and no Block ever formed.
+    config.args = injection.apply_args(&config.args);
     config.env.extend(injection.env.clone());
     // After the injection's own value, because the last assignment wins and this is
     // the override.
@@ -244,14 +239,13 @@ fn blocks_from(shell_program: &str, shell: Shell, commands: &[&str]) -> Vec<bloc
     // run then reports an empty Block list — an accusation against the pipeline for
     // something the harness did.
     //
-    // The exact marker is demanded wherever it exists. `133;B` is the shell saying
-    // it is reading; `133;A` only says it has begun drawing, and for zsh the gap
-    // between them is the window in which input is discarded. bash never sends
-    // `133;B` in this configuration, so it is the one shell allowed the weaker
-    // signal — see [`PROMPT_SETTLE`].
-    let settle_on_start = !matches!(shell, Shell::Zsh);
-
-    let mut ready = wait_for_prompt(&rx, &mut builder, &mut finished, settle_on_start);
+    // The exact marker, from every shell. `133;B` is the shell saying it is
+    // reading; `133;A` only says it has begun drawing, and the gap between them is
+    // the window in which typed input is discarded. bash used to be given the
+    // weaker signal plus a settling delay, on the belief that it could not send
+    // `133;B` — it can, and the reason it was not sending one is the reason this
+    // file now builds its argument list through `apply_args`.
+    let mut ready = wait_for_prompt(&rx, &mut builder, &mut finished);
     let mut typed = 0usize;
     for command in commands {
         if !matches!(ready, Ready::Prompt) {
@@ -259,7 +253,7 @@ fn blocks_from(shell_program: &str, shell: Shell, commands: &[&str]) -> Vec<bloc
         }
         session.write(command.as_bytes()).expect("write failed");
         typed += 1;
-        ready = wait_for_prompt(&rx, &mut builder, &mut finished, settle_on_start);
+        ready = wait_for_prompt(&rx, &mut builder, &mut finished);
     }
 
     // Said out loud rather than folded into whichever assertion fails next. The
@@ -319,38 +313,32 @@ fn blocks_from(shell_program: &str, shell: Shell, commands: &[&str]) -> Vec<bloc
 /// reported it as a command that "did not survive the round trip", which points at
 /// the marker pipeline rather than at the clock.
 ///
-/// `PromptEnd` is OSC 133;B, which zsh's injected integration emits once the prompt
+/// `PromptEnd` is OSC 133;B, which the injected integration emits once the prompt
 /// is drawn and the shell is ready to read. Waiting for it is exact: measured here
 /// at 485ms for the first prompt and 17ms for later ones, against a 1200ms guess.
 ///
-/// Bash never sends it in this configuration. It is a login shell, and the marker
-/// is appended to `PS1` by the injected rc file, so anything that sets `PS1`
-/// afterwards drops it. Its `133;A` still arrives, so that plus a short settle is
-/// what bash gets. Worth knowing beyond this test: any feature keyed on `PromptEnd`
-/// is not getting one from bash.
+/// Both shells send it, which was not always believed. This file used to record
+/// that "bash never sends it in this configuration — the marker is appended to
+/// `PS1` and anything setting `PS1` afterwards drops it", and let bash through on
+/// `133;A` plus a settle instead. `PS1` was never the reason: `--init-file` was
+/// ignored outright, because the pane's argument list ended in `-l` and a login
+/// bash reads no init file. With the flag taken over, a bash pane sends `133;B`
+/// like every other shell and nothing here needs a weaker signal.
 fn wait_for_prompt(
     rx: &mpsc::Receiver<PtyEvent>,
     builder: &mut BlockBuilder,
     finished: &mut Vec<block_engine::Block>,
-    settle_on_start: bool,
 ) -> Ready {
     let deadline = Instant::now() + TIMEOUT;
-    let mut prompt_started: Option<Instant> = None;
 
     while Instant::now() < deadline {
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(PtyEvent::Chunk(chunk)) => {
-                let mut ready = false;
-                for positioned in &chunk.signals {
-                    match positioned.signal {
-                        // Definitive: the prompt is drawn and the shell is reading.
-                        ShellSignal::PromptEnd => ready = true,
-                        ShellSignal::PromptStart => {
-                            prompt_started.get_or_insert_with(Instant::now);
-                        }
-                        _ => {}
-                    }
-                }
+                // Definitive: the prompt is drawn and the shell is reading.
+                let ready = chunk
+                    .signals
+                    .iter()
+                    .any(|positioned| positioned.signal == ShellSignal::PromptEnd);
                 for event in builder.consume(&chunk) {
                     if let BlockEvent::Finished(block) = event {
                         finished.push(block);
@@ -363,13 +351,6 @@ fn wait_for_prompt(
             Ok(PtyEvent::Exited { .. }) => return Ready::Gone,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return Ready::Gone,
-        }
-
-        // A shell that announced a prompt but sends no `133;B` still told us
-        // something. Take it, once it has had a moment to finish drawing — and only
-        // from a shell that has no `133;B` to give.
-        if settle_on_start && prompt_started.is_some_and(|t| t.elapsed() >= PROMPT_SETTLE) {
-            return Ready::Prompt;
         }
     }
     Ready::Unknown
@@ -458,7 +439,7 @@ fn a_command_that_has_not_finished_is_announced_as_started_and_left_open() {
     let mut finished: Vec<block_engine::Block> = Vec::new();
     assert!(
         matches!(
-            wait_for_prompt(&rx, &mut builder, &mut finished, false),
+            wait_for_prompt(&rx, &mut builder, &mut finished),
             Ready::Prompt
         ),
         "zsh never reported a prompt; nothing was typed"
@@ -573,7 +554,7 @@ fn a_title_a_real_shell_prints_reaches_the_pane_as_an_event() {
     let mut finished: Vec<block_engine::Block> = Vec::new();
     assert!(
         matches!(
-            wait_for_prompt(&rx, &mut builder, &mut finished, false),
+            wait_for_prompt(&rx, &mut builder, &mut finished),
             Ready::Prompt
         ),
         "zsh never reported a prompt; nothing was typed"
@@ -723,20 +704,32 @@ fn parsed_structure_is_attached_to_the_block() {
 fn an_unconfigured_bash_produces_blocks_after_injection() {
     // bash uses a different mechanism entirely (`--init-file`), so it needs its
     // own proof.
+    //
+    // This used to report and return on an empty Block list, blaming bash 3.2 for
+    // being "more fragile" — and it passed green for months while producing
+    // nothing, after waiting out the full thirty seconds for a prompt that was
+    // never coming. The note it printed said so plainly ("bash reported no prompt
+    // within 30s; 0 of 1 commands were sent") and nothing read it. bash was not
+    // fragile; the pane's argument list ended in `-l`, which makes bash ignore
+    // `--init-file` entirely, so the hook was never loaded at all.
     if !have("bash") {
         return;
     }
 
     let blocks = blocks_from("bash", Shell::Bash, &["echo tervin-bash-block\n"]);
 
-    // macOS ships bash 3.2, where the DEBUG-trap approach is more fragile. Report
-    // rather than fail if no Block formed, but verify it hard when one did.
-    if blocks.is_empty() {
-        eprintln!("note: bash produced no Block on this machine (bash --version?)");
-        return;
-    }
+    assert!(
+        !blocks.is_empty(),
+        "no Block formed — injection did not reach bash"
+    );
     assert_eq!(blocks[0].command.trim(), "echo tervin-bash-block");
     assert_eq!(blocks[0].exit_code, Some(0));
+    assert_eq!(blocks[0].status, BlockStatus::Succeeded);
+    assert!(
+        blocks[0].output.inline_text().contains("tervin-bash-block"),
+        "output was not captured: {:?}",
+        blocks[0].output.inline_text()
+    );
 }
 
 /// How long a nested shell must stay silent before it is treated as ready.
@@ -876,7 +869,7 @@ fn a_nested_shell_tervin_cannot_see_is_reported_and_its_commands_form_no_blocks(
     let mut seen = Seen::default();
     assert!(
         matches!(
-            wait_for_prompt(&rx, &mut builder, &mut seen.finished, false),
+            wait_for_prompt(&rx, &mut builder, &mut seen.finished),
             Ready::Prompt
         ),
         "zsh never reported a prompt; nothing was typed"
@@ -1025,7 +1018,7 @@ fn a_nested_zsh_forms_blocks_again_once_the_hook_is_re_emitted_into_it() {
     let mut seen = Seen::default();
     assert!(
         matches!(
-            wait_for_prompt(&rx, &mut builder, &mut seen.finished, false),
+            wait_for_prompt(&rx, &mut builder, &mut seen.finished),
             Ready::Prompt
         ),
         "zsh never reported a prompt; nothing was typed"
@@ -1120,6 +1113,235 @@ fn a_nested_zsh_forms_blocks_again_once_the_hook_is_re_emitted_into_it() {
     );
 }
 
+/// Lines the burst command prints, and how wide each one is on the wire.
+///
+/// 3000 lines of 40 bytes — 38 printed plus the `\r\n` the line discipline makes
+/// of each `\n` — is 120,000, and the number is picked against four constants.
+/// `terminal-core`'s PTY read buffer is 64 KiB, so this cannot reach the builder
+/// in one read; its flush threshold is 32 KiB, so it cannot arrive as one chunk
+/// either; `block-engine`'s inline cap is 256 KiB, so the whole of it is in
+/// `output.inline` and the assertion below can compare bytes rather than a
+/// prefix; and 3000 keeps the shell loop under a tenth of a second.
+const BURST_LINES: usize = 3000;
+const BURST_PAD: usize = 20;
+
+#[test]
+fn a_burst_of_output_is_captured_exactly_and_stops_at_the_completion_mark() {
+    // The Block boundary at `133;D`, against a real shell and with the output
+    // large enough that read boundaries fall inside it rather than politely
+    // between commands. Both edges are asserted, because each has its own way of
+    // going wrong and only one of them was known about.
+    //
+    // *Past* the mark, `HANDOFF.md` #10 reports the next prompt's bytes being
+    // captured as part of the command. Checked here and absent, and absent
+    // structurally rather than by luck: `handle_signal`'s `CommandFinished` arm
+    // calls `finish_command`, which `take`s the in-flight Block, and every later
+    // `append_output` returns at its `let Some(flight)` guard. There is no path
+    // from a `133;D` the builder sees to a byte after it being stored. A `133;D`
+    // that never *arrives* is a different failure with a different shape — the
+    // Block stays open and swallows the prompt and everything after it — and it
+    // belongs to the shell that did not send one, which is why it is asserted in
+    // `a_nested_shell_tervin_cannot_see…` rather than here.
+    //
+    // What #10 most likely saw is asserted below instead, because it is real and
+    // it is not over-capture: zsh's own PROMPT_SP fixup goes out *before* precmd
+    // runs, so it arrives before `133;D` and is captured as the last hundred-odd
+    // bytes of the command's output. Measured, not assumed — the first version of
+    // this test called it over-capture and was wrong.
+    //
+    // *Before* the mark is where the defect that cost output was, and it is the
+    // reason this test compares every byte instead of asking whether the output
+    // "contains" something. The PTY pump coalesces several reads into one chunk,
+    // and a marker split across two of those reads used to arrive with no start
+    // offset at all; the builder read that as "the head is in an earlier chunk"
+    // and advanced its cursor past it, discarding every byte in between. That is a
+    // command's own output going missing, silently, and likeliest immediately
+    // after a burst — which is exactly this command.
+    //
+    // How often that is *caught here* was measured rather than hoped at: with the
+    // fix reverted, thirty runs of this test all passed. The read boundary has to
+    // land inside the ten bytes of `\x1b]133;D;0\x07`, and across seven chunks of
+    // output it did not once. So this test is the end-to-end claim — everything
+    // the command printed, nothing from past the mark — and not the pin for the
+    // split. The pins are deterministic and elsewhere: `terminal-core`'s
+    // `a_marker_split_between_two_reads_still_says_where_it_began` and
+    // `block-engine`'s
+    // `keeps_the_output_in_front_of_a_completion_mark_that_split_across_two_reads`,
+    // both of which fail when the fix is reverted.
+    if !have("zsh") {
+        return;
+    }
+
+    let _serial = ONE_SHELL_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    // No contributor rc files, for this test's own reason rather than the
+    // nested-shell tests'. Its claim is byte-for-byte equality between what the
+    // command printed and what the Block stored, and a `preexec` of the user's
+    // that prints anything at all would land between `133;C` and `133;D` and make
+    // that claim about the machine rather than about Tervin. Tervin's own hook
+    // prints nothing there: `133;C` is the last thing its preexec emits and
+    // `133;D` the first thing its precmd does.
+    let bare = Scratch::new("bare-user-zdotdir");
+
+    // Named, not `..` — see [`Injected`].
+    let Injected {
+        session,
+        rx,
+        mut builder,
+        zdotdir: _zdotdir,
+        spill: _spill,
+    } = injected_shell_in("zsh", Shell::Zsh, Some(bare.path()));
+
+    let mut finished: Vec<block_engine::Block> = Vec::new();
+    assert!(
+        matches!(
+            wait_for_prompt(&rx, &mut builder, &mut finished),
+            Ready::Prompt
+        ),
+        "zsh never reported a prompt; nothing was typed"
+    );
+
+    // The padding is built once and used for both the command and the expectation,
+    // so the two cannot drift apart into a test that passes by agreeing with
+    // itself about the wrong length.
+    let pad = "a".repeat(BURST_PAD);
+    let command =
+        format!("for i in {{1..{BURST_LINES}}}; do printf 'tervin-burst-%04d-{pad}\\n' $i; done");
+    let expected: String = (1..=BURST_LINES)
+        .map(|i| format!("tervin-burst-{i:04}-{pad}\r\n"))
+        .collect();
+
+    session
+        .write(format!("{command}\n").as_bytes())
+        .expect("write failed");
+
+    // Counted rather than assumed: "several reads" is half the claim, and a run
+    // where the shell somehow delivered everything at once would prove the other
+    // half against a stream this test was not trying to make.
+    let mut chunks = 0usize;
+    let deadline = Instant::now() + TIMEOUT;
+    let block = loop {
+        if Instant::now() >= deadline {
+            panic!("no Block finished within {TIMEOUT:?} for the burst command");
+        }
+        match rx.recv_timeout(Duration::from_millis(250)) {
+            Ok(PtyEvent::Chunk(chunk)) => {
+                chunks += 1;
+                for event in builder.consume(&chunk) {
+                    if let BlockEvent::Finished(block) = event {
+                        finished.push(block);
+                    }
+                }
+                if let Some(block) = finished.iter().find(|b| b.command == command) {
+                    break block.clone();
+                }
+            }
+            Ok(PtyEvent::Exited { exit_code, .. }) => {
+                for event in builder.on_session_end(exit_code) {
+                    if let BlockEvent::Finished(block) = event {
+                        finished.push(block);
+                    }
+                }
+                panic!(
+                    "zsh exited before the burst command finished; Blocks seen: {:?}",
+                    finished.iter().map(|b| &b.command).collect::<Vec<_>>()
+                );
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => panic!("the pane's pump stopped"),
+        }
+    };
+    let _ = session.kill();
+
+    assert_eq!(block.command, command);
+    assert_eq!(block.exit_code, Some(0));
+    assert_eq!(block.status, BlockStatus::Succeeded);
+    // Measured at 7 chunks here; two is the floor the constants guarantee, and a
+    // run that somehow delivered everything at once would be proving the exact
+    // claim against a stream this test was not trying to make.
+    assert!(
+        chunks >= 2,
+        "{} bytes arrived in {chunks} chunk(s), so no read boundary fell inside \
+         the output and this proves nothing about one that does",
+        expected.len()
+    );
+    assert_eq!(
+        block.output.total_bytes,
+        block.output.inline.len() as u64,
+        "the output outgrew the inline cap, so the comparison below reads a prefix \
+         and not the whole of it"
+    );
+
+    // Nothing missing and nothing altered: every byte the command printed, in
+    // order, at the front of what the Block stored. This is the assertion the
+    // split-marker defect fails — it took out whole runs of lines between a read
+    // boundary and the marker after it.
+    //
+    // Compared by hand rather than with `assert_eq!`, because a 120,000-byte diff
+    // is not a failure message anybody can read.
+    if !block.output.inline.starts_with(expected.as_bytes()) {
+        let at = block
+            .output
+            .inline
+            .iter()
+            .zip(expected.as_bytes())
+            .position(|(got, want)| got != want)
+            .unwrap_or(block.output.inline.len());
+        let from = at.saturating_sub(60);
+        panic!(
+            "captured output diverges from what the command printed at byte {at} of \
+             {}, having captured {} in all:\n  captured: {:?}\n  printed:  {:?}",
+            expected.len(),
+            block.output.inline.len(),
+            String::from_utf8_lossy(
+                &block.output.inline[from..(at + 60).min(block.output.inline.len())]
+            ),
+            &expected[from..(at + 60).min(expected.len())],
+        );
+    }
+
+    // And nothing from past the mark. Everything the shell emits after `133;D` is
+    // an OSC — the mark itself, the OSC 7 cwd report, the `133;A` that opens the
+    // next prompt — so an OSC introducer anywhere in the captured output is
+    // over-capture, and it is the one shape of it that survives escape stripping
+    // invisibly rather than absently.
+    let tail = &block.output.inline[expected.len()..];
+    assert!(
+        !tail.windows(2).any(|pair| pair == b"\x1b]"),
+        "a sequence from after the completion mark was captured as command output: {:?}",
+        String::from_utf8_lossy(&tail[..tail.len().min(200)])
+    );
+
+    // What that tail is, measured rather than assumed, because the first version
+    // of this test asserted it away as over-capture and it is not.
+    //
+    // zsh writes an inverse-video `%`, a screen width of spaces and a carriage
+    // return before drawing each prompt — the PROMPT_SP heuristic, which exists so
+    // that output ending without a newline is visible instead of being overwritten
+    // by the prompt. It goes out *before* `precmd` runs, so it lands before
+    // `133;D` and inside the command's span, and Tervin captures it because from
+    // the marker protocol's point of view it is indistinguishable from something
+    // the command printed. Telling zsh not to do it would mean Tervin quietly
+    // changing how the user's shell behaves, which is a worse trade than a bounded
+    // run of chrome at the end of a Block. Bounded is asserted; if it ever stops
+    // being bounded, something else is being captured.
+    //
+    // The bound is four screen widths, read from the pane rather than written
+    // down twice: one width of spaces is the fixup itself, and the rest is room
+    // for the handful of SGR sequences around it and for a shell that pads
+    // differently. Measured here at 124 bytes on a 100-column pane.
+    let (cols, _) = session.size();
+    assert!(
+        tail.len() <= 4 * cols as usize,
+        "{} bytes of shell chrome after the command's own output is more than the \
+         prompt fixup can account for: {:?}",
+        tail.len(),
+        String::from_utf8_lossy(&tail[..tail.len().min(200)])
+    );
+}
+
 #[test]
 fn injection_leaves_the_users_own_config_untouched() {
     // The promise that makes automatic injection acceptable at all.
@@ -1144,7 +1366,12 @@ fn injection_leaves_the_users_own_config_untouched() {
 
     let scratch = Scratch::new("untouched");
     for shell in shell_integration::ALL_SHELLS {
-        shell_integration::prepare_injection(shell, scratch.path(), InjectionMode::Automatic);
+        shell_integration::prepare_injection(
+            shell,
+            shell.name(),
+            scratch.path(),
+            InjectionMode::Automatic,
+        );
     }
 
     let after: Vec<Option<std::time::SystemTime>> = watched

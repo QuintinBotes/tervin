@@ -124,6 +124,9 @@ export function ThreadPanel() {
    */
   const turnActive = thread?.info?.turn_active === true;
 
+  /** Prompts this Thread is holding. Tervin's list; the runtime knows of none of them. */
+  const held = thread ? (s.queuedPrompts[thread.id] ?? []) : [];
+
   // Poll live session facts while a Thread is working. Metadata such as cost and
   // MCP state is push-free on the runtime side, so it is pulled at a low rate
   // rather than on every event.
@@ -145,7 +148,11 @@ export function ThreadPanel() {
     // `waiting_for_external_tool` out, which is the one working state whose whole
     // character is that it lasts.
     const working = deckGroup(thread.state) === "working";
-    if (!working && !turnActive) return;
+    // A held prompt keeps the poll alive on its own account. The release happens inside
+    // `refreshThreadInfo`, so a Thread that has gone quiet with something still held
+    // needs one reading more than its own state would ask for — and the reading after a
+    // release is what sends the next prompt in the list.
+    if (!working && !turnActive && held.length === 0) return;
     // Asked once immediately as well: when this re-runs because the turn just ended,
     // the answer that re-enables the composer is already true on the Rust side, and
     // waiting a whole interval for it is a second of a dead Send button.
@@ -153,7 +160,7 @@ export function ThreadPanel() {
     const id = setInterval(() => void s.refreshThreadInfo(thread.id), 1500);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thread?.id, thread?.state, turnActive]);
+  }, [thread?.id, thread?.state, turnActive, held.length]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
@@ -192,10 +199,31 @@ export function ThreadPanel() {
     return current;
   }, [thread]);
 
+  /**
+   * What the runtime said about itself.
+   *
+   * Every adapter fills this — `claude`'s and `codex`'s stderr, a protocol line past
+   * the size limit and discarded, the notes from installing Tervin's gate, Codex's
+   * running count of output this build did not recognise — and until now nothing in
+   * `ui/` read it. The field crossed the IPC boundary, reached `api.ts`, and stopped
+   * there, which is the field-plumbed-and-never-drawn shape section 6 of
+   * `docs/INDICATION.md` exists to catch. It is the dishonest half of that shape too:
+   * Tervin was holding the runtime's own account of what had gone wrong and drawing a
+   * Thread that had merely gone quiet.
+   */
+  const diagnostics = thread?.info?.diagnostics ?? [];
+
   const visible = useMemo(() => {
     if (!thread) return [];
     return thread.events.filter((e) => {
-      if (e.payload.type === "runtime.unclassified") return false;
+      // `runtime.unclassified` is deliberately not filtered. The adapter kept the
+      // message precisely so it would not vanish, and dropping it here undid that one
+      // layer higher: subagent `task_progress` was on this timeline for months as an
+      // unclassified row nobody could see. Its summary is the adapter's own line
+      // — "Unrecognised runtime message: rate_limit_event" — and `borderForKind`
+      // already gives it the neutral rule, which is what an event Tervin can record
+      // but not categorise should look like.
+      //
       // Shown live above the composer instead, so a heartbeat does not become a
       // timeline of its own.
       if (e.payload.type === "subagent.progress") return false;
@@ -239,21 +267,43 @@ export function ThreadPanel() {
    */
   const continuesThread = thread?.info?.accepts_input === true;
 
+  /**
+   * Everything this prompt carries out of the machine.
+   *
+   * Anything staged from the terminal, plus every `@path` written in the prompt, and
+   * nothing else — nothing implicit is sent. Resolved here rather than at send time
+   * because a held prompt has to take its attachments with it: reading the staging area
+   * when the turn ends would attach whatever was staged during the turn to text written
+   * before it.
+   */
+  function attachmentsFor(text: string): Record<string, unknown>[] {
+    const referenced = [...text.matchAll(/(?:^|\s)@([^\s]+)/g)].map((m) => m[1]!);
+    return [...s.stagedAttachments, ...referenced.map((path) => ({ kind: "file", path }))];
+  }
+
   async function send() {
     const text = prompt.trim();
     if (!text || busy) return;
-    // The same guard the Send button applies, because ⌘⏎ reaches here without it and a
-    // prompt typed into a busy session comes back as a protocol error.
+
+    // A turn in flight, on a runtime that says it would refuse a second one. The prompt
+    // is held here — by Tervin, where both the holding and the release can be seen —
+    // rather than offered to a `compare_exchange` that answers with a protocol error.
+    if (holdsPrompt && thread) {
+      s.queuePrompt(thread.id, text, attachmentsFor(text));
+      // Cleared with the prompt, not left staged: the attachments belong to the text
+      // that is now waiting, and staging something else during the turn must not change
+      // what that text carries.
+      s.clearAttachments();
+      setPrompt("");
+      return;
+    }
+    // Still refused, for the runtimes that report a turn in flight without saying they
+    // refuse a second one. ⌘⏎ reaches here without the button's disabled state.
     if (turnActive) return;
+
     setBusy(true);
     try {
-      // Anything staged from the terminal, plus every `@path` written in the
-      // prompt, travels as an explicit attachment — nothing implicit is sent.
-      const referenced = [...text.matchAll(/(?:^|\s)@([^\s]+)/g)].map((m) => m[1]!);
-      const attachments = [
-        ...s.stagedAttachments,
-        ...referenced.map((path) => ({ kind: "file", path })),
-      ];
+      const attachments = attachmentsFor(text);
 
       if (thread && continuesThread) {
         // Same notices as a Thread's first prompt, for the same reason: an attachment
@@ -337,6 +387,39 @@ export function ThreadPanel() {
     : caps?.concurrent_turns && "reason" in caps.concurrent_turns
       ? caps.concurrent_turns.reason
       : "This runtime reports a turn already in flight. It did not say why a second is refused.";
+  /**
+   * Would a prompt typed right now be held by Tervin rather than handed to the runtime?
+   *
+   * Read off what the runtime says, never off which runtime it is — but off *both*
+   * things it says, because the capability alone does not separate the two cases.
+   * Claude reports `concurrent_turns: unsupported` as well, and its reason is not a
+   * refusal: a prompt sent mid-turn is written onto the same stdin and joins the
+   * conversation. What separates them is `turn_active`, which Claude leaves false for
+   * exactly that reason — so nothing there is ever held, the prompt goes through, and
+   * it is on the timeline as `user.prompted` before this could have held it.
+   *
+   * `unknown` deliberately does not hold. Not knowing whether a runtime would take a
+   * prompt is no reason to keep it back; the runtime is still asked, and still answers.
+   *
+   * `continuesThread` is in the condition because a held prompt is released with
+   * `thread_send`, and a session that does not accept input has nowhere for one to go.
+   * Without it the button would be live and the click would do nothing.
+   */
+  const holdsPrompt =
+    turnActive && continuesThread && caps?.concurrent_turns.level === "unsupported";
+  /**
+   * That sentence, plus what Tervin does about it.
+   *
+   * The runtime's reason is left exactly as the runtime wrote it and the second clause
+   * is plainly Tervin's, because they are two different claims: the runtime refuses a
+   * second turn, and Tervin — not the runtime — keeps the prompt until the first one
+   * ends. Writing "queued" here would attribute Tervin's queue to the agent, which is
+   * the thing this must never say.
+   */
+  const composerNote =
+    turnLimit && holdsPrompt
+      ? `${turnLimit} Tervin holds your next prompt and sends it when this turn ends.`
+      : turnLimit;
   // The same derivation the Deck, the Plan surface and the status rail call, so the
   // header cannot disagree with any of them about what this Thread is doing.
   const status = thread ? threadStatus(thread, s.pendingApprovals) : null;
@@ -409,7 +492,20 @@ export function ThreadPanel() {
             {thread.info?.running && (
               <button
                 className="btn btn-danger"
-                onClick={() => void api.threadInterrupt(thread.id).catch(() => {})}
+                // A refused interrupt used to be swallowed here, which is the worst
+                // shape this button can take: the turn goes on running and the one
+                // person who asked it to stop has been told nothing. Nothing else
+                // reports it either — an interrupt that never reached the runtime
+                // produces no event, so silence here is silence everywhere.
+                onClick={() =>
+                  void api
+                    .threadInterrupt(thread.id)
+                    .catch((e) =>
+                      s.pushNotice(
+                        `The turn was not interrupted, so it is still running: ${describeError(e)}`,
+                      ),
+                    )
+                }
                 title="Stop the turn in flight. The session stays open and can be given another prompt."
               >
                 Interrupt
@@ -484,8 +580,10 @@ export function ThreadPanel() {
           A running subagent counts on its own: capabilities and permissions arrive
           when the session reports them, and gating this strip on them would hide a
           working subagent during exactly the early, quiet stretch that reads as a
-          dead Thread. */}
-      {thread && (caps || perms || activeSubagent) && (
+          dead Thread. A diagnostic counts on its own for a sharper version of the
+          same reason — a runtime that died before reporting a capability is the case
+          where its stderr is the only thing left to read. */}
+      {thread && (caps || perms || activeSubagent || diagnostics.length > 0) && (
         <div
           style={{
             borderTop: "1px solid var(--tervin-line)",
@@ -509,6 +607,7 @@ export function ThreadPanel() {
           {caps && <CapabilityStrip caps={caps} />}
           {activeSubagent && <SubagentLine progress={activeSubagent} />}
           <HookRuns runs={thread.info?.metadata?.hook_runs ?? []} />
+          <RuntimeDiagnostics diagnostics={diagnostics} />
         </div>
       )}
 
@@ -769,15 +868,63 @@ export function ThreadPanel() {
           </div>
         )}
 
-        {/* The refusal is shown next to the control it disables, before the control is
-            reached. A disabled button on its own is a silent no. */}
-        {turnLimit && (
+        {/* The refusal is shown next to the control it applies to, before the control is
+            reached. A disabled button on its own is a silent no, and so is a Send button
+            that quietly does something other than send. */}
+        {composerNote && (
           <div
             className="meta tone-amber"
             data-testid="thread-turn-limit"
             style={{ marginTop: "var(--sp-2)" }}
           >
-            {turnLimit}
+            {composerNote}
+          </div>
+        )}
+
+        {held.length > 0 && thread && (
+          <div style={{ marginTop: "var(--sp-2)" }} data-testid="thread-queue">
+            {/* Not "queued by the agent". The runtime has never been told these exist,
+                which is exactly why each one can still be cancelled. */}
+            <div className="meta">
+              {held.length === 1
+                ? "Held by Tervin. Sent when this turn ends."
+                : `Held by Tervin. Sent in order, one per turn, starting when this turn ends. ${held.length} waiting.`}
+            </div>
+            {held.map((entry) => (
+              <div
+                key={entry.id}
+                className="row"
+                style={{ gap: "var(--sp-1)", marginTop: "var(--sp-1)" }}
+              >
+                <span
+                  // Body size, not `meta`: this is the user's own words, and it is what
+                  // they read to decide whether to cancel. The label above it is the
+                  // annotation and wears the smaller rung.
+                  className="truncate grow"
+                  data-testid="thread-queued-prompt"
+                  // The runtime's own words for why this is waiting, on the thing that
+                  // is waiting. The sentence above says who is holding it; this says why.
+                  title={turnLimit ?? undefined}
+                >
+                  {entry.text}
+                </span>
+                {entry.attachments.length > 0 && (
+                  <span className="chip chip-teal" data-testid="thread-queued-attachments">
+                    {entry.attachments.length === 1
+                      ? "1 attachment"
+                      : `${entry.attachments.length} attachments`}
+                  </span>
+                )}
+                <button
+                  className="btn btn-xs"
+                  data-testid="thread-queued-cancel"
+                  onClick={() => s.cancelQueuedPrompt(thread.id, entry.id)}
+                  title="Drop this prompt. Nothing was sent, so nothing is interrupted."
+                >
+                  Cancel
+                </button>
+              </div>
+            ))}
           </div>
         )}
 
@@ -793,9 +940,24 @@ export function ThreadPanel() {
             className="btn btn-primary"
             data-testid="thread-send"
             onClick={() => void send()}
-            disabled={busy || turnActive || !prompt.trim()}
+            // Live while a turn runs on a runtime that refuses a second one, because
+            // there is now something for it to do. It stays disabled for the runtimes
+            // that report a turn in flight without saying they would refuse the prompt:
+            // holding a prompt a runtime would have taken is the same silent decision
+            // in the other direction.
+            disabled={busy || (turnActive && !holdsPrompt) || !prompt.trim()}
           >
-            {busy ? "Working…" : continuesThread ? "Send" : "Start Thread"}
+            {busy
+              ? "Working…"
+              : holdsPrompt
+                ? // Named for what the click does, not for what it usually does. The
+                  // amber line above says when it leaves and the entry below says it
+                  // is waiting; a button still reading "Send" would be the third
+                  // account and the only wrong one.
+                  "Hold"
+                : continuesThread
+                  ? "Send"
+                  : "Start Thread"}
           </button>
         </div>
       </div>
@@ -1147,28 +1309,52 @@ function ModePicker({ thread }: { thread: ThreadView }) {
   }
 
   const active = modes.find((m) => m.id === current);
+  // Not "the Thread has ended". Codex holds no process between turns and is perfectly
+  // resumable, so `running` is false there in the ordinary resting state — and the mode
+  // still cannot be set, because there is nothing to set it on.
+  const noProcess = !thread.info?.running;
 
   return (
-    <select
-      value={modes.some((m) => m.id === current) ? current : ""}
-      disabled={busy || !thread.info?.running}
-      onChange={(e) => void choose(e.target.value)}
-      aria-label="Mode"
-      // The description says who decides, which is the only thing a mode name
-      // needs to convey.
-      title={active?.description ?? "How this agent handles permissions"}
-    >
-      {/* Shown only when the runtime reported a mode Tervin does not have an entry
-          for, so the control never silently misrepresents the current state. */}
-      {!modes.some((m) => m.id === current) && (
-        <option value="">{current || "Mode"}</option>
+    <>
+      <select
+        value={modes.some((m) => m.id === current) ? current : ""}
+        disabled={busy || noProcess}
+        onChange={(e) => void choose(e.target.value)}
+        aria-label="Mode"
+        // The description says who decides, which is the only thing a mode name needs
+        // to convey — except when the control cannot act, and then the reason it cannot
+        // is the only thing worth saying. Two ways to be dead, and they need different
+        // things from a reader: wait, or start a Thread.
+        title={
+          busy
+            ? "Waiting for the agent to accept the new mode."
+            : noProcess
+              ? "There is no running process to set a mode on. The picker beside this one sets the mode the next Thread starts in."
+              : (active?.description ?? "How this agent handles permissions")
+        }
+      >
+        {/* Shown only when the runtime reported a mode Tervin does not have an entry
+            for, so the control never silently misrepresents the current state. */}
+        {!modes.some((m) => m.id === current) && (
+          <option value="">{current || "Mode"}</option>
+        )}
+        {modes.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.name}
+          </option>
+        ))}
+      </select>
+      {/* Beside the control rather than only in its `title`. A browser is not obliged
+          to open a tooltip over a disabled element — see `docs/INDICATION.md` section 5
+          — so a sentence that only lives there is a sentence the one reader who needs
+          it may never see. Short, because it sits in a wrapping row of pickers; the
+          `title` carries the rest. */}
+      {noProcess && (
+        <span className="meta" data-testid="thread-mode-inert">
+          no running process to set it on
+        </span>
       )}
-      {modes.map((m) => (
-        <option key={m.id} value={m.id}>
-          {m.name}
-        </option>
-      ))}
-    </select>
+    </>
   );
 }
 
@@ -1360,6 +1546,111 @@ function HookRuns({ runs }: { runs: api.HookRun[] }) {
           {fine > 0 && `${fine} of your hooks ran`}
           {fine > 0 && blocked.length > 0 && " · "}
           {blocked.length > 0 && `${blocked.length} blocked an action`}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * How many named diagnostic rows the strip will draw.
+ *
+ * Four. The hook rows above are unbounded and get away with it because they group by
+ * name and exit code, and a machine has a handful of hooks; a runtime's stderr is
+ * arbitrary text and groups down to nothing. This strip sits directly above the
+ * composer, so an agent whose runtime warns once per tool call would otherwise push the
+ * prompt box off the bottom of the panel. What is not drawn is counted rather than
+ * dropped — an audit that ends in a silent truncation is the failure it was written to
+ * find.
+ */
+const MAX_DIAGNOSTIC_ROWS = 4;
+
+/** Collapse repeats of the same diagnostic, keeping first-seen order. */
+function groupDiagnostics(
+  diagnostics: api.ThreadInfo["diagnostics"],
+): { entry: api.ThreadInfo["diagnostics"][number]; count: number }[] {
+  const out: { entry: api.ThreadInfo["diagnostics"][number]; count: number }[] = [];
+  for (const entry of diagnostics) {
+    const existing = out.find(
+      (g) => g.entry.severity === entry.severity && g.entry.message === entry.message,
+    );
+    if (existing) existing.count += 1;
+    else out.push({ entry, count: 1 });
+  }
+  return out;
+}
+
+/**
+ * The runtime's own account of what is wrong with it.
+ *
+ * Not the user's code and not the agent's answer. This is what the adapter recorded
+ * about the process it is talking to: its stderr, a protocol line too large to keep,
+ * the notes from installing Tervin's gate into a Claude session, and Codex's count of
+ * lines this build could not recognise. Every adapter fills it and, until this sweep,
+ * nothing rendered it — so a runtime failing loudly on stderr produced a Thread that
+ * looked idle.
+ *
+ * Errors and warnings are named. `info` is not: every adapter puts a runtime's
+ * ordinary chatter there — Codex forwards its whole stderr, which is a tracing log —
+ * so drawing each would bury the two severities that mean something under a log. They
+ * become one counted line with the newest as its tooltip, which says the output exists
+ * without claiming any of it is a problem.
+ */
+function RuntimeDiagnostics({
+  diagnostics,
+}: {
+  diagnostics: api.ThreadInfo["diagnostics"];
+}) {
+  if (diagnostics.length === 0) return null;
+
+  const loud = groupDiagnostics(
+    diagnostics.filter((d) => d.severity === "error" || d.severity === "warning"),
+  );
+  const quiet = diagnostics.filter((d) => d.severity !== "error" && d.severity !== "warning");
+  const shown = loud.slice(0, MAX_DIAGNOSTIC_ROWS);
+  const undrawn = loud.length - shown.length;
+
+  return (
+    <div className="meta col" style={{ gap: 2, marginTop: "var(--sp-1)" }} data-testid="thread-diagnostics">
+      {shown.map(({ entry, count }) => (
+        <div
+          key={`${entry.severity}-${entry.message}`}
+          className="row"
+          style={{ gap: "var(--sp-2)" }}
+          data-testid="thread-diagnostic"
+        >
+          <span className={entry.severity === "error" ? "dot dot-red" : "dot dot-amber"} />
+          <span
+            className={`truncate grow ${entry.severity === "error" ? "tone-red" : "tone-amber"}`}
+            // The whole line and when it arrived. A runtime's stderr is routinely
+            // longer than this column, and the part that names the file is usually
+            // the part the truncation takes.
+            title={`${new Date(entry.at).toLocaleTimeString()} · ${entry.message}`}
+          >
+            {entry.message}
+          </span>
+          {count > 1 && (
+            <span className="chip tabular" style={{ flex: "none" }} title={`${count} times`}>
+              ×{count}
+            </span>
+          )}
+        </div>
+      ))}
+      {undrawn > 0 && (
+        <div className="tone-amber" data-testid="thread-diagnostics-undrawn">
+          {undrawn} more {undrawn === 1 ? "problem" : "problems"} reported by this runtime.
+        </div>
+      )}
+      {quiet.length > 0 && (
+        <div
+          className="tone-muted"
+          data-testid="thread-diagnostics-quiet"
+          // The newest, because that is the one a reader has come here about.
+          title={quiet[quiet.length - 1]!.message}
+        >
+          {quiet.length === 1
+            ? "1 other line from this runtime"
+            : `${quiet.length} other lines from this runtime`}
         </div>
       )}
     </div>

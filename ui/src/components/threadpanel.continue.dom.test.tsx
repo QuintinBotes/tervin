@@ -182,7 +182,7 @@ describe("the composer, on a runtime with no process between turns", () => {
 });
 
 describe("the composer, while a turn is in flight", () => {
-  it("refuses with the runtime's own reason instead of disabling in silence", () => {
+  it("offers the hold with the runtime's own reason, rather than a control that cannot act", () => {
     useWorkspace.setState({
       activeThreadId: "thr_codex",
       threads: { thr_codex: codexThread({ accepts_input: true, turn_active: true }) },
@@ -190,16 +190,26 @@ describe("the composer, while a turn is in flight", () => {
 
     const { getByTestId } = compose("and another thing");
 
-    expect((getByTestId("thread-send") as HTMLButtonElement).disabled).toBe(true);
-    // Verbatim, because the point is that the sentence comes from the adapter that
-    // will do the refusing. A sentence written here would be wrong for ACP, wrong for
-    // a model endpoint, and unfixable from the interface when a runtime changes.
-    expect(getByTestId("thread-turn-limit").textContent).toBe(CODEX_REFUSAL);
+    // This button was disabled once, with the sentence below as the whole of the
+    // answer. It is live because there is now something for it to do, and it is
+    // labelled for that rather than for sending, which is not what the click does.
+    const button = getByTestId("thread-send") as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).toBe("Hold");
+    // Verbatim and first, because the point is that the reason comes from the adapter
+    // that would do the refusing. A sentence written here would be wrong for ACP, wrong
+    // for a model endpoint, and unfixable from the interface when a runtime changes.
+    const shown = getByTestId("thread-turn-limit").textContent ?? "";
+    expect(shown.startsWith(CODEX_REFUSAL)).toBe(true);
+    // What Tervin does about it is Tervin's own claim and stays outside the quotation:
+    // Codex refuses a second turn, and it has queued nothing.
+    expect(shown.slice(CODEX_REFUSAL.length)).toContain("Tervin holds");
   });
 
-  it("does not let ⌘⏎ send what the button will not", async () => {
-    // A disabled button the keyboard walks straight past is not a gate. The composer
-    // reads ⌘⏎ itself, so the guard has to live in `send`, not on the control.
+  it("holds what ⌘⏎ types rather than letting it past the decision the button made", async () => {
+    // The composer reads ⌘⏎ itself, so the keyboard never passes the button. That is
+    // why the guard lives in `send` — and why, now that the button holds instead of
+    // refusing, ⌘⏎ has to hold too, or one keystroke means two different things.
     const send = vi.spyOn(api, "threadSend").mockResolvedValue([]);
     const start = vi.spyOn(api, "threadStart");
     useWorkspace.setState({
@@ -207,11 +217,12 @@ describe("the composer, while a turn is in flight", () => {
       threads: { thr_codex: codexThread({ accepts_input: true, turn_active: true }) },
     });
 
-    const { composer } = compose("and another thing");
+    const { composer, getByTestId } = compose("and another thing");
     fireEvent.keyDown(composer, { key: "Enter", metaKey: true });
 
     expect(send).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
+    expect(getByTestId("thread-queued-prompt").textContent).toBe("and another thing");
   });
 
   it("says the reason is missing rather than disabling in silence anyway", () => {

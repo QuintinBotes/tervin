@@ -250,13 +250,21 @@ const KNOWN_SHELLS: &[(&str, &str, &[&str], IntegrationLevel, &str)] = &[
         "Prompt boundaries, the exact command, exit status, duration and working directory. \
          Loaded through a generated ZDOTDIR; your own configuration runs first.",
     ),
+    // bash reads no --init-file when it is a login shell, so Tervin takes the `-l`
+    // off the launch and reproduces the login sequence in the file it injects.
+    // This row said "Observed" for the whole time that was not happening and a
+    // bash pane reported nothing at all; it is observed now, in
+    // `shell-integration/tests/real_shells.rs`, which reads all four marks and the
+    // command line back off a real pty.
     (
         "bash",
         "bash",
         &["-l"],
         IntegrationLevel::Observed,
         "Prompt boundaries, the exact command, exit status, duration and working directory. \
-         Loaded with --init-file; your own configuration runs first.",
+         Loaded with --init-file, which bash reads only when it is not a login shell — so Tervin \
+         runs your login files itself, from /etc/profile onwards, before the hook. `shopt \
+         login_shell` therefore answers false and ~/.bash_logout does not run.",
     ),
     // fish is not installed on any machine that has run this suite. The one fish
     // test asserts that a file was written into vendor_conf.d and that
@@ -569,9 +577,13 @@ pub fn list_serial_devices() -> Vec<SerialDevice> {
 /// exits cleanly on Ctrl-A Ctrl-X, whereas `screen` needs `quit` and strands the
 /// device if the pane is closed abruptly.
 pub fn serial_launch(device: &str, baud: u32) -> LaunchSpec {
-    if which("picocom").is_some() {
+    // The resolved path, for the reason `run_capture` resolves: `picocom` is a
+    // Homebrew install on macOS, so a bare name here would be found by the lookup
+    // above and then not found by the spawn — the preference silently degrading to
+    // `screen` on exactly the machines that installed picocom for it.
+    if let Some(picocom) = which("picocom") {
         return LaunchSpec {
-            program: "picocom".to_string(),
+            program: picocom.display().to_string(),
             args: vec!["--baud".to_string(), baud.to_string(), device.to_string()],
             cwd: None,
             env: Vec::new(),
@@ -579,7 +591,11 @@ pub fn serial_launch(device: &str, baud: u32) -> LaunchSpec {
         };
     }
     LaunchSpec {
-        program: "screen".to_string(),
+        // `screen` ships in `/usr/bin`, which is on even a launchd PATH, so an
+        // unresolvable name here still has to reach the spawn and fail as itself.
+        program: which("screen")
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "screen".to_string()),
         args: vec![device.to_string(), baud.to_string()],
         cwd: None,
         env: Vec::new(),
@@ -821,6 +837,11 @@ impl Connections {
 
 /// Run a command and capture stdout, or `None` if it is missing or fails.
 fn run_capture(program: &str, args: &[&str]) -> Option<String> {
+    // The resolved path rather than the name. A bare `tmux` is looked up by the OS
+    // against the PATH this process inherited, which under launchd is four system
+    // directories — so a Homebrew tmux went unfound and the multiplexer list came
+    // back empty with nothing said about why.
+    let program = which(program)?;
     let output = std::process::Command::new(program)
         .args(args)
         .stdin(std::process::Stdio::null())
@@ -832,11 +853,17 @@ fn run_capture(program: &str, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
+/// Where a binary is, over both PATHs Tervin can see.
+///
+/// [`tervin_core::binaries`] rather than a lookup of this crate's own: it used to read
+/// `std::env::var_os("PATH")` alone, which is the launchd PATH in a bundle opened
+/// from Finder, so `tmux`, `zellij` and `picocom` were invisible exactly where the
+/// agents were. One resolution means one bug to fix rather than one per caller —
+/// which is how this one arrived with three copies.
 fn which(binary: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(binary))
-        .find(|candidate| candidate.is_file())
+    tervin_core::binaries::locate(binary)
+        .path()
+        .map(|p| p.to_path_buf())
 }
 
 #[cfg(test)]
@@ -1099,12 +1126,47 @@ mod tests {
     }
 
     #[test]
-    fn serial_launch_names_a_real_program_and_baud() {
+    fn serial_launch_names_a_program_that_can_actually_be_spawned() {
         let spec = serial_launch("/dev/cu.usbserial-1420", 115200);
-        assert!(matches!(spec.program.as_str(), "screen" | "picocom"));
+
+        // Resolved, not just named. A bare `picocom` passed the old assertion and
+        // then failed to spawn under a launchd PATH, which is the machine this is
+        // for: found by the lookup, missing at the spawn.
+        let program = PathBuf::from(&spec.program);
+        assert!(
+            program.is_absolute(),
+            "the spawn needs a path, not a name: {}",
+            spec.program
+        );
+        assert!(program.is_file(), "{} does not exist", spec.program);
+        assert!(matches!(
+            program.file_name().and_then(|n| n.to_str()),
+            Some("screen" | "picocom")
+        ));
+
         assert!(spec.args.iter().any(|a| a.contains("usbserial")));
         assert!(spec.args.iter().any(|a| a == "115200"));
         assert!(spec.description.contains("115200"));
+        // The description names the program that was chosen, so a fallback to
+        // `screen` is visible rather than silent.
+        assert!(spec
+            .description
+            .contains(program.file_name().and_then(|n| n.to_str()).unwrap()));
+    }
+
+    #[test]
+    fn a_binary_only_the_login_shell_can_see_is_still_found_here() {
+        // The bug this crate escaped by carrying `EXTRA_SHELL_DIRS`: its own `which`
+        // read `PATH` alone, so under launchd's four directories a Homebrew `tmux`
+        // or `picocom` did not exist as far as Tervin was concerned. Sharing
+        // `tervin-core`'s resolution is what closes that, and this is the assertion
+        // that it is actually shared rather than reimplemented next door.
+        assert_eq!(
+            which("sh").as_deref(),
+            tervin_core::binaries::locate("sh").path(),
+            "session-manager must answer `where is this` the same way the rest of Tervin does"
+        );
+        assert_eq!(which("tervin-definitely-absent-binary"), None);
     }
 
     #[test]

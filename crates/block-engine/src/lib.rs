@@ -55,7 +55,9 @@ pub use nested::{NestedEnvironment, NestedKind};
 pub use notebook::Notebook;
 pub use query::{BlockFilter, BlockSummary, SortOrder};
 pub use saved::{Parameter, SavedCommand};
-pub use store::{AuditRecord, FileAttribution, PromptFilter, PromptHit, Store, StoreError};
+pub use store::{
+    AuditRecord, FileAttribution, PromptFilter, PromptHit, Store, StoreError, UnclassifiedRuntime,
+};
 pub use trigger::{
     CompiledTriggers, Fired, Trigger, TriggerAction, TriggerHit, TriggerProblem, TriggerScanner,
     TriggerSource, TriggerTrouble,

@@ -611,9 +611,9 @@ function EmptyReason({ subject, answer }: { subject: CompletionSubject; answer: 
       <>
         Tervin cannot read this pane's command line, so there is nothing to complete. It
         reads the row the shell reported its prompt on, and this pane's shell has not
-        reported one — either shell integration is not installed for it, or something
-        set <code>PS1</code> after Tervin's hook appended its marker. A command spanning
-        more than one row reads the same way.
+        reported one — shell integration is not loaded in it, which is the usual state
+        of a pane opened on <code>ssh</code> or on a shell Tervin was told not to
+        inject. A command spanning more than one row reads the same way.
       </>
     );
   }
