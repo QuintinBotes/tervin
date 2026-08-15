@@ -130,6 +130,14 @@ struct Observed {
     signals: Vec<ShellSignal>,
     /// How many commands had already been reported finished when the test typed.
     exits_before_typing: usize,
+    /// How many command *lines* had already been reported when the test typed.
+    ///
+    /// Not always zero, for the same reason `exits_before_typing` is not: bash's hook is
+    /// a DEBUG trap, and the trap fires while the hook file itself is still being read —
+    /// a real `bash -i` here reports `case ";${PROMPT_COMMAND};" in` before the first
+    /// prompt is drawn. Counting that as one of the commands a submission produced is how
+    /// a test about how many commands a paste turns into passes on the wrong evidence.
+    commands_before_typing: usize,
     /// Kept so a failure message can show what the shell actually said, which is
     /// the difference between "the hook is wrong" and "the shell never started".
     text: String,
@@ -180,6 +188,14 @@ impl Observed {
             .collect()
     }
 
+    /// The command lines reported after the submission, which are the only ones it made.
+    fn reported_commands_after_typing(&self) -> Vec<String> {
+        self.reported_commands()
+            .into_iter()
+            .skip(self.commands_before_typing)
+            .collect()
+    }
+
     /// Exit codes reported after the command was submitted.
     ///
     /// The only ones that say anything about it. A shell may report a finished
@@ -202,6 +218,31 @@ impl Observed {
 /// redraws: nushell and PowerShell both re-render the line, and input that
 /// arrives mid-startup is echoed into a prompt that is then thrown away.
 fn observe(shell: Shell, program: &Path, args: &[&str], command: &str) -> Observed {
+    // Nothing to drain: the question every caller of this asks is about the one command
+    // it typed, and the prompt after it is the end of the answer.
+    observe_written(
+        shell,
+        program,
+        args,
+        &format!("{command}\r"),
+        Duration::ZERO,
+    )
+}
+
+/// The same observation, over exactly the bytes given rather than a command and a Return.
+///
+/// Two callers need that. One types a command; the other frames one as a paste, which is
+/// what `lib/steprunner.ts` does with a step of several lines and is a claim about the
+/// shell rather than about the UI. `drain` is how long to keep reading *after* the prompt
+/// that closes the first command: a test asking "how many commands did that submission
+/// turn into" cannot stop at the first one, because the second is what it is looking for.
+fn observe_written(
+    shell: Shell,
+    program: &Path,
+    args: &[&str],
+    written: &str,
+    drain: Duration,
+) -> Observed {
     let scratch = Scratch::new(shell.name());
     let injection = prepare_injection(shell, &scratch.0, InjectionMode::Automatic);
     assert!(
@@ -235,6 +276,7 @@ fn observe(shell: Shell, program: &Path, args: &[&str], command: &str) -> Observ
     let mut observed = Observed {
         signals: Vec::new(),
         exits_before_typing: 0,
+        commands_before_typing: 0,
         text: String::new(),
     };
     let deadline = Instant::now() + TIMEOUT;
@@ -248,6 +290,9 @@ fn observe(shell: Shell, program: &Path, args: &[&str], command: &str) -> Observ
     // anything. Breaking on "an exit code exists" would stop the loop one chunk
     // after the prompt appeared and read that status as the answer for a command
     // that had not run yet.
+
+    // When the prompt after the submission arrived, so `drain` can be measured from it.
+    let mut finished_at: Option<Instant> = None;
 
     while Instant::now() < deadline {
         match rx.recv_timeout(Duration::from_millis(250)) {
@@ -269,19 +314,25 @@ fn observe(shell: Shell, program: &Path, args: &[&str], command: &str) -> Observ
                 if !typed && observed.has(&ShellSignal::PromptEnd) {
                     typed = true;
                     observed.exits_before_typing = observed.exit_codes().len();
+                    observed.commands_before_typing = observed.reported_commands().len();
                     session
-                        .write(format!("{command}\r").as_bytes())
+                        .write(written.as_bytes())
                         .expect("could not write the command");
                 }
 
                 // Stop once *this* command has finished rather than at the timeout.
                 if typed && observed.exit_codes().len() > observed.exits_before_typing {
-                    break;
+                    finished_at.get_or_insert_with(Instant::now);
                 }
             }
             Ok(PtyEvent::Exited { .. }) => break,
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        // Checked outside the match so a quiet shell reaches it too: with a drain, most
+        // of the waiting is on a channel that has nothing left to deliver.
+        if finished_at.is_some_and(|at| at.elapsed() >= drain) {
+            break;
         }
     }
 
@@ -770,6 +821,117 @@ fn a_bash_started_as_sh_loads_the_hook_and_reports_a_whole_command() {
         observed.reported_commands(),
         vec!["echo tervin-sh-marker".to_string()],
         "sh reported the wrong command lines. Output was:\n{}",
+        observed.text
+    );
+}
+
+/// How long to keep reading after the prompt that closes a pasted submission.
+///
+/// The failure being measured is a paste that turned into *two* commands, and the second
+/// one is reported after the first one's prompt. A shell that ran the second line ran it
+/// in the same breath as the first, so this is a ceiling on lag rather than on work; half
+/// a second is the figure [`NESTED_QUIET`] uses and was arrived at the same way.
+const PASTE_DRAIN: Duration = Duration::from_millis(500);
+
+/// Two command lines in one string, exactly as a Warp `command:` carries them.
+const TWO_LINES: &str = "echo tervin-paste-one\necho tervin-paste-two";
+
+/// Submit `TWO_LINES` the way `lib/steprunner.ts` submits a step of several lines.
+///
+/// `ESC[200~`, the text, `ESC[201~`, then the carriage return that is this product's
+/// one Return. Returns `None` when the shell never turned bracketed paste on, because
+/// then the markers were typed in as literal characters and there is no claim to check —
+/// which is the state the UI refuses to submit into rather than the state it works
+/// around.
+fn observe_pasted(shell: Shell, program: &Path, args: &[&str]) -> Option<Observed> {
+    let observed = observe_written(
+        shell,
+        program,
+        args,
+        &format!("\x1b[200~{TWO_LINES}\x1b[201~\r"),
+        PASTE_DRAIN,
+    );
+    // DECSET 2004, written by the line editor itself. xterm.js reads the same bytes and
+    // answers `term.modes.bracketedPasteMode` from them, which is what the UI asks.
+    observed.text.contains("\x1b[?2004h").then_some(observed)
+}
+
+#[test]
+fn zsh_runs_a_bracketed_paste_of_two_lines_as_one_command_and_names_the_whole_buffer() {
+    // The claim `lib/steprunner.ts` rests on. A step of several lines written straight to
+    // the prompt is several commands — the newline is accept-line to ZLE — and the run
+    // would then be waiting for a Block that names the whole step while the shell reports
+    // the first line and gets on with the second. Framed as a paste it is one buffer, one
+    // Return and one Block, and this is where that is a fact about zsh rather than about
+    // the UI's intention.
+    let Some(zsh) = find(&["zsh"]) else {
+        eprintln!("skipping: zsh is not installed");
+        return;
+    };
+    let Some(observed) = observe_pasted(Shell::Zsh, &zsh, &[]) else {
+        eprintln!("skipping: this zsh never turned bracketed paste on");
+        return;
+    };
+
+    // Both lines ran, so this is not "the framing swallowed half of it".
+    assert!(
+        observed.text.contains("tervin-paste-one") && observed.text.contains("tervin-paste-two"),
+        "zsh did not run both lines of the paste. Output was:\n{}",
+        observed.text
+    );
+    // One accept-line, so one Block. Read after the drain, so a second command line would
+    // have had half a second to report itself.
+    assert_eq!(
+        observed.exit_codes_after_typing(),
+        vec![Some(0)],
+        "zsh reported more than one finished command for one paste. Output was:\n{}",
+        observed.text
+    );
+    // And it named the whole buffer: zsh's `preexec` is handed the command line as
+    // submitted, newline included, which is what the run compares its step against.
+    assert_eq!(
+        observed.reported_commands_after_typing(),
+        vec![TWO_LINES.to_string()],
+        "zsh reported the wrong command lines. Output was:\n{}",
+        observed.text
+    );
+}
+
+#[test]
+fn bash_runs_a_bracketed_paste_of_two_lines_as_one_command_and_names_the_first() {
+    // The same submission, and the same one Block — but a different name for it, which is
+    // the measurement `isThisStep` in `ui/src/lib/steprunner.ts` exists for. bash has no
+    // preexec: the DEBUG trap fires on the first simple command in the buffer and
+    // `__tervin_executing` suppresses every one after it until the next prompt. A run that
+    // insisted on the whole buffer coming back would read its own step as somebody else's
+    // command and halt on it, saying so.
+    let Some(bash) = find(&["bash"]) else {
+        eprintln!("skipping: bash is not installed");
+        return;
+    };
+    let Some(observed) = observe_pasted(Shell::Bash, &bash, &[]) else {
+        // Every bash before 5.1 — which is every macOS system bash, still 3.2 — leaves
+        // the mode off. Nothing here is wrong on such a machine; the UI refuses a
+        // multi-line step in a pane running it, which is the honest answer.
+        eprintln!("skipping: this bash never turned bracketed paste on");
+        return;
+    };
+
+    assert!(
+        observed.text.contains("tervin-paste-one") && observed.text.contains("tervin-paste-two"),
+        "bash did not run both lines of the paste. Output was:\n{}",
+        observed.text
+    );
+    assert_eq!(
+        observed.exit_codes_after_typing(),
+        vec![Some(0)],
+        "bash reported more than one finished command for one paste. Output was:\n{}",
+        observed.text
+    );
+    assert_eq!(
+        observed.reported_commands_after_typing(),
+        vec!["echo tervin-paste-one".to_string()],
+        "bash reported the wrong command lines. Output was:\n{}",
         observed.text
     );
 }
