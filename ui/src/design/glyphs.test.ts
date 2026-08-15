@@ -580,12 +580,20 @@ describe("the key caps", () => {
 describe("the event tags", () => {
   it("renders nothing the bundled meta face lacks, so a tag is one face throughout", () => {
     // `.tag` is the other reader of --font-meta, and unlike a key cap its content is
-    // literal: seven elements, seven fixed strings. That is what makes the claim
+    // literal: fifteen elements, fifteen fixed strings. That is what makes the claim
     // checkable at all — a tag whose text came from a runtime event name could not
     // be measured here, and the count below is what turns one appearing into a
-    // failure rather than a silent hole. Three of the seven are the `.tervin/`
-    // listing's status column, whose separator is the one non-ASCII character any
-    // tag draws and is bundled in both faces.
+    // failure rather than a silent hole.
+    //
+    // Ten of the fifteen are the `.tervin/` listing's status column: three on the
+    // file rows, whose separator is the one non-ASCII character any tag draws and is
+    // bundled in both faces, and seven on the rows a committed `triggers.toml` adds —
+    // whether the file switched a trigger off, whether a `start_thread` asks for the
+    // matched output, and whether the two actions that leave the pane are covered by
+    // the answer. Every one of those is a fixed phrase; the trigger's own *name* and
+    // its pattern are drawn beside them and never inside one, which is what keeps
+    // this checkable. Another is the word a Block's annotation wears when a trigger
+    // wrote it, for the same reason.
     const tags: string[] = [];
     for (const file of walk(SRC)) {
       const text = readFileSync(file, "utf8");
@@ -594,7 +602,7 @@ describe("the event tags", () => {
       }
     }
 
-    expect(tags.length, "the number of .tag elements changed").toBe(7);
+    expect(tags.length, "the number of .tag elements changed").toBe(15);
     expect(
       tags.filter((text) => text.includes("{") || text === ""),
       `A .tag element no longer has literal text. Its characters cannot be measured ` +

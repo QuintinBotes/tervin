@@ -531,6 +531,27 @@ export function backendPaneId(paneId: string): string | null {
 }
 
 /**
+ * The same translation the other way round: the pane the store keys, for a pane the
+ * host named.
+ *
+ * Every `trigger://*` event names a pane by the id `pty_spawn` generated, and a trigger
+ * whose action is to run something has to reach a pane the *store* knows — `lib/
+ * triggers.ts` gates against that pane's directory and submits into it. Null when no
+ * open pane has that session, which is a pane closed between the match and the event
+ * and is a refusal rather than a fallback: there is no second pane a command belongs in.
+ *
+ * A scan rather than a second map kept in step with this one. It is bounded by the
+ * number of open panes, which is a handful, and it is paid only by a match that asks
+ * for something.
+ */
+export function paneIdForBackendPane(backendId: string): string | null {
+  for (const [paneId, handles] of handlesByPane) {
+    if (!handles.disposed && handles.backendPaneId === backendId) return paneId;
+  }
+  return null;
+}
+
+/**
  * Whether the program in this pane has asked for bracketed paste.
  *
  * xterm's own answer, from the `CSI ? 2004 h` it read out of the program's output —

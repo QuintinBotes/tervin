@@ -44,7 +44,7 @@ running except the adapter for it.
 crates/tervin-core        ids, the event vocabulary, capabilities, risk, paths
 crates/terminal-core      PTY, OSC/CSI scanning, alternate-screen detection
 crates/shell-integration  zsh/bash/fish/pwsh hooks, alias expansion, injection
-crates/block-engine       commands → Blocks, diagnostics, tests, .tervin/, SQLite + FTS5
+crates/block-engine       commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
 crates/git-service        porcelain v2, hunk-level diffs and apply
 crates/file-index         gitignore-aware walk, fzf-style fuzzy matching
 crates/session-manager    shells, terminal profiles, SSH config, tmux/zellij, serial

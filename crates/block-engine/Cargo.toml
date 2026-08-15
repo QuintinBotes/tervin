@@ -36,9 +36,19 @@ serde_norway = "0.9.42"
 # let a rewritten workflow inherit consent given to a different one. Already in the
 # lockfile through Tauri's dependencies, so this adds a name and no new code.
 sha2 = "0.10.9"
+# Finding the newline in a chunk of terminal output, in `trigger.rs`. Already in the
+# lockfile through `regex`, so this adds a name and no new code, and the benchmark is
+# the reason it is named: the trigger scanner walks every byte of every pane, and a
+# byte-at-a-time search for `\n` is the one part of that loop with a vectorised answer
+# already sitting in the tree.
+memchr = "2.8.3"
 
 [dev-dependencies]
 criterion = "0.8.2"
 # A real file on disk, because the upgrade path is exactly what an in-memory
 # database cannot exercise.
 tempfile = "3.27.0"
+
+[[bench]]
+name = "trigger_scan"
+harness = false

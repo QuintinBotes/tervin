@@ -17,7 +17,7 @@ running except the adapter for it.
 tervin-core        ids, the event vocabulary, capabilities, risk, paths
   ├── terminal-core       PTY, OSC/CSI scanning, alternate-screen detection
   ├── shell-integration   zsh/bash/fish/pwsh hooks, alias expansion, injection
-  ├── block-engine        commands → Blocks, diagnostics, tests, .tervin/, SQLite + FTS5
+  ├── block-engine        commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
   ├── git-service         porcelain v2, hunk-level diffs and apply
   ├── file-index          gitignore-aware walk, fzf-style fuzzy matching
   ├── session-manager     shells, terminal profiles, SSH config, tmux/zellij, serial
@@ -144,6 +144,53 @@ checked, capped at 200 checks so a pathological line cannot stall a build's outp
 
 FTS5 queries sanitise user input, because typing `foo(` mid-search would otherwise
 error rather than simply matching nothing yet.
+
+### A trigger matches where the Block is assembled, not where the bytes arrive
+
+A trigger is a regular expression a user wrote, run over output a line at a time. The
+obvious home for it is `terminal-core`, which already touches every byte; it is in
+`block-engine` instead, and the reason is that a match has to be able to say *where* it
+happened.
+
+`terminal-core` sees a stream. What it does not have is the two things a hit needs to be
+useful: escape sequences already off, and a line number that means the same thing to
+everyone. `block-engine` has both, because it is the crate that decides what a Block's
+output *is* — `parse::AnsiStrip` is the one stripper, and `BlockBuilder::append_output`
+is where the marker bytes have already been split out. Feeding the scanner there is what
+makes `TriggerHit::line` equal the number `block_output` produces and `BlocksPanel`
+draws, so a capture can be stored as `block_annotations(first_line, last_line)` and land
+on the line a reader is pointing at. A scanner one crate lower would have counted the
+prompt marks and Tervin's own OSC sequences as text, and a pattern like `133;` would
+have matched the terminal talking to itself.
+
+It also puts the trigger inside the two suspensions the Block already has, rather than
+requiring a second copy of each. The alternate screen pauses matching for the same
+reason it pauses capture — `vim` repainting is not output anybody wrote a pattern
+against — and `start_command` restarts the line count, so a hit is numbered from the top
+of the command it happened in. Both fall out of being on this side of the boundary.
+
+**A trigger's highlight is anchored to a Block, and there is deliberately no decoration
+in the live pane.** COMPETITIVE-SPEC.md §3.6 makes the argument in full for hand-written
+notes and it holds unchanged here: a pane's scrollback lives inside xterm, is re-wrapped
+on every resize, and is keyed by a pane id minted per process, so a row index against it
+points at different text after the next restore and says nothing about having moved.
+There is a second reason particular to triggers. A match is reported as an event, and an
+event cannot be ordered against the bytes it matched — by the time the renderer has it,
+the pane has drawn more output and may have scrolled. The mark that *is* drawn is the
+one on the Block, which is written once when the command ends and never rewritten.
+
+**A trigger's command waits for the Block it matched in to close, and that wait is not an
+optimisation.** A match arrives *during* a command by construction — matching build output
+is what the feature is for — so at the moment a trigger fires, the pane's foreground
+process is the command that matched and not the shell. Nothing in Tervin knows what a
+pane's foreground process is; `paneObservability` answers only whether a shell reports
+command boundaries at all. The boundary is the whole of the evidence there is, and
+`block://finished` for that Block is the shell's own hook saying it is back at a prompt.
+Submitting on the match instead delivers a command line to whatever is reading that tty —
+a dev server in raw mode, a `[y/N]`, the editor `git rebase -i` opened — or leaves it as
+type-ahead the shell runs afterwards, unattributed, while the run's own Block wait is
+watching the command that matched. A match with no Block is refused by name for the same
+reason: no boundary is no evidence, and writing anyway would be a guess about a tty.
 
 ### The index does not walk protected folders
 

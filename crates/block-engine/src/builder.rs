@@ -14,10 +14,12 @@ use crate::model::{
 };
 use crate::nested::{self, NestedEnvironment};
 use crate::parse;
+use crate::trigger::{CompiledTriggers, Fired, TriggerScanner};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 use terminal_core::{AgentActivity, CommandMeta, PendingMarker, PtyChunk, ShellSignal};
 use tervin_core::{BlockId, PaneId, SessionId, ThreadId};
@@ -102,6 +104,42 @@ pub enum BlockEvent {
         pane_id: PaneId,
         state: PaneIntegration,
     },
+    /// A trigger the user wrote matched a line this pane displayed.
+    ///
+    /// Says what matched and nothing else: the actions a trigger names are performed
+    /// by whoever holds the trigger set, not here. Today that is the notify action —
+    /// the in-app notice rail — and the capture action, which turns this into a note on
+    /// the Block named below.
+    ///
+    /// `block_id` is `None` for a pane with no Block open, which is not an edge case:
+    /// a pane opened as `ssh build-server`, and every pane in
+    /// [`PaneIntegration::Unreported`], never opens one, and a trigger on a remote
+    /// build's errors is exactly the case with nothing else watching it. Such a match
+    /// is notified and not captured: an annotation is a range of a Block's stored
+    /// output, and here there is none.
+    ///
+    /// `line` is `None` in the same case, and for a reason of its own. A line number
+    /// only means something against a numbering someone can find, and the only one is
+    /// `block_output`'s — line 1 is the first line of a Block's output. With no Block
+    /// there is no such numbering, and reporting the pane's own running count would be
+    /// a number that points at no row.
+    TriggerFired {
+        pane_id: PaneId,
+        block_id: Option<BlockId>,
+        trigger_id: String,
+        trigger_name: String,
+        line: Option<u32>,
+        /// The matched line, escape sequences already off — the text a reader saw.
+        text: String,
+    },
+    /// Matches this pane found and did not report.
+    ///
+    /// The rate cap in [`TriggerScanner`] is what keeps a trigger on a word every line
+    /// contains from handing the interface a list nobody can read. Carried rather than
+    /// dropped in silence: a number is the honest form of "there were more of these
+    /// than anyone can read", and silence is the form that makes a timeline look
+    /// complete when it is not.
+    TriggersSuppressed { pane_id: PaneId, count: u32 },
 }
 
 /// What Tervin can see of the shell that owns a pane's prompt.
@@ -226,6 +264,15 @@ pub struct BlockBuilder {
     /// What the pane can currently see, so only changes are announced.
     integration: PaneIntegration,
 
+    /// The trigger set this pane matches against.
+    ///
+    /// Shared rather than owned: the set is one answer that belongs to the
+    /// application, and a pane holding its own copy would go on matching a pattern the
+    /// user had just deleted. Replaced whole by [`BlockBuilder::set_triggers`].
+    triggers: Arc<CompiledTriggers>,
+    /// The partial line, the partial escape sequence and the fire budget, per pane.
+    scanner: TriggerScanner,
+
     spill_dir: PathBuf,
     max_spill: u64,
 }
@@ -256,9 +303,23 @@ impl BlockBuilder {
             integration: PaneIntegration::Reporting {
                 host: LOCAL_HOST.to_string(),
             },
+            // Nothing until someone hands this pane a set. A builder that matched
+            // against a default would be matching against whatever the default was.
+            triggers: Arc::new(CompiledTriggers::empty()),
+            scanner: TriggerScanner::new(),
             spill_dir: spill_dir.into(),
             max_spill: DEFAULT_MAX_SPILL,
         }
+    }
+
+    /// Match this pane's output against a compiled trigger set.
+    ///
+    /// Replaceable while the pane is open, and taken by `Arc` for both halves of that:
+    /// the set is compiled once for the whole application, and a pane that kept a copy
+    /// of an older one would keep firing a trigger the user had deleted for as long as
+    /// it stayed open. Swapping it disturbs neither the line count nor the fire budget.
+    pub fn set_triggers(&mut self, triggers: Arc<CompiledTriggers>) {
+        self.triggers = triggers;
     }
 
     /// The pane was opened to run a command rather than to run a shell.
@@ -382,6 +443,11 @@ impl BlockBuilder {
     /// running forever.
     pub fn on_session_end(&mut self, exit_code: Option<i32>) -> Vec<BlockEvent> {
         let mut events = Vec::new();
+        // A pane that never opened a Block — one launched as `ssh host` — reaches the
+        // end of its output here and nowhere else, so this is the only chance its last
+        // line has to be matched. Harmless when a Block is open: `finish_command`
+        // flushes too, and the second flush finds an empty buffer.
+        self.flush_triggers(&mut events);
         if self.current.is_some() {
             self.finish_command(exit_code, &mut events);
         }
@@ -614,6 +680,9 @@ impl BlockBuilder {
         block.git = self.git.clone();
         block.thread_id = self.thread_id.clone();
 
+        // This Block's output starts here, and so does the only line numbering a hit
+        // can be reported against — see [`TriggerScanner::restart_lines`].
+        self.scanner.restart_lines();
         self.phase = Phase::Executing;
         events.push(BlockEvent::Started(block.clone()));
         self.current = Some(InFlight {
@@ -662,6 +731,24 @@ impl BlockBuilder {
         // reach `Unreported` at all.
         self.confirm_unreported(events);
 
+        // Triggers, matched against the same marker-free span the Block captures.
+        //
+        // Here rather than in the PTY pump because this is the one place that already
+        // receives output with Tervin's own OSC sequences split out of it — so a
+        // pattern cannot match a `133;C` the user never saw, and cannot be written to
+        // depend on one.
+        //
+        // Deliberately *after* the alternate-screen return above. A full-screen program
+        // repaints with cursor movement rather than producing output, so a pattern
+        // evaluated against it would match whatever the redraw happened to leave on a
+        // line; capture stops there for the same reason.
+        //
+        // Deliberately *before* the "is a Block open" return below. A pane opened as
+        // `ssh build-server`, and every pane in `PaneIntegration::Unreported`, never
+        // opens a Block at all — and a trigger on a remote build's errors is exactly
+        // the case with nothing else watching it.
+        self.match_triggers(bytes, events);
+
         // Outside a command there is nothing to capture: prompts, and the shell's
         // own redraws, are not Block content.
         let Some(flight) = self.current.as_mut() else {
@@ -706,7 +793,57 @@ impl BlockBuilder {
         });
     }
 
+    /// Feed one span of displayed bytes to the trigger scanner.
+    ///
+    /// Fed even when no trigger is compiled, which costs the assembler on every pane.
+    /// The alternative is worse than the cost: the scanner's line count is what a hit
+    /// reports, and skipping the feed while the set is empty would number every line
+    /// after a user switched a trigger on as though the command had started there.
+    fn match_triggers(&mut self, bytes: &[u8], events: &mut Vec<BlockEvent>) {
+        let fired = self.scanner.feed(&self.triggers, bytes);
+        self.report_fired(fired, events);
+    }
+
+    /// Evaluate the line the scanner is still holding, because nothing more is coming.
+    ///
+    /// Output is not obliged to end in a newline — `printf 'error: no newline'` does
+    /// not — so the last line of a command is only ever matched because of this.
+    fn flush_triggers(&mut self, events: &mut Vec<BlockEvent>) {
+        let fired = self.scanner.finish(&self.triggers);
+        self.report_fired(fired, events);
+    }
+
+    /// Turn what the scanner found into events, and say what it could not report.
+    fn report_fired(&self, fired: Fired, events: &mut Vec<BlockEvent>) {
+        if fired.is_empty() {
+            return;
+        }
+        let block_id = self.current.as_ref().map(|f| f.block.id.clone());
+        for hit in fired.hits {
+            events.push(BlockEvent::TriggerFired {
+                pane_id: self.pane_id.clone(),
+                block_id: block_id.clone(),
+                trigger_id: hit.trigger_id,
+                trigger_name: hit.trigger_name,
+                // Reported only where a reader could find the row it names — see
+                // [`BlockEvent::TriggerFired`].
+                line: block_id.is_some().then_some(hit.line),
+                text: hit.text,
+            });
+        }
+        if fired.suppressed > 0 {
+            events.push(BlockEvent::TriggersSuppressed {
+                pane_id: self.pane_id.clone(),
+                count: fired.suppressed,
+            });
+        }
+    }
+
     fn finish_command(&mut self, exit_code: Option<i32>, events: &mut Vec<BlockEvent>) {
+        // Before the Block is taken, so a final line without a newline is matched while
+        // there is still a Block for the hit to name.
+        self.flush_triggers(events);
+
         let Some(mut flight) = self.current.take() else {
             return;
         };
@@ -1542,6 +1679,271 @@ mod tests {
                 integration(&output)
             );
         }
+    }
+
+    /// A compiled set from `(name, pattern)` pairs, as `set_triggers` takes it.
+    fn triggers(patterns: &[(&str, &str)]) -> Arc<CompiledTriggers> {
+        let list: Vec<crate::Trigger> = patterns
+            .iter()
+            .map(|(name, pattern)| crate::Trigger::new(*name, *pattern))
+            .collect();
+        let (compiled, problems) = CompiledTriggers::compile(&list);
+        assert!(problems.is_empty(), "unexpected problems: {problems:?}");
+        Arc::new(compiled)
+    }
+
+    /// Every match this consumption reported, as (trigger, line, text).
+    fn fired(events: &[BlockEvent]) -> Vec<(String, Option<u32>, String)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                BlockEvent::TriggerFired {
+                    trigger_name,
+                    line,
+                    text,
+                    ..
+                } => Some((trigger_name.clone(), *line, text.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The Block each match named, in order.
+    fn fired_blocks(events: &[BlockEvent]) -> Vec<Option<BlockId>> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                BlockEvent::TriggerFired { block_id, .. } => Some(block_id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_match_inside_a_command_names_the_open_block_and_the_line_within_it() {
+        // Both halves of what makes a hit findable. The Block is where the output was
+        // stored, and the line number is counted the way `block_output` numbers it —
+        // from the first line the command printed, not from the first line this pane
+        // has ever shown.
+        let (mut b, pane) = builder();
+        b.set_triggers(triggers(&[("Rust error", r"^error\[E\d+\]:")]));
+
+        // A prompt first, so the count has something to be wrong by if it were not
+        // restarted where the Block starts.
+        b.consume(&chunk(&pane, b"\x1b]133;A\x07dev@mac ~ % cargo build\r\n"));
+
+        let events = b.consume(&chunk(
+            &pane,
+            format!(
+                "\x1b]7373;cmd={}\x07\x1b]133;C\x07error[E0308]: mismatched types\r\n   --> src/a.rs:3:9\r\n\x1b]133;D;101\x07",
+                b64("cargo build")
+            )
+            .as_bytes(),
+        ));
+
+        assert_eq!(
+            fired(&events),
+            vec![(
+                "Rust error".to_string(),
+                Some(1),
+                "error[E0308]: mismatched types".to_string()
+            )]
+        );
+
+        let started = events
+            .iter()
+            .find_map(|e| match e {
+                BlockEvent::Started(block) => Some(block.id.clone()),
+                _ => None,
+            })
+            .expect("no Started event");
+        assert_eq!(fired_blocks(&events), vec![Some(started)]);
+    }
+
+    #[test]
+    fn a_pane_that_never_opens_a_block_still_fires_and_names_no_line() {
+        // The `ssh build-server` pane, which has no local shell to bracket anything and
+        // will never produce a Block. A trigger is the only thing watching that output,
+        // so it has to fire — and it has to say plainly that there is no row to point
+        // at, rather than reporting the pane's own running count as though there were.
+        let (mut b, pane) = builder();
+        b.set_triggers(triggers(&[("Rust error", "^error:")]));
+        b.set_launch_command(&["ssh".to_string(), "build-server".to_string()]);
+
+        let events = b.consume(&chunk(&pane, b"building\r\nerror: mismatched types\r\n"));
+
+        assert_eq!(
+            fired(&events),
+            vec![(
+                "Rust error".to_string(),
+                None,
+                "error: mismatched types".to_string()
+            )]
+        );
+        assert_eq!(fired_blocks(&events), vec![None]);
+        assert!(b.open_block_id().is_none(), "a Block formed after all");
+    }
+
+    #[test]
+    fn a_full_screen_program_fires_nothing_while_it_owns_the_screen() {
+        // `less` on a build log paints the word `error:` onto the screen over and over
+        // as someone scrolls. Those bytes are a repaint, not output, and matching them
+        // would fire a trigger per keystroke — which is why capture stops here too.
+        let (mut b, pane) = builder();
+        b.set_triggers(triggers(&[("Rust error", "^error:")]));
+
+        let while_up = b.consume(&PtyChunk {
+            pane_id: pane.clone(),
+            bytes: b"error: mismatched types\r\n".to_vec(),
+            signals: vec![],
+            pending_marker: PendingMarker::None,
+            mode_changes: vec![],
+            queries: Vec::new(),
+            color_scheme_updates: false,
+            alternate_screen: true,
+        });
+        assert!(
+            fired(&while_up).is_empty(),
+            "a repaint fired a trigger: {:?}",
+            fired(&while_up)
+        );
+
+        // And the negative above is not vacuous: the same line, once the program has
+        // given the screen back, is a match.
+        let after = b.consume(&chunk(&pane, b"error: mismatched types\r\n"));
+        assert_eq!(fired(&after).len(), 1, "{:?}", fired(&after));
+    }
+
+    #[test]
+    fn a_pattern_cannot_match_the_marker_bytes_the_builder_removed() {
+        // Why matching lives here and not in the PTY pump. Tervin's own OSC sequences
+        // are split out of the byte stream at this point, so a trigger sees what a
+        // reader saw. Written against the two the shell hook sends on every command: a
+        // pattern that could match those would fire on every command in every pane.
+        let (mut b, pane) = builder();
+        b.set_triggers(triggers(&[
+            ("Prompt mark", "133;"),
+            ("Command mark", "7373"),
+            ("Real output", "^hello$"),
+        ]));
+
+        let events = b.consume(&chunk(
+            &pane,
+            format!(
+                "\x1b]7373;cmd={}\x07\x1b]133;C\x07hello\r\n\x1b]133;D;0\x07",
+                b64("echo hello")
+            )
+            .as_bytes(),
+        ));
+
+        assert_eq!(
+            fired(&events),
+            vec![("Real output".to_string(), Some(1), "hello".to_string())],
+            "a marker Tervin wrote reached a user's pattern"
+        );
+    }
+
+    #[test]
+    fn the_last_line_of_a_command_fires_even_without_a_newline_after_it() {
+        // `printf 'error: no newline'` is output, and it is the line a person is most
+        // likely to be watching for: the one a command ended on.
+        let (mut b, pane) = builder();
+        b.set_triggers(triggers(&[("Rust error", "^error:")]));
+
+        let running = b.consume(&chunk(
+            &pane,
+            format!(
+                "\x1b]7373;cmd={}\x07\x1b]133;C\x07error: no newline",
+                b64("printf 'error: no newline'")
+            )
+            .as_bytes(),
+        ));
+        assert!(fired(&running).is_empty(), "fired on an unfinished line");
+
+        let done = b.consume(&chunk(&pane, b"\x1b]133;D;1\x07"));
+        assert_eq!(
+            fired(&done),
+            vec![(
+                "Rust error".to_string(),
+                Some(1),
+                "error: no newline".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_flood_of_matches_is_capped_and_what_was_not_reported_is_counted() {
+        // The cliff the spec asks not to leave unstated, at the place it is actually
+        // paid: one builder per pane, on the pump thread. A trigger on a word every
+        // line of a build contains must not hand the interface a hit per line — and
+        // what it dropped is a number, never silence.
+        let (mut b, pane) = builder();
+        b.set_triggers(triggers(&[("Every line", "line")]));
+
+        let flood: String = (0..20_000).map(|i| format!("line {i}\r\n")).collect();
+        let events = b.consume(&chunk(&pane, flood.as_bytes()));
+
+        let hits = fired(&events).len() as u32;
+        let suppressed: u32 = events
+            .iter()
+            .filter_map(|e| match e {
+                BlockEvent::TriggersSuppressed { count, .. } => Some(*count),
+                _ => None,
+            })
+            .sum();
+
+        assert!(hits < 20_000, "every one of 20,000 matches was reported");
+        assert!(suppressed > 0, "the cap dropped nothing but reported none");
+        assert_eq!(
+            hits + suppressed,
+            20_000,
+            "matches went missing without being counted"
+        );
+        // What got through is the start of the flood, so the first thing that went
+        // wrong is what is reported rather than the last.
+        assert_eq!(fired(&events)[0].2, "line 0");
+    }
+
+    #[test]
+    fn a_set_swapped_under_an_open_pane_replaces_what_that_pane_matches() {
+        // A pane holding its own copy of the set would go on firing a trigger the user
+        // deleted for as long as it stayed open, which is why the set is shared and
+        // replaceable rather than passed to the constructor.
+        let (mut b, pane) = builder();
+        b.set_triggers(triggers(&[("Rust error", "^error:")]));
+        assert_eq!(fired(&b.consume(&chunk(&pane, b"error: one\r\n"))).len(), 1);
+
+        b.set_triggers(triggers(&[("Warning", "^warning:")]));
+        let after = b.consume(&chunk(&pane, b"error: two\r\nwarning: three\r\n"));
+        assert_eq!(
+            fired(&after),
+            vec![("Warning".to_string(), None, "warning: three".to_string())],
+            "the deleted trigger was still matching"
+        );
+    }
+
+    #[test]
+    fn a_pane_with_no_triggers_reports_nothing_and_still_builds_blocks() {
+        // The default state of every pane, and the one that must cost nothing visible.
+        let (mut b, pane) = builder();
+        let events = b.consume(&chunk(
+            &pane,
+            format!(
+                "\x1b]7373;cmd={}\x07\x1b]133;C\x07error: nobody is watching\r\n\x1b]133;D;1\x07",
+                b64("cargo build")
+            )
+            .as_bytes(),
+        ));
+
+        assert!(fired(&events).is_empty());
+        let finished = events
+            .iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(block) => Some(block),
+                _ => None,
+            })
+            .expect("no Finished event");
+        assert_eq!(finished.output.inline, b"error: nobody is watching\r\n");
     }
 
     #[test]

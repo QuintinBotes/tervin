@@ -30,6 +30,7 @@ pub mod hotkey;
 pub mod pane_agents;
 pub mod state;
 pub mod tasks;
+pub mod trigger_capture;
 
 use parking_lot::RwLock;
 use shell_integration::ShellAliases;
@@ -228,6 +229,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::set_project_root,
             commands::workspace_dir,
             commands::workspace_dir_consent,
+            // triggers
+            commands::triggers_list,
+            commands::triggers_save,
+            commands::triggers_test,
             commands::workflows,
             commands::workflow_plan,
             commands::notebooks,

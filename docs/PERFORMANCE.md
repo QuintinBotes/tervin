@@ -6,8 +6,9 @@ with:
 
 ```sh
 cargo bench -p terminal-core --bench osc_scan
-cargo bench -p file-index   --bench fuzzy_match
-cargo bench -p rules-engine --bench classify
+cargo bench -p block-engine  --bench trigger_scan
+cargo bench -p file-index    --bench fuzzy_match
+cargo bench -p rules-engine  --bench classify
 ```
 
 Numbers from a different machine will differ. The *ratios* and the limits are the
@@ -17,14 +18,15 @@ durable part.
 > stable. This document describes the code as it stands, including the parts that are
 > deliberately incomplete. See the [status notice](../README.md#status) in the README.
 
-## The three paths that matter
+## The four paths that matter
 
-Only three places in Tervin are in a loop tight enough for a constant factor to be
+Only four places in Tervin are in a loop tight enough for a constant factor to be
 felt. Everything else is dominated by a subprocess, a disk, or a network.
 
 | Path | Runs on | Budget | Why that budget |
 | --- | --- | --- | --- |
 | OSC scanning | every byte of terminal output | faster than output arrives | Fall behind and the terminal lags in a way no profile localises. |
+| Trigger matching | every byte of terminal output that is not a full-screen repaint, whether or not a trigger exists | the pump's per-chunk work, on the thread that drains the PTY | It is not in front of the frame — the chunk reaches the renderer first — so what it can cost is the reader falling behind the process it is reading. |
 | Fuzzy matching | every keystroke in the picker | one frame (~16 ms) | Slower and the list visibly trails your typing. |
 | Risk classification | every gated agent action | imperceptible | Under ACP the agent is *blocked* waiting for the answer. |
 
@@ -54,6 +56,250 @@ where the marker-splitting bug lived. The carry-over is cheap as well as correct
 Marker-dense output is ~3× slower per byte than plain text because each sequence is
 parsed rather than skipped. It is also the rarest shape: a few hundred bytes per
 prompt.
+
+## Trigger matching
+
+A trigger is a regular expression the user wrote, evaluated per line of output. It
+runs on the same bytes the OSC scanner just walked, so it is the second thing on the
+hottest path in the product and the only thing on that path whose cost a user
+controls. `block_engine::trigger` is the engine; `benches/trigger_scan.rs` measures it
+over the same three output shapes `osc_scan` uses.
+
+**Where it sits decides what a slow trigger set can actually cost**, and it is worth
+being exact because the obvious answer — "it delays the frame" — is not the right one.
+Both the OSC scan and the trigger scan happen on one thread per pane, the pump thread
+that coalesces reads on a 6 ms interval or 32 KiB. In `pty_spawn`'s sink the chunk is
+handed to the renderer *first* — "nothing else may delay drawing" is the line above it —
+and only then to `BlockBuilder::consume`, which is where the scanner is fed. So no chunk
+is held back by its own matching.
+
+What matching holds back is the *next* one. Behind the pump is a reader thread doing
+blocking reads into an unbounded channel, and it never waits for anything downstream, so
+a pump that falls behind does not slow the process producing the output: it accumulates
+a queue in memory, and drawing, Blocks and matches all arrive as late as the pump is
+behind. That is the budget the table above states — the pump's whole per-chunk work,
+scanner and triggers together — and it is why the numbers below are read against
+`osc_scan`'s rather than added to a frame time.
+
+**These were measured on a different machine from the OSC figures above.** So that the
+comparison means something, `osc_scan` was re-run in the same session on the same
+hardware: **982 MiB/s** plain, **643 MiB/s** colour-heavy, **325 MiB/s** marker-dense,
+stable to within ±2.5% run to run. Nothing in this work touched `terminal-core` —
+`block-engine` depends on it and not the other way round — so those are the numbers to
+read the ones below against, not the ones in the section above.
+
+| Output shape | Lines that match | 0 triggers | 10 triggers | 50 triggers |
+| --- | --- | --- | --- | --- |
+| Plain build output (2,000 lines) | none | 655 MiB/s | **234 MiB/s** | **218 MiB/s** |
+| Colour-heavy diagnostics (800 lines) | every one | 590 MiB/s | **151 MiB/s** | **140 MiB/s** |
+| Prompt marks and cwd reports (1,000 lines) | none | 660 MiB/s | 370 MiB/s | 314 MiB/s |
+
+Each corpus deliberately means one thing. Plain and marker-dense are ordinary progress
+output that matches nothing, which is the common case: what triggers cost when none of
+them fire. Colour-heavy output is nothing but diagnostics and matches on every single
+line, which is the worst case: every line pays the second pass that finds the span and
+allocates the reported hit. It is shorter than `osc_scan`'s copy of the same shape so
+that its 800 matches stay inside the 1,000-per-second reporting cap — otherwise the
+figure would be half the cost of a reported hit and half the cost of a rate check, and
+would describe neither.
+
+**Going from ten triggers to fifty costs 7%** on plain and colour-heavy output, and 15%
+on marker-dense. That is the result the design was for: `RegexSet` answers "which of the
+fifty matched" in one pass over the line, and only the patterns it names are run
+individually. Forty more triggers add forty more branches to one automaton rather than
+forty more passes over every line.
+
+**Chunk size barely matters**, as with the OSC scanner — colour-heavy output, ten
+triggers:
+
+| Read size | Throughput |
+| --- | --- |
+| 512 B | 143 MiB/s |
+| 4 KiB | 151 MiB/s |
+| 64 KiB | 150 MiB/s |
+
+### What the benchmark found
+
+The first measurement showed the *assembler* — stripping escape sequences and cutting
+the stream into lines — costing more than it should have for what it does. At zero
+triggers, plain output ran at 395 MiB/s, two fifths of what the OSC scanner manages
+over the same bytes while parsing sequences rather than only skipping them.
+
+The cause was two copies of every displayed byte: once out of the stripper into a
+scratch buffer, and once byte-at-a-time into the line buffer. The second one is
+unnecessary for any line that arrives whole, which is nearly all of them — a read
+usually contains many complete lines, already contiguous in the scratch buffer, and
+they can be matched where they lie. Only a line that began in an earlier read, or one
+long enough to be cut, needs a buffer at all. Finding the newline went to `memchr` at
+the same time.
+
+| Shape / triggers | Byte-at-a-time | Matched in place | |
+| --- | --- | --- | --- |
+| plain, 0 | 395 MiB/s | 655 MiB/s | **+65%** |
+| plain, 10 | 187 MiB/s | 234 MiB/s | +26% |
+| plain, 50 | 178 MiB/s | 218 MiB/s | +23% |
+| coloured, 0 | 455 MiB/s | 590 MiB/s | +30% |
+| coloured, 10 | 141 MiB/s | 151 MiB/s | +7% |
+| coloured, 50 | 132 MiB/s | 140 MiB/s | +6% |
+| marker-dense, 0 | 571 MiB/s | 660 MiB/s | +15% |
+| marker-dense, 10 | 334 MiB/s | 370 MiB/s | +11% |
+| marker-dense, 50 | 274 MiB/s | 314 MiB/s | +15% |
+
+The gain is largest exactly where the matching is cheapest, which is the right shape:
+the copy was a fixed cost per byte and the matching is not.
+
+### The caps, and why they are those numbers
+
+Spec 07 says a trigger set that measurably slows the scanner is capped or refused and
+the cap is stated. These are the caps. Each one is in `block_engine::trigger` with the
+same reasoning next to it.
+
+| Cap | Value | Why that value |
+| --- | --- | --- |
+| `MAX_TRIGGERS` | 50 | Fifty is what the benchmark above measures. A cap that is not the benchmarked number turns a measured claim into an extrapolated one, so raising it means re-running the bench and rewriting this table. |
+| `MAX_PATTERN_BYTES` | 512 | A pattern someone types is tens of characters. 512 leaves room for an alternation over a dozen error formats and refuses a pasted-in pattern that is really a program. |
+| Compiled program, per pattern | 128 KiB | `regex` defaults to 10 MiB, which is right for a pattern in a crate's own source and far too generous for one typed at runtime: fifty of those is half a gigabyte reachable from a text field. 128 KiB accepts `a{200}` and refuses `a{1000000}`. |
+| Lazy DFA cache, per pattern | 256 KiB | The bound on what a hostile *line of output* costs, as opposed to a hostile pattern. With the program limit this puts the engine's worst case at 50 × 384 KiB ≈ 19 MiB, and only if every trigger is maximal and every one is exercised. |
+| `MAX_LINE_BYTES` | 8 KiB | Output is not obliged to contain newlines — a minified bundle or single-line JSON is one line of any length. 8 KiB is around forty times a wide terminal, so no line anyone reads is affected. Past it the head is scanned once, the hit says `truncated`, and the tail is discarded rather than re-scanned. |
+| Matches reported per pane | 1,000/s | A trigger on a word every line contains, against a long build, would otherwise allocate a hit per line and hand the interface a list nobody can read. Well above what a build produces in bursts; far below the rate at which the list stops being information. |
+
+An invalid pattern matches nothing rather than everything, and is reported by name —
+the same rule `rules_engine::policy::Pattern::Regex` follows, for the same reason. A
+trigger refused by any cap above is reported by name too. Every trigger a user writes
+either runs or is named; none is quietly ignored.
+
+### The limits that are still real
+
+**A trigger set does slow this path, by design and measurably.** Ten triggers over
+plain build output take the same bytes from 655 MiB/s to 234 MiB/s, and fifty take
+them to 218 — about a third of what a user with no triggers pays. Whether that is
+still comfortably ahead of arriving output is the same question the OSC section
+answers by assertion: how fast a PTY actually delivers on this hardware has not been
+measured, here or there. What *is* measured is the ratio between the two stages — with
+ten triggers the engine costs about four times per byte what the OSC scanner costs on
+plain and colour-heavy output, and slightly *less* than it on marker-dense, where the
+scanner is the one doing the parsing.
+
+**A pane with no triggers still pays the assembler**, ~655 MiB/s, because the scanner
+keeps counting lines whether or not anything is watching. The alternative is line
+numbers that skip whatever arrived while the set was empty, which would point a hit at
+the wrong row of the Block. `CompiledTriggers::is_empty` is public so a caller that
+would rather pay nothing can skip the feed entirely, knowing the numbering restarts.
+
+**The pane path does not skip it.** `BlockBuilder::append_output` feeds the scanner on
+every chunk of every pane, so this is paid by a user who has never written a trigger.
+That is the cost of a line number that still means something when a trigger is switched
+on part-way through a build. The one place it is not paid is the alternate screen: a
+full-screen program's repaints are not matched, for the same reason they are not
+captured.
+
+**Panes are independent up to one lock, and that lock is not measured here.** Each pane
+has its own pump thread and its own scanner, so two builds match in parallel — but the
+sink takes `AppState::panes.write()` to reach the builder, and that is one `RwLock` over
+the whole map, held for the length of `consume`. So the matching for every pane
+serialises on it. Nothing here measures the contention, and it is written down rather
+than left to be found: the shape to expect is that a fifty-trigger set against one noisy
+pane shows up as latency on *other* panes' Blocks, which is not where anyone would look
+for it. What bounds it is the per-chunk cost above — hundreds of MiB/s, against chunks of
+at most 32 KiB.
+
+**What the reported-hit cost is above 1,000 matches per second was not measured.** The
+colour-heavy figure is for a burst that stays inside the fire cap. A build producing
+matches steadily for a minute reports far more of them in total, each fully
+constructed, and nothing here measures that rate.
+
+**A capture writes to SQLite, and that cost is bounded rather than measured.** A trigger
+naming `capture` leaves each match on the Block as an annotation — one row in
+`block_annotations` and one indexed row in `annotations_fts`, in a transaction each —
+written on the thread that has just persisted the Block, after the command ended and
+before `block://finished` is emitted. Nothing here benchmarks that write, so the answer
+is a cap rather than a number: `trigger_capture::MAX_CAPTURES_PER_BLOCK` is 100, and
+matches past it are counted and reported in one further annotation instead of written.
+Without it, `^warning` against a 200,000-line build log would be 200,000 transactions
+and 200,000 indexed rows for one command. Matching is not where a capture costs
+anything; finishing the Block is.
+
+**A `notify` action costs two store writes a second per matching trigger, and a trigger
+that did not ask for one costs a boolean.** The rail is React, and a match arrives at the
+rate a pane produces output — so a sentence per match is a store write, a linear scan of
+a list that only grows, and a DOM row, all on the thread that draws the terminal. That is
+what it used to be, for *every* match whether the trigger named `notify` or not: `cc
+-Wall` over three thousand warnings left a thousand rows (the reporting cap) that could
+only be dismissed one at a time, and about half a million string comparisons inside a
+second. `reportTriggerMatch` in `ui/src/lib/triggers.ts` keeps the tally in module state
+and rewrites one row per trigger at most once per `TRIGGER_NOTICE_WINDOW_MS` — 500 ms —
+with the first match of a burst said immediately. The cost of a matching build on the
+renderer is therefore fixed rather than proportional to how much matched.
+
+**A `run` action costs one IPC round trip per fire, and the bound on how often it fires
+is a cooldown rather than a benchmark.** The commands a trigger asks to run are read out
+of the compiled set as the match is reported — a linear scan of at most 50 entries, paid
+only by a match — and travel on `trigger://fired`. Everything after that is in the
+renderer: `ui/src/lib/triggers.ts` waits for the Block the match happened in to close —
+a match lands in the middle of a command by construction, so until then the pane belongs
+to that command and not to a prompt — then puts each command to `rules_evaluate` and, if
+it is allowed, submits it as a one-step run. A trigger that names no `run` action costs a
+length check there and nothing else, which is what the overwhelming majority of matches
+are. What stops a matching trigger turning into a round trip per line is not a rate
+limit but the two guards in that file: a trigger already running something, or waiting
+for a prompt to run it at, does not start it again, and `TRIGGER_RUN_COOLDOWN_MS` — 5 s —
+covers the output that lands after its Block closes. Those exist to stop a trigger firing
+on the output of its own command; bounding the cost is a consequence of them rather than
+their purpose.
+
+The wait costs nothing per match. There is one `block://finished` subscription for the
+session, made at startup, and a wait is an entry in a map keyed by Block id — which is
+also what makes it correct: `api.on` is an `invoke`, so a subscription asked for while an
+event is being handled is not live until a round trip later, and a command whose last
+line is the one that matched closes its Block a thread spawn and one SQLite write after
+`trigger://fired` is emitted.
+
+**A `start_thread` action costs one subscription per waiting trigger and one full read
+of a Block's output, and neither is measured here.** The prompt and its `attach_output`
+opt-in are read out of the compiled set with the same linear scan `run` uses, and the
+work stops there until the Block the match happened in closes: it waits on the same
+session-long `block://finished` subscription the `run` action does, as one entry in a map
+keyed by Block id. A trigger without the opt-in costs a length check and a filter and
+never reaches any of this.
+
+The read is the part worth knowing about: `block_output` returns everything the command
+printed, spill file included, so a trigger on a 200 MB build log reads 200 MB off disk
+once, on the blocking pool, after the command has ended. What is *attached* is capped at
+`MAX_ATTACHED_OUTPUT_CHARS` — 64 Ki characters, roughly sixteen thousand tokens — and the
+cut is stated in the prompt rather than trimmed silently. The cap is a bound on what
+leaves the machine and on what an endpoint is asked to take in one request; it is not a
+bound on the read, which is the whole output either way.
+
+Two bounds stop this becoming a hundred agent processes. A trigger already waiting on a
+Block does not start a second wait *for that Block*, so every line of one failing command
+is one Thread; and `TRIGGER_THREAD_COOLDOWN_MS` — 60 s, longer than the `run` action's
+because the cost being bounded is an agent rather than a command — is what a loop of
+failing commands runs into, since the per-command guard does not see those as related.
+`TRIGGER_BLOCK_WAIT_MS` — 10 minutes — stops a Block that never closes holding a wait for
+the rest of the session. All three are said in the notice rail when they hold, once per
+reason: a bound nobody is told about is indistinguishable from the feature not working.
+
+**A trigger out of `.tervin/triggers.toml` costs one walk of that directory per second
+while it is firing, and nothing at all otherwise.** A project trigger's `run` and
+`start_thread` actions wait on the answer recorded for the project's `.tervin/`, and that
+answer is a comparison against a fingerprint of every file in the directory — so a fresh
+one costs a `discover` walk. It is read when a match is *handled* rather than when the
+file was loaded, which is what turns a committed command off within the second of a
+`git pull` rather than at the next launch.
+
+Two things bound it. The question is asked only for a trigger marked as coming from the
+project, so a user with no `.tervin/triggers.toml`, or one whose triggers all come from
+Settings, never pays a walk; and `state::PROJECT_CONSENT_TTL` — 1 s — is how long an
+answer is reused, so a committed trigger matching every line of a build costs one walk
+between bursts rather than one per line. Matching itself is unchanged: both sets compile
+into the same `RegexSet` and are one pass per line, with the user's own compiled first so
+a fifty-trigger `.tervin/` cannot push them past `MAX_TRIGGERS`.
+
+What the one-second window can cost is worth stating rather than leaving to be worked
+out: inside it, a trigger that was already compiled and already consented to can still
+dispatch the command it was consented to. It cannot dispatch a *new* one — a rewritten
+file's triggers are not in force until the set is reloaded, which happens when the
+project changes or its directory is answered about, and by then the answer is stale.
 
 ## Fuzzy matching
 

@@ -40,6 +40,7 @@ pub mod parse;
 pub mod query;
 pub mod saved;
 pub mod store;
+pub mod trigger;
 pub mod workflow;
 pub mod workspace_dir;
 
@@ -55,8 +56,14 @@ pub use notebook::Notebook;
 pub use query::{BlockFilter, BlockSummary, SortOrder};
 pub use saved::{Parameter, SavedCommand};
 pub use store::{AuditRecord, FileAttribution, PromptHit, Store, StoreError};
+pub use trigger::{
+    CompiledTriggers, Fired, Trigger, TriggerAction, TriggerHit, TriggerProblem, TriggerScanner,
+    TriggerSource, TriggerTrouble,
+};
 pub use workflow::{Step, Workflow, WorkflowError, WorkflowParameter};
-pub use workspace_dir::{Document, FileCommand, Found, Member, Problem, Trouble, Workspace};
+pub use workspace_dir::{
+    Document, FileCommand, FileThreadStart, FileTrigger, Found, Member, Problem, Trouble, Workspace,
+};
 
 #[cfg(test)]
 mod tests {

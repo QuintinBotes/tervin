@@ -376,6 +376,7 @@ dependencies = [
  "base64 0.23.0",
  "chrono",
  "criterion",
+ "memchr",
  "parking_lot",
  "regex",
  "rusqlite",

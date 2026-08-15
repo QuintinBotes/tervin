@@ -418,6 +418,39 @@ attached" turns a build failure into an agent task without a human noticing it f
 behind Tervin Rules like anything else that runs, and never let a trigger execute a command
 without either a rule or a confirmation.
 
+**Built**, and this is no longer the section describing an absence. `block-engine`'s
+`trigger.rs` compiles a set into one `RegexSet` and evaluates it per line inside the Block
+builder — `ARCHITECTURE.md` says why it is there and not in `terminal-core`'s scanner — and
+`PERFORMANCE.md` carries the measured cost across zero, ten and fifty triggers along with
+every cap and the reasoning for its number. Triggers are authored in **Settings → Triggers**
+and stored globally; a project can also commit `.tervin/triggers.toml`, which compiles and
+matches on open like any other but whose `run` and `start_thread` actions stay off until the
+directory is consented to under §4.4's rules.
+
+Four of the five actions do something. *Notify* puts a line in the notice rail naming the
+trigger and showing what it matched, for a trigger that asked and no other — a trigger that
+goes on matching keeps that one line and counts on it rather than adding a row per matched
+line, because the rail takes its height from the pane and `cc -Wall` over three thousand
+warnings is not a list anybody can read. *Capture* writes the matched line onto the Block as
+an annotation, worded so the trigger's own name typed into History finds the run. *Run* waits
+for the command the match happened in to reach its prompt — a match arrives during a command
+by construction, and Tervin does not type into a tty something else owns — and then goes to
+Tervin Rules as an unattended actor with `enforceable: true`, with the audit recording who
+asked before anything is decided. *Start a Thread* requires a per-trigger opt-in to attach
+the output, and without that opt-in nothing is started at all rather than a smaller thing
+wearing the same name.
+
+**The live-pane highlight is refused rather than pending**, and the reason is the anchor
+argument §3.6 makes below for a note on scrollback. Decorating the matched region *in the
+pane* needs a durable reference to a row of it, and there is none: xterm owns the buffer,
+reflow re-wraps it on every resize, and the pane id it is keyed by is minted per process.
+A trigger adds a second reason on top — a match arrives as an event, and an event cannot be
+ordered against the bytes that produced it, so by the time anything could paint the pane has
+moved. What is drawn instead is the mark on the *Block*, which is written once when the
+command ends and never rewritten. `highlight` therefore stays a value the formats accept and
+nothing performs, listed as `(not performed)` wherever it appears rather than being quietly
+dropped from a trigger somebody wrote.
+
 ### 3.6 Smaller parity items
 `P3.` A keybinding hint bar (zellij).
 

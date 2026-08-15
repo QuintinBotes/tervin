@@ -30,6 +30,19 @@
  * Same argument the MCP row in `ProjectInstructions` makes: a runtime that silently
  * ignores its own broken config leaves the person who wrote it with nothing to go on.
  * The parser's own message, with its line and column, is what the author needs.
+ *
+ * ## Triggers are the one member that is already doing something
+ *
+ * Every other file here waits to be chosen. A `.tervin/triggers.toml` is compiled the
+ * moment the project opens and matches every pane's output from then on — because
+ * highlighting a line, saying so, and leaving a note on a Block run nothing and send
+ * nothing, and spec 07.2 is explicit that none of them needs a gate.
+ *
+ * What the answer covers for that file is the two actions that leave the pane: running a
+ * command, and starting a Thread with the matched command's output attached. So a
+ * trigger row says which of the two it is, and every row says whether it is already
+ * matching. Drawing them all as "found · not enabled" would be the more comfortable
+ * claim and the false one.
  */
 
 import { useEffect } from "react";
@@ -43,6 +56,7 @@ const MEMBER_LABEL: Record<api.WorkspaceMember, string> = {
   notebook: "Notebook",
   saved_commands: "Saved commands",
   layout: "Launch configuration",
+  triggers: "Triggers",
 };
 
 export function WorkspaceDirectory() {
@@ -118,6 +132,37 @@ export function WorkspaceDirectory() {
               {dir.problems.map((problem) => (
                 <Problem key={problem.path} problem={problem} />
               ))}
+              {/* A committed pattern that will not compile. Here rather than on the
+                  notice rail, where the same report for the user's own triggers goes:
+                  this is the mistake of whoever committed the file, and a cloned
+                  repository must not be able to put a line in front of somebody who has
+                  just opened a project. */}
+              {dir.trigger_problems.map((problem) => (
+                <div
+                  key={problem.id}
+                  data-testid="workspace-dir-trigger-problem"
+                  className="col"
+                  style={{ gap: 2, padding: "var(--sp-2) var(--sp-6)" }}
+                >
+                  <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
+                    <span className="truncate" style={{ minWidth: "12rem" }}>
+                      {problem.name}
+                    </span>
+                    <span className="meta truncate grow" style={{ minWidth: 0 }}>
+                      triggers.toml
+                    </span>
+                    <span
+                      className="tag tone-amber"
+                      title="This trigger is not running, so it matches nothing."
+                    >
+                      not running
+                    </span>
+                  </div>
+                  <div className="meta selectable" style={{ textWrap: "pretty" }}>
+                    {problem.sentence}
+                  </div>
+                </div>
+              ))}
               {dir.truncated && (
                 <div className="meta" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
                   Discovery stopped at its cap, so this is part of what is in there rather
@@ -153,7 +198,7 @@ function Entry({ entry, enabled }: { entry: api.WorkspaceEntry; enabled: boolean
           {MEMBER_LABEL[entry.member]} · {entry.path} · {formatBytes(entry.bytes)}
           {entry.panes !== null && ` · ${entry.panes} panes`}
         </span>
-        <StatusTag enabled={enabled} />
+        <StatusTag enabled={enabled} member={entry.member} />
       </div>
       {entry.description && <div className="meta">{entry.description}</div>}
       {entry.commands.map((command, i) => (
@@ -178,6 +223,9 @@ function Entry({ entry, enabled }: { entry: api.WorkspaceEntry; enabled: boolean
           </span>
         </div>
       ))}
+      {entry.triggers.map((trigger, i) => (
+        <TriggerRow key={`${i}-${trigger.name}`} trigger={trigger} enabled={enabled} />
+      ))}
       {note && (
         <div className="meta" data-testid="workspace-dir-reach">
           {note}
@@ -186,6 +234,149 @@ function Entry({ entry, enabled }: { entry: api.WorkspaceEntry; enabled: boolean
     </div>
   );
 }
+
+/**
+ * One committed trigger: what fires it, and what it does when it does.
+ *
+ * The pattern and the actions in full, for the reason a command line is in full: this is
+ * the thing being read before it is agreed to. The two actions that leave the pane say
+ * what will happen to them under the answer that stands right now, because they are the
+ * only part of this file the answer decides.
+ */
+function TriggerRow({
+  trigger,
+  enabled,
+}: {
+  trigger: api.WorkspaceTrigger;
+  enabled: boolean;
+}) {
+  return (
+    <div
+      data-testid="workspace-dir-trigger"
+      className="col"
+      style={{ gap: 2, paddingLeft: "var(--sp-2)" }}
+    >
+      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
+        <span className="meta truncate" style={{ minWidth: "8rem", maxWidth: "8rem" }}>
+          {trigger.name}
+        </span>
+        <span
+          className="mono selectable grow"
+          style={{ minWidth: 0, textWrap: "pretty", wordBreak: "break-word" }}
+        >
+          {trigger.pattern}
+        </span>
+        {!trigger.enabled && (
+          <span
+            className="tag tone-muted"
+            title="The committed file switched this trigger off. It matches nothing."
+          >
+            off in the file
+          </span>
+        )}
+      </div>
+      {trigger.actions.map((action, i) => (
+        <ActionRow key={i} action={action} enabled={enabled && trigger.enabled} />
+      ))}
+    </div>
+  );
+}
+
+/** What one action would do, and whether the answer that stands lets it. */
+function ActionRow({
+  action,
+  enabled,
+}: {
+  action: api.TriggerAction;
+  enabled: boolean;
+}) {
+  // The three that run nothing and send nothing, so none of them waits for the answer
+  // below and saying "not enabled" beside one would be a claim Tervin cannot make good
+  // on. Two of them are happening; `highlight` is not performed anywhere in this build,
+  // and drawing it as active would be the comfortable claim rather than the true one.
+  if (action.action === "highlight" || action.action === "notify" || action.action === "capture") {
+    return (
+      <div className="meta row" style={{ gap: "var(--sp-2)" }}>
+        <span style={{ minWidth: "8rem", maxWidth: "8rem" }}>{REPORTS[action.action]}</span>
+        <span className="grow" style={{ minWidth: 0 }}>
+          {ALREADY_ACTIVE[action.action]}
+        </span>
+      </div>
+    );
+  }
+
+  const detail =
+    action.action === "run"
+      ? action.command
+      : action.prompt;
+  return (
+    <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
+      <span className="meta" style={{ minWidth: "8rem", maxWidth: "8rem" }}>
+        {action.action === "run" ? "Runs" : "Starts a Thread"}
+      </span>
+      <span
+        className="mono selectable grow"
+        style={{ minWidth: 0, textWrap: "pretty", wordBreak: "break-word" }}
+      >
+        {detail}
+      </span>
+      {action.action === "start_thread" &&
+        (action.attach_output ? (
+          <span
+            className="tag tone-amber"
+            title="This trigger asks for the output of the command it matched in to be sent with that prompt."
+          >
+            output attached
+          </span>
+        ) : (
+          <span
+            className="tag tone-muted"
+            title="It did not ask to attach the matched command's output, and that action does nothing without it."
+          >
+            no output attached
+          </span>
+        ))}
+      {enabled ? (
+        <span className="tag tone-green" title="Covered by the answer recorded below.">
+          enabled
+        </span>
+      ) : (
+        <span
+          className="tag tone-muted"
+          title="Tervin found this and has not been told it may be used. The trigger still matches; this action does not happen."
+        >
+          not enabled
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** What each of the three ungated actions is called in a row. */
+const REPORTS = {
+  // What the file asked for, which is not the same as what happens — see `ActionRow`.
+  highlight: "Marks the line",
+  notify: "Says so",
+  capture: "Notes it on the Block",
+} as const;
+
+/**
+ * What each of them amounts to under the answer that stands, whatever that answer is.
+ *
+ * `notify` is spelled out rather than filed under "runs nothing and sends nothing",
+ * because what it does is put *this file's author's* words on the reader's screen. That
+ * is the smallest thing in this directory and still the only one that reaches the
+ * interface without being asked, so the row that asks for consent says so. It is not on a
+ * row that does not ask for it: a committed trigger without `notify = true` is matched in
+ * silence, which is what makes this row a disclosure rather than a decoration.
+ */
+const ALREADY_ACTIVE = {
+  highlight:
+    "Not performed: nothing in this build marks a line inside a pane. The mark a match leaves is the note on its Block.",
+  notify:
+    "Already active: one line in your notice rail, carrying this trigger's name from this file and the line of your output that matched. It runs nothing and sends nothing.",
+  capture: "Already active: this runs nothing and sends nothing.",
+} as const;
 
 /**
  * Where this file's command lines can actually be used, in one sentence.
@@ -226,6 +417,16 @@ function reach(entry: api.WorkspaceEntry): string | null {
         "ones stored on this machine, and does not offer this one. Enabling covers what " +
         "is above; it does not add a way to launch it."
       );
+    case "triggers":
+      // The one member that is not waiting to be chosen, and the sentence that keeps
+      // the green "enabled" on the row above from over-claiming.
+      return (
+        "These are matching this project's output now. Enabling covers only the two " +
+        "actions that leave the pane — running a command, and starting a Thread with " +
+        "the matched command's output attached. Marking, saying so and noting a match " +
+        "on a Block run nothing and happen either way. A command a trigger runs still " +
+        "goes to Tervin Rules, exactly as one you typed does."
+      );
   }
 }
 
@@ -264,8 +465,22 @@ function Problem({ problem }: { problem: api.WorkspaceProblem }) {
  * "found · not enabled" rather than "disabled": nothing has switched it off, and nobody
  * has switched it on. The distinction is the whole state of a directory that has just
  * arrived with a clone.
+ *
+ * A `triggers.toml` gets neither word. It is compiled at project open and is matching
+ * whatever the answer is, so both of them would be false at the file level — what the
+ * answer decides is per action, and the rows underneath say it.
  */
-function StatusTag({ enabled }: { enabled: boolean }) {
+function StatusTag({ enabled, member }: { enabled: boolean; member: api.WorkspaceMember }) {
+  if (member === "triggers") {
+    return (
+      <span
+        className="tag tone-muted"
+        title="Compiled at project open and matching this project's output. What the answer below decides is per action."
+      >
+        matching now
+      </span>
+    );
+  }
   return enabled ? (
     <span className="tag tone-green" title="Covered by the answer recorded below.">
       enabled
@@ -280,7 +495,34 @@ function StatusTag({ enabled }: { enabled: boolean }) {
   );
 }
 
-/** The panel's one control, and what pressing it actually does. */
+/** How many of one kind of action every committed trigger in this directory asks for. */
+function triggerActions(
+  dir: api.WorkspaceDirectory,
+  kind: api.TriggerAction["action"],
+): number {
+  return dir.entries.reduce(
+    (n, entry) =>
+      n +
+      entry.triggers.reduce(
+        (m, trigger) => m + trigger.actions.filter((a) => a.action === kind).length,
+        0,
+      ),
+    0,
+  );
+}
+
+/**
+ * The panel's one control, and what pressing it actually does.
+ *
+ * The sentence beside it used to open "Nothing starts on its own", which was written when
+ * the only members were workflows and notebooks and every one of them was run by hand. It
+ * stopped being true the moment `.tervin/triggers.toml` was read: a committed trigger's
+ * `run` is dispatched on a pattern match with nobody present, and `RulesEngine::evaluate`
+ * allows anything its rules do not name and its classifier does not call risky *without
+ * asking anybody* — so "every step of it still goes to Tervin Rules" does not retract the
+ * headline. It is the one sentence on the one screen where somebody decides this, so it
+ * now says what enabling starts, counted, before it says what it does not.
+ */
 function Decision({
   dir,
   onAnswer,
@@ -289,6 +531,20 @@ function Decision({
   onAnswer: (granted: boolean) => void;
 }) {
   const consent = dir.consent;
+  // The two actions the answer decides, counted apart. A `start_thread` is the one thing
+  // it covers that is not a command line, so it is not in `command_count` — and a `run`
+  // is in that count without being distinguishable there from a workflow step somebody
+  // has to press a key to start, which is the whole difference this decision turns on.
+  const runs = triggerActions(dir, "run");
+  const threads = triggerActions(dir, "start_thread");
+  const unattended = runs + threads;
+  const lines =
+    dir.command_count > 0
+      ? `these ${dir.command_count} command lines`
+      : "what is above";
+  // Said in the stale banner too, because a `triggers.toml` under a stale answer is not
+  // dormant — it is matching, which is a different thing from being enabled.
+  const patterns = dir.entries.reduce((n, entry) => n + entry.triggers.length, 0);
   return (
     <div
       className="col"
@@ -302,15 +558,30 @@ function Decision({
       {consent.state === "stale" && (
         <div className="meta" data-testid="workspace-dir-stale">
           These files have changed since you enabled them on {formatWhen(consent.at)}, so
-          that answer no longer covers what is above. Nothing from here is enabled.
+          that answer no longer covers what is above. Nothing from here runs or starts
+          until it has been read again.
+          {patterns > 0 &&
+            ` Its ${patterns} ${patterns === 1 ? "trigger is" : "triggers are"} still matching this project's output, which runs nothing.`}
+        </div>
+      )}
+      {consent.state !== "given" && unattended > 0 && (
+        <div className="meta tone-amber" data-testid="workspace-dir-unattended">
+          What enabling starts without you: {runs > 0 && `${count(runs, "command")} a trigger here runs`}
+          {runs > 0 && threads > 0 && ", and "}
+          {threads > 0 && `${count(threads, "Thread")} a trigger here starts`}. A trigger
+          fires when a pattern matches this project's output, with nobody present. A
+          command it runs is put to Tervin Rules like any other — which stops what a rule
+          names and what the classifier calls risky, and allows the rest without asking.
+          {threads > 0 &&
+            " A Thread that also asks to attach the matched command's output sends that output to whichever agent runs it; that is the one thing in this directory that leaves this machine."}
         </div>
       )}
       <div className="row" style={{ gap: "var(--sp-3)", alignItems: "center" }}>
         {consent.state === "given" ? (
           <>
             <span className="meta grow">
-              Enabled on {formatWhen(consent.at)}, for exactly these {dir.command_count}{" "}
-              command lines. Any change to any of them asks again.
+              Enabled on {formatWhen(consent.at)}, for exactly {lines}. Any change to any
+              of them asks again.
             </span>
             <button
               className="btn"
@@ -323,10 +594,10 @@ function Decision({
         ) : (
           <>
             <span className="meta grow">
-              Enabling records that you have read these {dir.command_count} command lines.
-              Nothing starts on its own: a workflow is still run by hand from Workflows,
-              every step of it still goes to Tervin Rules, and a change to any of these
-              files asks again rather than inheriting this answer.
+              Enabling records that you have read {lines}. A workflow, a notebook cell and
+              a launch configuration are still started by hand, and every step of one goes
+              to Tervin Rules; a change to any of these files asks again rather than
+              inheriting this answer.
             </span>
             <button
               className="btn btn-primary"
@@ -340,6 +611,11 @@ function Decision({
       </div>
     </div>
   );
+}
+
+/** `1 command` / `3 commands`, for a sentence that has to carry a number. */
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
 
 /** An RFC 3339 timestamp as a date somebody can read, or as itself if it will not parse. */

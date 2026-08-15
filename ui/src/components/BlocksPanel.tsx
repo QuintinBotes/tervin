@@ -859,6 +859,19 @@ function OutputRegion({
 /**
  * One annotation, in the register `.block-explain` uses for a Block's own second line:
  * a 2px hairline and quiet text, no card and no icon.
+ *
+ * A note a trigger wrote is drawn in the same place and the same way as one somebody
+ * typed, with its trigger named in front of the line that matched. That sameness is the
+ * decision: the mark on a matched line *is* the hairline this row already draws over an
+ * annotated range, rather than a second kind of decoration living somewhere else.
+ *
+ * There is deliberately no live decoration in the pane. `docs/COMPETITIVE-SPEC.md` 3.6
+ * already refuses a note on scrollback no command owns, because a pane has no anchor
+ * that survives a reflow or a restore; and a match arrives as an event on a different
+ * transport from the bytes it matched, so it cannot be ordered against them — which is
+ * why the pane reads `133;B` out of the byte stream in the renderer rather than being
+ * told about it. A highlight painted from an event would land wherever the pane had got
+ * to by the time it arrived.
  */
 function AnnotationLine({
   annotation,
@@ -870,6 +883,7 @@ function AnnotationLine({
   onRemove: () => void;
 }) {
   const where = describeRange(annotation.first_line, annotation.last_line);
+  const captured = api.capturedMatch(annotation.text);
   return (
     <div
       className="row"
@@ -885,9 +899,26 @@ function AnnotationLine({
         color: "var(--tervin-ink-2)",
       }}
     >
-      <span className="grow" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-        {annotation.text}
-      </span>
+      {captured ? (
+        <>
+          {/* The fixed word is machine vocabulary and wears `.tag`; the name beside it
+              is the user's own phrase and keeps its case, one step brighter because it
+              is the part that identifies which trigger claimed this line. */}
+          <span className="tag dim" style={{ flex: "0 0 auto" }}>
+            Trigger
+          </span>
+          <span style={{ flex: "0 0 auto", color: "var(--tervin-ink)" }}>
+            {captured.trigger}
+          </span>
+          <span className="grow" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+            {captured.text}
+          </span>
+        </>
+      ) : (
+        <span className="grow" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+          {annotation.text}
+        </span>
+      )}
       <span
         className="mono dim tabular"
         style={{ flex: "0 0 auto", fontSize: "var(--text-meta)" }}

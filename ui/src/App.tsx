@@ -60,12 +60,24 @@ import {
   clearPane,
   currentLine,
   goToBlock,
+  paneIdForBackendPane,
   paneObservability,
   scrollbackKey,
   selectAllInPane,
   serialisePane,
+  stepPaneAccess,
   toggleScrollback,
 } from "./components/TerminalPane";
+import { livePorts } from "./lib/steprunner";
+import {
+  reportTriggerMatch,
+  runTriggerCommands,
+  startTriggerThreads,
+  watchFinishedBlocks,
+  type TriggerNoticePorts,
+  type TriggerRunPorts,
+  type TriggerThreadPorts,
+} from "./lib/triggers";
 import { PaneTree } from "./components/PaneTree";
 import { SearchOverlay } from "./components/SearchOverlay";
 import { Mark } from "./components/Mark";
@@ -94,6 +106,100 @@ import { PasteHistory } from "./components/PasteHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
+
+/**
+ * Every Block that finishes, which is how both trigger actions learn that the command a
+ * match happened in has ended.
+ *
+ * One subscription for the session, started in the effect below rather than per wait —
+ * see {@link watchFinishedBlocks}, which is where the argument for that lives.
+ */
+const onBlockFinished = (handler: (block: api.BlockSummary) => void) =>
+  api.on<api.BlockSummary>("block://finished", handler);
+
+/**
+ * What running a matched trigger's command needs from the rest of the workspace.
+ *
+ * Assembled here because `lib` does not import `components`, and two of the answers —
+ * which pane the host's id names, and how to write into it — can only come
+ * from the module that owns the terminals. The same wiring `Workflows` and `Notebook`
+ * do for a sequence a person started; the argument for every refusal in it is in
+ * `lib/steprunner.ts`, and the argument for a trigger going through that route rather
+ * than around it is in `lib/triggers.ts`.
+ */
+const triggerPorts: TriggerRunPorts = {
+  // A match arrives while the command it matched is still the pane's foreground
+  // process, so this is what the command waits for before it is typed at a prompt.
+  onBlockFinished,
+  paneFor: (backendPaneId) => {
+    const paneId = paneIdForBackendPane(backendPaneId);
+    if (!paneId) return null;
+    // The pane's own directory, so `rm -rf build` is classified where it would run
+    // rather than against the project root.
+    return { paneId, cwd: useWorkspace.getState().panes[paneId]?.cwd ?? null };
+  },
+  // A sequence a person started, from the store's one slot. A trigger firing into a
+  // pane half way through a workflow would interleave a command with it, and the
+  // workflow would then halt on a Block it did not submit — correctly, and for a
+  // reason nobody could act on.
+  busy: (paneId) => {
+    const run = useWorkspace.getState().stepRun;
+    return run !== null && run.paneId === paneId && run.phase !== "finished";
+  },
+  steps: () => livePorts(stepPaneAccess),
+  say: (text) => useWorkspace.getState().pushNotice(text),
+  now: () => Date.now(),
+};
+
+/**
+ * What starting a Thread from a match needs from the rest of the workspace.
+ *
+ * Four calls to the host and one write to the store. The write is `upsertThread` and not
+ * `setActiveThread`: a Thread that started itself has to be findable in the Deck, and
+ * moving what somebody is reading because a build failed in another tab would be the
+ * interface deciding what they should be looking at. `upsertThread` does fill an *empty*
+ * selection, which is the composer's own rule and a workspace with nothing to displace.
+ * The argument for the whole route — why it waits for the Block, and why a trigger
+ * without the opt-in starts nothing — is in `lib/triggers.ts`.
+ */
+const triggerThreadPorts: TriggerThreadPorts = {
+  // Every finished Block, unfiltered: the wait is for one Block by id, and the pane it
+  // was in may be closed by then — which is what closes the Block.
+  onBlockFinished,
+  blockOutput: (blockId) => api.blockOutput(blockId),
+  startThread: (request) => api.threadStart(request),
+  registerThread: (started, title) => {
+    useWorkspace.getState().upsertThread({
+      id: started.thread_id,
+      profileId: started.profile_id,
+      runtimeId: started.runtime_id,
+      title,
+      state: "starting",
+      events: [],
+      capabilities: started.capabilities,
+      permissions: started.permissions,
+      info: null,
+      // Where its edits land, so the Deck can say so from the moment it starts rather
+      // than after the runtime first reports a directory.
+      placement: started.placement,
+    });
+    void useWorkspace.getState().refreshThreadInfo(started.thread_id);
+  },
+  say: (text) => useWorkspace.getState().pushNotice(text),
+  now: () => Date.now(),
+};
+
+/**
+ * Where the `notify` action's one line per trigger goes.
+ *
+ * `replaceNotice` rather than `pushNotice`, because a trigger that is still matching has
+ * one row that gets rewritten rather than a row per matched line — see
+ * `reportTriggerMatch`, which is where the counting and the window live.
+ */
+const triggerNoticePorts: TriggerNoticePorts = {
+  show: (previous, next) => useWorkspace.getState().replaceNotice(previous, next),
+  now: () => Date.now(),
+};
 
 /** The surfaces, in the order the switcher shows them. */
 const SURFACES: { id: Surface; label: string }[] = [
@@ -318,6 +424,17 @@ export default function App() {
   // Backend events, subscribed once; handlers read fresh state.
   useEffect(() => {
     const store = useWorkspace.getState;
+    // Both trigger actions that wait for a command to end wait on this, and it is
+    // subscribed here — at startup, before any command has been typed — rather than at
+    // the moment a wait begins: `api.on` is an `invoke`, so a subscription asked for
+    // while an event is being handled is not live until a round trip later, by which
+    // time the Block of a command that ended on the line that matched has closed. See
+    // `watchFinishedBlocks`.
+    //
+    // Deliberately not in `subs` and deliberately never disposed. It is one subscription
+    // for the session, feeding waits that are module state and outlive any component —
+    // and tearing it down on unmount would leave a remount holding a dead one.
+    void watchFinishedBlocks({ onBlockFinished });
     const subs = [
       api.on<api.TervinEvent>("thread://event", (event) => {
         store().appendThreadEvent(event);
@@ -350,6 +467,30 @@ export default function App() {
         // wanting one, and the request can arrive from a remote host.
         store().pushNotice(
           [p.title, p.body].filter(Boolean).join(" — ") || "A program sent a notification.",
+        );
+      }),
+      // A trigger matched a line of output, and the three things that can follow. All
+      // of `lib/triggers.ts`, called and not awaited: this handler runs at the rate a
+      // pane produces output and must not fall behind it.
+      //
+      // Nothing here writes into a pane and nothing here sends anything. The first says
+      // so in the rail, for a trigger that asked to and no other; the second waits for
+      // the command the match happened in to reach a prompt and then puts the trigger's
+      // command to Tervin Rules, which may refuse it, ask about it, or allow it; the
+      // third waits for the same event for the output it attaches, which does not exist
+      // until that command ends. `lib/triggers.ts` carries the argument for each, and a
+      // trigger asking for none of them returns from all three having done nothing.
+      api.on<api.TriggerFired>(api.TRIGGER_FIRED_EVENT, (fired) => {
+        reportTriggerMatch(fired, triggerNoticePorts);
+        runTriggerCommands(fired, triggerPorts);
+        startTriggerThreads(fired, triggerThreadPorts);
+      }),
+      // One fixed sentence, and no number in it. The cap is reached by a trigger
+      // matching thousands of lines a second, so a notice naming the count would be a
+      // new sentence per chunk and the rail would carry the flood instead of the pane.
+      api.on<api.TriggersSuppressed>(api.TRIGGERS_SUPPRESSED_EVENT, () => {
+        store().pushNotice(
+          "A trigger is matching output faster than Tervin reports matches. Some matches were not shown.",
         );
       }),
       // The OS light/dark setting moved. Tauri's own event rather than one of Tervin's,
@@ -2674,10 +2815,32 @@ function ClipboardRequestRow({ request }: { request: ClipboardRequest }) {
   );
 }
 
+/**
+ * Most of the window the notice rail may take before it scrolls instead of growing.
+ *
+ * The rail is above zone 2 and `flex: none`, so every row it gains comes out of the only
+ * region that shrinks — the terminal. Unbounded, a handful of unanswered questions and a
+ * few notices squeezes the pane the user is working in towards nothing, and the notices
+ * that caused it are the ones nobody has read yet.
+ *
+ * A quarter of the window: enough for about six rows at the rail's own line height, which
+ * is more than Tervin raises at once outside a genuine pile-up, and a bound low enough
+ * that the terminal is always the larger half of what is on screen. Past it the rail
+ * scrolls, which is what `docs/MANUAL-TEST.md` section 4j already tells a tester to do.
+ */
+const NOTICE_RAIL_MAX_HEIGHT = "25vh";
+
 function Notices() {
   const s = useWorkspace();
   return (
-    <div style={{ flex: "none", borderBottom: "1px solid var(--tervin-raised)" }}>
+    <div
+      style={{
+        flex: "none",
+        borderBottom: "1px solid var(--tervin-raised)",
+        maxHeight: NOTICE_RAIL_MAX_HEIGHT,
+        overflowY: "auto",
+      }}
+    >
       {/* Above the notices, because these are the only rows that ask something. A
           question sitting under three dismissible sentences is a question that gets
           missed, and an unanswered clipboard request is a program still waiting. */}

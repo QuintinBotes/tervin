@@ -2279,6 +2279,19 @@ interface WorkspaceActions {
    * identity a notice has. A sentence nothing raised is a no-op.
    */
   clearNotice: (message: string) => void;
+  /**
+   * Rewrite one row of the rail, keeping the place it is in.
+   *
+   * For a sentence about something that is still happening, where an append would be a
+   * second row about the same thing: a trigger that is still matching says so once and
+   * the count in it moves. `pushNotice` when `previous` is not on the rail — it was
+   * dismissed, or this is the first — so a row taken away comes back rather than being
+   * suppressed for the rest of the session.
+   *
+   * In place rather than appended because a row that jumped to the bottom every time it
+   * changed would walk past whatever is under it while a build scrolls.
+   */
+  replaceNotice: (previous: string | null, next: string) => void;
 }
 
 const APPEARANCE_KEY = "appearance";
@@ -4465,6 +4478,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         : {},
     ),
 
+  replaceNotice: (previous, next) =>
+    set((s) => {
+      const at = previous === null ? -1 : s.notices.indexOf(previous);
+      if (at === -1) return s.notices.includes(next) ? {} : { notices: [...s.notices, next] };
+      if (s.notices[at] === next) return {};
+      const notices = [...s.notices];
+      notices[at] = next;
+      return { notices };
+    }),
+
   dismissNotice: (index) =>
     set((s) => {
       const dismissed = s.notices[index];
@@ -4521,9 +4544,20 @@ function workspaceDirNotice(dir: api.WorkspaceDirectory): string | null {
   const files = `${found} file${found === 1 ? "" : "s"}`;
   const commands = `${dir.command_count} command${dir.command_count === 1 ? "" : "s"}`;
   const read = "Open “Project directory” in the command palette to read it.";
+  // A `triggers.toml` is the one member that is already doing something. It is compiled
+  // at project open and matches from then on, because marking a line, saying so and
+  // noting a match on a Block run nothing and send nothing — so "nothing in it is
+  // enabled" without this clause would be the comfortable claim and the false one.
+  const patterns = dir.entries.reduce((n, e) => n + e.triggers.length, 0);
+  const matching =
+    patterns === 0
+      ? ""
+      : ` Its ${patterns} trigger${patterns === 1 ? " is" : "s are"} already matching ` +
+        `this project's output, which runs nothing; what enabling covers there is the ` +
+        `commands they run and the Threads they start.`;
   return dir.consent.state === "stale"
-    ? `${dir.project_root} has a committed .tervin/ directory that has changed since you enabled it: ${files}, ${commands}. Nothing from it is enabled until it has been read again. ${read}`
-    : `${dir.project_root} has a committed .tervin/ directory: ${files}, ${commands}. Nothing in it is enabled, and nothing has run. ${read}`;
+    ? `${dir.project_root} has a committed .tervin/ directory that has changed since you enabled it: ${files}, ${commands}. Nothing from it is enabled until it has been read again.${matching} ${read}`
+    : `${dir.project_root} has a committed .tervin/ directory: ${files}, ${commands}. Nothing in it is enabled, and nothing has run.${matching} ${read}`;
 }
 
 export function describeError(error: unknown): string {

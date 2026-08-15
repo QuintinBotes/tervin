@@ -1422,14 +1422,27 @@ function TimelineRow({
   const kind = event.payload.type;
   const risk = (event.payload as { risk?: api.RiskAssessment }).risk;
 
-  // A failure reason is the one payload that must be readable without being asked
-  // for: it is where the runtime says what to do next, and a summary line cannot
-  // hold it. Anything else stays collapsed.
+  // Two payloads are readable without being asked for. Everything else stays collapsed.
+  //
+  // A failure reason, because it is where the runtime says what to do next and a
+  // summary line cannot hold it. And what was attached to a prompt, because the summary
+  // counts the attachments — "Attached 1 item(s)" — without naming any of them, and a
+  // count is not an answer to "what did this send". Spec 07.4 requires the Thread to
+  // show what was attached, and it is a Thread a *trigger* started that makes this
+  // load-bearing: nobody typed that prompt, so this row is the only place the person
+  // whose machine it left can read what went with it.
   const failure =
     kind === "thread.failed"
       ? ((event.payload as { reason?: string }).reason ?? "")
       : "";
-  const detail = failure.includes("\n") ? failure.slice(failure.indexOf("\n")).trim() : "";
+  const detail =
+    kind === "context.attached"
+      ? // `Attachment::describe` for each, joined by the normaliser: `block: cargo test`,
+        // `file: src/main.rs`. Never the content, which is what the attachment is.
+        ((event.payload as { description?: string }).description ?? "")
+      : failure.includes("\n")
+        ? failure.slice(failure.indexOf("\n")).trim()
+        : "";
 
   return (
     <div

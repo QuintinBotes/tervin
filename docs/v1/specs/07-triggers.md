@@ -44,6 +44,27 @@ None of these executes anything, so none needs a gate.
 
 *Exit:* a regex on `error:` highlights and notifies. A capture is retrievable later.
 
+**Amended during 07.2, and this is the record of it: highlight is not built.** The action
+is accepted, stored, compiled, round-tripped and listed, and nothing performs it. What a
+match marks is the hairline `BlocksPanel` draws over the annotation `capture` writes,
+which is on the Block rather than in the pane.
+
+The reason is `docs/ARCHITECTURE.md`'s: scrollback lives inside each xterm instance and
+never in React, so decorating a matched region in a live pane means holding a marker per
+match inside the terminal for as long as that line is in the buffer, reconciled against
+reflow, the alternate screen and a scrollback that evicts from the top. `COMPETITIVE-SPEC.md`
+§3.5 makes the same refusal from the product side. Both were written before this slice
+and neither is being revisited here.
+
+So the exit line above is met by `notify` and by the mark on the Block, and is *not* met
+by anything in a pane. The build says so in the three places a user can meet the action —
+`Triggers.tsx` offers no control for it and states what it amounts to, the row summary
+reads `mark the matched line (not performed)`, and the `.tervin/` listing says the same
+for a committed one — which is the honesty rule's requirement rather than the spec's.
+Building it later means reopening the scrollback decision first; taking it out of the
+vocabulary means dropping an action a committed `triggers.toml` may already carry, and
+`TriggerAction::Highlight` is kept so one of those is read rather than silently ignored.
+
 ### 07.3 — Action: run a command
 This one executes, so it is governed. Per §3.5: *"Gate it behind Tervin Rules like
 anything else that runs, and never let a trigger execute a command without either a rule
@@ -55,6 +76,15 @@ unattended actor; a compound command from a trigger gets the same splitting and 
 
 *Exit:* a trigger running `rm -rf` is stopped by Rules. A test asserts a trigger cannot
 execute without a rule or a confirmation.
+
+**Added during 07.3: the gate is not the only thing between a match and a prompt.** A
+match arrives *during* a command by construction — matching build output is what the
+feature is for — so the pane's foreground process at that moment is the command that
+matched, and Tervin has no foreground-process knowledge beyond the command boundaries a
+shell reports. The command therefore waits for the Block the match happened in to close,
+which is the shell's own hook saying it is back at a prompt, and a match in a pane that
+reports no boundaries at all is refused by name rather than written into a tty something
+else owns. Neither is a rule and neither is a confirmation; both are refusals to guess.
 
 ### 07.4 — Action: start a Thread with the output attached
 The differentiator. A build failure becomes an agent task, with the matched output as

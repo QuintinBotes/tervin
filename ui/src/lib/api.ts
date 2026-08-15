@@ -77,6 +77,32 @@ export interface Annotation {
   created_at: string;
 }
 
+/** A trigger's name and the line it matched, read back out of an annotation. */
+export interface CapturedMatch {
+  /** The trigger's own name, as the user typed it into Settings. */
+  trigger: string;
+  /** The matched line, cut to what a note holds — the full line is the one above it. */
+  text: string;
+}
+
+/**
+ * Read a capture out of an annotation's text, or `null` for a note somebody wrote.
+ *
+ * A trigger that names `capture` leaves its match on the Block as an ordinary
+ * annotation, written by `capture_note` in `trigger_capture.rs` — the same sentence the
+ * notice rail says for a single match of a trigger that asked to say so. There is no column recording who wrote a
+ * note, and this is not one either: what is drawn from this is a *rendering of those
+ * words*, so a note typed by hand in exactly that form is drawn the same way and is not
+ * being mislabelled — the label says no more than the sentence does.
+ *
+ * Anything that does not parse is drawn whole, which is what an annotation is.
+ */
+export function capturedMatch(text: string): CapturedMatch | null {
+  // Non-greedy, so a name that itself contains the phrase does not swallow the line.
+  const found = /^Trigger “(.+?)” matched: ([\s\S]+)$/.exec(text);
+  return found ? { trigger: found[1]!, text: found[2]! } : null;
+}
+
 export interface ParsedDiagnostic {
   severity: Severity;
   message: string;
@@ -1149,9 +1175,19 @@ export interface EvaluationResult {
  * every caller owes it an answer: a request raised and abandoned stays in the list
  * `rules_pending` serves and in the sheet the user sees. `steprunner.ts` resolves its
  * own on every path out.
+ *
+ * `trigger` is the *name* of the trigger asking, for the one caller where nobody is —
+ * `lib/triggers.ts`, running the command a matched trigger asked for. The host composes
+ * the request's actor from it, so the sheet says `trigger “Rust error”` under "Who
+ * requested this" instead of naming a user who typed nothing. A name rather than an
+ * actor string on purpose: this boundary cannot be used to attribute a command to an
+ * agent or to the user. Null, the default, is the user.
  */
-export const rulesEvaluate = (command: string, cwd: string | null) =>
-  invoke<EvaluationResult>("rules_evaluate", { command, cwd });
+export const rulesEvaluate = (
+  command: string,
+  cwd: string | null,
+  trigger: string | null = null,
+) => invoke<EvaluationResult>("rules_evaluate", { command, cwd, trigger });
 
 export const rulesResolve = (requestId: string, outcome: Record<string, unknown>) =>
   invoke<{ result: string; command: string | null }>("rules_resolve", {
@@ -1713,7 +1749,12 @@ export const setProjectRoot = (path: string) =>
 // --------------------------------------------------- the project's .tervin/
 
 /** A kind of thing a committed `.tervin/` directory can hold. */
-export type WorkspaceMember = "workflow" | "notebook" | "saved_commands" | "layout";
+export type WorkspaceMember =
+  | "workflow"
+  | "notebook"
+  | "saved_commands"
+  | "layout"
+  | "triggers";
 
 /** One command line a file would run, with the name its author gave it. */
 export interface WorkspaceCommand {
@@ -1731,11 +1772,35 @@ export interface WorkspaceEntry {
    * Every command line in the file, unrendered: a workflow's steps, a notebook's cells,
    * a `commands.toml` entry's template. Empty for a member that carries none — a layout
    * is panes and holds no command at all.
+   *
+   * Empty for a `triggers.toml` too, which is not the same as its holding no command
+   * lines: a trigger's are in {@link triggers}, beside the pattern that fires them.
    */
   commands: WorkspaceCommand[];
+  /** What a `triggers.toml` holds. Empty for every other member. */
+  triggers: WorkspaceTrigger[];
   /** How many panes a launch configuration would open; null for everything else. */
   panes: number | null;
   bytes: number;
+}
+
+/**
+ * One trigger the project committed.
+ *
+ * Not a {@link WorkspaceCommand}, because a trigger is not a line somebody will choose
+ * to run: it is a pattern, and a list of things that happen when output matches it —
+ * three that run nothing, one that is a command, and one that is a prompt which can
+ * carry the matched command's output to a provider. A row showing only the command
+ * would hide the last of those, which is the one a project's reader has most reason to
+ * see.
+ */
+export interface WorkspaceTrigger {
+  name: string;
+  /** The regular expression, unrendered: what decides *when* the actions happen. */
+  pattern: string;
+  /** False for a trigger the file itself switched off. Listed, and matching nothing. */
+  enabled: boolean;
+  actions: TriggerAction[];
 }
 
 /** A file in `.tervin/` that could not be used, with the host's sentence saying why. */
@@ -1767,6 +1832,15 @@ export interface WorkspaceDirectory {
   truncated: boolean;
   command_count: number;
   consent: WorkspaceConsent;
+  /**
+   * The project's own triggers that are enabled and not running, with the reason.
+   *
+   * Here rather than on the notice rail, where the same report for the user's own
+   * triggers goes: a pattern in `.tervin/` that will not compile is the mistake of
+   * whoever committed it, and a cloned repository must not be able to put a line in
+   * front of somebody who has just opened a project.
+   */
+  trigger_problems: TriggerProblem[];
   /** The fingerprint this listing was read at, handed back with an answer. */
   digest: string;
 }
@@ -1790,6 +1864,290 @@ export const workspaceDir = () => invoke<WorkspaceDirectory>("workspace_dir");
  */
 export const workspaceDirConsent = (granted: boolean, digest: string) =>
   invoke<WorkspaceDirectory>("workspace_dir_consent", { granted, digest });
+
+// ---------------------------------------------------------------- triggers
+
+/**
+ * Where a trigger came from. `project` is a `.tervin/` trigger, which arrives with a
+ * clone from whoever wrote it and is therefore not the same kind of thing as one the
+ * user typed here.
+ */
+export type TriggerSourceKind = "global" | "project";
+
+/**
+ * What a trigger asks for when it matches.
+ *
+ * `attach_output` on `start_thread` is the per-trigger opt-in that lets matched output
+ * become part of a prompt. It is on the action rather than on the trigger because it is
+ * the only thing here that can send text anywhere, and a default that is anything but
+ * `false` would be Tervin attaching output the user did not.
+ *
+ * False is a refusal rather than a quieter version of the same action: nothing is
+ * started and `lib/triggers.ts` says which trigger asked without asking to attach. What
+ * the action is for is turning a failed command into an agent task, and a Thread with
+ * no output in it is a different and much smaller claim under the same name.
+ */
+export type TriggerAction =
+  | { action: "highlight" }
+  | { action: "notify" }
+  | { action: "capture" }
+  | { action: "run"; command: string }
+  | { action: "start_thread"; prompt: string; attach_output: boolean };
+
+/** A regular expression over output, and what a match asks for. */
+export interface Trigger {
+  id: string;
+  name: string;
+  /** Matched against one line at a time with escape sequences already off, so `^` and
+   * `$` mean the ends of a line as it is read. */
+  pattern: string;
+  enabled: boolean;
+  actions: TriggerAction[];
+  source: TriggerSourceKind;
+}
+
+/** A trigger that is stored and not running, with the host's sentence saying why. */
+export interface TriggerProblem {
+  id: string;
+  name: string;
+  sentence: string;
+}
+
+export interface TriggerSet {
+  /** Every trigger as stored, in the user's order, including any that did not compile. */
+  triggers: Trigger[];
+  /**
+   * The open project's own triggers, from `.tervin/triggers.toml`, as read.
+   *
+   * Beside the user's rather than mixed into them, and not editable: they belong to a
+   * file in a repository, and Tervin does not write `.tervin/`. Empty for most projects.
+   */
+  project: Trigger[];
+  /**
+   * What stands for the open project's `.tervin/`, which is what decides whether the
+   * `run` and `start_thread` actions of the triggers above are dispatched. Read fresh
+   * when one of them fires, so this is what stood a moment ago rather than a promise.
+   */
+  project_consent: WorkspaceConsent;
+  problems: TriggerProblem[];
+  /** How many are compiled and would be matched against output — both sets, and not the
+   * same number as `triggers.length`, which is what `problems` explains. */
+  in_force: number;
+  max_enabled: number;
+  max_stored: number;
+  /** Set when the stored set could not be read at all. An empty `triggers` means "none
+   * written"; this is what keeps it from also meaning "none readable". */
+  unreadable: string | null;
+}
+
+/** One match: which trigger, which line of the stripped output, and the span on it. */
+export interface TriggerHit {
+  trigger_id: string;
+  trigger_name: string;
+  trigger_index: number;
+  /** 1-based over the output as `blockOutput` returns it, which is what a gutter numbers. */
+  line: number;
+  text: string;
+  start: number;
+  end: number;
+  /** The line was longer than the scanner reads and `text` is only its head. */
+  truncated: boolean;
+}
+
+export interface TriggerTest {
+  /** Why the pattern was not compiled. Null and an empty `matches` is a working pattern
+   * that found nothing, which is a different answer. */
+  problem: string | null;
+  matches: TriggerHit[];
+  suppressed: number;
+  sample_truncated: boolean;
+}
+
+/**
+ * One trigger matching one line of one pane's output, as the host reports it.
+ *
+ * `blockId` and `line` are null together. They mean there is no Block to point at — a
+ * pane opened as `ssh host` never forms one — rather than that the match had no
+ * position: with no Block there is no stored output for a line number to count
+ * against, and a number that names no row is worse than none.
+ */
+export interface TriggerFired {
+  paneId: string;
+  blockId: string | null;
+  triggerId: string;
+  triggerName: string;
+  line: number | null;
+  /** The matched line with escape sequences already off: the text a reader saw. */
+  text: string;
+  /**
+   * Whether this trigger asked for the line in the notice rail.
+   *
+   * Read out of the set in force when the match was handled, for `run`'s reason below.
+   * `lib/triggers.ts` says nothing for a match without it — the rail used to carry one
+   * line for every match whatever the trigger asked for, which made the action a switch
+   * that changed nothing, and let a committed `.tervin/` trigger put its author's name
+   * and a line of the reader's own output on screen with no disclosure anywhere.
+   *
+   * Not gated by {@link TriggerFired.withheld}: saying so runs nothing and sends nothing.
+   */
+  notify: boolean;
+  /**
+   * What this trigger's `run` actions ask to be run, in the order they were written.
+   *
+   * Read out of the compiled set *in force when the match was handled*, so a trigger
+   * deleted between the match and this event asks for nothing. Carried here rather than
+   * looked up in the renderer because a second copy of the set could disagree with the
+   * one that actually matched — in the direction of running a command the user had just
+   * removed.
+   *
+   * **Nothing has been run when this arrives.** `lib/triggers.ts` puts each command to
+   * Tervin Rules and submits it at the pane's prompt only if a rule or a person allows
+   * it. Empty for every trigger that does not name `run`, which is nearly all of them.
+   */
+  run: string[];
+  /**
+   * What this trigger's `start_thread` actions ask for, in the order they were written.
+   *
+   * Read out of the set in force when the match was handled, for `run`'s reason. The
+   * ones that did not ask to attach output are carried too, and deliberately: they are
+   * refused by name in `lib/triggers.ts`, and a payload that dropped them would leave
+   * the renderer unable to tell a trigger that asked and said no from one that never
+   * asked at all.
+   *
+   * **Nothing has been sent anywhere when this arrives**, and nothing can be yet: the
+   * output this attaches does not exist until the Block the match happened in finishes.
+   */
+  startThread: TriggerThreadStart[];
+  /**
+   * Set when this trigger came from the project's `.tervin/` and that directory is not
+   * enabled, in which case `run` and `startThread` above are empty.
+   *
+   * Null for every other match, including one from a committed trigger that only
+   * reports: nothing was held back from those, and saying otherwise would be Tervin
+   * claiming to have stopped something it never had.
+   *
+   * The counts and not the command lines. What the renderer needs is a sentence naming
+   * the trigger and pointing at the one control that changes the answer; the lines
+   * themselves are in the `.tervin/` panel, beside the pattern that fires them.
+   */
+  withheld: TriggerWithheld | null;
+}
+
+/** Why a committed trigger's `run` and `start_thread` did not travel with a match. */
+export interface TriggerWithheld {
+  /**
+   * `stale` means the directory was enabled and the files have changed since — a `git
+   * pull`. Told apart from never having answered, because it reads differently to
+   * somebody watching a trigger they enabled stop working.
+   */
+  reason: "unasked" | "stale";
+  /** How many `run` actions were held back. */
+  run: number;
+  /** How many `start_thread` actions were held back. */
+  startThread: number;
+}
+
+/** One `start_thread` action, as `trigger://fired` carries it. */
+export interface TriggerThreadStart {
+  /** The trigger author's own words. Tervin never composes or edits this. */
+  prompt: string;
+  /**
+   * Whether the matched command's output may be attached to that prompt.
+   *
+   * False starts nothing at all — see {@link TriggerAction}. It is the only consent
+   * there is for output leaving the machine on a trigger's say-so, so it is read as
+   * written and never defaulted.
+   */
+  attachOutput: boolean;
+}
+
+/** Event carrying one match. */
+export const TRIGGER_FIRED_EVENT = "trigger://fired";
+
+/**
+ * Matches one pane found and did not report, because it had already reported as many
+ * within the last second as Tervin reports.
+ *
+ * Carried so the rail can say so rather than letting matches go missing in silence.
+ * The count travels for a surface that wants the number and is deliberately not in the
+ * sentence: a notice per chunk carrying a different number is the same flood one layer
+ * up.
+ */
+export interface TriggersSuppressed {
+  paneId: string;
+  count: number;
+}
+
+export const TRIGGERS_SUPPRESSED_EVENT = "trigger://suppressed";
+
+/**
+ * The user's own triggers, the project's, and how much of the two is running.
+ *
+ * A trigger in force is matched against every open pane's output, and a match arrives
+ * as {@link TRIGGER_FIRED_EVENT}. A trigger that names `notify` gets one line in the
+ * notice rail, rewritten with a count while it keeps matching rather than one line per
+ * matched line; one that does not is matched in silence, which is what the action means.
+ *
+ * The project's come from a committed `.tervin/triggers.toml` and are not editable
+ * here — Tervin does not write `.tervin/`. They match exactly as the user's own do,
+ * because matching runs nothing. What waits for the directory's answer is the two
+ * actions that leave the pane; a match whose actions were held back arrives with
+ * {@link TriggerFired.withheld} set, and `lib/triggers.ts` says which trigger and why.
+ *
+ * A trigger that names `capture` also leaves the match on the Block it happened in, as
+ * an annotation on the line that matched — see {@link capturedMatch}. That needs a
+ * Block: a pane that never opens one, which is any pane without shell integration, is
+ * matched and notified and has nothing to write a note on.
+ *
+ * A trigger that names `run` has its command put to Tervin Rules and, if a rule or a
+ * person allows it, submitted at the prompt of the pane the match happened in — see
+ * `lib/triggers.ts`. Nothing runs on the strength of the trigger existing.
+ *
+ * A trigger that names `start_thread` **and** sets `attach_output` starts a Thread once
+ * the Block it matched in has finished, carrying that Block's command and output as an
+ * explicit attachment — also `lib/triggers.ts`. Without the opt-in nothing is started
+ * and nothing is sent; with no Block there is no output to attach and nothing is started
+ * either. Both are said in the notice rail rather than being silently skipped.
+ */
+export const triggersList = () => invoke<TriggerSet>("triggers_list");
+
+/**
+ * Replace the whole set, and put the compiled result in force.
+ *
+ * A pattern that does not compile does not refuse the save — it comes back in
+ * `problems`, named, and matches nothing. What is refused whole, with a sentence and a
+ * code, is a set that cannot be reported per trigger at all: `duplicate_trigger`,
+ * `unnamed_trigger`, `too_many_triggers`, and `not_a_global_trigger` for one marked as
+ * having come from the project's `.tervin/`, which is a set read from the project and
+ * not stored here.
+ */
+export const triggersSave = (triggers: Trigger[]) =>
+  invoke<TriggerSet>("triggers_save", { triggers });
+
+/**
+ * Try a pattern against pasted output, with nothing behind it.
+ *
+ * No pane, no file, no process: the sample is fed to the same scanner a pane's output
+ * goes through, so the line numbers and spans are the ones a real match would carry.
+ */
+export const triggersTest = (pattern: string, sample: string) =>
+  invoke<TriggerTest>("triggers_test", { pattern, sample });
+
+/**
+ * The subject {@link TriggerTest.problem} is written about.
+ *
+ * A pattern being tried out in a field has no name yet, so the host reports it by a
+ * borrowed phrase that reads as one sentence — "This trigger did not compile and matches
+ * nothing: …". That is right where the field is on screen and wrong in a refusal that has
+ * to say which of several rows it is about, so `Triggers.tsx` swaps the prefix for the
+ * trigger's own name.
+ *
+ * Mirrors `PATTERN_UNDER_TEST` in `crates/tervin-app/src/commands.rs`, and
+ * `api.triggers.test.ts` reads that file and fails if the two part company. The swap is
+ * written to pass an unrecognised sentence through whole either way: the engine's wording
+ * is the part worth keeping.
+ */
+export const PATTERN_UNDER_TEST = "This trigger";
 
 // --------------------------------------------------------------- workflows
 

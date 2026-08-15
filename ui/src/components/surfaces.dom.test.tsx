@@ -2196,6 +2196,7 @@ describe("the project's committed .tervin/ directory", () => {
             { name: "Test", command: "cargo test --workspace" },
             { name: "Tag", command: "git tag -a {{version}}" },
           ],
+          triggers: [],
           panes: null,
           bytes: 412,
         },
@@ -2205,6 +2206,7 @@ describe("the project's committed .tervin/ directory", () => {
           name: "Getting a database locally",
           description: null,
           commands: [],
+          triggers: [],
           panes: null,
           bytes: 2048,
         },
@@ -2214,6 +2216,7 @@ describe("the project's committed .tervin/ directory", () => {
           name: "commands",
           description: null,
           commands: [{ name: "Tail a service", command: "kubectl logs -f {{service}}" }],
+          triggers: [],
           panes: null,
           bytes: 180,
         },
@@ -2227,6 +2230,7 @@ describe("the project's committed .tervin/ directory", () => {
         },
       ],
       truncated: false,
+      trigger_problems: [],
       command_count: 3,
       consent: { state: "unasked" },
       digest: "d1d1d1",
@@ -2288,6 +2292,7 @@ describe("the project's committed .tervin/ directory", () => {
             name: "Services",
             description: null,
             commands: [],
+            triggers: [],
             panes: 3,
             bytes: 640,
           },
@@ -2316,6 +2321,153 @@ describe("the project's committed .tervin/ directory", () => {
     const { findByText, getByText } = render(<WorkspaceDirectory />);
     expect(await findByText(/did not find expected node content at line 2 column 10/)).toBeTruthy();
     expect(getByText("could not be read")).toBeTruthy();
+  });
+
+  /** A committed `triggers.toml`, as discovery reports one. */
+  function triggersEntry(): api.WorkspaceEntry {
+    return {
+      path: "triggers.toml",
+      member: "triggers",
+      name: "triggers",
+      description: null,
+      commands: [],
+      triggers: [
+        {
+          name: "Rust error",
+          pattern: "^error\\[E\\d+\\]",
+          enabled: true,
+          actions: [
+            { action: "notify" },
+            { action: "run", command: "cargo check --message-format short" },
+          ],
+        },
+        {
+          name: "Test failure",
+          pattern: "test result: FAILED",
+          enabled: true,
+          actions: [
+            { action: "start_thread", prompt: "The suite failed. Find out why.", attach_output: true },
+          ],
+        },
+      ],
+      panes: null,
+      bytes: 260,
+    };
+  }
+
+  it("shows a committed trigger's pattern beside what it would run, and neither runs", async () => {
+    // Consent to a committed directory is consent to command lines, and a trigger's
+    // reaches a prompt without anybody choosing it that time. A row saying `cargo check`
+    // without saying what fires it would be half a decision.
+    const ran = watchTheRunRoutes();
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({ entries: [...listing().entries, triggersEntry()], command_count: 4 }),
+    );
+
+    const { findAllByTestId, getByText, getAllByText } = render(<WorkspaceDirectory />);
+    const rows = await findAllByTestId("workspace-dir-trigger");
+    expect(rows.length).toBe(2);
+
+    expect(getByText("^error\\[E\\d+\\]")).toBeTruthy();
+    expect(getByText("cargo check --message-format short")).toBeTruthy();
+    // The prompt too: it is what would be sent, and it is the trigger author's words.
+    expect(getByText("The suite failed. Find out why.")).toBeTruthy();
+    // The one field that decides whether the user's own output goes to a provider.
+    expect(getByText("output attached")).toBeTruthy();
+
+    // The two that leave the pane wait for the answer; the one that only reports does
+    // not, and saying "not enabled" beside it would be a claim Tervin cannot make good
+    // on — the trigger is compiled and matching either way.
+    expect(getAllByText("not enabled", { exact: true }).length).toBe(2);
+    expect(getByText("matching now")).toBeTruthy();
+    expect(getAllByText(/Already active/).length).toBe(1);
+
+    for (const [name, spy] of Object.entries(ran)) {
+      expect(spy, `${name} was called while listing .tervin/`).not.toHaveBeenCalled();
+    }
+  });
+
+  it("says what enabling covers for a triggers file and what it does not", async () => {
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({ entries: [triggersEntry()], command_count: 1 }),
+    );
+    const { findAllByTestId } = render(<WorkspaceDirectory />);
+    const notes = (await findAllByTestId("workspace-dir-reach")).map((n) => n.textContent);
+    const triggers = notes.find((n) => n?.includes("matching this project's output now"));
+    expect(triggers).toContain("only the two actions that leave the pane");
+    expect(triggers).toContain("still goes to Tervin Rules");
+  });
+
+  it("says what enabling starts without anybody, before it says what it does not", async () => {
+    // The decision's own sentence used to open "Nothing starts on its own", which was
+    // written for a directory of workflows and stopped being true the moment a committed
+    // `triggers.toml` was read. Enabling this listing is what lets `cargo check` be typed
+    // into a pane on a pattern match with nobody present — and Tervin Rules allows a
+    // low-risk command without asking, so the follow-on clause does not retract it.
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({ entries: [triggersEntry()], command_count: 1 }),
+    );
+    const { findByTestId } = render(<WorkspaceDirectory />);
+    const said = (await findByTestId("workspace-dir-unattended")).textContent ?? "";
+
+    // Counted apart, because a `run` is inside `command_count` where it is
+    // indistinguishable from a workflow step somebody has to press a key to start, and a
+    // `start_thread` is in no count at all.
+    expect(said).toContain("1 command a trigger here runs");
+    expect(said).toContain("1 Thread a trigger here starts");
+    expect(said).toContain("with nobody present");
+    // The gate is described as what it is rather than as reassurance.
+    expect(said).toContain("allows the rest without asking");
+    expect(said).toContain("leaves this machine");
+  });
+
+  it("promises_nothing_starts_by_itself_only_where_nothing_does", async () => {
+    // A directory of workflows, notebooks and saved commands really is all started by
+    // hand, and the sentence for that case has to stay available — a panel that warned
+    // about unattended commands over a listing with none in it would be the same
+    // inaccuracy pointing the other way.
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(listing());
+    const { findByText, queryByTestId } = render(<WorkspaceDirectory />);
+    await findByText(/Enabling records that you have read/);
+    expect(queryByTestId("workspace-dir-unattended")).toBeNull();
+  });
+
+  it("says on the rail that a committed trigger is already matching, because it is", async () => {
+    // "Nothing in it is enabled, and nothing has run" is true of every other member and
+    // not of this one: a triggers.toml is compiled at project open. Leaving the sentence
+    // as it was would be the comfortable claim and the false one.
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({ entries: [...listing().entries, triggersEntry()], command_count: 4 }),
+    );
+    await useWorkspace.getState().refreshWorkspaceDir();
+
+    const said = useWorkspace.getState().notices[0] ?? "";
+    expect(said).toContain("Nothing in it is enabled, and nothing has run");
+    expect(said).toContain("Its 2 triggers are already matching");
+    expect(said).toContain("which runs nothing");
+  });
+
+  it("names a committed pattern that will not compile instead of leaving it silent", async () => {
+    // Whoever committed the file made this mistake, and the person who would read the
+    // notice rail has just cloned their repository.
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({
+        entries: [triggersEntry()],
+        command_count: 1,
+        trigger_problems: [
+          {
+            id: "project:triggers.toml#0",
+            name: "Unclosed",
+            sentence: "Unclosed did not compile and matches nothing: regex parse error",
+          },
+        ],
+      }),
+    );
+    const { findByTestId, getByText } = render(<WorkspaceDirectory />);
+    const row = await findByTestId("workspace-dir-trigger-problem");
+    expect(row.textContent).toContain("Unclosed");
+    expect(row.textContent).toContain("matches nothing");
+    expect(getByText("not running")).toBeTruthy();
   });
 
   it("does not offer to enable anything for a project that has no .tervin/", async () => {

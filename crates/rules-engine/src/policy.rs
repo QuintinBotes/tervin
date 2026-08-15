@@ -152,6 +152,39 @@ impl ActionContext {
             enforceable,
         }
     }
+
+    /// A trigger asking to run something, because output matched its pattern.
+    ///
+    /// The third actor, and the only one nobody is present for: a trigger fires from a
+    /// line of output rather than from a click, so "who is asking" is the whole of what
+    /// makes an approval prompt answerable. The name is rendered into the actor here
+    /// rather than by the caller so that the actor vocabulary has one owner — a caller
+    /// free to write its own string could put `claude-code` in an audit row that no
+    /// agent had anything to do with.
+    ///
+    /// `enforceable` is true, and it is true for the same reason the user route's is:
+    /// what runs a trigger's command is Tervin writing bytes at a prompt, so a denial
+    /// here means the bytes are not written. An observation would have to say false.
+    ///
+    /// No `thread_id`: a trigger has no conversation, so `Task` scope is not offered
+    /// for it — [`RulesEngine::evaluate`] derives that from this field.
+    pub fn trigger(name: &str, cwd: impl Into<String>) -> Self {
+        let name = name.trim();
+        Self {
+            cwd: cwd.into(),
+            host: "local".to_string(),
+            thread_id: None,
+            // A stored trigger always has a name — `triggers_save` refuses a set with
+            // an unnamed one — but this is reached across an IPC boundary, and
+            // `trigger “”` in an audit row would name nothing at all.
+            actor: if name.is_empty() {
+                "an unnamed trigger".to_string()
+            } else {
+                format!("trigger “{name}”")
+            },
+            enforceable: true,
+        }
+    }
 }
 
 /// The engine's verdict on an action.
@@ -793,6 +826,38 @@ mod tests {
         let req = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx));
         assert!(!req.interceptable);
         assert!(!req.risk.enforceable);
+    }
+
+    #[test]
+    fn a_trigger_is_named_as_the_actor_and_its_request_is_still_interceptable() {
+        // A trigger fires with nobody watching, so the request has to say who is
+        // asking — an approval sheet reading "user" for a command the user never
+        // typed is the one sentence this route must not produce. And `interceptable`
+        // stays true: Tervin writes the bytes for a trigger's command, so a denial
+        // here actually stops it, unlike an agent Tervin can only observe.
+        let e = engine();
+        let ctx = ActionContext::trigger("Rust error", "/Users/dev/proj");
+        let req = require(e.evaluate("rm -rf /", ActionKind::Command, &ctx));
+
+        assert_eq!(req.actor, "trigger “Rust error”");
+        assert!(req.interceptable);
+        assert!(req.risk.enforceable);
+        assert_eq!(req.risk.level, RiskLevel::Critical);
+        // No Thread, so no task scope to offer: there is no conversation for an
+        // approval to last the length of.
+        assert!(req.thread_id.is_none());
+        assert!(!req
+            .available_scopes
+            .iter()
+            .any(|s| matches!(s, ApprovalScope::Task { .. })));
+    }
+
+    #[test]
+    fn a_trigger_with_no_name_is_not_recorded_as_a_trigger_called_nothing() {
+        let e = engine();
+        let ctx = ActionContext::trigger("   ", "/p");
+        let req = require(e.evaluate("sudo ls", ActionKind::Command, &ctx));
+        assert_eq!(req.actor, "an unnamed trigger");
     }
 
     #[test]

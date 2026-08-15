@@ -193,6 +193,27 @@ This is not a mocked suite, which is why it is worth running:
   a second copy of every prompt boundary on fish 4, and nobody has counted the Blocks a real
   fish pane produces. Neither the stale note nor the doubling is fixed here; both are
   written down so that neither is rediscovered.
+- **A real shell's output, cut where the PTY cut it**, for triggers. The unit tests in
+  `block-engine/src/trigger.rs` feed the scanner byte slices chosen to split in the awkward
+  places; the two PTY files prove the same claims where the splits are the kernel's.
+  `block-engine/tests/trigger_pty.rs` runs a script under a real `/bin/sh` and hands the
+  scanner every chunk as it arrives, then works out what the line numbers *should* have been
+  from the raw bytes — `strip_ansi`, split on `\n` — rather than being told. That is the
+  claim that matters, because `TriggerHit::line` is documented as equalling the number
+  `block_output` produces, and three things between the two could break it: the line
+  discipline turning `\n` into `\r\n`, the pump batching on a timer, and a chunk boundary
+  landing inside an escape sequence. `tervin-app/tests/triggers_over_a_pty.rs` takes the
+  same output the rest of the way — through `BlockBuilder` to `TriggerFired` — and adds a
+  real SQLite store: a capture is queued while the command is still running, written when
+  the Block reaches the database, and found again by searching the annotation index for the
+  trigger's own name, which is what makes "a capture is retrievable later" a claim rather
+  than a hope. It holds the alternate-screen negative too — nothing fires while a
+  full-screen program has the screen — asserted against chunks the pump actually marked as
+  alternate, so a run where nothing ever came up cannot satisfy it by accident.
+  **Neither starts a login shell.** The prompt marks are `printf`'d, and the file says so:
+  a second binary starting login zsh concurrently is the documented cause of
+  `blocks_end_to_end`'s worst flake, and what is under test here is everything downstream
+  of the bytes.
 - **Real temporary git repositories** for the git service, not a fake.
 - **A real Python ACP agent over a real pipe** for the ACP adapter.
 - **A hand-written chunked-SSE server** for the local-model adapter, because a mocked HTTP
@@ -322,9 +343,16 @@ that mechanism is exercised by the ACP path.
 cargo bench --workspace
 ```
 
-Three targets: `osc_scan` (terminal-core), `fuzzy_match` (file-index), `classify`
-(rules-engine). Numbers and the budgets they are measured against are in
-[PERFORMANCE.md](PERFORMANCE.md). Expect a few minutes.
+Four targets: `osc_scan` (terminal-core), `trigger_scan` (block-engine), `fuzzy_match`
+(file-index), `classify` (rules-engine). Numbers and the budgets they are measured
+against are in [PERFORMANCE.md](PERFORMANCE.md). Expect a few minutes.
+
+`trigger_scan` runs the same three output shapes `osc_scan` uses, at zero, ten and fifty
+triggers, and its numbers were taken on a different machine from the OSC ones already
+published — so `osc_scan` was re-run in the same sitting and both sets are recorded
+together. If you touch either hot path, re-run *both* and say which pair you are
+comparing: a trigger figure read against an OSC figure from someone else's laptop is not
+a comparison.
 
 ### Desktop end-to-end tests
 
@@ -997,6 +1025,55 @@ from a test — an action rather than a differently-built machine — and those 
       rather than an action you take.*
 - [ ] Revoke network access, then use an agent. The failure explains itself. *Manual: the
       lane does not control your network, and an agent that needs one needs an account.*
+
+### 4.9 Triggers
+
+*Manual throughout, and the desktop lane covers none of it — there is no trigger spec in
+`tests/e2e`. What is automated is scoped in §2: the matching, the line numbers and the
+capture write are driven through real PTYs and a real store, and the two dispatch actions
+are driven in `ui/src/lib/triggers.test.ts` and `triggers.thread.test.ts` against ports
+rather than against a host. The boxes below are the joins between those halves, plus the
+things nothing here can reach. `MANUAL-TEST.md` §4g to §4j run them in full; these are the
+short form and ticking them is not ticking those.*
+
+- [ ] A trigger you wrote in **Settings → Triggers** matches output in a live pane, and the
+      number the panel reports as matching moves only when the host says it did.
+      *`settings.triggers.dom.test.tsx` drives the panel against stubbed commands and
+      `cargo test -p tervin-app` drives the commands with no panel; nothing joins them.*
+- [ ] A trigger's `run` reaches Tervin Rules as `trigger “<name>”` and nothing is typed at
+      the prompt until a rule or a person allows it. *The route is asserted from both ends —
+      `evaluate_action`'s audit rows in Rust, the gate calls in `triggers.test.ts` — and
+      never once through a real window into a real shell.*
+- [ ] A trigger's `run` is typed at a prompt and never into a running command. *A match
+      arrives during a command by construction, and what says the pane has come back is
+      `block://finished` for the Block the match happened in. `triggers.test.ts` drives the
+      wait against a Block event delivered the way the host delivers it; what no test has
+      ever done is watch a trigger fire against a program that reads stdin — a dev server in
+      raw mode, a `[y/N]` — which is the case the wait exists for.*
+- [ ] A trigger that asked to say so puts one row in the notice rail and keeps it. *The
+      window and the tally are `triggers.notice.test.ts` on a fake clock, and the rail is
+      `app.triggers.dom.test.tsx` over a thousand synthetic matches. Neither is a pane
+      producing output at the rate a real build does, and neither watches the terminal
+      redraw while it happens; `MANUAL-TEST.md` §4j is the only place that is judged.*
+- [ ] A trigger's `start_thread` with the output attached starts a Thread that carries the
+      failure. *Needs an agent account, so nothing in this repository has ever run it: what
+      is tested is that the attachment is built, capped and stated, not that a provider
+      received it.*
+- [ ] A `.tervin/triggers.toml` that changes under a running Tervin turns its committed
+      command off within the second. *The staleness is a `cargo test -p tervin-app` case;
+      `git pull` arriving while the app is up is nobody's test.*
+
+**What no test observes at scale, and it is a cap rather than a measurement.** The
+reporting limit — 1,000 matches per pane per second — is asserted by feeding the scanner
+1,500 matching lines in one call and counting what came back, which takes microseconds. So
+what is proven is that the counter engages inside one window. Nothing proves the window
+*rolls* correctly under sustained load, nothing measures the reported-hit cost above the
+cap, and nothing runs fifty triggers against a live build for an hour: fifty is a
+benchmark corpus and a unit test, never a pane somebody left open. The same is true of the
+lock every pane's matching serialises on, which `PERFORMANCE.md` names and nobody has
+measured. If you are doing the manual pass, `MANUAL-TEST.md` §4j is the closest thing to
+this — a few thousand real compiler warnings in one Block — and it is minutes rather than
+an hour.
 
 ---
 

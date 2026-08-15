@@ -19,6 +19,7 @@ import {
   type RemoteIntegrationAnswer,
 } from "../lib/store";
 import { ProjectInstructions } from "./ProjectInstructions";
+import { Triggers } from "./Triggers";
 import { PASTE_HISTORY_CAP } from "../lib/pasteboard";
 // The tier vocabulary is shared with the inspector's meta line, which draws the rung
 // without the name — one table rather than two that can disagree about which runtime
@@ -58,6 +59,7 @@ type Section =
   | "shell"
   | "terminals"
   | "agents"
+  | "triggers"
   | "rules"
   | "about";
 
@@ -70,6 +72,9 @@ const SECTIONS: [Section, string][] = [
   // how a user ends up editing the wrong file.
   ["terminals", "Terminal profiles"],
   ["agents", "Agents"],
+  // Beside Tervin Rules, and above it, because the two are the same subject read in
+  // order: what starts without being typed, and what is allowed to start.
+  ["triggers", "Triggers"],
   ["rules", "Tervin Rules"],
   ["about", "About"],
 ];
@@ -158,6 +163,7 @@ export function SettingsPanel() {
           {section === "shell" && <ShellSection />}
           {section === "terminals" && <TerminalProfilesSection />}
           {section === "agents" && <AgentsSection />}
+          {section === "triggers" && <Triggers />}
           {section === "rules" && <RulesSection />}
           {section === "about" && <AboutSection />}
         </div>

@@ -1268,6 +1268,327 @@ EOF
       the project as having none, and the sentence comes off the rail rather than
       staying up describing a directory that is gone.
 
+## 4g. A trigger that hands a failure to an agent
+
+*Not run at the time of writing. This is the verification line of
+`docs/v1/specs/07-triggers.md` §07.4 — a failing test run starts a Thread
+carrying the failure, and the Thread names what was attached — and it is manual
+for two reasons a test cannot cover: it needs a real agent account behind the
+Thread, and it is the one path in Tervin that sends text to a provider with
+nobody watching. The refusals are the point of the section as much as the
+success is. The spec writes the command as `cargo test`; the testbed's suite is
+stdlib `unittest`, so the pattern below is the one that suite really prints.*
+
+Both triggers could be written in **Settings → Triggers** (section 4i below), and
+the SQL is kept instead because it seeds the pair in one go and leaves this
+section testing 07.4 rather than the panel. `workspace.sqlite3` lives in Tervin's data directory,
+which Tervin resolves at runtime and this page deliberately does not write down;
+`dirs::data_dir()/tervin` is where `crates/tervin-core/src/paths.rs` puts it.
+**With Tervin closed**, and with `~/tervin-testbed` as the project:
+
+```sh
+db="$YOUR_DATA_DIR/tervin/workspace.sqlite3"
+sqlite3 "$db" <<'EOF'
+INSERT INTO kv(key, value) VALUES ('triggers.global', '[
+  {"id":"t-fail","name":"Test failure","pattern":"^FAILED \\(",
+   "enabled":true,"source":"global",
+   "actions":[{"action":"notify"},
+              {"action":"start_thread",
+               "prompt":"These tests failed. Find the cause and say what you would change.",
+               "attach_output":true}]},
+  {"id":"t-warn","name":"Warning","pattern":"Warning:",
+   "enabled":true,"source":"global",
+   "actions":[{"action":"start_thread","prompt":"Have a look at this.",
+               "attach_output":false}]}
+]')
+ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+EOF
+```
+
+- [ ] Open Tervin and run `python3 -m unittest -v` in the testbed, which has one
+      genuine failing test — `price_with_tax` applies the rate twice, and the run
+      ends `FAILED (failures=1)`. **While it is still running**, nothing has been
+      sent: the rail says the trigger matched and the Deck has no new Thread. The
+      output being attached does not exist until the command ends.
+- [ ] When it finishes, one sentence: `Trigger “Test failure” started a Thread
+      with the output of \`python3 -m unittest -v\` attached.` The Deck has a row
+      titled `Trigger “Test failure”: These tests failed…`. *This is the case
+      worth watching closely.* `FAILED (failures=1)` is the **last** line the
+      command prints, so its Block closes a moment after the match — Tervin
+      subscribes to finished Blocks once at startup rather than when a wait
+      begins, and a subscription asked for at the match would not be live in time.
+      If a Thread never appears and ten minutes later the rail says Tervin did not
+      see the command finish, that is this, and the wait is the thing at fault
+      rather than the command.
+- [ ] **It did not take the screen.** If you were reading another Thread, you
+      still are.
+- [ ] Open that Thread. The first rows are `context.attached`, reading `block:
+      python3 -m unittest -v` under `Attached 1 item(s)`, and `user.prompted`
+      carrying the prompt **exactly as you wrote it above**. Tervin composes no
+      prompt.
+- [ ] The agent's first message is about the failure rather than about nothing,
+      which is what says the output actually went with it.
+- [ ] Run something that prints a warning —
+      `python3 -W always -c "import warnings; warnings.warn('deprecated')"`
+      prints one `UserWarning:` line. The rail says the `Warning` trigger asks to
+      start a Thread and does not ask to attach the output, so nothing was
+      started; **the Deck has no second Thread.** This is the opt-in, and it is
+      the whole reason this action has one.
+- [ ] `ssh localhost` in a pane, or any pane whose shell has no Tervin
+      integration, and make it print `FAILED (failures=1)`. The rail says the
+      trigger matched and that the pane reported no command boundary, so there
+      was nothing to attach. It does not send the matched line instead.
+- [ ] Finally, put the trigger set back to what it was — `DELETE FROM kv WHERE
+      key = 'triggers.global';` with Tervin closed — so a later pass is not
+      starting Threads you have forgotten about.
+
+## 4h. A trigger the repository brought with it
+
+*Manual because the interesting half is a `git pull` arriving under a running
+Tervin, which no test drives. The automated halves are in `cargo test -p
+tervin-app` — the answer going stale, and a held-back match carrying no command
+— and this is the box that says the two meet in the product.*
+
+With Tervin open on `~/tervin-scratch` (section 4f's project), and **without
+answering for its `.tervin/` yet**, write `~/tervin-scratch/.tervin/triggers.toml`:
+
+```toml
+[[trigger]]
+name = "Committed error"
+pattern = '^error:'
+notify = true
+run = "echo the-committed-command-ran"
+```
+
+Then reopen the project (Project directory → close → File → Open, or restart),
+which is what re-reads the file.
+
+- [ ] Open **Project directory**. `triggers.toml` is listed. The row for the
+      trigger shows the pattern `^error:` and, under it, `Runs` with
+      `echo the-committed-command-ran` in full — not a count, not "1 action".
+- [ ] The file's own tag reads `matching now`, and not `found · not enabled`.
+      That is the honest one: it is compiled and it is matching. The `Says so`
+      line under it reads *Already active*, and says what "so" is: one line in
+      *your* notice rail carrying this file's name for the trigger and a line of
+      your own output. The `Runs` line reads `not enabled`.
+- [ ] Above the **Enable for this project** button: *What enabling starts without
+      you: 1 command a trigger here runs.* Read the rest of it — that a trigger
+      fires on a pattern match with nobody present, and that Tervin Rules stops
+      what a rule names and what the classifier calls risky and **allows the rest
+      without asking**. That sentence is the decision. It used to open "Nothing
+      starts on its own", which was written for a directory of workflows and
+      stopped being true the moment a committed `triggers.toml` could be read.
+- [ ] Run `echo 'error: no'` in a pane. The rail says the trigger matched **and**
+      that it comes from this project's `.tervin/`, which is not enabled, so
+      nothing was started. `echo the-committed-command-ran` did **not** run —
+      check the pane, not just the rail.
+- [ ] Do it four more times. The rail still has that sentence once. A reason is
+      said once, not once per matched line.
+- [ ] Enable the directory. Run `echo 'error: no'` again: the command goes
+      through Tervin Rules like any other, nobody is asked — `echo` is not
+      something the default rules name and the classifier does not call it risky
+      — and `the-committed-command-ran` appears in the pane on its own. **That is
+      the thing the sentence above the button now warns about**, and checking it
+      here is what says the warning is not decoration.
+- [ ] Watch *when* it appears: after the `echo 'error: no'` that matched has
+      finished, not during it. A trigger's command is typed at a prompt, and
+      until the matched command ends the pane belongs to that command.
+- [ ] **The pull.** Leave Tervin running and edit `triggers.toml` — change the
+      command to `echo something-else`. Run `echo 'error: no'` again. The rail
+      says the directory is enabled *for files that have changed since*, and
+      neither command runs. Nothing was restarted.
+- [ ] Reopen Project directory: it now reads as stale, and the row shows the new
+      command line. Enabling again is what puts it back in force.
+- [ ] Delete `~/tervin-scratch/.tervin/triggers.toml` when you are done.
+
+## 4i. Writing a trigger in Settings
+
+*The panel itself is covered by `ui/src/components/settings.triggers.dom.test.tsx`
+against stubbed commands, and what those commands answer is covered by `cargo
+test -p tervin-app`. What no test drives is the two meeting: the sample box
+asking the real engine, and a pattern refused here going on to be refused when it
+is saved. Three boxes below are the ones worth the time.*
+
+Open **Settings → Triggers**. With `~/tervin-testbed` as the project.
+
+- [ ] The header says how many are matching output now, and separately how many
+      are stored here and in this project. They are different numbers whenever a
+      trigger is switched off, and the panel never draws the second as the first.
+- [ ] **Add a trigger.** Name it `Rust error` and give it the pattern
+      `(?i)error\[E\d+\]`. That pattern is the check that the engine is answering:
+      an inline flag group is valid in Rust's `regex` and a syntax error in
+      JavaScript, so a preview written in the renderer would refuse it.
+- [ ] **Say so in the notice rail** is already ticked, and it is the only one that
+      is. A new trigger that matched in complete silence is indistinguishable
+      from a pattern that does not work. Untick it and the row's summary reads
+      *nothing: this trigger matches in silence* — a trigger with no actions is a
+      legitimate thing to have and a confusing thing to arrive at by accident.
+- [ ] Paste the output of a failing `cargo build` into **Sample output**. The
+      matching lines are listed with the match itself picked out, and the line
+      numbers are the ones the Block for that build shows in History — check one
+      against the other rather than trusting both.
+- [ ] **A pattern that will not compile.** Change it to `error:(`. Under the
+      field, the engine's own message: `regex parse error`, the caret, and
+      `unclosed group`. Press **Save**. The button was pressed rather than greyed
+      out, and it answers: nothing was saved, and the sentence names
+      `“Rust error”`. Close Settings and reopen it — the list is as it was.
+- [ ] Put the pattern back, Save, and the header moves. Now run something in a
+      pane that matches: the rail says the trigger matched. The panel's number is
+      the truth about what is running, and it only moved when the host said so.
+- [ ] **A box ticked with the field left empty.** Tick *Run a command*, leave
+      the command line blank, and Save. Nothing is saved, and the sentence names
+      the trigger and says what an empty command line would do: press Return at
+      the prompt of whichever pane matched. There is nothing downstream that can
+      tell an empty command from a real one — it is one line of shell input, so
+      it counts as one command, matches no deny rule and is low risk.
+- [ ] **Something Rules will not pass.** Give that same *Run a command* box
+      `rm -rf /` and Save. Make it match with a command that then ends. Nothing
+      is typed at the prompt: the command goes to Tervin Rules as an unattended
+      actor, and a question opens naming `trigger “Rust error”` as who asked.
+      Deny it and nothing ran.
+- [ ] **A match in a pane Tervin cannot see the state of.** Make that trigger
+      match inside `ssh localhost`, or any pane whose shell has no Tervin
+      integration. The rail says the pane reported no command boundary and that
+      the command was not typed into it. Nothing is written: with no boundary
+      there is no prompt to submit at and nothing that says the pane is at one,
+      and a command line delivered into a tty something else owns is keystrokes
+      to whatever is reading it.
+      *Note what this is not: the default rules deny nothing outright, so what
+      stops it here is the confirmation rather than a rule — which is the other
+      half of what spec 07 asks for. §4j runs that line in full, with the audit
+      rows and a compound command.*
+- [ ] **A capture with nothing to write on.** Tick *Note the match on the Block*,
+      then leave one pane open and make it a pane with no shell integration
+      (`ssh localhost`). The row says no open pane is forming Blocks and that a
+      match is still reported — said on the row rather than discovered when the
+      note never appears. With *Run a command* still ticked it names that too:
+      the prompt a command would be typed at is a Block boundary as well.
+- [ ] With section 4h's `.tervin/triggers.toml` in place and unanswered, the
+      project section lists it read-only: the pattern, the command line in full,
+      and one sentence saying what is off until the directory is approved. There
+      is no switch and no Remove on those rows — Tervin does not write `.tervin/`.
+- [ ] **Open the project directory** from that section. Settings closes and the
+      `.tervin/` panel opens, which is where the one control that changes the
+      answer is.
+- [ ] Remove the trigger and Save, so a later pass is not matching against a
+      pattern you have forgotten about.
+
+## 4j. Thousands of warnings, and a command Rules will not pass
+
+*The two lines `docs/v1/specs/07-triggers.md` asks for by hand: a `warning:`
+trigger against a real build, and a trigger that tries to run something Rules
+forbids. The spec says "while building Tervin itself" and this does not, for two
+reasons. The first is this page's own rule — point Tervin at the testbed, not at
+its own source tree. The second is that it would show nothing: the suite in
+`docs/TESTING.md` §2 runs `cargo clippy --workspace --all-targets -- -D
+warnings`, so a tree that passes it has no `warning:` line left to print, and a
+warm `cargo check --workspace --all-targets` printed none here. The interesting
+property was never that the build is Tervin's — it is that it warns thousands of
+times, and `cc -Wall` over a generated file gives that on any machine that can
+already link Rust.*
+
+*This is also the only place the two volume caps are visible. `docs/TESTING.md`
+§4.9 says why both are asserted in a unit test rather than observed at scale, so
+what is below is the closest anyone has come to watching them.*
+
+Open **Settings → Triggers**, add one, name it `Compiler warning`, pattern
+`(?i)warning:`, tick **Note the match on the Block**, and Save. Then, in a pane
+in `~/tervin-testbed`:
+
+```sh
+python3 -c 'print("".join(f"int f{i}(void) {{ int u{i} = {i}; return 0; }}\n" for i in range(3)))' > few.c
+cc -c -Wall few.c -o /dev/null
+```
+
+- [ ] **One** line in the notice rail, naming the trigger, saying it has matched
+      3 lines, and showing the most recent. One row per trigger rather than one
+      per matched line: the rail sits above the pane and takes its height from
+      it, and the next box in this section is three thousand warnings.
+- [ ] Open that Block and expand it. The marked lines carry the hairline, and
+      under each is a row reading `Trigger`, then `Compiler warning`, then the
+      matched line. **Check which line is marked.** `cc` prints three lines per
+      warning — the message, a copy of your source, and a caret — and the mark
+      belongs on the message, which is the one the pattern matched.
+- [ ] Nothing else happened. The trigger names no command and no Thread, so
+      there is no second Block, nothing in the Deck, and no approval anywhere.
+- [ ] Type `Compiler warning` into History's text filter. This run comes back,
+      found by a phrase that was never printed — the note is worded so the
+      trigger's own name is what finds it later.
+
+Now the volume, in the same pane. Three thousand warnings, about nine thousand
+lines of output, and roughly half a second of compiling on the machine this was
+written on:
+
+```sh
+python3 -c 'print("".join(f"int g{i}(void) {{ int u{i} = {i}; return 0; }}\n" for i in range(3000)))' > many.c
+cc -c -Wall many.c -o /dev/null
+```
+
+- [ ] The output is all there and the pane keeps drawing. Every chunk reaches
+      the screen *before* it is matched, so no chunk waits on the pattern — but
+      the thread that matches is the thread that reads, so what a heavy set can
+      cost is drawing that trails the process rather than output that is
+      missing. That is a judgement, and it is yours: nothing measures it.
+- [ ] The rail says, **once**: *A trigger is matching output faster than Tervin
+      reports matches. Some matches were not shown.* One sentence with no number
+      in it, however many bursts arrive. If it never appears, your machine
+      produced fewer than a thousand matches in every second of that compile —
+      raise the 3000 and try again rather than reading it as a defect.
+- [ ] Open the Block. There are a hundred marks and then one more note that is
+      not a capture: *Tervin writes at most 100 trigger captures on one Block. N
+      further matches in this Block were not written.* `N` is what was left of
+      what Tervin **reported**, not 2,900: the reporting cap comes first and the
+      writing cap is about what got past it. The note is anchored on the last
+      match in the Block — the end of the flood, not the top of the output.
+- [ ] The rail still holds **one** row for this trigger. Its count is what
+      Tervin reported rather than what matched — the reporting cap comes first —
+      and the most recent line moves while the compile runs. The pane is the same
+      size it was: this row is what a thousand of them used to be, one per
+      reported match, each needing its own Dismiss and each taking its height
+      from the only region that shrinks.
+- [ ] Raise a few more notices if you can (open a pane with no shell integration,
+      say) until the rail is taller than about a quarter of the window. It stops
+      growing and scrolls instead. The rail carries nothing about the captures,
+      which is right: the cap is a fact about the Block and it is written there.
+
+Then the second line the spec asks for. Edit the same trigger, tick **Run a
+command**, give it `echo ok && rm -rf build`, and Save. Run `cc -c -Wall few.c
+-o /dev/null` again.
+
+- [ ] An approval opens **once `cc` has finished**, not while it is compiling. A
+      match arrives in the middle of a command, and Tervin does not type at a
+      prompt that belongs to something else — so the question is asked at the
+      point the command could actually be submitted. It names `trigger “Compiler
+      warning”` as who requested it — not you, and not an agent — with the whole
+      command line and the testbed as the directory.
+- [ ] **The reason is about the `rm`, not the `echo`.** A compound command is
+      split before anything is classified, so the first thing on screen is
+      *Deletes directories recursively without confirmation*.
+- [ ] There is no **Approve for this task** button. A trigger is not a Thread,
+      so there is no task for a grant to be scoped to, and the two scopes
+      offered are once and this workspace.
+- [ ] There is no amber *Tervin cannot block this action* panel either. Here
+      Tervin is the one that would type the command, so a denial genuinely
+      denies — which is the difference between a gate and an observation.
+- [ ] **Nothing is in the pane.** The prompt is empty and no Block was opened.
+      The question was asked before anything was written, not after.
+- [ ] Deny it. The rail: *Trigger “Compiler warning” stopped before step 1 of 1,
+      `echo ok && rm -rf build`: The permission request was denied. Nothing was
+      submitted for it.* Check the pane again: still empty.
+- [ ] **Settings → Rules → Audit log.** Two rows for it: `trigger “Compiler
+      warning”` / `requested`, written before anything was decided, and `user` /
+      `decided` / `denied`. The first is the point — a command an unattended
+      actor proposed is a record whether or not it was ever allowed.
+- [ ] Compile again straight away. The rail says the trigger matched again
+      within five seconds of its own run and did not ask a second time. Wait,
+      and it asks again — a denial answers one request and does not become a
+      rule. Nor can you make it one here: **Policy rules** above the audit log
+      lists what is in force and this build has no control that adds to it, so
+      the only standing answers a trigger can get are the grants an approval
+      offers.
+- [ ] Remove the trigger, Save, and
+      `rm ~/tervin-testbed/few.c ~/tervin-testbed/many.c`.
+
 ## 5. Agent profiles
 
 *Manual throughout: every box needs a real `agents.toml` you wrote, a real

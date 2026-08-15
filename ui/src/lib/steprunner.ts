@@ -6,7 +6,15 @@
  * the spec's exit condition is "a three-step workflow runs, produces three Blocks, and
  * halts on the failing one", and every word of that is about *this* file rather than
  * about the YAML. `Workflows` (06.4), `Notebook` (06.6) and the palette rows that open
- * either (06.8) all end here, and nothing else does.
+ * either (06.8) all end here.
+ *
+ * So does `lib/triggers.ts`, and that one is worth naming separately because it is the
+ * caller with nobody at the keyboard: a trigger's `run` action is one command dispatched
+ * as a one-step run, for the reason this file's header gives about pressing Return —
+ * a second submitter written in Rust would make the sentence below false. Everything
+ * that makes a run refusable is what a trigger needs most, and it is the same code:
+ * the pane has to be able to report, the step has to arrive as one command, and Tervin
+ * Rules has to allow it. What that caller adds is {@link StepRunRequest.trigger}.
  *
  * ## This is the one place in the product that presses Return
  *
@@ -59,7 +67,9 @@
  * assessment unenforceable because nothing stands between a shell and the keys pressed
  * at its prompt — it observes. Here Tervin genuinely decides whether the bytes are
  * written, so `ActionContext::user` gives `enforceable: true` and a denial denies. This
- * module is that route's first caller.
+ * module is that route's first caller. `ActionContext::trigger` says the same thing
+ * about enforceability and a different thing about who is asking, which is the whole of
+ * what {@link StepRunRequest.trigger} changes.
  *
  * A request raised is a request owed an answer: `RulesEngine::evaluate` inserts into the
  * pending set, and a run that walks away from one leaves a row in the approvals list
@@ -258,6 +268,15 @@ export interface StepRunRequest {
   cwd: string | null;
   /** Overrides {@link STEP_BLOCK_TIMEOUT_MS} for every step in this run. */
   timeoutMs?: number;
+  /**
+   * The trigger that asked for this sequence, when a person did not.
+   *
+   * It reaches Tervin Rules as the request's actor, so the approval sheet says who is
+   * asking — the whole of what makes an unattended request answerable, since a trigger
+   * fires from a line of output with nobody at the keyboard. Absent, or null, is the
+   * user, which is both `.tervin/` callers. Only `lib/triggers.ts` sets it.
+   */
+  trigger?: string | null;
 }
 
 /** A run, as the store holds it and a surface would draw it. */
@@ -296,8 +315,19 @@ export interface StepPorts {
   bracketedPaste(paneId: string): boolean;
   /** Put text at this pane's prompt. The carriage return is the caller's. */
   submit(paneId: string, text: string): void;
-  /** What Tervin Rules makes of a command that has not run. */
-  evaluate(command: string, cwd: string | null): Promise<api.EvaluationResult>;
+  /**
+   * What Tervin Rules makes of a command that has not run.
+   *
+   * `trigger` is {@link StepRunRequest.trigger}, passed through rather than stored:
+   * the host builds the request's actor from it, and a run that named the trigger in
+   * its own sentences while asking Rules as "user" would put the wrong name on the one
+   * screen where somebody decides.
+   */
+  evaluate(
+    command: string,
+    cwd: string | null,
+    trigger: string | null,
+  ): Promise<api.EvaluationResult>;
   /** Answer a request. Resolves to whether the host accepted the decision. */
   resolve(requestId: string, outcome: Record<string, unknown>): Promise<boolean>;
   /** Answers to permission requests as they are recorded; returns an unsubscribe. */
@@ -362,8 +392,8 @@ export function livePorts(access: PaneAccess): StepPorts {
     bracketedPaste: access.bracketedPaste,
     submit: access.submit,
 
-    async evaluate(command, cwd) {
-      const evaluation = await api.rulesEvaluate(command, cwd);
+    async evaluate(command, cwd, trigger) {
+      const evaluation = await api.rulesEvaluate(command, cwd, trigger);
       if (evaluation.decision.decision === "require_approval") {
         // `PolicyEngine::evaluate` inserts the request into its pending set as it
         // decides, and that is the whole of what the host does with it: the workspace
@@ -822,7 +852,7 @@ async function passGate(
   for (let edits = 0; ; edits++) {
     let evaluation: api.EvaluationResult;
     try {
-      evaluation = await ports.evaluate(command, request.cwd);
+      evaluation = await ports.evaluate(command, request.cwd, request.trigger ?? null);
     } catch (e) {
       return {
         kind: "halt",
