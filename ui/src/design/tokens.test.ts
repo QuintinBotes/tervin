@@ -323,8 +323,6 @@ describe("the design tokens the interface reads", () => {
       // is why it must not be folded into the scale to make this list shorter — the
       // separation is the point of the token.
       "--radius-system",
-      // 18px, the top of the spacing scale. Nothing is spaced that far apart yet.
-      "--sp-8",
       //
       // The three below are a different category from everything above. They are not
       // future surfaces — they are a second channel. `applyTheme` writes all four
@@ -342,10 +340,9 @@ describe("the design tokens the interface reads", () => {
       "--tervin-cursor",
       "--tervin-selection",
       "--tervin-terminal-fg",
-      // 27px and 18px, the two rungs above `--text-title`. The largest type the
-      // product renders is 16px, so the top of the scale has never been drawn.
+      // 27px, the top of the type scale. `--text-section` came off this list when
+      // the document viewer began drawing an `# H1` at 18px; nothing renders at 27.
       "--text-page",
-      "--text-section",
     ]);
   });
 

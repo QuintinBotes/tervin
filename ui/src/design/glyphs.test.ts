@@ -580,10 +580,12 @@ describe("the key caps", () => {
 describe("the event tags", () => {
   it("renders nothing the bundled meta face lacks, so a tag is one face throughout", () => {
     // `.tag` is the other reader of --font-meta, and unlike a key cap its content is
-    // literal: four elements, four fixed strings. That is what makes the claim
+    // literal: seven elements, seven fixed strings. That is what makes the claim
     // checkable at all — a tag whose text came from a runtime event name could not
     // be measured here, and the count below is what turns one appearing into a
-    // failure rather than a silent hole.
+    // failure rather than a silent hole. Three of the seven are the `.tervin/`
+    // listing's status column, whose separator is the one non-ASCII character any
+    // tag draws and is bundled in both faces.
     const tags: string[] = [];
     for (const file of walk(SRC)) {
       const text = readFileSync(file, "utf8");
@@ -592,7 +594,7 @@ describe("the event tags", () => {
       }
     }
 
-    expect(tags.length, "the number of .tag elements changed").toBe(4);
+    expect(tags.length, "the number of .tag elements changed").toBe(7);
     expect(
       tags.filter((text) => text.includes("{") || text === ""),
       `A .tag element no longer has literal text. Its characters cannot be measured ` +

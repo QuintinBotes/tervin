@@ -8,8 +8,11 @@
 //! [`index_project`] and [`prune_history`] wrap work Tervin already did silently:
 //! the project walk behind `@path` completion, and the retention prune at startup.
 //! Neither is invented for the sake of having a row. The spec also calls a workflow
-//! a task — spec 06 has not run yet, so there is nothing to start one, and a
-//! `Workflow` task here would be a row describing something that cannot happen.
+//! a task, and now that spec 06 has run and workflows do run, a `Workflow` variant
+//! here is still wrong for a different reason than before: a step runs in a pane,
+//! through the gate, and reports as a Block, so a row here would be a second and
+//! weaker account of what the pane and its Blocks already show. The sequence's own
+//! progress is held where the surface that started it is, in the UI store.
 //!
 //! Both count, and neither has a denominator: the walk does not know how many files
 //! it will find until it has found them, and `prune_events` reports rows deleted.

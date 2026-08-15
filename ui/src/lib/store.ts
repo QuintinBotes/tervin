@@ -57,6 +57,11 @@ import {
 // The direction is one-way and stays that way: `threadstate` imports `api` and nothing
 // else, so the store may read it and it may never read the store.
 import { deckGroup } from "./threadstate";
+// Types only, and it has to stay that way: `steprunner` reads this store to answer a
+// question and to report a run's progress, so a value imported from it here would be a
+// cycle at runtime. `import type` is erased before the bundler sees it, and the two
+// shapes below are the vocabulary the two modules have to agree on.
+import type { ApprovalAnswer, StepRun } from "./steprunner";
 
 /** The surfaces the top bar switches between. */
 export type Surface = "terminal" | "plan" | "agents" | "review" | "history";
@@ -1146,6 +1151,17 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.settingsOpen ||
     state.connectionsOpen ||
     state.savedCommandsOpen ||
+    state.workspaceDirOpen ||
+    // The panel that submits command lines into a pane. It has to be here for the
+    // ordinary reason and for one of its own: Return in a fill field would otherwise
+    // reach the shell under it, which is the pane the sequence is about to be typed at.
+    state.workflowsOpen ||
+    // The notebook panel. It has text fields for prose and for commands, so Return in
+    // one of them would otherwise reach the shell that a cell is about to be typed at.
+    state.notebooksOpen ||
+    // The document viewer. It has no text field of its own, but it scrolls, and the
+    // arrow keys have to move the document rather than the shell's history.
+    state.markdownFile !== null ||
     state.commandHistoryOpen ||
     state.directoryJumpOpen ||
     state.pasteHistoryOpen ||
@@ -1264,6 +1280,57 @@ interface WorkspaceState {
   connectionsOpen: boolean;
   /** The saved-commands overlay. */
   savedCommandsOpen: boolean;
+  /**
+   * The panel listing this project's committed `.tervin/` directory.
+   *
+   * Opened deliberately, never on project open. A directory that arrives with `git
+   * clone` is exactly the thing that must not put a dialog in front of someone before
+   * they have decided to look at it; what happens on open is a sentence on the notice
+   * rail saying it is there and that nothing in it is enabled.
+   */
+  workspaceDirOpen: boolean;
+  /**
+   * The panel listing the workflows this project committed, and running one.
+   *
+   * Opened deliberately, like the directory listing above and for the same reason: the
+   * files it offers arrived with a clone. Nothing here can run until `.tervin/` has been
+   * read and enabled — the host refuses to render a workflow's command lines until then
+   * — so this panel with nothing enabled is a listing and a sentence saying why.
+   */
+  workflowsOpen: boolean;
+  /**
+   * Which workflow that panel should open on, or null for its list.
+   *
+   * The command palette names one by its own name, so the route in has to carry which
+   * file was asked for. It is a request to *show* a workflow and never to run one: what
+   * the panel does with it is exactly what clicking that row in the list does, which is
+   * the picker rule — a palette row fills a pane or opens a surface, and consent to a
+   * sequence of commands is given on the surface that shows the sequence.
+   *
+   * Cleared when the panel closes, and applied once per open: coming back to the list
+   * from the workflow must not bounce straight back into it.
+   */
+  workflowFocus: string | null;
+  /**
+   * The panel holding this project's notebooks: prose with runnable commands in it.
+   *
+   * Opened deliberately, like the two above. Reading one is not gated — a document is a
+   * document, and the markdown viewer opens any file in the project already — but a cell
+   * of it becomes a line at a prompt only through the host's gate, so a notebook that
+   * arrived with a clone can be read in full and run by nobody.
+   */
+  notebooksOpen: boolean;
+  /** Which notebook that panel should open on, or null for its list. As above. */
+  notebookFocus: string | null;
+  /**
+   * The document the markdown viewer is showing, or null when it is not open.
+   *
+   * A path rather than a flag, because the panel is about one file and the route in
+   * names it — the file explorer's Open control, and later a notebook. Kept here so
+   * that opening a second document from a link inside the first is one state change
+   * rather than a panel that remounts itself.
+   */
+  markdownFile: string | null;
   /** The command-history overlay. */
   commandHistoryOpen: boolean;
   /** The directory jump overlay. */
@@ -1378,6 +1445,15 @@ interface WorkspaceState {
    */
   systemAppearance: SystemAppearance | null;
   environment: api.ShellEnvironment | null;
+  /**
+   * What this project's committed `.tervin/` holds, or null before it has been read.
+   *
+   * Read on open and after the project changes, because it belongs to a directory. It
+   * is data and not permission: nothing in Tervin runs anything from it, and the answer
+   * recorded in `consent` is a record of what the user agreed to rather than a switch
+   * anything is currently reading.
+   */
+  workspaceDir: api.WorkspaceDirectory | null;
   gitStatus: api.RepoStatus | null;
   blocks: api.BlockSummary[];
   blockFilter: api.BlockFilter;
@@ -1496,6 +1572,32 @@ interface WorkspaceState {
    * request stops meaning anything on its own.
    */
   deferredApprovalId: string | null;
+  /**
+   * How the host answered the last permission request that was resolved here.
+   *
+   * One entry rather than a log, because the only thing that reads it is a caller
+   * waiting on a request it raised itself: it subscribes before the question can be
+   * answered and every `set` reaches every subscriber, so no answer can pass unseen
+   * while a run is waiting. A list would need a bound and would outlive its reader.
+   *
+   * `result` is the host's own word, passed through unrecognised values and all — see
+   * {@link ApprovalAnswer}.
+   */
+  lastApprovalAnswer: ApprovalAnswer | null;
+  /**
+   * The multi-step sequence being run in a pane, or the last one that ran.
+   *
+   * Written by `steprunner.ts` through its `report` port, once per step transition —
+   * never per frame, and never per byte of output. What a step *printed* is the
+   * pane's, and afterwards the Block's; this is only the sequence's own progress.
+   *
+   * **Exactly two surfaces start one**, and both are `.tervin/`: the Workflows review
+   * screen and a notebook cell. One slot rather than a map is why both of them refuse a
+   * second run while one is in flight, naming the run in the way — with a map, two
+   * sequences would report here at once and every sentence about either would be about
+   * whichever reported last.
+   */
+  stepRun: StepRun | null;
 
   /**
    * A handoff briefing waiting to be sent, if one was prepared.
@@ -1620,6 +1722,19 @@ interface WorkspaceActions {
   setSettings: (open: boolean) => void;
   setConnections: (open: boolean) => void;
   setSavedCommands: (open: boolean) => void;
+  setWorkspaceDirOpen: (open: boolean) => void;
+  /**
+   * Open or close the workflows panel, optionally on one named workflow.
+   *
+   * One setter rather than two routes to the same panel: a second "open at" function
+   * would be a second answer to what opening it means, and the difference between them
+   * is one argument. `focus` is the path relative to `.tervin/` — the id every workflow
+   * command already takes — and it goes with the panel when it closes.
+   */
+  setWorkflowsOpen: (open: boolean, focus?: string | null) => void;
+  /** The same, for notebooks: open the panel, optionally on one named document. */
+  setNotebooksOpen: (open: boolean, focus?: string | null) => void;
+  setMarkdownFile: (path: string | null) => void;
   setCommandHistory: (open: boolean) => void;
   setDirectoryJump: (open: boolean) => void;
   setPasteHistory: (open: boolean) => void;
@@ -1867,6 +1982,22 @@ interface WorkspaceActions {
   loadAppearance: () => Promise<void>;
 
   refreshEnvironment: () => Promise<void>;
+  /**
+   * Read this project's `.tervin/`, and say on the rail when there is one to look at.
+   *
+   * The sentence is the whole of what opening a project does: a listing of somebody
+   * else's commands is not something to put in front of a person before they have asked
+   * for it, and a directory nobody is told about is one they find out about later.
+   */
+  refreshWorkspaceDir: () => Promise<void>;
+  /**
+   * Answer the question about this project's `.tervin/` — or take the answer back.
+   *
+   * The digest of the listing that was on screen goes with it, so an answer cannot land
+   * on files that arrived after it was read; the host refuses in that case, and this
+   * re-reads so what is on screen is what is there now.
+   */
+  answerWorkspaceDir: (granted: boolean) => Promise<void>;
   refreshGit: () => Promise<void>;
   refreshBlocks: (filter?: api.BlockFilter) => Promise<void>;
   /**
@@ -2065,11 +2196,25 @@ interface WorkspaceActions {
    * `outcome` is passed through untouched: what a decision means is the rules engine's
    * vocabulary, not this store's. Resolves to whether the host accepted it; a refusal is
    * already in the notice rail.
+   *
+   * The host's own answer lands in {@link WorkspaceState.lastApprovalAnswer} on the way
+   * past, because a decision has a second audience: whatever raised the request is
+   * waiting to hear what happened to it, and the boolean here says only that the call
+   * went through.
    */
   resolveApproval: (
     requestId: string,
     outcome: Record<string, unknown>,
   ) => Promise<boolean>;
+  /**
+   * Record where a step sequence has got to.
+   *
+   * The only writer is `steprunner.ts`. It hands over a whole run rather than a patch,
+   * so what the store holds is always one consistent picture of a run — a surface
+   * reading `at` and `phase` from two different transitions would draw a step that was
+   * never in flight.
+   */
+  noteStepRun: (run: StepRun | null) => void;
   setActiveProfile: (id: string) => void;
   setActiveModel: (model: string) => void;
   setActiveEffort: (effort: string) => void;
@@ -2422,6 +2567,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   settingsOpen: false,
   connectionsOpen: false,
   savedCommandsOpen: false,
+  workspaceDirOpen: false,
+  workflowsOpen: false,
+  workflowFocus: null,
+  notebooksOpen: false,
+  notebookFocus: null,
+  markdownFile: null,
   commandHistoryOpen: false,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
@@ -2442,6 +2593,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   layouts: null,
   systemAppearance: null,
   environment: null,
+  workspaceDir: null,
   gitStatus: null,
   blocks: [],
   blockFilter: { limit: 200 },
@@ -2468,6 +2620,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   pendingApprovals: [],
   deferredApprovalId: null,
+  lastApprovalAnswer: null,
+  stepRun: null,
   pendingHandoff: null,
   stagedAttachments: [],
   connections: null,
@@ -2584,6 +2738,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setSettings: (settingsOpen) => set({ settingsOpen }),
   setConnections: (connectionsOpen) => set({ connectionsOpen }),
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
+  setWorkspaceDirOpen: (workspaceDirOpen) => set({ workspaceDirOpen }),
+  // The focus travels with the panel and is dropped when it closes, so a workflow named
+  // once from the palette cannot decide what a later open — from the palette's own panel
+  // row, or from anywhere else — puts on screen.
+  setWorkflowsOpen: (workflowsOpen, focus = null) =>
+    set({ workflowsOpen, workflowFocus: workflowsOpen ? focus : null }),
+  setNotebooksOpen: (notebooksOpen, focus = null) =>
+    set({ notebooksOpen, notebookFocus: notebooksOpen ? focus : null }),
+  setMarkdownFile: (markdownFile) => set({ markdownFile }),
   setCommandHistory: (commandHistoryOpen) => set({ commandHistoryOpen }),
   setDirectoryJump: (directoryJumpOpen) => set({ directoryJumpOpen }),
   setPasteHistory: (pasteHistoryOpen) => set({ pasteHistoryOpen }),
@@ -3509,6 +3672,44 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     }
   },
 
+  refreshWorkspaceDir: async () => {
+    try {
+      const previous = get().workspaceDir;
+      const workspaceDir = await api.workspaceDir();
+      set({ workspaceDir });
+      // The sentence that was on the rail is a pure function of the listing that put it
+      // there, so the old one can be withdrawn without remembering it. `clearNotice`
+      // rather than `dismissNotice`: this is Tervin taking back a claim that has stopped
+      // being true — the directory was answered for, or emptied, or is another project's
+      // — and not the user saying they have read it.
+      const withdrawn = previous && workspaceDirNotice(previous);
+      if (withdrawn) get().clearNotice(withdrawn);
+      const sentence = workspaceDirNotice(workspaceDir);
+      if (sentence) get().pushNotice(sentence);
+    } catch (e) {
+      get().pushNotice(describeError(e));
+    }
+  },
+
+  answerWorkspaceDir: async (granted) => {
+    const digest = get().workspaceDir?.digest;
+    if (digest === undefined) return;
+    try {
+      await api.workspaceDirConsent(granted, digest);
+    } catch (e) {
+      // The host refuses to enable a directory that changed while it was being read.
+      // Re-reading is the whole answer: what is on screen becomes what is on disk, and
+      // the panel asks again about that.
+      get().pushNotice(describeError(e));
+    }
+    // The answer the command returns is deliberately dropped in favour of a re-read.
+    // The rail's sentence is withdrawn by comparison against the listing that raised
+    // it, so the listing this replaces has to be the one that was on screen when the
+    // button was pressed — storing the command's answer first would leave the old
+    // sentence up with nothing left that could take it down.
+    await get().refreshWorkspaceDir();
+  },
+
   refreshGit: async () => {
     try {
       set({ gitStatus: await api.gitStatus() });
@@ -4042,7 +4243,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   resolveApproval: async (requestId, outcome) => {
     try {
-      await api.rulesResolve(requestId, outcome);
+      const answered = await api.rulesResolve(requestId, outcome);
+      // Published before the refresh below, so a caller waiting on this request hears
+      // the answer at the moment the host gives it rather than one round trip later.
+      // `result` goes through as the host wrote it: a word this build does not know is
+      // still a word the waiter can name, and turning it into a guess here is how a
+      // question ends up recorded as answered when nobody knows what the answer was.
+      set({
+        lastApprovalAnswer: {
+          requestId,
+          result: answered.result,
+          command: answered.command,
+        },
+      });
       // Asked for rather than inferred by dropping the answered request here: what is
       // still pending is the rules engine's set, and an outcome can do more to it than
       // remove one row — a scope wider than `once` also leaves a grant behind.
@@ -4055,6 +4268,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return false;
     }
   },
+
+  noteStepRun: (stepRun) => set({ stepRun }),
 
   // Switching profile can switch runtime, and the previous runtime's model alias
   // may mean nothing to the new one. Cleared rather than carried, so a stale
@@ -4284,6 +4499,31 @@ function lastThreadState(events: api.TervinEvent[]): api.ThreadState | null {
     if (payload.type === "thread.failed") return "failed";
   }
   return null;
+}
+
+/**
+ * What the notice rail says about a project's `.tervin/`, or null for nothing to say.
+ *
+ * This is the whole of what opening a project does about a committed directory of
+ * somebody else's commands: one sentence saying it is there, what it holds, and that
+ * none of it is enabled. Not a dialog — a repository you cloned should not be able to
+ * interrupt you on open, and it certainly should not be able to run.
+ *
+ * Null once the question has been answered, because a sentence that stays up after its
+ * question is settled is one people learn to skip, and the next one then loses its
+ * audience too.
+ */
+function workspaceDirNotice(dir: api.WorkspaceDirectory): string | null {
+  const found = dir.entries.length + dir.problems.length;
+  if (!dir.present || found === 0 || dir.consent.state === "given") return null;
+  // Counted rather than described: "6 commands" is something a person can make a
+  // decision about, and "some workflows" is not.
+  const files = `${found} file${found === 1 ? "" : "s"}`;
+  const commands = `${dir.command_count} command${dir.command_count === 1 ? "" : "s"}`;
+  const read = "Open “Project directory” in the command palette to read it.";
+  return dir.consent.state === "stale"
+    ? `${dir.project_root} has a committed .tervin/ directory that has changed since you enabled it: ${files}, ${commands}. Nothing from it is enabled until it has been read again. ${read}`
+    : `${dir.project_root} has a committed .tervin/ directory: ${files}, ${commands}. Nothing in it is enabled, and nothing has run. ${read}`;
 }
 
 export function describeError(error: unknown): string {

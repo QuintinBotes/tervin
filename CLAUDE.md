@@ -44,7 +44,7 @@ running except the adapter for it.
 crates/tervin-core        ids, the event vocabulary, capabilities, risk, paths
 crates/terminal-core      PTY, OSC/CSI scanning, alternate-screen detection
 crates/shell-integration  zsh/bash/fish/pwsh hooks, alias expansion, injection
-crates/block-engine       commands → Blocks, diagnostics, tests, SQLite + FTS5
+crates/block-engine       commands → Blocks, diagnostics, tests, .tervin/, SQLite + FTS5
 crates/git-service        porcelain v2, hunk-level diffs and apply
 crates/file-index         gitignore-aware walk, fzf-style fuzzy matching
 crates/session-manager    shells, terminal profiles, SSH config, tmux/zellij, serial
@@ -57,6 +57,13 @@ ui/                       React 19 + xterm.js workspace
 `tervin-core` depends on none of the others by design. Everything shared — the event
 names, `Tier`, `CapabilityLevel`, `RiskAssessment` — lives there, so a change to the
 vocabulary is a compile error everywhere it matters rather than a runtime mismatch.
+
+`.tervin/` is the project's own committed directory of workflows, notebooks, saved
+commands and launch configurations. `block-engine` parses it and can do nothing else
+with it: `no_route_here_writes_or_runs_anything` fails the build if a write or a process
+route appears in `workspace_dir.rs`, `workflow.rs` or `notebook.rs`. It arrives with
+`git clone` from whoever wrote it, so read the `.tervin/` section of ARCHITECTURE.md
+before changing anything on that path.
 
 ## The honesty rule
 
@@ -119,6 +126,16 @@ Breaking one of these looks harmless and is not.
 - **Overlays take the keyboard and the terminal gives it up.** `overlayOpen()` is the
   single guard. Without it, `Return` in an approval sheet runs a command instead of
   answering a question about running one.
+- **A picker fills the pane; only a sequence consented to in full submits.** The short
+  form of this rule — "Enter fills the pane and does not run" — is still what every
+  picker's own footer says and still what `writeToPane` does. The exception is not that
+  some surfaces are trusted: it is that a picker's safeguard is *reading the line at your
+  prompt*, and where the thing cannot be read there, the consent moves earlier and covers
+  everything that will be sent. Exactly two do that, and a third needs an argument this
+  good: `RemoteIntegration.tsx`, four kilobytes of encoded install script shown in full
+  above the button, and `ui/src/lib/steprunner.ts`, a workflow or notebook sequence whose
+  every line is listed before it runs. `steprunner` appends the carriage return; nothing
+  else in `ui/src` does.
 - **The OSC scanner is hand-rolled and non-destructive**, markers can split across
   reads, and the alternate screen pauses Block capture. See ARCHITECTURE.md before
   touching `terminal-core`.

@@ -133,7 +133,6 @@ describe("the IPC surface", () => {
       "path_index_rebuild",
       "path_index_status",
       "rules_add",
-      "rules_evaluate",
       "rules_remove",
       "threads_list",
     ];

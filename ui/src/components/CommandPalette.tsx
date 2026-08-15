@@ -1,10 +1,18 @@
 /**
  * The command palette.
  *
- * One fuzzy-searchable surface over actions, panes, Blocks, and aliases. Ranking
- * is context-aware only in the sense that exact prefix matches win — deliberately
- * simple, because a palette that reorders unpredictably is worse than one that is
- * boring and learnable.
+ * One fuzzy-searchable surface over actions, panes, Blocks, aliases, and the workflows
+ * and notebooks this project committed. Ranking is context-aware only in the sense that
+ * exact prefix matches win — deliberately simple, because a palette that reorders
+ * unpredictably is worse than one that is boring and learnable.
+ *
+ * ## No row here runs anything
+ *
+ * A row fills the focused pane or opens a surface; pressing Return in a pane is a
+ * separate act by a person. `TESTING.md` 4.5 holds that for the three pickers and it is
+ * the rule this file follows too — which is why a workflow row opens the workflow panel
+ * with its rendered lines on screen rather than starting the sequence. The palette
+ * offers; the surface that shows the commands is where they are agreed to.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -137,6 +145,57 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       category: "Workspace",
       hint: chord("commands.saved"),
       run: () => s.setSavedCommands(true),
+    });
+    // The route to the committed `.tervin/`. It is here and not on a chord or a button
+    // because opening a project deliberately does not put this in front of anyone: the
+    // notice rail says the directory exists, and this is what that sentence points at.
+    // Named with the directory so searching for either word finds it.
+    out.push({
+      id: "project.directory",
+      label: "Project directory: what .tervin/ holds",
+      category: "Workspace",
+      // No hint until the directory has actually been read. A row that said "found ·
+      // not enabled" before anything was looked at would be reporting a state from
+      // the fact that a store field is null.
+      hint: !s.workspaceDir
+        ? undefined
+        : !s.workspaceDir.present
+          ? "this project has none"
+          : s.workspaceDir.consent.state === "given"
+            ? "enabled"
+            : "found · not enabled",
+      run: () => s.setWorkspaceDirOpen(true),
+    });
+    // The route to running a committed workflow, and the only one: a workflow is never
+    // offered by a pane or started by opening a project. The hint counts what the
+    // directory listing found rather than reading the files a second time, and stays
+    // blank until it has been read, for the reason the row above gives.
+    out.push({
+      id: "workflows.open",
+      label: "Workflows: run a committed sequence of commands",
+      category: "Workspace",
+      hint: !s.workspaceDir
+        ? undefined
+        : workflowCount(s.workspaceDir) === 0
+          ? "this project has none"
+          : `${workflowCount(s.workspaceDir)} in .tervin/` +
+            (s.workspaceDir.consent.state === "given" ? "" : " · not enabled"),
+      run: () => s.setWorkflowsOpen(true),
+    });
+    // Notebooks, beside the workflows they share a directory with. A notebook is prose
+    // with commands in it, so the label says both: someone looking for "the document
+    // about the database" and someone looking for a command should find the same row.
+    out.push({
+      id: "notebooks.open",
+      label: "Notebooks: prose and commands committed to this project",
+      category: "Workspace",
+      hint: !s.workspaceDir
+        ? undefined
+        : notebookCount(s.workspaceDir) === 0
+          ? "this project has none"
+          : `${notebookCount(s.workspaceDir)} in .tervin/` +
+            (s.workspaceDir.consent.state === "given" ? "" : " · reading only"),
+      run: () => s.setNotebooksOpen(true),
     });
     // Labelled for what the list actually holds. "Paste history" alone would read as the
     // system pasteboard's, which is a list Tervin cannot see and does not keep.
@@ -310,6 +369,58 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       });
     }
 
+    // One row per file this project committed to `.tervin/`, so a workflow somebody wrote
+    // down in the repository is reachable by its own name rather than only by remembering
+    // that a panel lists it.
+    //
+    // Read from the listing already in the store rather than from the file index: that
+    // index walks with `.hidden(true)`, so `.tervin/` is invisible to `pathComplete` and
+    // to the file rows below by construction, and a query aimed there would come back
+    // empty without saying why.
+    //
+    // **Activating one opens it. Nothing here runs.** That is the picker rule — every
+    // other row in every picker fills the pane and waits for a person to press Return —
+    // and it matters most here, because a palette row that submitted a multi-step
+    // sequence would be the most dangerous control in the product and would sit two
+    // characters of fuzzy match from an empty query. The panel is where the rendered
+    // lines are shown and where consent to them is given.
+    //
+    // The directory's other two members are deliberately not rows, and the reason is that
+    // neither has a surface to open. A committed layout is spec 05's and nothing takes one
+    // by name; a committed `commands.toml` is listed by the project-directory panel and is
+    // *not* in the saved-commands store, so a row for one could only open a panel that
+    // does not know about it.
+    for (const entry of s.workspaceDir?.entries ?? []) {
+      const enabled = s.workspaceDir?.consent.state === "given";
+      if (entry.member === "workflow") {
+        out.push({
+          id: `workflow.${entry.path}`,
+          label: entry.name,
+          category: "Workflow",
+          // Counted as command lines rather than as steps: discovery does not carry which
+          // of the two formats the file is in, and a Warp workflow's `command:` is one
+          // command however many lines it spans. "3 steps" against a Warp file would be
+          // describing it in words its author never used.
+          hint:
+            plural(entry.commands.length, "command line") + (enabled ? "" : " · not enabled"),
+          run: () => s.setWorkflowsOpen(true, entry.path),
+        });
+      } else if (entry.member === "notebook") {
+        out.push({
+          id: `notebook.${entry.path}`,
+          label: entry.name,
+          category: "Notebook",
+          // "reading only" rather than "not enabled", as the panel row above says it: a
+          // notebook opens either way, and it is running a cell of one that is gated.
+          hint:
+            (entry.commands.length === 0
+              ? "no runnable cells"
+              : plural(entry.commands.length, "cell")) + (enabled ? "" : " · reading only"),
+          run: () => s.setNotebooksOpen(true, entry.path),
+        });
+      }
+    }
+
     // Recent Blocks, so a command can be found and re-run without leaving the
     // keyboard.
     for (const block of s.blocks.slice(0, 60)) {
@@ -430,7 +541,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
               s.setPalette(false);
             }
           }}
-          placeholder="Actions, layouts, agents, history, aliases…"
+          placeholder="Actions, layouts, agents, workflows, history, aliases…"
           aria-label="Search commands"
           data-testid="palette-input"
           style={{
@@ -447,8 +558,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           {results.length === 0 ? (
             <div className="empty">
               Nothing matches “{query}”. The palette covers actions, layouts, agent
-              profiles, command history, your shell aliases, and every file in the
-              project.
+              profiles, this project's committed workflows and notebooks, command history,
+              your shell aliases, and every file in the project.
             </div>
           ) : (
             results.map((entry, i) => (
@@ -534,4 +645,36 @@ function isSubsequence(needle: string, haystack: string): boolean {
     if (i === needle.length) return true;
   }
   return needle.length === 0;
+}
+
+/**
+ * How many workflows the `.tervin/` listing found.
+ *
+ * From the listing already in the store rather than a second read of the directory: the
+ * palette's hint is a count, and a count worth a round trip on every keystroke is not.
+ */
+function workflowCount(dir: api.WorkspaceDirectory): number {
+  return dir.entries.filter((e) => e.member === "workflow").length;
+}
+
+/**
+ * How many notebooks the directory listing found.
+ *
+ * The hint says "reading only" rather than "not enabled" where consent is missing,
+ * because a notebook can be read either way — it is a document — and only running a cell
+ * of one is gated.
+ */
+function notebookCount(dir: api.WorkspaceDirectory): number {
+  return dir.entries.filter((e) => e.member === "notebook").length;
+}
+
+/**
+ * A count and the thing counted, pluralised.
+ *
+ * "1 cells" in a hint is small and it is the kind of small that makes a reader stop
+ * trusting the numbers beside it, which here are counts of command lines somebody is
+ * deciding whether to run.
+ */
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }

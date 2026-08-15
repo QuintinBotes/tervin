@@ -838,6 +838,56 @@ result looks right on screen is the half it cannot.*
       palette, so it opens, filters and runs an action. Panes and Blocks are not searched
       by any scenario.*
 
+#### What that rule is, and what it is not
+
+The box above is a claim about pickers, and it used to be a claim about the whole
+product. It is not one any more, so read it in its real shape before you rely on it:
+
+> **A picker fills the pane. A sequence consented to in full may submit.**
+
+The first half is unchanged and covers everything that offers you a line: the directory
+jump, saved commands, command and paste history, the palette, the file explorer, and the
+command stored in a launch configuration. All of them go through `writeToPane`, which
+sends no newline, and the reason is in `layouts.ts`'s own header — the command was
+written at one time and read at another, so the person at the keyboard gets the last
+word. If a picker you are adding submits, that is a defect regardless of how safe its
+command looks.
+
+The second half is not "some surfaces are trusted". A picker's safeguard is that you
+read the line at your own prompt before sending it, and where the thing *cannot* be read
+there, that safeguard is unavailable and the consent has to move earlier — to a surface
+showing the whole of what will be sent. **Exactly two do that, and adding a third needs
+an argument this strong:**
+
+- `ui/src/components/RemoteIntegration.tsx`, the precedent. A remote hook install is four
+  kilobytes carried as one encoded command; nobody can read that at a prompt, and leaving
+  it sitting on a remote command line is worse than not offering it. The script is
+  rendered in full above the button, and `remote_integration_plan` returns both the script
+  and the line that carries it, with Rust asserting that one decodes to the other — two
+  renderings of an install are two chances to describe different ones. Its manual pass is
+  `docs/MANUAL-TEST.md` §2.
+- `ui/src/lib/steprunner.ts`, which runs a workflow's steps and a notebook's cells. A
+  sequence's second step is meaningless until the first has run, so typing step one and
+  waiting for a Return is not a smaller claim — it is the same sequence with you made
+  into its scheduler. Consent is given to the sequence on a review screen listing every
+  line, rendered by the host rather than assembled in the UI, and the carriage return is
+  appended in that one module. Manual passes: `docs/MANUAL-TEST.md` §4c and §4d.
+
+Neither is a bare write. `steprunner` puts every step through `rules_evaluate`, the route
+where a denial genuinely denies, re-checks the pane between the approval and the write,
+and refuses by name when the pane cannot report what a command did rather than submitting
+the sequence and hoping. A step of several lines — a Warp `command:` is frequently one —
+is submitted inside the framing a paste gets, because a newline written to a prompt is a
+second Return in both zsh and readline; where the program in that pane has not turned
+bracketed paste on there is no framing to be had, and the sequence is refused before its
+first step rather than typed in a line at a time. What a real shell does with such a
+submission is measured rather than assumed:
+`crates/shell-integration/tests/real_shells.rs` drives zsh and bash through a PTY and
+records that one framed paste is one command and one exit status in both, named as the
+whole buffer by zsh's `preexec` and as its first line by bash's DEBUG trap. `RemoteIntegration` will not offer at all where it cannot tell
+which shell the far side runs, because the script writes to one shell's startup file and
+a guess writes to the wrong one.
+
 ### 4.6 Connections
 
 *Manual throughout: needs a real `~/.ssh/config`, a real host, and a key in a real agent.

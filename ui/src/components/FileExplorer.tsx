@@ -13,6 +13,11 @@
  * are writing. Opening it in an external editor is one keystroke away and is the
  * editor's job, not the terminal's.
  *
+ * That is still true of every file, including the ones Tervin can render. A markdown
+ * file gains a second control, labelled, beside the row — never instead of the click,
+ * because a row that inserted a path yesterday and opens a panel today is a row that
+ * types nothing into the command somebody was in the middle of writing.
+ *
  * ## What it deliberately does not do
  *
  * No auto-expanding to reveal the current file, no file watching. Both sound helpful
@@ -24,6 +29,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
+import { isMarkdownPath } from "./MarkdownView";
 import { writeToPane } from "./TerminalPane";
 
 interface Node {
@@ -197,6 +203,29 @@ export function FileExplorer() {
               >
                 {entry.name}
               </span>
+              {!entry.is_dir && isMarkdownPath(entry.path) && (
+                // Labelled, because "Open" and "clicking the row" now do two
+                // different things and neither should be guessed at.
+                <button
+                  className="btn btn-xs btn-ghost"
+                  data-testid="explorer-open-document"
+                  title={`Render ${entry.name} in a panel`}
+                  onClick={(e) => {
+                    // The row's own handler inserts the path; this control is
+                    // instead of that, not as well as it.
+                    e.stopPropagation();
+                    setSelected(entry.path);
+                    s.setMarkdownFile(entry.path);
+                  }}
+                  // And the same for the keyboard, which is the half that is easy to
+                  // miss: Return on this button also fires a keydown that bubbles to
+                  // the row, so without this it would open the document *and* type
+                  // the path into the pane underneath.
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  Open
+                </button>
+              )}
               {loading.has(entry.path) && <span className="meta">…</span>}
             </div>
           ))
@@ -214,7 +243,8 @@ export function FileExplorer() {
       >
         {/* Says what a click does, because "inserts the path" is not the guess most
             people would make. */}
-        Clicking a file types its path into the focused pane.
+        Clicking a file types its path into the focused pane. Open renders a markdown
+        file here instead.
       </div>
     </div>
   );

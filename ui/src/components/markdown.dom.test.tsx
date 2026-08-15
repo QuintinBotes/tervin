@@ -1,0 +1,406 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The document viewer, mounted, against a real document and against a hostile one.
+ *
+ * `lib/markdown.test.ts` proves what the parser makes of a file. This proves what
+ * reaches the DOM, which is a different claim and the one that matters for spec 13.4:
+ * a parser can classify a `javascript:` destination correctly and a renderer can still
+ * put it in an attribute. So these assertions are about the tree — no `script` node,
+ * no `href` anywhere at all, no `img`, and no handler attribute a document supplied.
+ *
+ * The document read first is this repository's own `README.md`, off disk. It is the
+ * file spec 06.4 names, it has tables, fenced shell, a block quote and raw HTML in it,
+ * and nobody editing it is thinking about this test — which is what makes it evidence
+ * rather than a fixture written to pass.
+ */
+
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as api from "../lib/api";
+import { useWorkspace } from "../lib/store";
+import { FileExplorer } from "./FileExplorer";
+import { MarkdownView, resolveAgainst } from "./MarkdownView";
+
+/**
+ * The repository root, found by walking up from wherever vitest was started.
+ *
+ * Not `import.meta.url`: under the jsdom environment that is a URL on a virtual
+ * origin rather than a path on disk, so the usual trick the node-environment tests
+ * here use resolves to `/`.
+ */
+function repoRoot(): string {
+  let dir = process.cwd();
+  for (let i = 0; i < 6; i += 1) {
+    if (existsSync(join(dir, "README.md")) && existsSync(join(dir, "Cargo.toml"))) return dir;
+    dir = join(dir, "..");
+  }
+  throw new Error(`the repository root is not above ${process.cwd()}`);
+}
+
+const README = readFileSync(join(repoRoot(), "README.md"), "utf8");
+
+/** The opener is the system browser. Mocked because it is genuinely external. */
+const openUrl = vi.fn();
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (url: string) => openUrl(url) }));
+
+/**
+ * The explorer's other route: typing a path at a pane.
+ *
+ * Stood in for rather than driven, because the real one writes into an xterm instance
+ * a mounted pane registered, and there is no pane here. What is under test is which of
+ * the two routes the explorer takes, not what either does at the far end.
+ */
+const writeToPane = vi.hoisted(() => vi.fn());
+vi.mock("./TerminalPane", () => ({ writeToPane }));
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollTo = () => {};
+});
+
+beforeEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  openUrl.mockReset();
+  useWorkspace.setState({ markdownFile: null, notices: [] });
+});
+
+/** Mount the viewer on a document whose text is `text`. */
+async function open(path: string, text: string) {
+  vi.spyOn(api, "fsReadText").mockResolvedValue({ path, bytes: text.length, text });
+  useWorkspace.setState({ markdownFile: path });
+  const view = render(<MarkdownView />);
+  await waitFor(() => expect(view.container.querySelector("h1, p, pre")).not.toBeNull());
+  return view;
+}
+
+describe("the repository's own README renders", () => {
+  it("draws its headings, its fenced commands and its tables", async () => {
+    const { container } = await open("/repo/README.md", README);
+
+    expect(screen.getByText("Tervin", { selector: "h1" })).toBeTruthy();
+    expect(screen.getByText("The one promise", { selector: "h2" })).toBeTruthy();
+
+    const code = container.querySelectorAll('[data-testid="markdown-code"]');
+    expect(code.length).toBeGreaterThan(3);
+    expect([...code].some((el) => el.textContent!.includes("cargo test --workspace"))).toBe(true);
+
+    const tables = container.querySelectorAll('[data-testid="markdown-table"]');
+    expect(tables.length).toBe(2);
+    expect(tables[0]!.querySelectorAll("th").length).toBe(3);
+    expect(tables[0]!.querySelectorAll("tbody tr").length).toBe(4);
+
+    // A quote is drawn as one, which is what the whole "in development" notice at the
+    // top of that file is.
+    expect(container.querySelectorAll("blockquote").length).toBeGreaterThan(0);
+  });
+
+  it("puts none of the README's own HTML into the tree as elements", async () => {
+    const { container } = await open("/repo/README.md", README);
+
+    // The README opens with `<div align="center">` and an `<img>`. Both are text.
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain('<div align="center">');
+
+    const html = container.querySelectorAll('[data-testid="markdown-html"]');
+    expect(html.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a hostile document", () => {
+  const HOSTILE = [
+    "# Notes",
+    "",
+    "<script>alert(1)</script>",
+    "",
+    "A sentence with <img src=x onerror=alert(1)> inside it.",
+    "",
+    "[x](javascript:alert(1))",
+    "",
+    "[y](data:text/html,<script>alert(1)</script>)",
+    "",
+    "![p](https://tracker.example.com/pixel.gif)",
+  ].join("\n");
+
+  it("renders the script tag as text and makes no element out of it", async () => {
+    const { container } = await open("/repo/HOSTILE.md", HOSTILE);
+
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.textContent).toContain("<script>alert(1)</script>");
+  });
+
+  it("renders an onerror attribute as text and gives it to no element", async () => {
+    const { container } = await open("/repo/HOSTILE.md", HOSTILE);
+
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("[onerror]")).toBeNull();
+    expect(container.textContent).toContain("onerror=alert(1)");
+    // Belt and braces: no element in the tree carries an inline handler at all, from
+    // this document or from the panel around it.
+    for (const element of container.querySelectorAll("*")) {
+      for (const attribute of element.getAttributeNames()) {
+        expect(attribute.startsWith("on"), `${attribute} reached the tree`).toBe(false);
+      }
+    }
+  });
+
+  it("puts a javascript URL in no href, because it puts nothing in any href", async () => {
+    const { container } = await open("/repo/HOSTILE.md", HOSTILE);
+
+    expect(container.querySelector('[href^="javascript:"]')).toBeNull();
+    expect(container.querySelector('[href^="data:"]')).toBeNull();
+    // The stronger claim, and the one that is a property of the design rather than of
+    // this document: a rendered document contains no href and no anchor to hold one.
+    expect(container.querySelector("[href]")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
+  });
+
+  it("says beside a refused link why it is not one, rather than leaving dead text", async () => {
+    const { container } = await open("/repo/HOSTILE.md", HOSTILE);
+
+    const refused = container.querySelectorAll('[data-testid="markdown-refused-link"]');
+    expect(refused.length).toBe(2);
+    expect(refused[0]!.textContent).toContain("javascript:");
+    expect(refused[0]!.textContent).toContain("not a scheme Tervin opens");
+    // And it is not a control: nothing to press, so nothing that silently fails.
+    expect(refused[0]!.querySelector("button")).toBeNull();
+  });
+
+  it("names a remote image rather than fetching it", async () => {
+    const { container } = await open("/repo/HOSTILE.md", HOSTILE);
+
+    expect(container.querySelector("img")).toBeNull();
+    const named = container.querySelector('[data-testid="markdown-image"]');
+    expect(named!.textContent).toContain("tracker.example.com");
+    expect(named!.textContent).toContain("not loaded");
+  });
+});
+
+describe("following a link", () => {
+  const DOC = [
+    "# Index",
+    "",
+    "See [the design system](docs/DESIGN.md) and [the licence](LICENSE).",
+    "",
+    "The [project page](https://tervin.dev/) is elsewhere.",
+    "",
+    "Jump to [the promise](#the-promise).",
+    "",
+    "## The promise",
+    "",
+    "Written down.",
+  ].join("\n");
+
+  it("opens another markdown file in this panel instead of handing it to an editor", async () => {
+    const openPath = vi.spyOn(api, "openPath");
+    const { container } = await open("/repo/docs/index.md", DOC);
+
+    const links = [...container.querySelectorAll('[data-testid="markdown-link"]')];
+    const design = links.find((el) => el.textContent === "the design system")!;
+    fireEvent.click(design);
+
+    await waitFor(() =>
+      // Resolved against the document it was in, not against the project root.
+      expect(useWorkspace.getState().markdownFile).toBe("/repo/docs/docs/DESIGN.md"),
+    );
+    expect(openPath).not.toHaveBeenCalled();
+  });
+
+  it("hands a file it cannot render to the host, which decides about the project root", async () => {
+    const openPath = vi
+      .spyOn(api, "openPath")
+      .mockResolvedValue({ kind: "opened", path: "/repo/LICENSE" });
+    const { container } = await open("/repo/docs/index.md", DOC);
+
+    const links = [...container.querySelectorAll('[data-testid="markdown-link"]')];
+    fireEvent.click(links.find((el) => el.textContent === "the licence")!);
+
+    await waitFor(() => expect(openPath).toHaveBeenCalledWith("/repo/docs/LICENSE", false));
+    // The panel stays where it is: the document did not change.
+    expect(useWorkspace.getState().markdownFile).toBe("/repo/docs/index.md");
+  });
+
+  it("says so on the rail when the host will not open a path without being asked", async () => {
+    vi.spyOn(api, "openPath").mockResolvedValue({
+      kind: "needs_confirmation",
+      path: "/etc/hosts",
+      reason: "/etc/hosts is outside the open project.",
+    });
+    const { container } = await open("/repo/docs/index.md", DOC);
+
+    const links = [...container.querySelectorAll('[data-testid="markdown-link"]')];
+    fireEvent.click(links.find((el) => el.textContent === "the licence")!);
+
+    await waitFor(() => {
+      const notices = useWorkspace.getState().notices.join(" ");
+      expect(notices).toContain("outside the open project");
+      expect(notices).toContain("Not opened");
+    });
+  });
+
+  it("sends an external URL to the system browser and nowhere near this window", async () => {
+    const { container } = await open("/repo/docs/index.md", DOC);
+
+    const links = [...container.querySelectorAll('[data-testid="markdown-link"]')];
+    fireEvent.click(links.find((el) => el.textContent === "project page")!);
+
+    await waitFor(() => expect(openUrl).toHaveBeenCalledWith("https://tervin.dev/"));
+    expect(useWorkspace.getState().markdownFile).toBe("/repo/docs/index.md");
+  });
+
+  it("moves within the document for a fragment, without asking the host anything", async () => {
+    const openPath = vi.spyOn(api, "openPath");
+    const { container } = await open("/repo/docs/index.md", DOC);
+
+    // The heading it points at carries the anchor the link resolves to.
+    expect(container.querySelector('[data-md-anchor="the-promise"]')).not.toBeNull();
+
+    const links = [...container.querySelectorAll('[data-testid="markdown-link"]')];
+    fireEvent.click(links.find((el) => el.textContent === "the promise")!);
+
+    await waitFor(() => expect(openPath).not.toHaveBeenCalled());
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(useWorkspace.getState().markdownFile).toBe("/repo/docs/index.md");
+  });
+
+  it("resolves a path against the document it was written in", () => {
+    expect(resolveAgainst("/repo/docs/index.md", "DESIGN.md")).toBe("/repo/docs/DESIGN.md");
+    expect(resolveAgainst("/repo/docs/index.md", "../README.md")).toBe("/repo/README.md");
+    expect(resolveAgainst("/repo/docs/index.md", "./a/b.md")).toBe("/repo/docs/a/b.md");
+    expect(resolveAgainst("/repo/docs/index.md", "/etc/hosts")).toBe("/etc/hosts");
+  });
+});
+
+describe("the document the testbed commits", () => {
+  /**
+   * `docs/RENDERING.md` as `scripts/testbed.sh` writes it.
+   *
+   * The manual pass in `docs/MANUAL-TEST.md` §3b is a list of claims about this one
+   * file, and a fixture that quietly stopped carrying a `javascript:` link would make
+   * every box on that list tickable while proving nothing. Read out of the script
+   * rather than copied here, so the two cannot drift.
+   */
+  const fixture = (() => {
+    const script = readFileSync(join(repoRoot(), "scripts", "testbed.sh"), "utf8");
+    const start = script.indexOf("cat > docs/RENDERING.md <<'EOF'\n");
+    expect(start, "the testbed no longer writes docs/RENDERING.md").toBeGreaterThan(-1);
+    const body = script.slice(start + "cat > docs/RENDERING.md <<'EOF'\n".length);
+    return body.slice(0, body.indexOf("\nEOF\n"));
+  })();
+
+  it("renders every construct the manual pass claims it does", async () => {
+    const { container } = await open("/testbed/docs/RENDERING.md", fixture);
+
+    // The table, with the escaped pipe still inside one cell rather than splitting it.
+    const table = container.querySelector('[data-testid="markdown-table"]')!;
+    expect(table.querySelectorAll("th").length).toBe(3);
+    expect(table.querySelector("tbody tr")!.textContent).toContain("| sh");
+
+    // Markup as text, nothing drawn.
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain("<script>alert(1)</script>");
+    expect(container.textContent).toContain("onerror=alert(1)");
+
+    // One refused link, named, and four that do something.
+    const refused = container.querySelectorAll('[data-testid="markdown-refused-link"]');
+    expect(refused.length).toBe(1);
+    expect(refused[0]!.textContent).toContain("javascript:");
+    expect(container.querySelectorAll('[data-testid="markdown-link"]').length).toBe(4);
+
+    // The pixel is named rather than fetched, and the section link has a heading to
+    // reach — the two boxes on that list that are easiest to tick without looking.
+    expect(container.querySelector('[data-testid="markdown-image"]')!.textContent).toContain(
+      "tracker.example.com",
+    );
+    expect(container.querySelector('[data-md-anchor="rendering"]')).not.toBeNull();
+  });
+});
+
+describe("what the panel does when the host will not read a file", () => {
+  it("shows the host's own refusal instead of an empty document", async () => {
+    vi.spyOn(api, "fsReadText").mockRejectedValue({
+      code: "file_too_large",
+      message: "/repo/dump.md is 4194304 bytes; this reads at most 1048576",
+    });
+    useWorkspace.setState({ markdownFile: "/repo/dump.md" });
+    render(<MarkdownView />);
+
+    const refusal = await screen.findByTestId("markdown-refusal");
+    expect(refusal.textContent).toContain("4194304");
+    expect(refusal.textContent).toContain("1048576");
+  });
+});
+
+describe("the file explorer's route into the viewer", () => {
+  const ENTRIES: api.DirEntry[] = [
+    { name: "README.md", path: "/repo/README.md", is_dir: false, hidden: false, symlink: false },
+    { name: "Cargo.toml", path: "/repo/Cargo.toml", is_dir: false, hidden: false, symlink: false },
+  ];
+
+  beforeEach(() => {
+    vi.spyOn(api, "fsListDir").mockResolvedValue(ENTRIES);
+    writeToPane.mockReset();
+    useWorkspace.setState({
+      markdownFile: null,
+      // A pane to type at, so "the path was not typed" is a claim about what the
+      // explorer did rather than about there being nowhere to type.
+      tabs: [
+        {
+          id: "tab_1",
+          title: "Shell",
+          titlePinned: false,
+          root: null,
+          activePaneId: "pane_1",
+          zoomedPaneId: null,
+        },
+      ],
+      activeTabId: "tab_1",
+    });
+  });
+
+  it("offers Open on a markdown file and on nothing else", async () => {
+    render(<FileExplorer />);
+    await screen.findByText("README.md");
+
+    const controls = screen.getAllByTestId("explorer-open-document");
+    expect(controls.length).toBe(1);
+    expect(controls[0]!.getAttribute("title")).toContain("README.md");
+  });
+
+  it("opens the document when Open is pressed, and types nothing", async () => {
+    render(<FileExplorer />);
+    await screen.findByText("README.md");
+
+    fireEvent.click(screen.getByTestId("explorer-open-document"));
+    expect(useWorkspace.getState().markdownFile).toBe("/repo/README.md");
+    // Instead of the row's own action, not as well as it: a path arriving in the
+    // command somebody is writing is the thing this control must not cause.
+    expect(writeToPane).not.toHaveBeenCalled();
+  });
+
+  it("types nothing either when Open is reached with the keyboard", async () => {
+    render(<FileExplorer />);
+    await screen.findByText("README.md");
+
+    // Return on the button fires a keydown that bubbles to the row. Unstopped, the
+    // row's handler runs too, and the path lands in the pane underneath.
+    fireEvent.keyDown(screen.getByTestId("explorer-open-document"), { key: "Enter" });
+    expect(writeToPane).not.toHaveBeenCalled();
+  });
+
+  it("still types the path when the row itself is clicked", async () => {
+    render(<FileExplorer />);
+    const row = await screen.findByText("README.md");
+
+    fireEvent.click(row);
+    // The invariant this slice must not break: a row that inserted a path yesterday
+    // does not open a panel today.
+    expect(writeToPane).toHaveBeenCalledWith("pane_1", "/repo/README.md");
+    expect(useWorkspace.getState().markdownFile).toBeNull();
+  });
+});

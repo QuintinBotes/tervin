@@ -138,6 +138,17 @@ export function resetWorkspace(): void {
     settingsOpen: false,
     connectionsOpen: false,
     savedCommandsOpen: false,
+    // A listing left behind by one test would describe the next test's project, and
+    // the panel it opens into is the one that says what a repository may do.
+    workspaceDir: null,
+    workspaceDirOpen: false,
+    // The two panels that reach a prompt with a committed command line. Left open by one
+    // test they would hold the keyboard through the next one, and a focus left behind
+    // would open the next test's panel on a file that test never named.
+    workflowsOpen: false,
+    workflowFocus: null,
+    notebooksOpen: false,
+    notebookFocus: null,
     commandHistoryOpen: false,
     directoryJumpOpen: false,
     pasteHistoryOpen: false,

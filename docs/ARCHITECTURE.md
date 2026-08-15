@@ -17,7 +17,7 @@ running except the adapter for it.
 tervin-core        ids, the event vocabulary, capabilities, risk, paths
   ├── terminal-core       PTY, OSC/CSI scanning, alternate-screen detection
   ├── shell-integration   zsh/bash/fish/pwsh hooks, alias expansion, injection
-  ├── block-engine        commands → Blocks, diagnostics, tests, SQLite + FTS5
+  ├── block-engine        commands → Blocks, diagnostics, tests, .tervin/, SQLite + FTS5
   ├── git-service         porcelain v2, hunk-level diffs and apply
   ├── file-index          gitignore-aware walk, fzf-style fuzzy matching
   ├── session-manager     shells, terminal profiles, SSH config, tmux/zellij, serial
@@ -300,6 +300,88 @@ config directory with `HOME` pointed somewhere disposable, and asserts the live
 profiles are byte-identical after a malformed save rather than merely that something
 was reported.
 
+## The project's `.tervin/` is somebody else's text
+
+The three files above are ones the user wrote on their own machine. `.tervin/` is not.
+It is committed to the repository — that is the entire point of it, since
+`COMPETITIVE-SPEC.md` §4.4 refuses Warp Drive's synced half and offers git as the
+answer instead — so it arrives with `git clone`, from whoever wrote it, and every file
+in it is a command line. The boundary is therefore drawn around the directory rather
+than around any one surface that reads it.
+
+**Discovery cannot run or write anything, structurally rather than carefully.**
+`block-engine/src/workspace_dir.rs` walks `.tervin/{workflows/*.yaml, notebooks/*.md,
+commands.toml, layouts/*.json}` from a root passed in as an argument and returns plain
+values; `workflow.rs` parses Warp's published format field for field, plus Tervin's own
+`steps:` for the multi-step case Warp's format cannot express; `notebook.rs` parses a
+markdown document in which a fence is a cell only when its info string carries the token
+`tervin`, because a repository's markdown is full of fences that are examples. None of
+the three has a write path or a process route, and
+`no_route_here_writes_or_runs_anything` scans the shipped half of all three and fails the
+build if one appears. That guard was checked the only way such a guard can be: by
+injecting `std::process::Command::new` into `discover` and watching it go red.
+
+Bounds exist because the input is somebody else's: 512 members, 256 KiB per member
+checked from the directory entry so an enormous file is *named* without being read, and
+four levels of nesting. Hitting one sets `truncated` rather than presenting a partial
+listing as complete, and an over-cap file is reported as over-cap with both numbers
+rather than omitted. Directory symlinks are not followed, because a cloned repository
+can link to `/`. The YAML parser underneath is `serde_norway`, whose transitive
+`unsafe-libyaml-norway` means the code reading a cloned repository's files is not
+memory-safe Rust; that is written down beside the dependency in `Cargo.toml` rather than
+left to be discovered.
+
+**Consent is recorded over a digest, not as a flag.** `Workspace::digest` is a SHA-256
+over each member's name and its own bytes — or, for a file that could not be used, the
+sentence saying why — every field length-prefixed so a file named `ab` beside one named
+`c` cannot feed the hasher what `a` beside `bc` does. It is computed inside the same read
+that produced the listing, so the fingerprint is of the bytes the user was shown. It covers file *contents* rather than parsed documents on
+purpose: a notebook's fenced commands and a layout's panes are not parsed at that stage
+and would otherwise be free to change under an answer. A cheap hash would do if the input
+were the user's own; it is not, so a collision found by the person who wrote the workflow
+would let a rewritten one inherit an answer.
+
+The states are `unasked`, `given` and `stale`, and there is deliberately no `declined`:
+withdrawal deletes the row, because "never asked" and "taken back" have to lead to the
+same place. An unreadable record reads as `unasked`, which errs toward asking twice
+rather than toward approving bytes nobody vouched for. A `git pull` that rewrites a
+workflow therefore reads as `stale` and is refused exactly like never having been asked.
+
+**The gate is on submission, not on reading.** `workflow_plan` and `notebook_plan` — the
+routes that turn a committed file into the exact lines a run would submit — refuse with
+`workspace_not_enabled` until consent is on record for the directory *as it is now*.
+`notebook_open` and both export commands are ungated, and the line between them is the
+one worth keeping: consent gates a committed command line reaching a prompt, and reading
+a document, or copying a file the user can already open, is not that.
+
+**A path from the UI is matched, never joined.** `workflow_plan`'s `path` is compared
+against what discovery found rather than resolved against the filesystem, so
+`../../../etc/passwd`, a notebook and a workflow that did not parse are all
+`no_such_workflow` rather than traversals to catch. `notebook_save` is the one write
+route and the one path that cannot be matched against a listing, so it is checked
+component by component. What none of this is: containment of a webview that can call
+`pty_write` anyway. What it removes is a path where a cloned directory's contents reach a
+shell with nobody having read them.
+
+**A notebook's output is never in the notebook.** The file is committed, and output
+routinely carries a token, an internal hostname and somebody's home directory. A run is
+recorded as a `tervin-run` fence holding a Block id, a time, an exit code, a status and
+the command; the output resolves through the Blocks store, where `history_set_retention`
+already governs its lifetime. A reference the store cannot resolve is reported as
+unresolved and never as "aged out" — retention dropping an id and a reference arriving
+with somebody else's commit are indistinguishable from here. Export is where output may
+be written into a document, and the sentence saying so goes *in the exported file*, not
+only in the window that made it, because the file outlives the window.
+
+Two consequences elsewhere. `.tervin/` is invisible to the file index by construction —
+`file-index` builds its walker with `.hidden(true)` — so the palette's workflow and
+notebook rows read the discovery listing rather than search results, and a query aimed at
+the index would come back empty without saying why. And a layout in `.tervin/` is JSON
+rather than TOML, because a launch configuration *is* a `SessionSnapshot` and re-encoding
+it would need a second Rust implementation of the pane tree; Rust reads only the
+identifying header from one — id, name, version, saved-at, pane count — so `block-engine`
+never acquires an opinion about what a pane is.
+
 ## The UI
 
 **State that changes per frame does not live in React.** Scrollback lives inside each
@@ -344,6 +426,40 @@ why the keymap is data with context scoping rather than a chain of `if` statemen
 under a dialog sends the dialog's keystrokes to the shell, and `Return` in an
 approval sheet would run a command instead of answering a question about running one.
 `overlayOpen()` is the single guard.
+
+**A picker fills the pane; only a sequence consented to in full submits.** This is the
+invariant most likely to be misread, because for a long time its short form — "Enter
+fills the pane and does not run" — was true of everything in the product. It is still
+the rule for every picker: the directory jump, saved commands, command and paste
+history, the palette, the file explorer and a launch configuration's stored command all
+put text on a prompt with no newline, because the command was written at one time and
+read at another and the person at the keyboard gets the last word.
+
+The exception is not "some surfaces are trusted". It is that a picker's own safeguard —
+you read the line at your prompt before you send it — is unavailable for a thing that
+cannot be read there, and in exactly that case the consent moves earlier and is given to
+the whole of what will be sent. There are two, and there is no third:
+`RemoteIntegration.tsx`, where the install is four kilobytes carried as one encoded
+command and the script is rendered in full above the button that sends it; and
+`ui/src/lib/steprunner.ts`, where a sequence's second step is meaningless until the first
+has run, so typing step one and waiting for a Return would not be a smaller claim — it
+would be the same sequence with the user made into its scheduler. The review screen lists
+every line the run will submit, rendered by the host rather than assembled in the UI, and
+`steprunner` appends the carriage return. Nothing else in `ui/src` does, and
+`writeToPane`'s own doc comment names that as its single exception so the rule and the
+exception are read together.
+
+One carriage return per step is also a claim about the *shell*, and it is the half that
+is easy to get wrong: a Warp `command:` is frequently several lines, and a newline at a
+prompt is accept-line to both zsh's ZLE and readline — so the obvious write runs the
+first line, queues the rest, and leaves the run watching for a Block that names all of
+them. A multi-line step is therefore submitted inside bracketed-paste framing, which puts
+it in the line editor's buffer as text and makes the Return that follows run it once; a
+pane whose program has not turned that mode on has no framing to offer, so the sequence
+is refused with nothing submitted rather than degraded into a line at a time. The two
+shells then *name* that one command differently — zsh's `preexec` receives the whole
+buffer, bash's DEBUG trap the first line of it — which is measured in
+`crates/shell-integration/tests/real_shells.rs` and is why the run recognises both.
 
 ## Testing standard
 

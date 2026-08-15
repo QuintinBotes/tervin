@@ -58,7 +58,13 @@ const AUDITED: &[(&str, &str)] = &[
     ),
     (
         "opener:allow-open-url",
-        "activateLink in ui/src/components/TerminalPane.tsx",
+        "activateLink in ui/src/components/TerminalPane.tsx, and followTarget in \
+         ui/src/components/MarkdownView.tsx. The second caller opens a link in a rendered \
+         markdown document — including a .tervin/notebooks/ file, which arrives with a \
+         clone and is readable without consent — so its urls come from a committed file \
+         rather than from what a program printed. The scope is still right for it: \
+         linkTarget in ui/src/lib/markdown.ts refuses every scheme but http, https and \
+         mailto, and hands a relative path to commands::open_path instead",
     ),
     (
         "dialog:allow-open",
@@ -67,15 +73,119 @@ const AUDITED: &[(&str, &str)] = &[
          and reads nothing, so the second caller widens what the user can point at and \
          not what the webview can reach on its own",
     ),
+    (
+        "dialog:allow-save",
+        "the export destination picker in ui/src/components/Workflows.tsx and \
+         ui/src/components/Notebook.tsx. A chooser in the same sense — it returns a path \
+         and writes nothing — and the write it leads to is commands::workflow_export or \
+         commands::notebook_export, whose contents are always a document .tervin/ \
+         already holds",
+    ),
 ];
 
-/// The schemes `activateLink` can actually produce.
+/// The schemes the two callers can actually produce.
 ///
 /// `http` and `https` from the url pattern in ui/src/lib/links.ts, `http` again for a
-/// detected port, and `mailto` for an email match. Anything else — `file:`, a custom
-/// scheme registered by some other application — is not something Tervin asks for, so
-/// it is not something the webview may ask for.
+/// detected port, and `mailto` for an email match. `linkTarget` in ui/src/lib/markdown.ts
+/// admits exactly the same three from a document's links and refuses the rest by name.
+/// Anything else — `file:`, a custom scheme registered by some other application — is not
+/// something Tervin asks for, so it is not something the webview may ask for.
 const EXPECTED_URL_SCOPE: &[&str] = &["http://*", "https://*", "mailto:*"];
+
+/// Where a grant's callers are, so the audit above cannot quietly stop describing them.
+///
+/// `every_granted_permission_has_a_caller` compares identifiers and nothing else, which
+/// is how `opener:allow-open-url` came to have a second caller — a link in a rendered
+/// markdown document — that neither the list nor the capability file mentioned. A
+/// reviewer asking "what can reach the system browser" was reading a list with a route
+/// missing from it, and nothing failed.
+///
+/// One entry, and the limit is honest rather than a start: `openUrl` is imported under
+/// its own name everywhere it is used, so the files that call it can be found by reading
+/// the source. `dialog:allow-open` and `dialog:allow-save` are `open` and `save` from one
+/// module, both aliased at each call site (`chooseProject`, `chooseDestination`) — a text
+/// search for them would find whatever a future caller decided to call it, or nothing at
+/// all, and a check that can silently match nothing is worse than no check.
+const CALLERS: &[(&str, &str)] = &[("opener:allow-open-url", "openUrl(")];
+
+/// Files under `ui/src` that are the product rather than its tests.
+///
+/// Each one paired with the path the audit would write it as, which is the repository's
+/// own spelling — `ui/src/components/MarkdownView.tsx` — rather than this machine's.
+fn ui_sources() -> Vec<(PathBuf, String)> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ui/src");
+    let mut found = Vec::new();
+    let mut stack = vec![root.clone()];
+    while let Some(dir) = stack.pop() {
+        let entries = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("{} could not be read: {e}", dir.display()));
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default();
+            // A test that mocks `@tauri-apps/plugin-opener` calls the same function name
+            // and reaches no capability at all.
+            if name.contains(".test.") {
+                continue;
+            }
+            if name.ends_with(".ts") || name.ends_with(".tsx") {
+                let inside = path
+                    .strip_prefix(&root)
+                    .expect("every path here was built from the root")
+                    .to_string_lossy()
+                    .into_owned();
+                found.push((path, format!("ui/src/{inside}")));
+            }
+        }
+    }
+    assert!(
+        !found.is_empty(),
+        "{} held no sources — the scan is broken, and every check over it is vacuous",
+        root.display()
+    );
+    found
+}
+
+#[test]
+fn the_audit_names_every_file_that_reaches_a_granted_permission() {
+    for (identifier, needle) in CALLERS {
+        let reason = AUDITED
+            .iter()
+            .find(|(id, _)| id == identifier)
+            .map(|(_, reason)| *reason)
+            .unwrap_or_else(|| panic!("{identifier} is in CALLERS and not in AUDITED"));
+        let description = capability()["description"]
+            .as_str()
+            .expect("the capability file has no description")
+            .to_string();
+
+        for (path, named) in ui_sources() {
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("{} could not be read: {e}", path.display()));
+            if !text.contains(needle) {
+                continue;
+            }
+            assert!(
+                reason.contains(&named),
+                "{named} calls {needle} and the AUDITED entry for {identifier} does not \
+                 name it. A second caller is a second thing that can reach this \
+                 permission, and the list is the audit.",
+            );
+            assert!(
+                description.contains(&named),
+                "{named} calls {needle} and the description in {} does not name it. That \
+                 field is where the reasoning lives, because JSON takes no comments.",
+                capability_path().display()
+            );
+        }
+    }
+}
 
 fn capability_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("capabilities/default.json")

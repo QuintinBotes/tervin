@@ -984,12 +984,45 @@ The tree, the file view and the refresh behaviour all cross IPC and could be
 driven from the desktop lane.*
 
 - [ ] The tree shows the testbed, including `src/` and `docs/`.
-- [ ] Opening a file shows its contents; a large file does not hang the UI.
+- [ ] Clicking a file types its path into the focused pane. It does not open
+      anything — that is the behaviour, not a gap.
 - [ ] `.gitignore`d paths (`__pycache__`) are handled the way you intend.
 - [ ] Files changed outside Tervin appear without a manual refresh, or refresh
       does what you expect.
 - [ ] `scratch.txt` (untracked) and `src/inventory.py` (modified) are both
       visible and distinguishable.
+
+## 3b. Reading a document
+
+*Automated as far as a jsdom tree goes — `ui/src/components/markdown.dom.test.tsx`
+renders this repository's own `README.md` and a hostile document, and asserts the
+tree holds no `script` node, no `img`, and no `href` at all. What it cannot see is
+what the WebView actually draws, which is the whole of what follows.*
+
+`docs/RENDERING.md` in the testbed exists for this section. It carries every
+construct the viewer has to refuse as well as the ones it renders.
+
+- [ ] `README.md` in the tree has an **Open** control beside it; `src/widget.py`
+      has none.
+- [ ] Open renders the document. Prose is comfortably readable at arm's length,
+      code is monospace, and the table has its own horizontal scrollbar rather
+      than widening the panel.
+- [ ] In `docs/RENDERING.md`: the `<div align="center">`, the `<img>` and the
+      `<script>` tag are all on screen **as text**. Nothing is missing and
+      nothing is drawn.
+- [ ] The tracking pixel does not load. The markdown one is named in its place;
+      the HTML one is on screen as its tag. Confirm with Network in the
+      inspector that no request left the machine for either.
+- [ ] "one that will not open" is not a link, and the reason beside it names
+      `javascript:`.
+- [ ] "the notes" opens `NOTES.md` in the same panel and **Back** returns.
+- [ ] "the project" opens `example.com` in your browser, not in this window.
+- [ ] "this section" moves the panel to the heading rather than doing nothing.
+- [ ] Escape closes the panel, and the pane underneath has the keyboard back.
+- [ ] Point it at something that is not a document — copy a `.png` into the
+      testbed and open it through the viewer's own link path — and confirm the
+      refusal says the file is not text rather than showing replacement
+      characters.
 
 ## 4. Git
 
@@ -1005,6 +1038,235 @@ The testbed is committed once and then dirtied on purpose, so this has content.
       untracked.
 - [ ] Stage, unstage, and stage a single hunk.
 - [ ] A commit made from Tervin appears in `git log` with the right author.
+
+## 4b. The project's committed `.tervin/`
+
+*Not run at the time of writing. The listing, the per-row status, the parse
+error and the consent round trip are all covered by tests — `surfaces.dom.test.tsx`
+for the panel, `commands.rs` and `state.rs` for the payload and the stored answer
+— but none of those open a project in a window, which is the claim this section
+makes.*
+
+`./scripts/testbed.sh` writes a `.tervin/` and commits it, because "it arrived
+with the clone" is the whole situation the question exists for. It holds four
+workflows, a notebook with runnable cells in it, a `commands.toml` and one
+workflow that does not parse.
+
+- [ ] Open `~/tervin-testbed` as the project. **Nothing opens on top of the
+      window.** A directory of somebody else's commands must not be able to put a
+      dialog in front of you, and it must not run.
+- [ ] The notice rail says the directory is there, names how many files and
+      commands it holds, and says nothing in it is enabled.
+- [ ] The palette's "Project directory" row opens the panel. Every file is
+      listed with its command lines in full, and every row reads
+      `found · not enabled`.
+- [ ] `broken.yaml` is listed with the parser's own message, line and column
+      included, rather than being left out.
+- [ ] Nothing has run: no Block was created, and no pane has a command on its
+      prompt.
+- [ ] Enable it. The rows read `enabled`, and the notice comes off the rail.
+- [ ] Edit any command in `.tervin/` on disk, then reopen the panel. It says the
+      files have changed since you enabled them and the rows read
+      `found · not enabled` again.
+- [ ] Withdraw. The rows go back to `found · not enabled` and the sentence
+      returns to the rail.
+
+## 4c. Running a committed workflow
+
+*Not run at the time of writing. `components/workflows.dom.test.tsx` drives the
+whole route — the row, the fill form, the rendered lines, three Blocks, and a
+halt on the failing step — against a real `TerminalPane` and the real step
+runner, with only the Tauri boundary replaced. What it cannot do is put the
+commands in front of a real shell, which is what this section is for.*
+
+The testbed's `.tervin/workflows/` holds `checks.yaml`, whose middle step exits 3
+on purpose, beside `release.yaml` and two workflows in Warp's own published
+format — one of them, `delete-branch.yaml`, a single `command:` that is two shell
+lines.
+
+- [ ] With `.tervin/` **not** enabled, the palette's "Workflows" row opens the
+      panel, lists the workflows, and offers no way to start one. The reason is
+      on screen and "Open Project directory" goes to where it can be answered.
+- [ ] Enable the directory. The rows become selectable.
+- [x] Type a workflow's own name into the palette. The row is under **Workflow**
+      with its command-line count beside it, and pressing it opens the review
+      screen with the lines on it — the pane's command line stays empty and
+      nothing is submitted. *(automated:
+      `components/palette.workflows.dom.test.tsx`, which asserts `pty_write` was
+      never called while Run sits enabled on the screen the row opened.)*
+- [ ] `checks.yaml` reads `3 steps`; the Warp file reads
+      `Warp format · one command`, not `1 step`.
+- [ ] Choose `checks.yaml`. The review screen lists all three command lines in
+      full, in order, before anything is submitted.
+- [ ] Run it. Step 1 and step 2 each produce a Block in the focused pane. **Step
+      3 never reaches the prompt** — the pane's command line stays empty — and
+      the panel and the notice rail both say the run stopped at step 2 of 3 and
+      that the step after it was not submitted.
+- [ ] Run `release.yaml` and leave `version` empty. The review screen shows
+      `{{version}}` still standing in the command and names it as unfilled; the
+      step fails at the prompt rather than tagging with an empty name.
+- [ ] Fill `version` in and run it: the line in the pane is character for
+      character the line the review screen showed.
+- [ ] Run `delete-branch.yaml` with any values in a pane running **zsh**. The two
+      lines arrive as **one** command — one Block, whose command in the Blocks
+      panel is both lines — rather than as two Blocks, and there is no `[200~`
+      anywhere on the prompt. It will fail on a testbed with no such remote; what
+      is being read here is how many commands were submitted, not the exit code.
+      *(`crates/shell-integration/tests/real_shells.rs` measures the same thing
+      against real zsh and bash; what it cannot see is the pane.)*
+- [ ] Run it again in a pane running a shell with bracketed paste off — `docker
+      run --rm -it alpine sh`, or `/bin/bash --norc` on macOS. **Nothing is
+      submitted**: the panel says the step is 2 command lines, that the program
+      has not turned bracketed paste on, and that they would arrive as two
+      separate commands.
+- [ ] Edit a workflow on disk mid-session and open the panel again. Nothing can
+      be started until the directory is enabled again.
+- [ ] Run a workflow in a pane sitting on an SSH host with no shell integration.
+      Nothing is submitted, and the panel says the pane cannot report what a step
+      did.
+
+## 4d. Notebooks
+
+*Not run at the time of writing. `components/notebook.dom.test.tsx` drives
+authoring, a cell run, the save and the reopen against a real `TerminalPane` and
+the real step runner; `crates/block-engine` round-trips the file format through
+real files and `crates/tervin-app` proves the gate and the run resolution against
+a real store. What none of them can do is show the file to `git diff`, which is
+half the argument for the format and is what this section is for.*
+
+The testbed's `.tervin/notebooks/onboarding.md` holds all four states: a cell
+recorded against `blk_from_another_machine` (a Block this machine has never had,
+which is what a notebook that arrived with a pull looks like), a cell nobody has
+run, a fenced example that is **not** a command, and prose in between.
+
+- [ ] The palette's "Notebooks" row opens the panel and lists `onboarding.md`
+      with a count of its **commands**, not its paragraphs.
+- [x] Type the notebook's own title into the palette. The row is under
+      **Notebook** with its cell count beside it, and pressing it opens the
+      document — no cell runs. *(automated:
+      `components/palette.workflows.dom.test.tsx`, which asserts neither
+      `notebook_plan` nor `pty_write` was called.)*
+- [ ] Open it with `.tervin/` **not** enabled. The whole document is readable —
+      reading a document is reading — and Run refuses with the reason on screen.
+- [ ] The `rm -rf build/` fence is prose. It is not a cell, has no Run beside it,
+      and is not counted among the commands anywhere.
+- [ ] The first cell says it ran, when, and that it exited 1, and says the Block
+      is not in this machine's history. It does **not** say "aged out": Tervin
+      cannot tell retention from somebody else's commit.
+- [ ] The second cell says nothing about a run at all, which has to read
+      differently from the first.
+- [ ] Enable the directory, then run the second cell. One Block appears in the
+      focused pane; the panel says the run is not in the file until you save.
+- [ ] `git -C ~/tervin-testbed diff` is clean until you press Save.
+- [ ] Save, then `git diff` again: the change is a `tervin-run` block of five
+      readable lines under that cell — a Block id, a time, an exit code, a status
+      and the command. **No output is in the diff.**
+- [ ] Reopen the notebook. The run you just made resolves against its Block and
+      shows what the command printed, read out of the history rather than the
+      file.
+- [ ] Open the same file in your own editor. It is ordinary markdown: headings,
+      paragraphs, fenced commands.
+- [ ] Set the history retention low enough to drop that Block, then reopen the
+      notebook. The cell now reads like the first one did — recorded, with no
+      output available — rather than as never run.
+
+## 4e. Export to a file
+
+*Partly automated. `commands.rs` writes real files to real destinations and
+proves the contents and the three refusals; `components/export.dom.test.tsx`
+proves the two panels never say share, link, publish, upload or cloud. What
+neither can do is open a real save dialog, or read the exported file the way
+somebody who was sent one would.*
+
+- [ ] In Workflows, "Export to a file" opens the system save dialog with the
+      file's own name already in it. Cancel it: nothing is written and the panel
+      says nothing.
+- [ ] Export it. The panel names the path it was written to, and
+      `diff <that file> ~/tervin-testbed/.tervin/workflows/checks.yaml` is empty —
+      comments and key order included.
+- [ ] Export a workflow with `.tervin/` **not** enabled. It still works: consent
+      gates a command line reaching a prompt, and this is a copy of a file you
+      can already open.
+- [ ] Open `onboarding.md` and export it with "Include what each run printed"
+      **off**. The file is the committed document, and `grep` finds none of what
+      any run printed in it.
+- [ ] Export it again with that box **ticked**. The added section is at the end,
+      under a heading, and above the output is Tervin's own sentence saying it
+      put it there and that the committed notebook holds none of it. The run
+      whose Block this machine never had is named there too, with no output —
+      not silently missing.
+- [ ] Nothing on either panel offers a link, an account, or anywhere to send the
+      file. The only thing an export produces is a path.
+
+## 4f. A `.tervin/` you wrote yourself
+
+*Not run at the time of writing. This is the verification line of
+`docs/v1/specs/06-workflows.md` — create `.tervin/`, reopen, confirm nothing ran,
+then run a workflow and confirm the Blocks — and it is deliberately not the pass
+§4b makes. That section, like §4c, starts from the directory
+`./scripts/testbed.sh` commits, which is the case that matters most and is also
+the case Tervin was developed against. Here the files are ones you wrote a
+minute ago, so you know exactly what should appear and what should not, and the
+consent digest covers bytes this machine has never seen before. It is also the
+only place a person sees the "no `.tervin/` at all" state, which is what most
+projects will be.*
+
+Work in a scratch directory rather than the testbed, because the testbed already
+has one committed:
+
+```sh
+mkdir -p ~/tervin-scratch && cd ~/tervin-scratch && git init -q
+```
+
+- [ ] Open it with the palette's **Open a different project**. The notice rail
+      says nothing about a project directory, and the palette's "Project
+      directory" row reads `this project has none`. Opening it explains what one
+      *is* rather than showing an empty list: absent is not broken, and neither
+      is it something to warn about.
+
+Now write a workflow by hand, with Tervin still open. Two steps, both succeeding,
+whose output you can predict:
+
+```sh
+mkdir -p ~/tervin-scratch/.tervin/workflows
+cat > ~/tervin-scratch/.tervin/workflows/hello.yaml <<'EOF'
+name: Two steps
+description: Both succeed. Written by hand, so you know what should come back.
+steps:
+  - name: Say where we are
+    command: pwd
+  - name: Count the files
+    command: ls -1 | wc -l
+EOF
+```
+
+- [ ] Quit Tervin and open it again on that project. **Nothing opens on top of
+      the window.** One sentence appears on the notice rail: the directory, `1
+      file`, `2 commands`, that nothing in it is enabled and that nothing has
+      run, and where to read it.
+- [ ] **Nothing ran.** ⌘R lists no `pwd` and no `ls -1 | wc -l`, the Blocks panel
+      has neither, and every pane's command line is empty. This is the claim the
+      whole consent question exists for, so check it rather than assume it.
+- [ ] Open Workflows from the palette *before* enabling anything. `Two steps` is
+      listed with both command lines in full and cannot be started, with the
+      reason on screen.
+- [ ] Enable the directory in the Project directory panel, then run `Two steps`
+      in a pane. **Two Blocks, in order** — the first printing the directory the
+      pane is in, the second a number — and the panel says the run finished
+      rather than leaving it in flight.
+- [ ] `cat ~/tervin-scratch/.tervin/workflows/hello.yaml`. It is byte for byte
+      the file you wrote: running a workflow records nothing back into it. A
+      notebook you press Save on is the only thing in `.tervin/` Tervin writes
+      (§4d), and it writes no output there either.
+- [ ] Add a *second* file — copy `hello.yaml` to `again.yaml` and give it a
+      different `name:` — then reopen the panel. It reads `found · not enabled`
+      again. Not a repeat of §4b's box, which edits an existing command: the
+      point here is that adding a file is not the safe half of a change. The
+      answer was recorded over the bytes you were shown, and these are not those
+      bytes.
+- [ ] Delete `~/tervin-scratch/.tervin` entirely and reopen the panel. It reports
+      the project as having none, and the sentence comes off the rail rather than
+      staying up describing a directory that is gone.
 
 ## 5. Agent profiles
 

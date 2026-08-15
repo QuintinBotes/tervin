@@ -85,6 +85,10 @@ import { HistorySurface } from "./components/HistorySurface";
 import { FileExplorer } from "./components/FileExplorer";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
+import { WorkspaceDirectory } from "./components/WorkspaceDirectory";
+import { Notebook } from "./components/Notebook";
+import { Workflows } from "./components/Workflows";
+import { MarkdownView } from "./components/MarkdownView";
 import { CommandHistory } from "./components/CommandHistory";
 import { PasteHistory } from "./components/PasteHistory";
 import { DirectoryJump } from "./components/DirectoryJump";
@@ -257,6 +261,13 @@ export default function App() {
       await s.loadAppearance();
       await Promise.all([
         s.refreshEnvironment(),
+        // What the open project's committed `.tervin/` holds. Read at startup because
+        // that is when a directory of somebody else's commands has to be *mentioned* —
+        // it puts a sentence on the notice rail and nothing else. Reading it is the
+        // user's move, and running any of it needs an answer to the question that
+        // sentence points at: this call cannot start anything, and the routes that can
+        // refuse until consent is on record for the directory as it is now.
+        s.refreshWorkspaceDir(),
         s.refreshGit(),
         s.refreshBlocks(),
         s.refreshAgents(),
@@ -567,6 +578,10 @@ export default function App() {
       {s.settingsOpen && <SettingsPanel />}
       {s.connectionsOpen && <ConnectionsOverlay />}
       {s.savedCommandsOpen && <SavedCommands />}
+      {s.workspaceDirOpen && <WorkspaceDirectory />}
+      {s.workflowsOpen && <Workflows />}
+      {s.notebooksOpen && <Notebook />}
+      {s.markdownFile !== null && <MarkdownView />}
       {s.commandHistoryOpen && <CommandHistory />}
       {s.pasteHistoryOpen && <PasteHistory />}
       {s.directoryJumpOpen && <DirectoryJump />}
@@ -2920,6 +2935,23 @@ function runAction(action: string, pane: string | null): boolean {
       // `window` in capture and consumes the key, so an Escape branch inside the
       // overlay's own filter box would never be reached.
       s.setPasteHistory(false);
+      // Workflows, for the same reason and with one of its own: its first screen is a
+      // list with no text field in it, so there is nothing else Escape could reach.
+      // Closing it does not stop a run — a step already submitted is running in a shell
+      // Tervin does not control, and the rail carries where the sequence got to.
+      s.setWorkflowsOpen(false);
+      // Notebooks. It *does* have text fields — prose and commands are edited in
+      // textareas — and Escape still closes the panel from here rather than inside them,
+      // because the panel writes only through Save: nothing is lost that the file had.
+      s.setNotebooksOpen(false);
+      // The document viewer, for the same reason as Workflows: it has no text field
+      // of its own, so this handler is the only thing Escape could reach in it.
+      s.setMarkdownFile(null);
+      // The project-directory panel, which has no text field either — one button, and a
+      // list of command lines to read before pressing it. Left out, Escape was resolved
+      // here, consumed here, and closed nothing: the panel stayed on screen with the
+      // terminal underneath still muted, because `overlayOpen` counts it.
+      s.setWorkspaceDirOpen(false);
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably
       // dismisses a dialog would be consumed here and do nothing.
@@ -3121,6 +3153,9 @@ export async function chooseProject(s: ReturnType<typeof useWorkspace.getState>)
     // project and would otherwise still describe the previous one.
     await s.refreshGit();
     await s.refreshBlocks();
+    // `.tervin/` belongs to a directory, so the previous project's listing — and the
+    // answer recorded for it — say nothing about this one.
+    await s.refreshWorkspaceDir();
   } catch (e) {
     s.pushNotice(describeError(e));
   }

@@ -1021,6 +1021,23 @@ export interface DirEntry {
 export const fsListDir = (path: string | null) =>
   invoke<DirEntry[]>("fs_list_dir", { path });
 
+/** One text file, read whole. */
+export interface TextFile {
+  /** Where the read went after symlinks, which is not always the path that was asked for. */
+  path: string;
+  bytes: number;
+  text: string;
+}
+
+/**
+ * Read one text file out of the open project, for the markdown viewer.
+ *
+ * Confined by the same helper `fs_list_dir` uses, so the explorer and the viewer
+ * cannot disagree about what is inside the project. A file that is not UTF-8, or is
+ * over the host's cap, is refused by name rather than returned in part.
+ */
+export const fsReadText = (path: string) => invoke<TextFile>("fs_read_text", { path });
+
 // -------------------------------------------------------------------- git
 
 export const gitStatus = (path?: string) =>
@@ -1104,6 +1121,37 @@ export const reviewAttribution = (root?: string) =>
 
 export const rulesList = () => invoke<PolicyRule[]>("rules_list");
 export const rulesPending = () => invoke<ApprovalRequest[]>("rules_pending");
+
+/**
+ * What Tervin Rules would do with a command that has not run yet.
+ *
+ * `expansion` is set when an alias meant the classifier read something other than the
+ * text it was handed — the risk of `deploy` is entirely the risk of what `deploy` is
+ * aliased to, so the gate reads the expansion and returns it rather than applying it
+ * silently.
+ */
+export interface EvaluationResult {
+  decision: Decision;
+  expansion: Expansion | null;
+}
+
+/**
+ * Ask Tervin Rules about a command before anything is written anywhere.
+ *
+ * Deliberately not [`commandInspect`], which is the other half of the same engine and
+ * the honest one for a line a user typed: nothing can stand between a shell and the
+ * keys pressed at its prompt, so every assessment that comes back from there is marked
+ * unenforceable. This route is for the case where Tervin itself decides whether the
+ * bytes are written — a step in a sequence the user asked Tervin to run — and there
+ * `enforceable` is true because a denial here means the command genuinely does not run.
+ *
+ * `require_approval` puts a request in the rules engine's pending set, which means
+ * every caller owes it an answer: a request raised and abandoned stays in the list
+ * `rules_pending` serves and in the sheet the user sees. `steprunner.ts` resolves its
+ * own on every path out.
+ */
+export const rulesEvaluate = (command: string, cwd: string | null) =>
+  invoke<EvaluationResult>("rules_evaluate", { command, cwd });
 
 export const rulesResolve = (requestId: string, outcome: Record<string, unknown>) =>
   invoke<{ result: string; command: string | null }>("rules_resolve", {
@@ -1661,6 +1709,382 @@ export const scrollbackRetain = (paneKeys: string[]) =>
 
 export const setProjectRoot = (path: string) =>
   invoke<string>("set_project_root", { path });
+
+// --------------------------------------------------- the project's .tervin/
+
+/** A kind of thing a committed `.tervin/` directory can hold. */
+export type WorkspaceMember = "workflow" | "notebook" | "saved_commands" | "layout";
+
+/** One command line a file would run, with the name its author gave it. */
+export interface WorkspaceCommand {
+  name: string | null;
+  command: string;
+}
+
+export interface WorkspaceEntry {
+  /** Relative to `.tervin/`, which is how the file is named in the repository. */
+  path: string;
+  member: WorkspaceMember;
+  name: string;
+  description: string | null;
+  /**
+   * Every command line in the file, unrendered: a workflow's steps, a notebook's cells,
+   * a `commands.toml` entry's template. Empty for a member that carries none — a layout
+   * is panes and holds no command at all.
+   */
+  commands: WorkspaceCommand[];
+  /** How many panes a launch configuration would open; null for everything else. */
+  panes: number | null;
+  bytes: number;
+}
+
+/** A file in `.tervin/` that could not be used, with the host's sentence saying why. */
+export interface WorkspaceProblem {
+  path: string;
+  member: WorkspaceMember;
+  sentence: string;
+}
+
+/**
+ * What the user has said about this project's `.tervin/`.
+ *
+ * `stale` is an answer that no longer applies: it was given, and the files have changed
+ * since. Nothing acts on it — it exists so the second question can say why it is being
+ * asked again rather than looking like the first one was lost.
+ */
+export type WorkspaceConsent =
+  | { state: "unasked" }
+  | { state: "given"; at: string }
+  | { state: "stale"; at: string };
+
+export interface WorkspaceDirectory {
+  project_root: string;
+  /** False when the project has no `.tervin/` at all, which is not an empty one. */
+  present: boolean;
+  entries: WorkspaceEntry[];
+  problems: WorkspaceProblem[];
+  /** True when discovery stopped at one of its caps, so the lists are partial. */
+  truncated: boolean;
+  command_count: number;
+  consent: WorkspaceConsent;
+  /** The fingerprint this listing was read at, handed back with an answer. */
+  digest: string;
+}
+
+/**
+ * List what the open project's `.tervin/` holds.
+ *
+ * Reading only. A `.tervin/` arrives with `git clone` and every file in it is a command
+ * line, so this route has no way to run any of it — the host's discovery starts no
+ * process, and a test in `block-engine` fails the build if a write or a spawn appears
+ * on it.
+ */
+export const workspaceDir = () => invoke<WorkspaceDirectory>("workspace_dir");
+
+/**
+ * Record, or withdraw, the answer about this project's `.tervin/`.
+ *
+ * `digest` is the fingerprint of the listing the user was looking at. Granting is
+ * refused with code `workspace_changed` if the directory has changed since it was read,
+ * so an answer cannot land on files that arrived after it was given.
+ */
+export const workspaceDirConsent = (granted: boolean, digest: string) =>
+  invoke<WorkspaceDirectory>("workspace_dir_consent", { granted, digest });
+
+// --------------------------------------------------------------- workflows
+
+/**
+ * Which of the two forms a workflow file is written in.
+ *
+ * `warp` is Warp's own published format — one `command:`, however many lines it spans,
+ * so one Block and nothing to halt. `steps:` is Tervin's addition and is the sequence
+ * that stops at the first step which does not succeed. Carried rather than collapsed
+ * because presenting them as the same thing would describe a Warp file in words its
+ * author never used.
+ */
+export type WorkflowFormat = "warp" | "steps";
+
+/**
+ * One hole a workflow asks to have filled.
+ *
+ * There is no type here, and that is Warp's format rather than an omission: an argument
+ * carries a name, a description and a default, and nothing says whether it is a number,
+ * a path or a branch. Tervin does not invent one — a value is text, substituted as
+ * written and never shell-quoted.
+ */
+export interface WorkflowParameter {
+  name: string;
+  default: string | null;
+  description: string | null;
+}
+
+/** One workflow the project committed, as the surface that offers it needs it. */
+export interface WorkflowView {
+  /** Relative to `.tervin/`, which is how the repository names it and how it is asked for. */
+  path: string;
+  name: string;
+  description: string | null;
+  tags: string[];
+  format: WorkflowFormat;
+  /** The commands as written, holes and all. */
+  steps: WorkspaceCommand[];
+  parameters: WorkflowParameter[];
+  /** Declared under `arguments:` and mentioned by no command — a typo the author cannot otherwise see. */
+  unused_arguments: string[];
+  /** Top-level keys in the file this build does not act on. */
+  unrecognised: string[];
+  source_url: string | null;
+  /** Shells the author says these are valid for; empty means any. */
+  shells: string[];
+  bytes: number;
+}
+
+export interface WorkflowList {
+  project_root: string;
+  present: boolean;
+  workflows: WorkflowView[];
+  /** Workflow files that could not be read, with the parser's own sentence. */
+  problems: WorkspaceProblem[];
+  truncated: boolean;
+  consent: WorkspaceConsent;
+  digest: string;
+}
+
+/** One step with its holes filled: exactly the line a run would submit. */
+export interface FilledStep {
+  name: string | null;
+  command: string;
+  /**
+   * Holes still standing in this line. An unfilled hole is left visible on purpose, so
+   * the command fails at the prompt instead of running with an argument missing.
+   */
+  unfilled: string[];
+}
+
+/** A workflow with its holes filled — the lines a run submits, and nothing else. */
+export interface WorkflowPlan {
+  path: string;
+  name: string;
+  format: WorkflowFormat;
+  steps: FilledStep[];
+  /** Every hole still standing anywhere in the plan, each named once. */
+  unfilled: string[];
+  digest: string;
+}
+
+/** Every workflow in the open project's `.tervin/`, and the answer that stands for it. */
+export const workflows = () => invoke<WorkflowList>("workflows");
+
+/**
+ * Fill a workflow's holes and get back the lines a run would submit.
+ *
+ * The gate on `.tervin/`: it is refused with code `workspace_not_enabled` until the
+ * directory has been read and enabled, and again after any of it changes. `path` is
+ * matched against the listing rather than opened, so a name that is not one of the
+ * workflows found comes back as `no_such_workflow`.
+ *
+ * Nothing runs here. What comes back is text, which a surface shows before a step of it
+ * goes anywhere near a prompt.
+ */
+export const workflowPlan = (path: string, values: [string, string][]) =>
+  invoke<WorkflowPlan>("workflow_plan", { path, values });
+
+// --------------------------------------------------------------- notebooks
+
+/** One notebook in `.tervin/notebooks/`, as a listing needs it. */
+export interface NotebookEntry {
+  /** Relative to `.tervin/`: how the repository names the file, and the handle every
+   *  other notebook command takes. */
+  path: string;
+  /** The document's first heading, or its file name where it has none. */
+  name: string;
+  /** How many runnable cells. Command lines, and said as such in the interface. */
+  cells: number;
+  /** How many runs the file records a reference to. */
+  runs: number;
+  bytes: number;
+}
+
+export interface NotebookList {
+  project_root: string;
+  present: boolean;
+  notebooks: NotebookEntry[];
+  /** Notebook files that could not be read at all — too large, or not text. */
+  problems: WorkspaceProblem[];
+  truncated: boolean;
+  consent: WorkspaceConsent;
+  digest: string;
+}
+
+/** One run of a cell, as the *file* records it. This is what a save writes back. */
+export interface NotebookRunRef {
+  block_id: string;
+  at: string | null;
+  exit_code: number | null;
+  status: string | null;
+  /** The command as it was submitted, which is not always the cell's text today. */
+  command: string;
+  /** Lines inside the reference this build does not act on, carried so a later
+   *  version's field survives being opened by this one. */
+  unrecognised: string[];
+}
+
+/**
+ * What a run reference resolves to now.
+ *
+ * `block` is the Block speaking: every field on it came out of this machine's history.
+ * `unresolved` is the *file* speaking, and it is deliberately not called "aged out" —
+ * retention is one reason an id resolves to nothing and a reference that arrived with a
+ * pull from another machine is another, and Tervin cannot tell them apart.
+ */
+export type NotebookRunEvidence =
+  | {
+      kind: "block";
+      block_id: string;
+      command: string;
+      status: BlockStatus;
+      exit_code: number | null;
+      started_at: string;
+      duration_ms: number | null;
+      /** The head of what it printed, escape sequences already removed. */
+      preview: string;
+      output_bytes: number;
+      preview_truncated: boolean;
+    }
+  | {
+      kind: "unresolved";
+      block_id: string;
+      command: string;
+      status: string | null;
+      exit_code: number | null;
+      at: string | null;
+    };
+
+/**
+ * One part of a notebook.
+ *
+ * A cell carries both the document fields — `info`, `command`, `runs` — and the
+ * display-only ones. Saving hands these objects straight back: the host reads the
+ * document out of them and ignores the rest, so a panel cannot save a notebook that
+ * differs from the one it was showing.
+ */
+export type NotebookSegment =
+  | { kind: "prose"; text: string }
+  | {
+      kind: "cell";
+      /** Position among the cells, which is the handle `notebookPlan` takes. */
+      index: number;
+      info: string;
+      command: string;
+      runs: NotebookRunRef[];
+      /** What each reference in `runs` resolves to, in the same order. */
+      evidence: NotebookRunEvidence[];
+    };
+
+export interface NotebookView {
+  path: string;
+  title: string | null;
+  segments: NotebookSegment[];
+  /** Parts of the file that could not be read as a cell or a reference, with the line
+   *  each starts on. Someone hand-edited that line and is the reader of this. */
+  problems: { line: number; detail: string }[];
+  bytes: number;
+  consent: WorkspaceConsent;
+  digest: string;
+  /** References the per-cell cap dropped on the write that produced this view. */
+  runs_dropped: number;
+}
+
+/** The exact line running one cell would submit. */
+export interface NotebookPlan {
+  path: string;
+  cell: number;
+  name: string;
+  command: string;
+  digest: string;
+}
+
+/** Every notebook the open project committed, and the answer that stands for it. */
+export const notebooks = () => invoke<NotebookList>("notebooks");
+
+/**
+ * Open one notebook, with every recorded run resolved against the Blocks store.
+ *
+ * Not gated: reading a document is reading. What consent gates is {@link notebookPlan},
+ * so a notebook that arrived with a clone can be read in full and run by nobody.
+ */
+export const notebookOpen = (path: string) =>
+  invoke<NotebookView>("notebook_open", { path });
+
+/**
+ * Write a notebook back to its file, and get back what the file then holds.
+ *
+ * The answer is read from disk rather than echoed, so what the panel shows afterwards is
+ * the notebook in the repository — including the part that surprises people, which is
+ * that writing into `.tervin/` makes the answer about the directory stale.
+ *
+ * `document` is `{segments}`; the display-only fields on a cell are ignored.
+ */
+export const notebookSave = (path: string, document: { segments: NotebookSegment[] }) =>
+  invoke<NotebookView>("notebook_save", { path, document });
+
+/**
+ * The line running one cell would submit, read from the file as it is now.
+ *
+ * The gate a notebook shares with a workflow: refused with code `workspace_not_enabled`
+ * until this project's `.tervin/` has been read and enabled, and again after any of it
+ * changes — which includes a notebook Tervin itself just saved.
+ *
+ * Nothing runs here. The line comes back, the panel shows it, and it goes through Tervin
+ * Rules on its way to the pane like anything else that runs.
+ */
+export const notebookPlan = (path: string, cell: number) =>
+  invoke<NotebookPlan>("notebook_plan", { path, cell });
+
+// --------------------------------------------------------------- export
+
+/**
+ * Where an exported document went, and what went into it.
+ *
+ * There is no second shape for a hosted destination and there is not going to be:
+ * `COMPETITIVE-SPEC.md` section 5 refuses the account, the server and the share link
+ * permanently, so an export is a file on this machine and the honest thing a surface can
+ * report about one is the path it was written to.
+ */
+export interface Export {
+  /** The file that was written, absolute, with any `~/` already expanded by the host. */
+  path: string;
+  bytes: number;
+  /** Recorded runs whose output is in the file. Zero for a workflow, which has none. */
+  runs_written: number;
+  /**
+   * Recorded runs whose output is *not* in the file — the Block is not on this machine,
+   * or it is and what it printed could not be read. The file says which for each one.
+   */
+  runs_unresolved: number;
+}
+
+/**
+ * Write a workflow's YAML to a file the user named.
+ *
+ * `destination` is an absolute path, which is what the save dialog returns; a relative
+ * one is refused rather than resolved against wherever Tervin was started from. The bytes
+ * are the committed file's, copied rather than re-serialised.
+ */
+export const workflowExport = (path: string, destination: string) =>
+  invoke<Export>("workflow_export", { path, destination });
+
+/**
+ * Write a notebook's markdown to a file the user named, optionally with what its runs
+ * printed.
+ *
+ * `includeOutput` is the one route by which command output is written into a document.
+ * The committed notebook in `.tervin/` never carries any — it keeps a reference to each
+ * run — so a surface offering this has to say what it is putting in the file before it is
+ * written, and the file says it again afterwards.
+ */
+export const notebookExport = (path: string, destination: string, includeOutput: boolean) =>
+  invoke<Export>("notebook_export", { path, destination, includeOutput });
 
 /**
  * What the host did with a path it was asked to open.

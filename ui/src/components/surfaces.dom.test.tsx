@@ -33,6 +33,7 @@ import { ConnectionsPanel } from "./ConnectionsPanel";
 import { SavedCommands } from "./SavedCommands";
 import { CommandHistory } from "./CommandHistory";
 import { ProjectInstructions } from "./ProjectInstructions";
+import { WorkspaceDirectory } from "./WorkspaceDirectory";
 import { SettingsPanel } from "./SettingsPanel";
 
 /** A Block, with every field overridable so a test can make one awkward. */
@@ -112,6 +113,13 @@ beforeEach(() => {
     activeEffort: "",
     activeMode: "",
     activeCwd: null,
+    // A listing left behind by one test would be another project's committed commands,
+    // and the answer recorded against it would be about files this test never wrote.
+    workspaceDir: null,
+    workspaceDirOpen: false,
+    // A dismissal left behind would make the next test's rail assertion pass or fail on
+    // a sentence that test never raised.
+    dismissedNotices: [],
   });
 });
 
@@ -2160,5 +2168,252 @@ describe("what the menu types when a candidate is accepted", () => {
     // Quoting is not parsed, and the doc comment says so rather than a half-parser
     // being wrong in a different set of cases. This asserts the stated behaviour.
     expect(wordBeingCompleted("echo 'two wor")).toBe("wor");
+  });
+});
+
+/**
+ * The panel for a `.tervin/` that arrived with `git clone`.
+ *
+ * The claim under test is the exit criterion of spec 06.1, and it is a negative one:
+ * opening a project lists what is committed there and runs none of it. So these assert
+ * what is on screen *and* that the `api` module recorded no call that could start
+ * anything — the second half is the point, because a listing that quietly ran a command
+ * would look identical.
+ */
+describe("the project's committed .tervin/ directory", () => {
+  /** A listing with three files and one that could not be parsed. */
+  function listing(over: Partial<api.WorkspaceDirectory> = {}): api.WorkspaceDirectory {
+    return {
+      project_root: "~/Projects/thing",
+      present: true,
+      entries: [
+        {
+          path: "workflows/release.yaml",
+          member: "workflow",
+          name: "Cut a release",
+          description: "Test, build and tag, stopping at the first failure.",
+          commands: [
+            { name: "Test", command: "cargo test --workspace" },
+            { name: "Tag", command: "git tag -a {{version}}" },
+          ],
+          panes: null,
+          bytes: 412,
+        },
+        {
+          path: "notebooks/onboarding.md",
+          member: "notebook",
+          name: "Getting a database locally",
+          description: null,
+          commands: [],
+          panes: null,
+          bytes: 2048,
+        },
+        {
+          path: "commands.toml",
+          member: "saved_commands",
+          name: "commands",
+          description: null,
+          commands: [{ name: "Tail a service", command: "kubectl logs -f {{service}}" }],
+          panes: null,
+          bytes: 180,
+        },
+      ],
+      problems: [
+        {
+          path: "workflows/broken.yaml",
+          member: "workflow",
+          sentence:
+            "broken.yaml could not be read: not valid YAML: did not find expected node content at line 2 column 10",
+        },
+      ],
+      truncated: false,
+      command_count: 3,
+      consent: { state: "unasked" },
+      digest: "d1d1d1",
+      ...over,
+    };
+  }
+
+  /** Every wrapper that could start something, so "nothing ran" is checked and not said. */
+  function watchTheRunRoutes() {
+    return {
+      ptyWrite: vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined),
+      ptySpawn: vi.spyOn(api, "ptySpawn"),
+      savedCommandRender: vi.spyOn(api, "savedCommandRender"),
+      threadStart: vi.spyOn(api, "threadStart"),
+      threadSend: vi.spyOn(api, "threadSend"),
+    };
+  }
+
+  it("lists every committed file as found and not enabled, and runs none of it", async () => {
+    const ran = watchTheRunRoutes();
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(listing());
+
+    const { findAllByTestId, getAllByText, queryAllByText, getByText } = render(
+      <WorkspaceDirectory />,
+    );
+
+    const rows = await findAllByTestId("workspace-dir-entry");
+    expect(rows.length).toBe(3);
+    expect(getAllByText("found · not enabled").length).toBe(3);
+    // Nothing claims to be in force. `exact` matters: the row tags contain the word.
+    expect(queryAllByText("enabled", { exact: true })).toEqual([]);
+
+    // The command lines themselves, unrendered and in full: consent to a committed
+    // directory is consent to these, and "2 steps" would be asking for a number.
+    expect(getByText("cargo test --workspace")).toBeTruthy();
+    expect(getByText("git tag -a {{version}}")).toBeTruthy();
+    expect(getByText("kubectl logs -f {{service}}")).toBeTruthy();
+
+    for (const [name, spy] of Object.entries(ran)) {
+      expect(spy, `${name} was called while listing .tervin/`).not.toHaveBeenCalled();
+    }
+  });
+
+  it("says of the two members nothing yet uses that being enabled does not adopt them", async () => {
+    // The gap between "enabled" and "usable". Consent covers every line in the directory,
+    // so every row gets the green tag — but a committed `commands.toml` does not reach
+    // Saved commands and a committed layout is not offered by Connections, and both
+    // refusals are recorded in a spec document nobody reading this panel is holding.
+    // Without a sentence here, enabling and then not finding the command is the first
+    // time anyone learns it.
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({
+        consent: { state: "given", at: "2026-08-12T09:00:00Z" },
+        entries: [
+          ...listing().entries,
+          {
+            path: "layouts/services.json",
+            member: "layout",
+            name: "Services",
+            description: null,
+            commands: [],
+            panes: 3,
+            bytes: 640,
+          },
+        ],
+      }),
+    );
+
+    const { findAllByTestId } = render(<WorkspaceDirectory />);
+    const notes = (await findAllByTestId("workspace-dir-reach")).map((n) => n.textContent);
+
+    // The notebook keeps its own sentence — this one has no cells — and the two new ones
+    // say where they stop.
+    expect(notes.some((n) => n?.includes("no command cells in it"))).toBe(true);
+    const commands = notes.find((n) => n?.includes("Saved commands"));
+    expect(commands).toContain("not adopted");
+    expect(commands).toContain("does not put them in the picker");
+    const layout = notes.find((n) => n?.includes("Launch configurations"));
+    expect(layout).toContain("not adopted");
+    expect(layout).toContain("does not add a way to launch it");
+  });
+
+  it("shows the parser's own message for a file it could not read", async () => {
+    // Hiding it would leave whoever committed the file with nothing to go on, which is
+    // the argument the MCP row in ProjectInstructions makes about the same failure.
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(listing());
+    const { findByText, getByText } = render(<WorkspaceDirectory />);
+    expect(await findByText(/did not find expected node content at line 2 column 10/)).toBeTruthy();
+    expect(getByText("could not be read")).toBeTruthy();
+  });
+
+  it("does not offer to enable anything for a project that has no .tervin/", async () => {
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({ present: false, entries: [], problems: [], command_count: 0 }),
+    );
+    const { findByText, queryByTestId } = render(<WorkspaceDirectory />);
+    expect(await findByText(/has no .tervin\/ directory/)).toBeTruthy();
+    expect(queryByTestId("workspace-dir-enable")).toBeNull();
+  });
+
+  it("sends the fingerprint of the listing that was on screen when consent is given", async () => {
+    // The narrow window the digest closes: a file rewritten between the listing being
+    // drawn and the button being pressed would otherwise be approved by a click that
+    // was about different text.
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(listing({ digest: "abc123" }));
+    const consent = vi
+      .spyOn(api, "workspaceDirConsent")
+      .mockResolvedValue(listing({ digest: "abc123", consent: { state: "given", at: "2026-08-12T09:00:00Z" } }));
+
+    const { findByTestId } = render(<WorkspaceDirectory />);
+    fireEvent.click(await findByTestId("workspace-dir-enable"));
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(true, "abc123"));
+  });
+
+  it("says an answer is no longer in force once the files have changed", async () => {
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({ consent: { state: "stale", at: "2026-08-01T09:00:00Z" } }),
+    );
+    const { findByTestId, getAllByText } = render(<WorkspaceDirectory />);
+    expect((await findByTestId("workspace-dir-stale")).textContent).toContain(
+      "no longer covers what is above",
+    );
+    // And the rows go back to reading as not enabled, because they are.
+    expect(getAllByText("found · not enabled").length).toBe(3);
+  });
+
+  it("offers to take an answer back once it has been given", async () => {
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({ consent: { state: "given", at: "2026-08-12T09:00:00Z" } }),
+    );
+    const consent = vi.spyOn(api, "workspaceDirConsent").mockResolvedValue(listing());
+    const { findByTestId, getAllByText } = render(<WorkspaceDirectory />);
+    const withdraw = await findByTestId("workspace-dir-withdraw");
+    // Enabled, so the rows say so and the control is the way back out.
+    expect(getAllByText("enabled", { exact: true }).length).toBe(3);
+    fireEvent.click(withdraw);
+    await waitFor(() => expect(consent).toHaveBeenCalledWith(false, "d1d1d1"));
+  });
+
+  it("says on the notice rail that a project has one, and that nothing in it is enabled", async () => {
+    // What opening a project does, and the whole of it. A dialog thrown in front of
+    // someone by a repository they cloned is the thing this must not be.
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(listing());
+    await useWorkspace.getState().refreshWorkspaceDir();
+
+    const notices = useWorkspace.getState().notices;
+    expect(notices.length).toBe(1);
+    expect(notices[0]).toContain("~/Projects/thing");
+    expect(notices[0]).toContain("4 files, 3 commands");
+    expect(notices[0]).toContain("Nothing in it is enabled, and nothing has run");
+  });
+
+  it("takes the sentence back off the rail once the question is answered", async () => {
+    const read = vi.spyOn(api, "workspaceDir").mockResolvedValue(listing());
+    await useWorkspace.getState().refreshWorkspaceDir();
+    expect(useWorkspace.getState().notices.length).toBe(1);
+
+    read.mockResolvedValue(listing({ consent: { state: "given", at: "2026-08-12T09:00:00Z" } }));
+    await useWorkspace.getState().refreshWorkspaceDir();
+    // Withdrawn rather than dismissed: Tervin stops making a claim that has stopped
+    // being true, and the user has not said they read anything.
+    expect(useWorkspace.getState().notices).toEqual([]);
+    expect(useWorkspace.getState().dismissedNotices).toEqual([]);
+  });
+
+  it("takes the sentence off the rail when the panel's own control answers", async () => {
+    // The path a user actually takes, rather than two reads in a row: the sentence was
+    // raised by the listing that was on screen, and answering has to be able to take
+    // that exact sentence back down.
+    const read = vi.spyOn(api, "workspaceDir").mockResolvedValue(listing());
+    await useWorkspace.getState().refreshWorkspaceDir();
+    expect(useWorkspace.getState().notices.length).toBe(1);
+
+    const answered = listing({ consent: { state: "given", at: "2026-08-12T09:00:00Z" } });
+    vi.spyOn(api, "workspaceDirConsent").mockResolvedValue(answered);
+    read.mockResolvedValue(answered);
+    await useWorkspace.getState().answerWorkspaceDir(true);
+
+    expect(useWorkspace.getState().notices).toEqual([]);
+    expect(useWorkspace.getState().workspaceDir?.consent.state).toBe("given");
+  });
+
+  it("says nothing at all about a project with no .tervin/", async () => {
+    vi.spyOn(api, "workspaceDir").mockResolvedValue(
+      listing({ present: false, entries: [], problems: [], command_count: 0 }),
+    );
+    await useWorkspace.getState().refreshWorkspaceDir();
+    expect(useWorkspace.getState().notices).toEqual([]);
   });
 });

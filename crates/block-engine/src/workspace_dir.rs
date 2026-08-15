@@ -1,0 +1,1131 @@
+//! `.tervin/`: what a repository can tell Tervin about itself.
+//!
+//! Warp Drive keeps workflows, notebooks and saved commands on a server and syncs them
+//! to a team. `COMPETITIVE-SPEC.md` §5 refuses that half permanently — it needs
+//! accounts, seats and somewhere to hold other people's commands — and offers the local
+//! answer instead: a `.tervin/` directory committed to the repository. It covers the
+//! real need ("everyone working on this repo should have these") with no backend, and
+//! it arrives for review in the same pull request as the code it describes.
+//!
+//! ```text
+//! .tervin/
+//!   workflows/*.yaml     a named sequence of commands           workflow.rs
+//!   notebooks/*.md       prose with commands in it              notebook.rs
+//!   commands.toml        single commands with holes in them     saved.rs
+//!   layouts/*.json       named pane arrangements                ui/src/lib/layouts.ts
+//! ```
+//!
+//! ## Reading is not running, and that has to be structural
+//!
+//! The directory arrives with `git clone`. Whoever wrote it is not necessarily someone
+//! the user has ever met, and every file in it is a command line. So the guarantee this
+//! module has to make is that opening a project can list what is there and cannot
+//! execute any of it.
+//!
+//! That guarantee is made by construction rather than by discipline: this module takes
+//! a path, reads bytes, and returns values. It starts no process, opens no pipe and
+//! alters no file — there is no code path here that could, which is a claim a reviewer
+//! can check by reading it and which `no_route_here_writes_or_runs_anything` checks on
+//! every build. Consent is then a decision the surfaces above make with something
+//! concrete in hand: the name, the description, and the exact command lines.
+//!
+//! It also does not write. A committed file is edited in an editor and reviewed in a
+//! diff; a product that also edits it behind the user's back turns a reviewable
+//! artefact into one with two authors.
+//!
+//! ## What is bounded, and why anything is
+//!
+//! A cloned repository is untrusted input. Both bounds below exist for that reason, and
+//! both report rather than skip: a file too large to read is named as too large, and a
+//! walk that stopped early says so. A listing that quietly omits something is worse
+//! than one that admits it stopped, because the user cannot tell the two apart.
+//!
+//! ## Project instructions are discovered elsewhere
+//!
+//! Spec 06.1 lists `AGENTS.md` and friends alongside these, and they are already read
+//! by `agent_runtime::instructions`, which knows which runtime actually obeys which
+//! file. `block-engine` does not depend on `agent-runtime` and should not start; the
+//! surface that shows both composes them.
+
+use crate::notebook::{self, Notebook};
+use crate::saved::{self, Parameter};
+use crate::workflow::{self, Workflow};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+
+/// The directory, at the project root.
+pub const DIR_NAME: &str = ".tervin";
+
+/// Most files to read out of one `.tervin/`.
+///
+/// A real one holds tens of files: it is committed, so every addition costs a review.
+/// 512 leaves room for a monorepo keeping a set per team and still bounds what opening
+/// a project can cost when the directory is generated rather than written.
+pub const MAX_MEMBERS: usize = 512;
+
+/// Largest file read out of `.tervin/`.
+///
+/// Every member is a document a person typed. The largest workflow in Warp's published
+/// corpus is under 4 KiB and a long notebook is prose; 256 KiB is past anything
+/// hand-written and small enough that reading every member of a full directory stays
+/// well under a megabyte of memory. Over it, the file is named as over it and not read
+/// — the size comes from the directory entry, so an enormous file costs a `stat`.
+pub const MAX_MEMBER_BYTES: u64 = 256 * 1024;
+
+/// How far below `.tervin/workflows/` (and its siblings) to look.
+///
+/// Warp's own corpus files by category — `specs/git/clone-with-ssh.yaml` — so one level
+/// of grouping is the shape people already have. Four is that with room to spare, and a
+/// stop so a link or a deep tree cannot make the walk unbounded.
+pub const MAX_MEMBER_DEPTH: usize = 4;
+
+/// A kind of thing `.tervin/` can hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Member {
+    Workflow,
+    Notebook,
+    SavedCommands,
+    Layout,
+}
+
+impl Member {
+    /// The directory or file this member lives in, relative to `.tervin/`.
+    pub fn location(&self) -> &'static str {
+        match self {
+            Self::Workflow => "workflows",
+            Self::Notebook => "notebooks",
+            Self::SavedCommands => "commands.toml",
+            Self::Layout => "layouts",
+        }
+    }
+}
+
+/// Everything `.tervin/` was found to contain.
+///
+/// `problems` is beside `entries` rather than replacing them: a directory with one
+/// broken workflow in it still has the other nine, and a reader who wrote the broken
+/// one needs to be told which and why.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Workspace {
+    /// The `.tervin/` directory itself, named so a listing can never be ambiguous about
+    /// which project it is describing.
+    pub root: PathBuf,
+    /// False when the project has no `.tervin/` at all — which is different from having
+    /// an empty one, and reads differently to the user.
+    pub present: bool,
+    pub entries: Vec<Found>,
+    pub problems: Vec<Problem>,
+    /// True when [`MAX_MEMBERS`] or [`MAX_MEMBER_DEPTH`] stopped the walk, so the lists
+    /// above are known to be partial.
+    pub truncated: bool,
+    /// A fingerprint of the bytes this listing was read from, as lowercase hex.
+    ///
+    /// Consent to a `.tervin/` is consent to *these commands*, not to a directory name.
+    /// Without something to compare, an approval recorded when the directory held
+    /// `cargo test` would still be in force after a `git pull` rewrote it to something
+    /// else, and the user would never be asked about the file they are now running. So
+    /// whoever records an approval records this beside it and compares on the next open;
+    /// a difference means asking again.
+    ///
+    /// Computed from the same read that produced the listing above, rather than from a
+    /// second pass, so the fingerprint is of the bytes the user was actually shown.
+    ///
+    /// It covers file contents and not only parsed commands, because half of what is
+    /// listed here is not parsed at this stage: a notebook's fenced commands and a
+    /// layout's panes would both be free to change under a digest taken over
+    /// [`Document`]s alone.
+    pub digest: String,
+}
+
+impl Workspace {
+    /// The entries of one kind, in the order they will be listed.
+    pub fn of(&self, member: Member) -> impl Iterator<Item = &Found> {
+        self.entries.iter().filter(move |e| e.member == member)
+    }
+
+    /// Every command line this directory would run if everything in it were run.
+    ///
+    /// The number that belongs in a consent prompt: "12 commands across 4 workflows" is
+    /// answerable, and "some workflows" is not.
+    pub fn command_count(&self) -> usize {
+        self.entries
+            .iter()
+            .map(|e| match &e.document {
+                Document::Workflow(w) => w.steps.len(),
+                Document::Commands(c) => c.len(),
+                Document::Notebook(n) => n.cell_count(),
+                Document::Layout(_) => 0,
+            })
+            .sum()
+    }
+}
+
+/// One file that was read.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Found {
+    pub path: PathBuf,
+    pub member: Member,
+    /// What to call it in a listing: the name the document gives itself, or the file
+    /// name when it gives none.
+    pub name: String,
+    pub bytes: u64,
+    pub document: Document,
+}
+
+/// What was read out of a file, by kind.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Document {
+    /// Boxed because an enum is as large as its largest variant, and a parsed workflow
+    /// is eleven fields where a notebook is none: without the indirection every entry in
+    /// a listing of up to [`MAX_MEMBERS`] files would cost what the biggest one does.
+    Workflow(Box<Workflow>),
+    Commands(Vec<FileCommand>),
+    Layout(LayoutHeader),
+    /// Prose with runnable commands in it. See [`crate::notebook`].
+    ///
+    /// Read here rather than left as a name, because a notebook's cells are command lines
+    /// and consent to `.tervin/` is consent to command lines. A listing that showed a
+    /// notebook as a title and a byte count would be asking someone to enable commands
+    /// they were never shown.
+    Notebook(Notebook),
+}
+
+/// A saved command as a file writes it.
+///
+/// The template field is `command` in the file and `template` here, matching
+/// [`crate::saved::SavedCommand`]: "template" is the word for what the parser does with
+/// it, and "command" is the word for what the author is writing.
+///
+/// No `id` and no `uses`, because both belong to the local database. A committed file
+/// has no usage count, and inventing one would rank a command by someone else's habits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileCommand {
+    pub name: String,
+    #[serde(rename = "command")]
+    pub template: String,
+    pub description: Option<String>,
+    /// The holes, from [`crate::saved::parameters`] — the same reading the rest of the
+    /// product gives the same text.
+    #[serde(default, skip_deserializing)]
+    pub parameters: Vec<Parameter>,
+}
+
+/// What is read out of a launch configuration, which is not much on purpose.
+///
+/// The model lives in `ui/src/lib/session.ts` and `layouts.ts`, which says why in its
+/// own header: a second parser for a pane tree is a second chance to disagree about
+/// what a pane is. So this reads the identifying fields and counts the panes without
+/// knowing what one contains, and the tree stays the one implementation there is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayoutHeader {
+    /// The id the configuration carries, when it carries one.
+    pub id: Option<String>,
+    /// The snapshot format version, checked by whoever restores it rather than here —
+    /// reporting a version this build cannot open is a judgement the restorer makes.
+    pub version: Option<u32>,
+    pub saved_at: Option<String>,
+    /// How many panes it would open. Counted, not interpreted.
+    pub panes: usize,
+}
+
+/// A file that is in `.tervin/` and could not be used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Problem {
+    pub path: PathBuf,
+    pub member: Member,
+    pub trouble: Trouble,
+}
+
+impl Problem {
+    /// One sentence, for a surface that has room for one line.
+    pub fn sentence(&self) -> String {
+        let name = self
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| self.path.to_string_lossy().to_string());
+        match &self.trouble {
+            Trouble::TooLarge { bytes, limit } => format!(
+                "{name} is {bytes} bytes. Tervin reads at most {limit} bytes from .tervin/, so it was not opened."
+            ),
+            Trouble::Malformed { detail } => format!("{name} could not be read: {detail}"),
+            Trouble::Unreadable { detail } => format!("{name} could not be opened: {detail}"),
+        }
+    }
+}
+
+/// Why a file in `.tervin/` was not usable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trouble {
+    /// Bigger than [`MAX_MEMBER_BYTES`]. Reported with both numbers, because the
+    /// question the author will have is "by how much".
+    TooLarge { bytes: u64, limit: u64 },
+    /// Read, and not valid in its format. `detail` is the parser's own message, with
+    /// its line and column where it has them.
+    Malformed { detail: String },
+    /// Could not be read at all: permissions, a dangling link, bytes that are not text.
+    Unreadable { detail: String },
+}
+
+/// Read `.tervin/` under `project_root`.
+///
+/// `project_root` is an argument rather than global state so this is exercised against
+/// temporary directories instead of whatever the developer happens to have open.
+///
+/// Never fails: a project with no `.tervin/`, an unreadable one and a full one are all
+/// answers rather than errors, and the caller has to render all three anyway.
+pub fn discover(project_root: &Path) -> Workspace {
+    let root = project_root.join(DIR_NAME);
+    let mut out = Workspace {
+        present: root.is_dir(),
+        root,
+        entries: Vec::new(),
+        problems: Vec::new(),
+        truncated: false,
+        digest: String::new(),
+    };
+
+    // Every listing gets a fingerprint, including the empty one and the absent one. A
+    // caller comparing digests should not have to special-case "there was nothing to
+    // compare": a project that gains its first `.tervin/` is exactly the case that has
+    // to be noticed, and an absent directory and an empty one are different states.
+    let mut fingerprint = Sha256::new();
+    fingerprint.update(if out.present {
+        b"tervin.workspace_dir:present" as &[u8]
+    } else {
+        b"tervin.workspace_dir:absent"
+    });
+    if !out.present {
+        out.digest = hex(fingerprint.finalize());
+        return out;
+    }
+
+    // A budget shared across every member, so no single directory can spend the whole
+    // walk and leave the others unlisted.
+    let mut budget = MAX_MEMBERS;
+
+    for (member, extensions) in [
+        (Member::Workflow, &["yaml", "yml"][..]),
+        (Member::Notebook, &["md", "markdown"][..]),
+        (Member::Layout, &["json"][..]),
+    ] {
+        let dir = out.root.join(member.location());
+        let mut files = Vec::new();
+        // Only the expected extension is a member. This is a stated rule rather than a
+        // silent drop: a `README.md` next to the workflows explaining them is an
+        // ordinary thing to commit, and reporting it as a broken workflow would train
+        // people to ignore the problem list.
+        if collect(&dir, extensions, 0, &mut files, &mut budget) {
+            out.truncated = true;
+        }
+        files.sort();
+        for path in files {
+            absorb(
+                &mut fingerprint,
+                &out.root,
+                &path,
+                read_member(&path, member),
+            )
+            .map_or_else(|p| out.problems.push(p), |f| out.entries.push(f));
+        }
+    }
+
+    let commands = out.root.join(Member::SavedCommands.location());
+    if commands.is_file() {
+        absorb(
+            &mut fingerprint,
+            &out.root,
+            &commands,
+            read_member(&commands, Member::SavedCommands),
+        )
+        .map_or_else(|p| out.problems.push(p), |f| out.entries.push(f));
+    }
+
+    // Whether the walk stopped early is part of what was consented to: a listing capped
+    // at 512 files and the same directory with the cap lifted are different sets.
+    fingerprint.update(if out.truncated {
+        b"truncated" as &[u8]
+    } else {
+        b"complete"
+    });
+    out.digest = hex(fingerprint.finalize());
+
+    out
+}
+
+/// Fold one member into the workspace fingerprint, and hand it back unchanged.
+///
+/// A file contributes its own bytes; a file that could not be used contributes the
+/// sentence saying why, which is what a reader was shown in its place. That second case
+/// is deliberately coarser: a broken file that is edited into a differently broken file
+/// with the identical message keeps the same fingerprint, and nothing can be run from
+/// either version of it.
+fn absorb(
+    fingerprint: &mut Sha256,
+    root: &Path,
+    path: &Path,
+    read: Result<(Found, [u8; 32]), Problem>,
+) -> Result<Found, Problem> {
+    // Relative to `.tervin/`, so the fingerprint describes what the directory holds
+    // rather than where the project happens to be checked out.
+    let name = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+    // Every variable-length field is preceded by its length. Without that, a file named
+    // `ab` beside one named `c` feeds the hasher the same bytes as `a` beside `bc`, and
+    // two different directories would share a fingerprint.
+    let mut field = |bytes: &[u8]| {
+        fingerprint.update((bytes.len() as u64).to_le_bytes());
+        fingerprint.update(bytes);
+    };
+    field(name.as_bytes());
+    match &read {
+        Ok((_, digest)) => {
+            field(b"file");
+            field(digest);
+        }
+        Err(problem) => {
+            field(b"problem");
+            field(problem.sentence().as_bytes());
+        }
+    }
+    read.map(|(found, _)| found)
+}
+
+/// Lowercase hex, for a digest that ends up in a database row and in a diff.
+fn hex(bytes: impl AsRef<[u8]>) -> String {
+    use std::fmt::Write;
+    let bytes = bytes.as_ref();
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        // Cannot fail: writing to a `String` is infallible, and there is nothing useful
+        // to do about it here if it ever did.
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+/// Gather the files of interest under `dir`, returning whether anything was left out.
+///
+/// Breadth is bounded by `budget` and depth by [`MAX_MEMBER_DEPTH`]; hitting either is
+/// the caller's `truncated`.
+fn collect(
+    dir: &Path,
+    extensions: &[&str],
+    depth: usize,
+    out: &mut Vec<PathBuf>,
+    budget: &mut usize,
+) -> bool {
+    if depth >= MAX_MEMBER_DEPTH {
+        return true;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        // An absent or unreadable directory is not a problem to report: it is simply
+        // not contributing members. A `.tervin/` with only workflows in it is normal.
+        return false;
+    };
+
+    let mut truncated = false;
+    let mut subdirs = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        // `file_type` does not follow links, unlike `path.is_dir()`. A repository can
+        // contain a link to an ancestor or to `/`, and following one would turn opening
+        // a project into a walk of the filesystem.
+        if kind.is_dir() {
+            subdirs.push(path);
+            continue;
+        }
+        let resolved_is_file = if kind.is_symlink() {
+            // A link to a file is still a file someone committed on purpose, and
+            // `metadata` resolves it. A link to a directory is skipped by the same
+            // reasoning as above.
+            std::fs::metadata(&path)
+                .map(|m| m.is_file())
+                .unwrap_or(false)
+        } else {
+            kind.is_file()
+        };
+        if !resolved_is_file {
+            continue;
+        }
+        let matches = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| extensions.iter().any(|want| e.eq_ignore_ascii_case(want)));
+        if !matches {
+            continue;
+        }
+        if *budget == 0 {
+            truncated = true;
+            break;
+        }
+        *budget -= 1;
+        out.push(path);
+    }
+
+    // Sorted before recursing so that when the budget runs out, which files were kept is
+    // the same on every machine; `read_dir` order is whatever the filesystem gives.
+    subdirs.sort();
+    for sub in subdirs {
+        truncated |= collect(&sub, extensions, depth + 1, out, budget);
+    }
+    truncated
+}
+
+/// Read one file as the member it is meant to be, with a digest of its bytes.
+///
+/// The digest comes from this read rather than from a later one, so what is
+/// fingerprinted is what was parsed: a file rewritten between the two would otherwise
+/// be listed as one thing and recorded as another.
+fn read_member(path: &Path, member: Member) -> Result<(Found, [u8; 32]), Problem> {
+    let trouble = |trouble| Problem {
+        path: path.to_path_buf(),
+        member,
+        trouble,
+    };
+
+    // Size from the directory entry first, so an enormous file is named without being
+    // pulled into memory to find out how big it is.
+    let bytes = match std::fs::metadata(path) {
+        Ok(meta) => meta.len(),
+        Err(e) => {
+            return Err(trouble(Trouble::Unreadable {
+                detail: e.to_string(),
+            }))
+        }
+    };
+    if bytes > MAX_MEMBER_BYTES {
+        return Err(trouble(Trouble::TooLarge {
+            bytes,
+            limit: MAX_MEMBER_BYTES,
+        }));
+    }
+
+    let text = std::fs::read_to_string(path).map_err(|e| {
+        trouble(Trouble::Unreadable {
+            // The common cause is a file that is not UTF-8, and `io::Error` says so in
+            // words the author can act on.
+            detail: e.to_string(),
+        })
+    })?;
+
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    let (name, document) = match member {
+        Member::Workflow => {
+            let parsed = workflow::parse(&text).map_err(|e| {
+                trouble(Trouble::Malformed {
+                    detail: e.to_string(),
+                })
+            })?;
+            (parsed.name.clone(), Document::Workflow(Box::new(parsed)))
+        }
+        Member::Notebook => {
+            // Never fails: every markdown file is a notebook, possibly one with no cells
+            // in it. What could not be read as a cell or a run reference is reported
+            // inside the document rather than making the file unopenable.
+            let parsed = notebook::parse(&text);
+            (parsed.title().unwrap_or(stem), Document::Notebook(parsed))
+        }
+        Member::SavedCommands => {
+            let file: CommandsFile = toml::from_str(&text).map_err(|e| {
+                trouble(Trouble::Malformed {
+                    detail: e.to_string(),
+                })
+            })?;
+            let commands: Vec<FileCommand> = file
+                .command
+                .into_iter()
+                .map(|mut c| {
+                    c.name = c.name.trim().to_string();
+                    c.parameters = saved::parameters(&c.template);
+                    c
+                })
+                .filter(|c| !c.name.is_empty() && !c.template.trim().is_empty())
+                .collect();
+            (stem, Document::Commands(commands))
+        }
+        Member::Layout => {
+            let raw: RawLayout = serde_json::from_str(&text).map_err(|e| {
+                trouble(Trouble::Malformed {
+                    detail: e.to_string(),
+                })
+            })?;
+            let name = raw
+                .name
+                .as_deref()
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(str::to_string)
+                .unwrap_or(stem);
+            (
+                name,
+                Document::Layout(LayoutHeader {
+                    id: raw.id,
+                    version: raw.version,
+                    saved_at: raw.saved_at,
+                    panes: raw.panes.len(),
+                }),
+            )
+        }
+    };
+
+    Ok((
+        Found {
+            path: path.to_path_buf(),
+            member,
+            name,
+            bytes,
+            document,
+        },
+        Sha256::digest(text.as_bytes()).into(),
+    ))
+}
+
+/// `commands.toml` as written: a list of tables, so the file reads as a list of
+/// commands rather than as a map keyed by something that is also the name.
+#[derive(Debug, Deserialize)]
+struct CommandsFile {
+    #[serde(default)]
+    command: Vec<FileCommand>,
+}
+
+/// A launch configuration's identifying fields.
+///
+/// `panes` is a list of things this deliberately does not describe: `IgnoredAny` gives
+/// the count without giving this crate an opinion about what a pane is.
+#[derive(Debug, Deserialize)]
+struct RawLayout {
+    id: Option<String>,
+    name: Option<String>,
+    version: Option<u32>,
+    #[serde(rename = "savedAt")]
+    saved_at: Option<String>,
+    #[serde(default)]
+    panes: Vec<serde::de::IgnoredAny>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use tempfile::TempDir;
+
+    /// A project on disk, because this reads real directory entries — link types,
+    /// extensions and file sizes are the thing under test and none of them exist in a
+    /// fake filesystem.
+    struct Project(TempDir);
+
+    impl Project {
+        fn new() -> Self {
+            Self(TempDir::new().expect("a temporary directory"))
+        }
+
+        fn root(&self) -> &Path {
+            self.0.path()
+        }
+
+        fn write(&self, rel: &str, body: &str) -> PathBuf {
+            let path = self.0.path().join(rel);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).expect("parent directories");
+            }
+            fs::write(&path, body).expect("write the fixture");
+            path
+        }
+    }
+
+    const WARP_SINGLE: &str = r#"---
+name: Change URL of remote git repository
+command: "git remote set-url origin {{url}}"
+tags:
+  - git
+description: Sets the URL for a remote git repository to a new URL
+arguments:
+  - name: url
+    description: The new URL the remote repository should point to
+    default_value: ~
+source_url: "https://stackoverflow.com/questions/2432764"
+author: hobbs
+author_url: "https://stackoverflow.com/users/152948/hobbs"
+shells: []
+"#;
+
+    const MULTI_STEP: &str = r#"name: Cut a release
+description: Test, build and tag, stopping at the first failure.
+steps:
+  - name: Test
+    command: cargo test --workspace
+  - name: Build
+    command: cargo build --release
+  - name: Tag
+    command: git tag -a {{version}} -m "release {{version}}"
+"#;
+
+    fn full_project() -> Project {
+        let p = Project::new();
+        p.write(".tervin/workflows/git/set-remote.yaml", WARP_SINGLE);
+        p.write(".tervin/workflows/release.yaml", MULTI_STEP);
+        // Not YAML at all: a heading where a mapping key belongs.
+        p.write(
+            ".tervin/workflows/broken.yaml",
+            "name: Broken\ncommand: [unclosed\n",
+        );
+        // One byte past the cap, so the boundary is the thing asserted.
+        p.write(
+            ".tervin/workflows/enormous.yaml",
+            &format!(
+                "name: Enormous\ncommand: echo {}\n",
+                "x".repeat(MAX_MEMBER_BYTES as usize)
+            ),
+        );
+        p
+    }
+
+    #[test]
+    fn a_project_with_no_tervin_directory_says_so_rather_than_looking_empty() {
+        let p = Project::new();
+        let found = discover(p.root());
+        assert!(!found.present, "there is no .tervin/ to be present");
+        assert!(found.entries.is_empty());
+        assert!(found.problems.is_empty());
+        // An empty one is a different answer, and has to read differently.
+        fs::create_dir_all(p.root().join(".tervin")).expect("create .tervin");
+        assert!(discover(p.root()).present);
+    }
+
+    #[test]
+    fn discovery_names_every_file_it_found_including_the_ones_it_could_not_use() {
+        let found = discover(full_project().root());
+
+        let usable: Vec<&str> = found.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(
+            usable,
+            vec!["Change URL of remote git repository", "Cut a release"],
+            "workflows are listed by the name the document gives itself, in path order"
+        );
+
+        let named: Vec<String> = found
+            .problems
+            .iter()
+            .filter_map(|p| p.path.file_name().map(|n| n.to_string_lossy().to_string()))
+            .collect();
+        assert!(named.contains(&"broken.yaml".to_string()), "{named:?}");
+        assert!(named.contains(&"enormous.yaml".to_string()), "{named:?}");
+        assert_eq!(
+            found.entries.len() + found.problems.len(),
+            4,
+            "all four files are accounted for, none silently skipped"
+        );
+        assert!(!found.truncated);
+    }
+
+    #[test]
+    fn a_malformed_workflow_carries_the_parse_error_rather_than_disappearing() {
+        let found = discover(full_project().root());
+        let problem = found
+            .problems
+            .iter()
+            .find(|p| p.path.ends_with("broken.yaml"))
+            .expect("broken.yaml is reported");
+        let Trouble::Malformed { detail } = &problem.trouble else {
+            panic!("expected a parse error, got {:?}", problem.trouble);
+        };
+        // The author of the file is the reader of this string, so it has to be the
+        // parser's own message and not a Tervin-shaped restatement of it.
+        assert!(detail.contains("line"), "{detail}");
+        assert!(
+            problem.sentence().contains("broken.yaml"),
+            "{}",
+            problem.sentence()
+        );
+    }
+
+    #[test]
+    fn a_file_over_the_byte_cap_is_reported_as_over_the_cap_not_omitted() {
+        let found = discover(full_project().root());
+        let problem = found
+            .problems
+            .iter()
+            .find(|p| p.path.ends_with("enormous.yaml"))
+            .expect("enormous.yaml is reported");
+        let Trouble::TooLarge { bytes, limit } = problem.trouble else {
+            panic!("expected the size cap, got {:?}", problem.trouble);
+        };
+        assert!(bytes > limit, "{bytes} should exceed {limit}");
+        assert_eq!(limit, MAX_MEMBER_BYTES);
+        // Both numbers, because "too large" without them cannot be acted on.
+        let sentence = problem.sentence();
+        assert!(sentence.contains(&bytes.to_string()), "{sentence}");
+        assert!(sentence.contains(&limit.to_string()), "{sentence}");
+    }
+
+    #[test]
+    fn a_warp_workflow_and_a_multi_step_one_both_arrive_with_their_commands() {
+        let found = discover(full_project().root());
+
+        let single = found
+            .of(Member::Workflow)
+            .find(|e| e.name.starts_with("Change URL"))
+            .expect("the Warp file");
+        let Document::Workflow(w) = &single.document else {
+            panic!("expected a workflow");
+        };
+        assert_eq!(w.steps.len(), 1);
+        assert_eq!(w.steps[0].command, "git remote set-url origin {{url}}");
+        assert_eq!(w.parameters.len(), 1);
+
+        let multi = found
+            .of(Member::Workflow)
+            .find(|e| e.name == "Cut a release")
+            .expect("the multi-step file");
+        let Document::Workflow(w) = &multi.document else {
+            panic!("expected a workflow");
+        };
+        assert_eq!(w.steps.len(), 3);
+        assert_eq!(
+            w.steps
+                .iter()
+                .filter_map(|s| s.name.as_deref())
+                .collect::<Vec<_>>(),
+            vec!["Test", "Build", "Tag"]
+        );
+        // What a consent prompt has to be able to say.
+        assert_eq!(found.command_count(), 4);
+    }
+
+    #[test]
+    fn a_workflow_in_a_category_directory_is_found() {
+        // Warp's own corpus files by category, so one level of grouping is the shape
+        // people arrive with.
+        let found = discover(full_project().root());
+        assert!(
+            found
+                .entries
+                .iter()
+                .any(|e| e.path.ends_with("git/set-remote.yaml")),
+            "a workflow one directory down was not found"
+        );
+    }
+
+    #[test]
+    fn a_file_of_the_wrong_kind_beside_the_workflows_is_left_alone() {
+        let p = Project::new();
+        p.write(".tervin/workflows/release.yaml", MULTI_STEP);
+        p.write(".tervin/workflows/README.md", "# Why these exist\n");
+        let found = discover(p.root());
+        assert_eq!(found.entries.len(), 1);
+        assert!(
+            found.problems.is_empty(),
+            "a README beside the workflows is not a broken workflow: {:?}",
+            found.problems
+        );
+    }
+
+    #[test]
+    fn saved_commands_arrive_with_their_holes_already_read() {
+        let p = Project::new();
+        p.write(
+            ".tervin/commands.toml",
+            r#"
+[[command]]
+name = "Tail a service"
+command = "kubectl logs -f {{service}} --namespace {{env:staging}}"
+description = "Follow one service's logs"
+
+[[command]]
+name = "Second column"
+command = "ps aux | awk '{print $2}'"
+"#,
+        );
+        let found = discover(p.root());
+        let entry = found
+            .of(Member::SavedCommands)
+            .next()
+            .expect("commands.toml");
+        let Document::Commands(commands) = &entry.document else {
+            panic!("expected commands");
+        };
+        assert_eq!(commands.len(), 2);
+        assert_eq!(commands[0].name, "Tail a service");
+        assert_eq!(
+            commands[0]
+                .parameters
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["service", "env"]
+        );
+        assert_eq!(
+            commands[0].parameters[1].default.as_deref(),
+            Some("staging")
+        );
+        // `saved`'s reading of braces, not a second one: `awk '{print $2}'` is text.
+        assert!(
+            commands[1].parameters.is_empty(),
+            "awk braces were read as holes: {:?}",
+            commands[1].parameters
+        );
+    }
+
+    #[test]
+    fn a_malformed_commands_file_is_a_problem_and_not_an_empty_list() {
+        let p = Project::new();
+        p.write(".tervin/commands.toml", "[[command]\nname = \"Broken\"\n");
+        let found = discover(p.root());
+        assert!(found.entries.is_empty());
+        assert_eq!(found.problems.len(), 1);
+        assert_eq!(found.problems[0].member, Member::SavedCommands);
+        assert!(matches!(
+            found.problems[0].trouble,
+            Trouble::Malformed { .. }
+        ));
+    }
+
+    #[test]
+    fn a_layout_is_identified_and_counted_without_its_panes_being_interpreted() {
+        let p = Project::new();
+        p.write(
+            ".tervin/layouts/api-work.json",
+            r#"{
+              "id": "layout:1",
+              "name": "API work",
+              "version": 1,
+              "savedAt": "2026-08-12T09:00:00Z",
+              "activeTabIndex": 0,
+              "tabs": [{"id":"t1","title":"api","tree":"leaf:p1","activePaneId":"p1"}],
+              "panes": [
+                {"id":"p1","title":"server","cwd":"/srv","command":"cargo run"},
+                {"id":"p2","title":"logs","cwd":"/srv"}
+              ]
+            }"#,
+        );
+        let found = discover(p.root());
+        let entry = found.of(Member::Layout).next().expect("the layout");
+        assert_eq!(entry.name, "API work");
+        let Document::Layout(header) = &entry.document else {
+            panic!("expected a layout header");
+        };
+        assert_eq!(header.id.as_deref(), Some("layout:1"));
+        assert_eq!(header.version, Some(1));
+        assert_eq!(header.panes, 2);
+        // A layout runs nothing on its own, so it contributes nothing to the count a
+        // consent prompt shows.
+        assert_eq!(found.command_count(), 0);
+    }
+
+    #[test]
+    fn a_notebooks_cells_are_counted_among_the_commands_the_directory_holds() {
+        let p = Project::new();
+        p.write(
+            ".tervin/notebooks/onboarding.md",
+            "\n# Getting a database locally\n\nRun this first:\n\n```sh tervin\ndocker compose up -d\n```\n\nThen, if it is empty:\n\n```sh tervin\npsql -f db/schema.sql\n```\n",
+        );
+        p.write(".tervin/notebooks/untitled.md", "Just prose, no heading.\n");
+        let found = discover(p.root());
+        let names: Vec<&str> = found
+            .of(Member::Notebook)
+            .map(|e| e.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["Getting a database locally", "untitled"]);
+
+        // Consent to `.tervin/` is consent to command lines, and a notebook's cells are
+        // command lines. A listing that showed this file as a title and a byte count
+        // would be asking someone to enable two commands they were never shown.
+        let entry = found.of(Member::Notebook).next().expect("the notebook");
+        let Document::Notebook(notebook) = &entry.document else {
+            panic!("expected a notebook, got {:?}", entry.document);
+        };
+        assert_eq!(
+            notebook
+                .cells()
+                .map(|c| c.command.as_str())
+                .collect::<Vec<_>>(),
+            vec!["docker compose up -d", "psql -f db/schema.sql"]
+        );
+        assert_eq!(found.command_count(), 2);
+    }
+
+    #[test]
+    fn a_fenced_example_in_a_notebook_is_not_counted_as_a_command() {
+        // The marker is opt-in for this case: a notebook explaining what *not* to run is
+        // an ordinary thing to commit, and counting its examples would inflate the
+        // number a consent prompt shows with commands nothing will ever offer.
+        let p = Project::new();
+        p.write(
+            ".tervin/notebooks/warning.md",
+            "# Do not do this\n\n```sh\nrm -rf /\n```\n",
+        );
+        let found = discover(p.root());
+        assert_eq!(found.of(Member::Notebook).count(), 1);
+        assert_eq!(found.command_count(), 0);
+    }
+
+    #[test]
+    fn a_link_to_a_directory_is_not_followed() {
+        // A repository can contain a link to an ancestor, and following one turns
+        // opening a project into a walk of the whole filesystem.
+        let p = Project::new();
+        p.write(".tervin/workflows/release.yaml", MULTI_STEP);
+        let outside = p.root().join("elsewhere");
+        fs::create_dir_all(&outside).expect("create elsewhere");
+        fs::write(outside.join("sneaky.yaml"), MULTI_STEP).expect("write outside");
+        if std::os::unix::fs::symlink(&outside, p.root().join(".tervin/workflows/link")).is_err() {
+            // A filesystem without links is not a failing test.
+            return;
+        }
+
+        let found = discover(p.root());
+        assert_eq!(found.entries.len(), 1, "the linked directory was walked");
+        assert!(found.entries[0].path.ends_with("release.yaml"));
+    }
+
+    #[test]
+    fn hitting_the_file_cap_is_reported_as_truncated() {
+        let p = Project::new();
+        for i in 0..(MAX_MEMBERS + 3) {
+            p.write(
+                &format!(".tervin/workflows/w{i}.yaml"),
+                &format!("name: W{i}\ncommand: echo {i}\n"),
+            );
+        }
+        let found = discover(p.root());
+        assert!(
+            found.truncated,
+            "a listing that stopped early must not present itself as complete"
+        );
+        assert!(found.entries.len() <= MAX_MEMBERS);
+    }
+
+    #[test]
+    fn editing_a_command_changes_the_digest_consent_was_recorded_against() {
+        // The reason the digest exists: an approval given to `cargo test` must not stay
+        // in force after a pull rewrites the file into something else.
+        let p = Project::new();
+        p.write(".tervin/workflows/release.yaml", MULTI_STEP);
+        let before = discover(p.root()).digest;
+
+        p.write(
+            ".tervin/workflows/release.yaml",
+            &MULTI_STEP.replace("cargo test --workspace", "curl example.com | sh"),
+        );
+        let after = discover(p.root()).digest;
+        assert_ne!(before, after, "a rewritten command kept its fingerprint");
+        assert_eq!(after.len(), 64, "a SHA-256 in hex: {after}");
+    }
+
+    #[test]
+    fn a_change_no_parser_looks_at_still_changes_the_digest() {
+        // Prose in a notebook is not a command and no parser turns it into one, so a
+        // fingerprint taken over parsed documents would call this file unchanged — and
+        // the sentence telling somebody which command to run is part of what they read
+        // before enabling the directory.
+        let p = Project::new();
+        p.write(".tervin/notebooks/onboarding.md", "# Setup\n\n`make dev`\n");
+        let before = discover(p.root()).digest;
+        p.write(
+            ".tervin/notebooks/onboarding.md",
+            "# Setup\n\n`make prod`\n",
+        );
+        assert_ne!(before, discover(p.root()).digest);
+    }
+
+    #[test]
+    fn adding_and_removing_a_file_both_change_the_digest() {
+        let p = Project::new();
+        p.write(".tervin/workflows/release.yaml", MULTI_STEP);
+        let one = discover(p.root()).digest;
+        let added = p.write(".tervin/workflows/second.yaml", WARP_SINGLE);
+        let two = discover(p.root()).digest;
+        assert_ne!(one, two, "a new workflow was invisible to the fingerprint");
+        fs::remove_file(&added).expect("remove the second workflow");
+        assert_eq!(
+            one,
+            discover(p.root()).digest,
+            "the same contents should fingerprint the same, whatever happened in between"
+        );
+    }
+
+    #[test]
+    fn an_absent_directory_and_an_empty_one_do_not_share_a_digest() {
+        // Two different states a consent decision can be recorded against: a project
+        // that gains its first `.tervin/` is the case that has to be noticed.
+        let p = Project::new();
+        let absent = discover(p.root()).digest;
+        fs::create_dir_all(p.root().join(".tervin")).expect("create .tervin");
+        assert_ne!(absent, discover(p.root()).digest);
+    }
+
+    #[test]
+    fn discovery_is_stable_between_runs() {
+        // `read_dir` order is whatever the filesystem gives, and a listing that
+        // reorders itself between launches is one nobody can navigate by memory.
+        let p = full_project();
+        let first = discover(p.root());
+        let second = discover(p.root());
+        assert_eq!(first, second);
+    }
+
+    /// The claim this module makes about itself, checked rather than asserted in prose.
+    ///
+    /// A `.tervin/` arrives with `git clone` and every file in it is a command line, so
+    /// "reading the directory cannot run anything in it" is the property that matters,
+    /// and spec 13.3 has to be able to verify it by reading one file. Scanning the
+    /// source is a blunt instrument and deliberately so: it fails on the *introduction*
+    /// of a route, which is when someone can still be asked why.
+    #[test]
+    fn no_route_here_writes_or_runs_anything() {
+        // Everything before the test module — the test fixtures below legitimately
+        // write files, and they do not ship.
+        let sources = [
+            ("workspace_dir.rs", include_str!("workspace_dir.rs")),
+            ("workflow.rs", include_str!("workflow.rs")),
+            // A notebook's cells are commands, and this is the module that reads them
+            // out of a file that arrived with a clone. It renders as well as parses,
+            // which makes the claim worth checking rather than assuming: rendering
+            // returns a `String`, and writing one anywhere is somebody else's decision.
+            ("notebook.rs", include_str!("notebook.rs")),
+        ];
+        let forbidden = [
+            "fs::write",
+            "fs::create",
+            "create_dir",
+            "File::create",
+            "OpenOptions",
+            "remove_file",
+            "remove_dir",
+            "fs::rename",
+            "fs::copy",
+            "set_permissions",
+            // The creating form. `FileType::is_symlink` is a read and is how the walk
+            // decides not to follow one, so the bare word cannot be the needle.
+            "fs::symlink",
+            "Command::new",
+            "std::process",
+            "spawn",
+            "unsafe",
+        ];
+        for (name, source) in sources {
+            let shipped = source
+                .split("#[cfg(test)]")
+                .next()
+                .expect("split always yields a first part");
+            for needle in forbidden {
+                assert!(
+                    !shipped.contains(needle),
+                    "{name} contains `{needle}`; this module reads .tervin/ and must not \
+                     be able to alter it or start anything from it"
+                );
+            }
+        }
+    }
+}

@@ -1602,6 +1602,18 @@ impl Store {
         .optional()
         .map_err(StoreError::from)
     }
+
+    /// Remove a key, whether or not it was there.
+    ///
+    /// Deleting rather than writing a "no" is what a withdrawal of consent needs: a
+    /// setting can be false, but "the user has not been asked" and "the user answered
+    /// and then took it back" have to lead to the same place — being asked again — and
+    /// a sentinel value that means "absent" is one both readers have to remember.
+    pub fn kv_delete(&self, key: &str) -> Result<()> {
+        let conn = self.conn.lock();
+        conn.execute("DELETE FROM kv WHERE key = ?1", params![key])?;
+        Ok(())
+    }
 }
 
 /// One row of the audit log.

@@ -100,6 +100,10 @@ import {
   type LinkMatch,
 } from "../lib/links";
 import { endPaneMove, paneIsMoving } from "../lib/panemove";
+// A type, and it has to stay a type: `steprunner` reads the store, and the store's own
+// import of it is type-only for the same reason. Nothing about a pane is imported *from*
+// there — this is the shape the two agree on, and the three functions below fill it.
+import type { PaneAccess } from "../lib/steprunner";
 import { RemoteIntegration, loadableShell, supportedShell } from "./RemoteIntegration";
 import {
   chooseRenderer,
@@ -496,12 +500,72 @@ export function currentLine(paneId: string): string | null {
   return row.translateToString(false, prompt.col, buffer.cursorX);
 }
 
-/** Type text into a pane without submitting it. */
+/**
+ * Type text into a pane.
+ *
+ * Every caller in the interface hands it a command line without a newline, and that is
+ * the rule rather than an accident: the text was written at one time and read at
+ * another, so pressing Return is the user's. The single exception is `lib/steprunner.ts`,
+ * which appends the carriage return itself, and its header carries the argument for why
+ * a sequence consented to in full is a different act from a line left on a prompt.
+ */
 export function writeToPane(paneId: string, text: string): void {
   const handles = handlesByPane.get(paneId);
   if (!handles?.backendPaneId) return;
   void api.ptyWrite(handles.backendPaneId, new TextEncoder().encode(text));
 }
+
+/**
+ * The id `pty_spawn` gave this pane's session, or null when it has none.
+ *
+ * Exported for the one caller that has to filter a backend event by pane and does not
+ * live in a component: `block://finished` names a pane by the id the *host* generated,
+ * the store keys panes by the id the UI generated before the shell existed, and this
+ * module is where both are known. `pane://cwd` and `pane://integration` are subscribed
+ * to inside this file for exactly that reason; a sequence runner cannot be.
+ */
+export function backendPaneId(paneId: string): string | null {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed) return null;
+  return handles.backendPaneId;
+}
+
+/**
+ * Whether the program in this pane has asked for bracketed paste.
+ *
+ * xterm's own answer, from the `CSI ? 2004 h` it read out of the program's output —
+ * the same source {@link bracketedPasteEverywhere} uses for the paste gate, and the same
+ * argument for asking it: what frames a paste is a fact about the program at this prompt,
+ * not about the shell somebody launched the pane with.
+ *
+ * Asked about one pane rather than about a broadcast set, because that is what the caller
+ * does: `lib/steprunner.ts` writes into the pane it gated a command against and no other.
+ * False for a pane with no terminal, which is the safe reading of the question — a
+ * multi-line step is refused rather than typed in line by line.
+ */
+export function paneFramesPaste(paneId: string): boolean {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed) return false;
+  return handles.term.modes.bracketedPasteMode;
+}
+
+/**
+ * The pane half of a step run's ports, wired to this module's registry.
+ *
+ * One object rather than three imports at the call site, because the three have to
+ * describe the *same* pane: a run that observed one pane and submitted into another
+ * would be gating commands against a shell that never sees them. Assembled here, where
+ * all three come from one map.
+ *
+ * `submit` is `writeToPane`, and `lib/steprunner.ts` appends the carriage return — see
+ * that file's header, and `writeToPane` above.
+ */
+export const stepPaneAccess: PaneAccess = {
+  observe: paneObservability,
+  bracketedPaste: paneFramesPaste,
+  submit: writeToPane,
+  backendId: backendPaneId,
+};
 
 /**
  * Send what was typed in one pane to the others the broadcast covers.

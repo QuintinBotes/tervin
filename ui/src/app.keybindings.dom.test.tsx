@@ -376,6 +376,42 @@ describe("which bindings actually do something", () => {
     expect(pressKey(paneInput(container), "Escape")).toEqual({ reachedTarget: true });
   });
 
+  it("escape_closes_the_workflows_panel_rather_than_being_swallowed", async () => {
+    // The panel's first screen is a list with no text field in it, so Escape has
+    // nowhere else to be handled: `overlay.close` runs on `window` in capture and
+    // consumes the key, and an overlay left out of that list turns Escape into a key
+    // that does nothing at all while the terminal underneath has already given up the
+    // keyboard.
+    const { container } = await mountApp();
+    await act(async () => {
+      useWorkspace.getState().setWorkflowsOpen(true);
+    });
+    expect(container.querySelector('[data-testid="workflows-close"]')).toBeTruthy();
+
+    expect(pressKey(document.body, "Escape").reachedTarget).toBe(false);
+    expect(useWorkspace.getState().workflowsOpen).toBe(false);
+    expect(container.querySelector('[data-testid="workflows-close"]')).toBeNull();
+    // And the pane has the keyboard back, rather than Escape still being answered here.
+    expect(pressKey(paneInput(container), "Escape")).toEqual({ reachedTarget: true });
+  });
+
+  it("escape_closes_the_project_directory_panel_rather_than_being_swallowed", async () => {
+    // The same claim for the panel `.tervin/` is enabled from. It is in `overlayOpen`,
+    // so opening it takes the keyboard from the pane, and it has no keydown handler of
+    // its own — one button and a list of command lines to read before pressing it. An
+    // overlay in one list and not the other is a panel with no keyboard way out.
+    const { container } = await mountApp();
+    await act(async () => {
+      useWorkspace.getState().setWorkspaceDirOpen(true);
+    });
+    expect(container.querySelector('[aria-label="Project directory"]')).toBeTruthy();
+
+    expect(pressKey(document.body, "Escape").reachedTarget).toBe(false);
+    expect(useWorkspace.getState().workspaceDirOpen).toBe(false);
+    expect(container.querySelector('[aria-label="Project directory"]')).toBeNull();
+    expect(pressKey(paneInput(container), "Escape")).toEqual({ reachedTarget: true });
+  });
+
   it("the_send_chord_marked_component_still_sends_when_the_binding_is_moved", async () => {
     // The other kind of entry, and the one an editor would otherwise present as a
     // working row: `composer.send` is bound in the keymap and implemented nowhere near

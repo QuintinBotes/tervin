@@ -1,0 +1,1048 @@
+/**
+ * Running a sequence of commands in a pane: gate each one, submit it, wait for its
+ * Block, stop on the first that does not succeed.
+ *
+ * This is the mechanism spec 06 runs on. A workflow is a named list of command lines;
+ * the spec's exit condition is "a three-step workflow runs, produces three Blocks, and
+ * halts on the failing one", and every word of that is about *this* file rather than
+ * about the YAML. `Workflows` (06.4), `Notebook` (06.6) and the palette rows that open
+ * either (06.8) all end here, and nothing else does.
+ *
+ * ## This is the one place in the product that presses Return
+ *
+ * `SavedCommands`, `DirectoryJump`, `CommandPalette`, `FileExplorer` and a launch
+ * configuration's stored command all put text on a prompt and leave the newline to the
+ * user, and `layouts.ts` says why in its own header: the command was written at one time
+ * and read at another, so the person at the keyboard gets the last word.
+ *
+ * The precedent that allows submitting is `RemoteIntegration`, and its argument carries
+ * over exactly. Consent is given to a thing that was shown in full beforehand, because
+ * the thing cannot be read at a prompt: four kilobytes of encoded install script there,
+ * and here a sequence whose second step is meaningless until the first one has run.
+ * Typing step one and waiting for a Return, then typing step two, is not a smaller claim
+ * — it is the same sequence with the user made into its scheduler. So the consent is
+ * given to the sequence, in a surface that lists every line it will submit, and this
+ * module appends the carriage return. Nothing else in `ui/src` does.
+ *
+ * ## One step is one command, and a newline is where that stops being free
+ *
+ * A Warp `command:` is frequently several lines — `block-engine`'s `workflow.rs` keeps
+ * them as one step on purpose, because splitting them would cut a heredoc in half — and a
+ * newline written straight to a prompt is accept-line to both zsh's ZLE and readline. So
+ * the obvious write submits *several* commands, produces several Blocks, and leaves the
+ * rest queued in a tty that the run has already stopped watching. Measured, in
+ * `crates/shell-integration/tests/real_shells.rs`.
+ *
+ * What makes it one command again is the framing a paste gets: between `ESC[200~` and
+ * `ESC[201~` the same bytes land in the line editor's buffer as text, and the carriage
+ * return after them runs the whole buffer as one accept-line — one preexec, one prompt,
+ * one Block. That framing only means anything to a program that asked for it, which is
+ * why {@link StepPorts.bracketedPaste} is a question about the pane rather than an
+ * assumption about the shell: without it the markers would be typed in as literal
+ * characters, so a step that needs framing and cannot have it is refused with nothing
+ * submitted. `pasteNeedsConfirmation` in `links.ts` decides the same question the same
+ * way for a paste the user makes by hand.
+ *
+ * ## The pane has to be reporting, and that is a refusal rather than a fallback
+ *
+ * "A failed step stops the sequence" is only implementable where a step has an outcome.
+ * A pane whose prompt has gone somewhere Tervin's hook does not reach — an SSH hop to an
+ * unhooked host, `docker exec`, a nested shell — forms no Blocks and produces no exit
+ * codes, so a sequence submitted there would be a list of lines typed at a prompt with
+ * nothing watching. That is a different and much worse product than the one being asked
+ * for, so it is refused by name, with the pane's own sentence saying why. It is never
+ * degraded into "run them all and hope".
+ *
+ * ## Why `rules_evaluate` and not `command_inspect`
+ *
+ * The two are the same engine with opposite honesty. `command_inspect` marks every
+ * assessment unenforceable because nothing stands between a shell and the keys pressed
+ * at its prompt — it observes. Here Tervin genuinely decides whether the bytes are
+ * written, so `ActionContext::user` gives `enforceable: true` and a denial denies. This
+ * module is that route's first caller.
+ *
+ * A request raised is a request owed an answer: `RulesEngine::evaluate` inserts into the
+ * pending set, and a run that walks away from one leaves a row in the approvals list
+ * with nobody to answer it. Every path out of {@link startStepRun} resolves what it
+ * raised.
+ *
+ * ## Plain functions over plain values
+ *
+ * Everything the outside world provides arrives through {@link StepPorts}, for the
+ * reason `layouts.ts` and `session.ts` give about themselves: the cases that matter —
+ * a denial, a pane that closes mid-run, a Block that never arrives — are awkward to
+ * produce in a renderer and trivial to produce here. {@link livePorts} is the product's
+ * wiring, and it is the only place in this file that names a Tauri command or the store.
+ *
+ * Run state is reported into the store once per transition. Nothing here is per-frame:
+ * what a step *prints* belongs to the pane and afterwards to its Block.
+ */
+
+import * as api from "./api";
+import { describeError, useWorkspace } from "./store";
+
+/**
+ * How long a step waits for its Block before the run stops claiming to know.
+ *
+ * Nothing here kills anything. A step that has not finished by this point is still
+ * running in the pane, and the pane is where it will report. The bound exists because a
+ * Block can also never arrive at all — a hook that stopped reporting mid-run, a command
+ * sitting at a prompt of its own waiting for an answer nobody is going to type — and a
+ * wait with no bound would go on saying a sequence was in flight for the rest of the
+ * session.
+ *
+ * Ten minutes rather than a number tuned to any particular command, because the cost of
+ * being wrong is asymmetric: too short halts a sequence whose build was about to finish,
+ * while too long only delays a sentence the pane has already made obvious. A caller with
+ * a better number — a workflow file that carries one — passes `timeoutMs`.
+ */
+export const STEP_BLOCK_TIMEOUT_MS = 10 * 60 * 1000;
+
+/**
+ * How often a waiting step re-asks whether its pane is still there.
+ *
+ * A pane that closes emits nothing this module can subscribe to: its terminal is
+ * disposed and every subscription keyed to that session goes with it, so the only way to
+ * notice is to look. The look is a `Map` lookup, so the interval is not chosen for cost
+ * — two seconds is the longest a run may go on saying "running" about a pane that no
+ * longer exists before the lag is visible.
+ */
+export const PANE_CHECK_MS = 2000;
+
+/**
+ * How many times one step may be edited at the approval sheet before the run gives up.
+ *
+ * "Run edited command" resolves the request and hands back different text, which has to
+ * be gated again — and the new text can raise a new question, so this is a loop with a
+ * person in it. Eight is well past the point where anyone is still editing rather than
+ * arguing with the classifier, and it is here so that a run cannot raise pending
+ * requests without limit if something on the other side ever answers on its own.
+ */
+export const MAX_EDITS_PER_STEP = 8;
+
+/**
+ * What a terminal puts around a paste, and what a line editor reads as "this is text".
+ *
+ * DEC private mode 2004. A program that has turned it on — every zsh and every readline
+ * new enough to default it on — takes everything between these two markers into its
+ * buffer without acting on any of it, so the newlines inside a multi-line step stop being
+ * accept-line and the carriage return after `ESC[201~` runs the whole buffer once.
+ *
+ * Written here rather than taken from `term.paste`, which is xterm's own framing and
+ * would be the natural source: that path goes out through the terminal's data event, and
+ * under an active broadcast it fans the bytes out to every other pane in the set. A
+ * sequence is gated against one pane and watched in one pane, so it writes to one pane.
+ */
+const PASTE_BEGIN = "\x1b[200~";
+const PASTE_END = "\x1b[201~";
+
+/** One command a sequence will submit, with the name its author gave it. */
+export interface Step {
+  /** The step's name in the file it came from, or null for a bare command line. */
+  name: string | null;
+  command: string;
+}
+
+/**
+ * What the runner needs to know about a pane before it writes anything into it.
+ *
+ * Structurally `PaneObservability` from `components/TerminalPane`, and deliberately
+ * declared here rather than imported: `lib` does not depend on `components`, and the
+ * one place that owns both a pane's terminal and its session id is that component.
+ * `paneObservability` satisfies this by shape, which is the whole of the wiring.
+ */
+export type PaneReadiness =
+  | { kind: "observed" }
+  | { kind: "unobserved"; reason: string }
+  | { kind: "no-shell" };
+
+/**
+ * How the host answered one permission request.
+ *
+ * `result` is the host's word — `approved`, `denied`, `re_evaluate`, `unknown` — and it
+ * is typed as a string on purpose. A value this build does not recognise must be
+ * reportable rather than guessed at: the run halts and names it, which is the same rule
+ * `runtime.unclassified` follows on the event side.
+ */
+export interface ApprovalAnswer {
+  requestId: string;
+  result: string;
+  /** The text to run instead, when the answer was an edit. */
+  command: string | null;
+}
+
+/** What a step did, once its Block arrived. */
+export interface StepRecord {
+  index: number;
+  /** The command as submitted, which is not the requested one after an edit. */
+  command: string;
+  /** What the gate actually read, when an alias meant that was something else. */
+  expanded: string | null;
+  blockId: string;
+  status: api.BlockStatus;
+  exitCode: number | null;
+  /**
+   * When the command started, as the Block reports it.
+   *
+   * The Block's own timestamp rather than the moment this record was made. A caller that
+   * writes a run down — a notebook records one in a committed file — would otherwise put
+   * a time in it that is not when anything happened, and the two differ by however long
+   * the command took.
+   */
+  startedAt: string;
+}
+
+/** Where a step is between being chosen and being over. */
+export type StepPhase =
+  /** Being put to Tervin Rules. Nothing has been written into the pane. */
+  | "gating"
+  /** A question is on screen and the run is waiting for the user to answer it. */
+  | "waiting"
+  /** Submitted at the pane's prompt, waiting for the Block that closes it. */
+  | "running"
+  /** Over, for the reason in `outcome`. */
+  | "finished";
+
+/**
+ * Why a run stopped.
+ *
+ * `at` is the index of the step it stopped on. Every variant except `completed` and
+ * `refused` names one, because "the sequence failed" is not a sentence anyone can act on
+ * and "step 2 of 4, `cargo test`, exited 101" is.
+ */
+export type StepRunOutcome =
+  /** Every step ran and every Block said it succeeded. */
+  | { kind: "completed" }
+  /** Nothing was submitted at all: the pane could not report what a step did. */
+  | { kind: "refused"; reason: string }
+  /** Tervin Rules said no, or the user did. Nothing was written for this step. */
+  | { kind: "denied"; at: number; reason: string }
+  /**
+   * The step's Block did not come back as `succeeded`.
+   *
+   * `status` carries which of the four ways, because "failed" and "Tervin could not tell
+   * how it ended" are different sentences and {@link describeStepRun} writes both.
+   */
+  | { kind: "failed"; at: number; status: api.BlockStatus; exitCode: number | null }
+  /** No Block for this step arrived in time. It may still be running in the pane. */
+  | { kind: "timed_out"; at: number; afterMs: number }
+  /** A command the run did not submit finished in the pane while it was waiting. */
+  | { kind: "interrupted"; at: number; command: string }
+  /**
+   * The step is several command lines and this pane cannot take them as one.
+   *
+   * Nothing was submitted for it. `lines` is how many the shell would have run, which is
+   * the fact that makes the refusal readable rather than a rule the user has to trust.
+   */
+  | { kind: "not_one_line"; at: number; lines: number }
+  /** The pane stopped being able to report before the step could finish. */
+  | { kind: "pane_lost"; at: number; reason: string }
+  /** The run was called off. Nothing after this step was submitted. */
+  | { kind: "cancelled"; at: number }
+  /**
+   * Tervin could not establish whether the step was allowed.
+   *
+   * The gate failed, or an answer came back in a word this build does not know. Either
+   * way nothing was submitted, which is the only safe reading of "no decision".
+   */
+  | { kind: "not_decided"; at: number; reason: string };
+
+/** A sequence to run, as a caller describes it. */
+export interface StepRunRequest {
+  /** What the sequence is called, for the sentence a halt produces. */
+  name: string;
+  /** The pane every step goes to, by the id the store keys panes by. */
+  paneId: string;
+  steps: Step[];
+  /** The directory the gate reads the commands against; null falls back to the project root. */
+  cwd: string | null;
+  /** Overrides {@link STEP_BLOCK_TIMEOUT_MS} for every step in this run. */
+  timeoutMs?: number;
+}
+
+/** A run, as the store holds it and a surface would draw it. */
+export interface StepRun {
+  id: string;
+  name: string;
+  paneId: string;
+  steps: Step[];
+  /** The step in flight, or `steps.length` once the run is over. */
+  at: number;
+  phase: StepPhase;
+  /** What each finished step did, in order. */
+  done: StepRecord[];
+  /** Null while the run is still going. */
+  outcome: StepRunOutcome | null;
+}
+
+/**
+ * Everything outside this module that a run touches.
+ *
+ * Six functions, and the split is not arbitrary: the first two are a pane, the next two
+ * are Tervin Rules, and the last two are the two feeds a run has to hear from. See
+ * {@link livePorts} for what the product passes.
+ */
+export interface StepPorts {
+  /** Whether Tervin would see a command start in this pane. */
+  observe(paneId: string): PaneReadiness;
+  /**
+   * Whether the program in this pane has bracketed paste on.
+   *
+   * Asked of the pane rather than of the shell's name, because the answer belongs to
+   * whatever is reading the tty right now: an editor, a REPL, or an `ssh` to a host whose
+   * shell is older than the mode. It decides one thing — see this file's header — and it
+   * is false for a pane with no terminal at all, which is the safe reading of "cannot".
+   */
+  bracketedPaste(paneId: string): boolean;
+  /** Put text at this pane's prompt. The carriage return is the caller's. */
+  submit(paneId: string, text: string): void;
+  /** What Tervin Rules makes of a command that has not run. */
+  evaluate(command: string, cwd: string | null): Promise<api.EvaluationResult>;
+  /** Answer a request. Resolves to whether the host accepted the decision. */
+  resolve(requestId: string, outcome: Record<string, unknown>): Promise<boolean>;
+  /** Answers to permission requests as they are recorded; returns an unsubscribe. */
+  watchApprovals(handler: (answer: ApprovalAnswer) => void): () => void;
+  /**
+   * Blocks finishing in this pane; resolves to an unsubscribe.
+   *
+   * A promise, and it is load-bearing: `listen` registers a subscription over the same
+   * IPC bridge the command goes out on, so a caller that submitted without waiting for
+   * this would have a window — however short — in which the event that ends its wait
+   * has nowhere to arrive.
+   */
+  watchBlocks(
+    paneId: string,
+    handler: (block: api.BlockSummary) => void,
+  ): Promise<() => void>;
+  /** Where the run's progress is recorded. Called once per transition. */
+  report(run: StepRun): void;
+}
+
+/** The four things only the pane component can answer. */
+export interface PaneAccess {
+  /** `paneObservability` from `components/TerminalPane`. */
+  observe(paneId: string): PaneReadiness;
+  /** `paneFramesPaste` from `components/TerminalPane`, which reads xterm's own mode. */
+  bracketedPaste(paneId: string): boolean;
+  /** `writeToPane` from `components/TerminalPane`. */
+  submit(paneId: string, text: string): void;
+  /** The id `pty_spawn` gave this pane's session, which is what events name it by. */
+  backendId(paneId: string): string | null;
+}
+
+/** A run in flight. */
+export interface StepRunHandle {
+  /** The run's id, which is what the store's `stepRun` carries. */
+  id: string;
+  /**
+   * Stop after the step in flight.
+   *
+   * Never mid-step: a command already submitted is running in a shell Tervin does not
+   * control, and there is no honest way to un-submit it. What cancelling stops is the
+   * *next* submission, and a run cancelled while waiting stops waiting.
+   */
+  cancel(): void;
+  /** Settles when the run is over, whichever way it ended. */
+  outcome: Promise<StepRunOutcome>;
+}
+
+/**
+ * The product's wiring.
+ *
+ * `resolve` goes through the store rather than straight to `api.rulesResolve`, so that
+ * every decision in the product still comes from one call site and leaves one audit
+ * entry — the argument `WorkspaceActions.resolveApproval` makes about itself.
+ *
+ * `evaluate` goes through it as well, and for a reason that is not symmetry: a question
+ * raised has to reach the screen. See below.
+ */
+export function livePorts(access: PaneAccess): StepPorts {
+  return {
+    observe: access.observe,
+    bracketedPaste: access.bracketedPaste,
+    submit: access.submit,
+
+    async evaluate(command, cwd) {
+      const evaluation = await api.rulesEvaluate(command, cwd);
+      if (evaluation.decision.decision === "require_approval") {
+        // `PolicyEngine::evaluate` inserts the request into its pending set as it
+        // decides, and that is the whole of what the host does with it: the workspace
+        // learns about a new request from `permission.requested`, which is a *Thread*
+        // event, and this route has no Thread — a command a person is about to run in
+        // their own pane belongs to nobody's conversation.
+        //
+        // So without this read nothing repopulates `pendingApprovals`, the sheet is
+        // never mounted, and `waitForAnswer` — deliberately untimed, because there is a
+        // person on the other end — waits on an answer to a question that was never put
+        // to anyone. Asked of the engine rather than taken from the decision in hand, for
+        // `resolveApproval`'s reason: what is pending is the engine's set, and one read
+        // of it cannot disagree with the list the sheet is drawn from.
+        await useWorkspace.getState().refreshApprovals();
+      }
+      return evaluation;
+    },
+
+    resolve: (requestId, outcome) =>
+      useWorkspace.getState().resolveApproval(requestId, outcome),
+
+    watchApprovals(handler) {
+      // The current answer is delivered once, before anything else, and the caller
+      // filters by request id. A run subscribes in the same turn its question was
+      // raised, so what this closes is not a real race but the possibility of one:
+      // ids are unique, so an answer already recorded can only belong to some earlier
+      // request, and the filter drops it.
+      const seed = useWorkspace.getState().lastApprovalAnswer;
+      if (seed) handler(seed);
+      return useWorkspace.subscribe((state, previous) => {
+        const answer = state.lastApprovalAnswer;
+        if (answer && answer !== previous.lastApprovalAnswer) handler(answer);
+      });
+    },
+
+    watchBlocks(paneId, handler) {
+      // Read once, at subscribe time. The pane has a session — nothing subscribes
+      // before `observe` said so — and if it loses that session the subscription is
+      // dead anyway, which is what the pane check during the wait is for.
+      //
+      // The id is the *backend's*. `block://finished` names the pane `pty_spawn`
+      // created, and the store keys panes by the id the UI made before there was a
+      // shell; filtering on the wrong one matches nothing at all, for ever.
+      const backend = access.backendId(paneId);
+      return api.on<api.BlockSummary>("block://finished", (block) => {
+        if (backend !== null && block.pane_id === backend) handler(block);
+      });
+    },
+
+    report: (run) => useWorkspace.getState().noteStepRun(run),
+  };
+}
+
+/** Cancellation, shared between the driver and whatever it is currently waiting on. */
+interface RunControl {
+  cancelled: boolean;
+  /** Register a wake-up for a wait in progress. Returns an unregister. */
+  onCancel(fn: () => void): () => void;
+}
+
+/**
+ * Start a sequence.
+ *
+ * Returns as soon as the first step is put to the gate; the work is in the promise.
+ * A caller that wants to stop the run keeps the handle — there is deliberately no
+ * "cancel the current run" in the store, because a run is owned by whatever started it
+ * and a global stop button would be a second owner.
+ */
+export function startStepRun(request: StepRunRequest, ports: StepPorts): StepRunHandle {
+  const id = crypto.randomUUID();
+  const wakers = new Set<() => void>();
+  const control: RunControl = {
+    cancelled: false,
+    onCancel(fn) {
+      wakers.add(fn);
+      return () => wakers.delete(fn);
+    },
+  };
+
+  const cancel = () => {
+    control.cancelled = true;
+    // A copy, because a waker that unregisters itself while this iterates would
+    // otherwise be mutating the set being walked.
+    for (const wake of [...wakers]) wake();
+  };
+
+  return { id, cancel, outcome: drive(id, request, ports, control) };
+}
+
+/**
+ * A sentence saying where a run got to, in the words the interface uses.
+ *
+ * Here rather than in a component because both the notice rail and the surface that
+ * started the run need it, and two renderings of one outcome is how they come to differ
+ * about what happened.
+ */
+export function describeStepRun(run: StepRun): string {
+  const total = run.steps.length;
+  const outcome = run.outcome;
+  if (!outcome) return `${run.name}: ${phrase(run.phase)} ${place(run, run.at)}.`;
+
+  const at = "at" in outcome ? outcome.at : -1;
+  const where = place(run, at);
+  // Said at the end of every halt. The whole point of a sequence is that the steps after
+  // a failure do not run, and the user has to be able to see that they did not.
+  const skipped = at >= 0 ? total - at - 1 : 0;
+  const rest =
+    skipped > 0
+      ? ` The ${count(skipped, "step")} after it ` +
+        `${skipped === 1 ? "was" : "were"} not submitted.`
+      : "";
+
+  switch (outcome.kind) {
+    case "completed":
+      return `${run.name}: ${count(total, "step")} ran, and each one succeeded.`;
+    case "refused":
+      return `${run.name} was not started. ${outcome.reason}`;
+    case "denied":
+      return (
+        `${run.name} stopped before ${where}: ${outcome.reason} ` +
+        `Nothing was submitted for it.${rest}`
+      );
+    case "failed":
+      return (
+        `${run.name} stopped at ${where}: ` +
+        `${describeFailure(outcome.status, outcome.exitCode)}${rest}`
+      );
+    case "timed_out":
+      return (
+        `${run.name} stopped waiting at ${where}: no Block for it arrived within ` +
+        `${count(Math.round(outcome.afterMs / 60000), "minute")}. It may still be running ` +
+        `in the pane — nothing was killed, and nothing further was submitted.${rest}`
+      );
+    case "interrupted":
+      return (
+        `${run.name} stopped at ${where}: \`${outcome.command}\` finished in this pane and ` +
+        `the run did not submit it, so what the pane is doing is no longer this ` +
+        `sequence.${rest}`
+      );
+    case "not_one_line":
+      return (
+        `${run.name} stopped before ${where}: it is ${count(outcome.lines, "command line")}, ` +
+        `and the program in this pane has not turned bracketed paste on — so they would ` +
+        `arrive as ${count(outcome.lines, "separate command")} rather than as one step. ` +
+        `Nothing was submitted for it.${rest}`
+      );
+    case "pane_lost":
+      return `${run.name} stopped at ${where}: ${outcome.reason}${rest}`;
+    case "cancelled":
+      // Deliberately not "stopped". A step already submitted is running in a shell
+      // Tervin does not control, and saying a run was stopped would claim otherwise.
+      return (
+        `${run.name} was cancelled at ${where}. Nothing after it was submitted; ` +
+        `anything already running in the pane is still running.${rest}`
+      );
+    case "not_decided":
+      return (
+        `${run.name} stopped before ${where}: ${outcome.reason} ` +
+        `Nothing was submitted for it.${rest}`
+      );
+  }
+}
+
+/** `2 steps`, `1 step` — a count that reads as a sentence rather than as a field. */
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/** Which step, and which command it is, in the form every sentence above uses. */
+function place(run: StepRun, at: number): string {
+  const step = at >= 0 ? run.steps[at] : undefined;
+  if (!step) return "the sequence";
+  return `step ${at + 1} of ${run.steps.length}, \`${step.command}\``;
+}
+
+/** The verb for a phase, for a run that is still going. */
+function phrase(phase: StepPhase): string {
+  switch (phase) {
+    case "gating":
+      return "checking";
+    case "waiting":
+      return "waiting for permission for";
+    case "running":
+      return "running";
+    case "finished":
+      // Only reachable for a finished run with no outcome, which `drive` never
+      // produces — the two are written in the same statement.
+      return "finished at";
+  }
+}
+
+/** What a Block that did not succeed says about itself. */
+function describeFailure(status: api.BlockStatus, exitCode: number | null): string {
+  if (status === "failed") {
+    return exitCode === null ? "it failed." : `it exited ${exitCode}.`;
+  }
+  if (status === "interrupted") return "it was interrupted.";
+  // `unknown`, and `running` for a Block reported closed without one — neither is a
+  // failure and neither is a success, and saying "failed" about them would be Tervin
+  // claiming to know something it does not.
+  return "Tervin could not tell whether it succeeded, so the sequence stopped there.";
+}
+
+/** Why a pane cannot be given a sequence. */
+function refusal(readiness: PaneReadiness): string {
+  if (readiness.kind === "no-shell") {
+    return (
+      "This pane has no shell running, so there is nothing to submit a sequence to."
+    );
+  }
+  if (readiness.kind === "unobserved") {
+    return (
+      `A sequence stops on the first step that does not succeed, and this pane cannot ` +
+      `report what a step did. ${readiness.reason}`
+    );
+  }
+  return "";
+}
+
+/**
+ * How many command lines a step is, counting the way a shell would.
+ *
+ * A trailing newline is not a second command — it is how a `command:` written as a YAML
+ * block scalar ends — so it does not count. Anything above one needs the framing this
+ * file's header describes.
+ */
+function lineCount(command: string): number {
+  const body = command.endsWith("\n") ? command.slice(0, -1) : command;
+  return body.length === 0 ? 0 : body.split("\n").length;
+}
+
+/**
+ * Whether this pane would run `command` as the one command the step claims to be.
+ *
+ * `lines` comes back either way, because the caller needs it twice: to say how many
+ * commands a refusal is about, and to decide whether the write needs framing at all.
+ */
+function submittableAsOneCommand(
+  ports: StepPorts,
+  paneId: string,
+  command: string,
+): { ok: boolean; lines: number } {
+  const lines = lineCount(command);
+  return { ok: lines <= 1 || ports.bracketedPaste(paneId), lines };
+}
+
+/** Everything one run's steps share, so the driver's helpers take one argument. */
+interface RunContext {
+  request: StepRunRequest;
+  ports: StepPorts;
+  control: RunControl;
+  /** Requests this run raised and nobody has answered, by id. */
+  owed: Set<string>;
+  run: StepRun;
+  report(): void;
+}
+
+/** The driver. One step at a time, and every exit resolves what it raised. */
+async function drive(
+  id: string,
+  request: StepRunRequest,
+  ports: StepPorts,
+  control: RunControl,
+): Promise<StepRunOutcome> {
+  const timeoutMs = request.timeoutMs ?? STEP_BLOCK_TIMEOUT_MS;
+  const run: StepRun = {
+    id,
+    name: request.name,
+    paneId: request.paneId,
+    steps: request.steps,
+    at: 0,
+    phase: "gating",
+    done: [],
+    outcome: null,
+  };
+
+  const owed = new Set<string>();
+  const report = () => ports.report({ ...run, done: [...run.done] });
+  const ctx: RunContext = { request, ports, control, owed, run, report };
+
+  const finish = (outcome: StepRunOutcome): StepRunOutcome => {
+    run.outcome = outcome;
+    run.phase = "finished";
+    report();
+    return outcome;
+  };
+
+  try {
+    if (request.steps.length === 0) {
+      // A surface offering to run a sequence with no steps is a bug in the surface, and
+      // reporting it as a run that completed would hide it.
+      return finish({ kind: "refused", reason: "This sequence has no steps." });
+    }
+
+    const readiness = ports.observe(request.paneId);
+    if (readiness.kind !== "observed") {
+      return finish({ kind: "refused", reason: refusal(readiness) });
+    }
+
+    // Every step, before the first one is submitted. A sequence that ran two steps and
+    // then discovered it could not submit the third would have left the pane half way
+    // through something the user asked for as a whole; this is the same refusal one turn
+    // earlier, while "nothing was submitted" is still true of all of it. Asked again per
+    // step regardless, because an edited command can arrive with newlines in it and a
+    // program can turn the mode off between one step and the next.
+    for (let at = 0; at < request.steps.length; at++) {
+      const step = request.steps[at]!;
+      const one = submittableAsOneCommand(ports, request.paneId, step.command);
+      if (!one.ok) {
+        return finish({
+          kind: "refused",
+          reason:
+            `The program in this pane has not turned bracketed paste on, and ` +
+            `${place(run, at)} is ${count(one.lines, "command line")} — they would arrive ` +
+            `at its prompt as ${count(one.lines, "separate command")}, and a sequence ` +
+            `cannot stop at a failure it has already typed past.`,
+        });
+      }
+    }
+    report();
+
+    for (let at = 0; at < request.steps.length; at++) {
+      const step = request.steps[at]!;
+      run.at = at;
+      run.phase = "gating";
+      report();
+
+      if (control.cancelled) return finish({ kind: "cancelled", at });
+
+      // Re-asked every step rather than trusted from the top: a pane can be closed, or
+      // its prompt handed to an `ssh` that reports nothing, between one step and the
+      // next — and the next step is the one that would be typed into it.
+      const still = ports.observe(request.paneId);
+      if (still.kind !== "observed") {
+        return finish({ kind: "pane_lost", at, reason: refusal(still) });
+      }
+
+      const gate = await passGate(ctx, step.command, at);
+      if (gate.kind !== "allowed") return finish(gate.outcome);
+
+      // The command the gate allowed, which is not the one checked above when the answer
+      // was an edit — and the mode is a fact about the program at this prompt, which is
+      // free to have changed while the question was on screen.
+      const one = submittableAsOneCommand(ports, request.paneId, gate.command);
+      if (!one.ok) return finish({ kind: "not_one_line", at, lines: one.lines });
+
+      run.phase = "running";
+      report();
+
+      // Awaited before the command is submitted, so the listener is live rather than
+      // merely asked for. A step that finished between the write and the subscription
+      // landing would produce the one Block that ends this wait and have nowhere to
+      // deliver it, and the run would sit there until the timeout.
+      const wait = await beginBlockWait(
+        ports,
+        request.paneId,
+        gate.command,
+        timeoutMs,
+        control,
+      );
+      // Asked once more, because the subscription above was awaited and a run can be
+      // called off in any turn: cancelling is a promise that nothing *further* is
+      // submitted, and this is the last moment that promise can still be kept.
+      if (control.cancelled) return finish({ kind: "cancelled", at });
+      // The one carriage return in the product. See this file's header, including why a
+      // step of several lines is wrapped in the framing a paste gets: without it every
+      // newline in it is a second Return, and the run would be watching a prompt that had
+      // already gone past the step it is waiting for.
+      const submitted =
+        one.lines > 1 ? `${PASTE_BEGIN}${gate.command}${PASTE_END}\r` : `${gate.command}\r`;
+      ports.submit(request.paneId, submitted);
+      const arrived = await wait.done;
+
+      switch (arrived.kind) {
+        case "cancelled":
+          return finish({ kind: "cancelled", at });
+        case "timeout":
+          return finish({ kind: "timed_out", at, afterMs: timeoutMs });
+        case "pane_lost":
+          return finish({ kind: "pane_lost", at, reason: arrived.reason });
+        case "other":
+          return finish({ kind: "interrupted", at, command: arrived.command });
+        case "block": {
+          const block = arrived.block;
+          run.done.push({
+            index: at,
+            command: gate.command,
+            expanded: gate.expanded,
+            blockId: block.id,
+            status: block.status,
+            exitCode: block.exit_code,
+            startedAt: block.started_at,
+          });
+          // Anything other than a Block that says it succeeded stops the run. A
+          // non-zero exit is the ordinary case; `unknown` is the one worth being strict
+          // about, because carrying on would mean submitting step three on the strength
+          // of not knowing what step two did.
+          if (block.status !== "succeeded" || (block.exit_code ?? 0) !== 0) {
+            return finish({
+              kind: "failed",
+              at,
+              status: block.status,
+              exitCode: block.exit_code,
+            });
+          }
+          report();
+        }
+      }
+    }
+
+    run.at = request.steps.length;
+    return finish({ kind: "completed" });
+  } finally {
+    // Every question this run put up and nobody answered. A request left in the pending
+    // set outlives the run in the approvals list and in the sheet, where it would be a
+    // question about a sequence that is over. Denied rather than approved: the run is
+    // not going to submit it either way, and a standing approval recorded for a command
+    // nobody ran is a grant nobody asked for.
+    for (const requestId of owed) {
+      try {
+        await ports.resolve(requestId, {
+          outcome: "deny",
+          reason: `The sequence “${request.name}” ended before this was answered.`,
+        });
+      } catch {
+        // The store has already said so in the notice rail, and there is nothing left
+        // to do about it here: the run is over either way, and throwing out of a
+        // `finally` would replace the outcome the caller is waiting for with an error
+        // about tidying up.
+      }
+    }
+  }
+}
+
+/** What the gate concluded about one step. */
+type GateResult =
+  | { kind: "allowed"; command: string; expanded: string | null }
+  | { kind: "halt"; outcome: StepRunOutcome };
+
+/**
+ * Put one step to Tervin Rules, including any questions that raises.
+ *
+ * Loops because "Run edited command" is an answer that produces a different command,
+ * and a different command has to be gated rather than inherited — `RulesEngine::resolve`
+ * makes the same point about `EditAndRun` on its own side: approving `ls` and editing it
+ * to `rm -rf /` must not carry the approval across.
+ */
+async function passGate(
+  ctx: RunContext,
+  requested: string,
+  at: number,
+): Promise<GateResult> {
+  const { request, ports, control, owed, run, report } = ctx;
+  let command = requested;
+
+  for (let edits = 0; ; edits++) {
+    let evaluation: api.EvaluationResult;
+    try {
+      evaluation = await ports.evaluate(command, request.cwd);
+    } catch (e) {
+      return {
+        kind: "halt",
+        outcome: {
+          kind: "not_decided",
+          at,
+          reason: `Tervin Rules could not be asked about this step: ${describeError(e)}`,
+        },
+      };
+    }
+
+    const decision = evaluation.decision;
+    // The gate reads the alias expansion and the pane runs the line as written, which
+    // are the same command run twice through the same table — the shell at that prompt
+    // expands `deploy` the way `alias_expand` just did. Recorded rather than
+    // substituted: submitting the expansion would put text on screen nobody wrote.
+    const expanded = evaluation.expansion?.expanded ?? null;
+
+    if (decision.decision === "allow") return { kind: "allowed", command, expanded };
+
+    if (decision.decision === "deny") {
+      return { kind: "halt", outcome: { kind: "denied", at, reason: decision.reason } };
+    }
+
+    const pending = decision.request;
+    owed.add(pending.id);
+    run.phase = "waiting";
+    report();
+
+    const answer = await waitForAnswer(ports, pending.id, control);
+    if (answer === "cancelled") return { kind: "halt", outcome: { kind: "cancelled", at } };
+    owed.delete(pending.id);
+
+    if (answer.result === "approved") {
+      // Checked again between the answer and the write, because the question was on
+      // screen for as long as the user took over it and the pane could have been closed
+      // in that time.
+      const still = ports.observe(request.paneId);
+      if (still.kind !== "observed") {
+        return { kind: "halt", outcome: { kind: "pane_lost", at, reason: refusal(still) } };
+      }
+      return { kind: "allowed", command, expanded };
+    }
+
+    if (answer.result === "denied") {
+      return {
+        kind: "halt",
+        outcome: { kind: "denied", at, reason: "The permission request was denied." },
+      };
+    }
+
+    if (answer.result === "re_evaluate" && answer.command !== null) {
+      if (edits + 1 >= MAX_EDITS_PER_STEP) {
+        return {
+          kind: "halt",
+          outcome: {
+            kind: "not_decided",
+            at,
+            reason: `This step was edited ${MAX_EDITS_PER_STEP} times without being approved.`,
+          },
+        };
+      }
+      command = answer.command;
+      run.phase = "gating";
+      report();
+      continue;
+    }
+
+    // `unknown` — the engine had no such request pending, which happens when something
+    // else answered it first or the engine's set was rebuilt. Named rather than read as
+    // a denial or an approval, because it is neither.
+    return {
+      kind: "halt",
+      outcome: {
+        kind: "not_decided",
+        at,
+        reason:
+          `The permission request came back as “${answer.result}”, which is not an ` +
+          `answer this build can act on.`,
+      },
+    };
+  }
+}
+
+/**
+ * A wait that can be ended by any of several things, exactly once.
+ *
+ * The awkward case this exists for is a subscription that answers *while it is being
+ * made*: `watchApprovals` hands over the answer it already has before it returns, so the
+ * unsubscribe it is about to return does not exist yet at the moment the wait ends.
+ * Registering teardown through `whenDone` rather than after the subscribe call means such
+ * a subscription is torn down immediately, instead of being left attached to a promise
+ * that has already settled.
+ */
+interface Wait<T> {
+  /** End the wait. The first call wins and the rest are ignored. */
+  done(result: T): void;
+  /** Run this when the wait ends, or now if it already has. */
+  whenDone(cleanup: () => void): void;
+}
+
+function beginWait<T>(settle: (result: T) => void): Wait<T> {
+  const cleanups: (() => void)[] = [];
+  let settled = false;
+  return {
+    done(result) {
+      if (settled) return;
+      settled = true;
+      settle(result);
+      for (const cleanup of cleanups.splice(0)) cleanup();
+    },
+    whenDone(cleanup) {
+      if (settled) cleanup();
+      else cleanups.push(cleanup);
+    },
+  };
+}
+
+/** Wait for one request to be answered, or for the run to be called off. */
+function waitForAnswer(
+  ports: StepPorts,
+  requestId: string,
+  control: RunControl,
+): Promise<ApprovalAnswer | "cancelled"> {
+  return new Promise<ApprovalAnswer | "cancelled">((settle) => {
+    const wait = beginWait<ApprovalAnswer | "cancelled">(settle);
+    if (control.cancelled) return wait.done("cancelled");
+
+    // No timeout, deliberately. There is a person on the other end of this, and a
+    // sequence that gave up on them after a minute would be answering its own question.
+    // The pane is re-checked after the answer instead.
+    wait.whenDone(
+      ports.watchApprovals((answer) => {
+        if (answer.requestId === requestId) wait.done(answer);
+      }),
+    );
+    wait.whenDone(control.onCancel(() => wait.done("cancelled")));
+  });
+}
+
+/**
+ * Whether the Block that just finished is the step this run submitted.
+ *
+ * Trimmed on both sides for the ordinary case: the shell reports the line it ran, and
+ * this run submitted that line plus a carriage return.
+ *
+ * The second spelling is for a step of several lines, and it is a measurement rather than
+ * a courtesy. Framed as a paste, the whole step is one accept-line and produces exactly
+ * one Block in both shells — but they name it differently: zsh's `preexec` is handed the
+ * entire buffer, while bash has no preexec and its DEBUG trap fires on the first simple
+ * command in the buffer, with `__tervin_executing` suppressing the rest until the next
+ * prompt. Both are in `crates/shell-integration/tests/real_shells.rs`. Refusing the
+ * second would make the run call its own command somebody else's and halt on it, which is
+ * the exact false sentence this rule exists to stop.
+ */
+function isThisStep(reported: string, submitted: string): boolean {
+  const command = submitted.trim();
+  const seen = reported.trim();
+  if (seen === command) return true;
+  const first = command.split("\n")[0]!.trim();
+  return command.includes("\n") && seen === first;
+}
+
+/** How a wait for a step's Block ended. */
+type BlockWait =
+  | { kind: "block"; block: api.BlockSummary }
+  | { kind: "other"; command: string }
+  | { kind: "timeout" }
+  | { kind: "pane_lost"; reason: string }
+  | { kind: "cancelled" };
+
+/**
+ * Watch for the Block a submitted command produces.
+ *
+ * Started before the command is submitted, so the caller holds the promise across the
+ * write. A Block for a command this run did not submit ends the wait too: it is evidence
+ * that something else is using the pane, and submitting the next step into a prompt that
+ * is busy with someone else's work is exactly what a sequence must not do.
+ */
+async function beginBlockWait(
+  ports: StepPorts,
+  paneId: string,
+  command: string,
+  timeoutMs: number,
+  control: RunControl,
+): Promise<{ done: Promise<BlockWait> }> {
+  let wait!: Wait<BlockWait>;
+  // The executor runs before the constructor returns, so `wait` is assigned by the time
+  // anything below can reach it. A `{ done }` wrapper rather than the promise itself,
+  // because an `async` function returning a promise would flatten the two and the caller
+  // could not hold the wait across the write.
+  const done = new Promise<BlockWait>((settle) => {
+    wait = beginWait<BlockWait>(settle);
+  });
+  if (control.cancelled) {
+    wait.done({ kind: "cancelled" });
+    return { done };
+  }
+
+  wait.whenDone(
+    await ports.watchBlocks(paneId, (block) => {
+      wait.done(
+        isThisStep(block.command, command)
+          ? { kind: "block", block }
+          : { kind: "other", command: block.command },
+      );
+    }),
+  );
+
+  const timer = setTimeout(() => wait.done({ kind: "timeout" }), timeoutMs);
+  wait.whenDone(() => clearTimeout(timer));
+
+  const check = setInterval(() => {
+    const readiness = ports.observe(paneId);
+    if (readiness.kind !== "observed") {
+      wait.done({ kind: "pane_lost", reason: refusal(readiness) });
+    }
+  }, PANE_CHECK_MS);
+  wait.whenDone(() => clearInterval(check));
+
+  wait.whenDone(control.onCancel(() => wait.done({ kind: "cancelled" })));
+  return { done };
+}

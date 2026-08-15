@@ -35,10 +35,13 @@
 pub mod builder;
 pub mod model;
 pub mod nested;
+pub mod notebook;
 pub mod parse;
 pub mod query;
 pub mod saved;
 pub mod store;
+pub mod workflow;
+pub mod workspace_dir;
 
 pub use builder::{BlockBuilder, BlockEvent, PaneIntegration};
 pub use model::{
@@ -46,9 +49,14 @@ pub use model::{
     ParsedOutput, PathHit, RecentDir, TestSummary,
 };
 pub use nested::{NestedEnvironment, NestedKind};
+// Only the document itself: `Cell`, `Segment` and `RunRef` are words with other meanings
+// in a terminal, and `notebook::Cell` at a call site says which one is meant.
+pub use notebook::Notebook;
 pub use query::{BlockFilter, BlockSummary, SortOrder};
 pub use saved::{Parameter, SavedCommand};
 pub use store::{AuditRecord, FileAttribution, PromptHit, Store, StoreError};
+pub use workflow::{Step, Workflow, WorkflowError, WorkflowParameter};
+pub use workspace_dir::{Document, FileCommand, Found, Member, Problem, Trouble, Workspace};
 
 #[cfg(test)]
 mod tests {

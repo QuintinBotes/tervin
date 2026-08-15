@@ -705,8 +705,10 @@ agent is *allowed* to do.
 has exactly the two kinds that have a producer today — the project index walk and the history
 retention prune — and a row draws a count only where its source reported one, with no bar,
 no spinner and no total: neither producer can be asked how far through it is. **A workflow is
-not among them**, because spec 06 has not run and a `Workflow` variant would be a row
-describing something that cannot happen yet.
+still not among them**, and the reason changed when §4.4 was built: workflows now run, and a
+step runs in a pane, through the gate, reporting as a Block — so a task row would be a second
+and weaker account of what the pane already shows, and the sequence's own progress belongs
+where the surface that started it is.
 
 **The mode that puts all of this in one window is Mission Control**, and it is the Agents
 surface with no inspector beside it rather than a fourth design: the same two columns, at the
@@ -783,13 +785,63 @@ the natural place for it, since it is the one tool that is already talking to al
 `P2.` Warp Drive's useful half is a shared, version-controlled store of workflows, environment
 profiles, MCP servers and runbooks. Its other half is a proprietary cloud.
 
-*Specification:* `.tervin/` in the repository, committed like any other config, holding saved
-commands (already built), environment profiles, MCP servers, Tervin Rules, and layouts. A team
-shares it through git, which they already trust with everything else. Nothing is uploaded and
-no account exists.
+**The local half is now built** (`docs/v1/specs/06-workflows.md`). `.tervin/` is a directory
+committed to the repository like any other config, so a team shares it through git, which they
+already trust with everything else. Nothing is uploaded, no account exists, and the two halves
+that are not built are refused rather than deferred — they are at the bottom of this entry.
 
-**Notebooks**, a command, its output and prose, export to Markdown with the Blocks embedded,
-so it lands in a PR or a wiki rather than in a vendor's cloud.
+*Where each line of the specification now stands:*
+
+- **Consent before anything in it runs.** Built, and it is the line the rest depends on: the
+  directory arrives with `git clone` from whoever wrote it. Opening a project puts one
+  sentence on the notice rail and nothing else — no dialog, because a cloned repository must
+  not be able to interrupt someone — and the panel shows every command line in full,
+  unrendered, holes and all. The answer is recorded over a SHA-256 of the members' own bytes,
+  so a `git pull` that rewrote a workflow reads as stale and is refused exactly like never
+  having been asked. `block-engine` cannot execute or write on that path and a test fails the
+  build if a route appears; the reasoning is in `ARCHITECTURE.md` under the `.tervin/` section.
+- **Workflows.** Built. Warp's published YAML is read field for field, because it is a real
+  corpus and `mcp.json` had already set the precedent of adopting somebody else's format;
+  Tervin's own `steps:` covers the multi-step case Warp's format cannot express. Each step is
+  a command that becomes a Block, each goes through Tervin Rules on the route where a denial
+  genuinely denies, and a failed step stops the sequence and names which. A Warp file is described as "Warp format ·
+  one command" rather than "1 step", because `command:` is one command however many lines it
+  spans. That last part costs something at the prompt: a newline is a Return to both zsh and
+  readline, so a step of several lines is submitted inside bracketed-paste framing to keep it
+  one command and one Block — and in a pane whose program has not turned that mode on, the
+  sequence is refused with nothing submitted rather than typed in a line at a time.
+- **Notebooks.** Built, as ordinary markdown a person can read in their editor and a reviewer
+  can read in a diff. A fence is a cell only when its info string carries `tervin`, so a
+  repository full of example fences does not become a repository full of buttons. A recorded
+  run is a *reference* to a Block — id, time, exit code, status, command — and never its
+  output, because the file is committed and output routinely carries a token, an internal
+  hostname and somebody's home directory.
+- **Export to Markdown with the Blocks embedded.** Built, and it is the one place output is
+  written into a document. Off by default, with Tervin's own sentence placed *in the exported
+  file* saying it put the output there and that the committed notebook holds none of it,
+  because the file outlives the window that made it. A run whose Block this machine does not
+  have is named with no output rather than dropped.
+- **Saved commands in `.tervin/commands.toml`.** Discovered and listed with its command lines;
+  **not adopted**. It does not reach the saved-command picker, so a committed command is
+  readable and not yet usable from ⌘⇧S. Stated here rather than left to be found.
+- **Layouts.** Same shape: `.tervin/layouts/*.json` is listed by its identifying header — id,
+  name, version, pane count — and is **not** offered by Connections → Launch configurations,
+  which reads Tervin's own store. Rust deliberately parses no further than that header, so
+  `block-engine` never acquires a second opinion about what a pane is.
+- **Environment profiles, MCP servers and Tervin Rules in `.tervin/`.** Not built. MCP
+  discovery reads the files the ecosystem already writes (§4.2) rather than a Tervin-shaped
+  copy of them, and terminal profiles and rules policy are per-machine files today. A
+  committed rules policy in particular is a permission decision arriving from a repository,
+  which is a bigger question than a listing and is not answered by this work.
+
+**What is refused, and is not a "not yet".** Both halves belong to §5 and neither is waiting
+on effort. **There is no team sync**: no server holds a `.tervin/`, no account exists to own
+one, and the mechanism for "everyone on this repo gets these commands" is the commit. **There
+is no hosted share link** for a workflow or a notebook: export produces a file path on the
+user's own disk and the surfaces never use the words share, link, publish, upload or cloud —
+`components/export.dom.test.tsx` asserts that over the rendered text and over every title,
+label and placeholder on both panels, because a share button that produces a file path and
+calls it sharing is exactly the claim this section exists to avoid.
 
 ### 4.5 History that follows you, without a server
 `P2.` atuin's advantage over Tervin is encrypted cross-machine sync. Tervin's advantage is that
