@@ -1,3 +1,26 @@
+# Linux support — DEFERRED
+
+> **Not in v1.0. Removed from `ORDER.json` on 2026-08-16 at the owner's direction: macOS
+> only.** The spec below is kept whole rather than deleted, because the work it describes
+> is still the work, and PR #31's findings are worth more than the branch they sit on.
+>
+> Nothing here was started — the run was stopped during its survey, before any edit.
+>
+> **What this obliges the documentation to keep saying.** `README.md`'s *"'Should work on
+> Linux' is not a claim, it is a guess"* stays exactly as it is, `SECURITY.md`'s "Linux is
+> untested" stays under Known gaps, and `COMPETITIVE-SPEC.md` §1 keeps Linux in its
+> not-present list. Deferring the work does not change what is true about it, and spec 23
+> (documentation truth) must not quietly promote the platform claim while the platform
+> went unexercised.
+>
+> **The one thing worth salvaging early.** `HANDOFF.md` records that PR #31 *"found three
+> real defects before being parked, two of them unsound tests that had never tested what
+> they claimed."* Two unsound tests are a macOS problem as much as a Linux one — a test
+> that never tested its claim is wrong on every platform. Reading #31's diff for those two
+> is cheap and does not need a Linux runner.
+
+## The original spec follows.
+
 # Spec 10 — Linux support
 
 `COMPETITIVE-SPEC.md` §3.1, P1. **Windows is out of scope for v1.0** by decision.

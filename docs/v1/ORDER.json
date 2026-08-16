@@ -96,31 +96,26 @@
   },
   {
     "n": 20,
-    "file": "10-linux.md",
-    "name": "linux"
-  },
-  {
-    "n": 21,
     "file": "20-design-pass.md",
     "name": "design-pass"
   },
   {
-    "n": 22,
+    "n": 21,
     "file": "23-e2e-verification.md#visual",
     "name": "e2e-visual"
   },
   {
-    "n": 23,
+    "n": 22,
     "file": "21-new-surfaces.md",
     "name": "new-surfaces"
   },
   {
-    "n": 24,
+    "n": 23,
     "file": "12-docs-truth.md",
     "name": "docs-truth"
   },
   {
-    "n": 25,
+    "n": 24,
     "file": "13-security-sweep.md",
     "name": "security-sweep"
   }
