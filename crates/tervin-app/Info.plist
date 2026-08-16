@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Merged into the bundle's own Info.plist by the Tauri bundler, which looks for a file
+  of this name beside tauri.conf.json. It exists because there is no configuration key
+  for a url scheme in Tauri 2.11: `bundle.macOS` can name frameworks, a minimum system
+  version and an entitlements file, and nothing that becomes CFBundleURLTypes.
+
+  One scheme and one verb list. What `tervin://` may ask for is decided in
+  crates/tervin-app/src/commands.rs — two verbs, both of them nouns, everything else
+  refused by name — and this file is only how macOS learns which application to hand one
+  to. crates/tervin-app/tests/url_scheme.rs holds the two against each other, so a scheme
+  claimed here and refused there, or accepted there and unclaimed here, fails the suite.
+
+  Registration happens when LaunchServices sees the built .app: `tauri dev` bundles
+  nothing, so a `tervin://` link does not reach a development build at all. That is
+  docs/MANUAL-TEST.md §9j's first step and the reason it starts with a build.
+
+  NSServices is slice 18.5b's, and it is the same grant said a second way: the Service
+  hands its folder to the same `commands::navigation_for` a link goes through, so a
+  Service entry cannot open somewhere a `tervin://project/…` link could not.
+-->
+<plist version="1.0">
+<dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<!-- The bundle identifier, which is `identifier` in tauri.conf.json. It is
+			     what LaunchServices uses to tell two claims on one scheme apart. -->
+			<key>CFBundleURLName</key>
+			<string>dev.tervin.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>tervin</string>
+			</array>
+			<!-- Viewer, not Editor: Tervin displays what a link names and does not
+			     modify it. The role is advisory on macOS and is stated anyway, because
+			     the thing it states is the whole of this slice. -->
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+		</dict>
+	</array>
+
+	<!--
+	  "Open in Tervin", in the Services submenu.
+
+	  What this declaration buys is precise, and it is smaller than the mockup's row: an
+	  entry in the **Services submenu** of a folder's right-click menu in Finder, in the
+	  Services submenu of any application's own menu, and in the Services preference pane
+	  where a user can give it a keyboard shortcut. It is *not* a top-level item in the
+	  Finder context menu — that one is a Finder Sync app extension, which has to be
+	  code-signed with the application hosting it, and Tervin ships unsigned by decision
+	  (SECURITY.md). The row in Settings › macOS says the same thing in the same words.
+
+	  `crates/tervin-app/src/macos.rs`'s `services` module is the other half: NSMessage
+	  names a selector, and a selector with nothing answering it is a menu entry that does
+	  nothing at all. `crates/tervin-app/tests/url_scheme.rs` holds every string below
+	  against the code that answers it.
+	-->
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<!-- `default` is the only key: the string is not localised, because
+				     nothing else in Tervin is. -->
+				<key>default</key>
+				<string>Open in Tervin</string>
+			</dict>
+			<!-- The selector, without its three arguments. macOS sends
+			     `openInTervin:userData:error:` to whatever the application set as its
+			     services provider. -->
+			<key>NSMessage</key>
+			<string>openInTervin</string>
+			<!-- The application's own name, which is `productName` in tauri.conf.json.
+			     It is how the Services machinery finds the running process, or launches
+			     it. -->
+			<key>NSPortName</key>
+			<string>Tervin</string>
+			<!-- Folders, and deliberately nothing else. `public.folder` is the UTI for a
+			     browsable directory, so macOS offers the entry when every selected item
+			     is one and offers nothing otherwise.
+
+			     A file type is not listed because Tervin has nowhere to put a file: a
+			     Service here opens a *project root*, `Navigation` has no variant naming
+			     a file, and guessing at the containing directory would replace the open
+			     project on somebody's behalf. An entry that appeared for a .txt and then
+			     did nothing is the silent dead end docs/DESIGN.md rejects; no entry is
+			     the honest version of the same fact. -->
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.folder</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

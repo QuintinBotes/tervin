@@ -111,6 +111,15 @@ Nothing is adopted automatically. Discovery reads your aliases by asking your sh
 list them, and that output is parsed, never executed, so a discovered profile is
 *offered*.
 
+**A profile records a key's name, never its value.** An alias is often the only place an
+API key is written down, and a discovered profile carrying `ANTHROPIC_API_KEY=sk-…` would
+be that key copied into a config file nobody decided to write. So the name is kept, the
+value is dropped, and it is read from Tervin's own environment when the agent launches —
+the offer says which variable it did that to, because a profile that stayed quiet about it
+would look complete and then fail to authenticate. There is no vault and no Keychain
+behind this: `SECURITY.md` explains why an unsigned application storing Keychain items is
+a worse answer than the environment.
+
 ## Where a Thread works
 
 **A Thread gets a git worktree of its own.** That is what lets two agents work in one
@@ -191,6 +200,42 @@ can stop the session, but does not gate individual actions.
 
 A risk chip marked **"observed"** means Tervin classified the action but could not
 prevent it. That distinction is the whole point; nothing in the interface blurs it.
+
+### Answering from the notification banner
+
+On macOS, an agent's held action also arrives as a banner carrying **Approve**, **Deny**
+and **Open thread**, so you can answer it without bringing Tervin forward. It is the
+same gate: the same Rules classification, the same audit row, the same reading of
+whether the gate was real. Three things about it are worth knowing.
+
+It approves **for that one execution**, never for the task or the workspace — the wider
+scopes need the request's risk detail on screen, and a banner cannot show it. **Swiping
+a banner away decides nothing**: the request stays waiting, and the notice rail says so
+when you come back. And where Tervin could only observe the action, the banner reads
+**Action observed** with **Acknowledge** rather than Approve, and says on the banner
+that answering does not undo it.
+
+Only an agent's request is posted. A command you typed, or one a trigger asked for, is
+answered in the window you are already in. Delivery works from the built `Tervin.app`
+and not from `pnpm app` — Settings → macOS states that in the row.
+
+### Requiring a fingerprint on the serious ones
+
+Settings → macOS → Security and system has a switch: **Touch ID for high-risk
+approvals**. It is off, and turning it on puts a Touch ID prompt in front of any approval
+Tervin classified **High** or **Critical** — `sudo`, a force push, a production target, a
+destructive migration. It applies wherever you answer from, because the check sits in the
+one decision path the sheet, the banner and the menu bar extra all run.
+
+Nothing else changes. **Deny never asks**, so refusing an action can never be the thing
+that fails. A prompt you cancel **decides nothing**: the action does not run, no audit
+row is written, and the request is still waiting for you to answer it again. And a Mac
+that cannot ask — nothing enrolled, or biometry locked out after too many attempts —
+**refuses rather than approving**. Either way you are told where you answered from: the
+approval sheet says so in the sheet, and a press on the banner or in the menu bar extra
+puts one sentence on the notice rail, because there may be no sheet on screen to read.
+The row in Settings carries what the machine itself reported, and the switch there is how
+you turn the requirement back off.
 
 ### What the hook gate cannot do
 

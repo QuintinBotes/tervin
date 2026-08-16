@@ -218,21 +218,34 @@ fn summon_or_hide(app: &AppHandle) {
                 tracing::warn!("could not hide the window for the global hotkey: {e}");
             }
         }
-        Toggle::Summon => {
-            // Unminimise first: `show` on a minimised window puts it back in the dock's
-            // shelf rather than on screen, so the order is what makes the second press
-            // of a hotkey used to minimise actually return the window.
-            let _ = window.unminimize();
-            if let Err(e) = window.show() {
-                tracing::warn!("could not show the window for the global hotkey: {e}");
-            }
-            // Separate from `show`, and both are needed: showing a hidden window does
-            // not make Tervin the active application, so without this the window
-            // appears and the keystrokes keep going to whatever had focus.
-            if let Err(e) = window.set_focus() {
-                tracing::warn!("could not focus the window for the global hotkey: {e}");
-            }
-        }
+        Toggle::Summon => summon(app),
+    }
+}
+
+/// Put the window in front of the user.
+///
+/// Shared with the notification banner's "Open thread", which is the same request from
+/// a different keystroke: show me this in Tervin. The three calls are one unit and
+/// their order is what makes them work, which is why the two callers share them rather
+/// than each writing out the sequence.
+pub fn summon(app: &AppHandle) {
+    // No window is not an error: on macOS the application keeps running with none open,
+    // and there is nothing to raise until one exists.
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        return;
+    };
+    // Unminimise first: `show` on a minimised window puts it back in the dock's shelf
+    // rather than on screen, so the order is what makes the second press of a hotkey
+    // used to minimise actually return the window.
+    let _ = window.unminimize();
+    if let Err(e) = window.show() {
+        tracing::warn!("could not show the Tervin window: {e}");
+    }
+    // Separate from `show`, and both are needed: showing a hidden window does not make
+    // Tervin the active application, so without this the window appears and the
+    // keystrokes keep going to whatever had focus.
+    if let Err(e) = window.set_focus() {
+        tracing::warn!("could not focus the Tervin window: {e}");
     }
 }
 

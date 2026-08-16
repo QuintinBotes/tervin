@@ -210,6 +210,12 @@ pub struct Pane {
     pub modes: Vec<(PrivateMode, bool)>,
     /// Whether the alternate screen was active at the last chunk.
     pub alternate_screen: bool,
+    /// Every secure-input transition the pane reported, in order.
+    ///
+    /// The whole sequence rather than the current state, because the claim these
+    /// tests make is about a *window* — it opened once, it closed once, and it did
+    /// not open at any other point in the session.
+    pub secure_input: Vec<bool>,
     /// The child's status, once it has exited.
     pub exit: Option<Option<i32>>,
 }
@@ -255,6 +261,7 @@ impl Pane {
             chunks: Vec::new(),
             modes: Vec::new(),
             alternate_screen: false,
+            secure_input: Vec::new(),
             exit: None,
         }
     }
@@ -291,6 +298,7 @@ impl Pane {
             }
             match self.rx.recv_timeout(Duration::from_millis(200)) {
                 Ok(PtyEvent::Chunk(chunk)) => self.absorb(chunk),
+                Ok(PtyEvent::SecureInput { active, .. }) => self.secure_input.push(active),
                 // Everything the pane produced arrived before this on the same
                 // channel, so nothing is lost by stopping here.
                 Ok(PtyEvent::Exited { exit_code, .. }) => {

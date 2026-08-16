@@ -66,6 +66,36 @@ that fail validation: an installed-but-broken gate is indistinguishable from non
 **`bypassPermissions` is not offered.** A one-click way to disable every check cannot
 be reconciled with telling a user their actions are reviewable.
 
+**An approval can be answered from a notification banner, and it is the same gate.**
+Approve and Deny on the macOS banner run `commands::resolve_request` — the body of the
+call the in-app sheet makes — so there is one Rules classification, one audit row and
+one reading of `enforceable`, not a second path around them. Three properties are
+deliberate and are held by `crates/tervin-app/tests/approval_decision_path.rs`: the
+banner approves **only for that one execution**, because it has no room to describe what
+a standing grant would cover; **dismissing a banner decides nothing**, and neither does
+an action identifier this build does not recognise; and a request Tervin could only
+observe is posted as "Action observed" with "Acknowledge" rather than "Approve", saying
+on the banner that answering does not undo it. The Approve button carries macOS's
+`AuthenticationRequired`, so it is not offered on a locked screen — that is macOS's
+check on device state rather than a biometric one.
+
+**Touch ID can stand in front of a High or Critical approval, and it is off until asked
+for.** With `security.touch_id_high_risk` set — the switch in Settings › macOS — Tervin
+asks `LAContext` for a biometric confirmation before it puts such a decision through. The
+check is inside `commands::resolve_request`, not in the sheet, so the notification banner
+and the menu bar extra are not ways around it. Four properties are deliberate. It is
+**off by default**: a biometric prompt nobody asked for is hostile. **Denying is never
+gated** — requiring a fingerprint to refuse an action would make the safe answer the one
+that can fail. **A prompt that is not confirmed decides nothing**: no audit row is
+written, the action does not run, and the request stays pending to be answered again.
+And **a machine that cannot ask refuses rather than approving**, saying which of the two
+happened, because approving anyway would make the setting a claim Tervin does not honour
+on exactly the actions the claim was about. `bypassPermissions` above is the reason this
+is a gate and not a convenience: it is only worth having if it cannot be waved through.
+No test has seen the prompt — a fingerprint needs a finger — so everything around it is
+asserted by `crates/tervin-app/tests/approval_decision_path.rs` and the prompt itself is
+`docs/MANUAL-TEST.md` §9l.
+
 ## Data handling
 
 **Nothing leaves your machine that you did not attach.** Prompts and explicit
@@ -103,6 +133,23 @@ attaches it explicitly.
 
 **An error message never contains a credential.** Only the *presence* of a credential
 variable is reported, and only a config directory's path. There is a test for this.
+
+**A password typed at a prompt reaches nothing that persists.** While a pane's pty is
+reading a line it does not echo — `sudo`, `ssh`'s passphrase prompt, `read -s` — Tervin
+does not serialise or store that pane's screen, does not fan its keystrokes out to the
+other panes of a broadcast, and does not keep a paste into it in the paste-history ring.
+The signal is that pane's own line discipline: `ECHO` cleared while `ICANON` is still
+set, which is the shape `getpass(3)` uses. It is not macOS's
+`IsSecureEventInputEnabled()`, which is process-global and could not say which pane. The
+pane says it is holding one for as long as it holds it, because a capture that stops
+without saying so is a claim about a capability in reverse.
+
+Two limits, stated rather than implied. A program that reads a password in raw mode and
+draws its own masking clears `ICANON` as well, and reads here as an ordinary full-screen
+program — the claim Tervin makes is that *this read is not echoed*, which is what it
+observed, and nothing about passwords in general. And it is a gate on what Tervin
+persists, not on what the program does: a password typed into an unechoed prompt still
+goes to that program, as it must.
 
 ## Protected folders
 
@@ -156,6 +203,35 @@ same thing immediately before it builds either bundle. Every one of those reads 
 source; **nothing yet inspects a published `.app` and confirms the plugin is not in
 it**, which is the stronger claim and is not being made here. Build from source with
 `--features e2e` and you have opted into that port; nothing else turns it on.
+
+**`tervin://` links, which navigate and cannot run.** A built Tervin claims the `tervin`
+url scheme, so macOS hands it any link on that scheme — from a page in a browser, a
+message, a document — with nothing behind it but a click on text that need not say where
+it goes. The rule is one sentence: **a link may say what to look at, and may not say what
+to do.** Two verbs exist, `project` and `thread`, and both name something that already
+exists on the machine. There is no verb that runs a command, opens a pane, writes to a
+pty, starts an agent, answers a permission, or changes a setting — not refused by a check
+but absent from the type, so nothing downstream has anything to run. Everything else is
+refused by name and written to the log.
+
+Four bounds beyond the allowlist. A query string or a fragment is refused *even on the
+two verbs that are accepted*, because a parameter is the shape a link takes when it wants
+to carry an instruction. A project path is percent-decoded, refused if it holds a `..` or
+a control character, resolved through its symlinks, and then measured against the open
+project and your home directory — the same two roots `open_path` uses, with the opposite
+answer, because that command asks you about a path outside them and here there is nobody
+to ask. A `thread` id must name a Thread the workspace already holds. And a refused link
+is logged and *not* shown: a sentence on the notice rail chosen by whoever sent the link
+would be a web page writing into your workspace, so a refused link raises nothing and
+displays nothing.
+
+What an accepted link can do is worth stating too, since it is not nothing: it changes
+which project the workspace is pointed at and brings the window forward. Opening a
+project loads that directory's `.tervin/triggers.toml`, exactly as opening one from the
+palette does — a trigger's command is still not dispatched without the consent recorded
+for that directory and a Tervin Rules decision, which is the gate `.tervin/` has always
+had. `crates/tervin-app/tests/url_scheme.rs` holds all of this, including a scan of the
+code a link reaches for any call that could execute anything.
 
 **Shell integration.** Tervin injects its hook via `ZDOTDIR`, `--init-file`, and
 `vendor_conf.d`: writing only inside its own directory. **It never modifies a file you
@@ -211,6 +287,17 @@ Developer ID. What the checksum does defend is the wire and the mirror: a corrup
 substituted download between GitHub and your disk. That is the realistic threat for a
 project this size, and it is covered. Signing would add a third-party identity check, and
 that is a real thing to be missing. It is being skipped knowingly, not overlooked.
+
+**What it decides elsewhere: there is no Keychain.** Keychain item ACLs bind to the
+application's code signature. Unsigned, with an ad-hoc signature that changes on every
+rebuild, a stored item either re-prompts on every launch or becomes unreadable — so
+storing a secret there would trade a problem with a plain fix for an intermittent one
+with no explanation. Tervin holds no secret of its own and writes nothing to the
+Keychain: each agent authenticates through its own CLI, and a profile that needs a
+credential records the **variable's name** and reads its value from the environment at
+launch. SSH passphrases stay refused for a different reason — `ssh-agent` with
+`--apple-use-keychain` already owns them natively, and a second copy would only be a
+second thing worth stealing.
 
 **Never do this**, and nothing Tervin ships will ever tell you to:
 

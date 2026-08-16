@@ -642,6 +642,10 @@ fn observe(
 
     while Instant::now() < deadline {
         match rx.recv_timeout(Duration::from_millis(200)) {
+            // A pane's line discipline changing carries no bytes and no signals,
+            // which is all this file reads. `terminal-core`'s `secure_input.rs`
+            // asserts it against real programs.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Chunk(chunk)) => {
                 last_output = Instant::now();
                 observed

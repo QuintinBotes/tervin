@@ -27,6 +27,7 @@ pub mod commands;
 pub mod config_watch;
 pub mod connection_profiles;
 pub mod hotkey;
+pub mod macos;
 pub mod pane_agents;
 pub mod state;
 pub mod tasks;
@@ -35,7 +36,7 @@ pub mod trigger_capture;
 use parking_lot::RwLock;
 use shell_integration::ShellAliases;
 use std::sync::{Arc, LazyLock};
-use tauri::Emitter;
+use tauri::{Emitter, Listener, Manager};
 
 /// Cached shell aliases.
 ///
@@ -55,6 +56,590 @@ pub fn reload_aliases() -> ShellAliases {
     let loaded = ShellAliases::load();
     *ALIASES.write() = loaded.clone();
     loaded
+}
+
+/// Make the approval banner's buttons answer, and say what an answer did.
+///
+/// The whole of the wiring for slice 18.1c, and deliberately thin: everything that
+/// decides anything is in [`commands::answer_from_banner`], which runs the same
+/// `resolve_request` the approval sheet runs. What is here is the three things that
+/// need a window or an event and cannot be done from either of those places.
+///
+/// The emit is the one that would be easy to leave out. The workspace repopulates its
+/// pending set when a Thread asks for a permission and never when one stops being
+/// pending, because until now every answer came from the webview itself — so without
+/// this, approving from a banner leaves the sheet on screen still asking, and the next
+/// press of its Approve button reaches a request the engine is no longer holding.
+///
+/// A refusal to install is logged and nothing else. It is the ordinary case in
+/// development and in every test binary — a process with no application bundle has no
+/// notification centre — and Settings › macOS states it in the row rather than the
+/// workspace stating it at every launch.
+///
+/// **Off the main thread, since slice 18.4b.** macOS delivers a banner's answer to the
+/// notification delegate on the main thread, and `answer_from_banner` runs
+/// `commands::resolve_request` — which with Touch ID required waits on the sensor for up
+/// to two minutes. Deciding there would freeze every window in the process for the length
+/// of the prompt, and worse than that: LocalAuthentication needs the main run loop to
+/// present the prompt at all, so the wait would be for something that could never arrive.
+/// Same split, and the same reason, as [`refresh_menu_bar`] and [`open_link`].
+fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
+    let state = Arc::clone(state);
+    let app = app.clone();
+    let installed = macos::notify::install(Arc::new(
+        move |response: macos::notify::approval::Response| {
+            let state = Arc::clone(&state);
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                // The request id travels back out of the response rather than out of the
+                // answer, because two of the three outcomes have no answer to carry it.
+                let request_id = response.notification.clone();
+                match commands::answer_from_banner(&state, &response) {
+                    commands::BannerAnswer::Decided(answer) => {
+                        let _ = app.emit(
+                            commands::APPROVAL_RESOLVED_EVENT,
+                            serde_json::json!({
+                                "requestId": request_id,
+                                "result": answer["result"],
+                                "notice": serde_json::Value::Null,
+                            }),
+                        );
+                    }
+                    // Not a decision. The request stays pending and the sheet is what the
+                    // user is about to be looking at, so there is nothing to tell the
+                    // workspace that it does not already know.
+                    commands::BannerAnswer::Foreground => hotkey::summon(&app),
+                    commands::BannerAnswer::Ignored(why) => {
+                        let _ = app.emit(
+                            commands::APPROVAL_RESOLVED_EVENT,
+                            serde_json::json!({
+                                "requestId": request_id,
+                                "result": serde_json::Value::Null,
+                                "notice": why,
+                            }),
+                        );
+                    }
+                }
+            });
+        },
+    ));
+
+    match installed {
+        macos::notify::Installed::Ready => {
+            tracing::info!("approval banners carry Approve and Deny");
+        }
+        macos::notify::Installed::NotAttempted(why) => {
+            tracing::debug!("no approval banners: {why}")
+        }
+    }
+}
+
+/// The event `commands` emits on every Thread state change.
+///
+/// Written out here rather than imported, because the emit is a string literal beside
+/// the `thread://state` payload in `commands.rs` and there is nothing to import.
+/// `tests/menu_bar_extra.rs` holds this against that file's own text, so a renamed event
+/// is a failing test rather than a menu bar extra that quietly stops keeping up.
+const THREAD_STATE_EVENT: &str = "thread://state";
+
+/// The status item's id. One per application, and this is Tervin's.
+const MENU_BAR_EXTRA: &str = "tervin.menu-bar-extra";
+
+/// One `&` in a menu label is a mnemonic marker, and disappears.
+///
+/// muda strips a single `&` from every macOS menu title and turns `&&` back into one, so
+/// `git commit && git push` would be drawn as `git commit  git push` — a menu item that
+/// misquotes the command it is asking about, on the surface where the whole point is
+/// that the user can see what they are approving. Escaped here rather than in the model
+/// because it is an encoding detail of one toolkit, and the model is what the suite reads:
+/// a `DeckMenu` whose labels were already muda-encoded would make every assertion about
+/// them an assertion about muda.
+///
+/// `pub` because that leaves it reachable from `tests/menu_bar_extra.rs`, which is the
+/// only way this claim can be held at all — the shell operator that makes it matter is
+/// the one nothing else in the suite would notice going missing.
+pub fn menu_label(text: &str) -> String {
+    text.replace('&', "&&")
+}
+
+/// Turn the menu model into AppKit objects, deciding nothing on the way.
+///
+/// Every constructor below is a blocking round trip to the main thread, which is why
+/// [`refresh_menu_bar`] makes one hop and does the whole build inside it.
+fn menu_bar_items(
+    app: &tauri::AppHandle,
+    entries: &[macos::menu_bar::Entry],
+) -> tauri::Result<Vec<Box<dyn tauri::menu::IsMenuItem<tauri::Wry>>>> {
+    use macos::menu_bar::Entry;
+    use tauri::menu::{IsMenuItem, MenuItem, PredefinedMenuItem, Submenu};
+
+    let mut built: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
+    for entry in entries {
+        match entry {
+            Entry::Separator => built.push(Box::new(PredefinedMenuItem::separator(app)?)),
+            // Disabled, which is how macOS draws the line that heads a section. It
+            // carries no id, so pressing it cannot happen and cannot mean anything —
+            // the disabled control `docs/DESIGN.md` rejects is one that looks like an
+            // offer, and a sentence does not.
+            Entry::Statement(text) => built.push(Box::new(MenuItem::new(
+                app,
+                menu_label(text),
+                false,
+                None::<&str>,
+            )?)),
+            Entry::Item(item) if item.children.is_empty() => {
+                built.push(Box::new(MenuItem::with_id(
+                    app,
+                    item.id.clone(),
+                    menu_label(&item.label),
+                    true,
+                    // No accelerators anywhere in this menu. A chord that approved a
+                    // permission would fire whether or not the person meant to open the
+                    // menu at all.
+                    None::<&str>,
+                )?))
+            }
+            Entry::Item(item) => {
+                let children = menu_bar_items(app, &item.children)?;
+                let refs: Vec<&dyn IsMenuItem<tauri::Wry>> =
+                    children.iter().map(|c| c.as_ref()).collect();
+                built.push(Box::new(Submenu::with_id_and_items(
+                    app,
+                    item.id.clone(),
+                    menu_label(&item.label),
+                    true,
+                    &refs,
+                )?));
+            }
+        }
+    }
+    Ok(built)
+}
+
+fn menu_bar_menu(
+    app: &tauri::AppHandle,
+    model: &macos::menu_bar::DeckMenu,
+) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    let items = menu_bar_items(app, &model.entries)?;
+    let refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> =
+        items.iter().map(|i| i.as_ref()).collect();
+    tauri::menu::Menu::with_items(app, &refs)
+}
+
+/// What the menu bar extra last said, so it is only rebuilt when that changes.
+type LastMenu = Arc<RwLock<Option<macos::menu_bar::DeckMenu>>>;
+
+/// Bring the menu bar extra up to date, from wherever the news arrived.
+///
+/// Two halves on two threads, and the split is what keeps a mouse hover off the window's
+/// own thread. Reading the model takes the workspace database's lock, which some other
+/// query may be holding — a full-text search, a retention prune — and doing that on the
+/// main thread would freeze the whole application for as long as it lasted, on nothing
+/// worse than the pointer crossing the status item. Building the menu is the opposite: an
+/// `NSMenu` can only be created on the main thread, and Tauri makes every constructor a
+/// blocking round trip to it, so that half hops once and does all of its work inside the
+/// hop rather than twenty times over.
+///
+/// The comparison in between is not an optimisation. `setMenu:` replaces the menu AppKit
+/// may be tracking at that moment, so a rebuild that changed nothing would be a menu
+/// closing under the user's cursor for no reason at all.
+fn refresh_menu_bar(
+    app: &tauri::AppHandle,
+    tray: &tauri::tray::TrayIcon,
+    state: &Arc<state::AppState>,
+    last: &LastMenu,
+) {
+    let target = app.clone();
+    let tray = tray.clone();
+    let state = Arc::clone(state);
+    let last = Arc::clone(last);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let model = macos::menu_bar::deck_menu_for(&state);
+        if last.read().as_ref() == Some(&model) {
+            return;
+        }
+
+        let building = target.clone();
+        // Dropped rather than logged when the loop is gone: the only failure this can
+        // have is that there is no application left to draw a menu in. The lock is taken
+        // again on the far side rather than held across the hop — two refreshes racing
+        // build the same menu twice, which costs a few objects and cannot be wrong.
+        let _ = target.run_on_main_thread(move || match menu_bar_menu(&building, &model) {
+            Ok(menu) => match tray.set_menu(Some(menu)) {
+                Ok(()) => *last.write() = Some(model),
+                Err(e) => tracing::warn!("could not replace the menu bar extra's menu: {e}"),
+            },
+            Err(e) => tracing::warn!("could not build the menu bar extra's menu: {e}"),
+        });
+    });
+}
+
+/// Carry out what a menu item meant, on a thread that is not the one drawing the screen.
+///
+/// [`macos::menu_bar::answer`] runs the decision — through `commands::resolve_request`,
+/// the approval sheet's own body — and everything else here is the three things that need
+/// a window, an async runtime, or an event.
+///
+/// **The hop is the load-bearing part.** Tauri delivers a menu press to every global menu
+/// listener from inside the event-loop callback, which on macOS is the main thread, and
+/// `answer` blocks: with Touch ID required it waits on the sensor for up to two minutes,
+/// and it writes an audit row to SQLite even without one. Answering there would stop the
+/// whole application painting for the length of a biometric prompt — and LocalAuthentication
+/// needs the main run loop to *present* that prompt, so it would be a freeze waiting for
+/// something that could never appear. `commands::rules_resolve` was made `async` for this
+/// exact reason; the two surfaces outside the webview have to arrange it themselves.
+///
+/// What stays on the calling thread is [`macos::menu_bar::action_for`], which is pure and
+/// touches nothing: one handler is called for every menu in the application, so the
+/// ordinary case — an item that is not Tervin's — must not cost a thread hop.
+fn handle_menu_bar_item(
+    app: &tauri::AppHandle,
+    tray: &tauri::tray::TrayIcon,
+    state: &Arc<state::AppState>,
+    last: &LastMenu,
+    item: &str,
+) {
+    use macos::menu_bar::{MenuAction, MenuAnswer};
+
+    if matches!(macos::menu_bar::action_for(item), MenuAction::Elsewhere) {
+        // The window menu, or another application menu entirely. Nothing to do and
+        // nothing to say.
+        return;
+    }
+
+    let app = app.clone();
+    let tray = tray.clone();
+    let state = Arc::clone(state);
+    let last = Arc::clone(last);
+    let item = item.to_string();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        match macos::menu_bar::answer(&state, &item) {
+            // Refused above, and answered again here because the match is exhaustive: a
+            // variant added to `MenuAnswer` should be a compile error in this file.
+            MenuAnswer::Elsewhere => return,
+            MenuAnswer::Open => {
+                hotkey::summon(&app);
+                return;
+            }
+            MenuAnswer::Decided { request, answer } => {
+                let _ = app.emit(
+                    commands::APPROVAL_RESOLVED_EVENT,
+                    serde_json::json!({
+                        "requestId": request,
+                        "result": answer["result"],
+                        "notice": serde_json::Value::Null,
+                    }),
+                );
+            }
+            // The sensor did not confirm, or could not be asked. Nothing was decided and
+            // the request is still pending, so this carries a sentence and no result —
+            // the same payload the banner's own refusal sends, and the reason the window
+            // says anything at all about a press taken where it could not see it.
+            MenuAnswer::Ignored { request, why } => {
+                let _ = app.emit(
+                    commands::APPROVAL_RESOLVED_EVENT,
+                    serde_json::json!({
+                        "requestId": request,
+                        "result": serde_json::Value::Null,
+                        "notice": why,
+                    }),
+                );
+            }
+            MenuAnswer::Stop(thread_id) => {
+                let app = app.clone();
+                let state = Arc::clone(&state);
+                tauri::async_runtime::spawn(async move {
+                    // The command the Deck's own Stop button calls, not a copy of it: it
+                    // shuts the session down, drops the Thread's grants, and decides what
+                    // happens to the worktree it was working in.
+                    match commands::thread_stop(app.state(), thread_id).await {
+                        Ok(commands::WorktreeOutcome::Kept { path, reason, .. }) => {
+                            // The one outcome that leaves something on disk for the user
+                            // to deal with. `state.notice` rather than a banner because
+                            // it is not urgent and it must not be lost: the agent's
+                            // uncommitted work is still there whenever they next look.
+                            state.notice(format!(
+                                "A stopped Thread's worktree was kept at {path}: {reason}"
+                            ));
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            tracing::warn!(
+                                "could not stop a Thread from the menu bar: {}",
+                                e.message
+                            )
+                        }
+                    }
+                });
+            }
+            MenuAnswer::Stale { request, why } => {
+                tracing::info!("the menu bar extra was out of date: {why}");
+                // Only when the item was about a permission. The window has a place to
+                // put that sentence and a reason to hear it — its own sheet may still be
+                // asking the question somebody else answered.
+                if let Some(request) = request {
+                    let _ = app.emit(
+                        commands::APPROVAL_RESOLVED_EVENT,
+                        serde_json::json!({
+                            "requestId": request,
+                            "result": serde_json::Value::Null,
+                            "notice": why,
+                        }),
+                    );
+                }
+            }
+        }
+
+        // Whatever just happened, the menu is now wrong: the request has been answered,
+        // or the Thread is on its way out. Rebuilt here rather than left to the next
+        // hover because an answered request must not still be offered — and for a Thread
+        // this races its own shutdown, which is why `answer` refuses a second Stop rather
+        // than relying on the item having gone.
+        refresh_menu_bar(&app, &tray, &state, &last);
+    });
+}
+
+/// Put a compact Deck in the menu bar, and make its answers the real ones.
+///
+/// Slice 18.3. The menu itself is [`macos::menu_bar`]; this is the wiring, and the only
+/// decisions in it are about *when* to rebuild.
+///
+/// **Three signals, and each covers what the others cannot.** Hovering the icon is the
+/// just-in-time one: the pointer has to reach the status item before it can open the
+/// menu, and macOS delivers `mouseEntered:` first — so a menu opened with the mouse is
+/// built from state that is at most one event loop turn old. It cannot be the only
+/// signal, because a permission can arrive while the pointer is already sitting on the
+/// icon, and because the menu bar can be reached from the keyboard. So `thread://state`
+/// and `rules://resolved` rebuild it as well: the first is what the Deck's own waiting
+/// count follows, and the second is every answer taken somewhere this window could not
+/// see. What none of the three cover is an answer taken in the sheet, which emits
+/// nothing — the hover catches that one, and it is the reason there is a hover signal at
+/// all rather than only the two events.
+///
+/// A refusal to install is logged and nothing else, for the reason
+/// [`install_approval_banner`] gives: it is what happens on a platform with no status
+/// bar, and Settings › macOS states it in the row rather than the workspace stating it
+/// at every launch.
+fn install_menu_bar_extra(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
+    let model = macos::menu_bar::deck_menu_for(state);
+    let menu = match menu_bar_menu(app, &model) {
+        Ok(menu) => menu,
+        Err(e) => {
+            tracing::warn!("no menu bar extra: its menu could not be built: {e}");
+            return;
+        }
+    };
+
+    let built = tauri::tray::TrayIconBuilder::with_id(MENU_BAR_EXTRA)
+        .icon(tauri::image::Image::new(
+            macos::menu_bar::mark_rgba(),
+            macos::menu_bar::MARK_WIDTH,
+            macos::menu_bar::MARK_HEIGHT,
+        ))
+        // The mark is drawn in whatever colour the menu bar is using, which is what
+        // makes it legible in a light bar, a dark one, and under a desktop tint.
+        .icon_as_template(true)
+        // Deliberately no title beside it. A count there would be a second opinion about
+        // the number the Dock badge already carries, in the one place a user cannot
+        // dismiss it.
+        .tooltip("Tervin")
+        .menu(&menu)
+        .build(app);
+
+    let tray = match built {
+        Ok(tray) => tray,
+        Err(e) => {
+            tracing::warn!("no menu bar extra: the status item could not be created: {e}");
+            return;
+        }
+    };
+
+    let last: LastMenu = Arc::new(RwLock::new(Some(model)));
+
+    let pressed_tray = tray.clone();
+    let pressed_state = Arc::clone(state);
+    let pressed_last = Arc::clone(&last);
+    tray.on_menu_event(move |app, event| {
+        handle_menu_bar_item(
+            app,
+            &pressed_tray,
+            &pressed_state,
+            &pressed_last,
+            event.id.as_ref(),
+        );
+    });
+
+    let hover_state = Arc::clone(state);
+    let hover_last = Arc::clone(&last);
+    tray.on_tray_icon_event(move |tray, event| {
+        if matches!(event, tauri::tray::TrayIconEvent::Enter { .. }) {
+            refresh_menu_bar(tray.app_handle(), tray, &hover_state, &hover_last);
+        }
+    });
+
+    for signal in [THREAD_STATE_EVENT, commands::APPROVAL_RESOLVED_EVENT] {
+        let tray = tray.clone();
+        let state = Arc::clone(state);
+        let last = Arc::clone(&last);
+        let listening = app.clone();
+        app.listen(signal, move |_| {
+            refresh_menu_bar(&listening, &tray, &state, &last);
+        });
+    }
+
+    tracing::info!("the menu bar extra lists what is waiting");
+}
+
+/// The urls in a run event, and nothing else the loop is told about.
+///
+/// `RunEvent::Opened` is how a `tervin://` link reaches this process: macOS delivers it
+/// to the application delegate and Tauri forwards it here, whether Tervin was already
+/// running or was launched by the click. The url is taken as its own string rather than
+/// held as a `Url`, because everything downstream is `crate::commands::link_for`, which
+/// takes text — a parser handed an already-parsed value would be asserting about
+/// whatever parsed it.
+#[cfg(target_os = "macos")]
+fn opened_urls(event: &tauri::RunEvent) -> Vec<String> {
+    match event {
+        tauri::RunEvent::Opened { urls } => urls.iter().map(|url| url.to_string()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The same question where nothing delivers one.
+///
+/// `RunEvent::Opened` exists only on macOS, iOS and Android, so on any other platform
+/// this is not "no links arrived" but "there is no such event" — and the caller's loop
+/// stays one shape rather than gaining a `cfg` around it.
+#[cfg(not(target_os = "macos"))]
+fn opened_urls(_event: &tauri::RunEvent) -> Vec<String> {
+    Vec::new()
+}
+
+/// Act on a `tervin://` link, or write down why it was not acted on.
+///
+/// Slice 18.5a, and the whole of what a link can cause. Every decision is in
+/// [`commands::navigation_for`]; what is here is the three things that need a window, an
+/// event, or a thread that is not the one drawing the screen.
+///
+/// **Off the main thread.** Deciding means canonicalising a path and reading a row of
+/// the workspace database, and the event loop this arrives on is what draws every window
+/// in the process — a link naming a directory on a sleeping network volume would freeze
+/// the application for as long as the filesystem took to answer. Same split, and the
+/// same reason, as [`refresh_menu_bar`].
+///
+/// **A refusal is logged and nothing else.** Not a notice on the rail: the rail is
+/// Tervin's own voice, and a sentence there chosen by whatever sent the link would be a
+/// web page writing into the workspace. It does not raise the window either, so a page
+/// that guesses at paths cannot use the guesses to make Tervin flash. What the user sees
+/// is nothing at all, which is what "the link did not work" should look like; `TERVIN_LOG`
+/// has the reason, and `docs/MANUAL-TEST.md` §9j is how it gets read.
+fn open_link(app: &tauri::AppHandle, state: &Arc<state::AppState>, url: String) {
+    let app = app.clone();
+    let state = Arc::clone(state);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let navigation = match commands::navigation_for(&state, &url) {
+            Ok(navigation) => navigation,
+            Err(refusal) => {
+                tracing::warn!(
+                    "a {}:// link was refused ({}): {}",
+                    commands::URL_SCHEME,
+                    refusal.code,
+                    refusal.reason
+                );
+                return;
+            }
+        };
+
+        // Exhaustive on purpose. A third variant of `Navigation` would fail to compile
+        // here, which is where a reader should be made to think about what a link is now
+        // able to cause.
+        let payload = match &navigation {
+            commands::Navigation::Project { path } => {
+                // The host's half of opening a project, and the same call the palette's
+                // own chooser makes. What it does not do is repaint: the surfaces
+                // describing a project are the window's, which is what the event below
+                // is for.
+                let opened = commands::open_project(&state, path);
+                tracing::info!("a {}:// link opened {opened}", commands::URL_SCHEME);
+                serde_json::json!({ "kind": "project", "path": opened })
+            }
+            commands::Navigation::Thread { id } => {
+                // Nothing to do on this side: a Thread's timeline is a surface, and the
+                // host does not have one. The Thread is known to exist — that is what
+                // `navigation_for` checked — so the event is the whole of what happens
+                // here, and `App.tsx` loads the conversation out of the event store and
+                // brings the Agents surface up when it arrives. Deliberately not a
+                // resume: a Thread whose session has ended stays ended, and a link that
+                // restarted an agent would be a web page starting a process.
+                tracing::info!(
+                    "a {}:// link asked for the Thread {}",
+                    commands::URL_SCHEME,
+                    id.as_str()
+                );
+                serde_json::json!({ "kind": "thread", "threadId": id.as_str() })
+            }
+        };
+
+        // Dropped rather than logged when there is no window: the only failure an emit
+        // has is that there is nothing left to tell.
+        let _ = app.emit(commands::LINK_OPENED_EVENT, payload);
+        // Last, so the window comes forward to a workspace that has already been told.
+        hotkey::summon(&app);
+    });
+}
+
+/// Answer "Open in Tervin" in the Services submenu.
+///
+/// Slice 18.5b, and thinner than it looks: the folder Finder was pointing at becomes the
+/// `tervin://project/…` link that names it, and that link goes to [`open_link`] — the
+/// same function, on the same thread, with the same refusals, that a link typed into a
+/// browser reaches. Which is the whole point of building it this way. A Service cannot
+/// open a directory outside the open project and the home directory, cannot follow a
+/// symlink out of them, and cannot name anything that is not a directory, because none of
+/// those decisions are taken here; they are taken in `commands::navigation_for`, once.
+///
+/// A refusal is a line in `TERVIN_LOG` and nothing on screen, which is
+/// [`open_link`]'s rule and is kept rather than relaxed. The temptation to relax it is
+/// real — unlike a link, a Service invocation *is* a gesture the user made, so there
+/// would be somebody to tell — but a service provider reports a failure by writing to an
+/// out-parameter before it returns, and by then nothing has been decided: the deciding is
+/// off this thread on purpose. What could be shown instead is a notice chosen before the
+/// answer is known, which is worse than silence. Settings › macOS states it, and
+/// docs/MANUAL-TEST.md §9k is where somebody reads the log.
+///
+/// A refusal to install is logged and nothing else, for the reason
+/// [`install_approval_banner`] gives: a process with no application bundle is the
+/// ordinary case in development and in every test binary, and macOS reads no `NSServices`
+/// for one.
+fn install_services_menu(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
+    let state = Arc::clone(state);
+    let app = app.clone();
+    let installed = macos::services::install(Arc::new(move |paths: Vec<std::path::PathBuf>| {
+        match macos::services::requested(&paths) {
+            macos::services::Requested::Open { link } => open_link(&app, &state, link),
+            // Not a failure of anything: no folder, or more than one, and neither is a
+            // question Tervin gets to answer by picking. The sentence says which.
+            macos::services::Requested::Nothing(why) => {
+                tracing::info!("\"{}\" did nothing: {why}", macos::services::MENU_ITEM)
+            }
+        }
+    }));
+
+    match installed {
+        macos::services::Installed::Ready => {
+            tracing::info!(
+                "\"{}\" answers from the Services submenu",
+                macos::services::MENU_ITEM
+            );
+        }
+        macos::services::Installed::NotAttempted(why) => {
+            tracing::debug!("no Services entry: {why}")
+        }
+    }
 }
 
 /// Build and run the desktop application.
@@ -110,10 +695,14 @@ pub fn run() -> anyhow::Result<()> {
     // that can reach the window only exists once Tauri has one.
     let watch_state = Arc::clone(&state);
     let hotkey_state = Arc::clone(&state);
+    let banner_state = Arc::clone(&state);
+    let menu_bar_state = Arc::clone(&state);
     let task_state = Arc::clone(&state);
     let supervisor_state = Arc::clone(&state);
+    let link_state = Arc::clone(&state);
+    let services_state = Arc::clone(&state);
 
-    builder
+    let app = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         // The plugin is what owns the OS-level hotkey manager; it registers nothing on
@@ -129,6 +718,22 @@ pub fn run() -> anyhow::Result<()> {
             // the moment Tervin is up rather than from the first paint of the webview.
             // A profile that never set one — every fresh profile — registers nothing.
             hotkey::restore(&handle, &hotkey_state);
+
+            // Beside it for the same reason: the buttons on an approval banner have to
+            // be registered with macOS before the first banner is posted, and an agent
+            // can ask for permission before the webview has finished mounting.
+            install_approval_banner(&handle, &banner_state);
+
+            // And beside that: the menu bar extra is the surface that answers a
+            // permission when the window is not on screen, so it has to be there before
+            // the window has been anywhere.
+            install_menu_bar_extra(&handle, &menu_bar_state);
+
+            // And beside those two: a service message can be the launch that started
+            // this process — somebody chose "Open in Tervin" with Tervin not running —
+            // and macOS sends it as soon as the application finishes launching. A
+            // provider set later than that is a first invocation that opens nothing.
+            install_services_menu(&handle, &services_state);
 
             // Registered here rather than beside `Terminals::connect`, because there is
             // nowhere to send the news until Tauri has a handle. A window that lost its
@@ -254,6 +859,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::settings_set,
             commands::color_scheme_set,
             commands::system_appearance,
+            commands::macos_status,
+            commands::dock_badge_set,
             commands::hotkey_status,
             commands::hotkey_set,
             commands::scrollback_save,
@@ -301,6 +908,21 @@ pub fn run() -> anyhow::Result<()> {
             commands::ssh_probe,
             commands::ssh_key_status,
         ])
-        .run(tauri::generate_context!())
-        .map_err(|e| anyhow::anyhow!("failed to start Tervin: {e}"))
+        // Built rather than run, so the event loop's own events can be answered. There
+        // is exactly one Tervin answers — a `tervin://` link — and it cannot be reached
+        // any other way: `RunEvent` is delivered to this callback and to nothing else,
+        // and it is not a window event, so no `Listener` registered in `setup` would
+        // ever see it.
+        .build(tauri::generate_context!())
+        .map_err(|e| anyhow::anyhow!("failed to start Tervin: {e}"))?;
+
+    app.run(move |app, event| {
+        for url in opened_urls(&event) {
+            open_link(app, &link_state, url);
+        }
+    });
+
+    // Not reached on macOS, where the event loop above ends the process rather than
+    // returning. Written out because `run` is typed as though it returns.
+    Ok(())
 }

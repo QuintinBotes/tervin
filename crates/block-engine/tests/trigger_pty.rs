@@ -52,6 +52,10 @@ fn run(script: &str, triggers: &CompiledTriggers) -> (Vec<TriggerHit>, Vec<u8>) 
 
     while Instant::now() < deadline {
         match rx.recv_timeout(Duration::from_millis(250)) {
+            // A pane's line discipline changing carries no bytes, and bytes are
+            // what a trigger matches on. `terminal-core`'s `secure_input.rs` is
+            // where the transition itself is asserted.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Chunk(chunk)) => {
                 raw.extend_from_slice(&chunk.bytes);
                 // Fed one chunk at a time, exactly as a pane would: the point is that

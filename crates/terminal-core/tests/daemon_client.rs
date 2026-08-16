@@ -200,6 +200,10 @@ fn closing_a_pane_through_the_client_ends_the_child_and_the_sink_is_told() {
         PtyEvent::Chunk(chunk) => sink_output
             .lock()
             .push_str(&String::from_utf8_lossy(&chunk.bytes)),
+        // Collected by neither of this file's fixtures: what they assert is that
+        // output and an exit status survive the socket. `secure_input.rs` asserts
+        // that a transition does too, over this same client.
+        PtyEvent::SecureInput { .. } => {}
         PtyEvent::Exited { exit_code, .. } => *sink_exit.lock() = Some(exit_code),
     });
 
@@ -412,6 +416,10 @@ fn a_daemon_that_goes_away_leaves_writes_failing_rather_than_appearing_to_succee
         PtyEvent::Chunk(chunk) => sink_output
             .lock()
             .push_str(&String::from_utf8_lossy(&chunk.bytes)),
+        // Collected by neither of this file's fixtures: what they assert is that
+        // output and an exit status survive the socket. `secure_input.rs` asserts
+        // that a transition does too, over this same client.
+        PtyEvent::SecureInput { .. } => {}
         PtyEvent::Exited { exit_code, .. } => *sink_exit.lock() = Some(exit_code),
     });
 

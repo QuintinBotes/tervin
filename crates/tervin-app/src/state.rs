@@ -16,7 +16,7 @@ use serde::Serialize;
 use session_manager::TerminalProfileConfig;
 use shell_integration::completion::{self, CompletionError, ShellCompletions, UndrivableShell};
 use shell_integration::HelpParsing;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -892,6 +892,18 @@ pub struct AppState {
     /// registry may not be here at all. See [`Terminals`].
     pub terminals: Terminals,
     pub panes: RwLock<HashMap<PaneId, PaneState>>,
+    /// Panes reading input they do not echo — a `sudo` prompt, `ssh`, `read -s`.
+    ///
+    /// Reported by the pty's own termios watcher; see `terminal_core::PtyEvent`. A set
+    /// of the panes holding one rather than a flag on [`PaneState`], because the
+    /// question is asked by callers that have no pane record to hand — a scrollback
+    /// write names a pane it is about to persist the screen of — and because the answer
+    /// for a pane not in it is the same as for a pane that has never existed.
+    ///
+    /// Not part of [`PaneState`] for one more reason worth stating: this outlives
+    /// nothing. It is cleared when the pane exits, and a pane that has gone is reading
+    /// nothing.
+    secure_input: RwLock<HashSet<PaneId>>,
     pub store: Arc<Store>,
     pub git: GitService,
     /// Project file index, backing `@path` completion and file search.
@@ -1153,6 +1165,7 @@ impl AppState {
         let state = Arc::new(Self {
             terminals,
             panes: RwLock::new(HashMap::new()),
+            secure_input: RwLock::new(HashSet::new()),
             store,
             git: GitService::new(),
             files: FileIndex::new(),
@@ -1229,6 +1242,30 @@ impl AppState {
             .flatten()
             .and_then(|v| v.parse().ok())
             .unwrap_or(DEFAULT_RETENTION_DAYS)
+    }
+
+    /// Record that a pane started, or stopped, reading input it does not echo.
+    ///
+    /// Returns whether this changed the answer, so a caller can announce a transition
+    /// without keeping a second copy of the state to compare against. The pty already
+    /// reports edges only; this makes the host's own record idempotent as well, which
+    /// matters on the daemon path — an attach is told the state of a pane already
+    /// holding one, and that arrival is not a new edge.
+    pub fn set_secure_input(&self, pane_id: &PaneId, active: bool) -> bool {
+        let mut held = self.secure_input.write();
+        if active {
+            held.insert(pane_id.clone())
+        } else {
+            held.remove(pane_id)
+        }
+    }
+
+    /// Whether this pane is reading input it does not echo.
+    ///
+    /// The question every gate in this crate asks before it persists a pane's screen or
+    /// hands its keystrokes to anything else.
+    pub fn is_secure_input(&self, pane_id: &PaneId) -> bool {
+        self.secure_input.read().contains(pane_id)
     }
 
     /// The permission arbiter, for adapters registered after startup.
@@ -1940,6 +1977,19 @@ impl PermissionArbiter for TervinArbiter {
                     serde_json::to_string(&request.risk).ok().as_deref(),
                     Some(&reason),
                 );
+                // The one notification that is a question. An agent stopped waiting on
+                // a person is the product's central object, and until slice 18.1c it
+                // was visible only while Tervin was on screen — the case a permission
+                // request is least likely to be in.
+                //
+                // No focus check, unlike a long command: whether a banner is presented
+                // while Tervin is frontmost is macOS's own decision, and the sheet is
+                // already up in that case. Posted from here rather than from the two
+                // other routes into the pending set on purpose, and the capability row
+                // says so: a command the user typed and a trigger's held command are
+                // both answered in a window that is already open.
+                let _ =
+                    crate::macos::notify::post(&crate::macos::notify::approval::banner(&request));
                 ArbiterDecision::Deny { reason }
             }
         }

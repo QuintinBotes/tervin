@@ -51,7 +51,11 @@ use tervin_core::PaneId;
 /// daemon that keeps running while the app misreads its frames produces a pane
 /// that looks live and is not, which is the one failure this whole subsystem
 /// exists to avoid.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// 2 adds [`ControlMessage::SecureInput`]. An older daemon never sends one, so an
+/// app that kept talking to it would gate nothing while a pane read a password and
+/// have no way to know — a security gate missing in silence, which is worse than a
+/// refusal that says the daemon is from another build.
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// A frame carrying one [`PtyChunk`] of output, daemon to app.
 const KIND_OUTPUT: u8 = 1;
@@ -152,6 +156,19 @@ pub enum ControlMessage {
         pane_id: PaneId,
         exit_code: Option<i32>,
     },
+    /// The pane started, or stopped, reading input it does not echo.
+    ///
+    /// A control message rather than a bit on each output frame, and the reason is
+    /// the same one [`ControlMessage::Replayed`] gives: the claim is about a moment,
+    /// said once, and it is not a fact about any particular bytes. The daemon's own
+    /// watcher reads it off the master's termios — see `PtyEvent::SecureInput` — and
+    /// a pane whose fd lives in the daemon process is one this side could not read
+    /// for itself, which is why it travels here at all.
+    ///
+    /// Sent to every subscriber on the transition, and again to a client that
+    /// attaches while a pane is holding one, because the state is what decides
+    /// whether that client may persist the pane's screen or fan its keystrokes out.
+    SecureInput { pane_id: PaneId, active: bool },
     /// Where a pane's replay ends: everything sent for that pane before this is
     /// output the daemon buffered, and everything after it is live.
     ///
@@ -262,6 +279,7 @@ pub fn control_name(control: &ControlMessage) -> &'static str {
         ControlMessage::List => "list",
         ControlMessage::Panes { .. } => "panes",
         ControlMessage::Exited { .. } => "exited",
+        ControlMessage::SecureInput { .. } => "secure_input",
         ControlMessage::Replayed { .. } => "replayed",
         ControlMessage::Refused { .. } => "refused",
     }

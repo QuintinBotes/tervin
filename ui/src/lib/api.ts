@@ -1081,6 +1081,21 @@ export interface SupervisorLost {
   reason: string;
 }
 
+/**
+ * `pane://secure-input`: this pane started, or stopped, reading input it does not echo.
+ *
+ * A `sudo` prompt, `ssh` asking for a passphrase, `read -s`. The host reads it off the
+ * pty master's line discipline, which is the only place the answer exists — the window
+ * cannot see it, and for a daemon-supervised pane the fd is not even in this process.
+ *
+ * The id is the backend's, as on `pane://exited`, so the listener lives with the pane
+ * component that knows both ids.
+ */
+export interface PaneSecureInput {
+  paneId: string;
+  active: boolean;
+}
+
 export const ptyWrite = (paneId: string, data: Uint8Array) =>
   invoke<void>("pty_write", { paneId, data: Array.from(data) });
 
@@ -1402,6 +1417,28 @@ export const rulesResolve = (requestId: string, outcome: Record<string, unknown>
     requestId,
     outcome,
   });
+
+/**
+ * A permission was answered somewhere the workspace could not see it happen.
+ *
+ * Arrives on `rules://resolved` from the macOS notification banner, which carries
+ * Approve and Deny and runs the same `rules_resolve` path this module's own button
+ * does. The workspace re-reads its pending set when a Thread *asks* for a permission
+ * and never learned when one stopped being pending, because until that banner existed
+ * every answer came from here — so without this the sheet stays on screen asking a
+ * question that has already been answered.
+ *
+ * `result` is null when nothing was decided, which is the honest case rather than the
+ * exceptional one: dismissing a banner is not answering it, and `notice` is then the
+ * sentence saying so.
+ */
+export interface ApprovalResolved {
+  requestId: string;
+  result: string | null;
+  notice: string | null;
+}
+
+export const APPROVAL_RESOLVED_EVENT = "rules://resolved";
 
 export const auditRecent = (limit: number) =>
   invoke<AuditRecord[]>("audit_recent", { limit });
@@ -1853,13 +1890,21 @@ export const workspaceDelete = (id: string) => invoke<void>("workspace_delete", 
  *
  * `program` is stored alongside it so a load cannot hand a local shell's output to what
  * is now an SSH session.
+ *
+ * `paneId` is a second and different id — the backend's, naming the live pty this body
+ * was serialised from — and it is here so the host can refuse. A pane reading input it
+ * does not echo has a password on its screen, and the host declines to store that screen
+ * whatever the window believed when it serialised it. Null for a pane with no session,
+ * which has also never run anything. Rejection is the answer, not silence: this returns
+ * a rejected promise carrying the reason.
  */
 export const scrollbackSave = (
   paneKey: string,
+  paneId: string | null,
   program: string | null,
   cwd: string | null,
   body: string,
-) => invoke<void>("scrollback_save", { paneKey, program, cwd, body });
+) => invoke<void>("scrollback_save", { paneKey, paneId, program, cwd, body });
 
 /** Load a pane's saved history. Null when none was saved, or the program differs. */
 export const scrollbackLoad = (paneKey: string, program: string | null) =>
@@ -1894,6 +1939,60 @@ export const THEME_CHANGED_EVENT = "tauri://theme-changed";
  * leaves the user's chosen theme alone, which is the only honest reading of it.
  */
 export const systemAppearance = () => invoke<SystemAppearance>("system_appearance");
+
+/**
+ * One row of the macOS section: what it is about, and how much of it Tervin does.
+ *
+ * `detail` is never a claim on its own. It says what the row is — "a banner carrying
+ * Approve and Deny" — and `level` says whether Tervin does that, so the two are drawn
+ * together or neither is drawn. A row whose level is `unsupported` carries the reason
+ * in the level itself, which is the type's whole purpose.
+ */
+export interface MacosRow {
+  /** Stable across releases: the React key and the row's test id. */
+  id: string;
+  label: string;
+  detail: string;
+  level: CapabilityLevel;
+}
+
+export interface MacosGroup {
+  title: string;
+  rows: MacosRow[];
+}
+
+/**
+ * The macOS section as the host reports it.
+ *
+ * `groups` is empty off the platform, and `not_applicable` is the sentence that replaces
+ * it. Twenty rows explaining that Linux has no Dock would be twenty copies of one fact,
+ * and one of them — following the system appearance — would be a false absence.
+ */
+export interface MacosStatus {
+  on_macos: boolean;
+  /** The Rust `std::env::consts::OS` string, so the sentence names the real platform. */
+  platform: string;
+  not_applicable: string | null;
+  groups: MacosGroup[];
+}
+
+/**
+ * What Tervin's macOS integration is, row by row.
+ *
+ * Read once when the section opens rather than held in the store: nothing here changes
+ * while the window is up except the light/dark observation, and that has its own event.
+ */
+export const macosStatus = () => invoke<MacosStatus>("macos_status");
+
+/**
+ * Put the number of agents waiting on you on the Dock icon.
+ *
+ * The count is sent rather than asked for, and that is what makes the badge and the
+ * waiting chip one number instead of two that agree: `threadsNeedingUser` is the single
+ * derivation, and the host decides only what the platform is handed — zero clears the
+ * badge rather than drawing a zero on the icon.
+ */
+export const dockBadgeSet = (count: number) => invoke<void>("dock_badge_set", { count });
 
 /**
  * The system-wide chord that summons the window, and whether the OS took it.
@@ -1972,6 +2071,26 @@ export const scrollbackRetain = (paneKeys: string[]) =>
 
 export const setProjectRoot = (path: string) =>
   invoke<string>("set_project_root", { path });
+
+/**
+ * `link://opened`: a `tervin://` link, or "Open in Tervin", named something.
+ *
+ * The host has already decided everything a link is allowed to cause — the verb, the
+ * path, the containment check, whether the Thread exists — and refused it outright if it
+ * was not allowed to cause anything. So this is not a request, it is a report of what has
+ * already happened: a `project` arrives *after* `open_project` has changed the root the
+ * host answers about, which is why the window's four refreshes have to follow rather than
+ * ask.
+ *
+ * A `thread` is the other half and nothing has happened on the host's side at all: a
+ * Thread's timeline is a surface, and the host has none. The event is the whole of the
+ * action there.
+ */
+export type LinkOpened =
+  | { kind: "project"; path: string }
+  | { kind: "thread"; threadId: string };
+
+export const LINK_OPENED_EVENT = "link://opened";
 
 // --------------------------------------------------- the project's .tervin/
 

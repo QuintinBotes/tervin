@@ -713,6 +713,16 @@ impl DaemonClient {
                     }
                 }
             }
+            Message::Control(ControlMessage::SecureInput { pane_id, active }) => {
+                // Cloned out from under the lock before the sink runs, for the reason
+                // a chunk's is: the sink is the caller's code and is free to call
+                // back into this client. Kept in the map either way — a pane goes on
+                // producing output after a password prompt ends.
+                let sink = self.sinks.lock().get(&pane_id).cloned();
+                if let Some(sink) = sink {
+                    sink(PtyEvent::SecureInput { pane_id, active });
+                }
+            }
             Message::Control(ControlMessage::Exited { pane_id, exit_code }) => {
                 // Taken out of the map as it is delivered: the pane is over, and
                 // `Exited` is the last thing the daemon says about it.

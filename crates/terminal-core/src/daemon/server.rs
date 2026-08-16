@@ -182,6 +182,14 @@ pub struct Supervisor {
     /// across the broadcast, and a single lock would put every pane's pump behind
     /// every other pane's.
     backlogs: Mutex<HashMap<PaneId, Arc<Mutex<Backlog>>>>,
+    /// Panes currently reading input they do not echo.
+    ///
+    /// A set of the panes holding one rather than a flag per pane, because the answer
+    /// for a pane not in it is the same as for a pane the daemon has never had: it is
+    /// not reading a password. Kept at all because an attach has to be told — the
+    /// state is a transition, and a client that connects between the two edges of one
+    /// would otherwise learn nothing until the prompt ended.
+    secure_input: Mutex<HashSet<PaneId>>,
     /// Panes whose child has exited, oldest first, with the status if there was one.
     exits: Mutex<VecDeque<(PaneId, Option<i32>)>>,
     next_client_id: AtomicU64,
@@ -234,6 +242,7 @@ impl Supervisor {
             clients: Mutex::new(Vec::new()),
             spawn_gate: Mutex::new(()),
             backlogs: Mutex::new(HashMap::new()),
+            secure_input: Mutex::new(HashSet::new()),
             exits: Mutex::new(VecDeque::new()),
             next_client_id: AtomicU64::new(1),
             stopping: AtomicBool::new(false),
@@ -552,11 +561,22 @@ impl Supervisor {
                     Some("the daemon holds no buffered output for this pane".to_string()),
                 ),
             };
+            let secure = self.secure_input.lock().contains(&pane_id);
             client.send_control(&ControlMessage::Replayed {
-                pane_id,
+                pane_id: pane_id.clone(),
                 bytes,
                 missing,
             });
+            // After the boundary, because it is a statement about the pane *now*
+            // rather than about anything in the replay. Sent only when it is true: a
+            // pane not holding one is the default every client already starts from,
+            // and saying so would be a message per attach that changes nothing.
+            if secure {
+                client.send_control(&ControlMessage::SecureInput {
+                    pane_id,
+                    active: true,
+                });
+            }
             return;
         }
 
@@ -625,8 +645,28 @@ impl Supervisor {
                     None => self.broadcast(&chunk),
                 }
             }
+            PtyEvent::SecureInput { pane_id, active } => {
+                // Recorded before the send, so an `Attach` racing this transition
+                // reads the state the subscribers are being told about rather than
+                // the one it is replacing.
+                if active {
+                    self.secure_input.lock().insert(pane_id.clone());
+                } else {
+                    self.secure_input.lock().remove(&pane_id);
+                }
+                for client in self.subscribers(&pane_id) {
+                    client.send_control(&ControlMessage::SecureInput {
+                        pane_id: pane_id.clone(),
+                        active,
+                    });
+                }
+            }
             PtyEvent::Exited { pane_id, exit_code } => {
                 self.record_exit(pane_id.clone(), exit_code);
+                // A pane that has ended holds nothing. Dropped rather than reported
+                // as ended: `Exited` is already on its way to every subscriber and is
+                // the end of every claim the pane made.
+                self.secure_input.lock().remove(&pane_id);
                 for client in self.subscribers(&pane_id) {
                     client.send_control(&ControlMessage::Exited {
                         pane_id: pane_id.clone(),

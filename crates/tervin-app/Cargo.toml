@@ -36,7 +36,14 @@ parking_lot.workspace = true
 base64.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-tauri = { version = "2.11.5", features = [] }
+# `tray-icon` is the menu bar extra of slice 18.3, and it is the only feature turned on
+# here. Notably *not* `image-png`: that one exists so an icon can be decoded from a file,
+# and Tervin's status item is drawn rather than shipped — `macos::menu_bar::mark_rgba`
+# rasterises the brand geometry into a template image, so there is nothing to decode and
+# no binary asset in the repository whose contents a reviewer cannot see. The feature
+# pulls `tray-icon`, which the workspace lock file already resolves through Tauri's own
+# graph; this makes the edge direct rather than adding a crate.
+tauri = { version = "2.11.5", features = ["tray-icon"] }
 tauri-plugin-opener = "2.5.4"
 tauri-plugin-dialog = "2.7.2"
 # The global hotkey. Registration happens entirely in `crate::hotkey`, so none of
@@ -72,6 +79,51 @@ tauri-plugin-wdio-webdriver = { version = "1.3.0", optional = true }
 # workspace's dependency graph via terminal-core and portable-pty.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Notification Center, spoken to directly rather than through
+# `tauri-plugin-notification` — which spec 18 names, and which is not what this needs.
+# That plugin's desktop backend is `notify-rust`, whose macOS path posts through a
+# helper with no `threadIdentifier` and no action buttons: ten Threads finishing would
+# leave ten banners stacked on the screen instead of one per Thread, and the row the
+# spec cares most about — Approve and Deny on the banner itself — would still be absent.
+# Every one of these is already resolved in the workspace lock file through Tauri's own
+# graph, so this adds a direct edge rather than a new crate.
+#
+# Nothing here is reachable from the webview, so `capabilities/default.json` gains
+# nothing, for the reason `tauri-plugin-global-shortcut` gives above: a grant that let
+# page script post a system notification would let it post one Tervin never decided to,
+# which is the distinction `crate::macos::notify` exists to hold.
+[target.'cfg(target_os = "macos")'.dependencies]
+# `objc2::runtime::Bool`, which is the first argument of the authorisation callback.
+objc2 = "0.6.4"
+# `default-features = false` and named features rather than the default set: the default
+# pulls `objc2-core-location` in behind `UNLocationNotificationTrigger`, and a terminal
+# has no business linking CoreLocation.
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSError", "NSSet", "NSString", "NSURL"] }
+# The Services menu of slice 18.5b. `NSApplication` is where `setServicesProvider:`
+# lives, `NSResponder` is the header the services category hangs off, and `NSPasteboard`
+# is how the folder Finder was pointing at arrives. Nothing here draws anything: Tervin's
+# window is Tauri's, and this crate is linked into the process already — tao and muda
+# both depend on it — so this makes an existing edge direct rather than adding a crate.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSPasteboard"] }
+# `UNNotification`, `UNNotificationAction`, `UNNotificationCategory` and
+# `UNNotificationResponse` are slice 18.1c's: the buttons on an approval banner are a
+# category of actions registered up front, and the answer arrives on a delegate as a
+# response naming the notification and the button. `UNNotificationActionIcon` stays out —
+# an SF Symbol beside "Approve" is decoration, and it would pull a framework in for it.
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+# The authorisation request takes a completion block and will not accept `nil` for it.
+# Slice 18.4b's Touch ID prompt takes a reply block on the same terms.
+block2 = "0.6.2"
+
+# LocalAuthentication is deliberately *not* here. `objc2-local-authentication` exists and
+# would be the obvious edge for slice 18.4b's `LAContext`, and it is in neither this
+# workspace's lock file nor the local registry cache — unlike every crate above, which
+# Tauri's own graph already resolves. Taking it would mean a network fetch and a new lock
+# file entry for one class and three selectors. Those are declared by hand in
+# `crate::macos::touch_id`, against `#[link(name = "LocalAuthentication", kind =
+# "framework")]`, where a reviewer can read the whole binding in one sitting rather than
+# a generated framework crate.
 
 [features]
 # `custom-protocol` is what decides whether Tauri serves the built frontend or the

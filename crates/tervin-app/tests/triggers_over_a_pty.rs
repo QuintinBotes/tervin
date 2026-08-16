@@ -120,6 +120,10 @@ fn drive(
                 }
                 absorb(builder.consume(&chunk), &mut seen, &mut watch);
             }
+            // Not what this file is about: a trigger fires on a Block, and a
+            // line-discipline transition is not one. `terminal-core`'s
+            // `secure_input.rs` is where it is asserted.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Exited { exit_code, .. }) => {
                 absorb(builder.on_session_end(exit_code), &mut seen, &mut watch);
                 seen.exited = true;

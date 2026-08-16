@@ -210,7 +210,16 @@ export function ReviewPanel() {
           {side ? "Unified" : "Side by side"}
         </button>
         <div className="grow" />
-        <button className="btn btn-ghost" onClick={() => void load()} disabled={loading}>
+        {/* The ellipsis keeps the button from changing width mid-read, and it is the
+            whole of what the control says while a read is in flight — which leaves a
+            screen reader announcing "button, horizontal ellipsis". The name is carried
+            separately so the glyph can stay. */}
+        <button
+          className="btn btn-ghost"
+          aria-label={loading ? "Refreshing" : "Refresh"}
+          onClick={() => void load()}
+          disabled={loading}
+        >
           {loading ? "…" : "Refresh"}
         </button>
       </div>

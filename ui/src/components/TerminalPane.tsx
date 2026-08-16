@@ -85,6 +85,7 @@ import "@xterm/xterm/css/xterm.css";
 
 import * as api from "../lib/api";
 import {
+  BROADCAST_SECURE_INPUT_NOTICE,
   describeBroadcast,
   describeError,
   keyContextFor,
@@ -830,12 +831,50 @@ export const stepPaneAccess: PaneAccess = {
  */
 function broadcastWrite(fromPaneId: string, bytes: Uint8Array): void {
   if (fanningOut) return;
+  if (broadcastHeldBySecureInput(fromPaneId)) return;
   for (const handles of broadcastTargets(fromPaneId)) {
     // Present by construction — a pane with no session is not a target — and checked
     // rather than asserted, because the alternative to a check here is a `!`.
     const target = writableBackendId(handles);
     if (target) void api.ptyWrite(target, bytes);
   }
+}
+
+/**
+ * Whether the fan-out from `fromPaneId` is stopped because a pane is reading a password.
+ *
+ * **This is the leak the secure-input signal exists to close, and it is the one that is
+ * demonstrable today.** Type a `sudo` password into a pane under broadcast and the
+ * keystrokes are duplicated into every other member — where echo is on, so the password
+ * is drawn on those screens, captured into those panes' Blocks, and serialised into
+ * their saved scrollback. The pane you typed it into is not echoing; the ones receiving
+ * a copy of it are.
+ *
+ * Any member holding one stops all of it, in both directions, and that is deliberate.
+ * Skipping only the secure panes would deliver the password to exactly the panes that
+ * capture it, which is the whole failure; skipping only when the *source* holds one
+ * would still type an ordinary command into a password prompt somewhere else in the
+ * tab. So the set is answered as a set: nothing goes anywhere while any pane in it is
+ * reading a line it does not echo.
+ *
+ * The rail says so — the store's `BROADCAST_SECURE_INPUT_NOTICE` — because keystrokes
+ * silently ceasing to arrive in three shells is not something the screen would otherwise
+ * explain. It is raised from here rather than from a subscription, so the sentence exists
+ * exactly while the refusal does.
+ */
+function broadcastHeldBySecureInput(fromPaneId: string): boolean {
+  const state = useWorkspace.getState();
+  const broadcast = state.broadcast;
+  if (!broadcast?.paneIds.includes(fromPaneId)) return false;
+  const held = broadcast.paneIds.some((id) => state.panes[id]?.secureInput);
+  if (held) {
+    // `pushNotice` drops a duplicate, so a held broadcast raises this once however many
+    // keys are pressed against it.
+    state.pushNotice(BROADCAST_SECURE_INPUT_NOTICE);
+  } else {
+    state.clearNotice(BROADCAST_SECURE_INPUT_NOTICE);
+  }
+  return held;
 }
 
 /**
@@ -923,7 +962,11 @@ function bracketedPasteEverywhere(fromPaneId: string, ownMode: boolean): boolean
 function deliverPaste(fromPaneId: string, text: string): void {
   const source = handlesByPane.get(fromPaneId);
   if (!source || source.disposed || !source.backendPaneId) return;
-  const targets = broadcastTargets(fromPaneId);
+  // The source still gets it — pasting a password into the prompt in front of you is
+  // the thing you meant to do — and the fan-out does not, for the reason
+  // `broadcastHeldBySecureInput` gives. A paste is the same leak as a keystroke and a
+  // larger one.
+  const targets = broadcastHeldBySecureInput(fromPaneId) ? [] : broadcastTargets(fromPaneId);
   fanningOut = true;
   try {
     source.term.paste(text);
@@ -1916,6 +1959,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     }
     return describeBroadcast(broadcast.paneIds.length, exited, starting, lost);
   });
+  /**
+   * Whether this pane is reading input it does not echo.
+   *
+   * Selected as a boolean rather than read off the pane record, so a pane rerenders when
+   * this changes and not when anything else about it does.
+   */
+  const secureInput = useWorkspace((s) => Boolean(s.panes[paneId]?.secureInput));
   const markPaneExited = useWorkspace((s) => s.markPaneExited);
   const setPaneConnecting = useWorkspace((s) => s.setPaneConnecting);
   const markPaneRunning = useWorkspace((s) => s.markPaneRunning);
@@ -1923,6 +1973,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const supervisorChanged = useWorkspace((s) => s.supervisorChanged);
   const setPaneBackend = useWorkspace((s) => s.setPaneBackend);
   const markPaneBell = useWorkspace((s) => s.markPaneBell);
+  const markPaneSecureInput = useWorkspace((s) => s.markPaneSecureInput);
   const setPaneCwd = useWorkspace((s) => s.setPaneCwd);
   const setPaneTitle = useWorkspace((s) => s.setPaneTitle);
   const noteBlockStarted = useWorkspace((s) => s.noteBlockStarted);
@@ -2251,7 +2302,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // saw the text — which is what the list claims to hold. Whether the paste then
       // reaches the shell is a different question with a different answer, and a paste
       // somebody cancelled is one of the entries they are most likely to come back for.
-      noteClipboardText(text);
+      //
+      // Named with the pane, which is what lets the store decline it: a paste into a
+      // pane reading input it does not echo is a password on its way to a prompt, and
+      // the paste ring is a list somebody can open later.
+      noteClipboardText(text, paneId);
       // Every pane this paste will reach, not only the one with focus. See
       // `bracketedPasteEverywhere`: under broadcast the focused pane's answer was being
       // used to exempt shells that had never been asked.
@@ -3148,6 +3203,20 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       },
     );
 
+    // The program in this pane started, or stopped, reading input it does not echo.
+    //
+    // Here for the reason `pane://cwd` is — the payload names the backend's pane id and
+    // the store keys panes by the UI's — and this is the only place both are known. The
+    // window cannot observe the fact for itself at all: it is the pty master's line
+    // discipline, and for a daemon-supervised pane that fd is in another process.
+    const secureInputUnlisten = api.on<api.PaneSecureInput>(
+      "pane://secure-input",
+      (payload) => {
+        if (handles.disposed || payload.paneId !== handles.backendPaneId) return;
+        markPaneSecureInput(paneId, payload.active);
+      },
+    );
+
     const exitUnlisten = api.on<{ paneId: string; exitCode: number | null }>(
       "pane://exited",
       (payload) => {
@@ -3189,6 +3258,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         handles.supervisorLost = payload.reason;
         markPaneSupervisorLost(paneId, payload.reason);
         clearRunningBlocks(paneId);
+        // And the secure-input claim, for the same reason the running Blocks go: it was
+        // an observation arriving on the connection that has just ended. The pane may
+        // still be at a password prompt; this window can no longer see, and a mark left
+        // standing would be a stale reading drawn as a current one.
+        markPaneSecureInput(paneId, false);
         term.write(supervisorLostBanner(payload.reason));
         // And the window's own account of who owns the panes, which Settings draws from
         // a snapshot rather than from this event. Without it that row keeps its green
@@ -3276,6 +3350,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (promptWait !== null) clearTimeout(promptWait);
       void clipboardUnlisten.then((un) => un());
       void clipboardReadUnlisten.then((un) => un());
+      void secureInputUnlisten.then((un) => un());
       void exitUnlisten.then((un) => un());
       void supervisorUnlisten.then((un) => un());
 
@@ -3438,7 +3513,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // xterm's rows paint straight through the curve. It was already here for its own
         // reasons, so this is a dependency worth naming rather than a line to remove.
         borderRadius: "var(--radius-panel)",
-        border: "1px solid var(--tervin-line)",
+        // The one thing that changes this border, and it is not decoration: while this
+        // pane is reading input it does not echo, three things about it are behaving
+        // differently — its screen is not being saved, a broadcast covering it is
+        // sending nothing, and a paste into it is not being kept. The strip says what;
+        // the border is what makes the pane findable in a split without reading four
+        // strips. Amber rather than red: nothing has gone wrong.
+        border: secureInput ? "1px solid var(--tervin-amber)" : "1px solid var(--tervin-line)",
         minHeight: 0,
         minWidth: 0,
         overflow: "hidden",
@@ -3448,12 +3529,26 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       onContextMenu={onContextMenu}
     >
       {/*
+        What this pane is doing to your keystrokes, top edge first and in that order of
+        consequence: a password prompt outranks a broadcast, which outranks a reminder of
+        which command produced the output. All three can be true at once, so they stack
+        rather than cover one another.
+      */}
+      {secureInput && <SecureInputStrip announce={active} />}
+
+      {/*
         The mark, in every pane the broadcast covers — including the ones without focus,
         which is the point of it. Above the sticky header rather than over it, because
         both are true at once and the one that says where your keystrokes are going is
         not a thing to hide under a command name.
       */}
-      {broadcastLabel && <BroadcastStrip label={broadcastLabel} announce={active} />}
+      {broadcastLabel && (
+        <BroadcastStrip
+          label={broadcastLabel}
+          announce={active}
+          top={secureInput ? BROADCAST_STRIP_H : 0}
+        />
+      )}
 
       {sticky && (
         <div
@@ -3462,9 +3557,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           // everything and misalign a full-screen program.
           style={{
             position: "absolute",
-            // Below the broadcast strip when there is one, so the two stack instead of
-            // one covering the other.
-            top: broadcastLabel ? BROADCAST_STRIP_H : 0,
+            // Below whichever strips are up, so they stack instead of one covering the
+            // other. Both are the same height, which is what makes this arithmetic
+            // rather than a measurement — see `BROADCAST_STRIP_H`.
+            top:
+              (secureInput ? BROADCAST_STRIP_H : 0) + (broadcastLabel ? BROADCAST_STRIP_H : 0),
             left: 0,
             right: 0,
             zIndex: 5,
@@ -3651,14 +3748,22 @@ const BROADCAST_STRIP_H = 22;
  * live region per pane would announce the same sentence three times on one keypress; the
  * pane with focus is the one whose user is typing, and it says it once.
  */
-function BroadcastStrip({ label, announce }: { label: string; announce: boolean }) {
+function BroadcastStrip({
+  label,
+  announce,
+  top,
+}: {
+  label: string;
+  announce: boolean;
+  top: number;
+}) {
   return (
     <div
       data-testid="broadcast-strip"
       role={announce ? "status" : undefined}
       style={{
         position: "absolute",
-        top: 0,
+        top,
         left: 0,
         right: 0,
         // Over the sticky header rather than under it: this one is about what is
@@ -3687,6 +3792,74 @@ function BroadcastStrip({ label, announce }: { label: string; announce: boolean 
     </div>
   );
 }
+
+/**
+ * What the pane says while it is reading input it does not echo.
+ *
+ * A capture that stops without saying so is a capability claim in reverse: Tervin would
+ * be quietly not saving this pane's screen, quietly not fanning its keystrokes out, and
+ * quietly not keeping what was pasted into it, and the only way to find out would be to
+ * miss one of them later. So the sentence states the observation first — a password
+ * prompt is what an unechoed read *is*, and Tervin can see the read rather than the
+ * program's intent — and then names what it changes, in the order a person would notice.
+ *
+ * Written as an observation for a second reason. This does not catch everything: a
+ * program that reads a password in raw mode and draws its own masking clears `ICANON`
+ * too, and reads here as an ordinary full-screen program. The strip claims that this
+ * read is not echoed, which is exactly what was observed, and nothing about passwords in
+ * general.
+ *
+ * Amber and a hairline, in `BroadcastStrip`'s register: no dot, no pulse, nothing that
+ * moves. A prompt is answered in seconds and an animation on it would be a flash.
+ *
+ * `role="status"` only in the focused pane, for the reason `BroadcastStrip` gives — with
+ * the stronger version of it here, since the person at the keyboard is the one the
+ * sentence is for.
+ */
+function SecureInputStrip({ announce }: { announce: boolean }) {
+  return (
+    <div
+      data-testid="secure-input-strip"
+      role={announce ? "status" : undefined}
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        // Above the broadcast strip's own layer, because when both are up this one is
+        // the reason the other has stopped delivering.
+        zIndex: 8,
+        height: BROADCAST_STRIP_H,
+        display: "flex",
+        alignItems: "center",
+        padding: "3px var(--sp-3)",
+        lineHeight: "16px",
+        background: "color-mix(in srgb, var(--tervin-terminal-bg) 92%, var(--tervin-ink))",
+        borderBottom: "1px solid var(--tervin-amber)",
+        fontSize: "var(--text-meta)",
+        fontFamily: "var(--tervin-font-mono, monospace)",
+        color: "var(--tervin-ink-2)",
+        whiteSpace: "nowrap",
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        // A label, not a control. The way out of it is to answer the prompt.
+        pointerEvents: "none",
+      }}
+    >
+      {SECURE_INPUT_LABEL}
+    </div>
+  );
+}
+
+/**
+ * The sentence the strip carries.
+ *
+ * Exported so a test asserts the words rather than a `data-testid`, and so the sentence
+ * has one home: it is repeated nowhere, and the rail's own version of it — the store's
+ * `BROADCAST_SECURE_INPUT_NOTICE` — is about a different subject and says so differently.
+ */
+export const SECURE_INPUT_LABEL =
+  "Reading input it does not echo — screen not saved, broadcast held, paste not kept";
 
 /**
  * What vi-mode scrollback is doing, and how to get out of it.

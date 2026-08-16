@@ -45,6 +45,18 @@ const GROUPS: { id: DeckGroup; heading: string }[] = [
 ];
 
 /**
+ * How deep the Deck's group headings sit.
+ *
+ * Two, because the Deck is a region inside the surface rather than the page: level one
+ * belongs to whatever names the window, and a rotor list that opened at level one on
+ * "Waiting on you" would say the Deck is the top of the document. The headings are drawn
+ * as the same dense label rung they always were — this is a role and a level on the span
+ * that is already there, not a new visual hierarchy, which is why they are not `<h2>`:
+ * `h2` carries margins and a font size that would have to be reset to nothing.
+ */
+const GROUP_HEADING_LEVEL = 2;
+
+/**
  * A task's state to the colour it is drawn in, in the vocabulary the Thread groups
  * already use — so a failure reads the same red whether it was an agent or a walk.
  *
@@ -141,7 +153,14 @@ function BackgroundGroup({ tasks }: { tasks: api.Task[] }) {
           flex: "none",
         }}
       >
-        <span className="label tabular" data-testid="deck-group-background">
+        {/* A heading for the same reason the Thread groups are: the rotor is how a
+            VoiceOver user finds where they are in a long list, and it lists headings. */}
+        <span
+          className="label tabular"
+          data-testid="deck-group-background"
+          role="heading"
+          aria-level={GROUP_HEADING_LEVEL}
+        >
           Background · {tasks.length}
         </span>
       </div>
@@ -270,7 +289,10 @@ export function AgentDeck() {
   );
 
   return (
-    <div className="col" style={{ minHeight: 0 }}>
+    // A named region, which is what puts the Deck in VoiceOver's rotor as a place to
+    // jump to rather than as an unnamed run of rows between the composer and the
+    // timeline. The name is the surface's own word for it.
+    <div className="col" role="region" aria-label="Deck" style={{ minHeight: 0 }}>
       {newThread}
       {emptyThreads}
       {groups.map((group) => (
@@ -288,7 +310,12 @@ export function AgentDeck() {
               flex: "none",
             }}
           >
-            <span className="label tabular" data-testid={`deck-group-${group.id}`}>
+            <span
+              className="label tabular"
+              data-testid={`deck-group-${group.id}`}
+              role="heading"
+              aria-level={GROUP_HEADING_LEVEL}
+            >
               {group.heading} · {group.rows.length}
             </span>
           </div>

@@ -17,7 +17,7 @@
  * terminal and a terminal-shaped widget.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import * as api from "./lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -450,9 +450,57 @@ export default function App() {
           void store().refreshApprovals();
         }
       }),
+      // A permission answered from the macOS notification banner, which is the one
+      // decision this window does not take itself. Refetched rather than removed from
+      // the list here: what is still pending is the rules engine's set, and it is the
+      // only thing that knows. A press that decided nothing — a dismissed banner — says
+      // so and leaves the set alone, because re-reading it would be a round trip to
+      // learn that nothing moved.
+      api.on<api.ApprovalResolved>(api.APPROVAL_RESOLVED_EVENT, (p) => {
+        if (p.notice) store().pushNotice(p.notice);
+        if (p.result) void store().refreshApprovals();
+      }),
       api.on<{ threadId: string; state: api.ThreadState }>("thread://state", (p) =>
         store().setThreadState(p.threadId, p.state),
       ),
+      // A `tervin://` link, or "Open in Tervin" from the Services submenu. The host has
+      // already refused everything a link is not allowed to cause, and this is what is
+      // left: the window catching up with a project that has already changed underneath
+      // it, or opening a Thread — which the host cannot do, because a timeline is a
+      // surface and the host has none.
+      //
+      // The four refreshes are `chooseProject`'s, in its order and for its reasons: the
+      // index is rebuilt on the Rust side, and git, Blocks and `.tervin/` are scoped to a
+      // directory and would otherwise go on describing the previous one while `@path`
+      // completion and triggers resolved against the new one. Not a call to
+      // `chooseProject` itself — that one opens a picker, and this project was chosen by
+      // whoever sent the link.
+      api.on<api.LinkOpened>(api.LINK_OPENED_EVENT, (link) => {
+        void (async () => {
+          const s = store();
+          try {
+            if (link.kind === "project") {
+              await s.refreshEnvironment();
+              await s.refreshGit();
+              await s.refreshBlocks();
+              await s.refreshWorkspaceDir();
+              return;
+            }
+            // Loaded from the event store rather than looked up in memory: a link can
+            // name a Thread that ended weeks ago, which is exactly the reason to have a
+            // link to one. The same route the prompt history's Open Thread takes.
+            await s.openStoredThread(link.threadId);
+            s.setSurface("agents");
+          } catch (e) {
+            // The one thing a link may put on the rail, and only because this half is
+            // Tervin's own failure rather than the link's: the host already validated the
+            // id, so a refusal here is a read that did not work. A refusal of the *link*
+            // is logged and never shown — a sentence chosen by whatever sent it would be
+            // a web page writing into the workspace.
+            s.pushNotice(describeError(e));
+          }
+        })();
+      }),
       // An agent someone started in a pane. Arrives before that Thread's events,
       // which are dropped for a Thread the UI has not been told about.
       api.on<api.ObservedThread>("thread://observed", (thread) => store().observeThread(thread)),
@@ -649,6 +697,21 @@ export default function App() {
 
   const waiting = threadsNeedingUser(s);
 
+  // The Dock badge, from the number the chip beside it is drawn from.
+  //
+  // Pushed rather than recounted on the host side, and that is the whole design of the
+  // feature: "the badge matches the Deck" is true by construction when there is one
+  // derivation, and would be true-for-now if Rust counted the same states a second time.
+  // Keyed on the length alone — the list identity moves on every event a waiting Thread
+  // emits, and the Dock does not need to hear that a plan gained a step.
+  //
+  // Best-effort. The call fails when the host cannot reach the window, which is a window
+  // on its way out; there is no interface left to report it on, and the Dock tile goes
+  // with the process a moment later.
+  useEffect(() => {
+    void api.dockBadgeSet(waiting.length).catch(() => {});
+  }, [waiting.length]);
+
   return (
     <div className="col" style={{ height: "100%", background: "var(--tervin-bg)" }}>
       <TopBar keymap={keymap} waitingCount={waiting.length} />
@@ -659,8 +722,15 @@ export default function App() {
           bar or push the rail off the bottom. Inside zone 2 it would be a *column* beside
           the terminal, since zone 2 is a row, and making it a band there would mean nesting
           a second column that has to re-establish `min-height: 0` at both levels for the
-          rail to survive a long run of output. */}
-      {(s.notices.length > 0 || s.clipboardRequests.length > 0) && <Notices />}
+          rail to survive a long run of output.
+
+          Always mounted, and empty when there is nothing to say. It used to be rendered
+          only when it had a row in it, which draws the same pixels — an empty rail has no
+          height and, below, no border — but is a different thing in the accessibility
+          tree: a live region that arrives together with its first sentence is a new node
+          rather than a change, and a screen reader watching for changes was not yet
+          watching this one. */}
+      <Notices />
 
       {/*
         Zone 2, the surface area: the only region that grows, and the only one that may.
@@ -675,9 +745,14 @@ export default function App() {
         only time this row has two flex items in it: one surface is on screen at a time,
         and the others are `display: none` or unmounted, neither of which is a flex item.
       */}
-      <div
+      <main
         className="grow"
         data-testid="surface-area"
+        // The one landmark that holds whatever surface is on screen. Named for the
+        // switcher's own word so the rotor's landmark list and the bar's nav agree:
+        // "Surface" is the noun the nav labels are, and a `main` announced as "main"
+        // alone would be the least useful entry in the list.
+        aria-label="Surface"
         style={{
           display: "flex",
           minHeight: 0,
@@ -716,7 +791,7 @@ export default function App() {
           the way rather than moving a column nobody would see move.
         */}
         {inspectorVisible(s) && <ContextInspector />}
-      </div>
+      </main>
 
       {s.appearance.keyHints && <KeyHintBar keymap={keymap} />}
       <StatusRail />
@@ -1299,6 +1374,85 @@ function ColumnHandle({ onDrag }: { onDrag: (delta: number) => void }) {
 
 // -------------------------------------------------------------------- chrome
 
+/**
+ * Present in the accessibility tree, absent to the eye.
+ *
+ * A live region has to be in the document *before* the sentence it announces arrives:
+ * a region inserted together with its own first text is announced by no screen reader
+ * reliably. So the waiting sentence needs a host that is always there, and an ordinary
+ * empty element cannot be it — the top bar is a flex row with a gap, and a zero-width
+ * child would open a `--sp-3` hole in the bar for as long as nothing was waiting.
+ *
+ * Taken out of flow and clipped to a pixel, which is the one shape that costs no layout
+ * and stays in the tree: `display: none` and `visibility: hidden` both remove it, and
+ * `width: 0` with `overflow: hidden` collapses the text that is the whole point. The
+ * usual recipe pairs `clip-path` with the deprecated `clip` for old engines; only
+ * `clip-path` is given, because the one engine this ships in is the system WebView's.
+ *
+ * This is not a place to put text that is not on screen anywhere else. Everything here
+ * is a second rendering of something drawn beside it, for the announcement the drawing
+ * cannot make.
+ */
+const OFF_SCREEN: CSSProperties = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  overflow: "hidden",
+  clipPath: "inset(50%)",
+  whiteSpace: "nowrap",
+};
+
+/**
+ * How the workspace says how many agents have stopped and are waiting for a decision.
+ *
+ * One derivation for the two renderings that are on screen at the same moment — the chip
+ * in the bar and the live region beside it. A screen reader hearing a different number
+ * from the one drawn has no way to tell which of them is the workspace's answer, and the
+ * count is the product's most consequential single number.
+ */
+function waitingPhrase(count: number): string {
+  return `${count} agent${count === 1 ? "" : "s"} waiting on you`;
+}
+
+/**
+ * The count drawn beside a surface label, and what that count is.
+ *
+ * Three surfaces carry one, and only while it is above zero — a badge that is always
+ * present and sometimes says nothing teaches the eye to stop reading it, which is the
+ * same argument the waiting chip is absent under.
+ *
+ * `title` is what a pointer asks for and `reads` is what the button is named with, so
+ * they are one derivation: a tooltip and an accessible name that disagreed about what
+ * a number counts would be two answers to one question.
+ */
+function badgeFor(
+  surface: Surface,
+  counts: { awaitingPlan: number; active: number; changed: number },
+): { count: number; title: string; reads: string } | null {
+  if (surface === "plan" && counts.awaitingPlan > 0) {
+    return {
+      count: counts.awaitingPlan,
+      title: "A plan is waiting for your decision",
+      reads: `${counts.awaitingPlan} waiting for your decision`,
+    };
+  }
+  if (surface === "agents" && counts.active > 0) {
+    return {
+      count: counts.active,
+      title: "Threads running now",
+      reads: `${counts.active} Thread${counts.active === 1 ? "" : "s"} running now`,
+    };
+  }
+  if (surface === "review" && counts.changed > 0) {
+    return {
+      count: counts.changed,
+      title: "Changed files",
+      reads: `${counts.changed} changed file${counts.changed === 1 ? "" : "s"}`,
+    };
+  }
+  return null;
+}
+
 function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number }) {
   const s = useWorkspace();
   // In the store rather than in this component, because ⇧⌘P opens it and `runAction`
@@ -1337,6 +1491,12 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
     <header
       className="row"
       data-tauri-drag-region
+      // A `<header>` here is the banner landmark, and naming it is what puts it in
+      // VoiceOver's rotor as something other than "banner". The three landmarks in the
+      // shell — this, the surface area and the status rail — are named for what they
+      // hold rather than for where they sit, because the rotor lists them out of
+      // position.
+      aria-label="Command bar"
       style={{
         height: "var(--topbar-h)",
         flex: "none",
@@ -1405,52 +1565,68 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
           one. Every entry here is a surface that exists — the list is `SURFACES`,
           which is what the switcher and the palette both read. */}
       <nav className="row" aria-label="Surfaces" style={{ gap: 2, marginLeft: "var(--sp-2)" }}>
-        {SURFACES.map((surface) => (
-          <button
-            key={surface.id}
-            className="nav-item"
-            aria-selected={s.surface === surface.id}
-            onClick={() => s.setSurface(surface.id)}
-          >
-            {surface.label}
-            {/* Badges are a bare count in the machine face, all three the same
-                colour. The plan count was amber, which said "this one wants you"
-                twice: every thread `threadsAwaitingPlan` returns is waiting for a
-                permission, so it is already inside the waiting chip's count on the
-                right. The count keeps its title, so what it counts is still
-                readable without the colour. */}
-            {surface.id === "plan" && awaitingPlan > 0 && (
-              <span
-                className="mono dim tabular"
-                style={{ fontSize: "var(--text-tag)" }}
-                title="A plan is waiting for your decision"
-              >
-                {awaitingPlan}
-              </span>
-            )}
-            {surface.id === "agents" && active > 0 && (
-              <span
-                className="mono dim tabular"
-                style={{ fontSize: "var(--text-tag)" }}
-                title="Threads running now"
-              >
-                {active}
-              </span>
-            )}
-            {surface.id === "review" && changed > 0 && (
-              <span
-                className="mono dim tabular"
-                style={{ fontSize: "var(--text-tag)" }}
-                title="Changed files"
-              >
-                {changed}
-              </span>
-            )}
-          </button>
-        ))}
+        {SURFACES.map((surface) => {
+          // The badge and what it counts, derived as one pair rather than as three
+          // conditional spans. Drawn as a bare count — all three the same colour, with
+          // the meaning in the tooltip — which leaves the number saying nothing on its
+          // own to anyone who cannot see which label it sits beside. `reads` is the same
+          // fact as `title`, written as the tail of a sentence, and it becomes the
+          // button's accessible name so the count is heard as what it counts.
+          const badge = badgeFor(surface.id, { awaitingPlan, active, changed });
+          const selected = s.surface === surface.id;
+          return (
+            <button
+              key={surface.id}
+              className="nav-item"
+              aria-selected={selected}
+              // Both, and neither is redundant. `aria-selected` is what the underline is
+              // drawn from and what the switcher's tests read; `aria-current` is the
+              // attribute a navigation landmark's items actually carry, and the one a
+              // screen reader announces as "current page".
+              aria-current={selected ? "page" : undefined}
+              aria-label={badge ? `${surface.label}, ${badge.reads}` : undefined}
+              onClick={() => s.setSurface(surface.id)}
+            >
+              {surface.label}
+              {badge && (
+                <span
+                  className="mono dim tabular"
+                  style={{ fontSize: "var(--text-tag)" }}
+                  title={badge.title}
+                >
+                  {badge.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </nav>
 
       <div className="grow" />
+
+      {/* The same sentence as the chip, and the only reason it is written twice: a chip
+          that appears is a change nobody is told about. An agent stopping to ask a
+          question is the one event in this product that has to reach someone who is
+          not looking at the window, and until the notification work lands this region
+          is the whole of that for a screen reader.
+
+          Polite rather than assertive: the answer is a decision, not an alarm, and an
+          assertive region would cut across whatever is being read at the moment an
+          agent happens to stop. Empty while nothing is waiting — an empty live region
+          announces nothing — and present in the document either way, which is what
+          makes the arrival of the sentence an announcement rather than a new node no
+          screen reader was watching. */}
+      <span
+        data-testid="waiting-announcement"
+        role="status"
+        // `role="status"` already implies this. Written out because the pair is what a
+        // reader has to see to know the region is polite rather than assertive, and
+        // because the role is the half that is easy to delete as decoration.
+        aria-live="polite"
+        style={OFF_SCREEN}
+      >
+        {waitingCount > 0 ? waitingPhrase(waitingCount) : ""}
+      </span>
 
       {/* Rendered only while something is actually waiting: a chip that is present
           and empty teaches the eye to stop reading it. No dot inside it — the whole
@@ -1462,7 +1638,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
           onClick={() => s.setSurface("agents")}
           title="An agent has stopped and is waiting for you"
         >
-          {waitingCount} agent{waitingCount === 1 ? "" : "s"} waiting on you
+          {waitingPhrase(waitingCount)}
         </button>
       )}
 
@@ -1487,6 +1663,12 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
             ref={profileMenuRef}
             data-testid="agent-profile-menu"
             className="overlay-surface col"
+            // A group rather than a `menu`: the ARIA menu pattern promises arrow-key
+            // navigation and a roving tabindex, and this list is walked with Tab. A role
+            // claiming keys that are not implemented is the interface equivalent of a
+            // capability claimed on configuration.
+            role="group"
+            aria-label="Agent profile"
             // Focusable so the menu can hold the keyboard when a chord opened it; never
             // in the tab order, so Tab still walks the profiles rather than stopping here.
             tabIndex={-1}
@@ -2467,6 +2649,12 @@ export function StatusRail() {
   return (
     <footer
       className="row"
+      // The third landmark, named for what it says rather than for where it sits. Not a
+      // live region: every slot in this line changes on its own schedule — a task's
+      // elapsed seconds, a token count, a branch — and a rail that announced each one
+      // would talk over everything else in the workspace. What is worth announcing from
+      // here is the waiting count, and the bar above says that once.
+      aria-label="Workspace status"
       style={{
         height: "var(--statusrail-h)",
         flex: "none",
@@ -2844,11 +3032,27 @@ const NOTICE_RAIL_MAX_HEIGHT = "25vh";
 
 function Notices() {
   const s = useWorkspace();
+  const empty = s.notices.length === 0 && s.clipboardRequests.length === 0;
   return (
     <div
+      data-testid="notice-rail"
+      // `log` rather than `status`: this rail is appended to, and `status` carries
+      // `aria-atomic: true`, which would re-read every notice on screen each time one
+      // more arrived. `log` announces the addition. Polite in both cases — a notice is
+      // Tervin saying what it did, and the rows that ask something are questions the
+      // program behind them is already waiting on, not alarms.
+      //
+      // The rail is the live region rather than each row, and it is mounted whether or
+      // not it has a row in it — see the call site: a region has to be watched before
+      // the sentence arrives for the sentence to be a change rather than a new node.
+      role="log"
+      aria-live="polite"
+      aria-label="Notices"
       style={{
         flex: "none",
-        borderBottom: "1px solid var(--tervin-raised)",
+        // No hairline across the window while there is nothing above it. The rail has no
+        // height when it is empty, and a border is the one thing that would still draw.
+        borderBottom: empty ? undefined : "1px solid var(--tervin-raised)",
         maxHeight: NOTICE_RAIL_MAX_HEIGHT,
         overflowY: "auto",
       }}

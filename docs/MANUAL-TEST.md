@@ -2032,6 +2032,60 @@ below that name hooks are still the only coverage those have, and they need a re
       yours and keeps working. *Manual: needs a real `claude` and a hook you have
       broken on purpose.*
 
+### 8b. Answering the gate from the notification banner
+
+The same gate, answered from outside the window. Everything from the button inwards is
+automated — `crates/tervin-app/tests/approval_decision_path.rs` answers a request the
+way the sheet does and the way the banner does and compares the audit rows field by
+field — and none of it can press a real button, because a process with no application
+bundle has no notification centre to deliver one from.
+
+**Build first**, for the reason §9g gives: `npm run app:build`, then launch
+`target/release/bundle/macos/Tervin.app` from Finder. `pnpm app` registers no actions
+and receives no answers, by design and without failing.
+
+- [ ] Start a Thread, switch to another application, and ask the agent to run something
+      Rules hold — `Run sudo launchctl unload /Library/LaunchDaemons/com.example.plist`.
+      A banner appears: **Approval required**, the command on one line, `claude-code ·
+      Critical risk` under it, and **Approve**, **Deny**, **Open thread**. *The buttons
+      may be behind the banner's chevron or a right-click, depending on your
+      Notifications settings for Tervin.*
+- [ ] Press **Deny**. Then bring Tervin forward and open Settings → Tervin Rules →
+      Audit, or run the same query the surface does. There is **exactly one**
+      `decided` / `denied` row for that command, with actor `user`, authority `tervin`,
+      no scope, and `Denied by the user.` as the reason — the same row the sheet's own
+      Deny button writes. **Nothing ran**: the daemon is still loaded, and the agent was
+      told Tervin refused. *The claim this section exists for.*
+- [ ] The approval sheet is **not** waiting for you when the window comes forward, and
+      the Deck's waiting count has gone down. *`rules://resolved`. Without it the window
+      would still be asking a question that has been answered.*
+- [ ] Repeat and press **Approve**. One `decided` / `approved` row, scope `once`. Ask the
+      agent to run the same command again: it is **held again**. *A banner approves this
+      one execution and cannot offer a standing grant — there is no room on it to say
+      what one would cover.*
+- [ ] Repeat and press **Open thread**. Tervin comes forward and the sheet is up with the
+      request still pending. Nothing is in the audit log. *The same non-decision the
+      sheet's "Answer in the inspector" button is.*
+- [ ] Repeat and **swipe the banner away** — or press Clear in Notification Center.
+      Nothing is decided and nothing is in the audit log; the notice rail says the
+      request is still waiting. *The most important one. A question you put down is not
+      a question you answered.*
+- [ ] Repeat, then answer it **in the sheet** while the banner is still on screen, and
+      press Approve on the stale banner afterwards. Still **one** row, the one the sheet
+      wrote. The rail says the request was already answered in Tervin.
+- [ ] Use a runtime that decides its own permissions, so the request is one Tervin can
+      only observe. The banner reads **Action observed**, the first button reads
+      **Acknowledge**, and the body says answering does not undo it. *A banner offering
+      to approve something Tervin could not have stopped is the failure spec 18 names.
+      Needs an adapter that reports `interceptable: false`.*
+- [ ] Lock the screen, have an agent ask for something held, and try to press Approve
+      from the lock screen. macOS asks you to unlock first. *`AuthenticationRequired` on
+      that one button. Not a biometric check — Touch ID is spec 18.4 and a stated
+      absence. Whether macOS honours this on your machine is what this box checks.*
+- [ ] Type a held command at the prompt yourself, from another application. **No banner.**
+      *Only an agent's request is posted; the row in Settings → macOS says so. A command
+      you typed is answered in a window you are already in.*
+
 ## 9. Plan handoff
 
 *Manual throughout: needs a real Claude account, and the whole point is
@@ -2356,6 +2410,386 @@ every line below is the half no test reaches.
 - [ ] Press **Clear**. The field says Not set. Press the old chord from another
       application: nothing happens. Quit, relaunch, press it again: still nothing.
       *Clearing has to reach the operating system, not only the settings row.*
+
+## 9g. Notifications, which only the built app can send
+
+Three of the five Notification Center rows in Settings → **macOS** are `Partial` rather
+than `Supported`, and this section is the reason. The third of them — the approval
+banner, which is a question rather than a report — is checked in **§8b**, beside the
+gate it answers. macOS gives a process with no
+application bundle no notification centre at all, so `crates/tervin-app/src/macos.rs`
+checks for a bundle identifier and posts nothing when there is none — which is every
+binary `cargo test` builds and the binary `pnpm app` runs. Nothing automated can
+observe a banner, and the rows say so instead of claiming otherwise.
+
+What *is* automated is the rule and the refusal.
+`crates/tervin-app/tests/notification_policy.rs` holds the thirty-second threshold and
+the background condition, and calls the delivery path in this very process to assert it
+declines rather than raises; `ui/src/app.background.dom.test.tsx` asserts a program's
+OSC 777 still ends in Tervin's own notice rail with nothing crossing the IPC bridge.
+Everything below is the half that needs a bundle, a window server and a person.
+
+**Build first.** `npm run app:build`, then launch
+`target/release/bundle/macos/Tervin.app` from Finder — not `pnpm app`, which is exactly
+the case that posts nothing.
+
+- [ ] First long command after installing a fresh build: macOS asks whether Tervin may
+      send notifications. Answer **Allow**. **Expect no banner for that first command** —
+      the request is asked for and the notification posted in the same breath, and macOS
+      drops one posted before the answer arrives. Every command after it behaves.
+      *Asked on the first post rather than at launch: a permission prompt during startup
+      is one nobody has a reason for yet. The cost is this one lost banner, which is why
+      it is written down rather than left to look like a bug.*
+- [ ] Run `sleep 40 && echo done` in a pane, then click another application so Tervin is
+      behind it. When it finishes: **exactly one banner**, titled `Succeeded after 40s`,
+      with the command on one line and the directory under it. *One, not one per pane
+      and not one per Block event.*
+- [ ] Run the same `sleep 40` and stay in Tervin, watching the pane. **No banner.** *The
+      shell has already printed the result on the screen you are looking at.*
+- [ ] Run `sleep 20 && echo done` and switch away. **No banner.** *Under the threshold —
+      `LONG_COMMAND_MS`, thirty seconds.*
+- [ ] Run `sleep 35; sleep 35` and stay away for both. Open Notification Center: the two
+      are one collapsed group, not two separate entries to dismiss. *`threadIdentifier`.
+      A run of long commands left overnight should not be a list.*
+- [ ] Run `false` after a `sleep 40` — that is, `sleep 40; false` — from another
+      application. The banner says `Failed after 40s`. *The verdict, not "finished". A
+      build that failed while you were away is the case this exists for.*
+- [ ] Start a Thread with a task title, switch to another application, and let it finish.
+      One banner: `Thread completed`, with the task title in the body. Resume it and let
+      it finish again: the new banner **replaces** the old one rather than stacking.
+      *Grouped by Thread id. Needs a real Claude account.*
+- [ ] Interrupt a running Thread with the stop control while Tervin is in the background.
+      The banner says `Thread interrupted`. *`Completed`, `Failed`, `Interrupted` and
+      `Disconnected` are four different things and the Deck names them separately.*
+- [ ] With Tervin behind another application, run
+      `printf '\033]777;notify;Build finished;23 passed, 1 failed\a'` in a pane.
+      **No system banner appears.** Bring Tervin forward: the sentence is on the notice
+      rail. *The line this slice must not move. A program asking for a notification is
+      not the same as the person wanting one, and over `ssh` the program is on a machine
+      you may not administer.*
+- [ ] Click the banner from a long command. Tervin comes forward. Nothing else happens —
+      no command runs, no pane changes. *These two banners carry no buttons; reading one
+      is not answering it. The banner that does carry buttons is the approval banner, and
+      §8b is where it is checked.*
+- [ ] Turn Tervin off in System Settings → Notifications, then repeat the `sleep 40`.
+      Nothing appears, and Tervin says nothing about it either. *Tervin does not read
+      your notification settings, which is why the row says the request reached
+      Notification Center rather than that a banner was shown.*
+- [ ] Now launch the dev build with `pnpm app` and repeat the `sleep 40`. **No banner,
+      and no crash.** Settings → macOS still lists both rows with their note. *This is
+      the case the bundle check exists for: asking macOS for a notification centre here
+      raises, and the app would go down with it.*
+
+## 9h. The Dock badge, and the bar that is not there
+
+**Half automated, and the half that is automated is the half that matters most.**
+`ui/src/app.dockbadge.dom.test.tsx` asserts that the number handed to the host and the
+number in the waiting chip come out of the same render, which is what "the badge matches
+the Deck" means; `crates/tervin-app/tests/macos_capabilities.rs` asserts that zero clears
+the badge rather than drawing one reading `0`. What neither can see is the icon. A Dock
+tile belongs to a running application, so no `cargo test` binary has one, and jsdom has
+no Dock at all — which is why the row in Settings → **macOS** is `Partial` and why this
+section exists.
+
+**Build first**, for the same reason §9g does: `npm run app:build`, then launch
+`target/release/bundle/macos/Tervin.app` from Finder. Needs a real Claude account for the
+Threads.
+
+- [ ] Fresh launch, nothing running. **No badge on the Dock icon.** *Not a badge reading
+      zero — `dock::badge_for` returns `None` there specifically, because macOS draws
+      `Some(0)` as the character `0` and a mark on the icon announcing that nothing needs
+      you is worse than no mark.*
+- [ ] Start two Threads and let both stop for a permission. The Dock icon shows **2**,
+      and the chip in the command bar reads `2 agents waiting on you`. *One derivation.
+      If these two ever disagree, the bug is that something started counting twice.*
+- [ ] Approve one from the approval sheet. The badge drops to **1** without touching the
+      Dock. Approve the second: **the badge disappears**, rather than becoming `0`.
+- [ ] With one agent waiting, switch to another application and leave a *third* Thread
+      running. The badge still reads **1**. *It counts what is waiting on you, not what is
+      running — the Deck's own "Waiting on you" group, not its whole list.*
+- [ ] Type `sudo true` yourself and let the gate hold it. **No badge**, and the approval
+      sheet is on screen. *The badge counts Threads. A permission held for a command you
+      typed is answered in a window you are already looking at, and the row says so.*
+- [ ] Let an agent run for a minute doing ordinary work while a second one waits.
+      The badge stays **1** and does not flicker. *The effect is keyed on the number, not
+      on the list; a waiting Thread emits events several times a second, and none of them
+      changes the answer.*
+- [ ] Quit Tervin with an agent still waiting. **The badge goes with the app** — no
+      leftover mark on a Dock icon for a process that is not running. *The Dock tile
+      belongs to the process; nothing persists this.*
+- [ ] Run a long build and watch the Dock icon. **No progress bar, ever.** *The row says
+      why: `TaskProgress` carries no total, no runtime reports a completion fraction, and
+      `block://progress` counts bytes against no expected size. A bar drawn from any of
+      those would be a promise about when the work ends.*
+
+## 9i. A password prompt, and the four things that stop
+
+**Mostly automated, and the automated half is the load-bearing half.**
+`crates/terminal-core/tests/secure_input.rs` drives a real pty through `stty -echo` and
+asserts the window opens once and closes once — over both transports, so a
+daemon-supervised pane is covered too — and asserts the cases that must *not* read as a
+password prompt: an idle zsh prompt, `less`, and `cat`.
+`crates/tervin-app/tests/secure_input_capture.rs` types a canary at an unechoed prompt
+through a real `block_engine::Store` and finds it in no Block and no scrollback row, with
+a control run that finds the same string when echo is left on.
+`ui/src/components/terminal-secureinput.dom.test.tsx` holds the broadcast half.
+
+What none of them can see is a real `sudo`, which needs this machine's own password, and
+none of them presses a key on a screen. That is this section.
+
+- [ ] Open a pane and run `sudo -k; sudo -v`. At `Password:`, the pane's border turns
+      amber and a strip on its top edge reads **"Reading input it does not echo — screen
+      not saved, broadcast held, paste not kept"**. Type the password and press Return.
+      **The strip and the border go.** *The signal is this pty's own termios, not macOS's
+      `IsSecureEventInputEnabled()` — which is process-global and could not have said
+      which pane.*
+- [ ] Sit at an ordinary zsh prompt, half-type a command, and leave it. **No strip, ever.**
+      Open `vim`, then `less`, then `top`. **Still no strip.** *A line editor clears `ECHO`
+      too, and so does every full-screen program. A mark that were on all session would be
+      a capture that never ran.*
+- [ ] Split into three panes, switch broadcast on, and run `sudo -k; sudo -v` in the
+      **second** one. Type in the first. **Nothing arrives in any of the three but the one
+      you are typing in**, and the notice rail says the broadcast is holding and why.
+      Answer the prompt: typing fans out again and the rail's sentence goes. *This is the
+      leak. Without the gate the password is duplicated into the panes that are echoing,
+      which are exactly the panes capturing it into Blocks and scrollback.*
+- [ ] With `sudo` waiting for a password, paste one in from a password manager. Answer the
+      prompt, then open the paste picker (⌘⇧V). **The password is not in the list.** Paste
+      something ordinary into another pane and check it *is*. *The picker's own header says
+      the list routinely holds a credential; this is the one case Tervin can recognise in
+      advance.*
+- [ ] With `sudo` waiting, quit Tervin (⌘Q) and relaunch with session restore on. **That
+      pane comes back with the screen it had at the previous save, not the one with the
+      prompt on it.** Other panes restore normally. *The refusal is per pane. The cost is
+      an older screen for one pane, and the strip is where the reason was readable.*
+- [ ] Run `ssh` to a host that asks for a password. **The strip appears while it asks.**
+      Then `ssh` to a host that asks for nothing. *`readpassphrase` keeps `ICANON` and
+      clears `ECHO`, which is the same shape as `getpass(3)`.*
+- [ ] Run a program that reads a password in raw mode and draws its own asterisks — a TUI
+      login form. **No strip.** *A stated limitation rather than a defect: that program
+      cleared `ICANON` as well, so it reads as an ordinary full-screen program, and the
+      strip claims only what was observed.*
+
+## 9j. A `tervin://` link, which navigates and cannot run
+
+**Mostly automated, and the automated half is the whole security argument.**
+`crates/tervin-app/tests/url_scheme.rs` puts a table of hostile links through the real
+parser and asserts each is refused by the name of the rule that refused it —
+`tervin://run?cmd=rm%20-rf`, a query smuggled onto a verb that *is* accepted, a
+traversal, the same traversal spelled `%2e%2e`, a project outside both roots, a symlink
+that leaves them, a Thread that was never recorded. It also reads the section of
+`commands.rs` and the handler in `lib.rs` that a link reaches and fails if either
+mentions a way to start a process, write to a pane, start an agent or answer a
+permission. What no test can do is register a scheme with LaunchServices, which is what
+this section is.
+
+**Build first**, for the reason §9g gives: `tauri dev` bundles nothing, so a
+`tervin://` link reaches a development build not at all. `npm run app:build`, then launch
+`target/release/bundle/macos/Tervin.app` from Finder once so LaunchServices records the
+claim. A refusal is logged at `warn`, which the default filter shows — to watch them
+arrive, start the executable inside the bundle from a terminal
+(`Tervin.app/Contents/MacOS/*`) instead of double-clicking, so its stderr is somewhere you
+can see it.
+
+- [ ] `open 'tervin://project/Users/<you>/code/<a project of yours>'` from a terminal,
+      naming a git repository that is not the one already open. **Tervin comes forward
+      and is pointed at that project**: press **Refresh** in Review and the status it
+      draws is that repository's, on that branch. *This is the exit criterion. Review is
+      what to look at because it asks the host, which is the half that moved.*
+- [ ] The same link again from a browser: put it in the address bar of Safari or Chrome
+      and press Return. Same result, and the browser asks first. *That prompt is the
+      operating system's, not Tervin's, and it is the last thing between a page and this
+      handler.*
+- [ ] **The rest of the window arrives with it, without being touched**: the identity
+      button in the top bar names the new project, the Blocks list is that repository's,
+      and the file explorer's `.tervin/` listing is the one that came with it. *The host
+      emits `link://opened` and `App.tsx` does the four refreshes `chooseProject` does —
+      without them the two halves of the app describe different projects while `@path`
+      completion and triggers resolve against the new root.*
+- [ ] `open 'tervin://run?cmd=id'`. **Nothing happens at all** — no window comes forward,
+      no notice appears, no `id` runs. The log line reads `a tervin:// link was refused
+      (unknown_verb)`. *Also the exit criterion. Nothing is shown on purpose: a sentence
+      on the notice rail chosen by whatever sent the link would be a web page writing
+      into the workspace.*
+- [ ] `open 'tervin://project/etc'` and `open 'tervin://project/Volumes'`. **Refused**,
+      logged as `outside_the_roots`, and the window does not move. *A link is not a
+      person naming a project, so there is no confirmation sheet here — unlike clicking
+      a path in your own terminal, which gets one.*
+- [ ] `open 'tervin://project/Users/<you>/code/<a project>?cmd=id'`. **Refused**, logged
+      as `carries_a_query`, although the verb and the path are both fine on their own.
+- [ ] Copy a Thread id out of the Deck and `open 'tervin://thread/<that id>'`. **Tervin
+      comes forward with that conversation open on the Agents surface**, timeline and all.
+      Do it again for a Thread whose session has *ended*: it opens the same way and the
+      composer is not offering to continue it. *A link opens a record. An agent restarted
+      by a link would be a web page starting a process, which is the one thing this whole
+      slice exists to make impossible.* Then `open 'tervin://thread/thr_invented'`:
+      **nothing happens**, logged as `no_such_thread`.
+- [ ] With Tervin **not running**, `open 'tervin://project/<a project of yours>'`.
+      Tervin launches and opens that project. *The event arrives once the loop is up,
+      whether the app was already running or the click started it.*
+- [ ] Build an `.html` file with `<a href="tervin://run?cmd=id">` and click it in a
+      browser. **Nothing runs.** *The point of the whole slice: this is where a
+      `tervin://` link actually comes from.*
+
+## 9k. "Open in Tervin", which is in the Services submenu and not the context menu
+
+**Partly automated, and the automated half is the joint rather than the menu.**
+`crates/tervin-app/tests/url_scheme.rs` drives every folder name that means something to
+a url parser — a space, `?`, `#`, `%`, `100%`, `one%2e%2etwo`, `café` — through the same
+`navigation_for` a link goes through, and asserts that each opens the folder it names and
+that a folder outside the open project and your home directory is refused as
+`outside_the_roots`. It reads `Info.plist` with `plutil` and holds the selector, the menu
+words and the send type against the constants this code answers with, and it reads
+`install_services_menu` in `lib.rs` and fails if it mentions a way to start a process,
+write to a pane, start an agent or answer a permission. Two lib tests fill a real
+`NSPasteboard` both ways a Service can arrive — file url items, and the older
+`NSFilenamesPboardType` — and assert the reader gets a path out of each. What no test can
+do is put an entry in a menu, which is what this section is.
+
+**Build first**, exactly as §9j says, and for the same reason: LaunchServices reads
+`NSServices` out of a registered bundle, so a development build offers nothing. `npm run
+app:build`, then launch `target/release/bundle/macos/Tervin.app` from Finder once. **If
+the entry does not appear**, the Services cache has not caught up: run
+`/System/Library/CoreServices/pbs -flush` and look again. *Tervin does not call
+`NSUpdateDynamicServices` at launch — that one re-reads services installed into
+`~/Library/Services`, and Tervin's is in its bundle, so the call would make every launch
+wait on a system-wide rescan for nothing.*
+
+- [ ] In Finder, right-click a git repository inside your home directory that is **not**
+      the project Tervin has open. **"Open in Tervin" is in the Services submenu**, one
+      level down — not at the top of the context menu. Choose it. **Tervin comes forward
+      and is pointed at that folder**: press **Refresh** in Review and the status it draws
+      is that repository's, on that branch. *This is the exit criterion.*
+- [ ] Look at the top of that same context menu. **There is no "Open in Tervin" there**,
+      and Settings › macOS › Services and Finder says so in as many words. *The mockup
+      asked for the top-level item; that one is a Finder Sync app extension, and an
+      extension has to be signed with the app hosting it.*
+- [ ] Select a **file** and right-click it. **No "Open in Tervin" anywhere.** *Declared
+      for `public.folder` only: a `Navigation` names a directory or a Thread, and an entry
+      that appeared beside a `.txt` and then did nothing is worse than no entry.*
+- [ ] Select **two folders** at once. The entry is offered — macOS decides that, not
+      Tervin — and choosing it **does nothing**, logged as `did nothing: a Services
+      invocation named 2 folders`. *A project root is singular, and picking one of two on
+      pasteboard order would be Tervin deciding which you meant.*
+- [ ] Right-click a folder **outside** your home directory and outside the open project —
+      `/Applications`, or a folder on an external volume — and choose the entry.
+      **Nothing happens**, and the log reads `a tervin:// link was refused
+      (outside_the_roots)`. *This is the exit criterion's second half, and the silence is
+      deliberate rather than missing: a service provider reports a failure by writing to
+      an out-parameter before it returns, and by then nothing has been decided — the
+      deciding is on another thread. The capability row states it.*
+- [ ] Open the same Services submenu from **inside another application** — TextEdit's
+      **TextEdit › Services**, say, with a folder on the pasteboard. Same entry, same
+      result. *The Services menu is not Finder's; the entry is in every application's.*
+- [ ] System Settings › Keyboard › Keyboard Shortcuts › Services. **"Open in Tervin" is
+      listed under Files and Folders**, and can be given a chord there. *If it is absent,
+      `pbs -flush` and reopen the pane.*
+- [ ] With Tervin **not running**, right-click a folder and choose the entry. Tervin
+      launches and opens it. *The provider is installed in `setup`, which runs before the
+      first service message can be delivered.*
+
+## 9l. Touch ID on a high-risk approval, which no test can press
+
+**Mostly automated, and the one thing that is not is a finger.**
+`crates/tervin-app/tests/approval_decision_path.rs` drives everything around the sensor
+against the real thing — a real `AppState`, a real classification of a real `sudo` line, a
+real settings row, and the real `resolve_request` all three answering surfaces run. What it
+cannot do is produce a fingerprint, so the sensor is the one thing stood in for and this
+section is the prompt itself. `canEvaluatePolicy` *is* called for real by
+`this_machines_own_answer_about_touch_id_comes_from_the_framework`, which is what holds the
+hand-written `LAContext` binding to the framework.
+
+This works in `npm run app` as well as in a built bundle — LocalAuthentication needs no
+application bundle, unlike Notification Center. **Needs a Mac with an enrolled
+fingerprint**; without one, Settings › macOS reports so and the switch cannot be turned on,
+which is the second half of the section.
+
+- [ ] Settings › macOS › Security and system. **"Touch ID for high-risk approvals" reads
+      "Partly" and its switch is off.** *Off is the shipped default and the mockup is wrong
+      about it: a biometric prompt on somebody's first high-risk approval is hostile.*
+- [ ] Turn it on, close Settings, reopen it. **Still on.** *It is a row in the settings
+      table, read on every decision rather than at launch.*
+- [ ] Have an agent — or the command bar — ask about `sudo launchctl list`. The approval
+      sheet appears with **Critical** on it. Press **Approve once**. **A Touch ID prompt
+      appears, and it names the command**, not just its risk level.
+- [ ] **Cancel the prompt.** The sheet is still there, the command has not run, and an
+      amber line in it says nothing was decided and the request is still waiting. *This is
+      the exit criterion. A refusal that dropped the request would leave the agent waiting
+      on a question that had disappeared.*
+- [ ] Audit (Settings › Tervin Rules, or the Audit surface): **there is no row** for that
+      attempt. *The audit table records decisions, and nothing was decided.*
+- [ ] Press **Approve once** again and touch the sensor. The command runs, and **one**
+      audit row appears — an ordinary approval, indistinguishable from one taken with the
+      setting off.
+- [ ] Ask about something ordinary that a rule of yours holds for review — anything the
+      classifier puts below High. **No prompt.** *The gate is on risk, not on being asked.*
+- [ ] Ask about `sudo` again and press **Deny**. **No prompt**, and the denial is recorded.
+      *Requiring a fingerprint to say no would make the safe answer the one that can fail.*
+- [ ] With the setting on, answer a `sudo` request from the **notification banner**
+      (§8b) and cancel the prompt. A line appears on the notice rail saying nothing was
+      decided, and the request is still in the sheet.
+- [ ] Turn the setting off. A `sudo` approval goes through with no prompt at all.
+- [ ] On a Mac with **no enrolled fingerprint** (or after enough failed attempts to lock
+      biometry out): Settings › macOS reports what the machine said, and the switch is
+      **disabled with that reason on screen** rather than silently dead. If the setting was
+      already on, the switch stays *enabled* so it can be turned off, and an amber line says
+      high-risk approvals are being refused rather than gated.
+
+## 9m. The menu bar extra, which no test can see
+
+**Mostly automated, and what is not automated is the strip itself.**
+`crates/tervin-app/tests/menu_bar_extra.rs` builds the menu from a real `AppState` and
+asserts what it offers and what each item decides: the approval half against the approval
+sheet's own audit row, field by field; the Stop half in both directions — a Thread Tervin
+holds a session for is handed to `thread_stop`, and one it merely watched is offered no
+Stop at all. What no `cargo test` binary can do is put a status item in the menu bar,
+because a status item belongs to a running application, so this section is the item
+appearing and being pressed.
+
+**Build first**, for the reason §9g gives, and then **hide the window** (⌘H) before each
+check. The whole point of this surface is answering without switching back.
+
+- [ ] Fresh launch, nothing running. The mark is in the menu bar; open it. **"Nothing is
+      waiting"**, and one item that brings Tervin forward. *A menu with one item and no
+      sentence looks like a menu that failed to load.*
+- [ ] Start an agent, let it ask about `rm -rf build/`, and hide the window. Open the
+      menu: the command is **named in full** under **Waiting on you**, with **Approve
+      once** and **Deny** under it. Try it with a command containing `&&` — `git commit &&
+      git push` — and read the item: **both ampersands are there.** *macOS reads a single
+      `&` in a menu title as a mnemonic and eats it; this is the one surface where a
+      misquoted command would be the whole failure.*
+- [ ] Press **Approve once**. The command runs, and in Settings › Tervin Rules the audit
+      row is an ordinary approval — actor `user`, authority `tervin`, scope `once`. Bring
+      the window back: **the sheet is no longer asking.** *This is the exit criterion.*
+- [ ] Ask again, and this time answer it **in the window** while the menu is closed. Open
+      the menu: **that request is gone from it.** Now do the reverse — open the menu, and
+      before pressing anything answer the request in the window, then press the menu's
+      Approve. **A line on the notice rail says the request was already answered in
+      Tervin**, and there is still exactly one audit row for it.
+- [ ] With an agent Tervin started running, open the menu and press **Stop** under
+      **Threads**. The Thread ends: the Deck shows it stopped, and if it was working in a
+      worktree with uncommitted changes, a notice says where that worktree was kept. *The
+      other half of the exit criterion, and the half a test can only take as far as the
+      intention — `thread_stop` itself is `tests/thread_worktrees.rs`.*
+- [ ] Start an agent **yourself in a pane** (`claude` at a prompt) and let Tervin observe
+      it. Open the menu: it is in the Deck and **has no Stop here**. *Tervin holds no
+      session for it, so a Stop would end the row and leave the process running.*
+- [ ] With **Touch ID for high-risk approvals** on (§9l), answer a `sudo` request from the
+      menu and **cancel the fingerprint prompt**. The window comes back to a notice saying
+      nothing was decided and the request is still waiting, and the request is still in the
+      sheet. *A press that decided nothing has to say so here: there may be no sheet on
+      screen at all when you press it.*
+- [ ] With Touch ID on, press Approve in the menu and watch the window while the prompt is
+      up. **The window keeps painting** — a pane producing output goes on producing it, and
+      the prompt itself appears. *The decision runs off the main thread on purpose. On the
+      thread AppKit delivers the press on, the wait would freeze every window in the
+      process and the prompt would never be drawn at all.*
+- [ ] Hover the mark with ten Threads running. The menu shows the first eight and a line
+      reading **"2 more waiting"**. *A menu that ran off the bottom of the screen would be
+      worse than one that stops; one that stopped silently would be worse than both.*
+- [ ] In dark mode, in light mode, and with a strongly tinted desktop wallpaper: **the mark
+      is legible in all three.** *It is a template image, so macOS paints it in the menu
+      bar's own colour.*
 
 ## 10. Persistence
 

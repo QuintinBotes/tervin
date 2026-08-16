@@ -542,6 +542,74 @@ describe("detaching a pane while another surface is up", () => {
   });
 });
 
+/**
+ * Record every call that crosses the Tauri IPC bridge while `run` is executing.
+ *
+ * `@tauri-apps/api/core`'s `invoke` reaches through `window.__TAURI_INTERNALS__`, which
+ * jsdom does not have — so a call normally rejects on its own and this installs
+ * something that answers instead. That is the point: a route to the backend that did not
+ * exist before is opened, purely so the test can say nothing took it.
+ *
+ * Removed again afterwards, because a surviving bridge would make the next test's
+ * startup calls succeed with `null` where they are written to fail.
+ */
+async function recordIpcDuring(run: () => Promise<void>): Promise<string[]> {
+  const invoked: string[] = [];
+  const internals = { invoke: (cmd: string) => (invoked.push(cmd), Promise.resolve(null)) };
+  (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = internals;
+  try {
+    await run();
+  } finally {
+    delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  }
+  return invoked;
+}
+
+describe("a notification a program in a pane asked for", () => {
+  it("is_shown_in_tervins_own_rail_and_says_what_the_program_said", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await emit("pane://notification", {
+      paneId: `backend-${FIRST_PANE}`,
+      title: "Build finished",
+      body: "23 passed, 1 failed",
+    });
+
+    expect(useWorkspace.getState().notices).toContain("Build finished — 23 passed, 1 failed");
+    expect(container.textContent).toContain("Build finished — 23 passed, 1 failed");
+  });
+
+  it("does_not_become_a_system_notification_now_that_tervin_can_post_one", async () => {
+    // Slice 18.1b gave Tervin a way to reach Notification Center, and this is the line
+    // that gaining it must not move: OSC 777 is a *program* asking for a banner, which
+    // is not the same as the person wanting one, and the request can arrive over `ssh`
+    // from a machine the user does not administer. So it ends in Tervin's own rail,
+    // where it is read by someone who is already looking at Tervin.
+    //
+    // Asserted against the bridge rather than against a named command, because the
+    // failure this guards is a *new* command being added — one this test could not know
+    // the name of. Nothing at all may cross.
+    backend();
+    await mountApp();
+    await panesReady(1);
+
+    const invoked = await recordIpcDuring(async () => {
+      await emit("pane://notification", {
+        paneId: `backend-${FIRST_PANE}`,
+        title: "Deploy complete",
+        body: "production",
+      });
+    });
+
+    expect(invoked).toEqual([]);
+    // And it really did arrive, so the empty list above is a handler that stayed local
+    // rather than an event nothing was listening for.
+    expect(useWorkspace.getState().notices).toContain("Deploy complete — production");
+  });
+});
+
 describe("closing the pane a command was running in", () => {
   it("stops_reporting_it_because_nothing_can_watch_it_any_more", async () => {
     backend();

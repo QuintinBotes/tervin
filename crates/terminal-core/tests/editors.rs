@@ -78,6 +78,9 @@ impl Session {
                         self.modes.push((change.mode, change.enabled));
                     }
                 }
+                // Not a claim this file makes: an editor takes the terminal out of
+                // canonical mode, so it never reports one. `secure_input.rs` asserts that.
+                Ok(PtyEvent::SecureInput { .. }) => continue,
                 Ok(PtyEvent::Exited { .. }) => return done(self),
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(_) => break,

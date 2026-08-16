@@ -14,11 +14,37 @@
 import { useEffect, useRef, useState } from "react";
 import { canAnswerInInspector, useWorkspace } from "../lib/store";
 
+/**
+ * What the host answers with when a decision was not put through, and what to say.
+ *
+ * Slice 18.4b. With Touch ID required for High and Critical approvals, pressing Approve
+ * can end in neither an approval nor a denial: nothing ran, nothing was recorded, and the
+ * request is still waiting. The sheet stays on screen because it is still pending, so
+ * without a sentence here the button would look as though it had simply done nothing.
+ *
+ * Two words rather than one, because the two need different things from the reader. A
+ * cancelled prompt is finished with — press Approve again. A Mac that cannot ask at all
+ * needs something changed before any high-risk approval will go through, and the row in
+ * Settings is where what it reported is written down.
+ *
+ * The host's own sentence is deliberately not shown: it comes from macOS and is about the
+ * sensor, and the decision the person is in the middle of is about the action. What they
+ * need here is what happened to their decision. `commands.rs` logs the rest.
+ */
+const NOT_CONFIRMED: Record<string, string> = {
+  unconfirmed:
+    "Touch ID did not confirm this, so nothing was decided. The action has not run and the request is still waiting. Press Approve again to retry.",
+  unavailable:
+    "Tervin could not ask for a fingerprint, so nothing was decided. The action has not run and the request is still waiting. Settings → macOS → Security and system says what this Mac reported, and turning off “Require a fingerprint” there answers these in the sheet again.",
+};
+
 export function ApprovalSheet() {
   const s = useWorkspace();
   const request = s.pendingApprovals[0];
   const [edited, setEdited] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** What the last press said, when what it said was that nothing was decided. */
+  const [notConfirmed, setNotConfirmed] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   // Take the keyboard as soon as the sheet appears. This is the one dialog where
@@ -27,9 +53,53 @@ export function ApprovalSheet() {
   // question about running a command.
   useEffect(() => {
     if (request) dialogRef.current?.focus();
+    // Cleared with the request rather than left behind: a sentence about a fingerprint
+    // that was not confirmed belongs to the decision it was asked for, and carrying it
+    // onto the next request would be reporting a refusal that never happened.
+    setNotConfirmed(null);
   }, [request?.id]);
 
   if (!request) return null;
+
+  /**
+   * Keep Tab inside the sheet.
+   *
+   * The same argument as taking focus on open, one keystroke later: `aria-modal` tells
+   * a screen reader the rest of the window is inert, and nothing makes that true for
+   * the keyboard. Without this, Tab off the last button lands in the terminal
+   * underneath — the sheet still covers the window, so from then on the keyboard is
+   * somewhere the user cannot see, answering to a shell rather than to the question on
+   * screen. It wraps in both directions, so the sheet's controls are a ring: the
+   * textarea, then the decisions in the order they read.
+   *
+   * `preventDefault` only for a keystroke this actually redirects, which is the same
+   * rule `runAction` follows for the terminal: a Tab from the middle of the ring is the
+   * browser's to move.
+   */
+  function containTab(e: React.KeyboardEvent) {
+    if (e.key !== "Tab") return;
+    const sheet = dialogRef.current;
+    if (!sheet) return;
+    // Disabled controls are out of the tab order, which matters here: every decision
+    // goes disabled together while one is being recorded, and a ring that still
+    // contained them would park the keyboard on a control that cannot be pressed.
+    const focusable = Array.from(
+      sheet.querySelectorAll<HTMLElement>("button, textarea, input, select, [tabindex]"),
+    ).filter((el) => !el.hasAttribute("disabled") && el.tabIndex >= 0);
+    if (focusable.length === 0) return;
+    const first = focusable[0]!;
+    const last = focusable[focusable.length - 1]!;
+    const active = document.activeElement;
+    // The sheet itself holds focus until the first Tab, because that is what the effect
+    // above put it on. From there Tab enters the ring at whichever end it is walking to.
+    if (e.shiftKey && (active === first || active === sheet)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (active === last || active === sheet)) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
 
   const risk = request.risk;
   const tone = risk.level === "critical" ? "red" : risk.level === "low" ? "muted" : "amber";
@@ -46,8 +116,20 @@ export function ApprovalSheet() {
   // typed.
   async function resolve(outcome: Record<string, unknown>) {
     setBusy(true);
-    const decided = await s.resolveApproval(requestId, outcome);
-    if (decided) setEdited(null);
+    setNotConfirmed(null);
+    const answered = await s.resolveApproval(requestId, outcome);
+    // Read out of the store rather than out of `answered`, which only says whether the
+    // call itself completed. A decision the host declined to put through is a *successful*
+    // call carrying a word — the sheet is the one surface that has to react to that word
+    // rather than report it, because the person is standing in front of the button they
+    // just pressed.
+    const answer = useWorkspace.getState().lastApprovalAnswer;
+    const refused =
+      answer?.requestId === requestId ? (NOT_CONFIRMED[answer.result] ?? null) : null;
+    setNotConfirmed(refused);
+    // The edit survives a decision that was not taken. It is still the text the user
+    // typed, and the request it belongs to is still on screen asking about it.
+    if (answered && !refused) setEdited(null);
     setBusy(false);
   }
 
@@ -56,11 +138,17 @@ export function ApprovalSheet() {
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
-      aria-label="Approval required"
+      // What is being asked and why, read on arrival rather than found by walking the
+      // sheet. The label is the sheet's own heading — "Action observed" when Tervin
+      // could not have stopped this, which is the one word a screen reader user must
+      // not have to hunt for — and the description is the reason the request carries.
+      aria-labelledby="approval-heading"
+      aria-describedby="approval-reason"
       data-testid="approval-sheet"
       // Focusable so the sheet itself can hold the keyboard; never in the tab
       // order, so Tab still walks the real controls.
       tabIndex={-1}
+      onKeyDown={containTab}
       style={{
         position: "fixed",
         inset: 0,
@@ -91,7 +179,7 @@ export function ApprovalSheet() {
           }}
         >
           <span className={`dot dot-${tone}`} />
-          <strong style={{ fontSize: "var(--text-title)" }}>
+          <strong id="approval-heading" style={{ fontSize: "var(--text-title)" }}>
             {request.interceptable ? "Approval required" : "Action observed"}
           </strong>
           <div className="grow" />
@@ -124,7 +212,9 @@ export function ApprovalSheet() {
 
           {/* Why it is being asked about. */}
           <Section title="Why you are being asked">
-            <div className="selectable">{request.reason}</div>
+            <div id="approval-reason" className="selectable">
+              {request.reason}
+            </div>
             {risk.reasons.map((r) => (
               <div key={r} className="meta">· {r}</div>
             ))}
@@ -176,6 +266,27 @@ export function ApprovalSheet() {
           {risk.matched_rule && (
             <div className="meta" style={{ marginTop: "var(--sp-2)" }}>
               Matched rule: {risk.matched_rule}
+            </div>
+          )}
+
+          {/* Nothing was decided, and the button is about to look as though it did
+              nothing at all. In the body rather than beside the buttons because it is a
+              statement about the request — the action has not run and this is still being
+              asked — and because the decisions row is already six controls wide. */}
+          {notConfirmed && (
+            <div
+              data-testid="approval-not-confirmed"
+              style={{
+                marginTop: "var(--sp-3)",
+                padding: "var(--sp-3)",
+                border: "1px solid var(--tervin-amber)",
+                borderRadius: "var(--radius-sm)",
+              }}
+            >
+              <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
+                <span className="dot dot-amber" style={{ marginTop: 5 }} />
+                <div className="meta selectable">{notConfirmed}</div>
+              </div>
             </div>
           )}
         </div>

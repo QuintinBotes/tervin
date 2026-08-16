@@ -279,6 +279,11 @@ fn blocks_from(shell_program: &str, shell: Shell, commands: &[&str]) -> Vec<bloc
 
     while Instant::now() < deadline && finished.len() < typed {
         match rx.recv_timeout(Duration::from_millis(250)) {
+            // A pane's line discipline changing is not a Block event and carries
+            // no bytes; `terminal-core`'s `secure_input.rs` is where it is
+            // asserted. Named rather than swept up by a wildcard, so a variant
+            // added later still stops here and gets a decision.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Chunk(chunk)) => {
                 for event in builder.consume(&chunk) {
                     if let BlockEvent::Finished(block) = event {
@@ -333,6 +338,11 @@ fn wait_for_prompt(
 
     while Instant::now() < deadline {
         match rx.recv_timeout(Duration::from_millis(50)) {
+            // A pane's line discipline changing is not a Block event and carries
+            // no bytes; `terminal-core`'s `secure_input.rs` is where it is
+            // asserted. Named rather than swept up by a wildcard, so a variant
+            // added later still stops here and gets a decision.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Chunk(chunk)) => {
                 // Definitive: the prompt is drawn and the shell is reading.
                 let ready = chunk
@@ -451,6 +461,11 @@ fn a_command_that_has_not_finished_is_announced_as_started_and_left_open() {
     let deadline = Instant::now() + STILL_RUNNING_WINDOW;
     while Instant::now() < deadline {
         match rx.recv_timeout(Duration::from_millis(100)) {
+            // A pane's line discipline changing is not a Block event and carries
+            // no bytes; `terminal-core`'s `secure_input.rs` is where it is
+            // asserted. Named rather than swept up by a wildcard, so a variant
+            // added later still stops here and gets a decision.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Chunk(chunk)) => {
                 for event in builder.consume(&chunk) {
                     match event {
@@ -488,6 +503,11 @@ fn a_command_that_has_not_finished_is_announced_as_started_and_left_open() {
     session.kill().expect("could not kill the shell");
     let exit = loop {
         match rx.recv_timeout(TIMEOUT) {
+            // A pane's line discipline changing is not a Block event and carries
+            // no bytes; `terminal-core`'s `secure_input.rs` is where it is
+            // asserted. Named rather than swept up by a wildcard, so a variant
+            // added later still stops here and gets a decision.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Exited { exit_code, .. }) => break exit_code,
             Ok(PtyEvent::Chunk(_)) => {}
             Err(_) => panic!("the shell never reported its exit"),
@@ -570,6 +590,11 @@ fn a_title_a_real_shell_prints_reaches_the_pane_as_an_event() {
     let deadline = Instant::now() + TITLE_WINDOW;
     while Instant::now() < deadline && !titles.iter().any(|t| t == "tervin-osc-title") {
         match rx.recv_timeout(Duration::from_millis(100)) {
+            // A pane's line discipline changing is not a Block event and carries
+            // no bytes; `terminal-core`'s `secure_input.rs` is where it is
+            // asserted. Named rather than swept up by a wildcard, so a variant
+            // added later still stops here and gets a decision.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Chunk(chunk)) => {
                 for event in builder.consume(&chunk) {
                     if let BlockEvent::TitleChanged { title, .. } = event {
@@ -789,6 +814,11 @@ fn drain(
     let deadline = Instant::now() + window;
     while Instant::now() < deadline && !done(seen) {
         match rx.recv_timeout(Duration::from_millis(50)) {
+            // A pane's line discipline changing is not a Block event and carries
+            // no bytes; `terminal-core`'s `secure_input.rs` is where it is
+            // asserted. Named rather than swept up by a wildcard, so a variant
+            // added later still stops here and gets a decision.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Chunk(chunk)) => absorb(&chunk, builder, seen),
             Ok(PtyEvent::Exited { exit_code, .. }) => {
                 absorb_exit(exit_code, builder, seen);
@@ -805,6 +835,11 @@ fn drain_until_quiet(rx: &mpsc::Receiver<PtyEvent>, builder: &mut BlockBuilder, 
     let deadline = Instant::now() + TIMEOUT;
     while Instant::now() < deadline {
         match rx.recv_timeout(NESTED_QUIET) {
+            // A pane's line discipline changing is not a Block event and carries
+            // no bytes; `terminal-core`'s `secure_input.rs` is where it is
+            // asserted. Named rather than swept up by a wildcard, so a variant
+            // added later still stops here and gets a decision.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Chunk(chunk)) => absorb(&chunk, builder, seen),
             Ok(PtyEvent::Exited { exit_code, .. }) => {
                 absorb_exit(exit_code, builder, seen);
@@ -1227,6 +1262,11 @@ fn a_burst_of_output_is_captured_exactly_and_stops_at_the_completion_mark() {
             panic!("no Block finished within {TIMEOUT:?} for the burst command");
         }
         match rx.recv_timeout(Duration::from_millis(250)) {
+            // A pane's line discipline changing is not a Block event and carries
+            // no bytes; `terminal-core`'s `secure_input.rs` is where it is
+            // asserted. Named rather than swept up by a wildcard, so a variant
+            // added later still stops here and gets a decision.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Chunk(chunk)) => {
                 chunks += 1;
                 for event in builder.consume(&chunk) {

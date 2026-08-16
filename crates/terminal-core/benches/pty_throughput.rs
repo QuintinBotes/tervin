@@ -153,6 +153,9 @@ impl Counter {
     fn absorb(&self, event: PtyEvent) {
         let mut meter = self.meter.lock().expect("the meter lock was poisoned");
         match event {
+            // Not throughput: one transition per password prompt, and this bench
+            // measures bytes per second.
+            PtyEvent::SecureInput { .. } => {}
             PtyEvent::Chunk(chunk) => {
                 let now = Instant::now();
                 if meter.first_at.is_none() {

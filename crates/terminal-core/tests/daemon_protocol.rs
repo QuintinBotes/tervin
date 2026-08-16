@@ -554,6 +554,9 @@ fn chunks_from_a_real_pty_survive_the_socket_with_their_offsets_intact() {
         }
         match rx.recv_timeout(remaining) {
             Ok(PtyEvent::Chunk(chunk)) => chunks.push(chunk),
+            // The claim here is about bytes and their offsets; a line-discipline
+            // transition carries neither. `secure_input.rs` is where it is asserted.
+            Ok(PtyEvent::SecureInput { .. }) => continue,
             Ok(PtyEvent::Exited { .. }) => break,
             Err(_) => break,
         }

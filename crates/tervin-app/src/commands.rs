@@ -132,6 +132,10 @@
 //!   pane the daemon is holding open somewhere outside the project is exactly the pane
 //!   worth taking back.
 //! - [`scrollback_save`] — `cwd` is stored as a column.
+//! - [`save_scrollback`] — the body of [`scrollback_save`], and the same column. Named
+//!   in its own right because it is `pub` and reachable without a webview: the refusal
+//!   it carries is a security decision, and one only a `#[tauri::command]` could reach
+//!   would be one no test could drive.
 //! - [`forget_directory`] — deletes the row with that key.
 //! - [`recent_directories`] — takes a query, not a path. It does stat the paths it
 //!   returns, to mark the ones that are gone, but those came from the shell hook
@@ -187,6 +191,18 @@
 //!   route can do is put a file the user can already read somewhere else on their own
 //!   disk. It creates no directories and refuses a relative path, a directory, and
 //!   anything the filesystem refused — see [`write_export`].
+//!
+//! One path on this list comes from neither the webview nor the user, and it is the
+//! reason the list is a list rather than a rule:
+//!
+//! - [`navigation_for`] — the directory in a `tervin://project/…` link, handed to this
+//!   process by macOS on behalf of whatever produced the link. It is measured against
+//!   the same two roots as [`open_path`] and gets the opposite answer: outside them is a
+//!   *refusal*, because the confirmation [`decide_and_open`] offers assumes a person who
+//!   knows where the path came from, and here nobody does. [`open_project`], which is
+//!   what acts on it, is `pub` and reachable without a webview for the reason
+//!   [`save_scrollback`] is: a decision only a `#[tauri::command]` could reach is one no
+//!   test can drive.
 
 use crate::state::{AppState, PaneState, ThreadRuntime, ThreadWorktree};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
@@ -205,7 +221,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use terminal_core::{PtyConfig, PtyEvent};
 use tervin_core::{BlockId, PaneId, SessionId, ThreadId, Timestamp};
 
@@ -477,12 +493,34 @@ fn pane_sink(
             };
             handle_block_events(&state, &app, events);
         }
+        PtyEvent::SecureInput { pane_id, active } => {
+            // Recorded before it is announced, and announced only on a change. The
+            // window's own gates read the store's answer, so a pane must never be able
+            // to be drawn as holding one before this crate would refuse a write for it.
+            //
+            // Deliberately outside the `live` check above. A pane replaying a daemon's
+            // buffer is not producing Blocks, but it is a live pty that can be at a
+            // password prompt right now — that is exactly what a reattach into a
+            // half-finished `sudo` looks like, and the gates have to be closed for it.
+            if state.set_secure_input(&pane_id, active) {
+                let _ = app.emit(
+                    SECURE_INPUT_EVENT,
+                    serde_json::json!({ "paneId": pane_id.as_str(), "active": active }),
+                );
+            }
+        }
         PtyEvent::Exited { pane_id, exit_code } => {
             let events = match state.panes.write().get_mut(&pane_id) {
                 Some(pane) => pane.builder.on_session_end(exit_code),
                 None => Vec::new(),
             };
             handle_block_events(&state, &app, events);
+            // A pane that has ended is reading nothing. Cleared without an event of its
+            // own, because an `active: false` racing this one would be a claim about a
+            // pane that has gone — `store.ts`'s `markPaneExited` drops the window's copy
+            // on the exit it is already handling, which is the same edge arriving once
+            // instead of twice.
+            state.set_secure_input(&pane_id, false);
             // The Threads stay on disk — the conversation happened. Only the live
             // session mapping goes, so a new agent in a reused pane id starts clean.
             state.pane_agents.forget_pane(&pane_id);
@@ -649,6 +687,18 @@ pub async fn pty_attach(
 /// must not be suggested about a session somebody may still be able to take back.
 pub const SUPERVISOR_LOST_EVENT: &str = "pane://supervisor-lost";
 
+/// The event a pane raises when it starts, or stops, reading input it does not echo.
+///
+/// The payload is `{ paneId, active }` and the pane id is the *backend's*, the same one
+/// `pane://exited` carries — the window keys its panes by its own ids and matches on
+/// this one, which is why the listener lives with the pane component rather than in
+/// `App.tsx`.
+///
+/// It exists at all because the state cannot be observed from the window. The signal is
+/// the pty master's termios, the master belongs to whichever process opened it, and for
+/// a daemon-supervised pane that is not this one.
+pub const SECURE_INPUT_EVENT: &str = "pane://secure-input";
+
 /// What a pane is told when this window loses the supervisor holding it.
 #[derive(Debug, Clone, Serialize)]
 pub struct SupervisorLost {
@@ -680,6 +730,13 @@ pub fn supervisor_lost(state: &Arc<AppState>, app: &AppHandle, lost: terminal_co
     // Recorded first, so nothing can reach this process asking about a pane between the
     // event going out and the record being written.
     for pane_id in state.note_supervisor_lost(&lost) {
+        // Any secure-input claim about this pane stops being an observation the moment
+        // the connection carrying it goes. The pane may well still be at a `sudo`
+        // prompt — this process simply cannot see, and a gate held on a reading that
+        // has stopped arriving is a stale observation presented as a current one. The
+        // pane's own banner says the window has lost sight of it, which is the honest
+        // sentence; this one would have been a guess.
+        state.set_secure_input(&pane_id, false);
         let _ = app.emit(
             SUPERVISOR_LOST_EVENT,
             SupervisorLost {
@@ -854,6 +911,153 @@ pub fn system_appearance(window: tauri::Window) -> Result<&'static str> {
     }
 }
 
+/// What Tervin's macOS integration is, row by row and level by level.
+///
+/// Beside `system_appearance` because it asks the window the same question, and for the
+/// same reason: the row that says Tervin follows the system light/dark setting is
+/// `Supported` only where this window answered. Everything else in
+/// [`crate::macos::macos_status`] is a fact about what is in the build, which is stated
+/// there rather than probed here.
+///
+/// Never an error. A section that could not be read would leave the whole macOS surface
+/// as a blank, and a blank is the silent absence this product treats as a defect — an
+/// unreadable window theme is one row's stated absence, not the section's.
+#[tauri::command]
+pub fn macos_status(window: tauri::Window) -> crate::macos::MacosStatus {
+    // An unrecognised variant is `None` rather than a guess, exactly as
+    // `system_appearance` refuses to round one to light or dark.
+    let observed = match window.theme() {
+        Ok(tauri::Theme::Light) => Some("light"),
+        Ok(tauri::Theme::Dark) => Some("dark"),
+        _ => None,
+    };
+    crate::macos::macos_status(observed)
+}
+
+/// Put the number of agents waiting on you on the Dock icon.
+///
+/// The count arrives from the window rather than being recomputed here, and that is the
+/// point of the command rather than a shortcut around it. `threadsNeedingUser` in
+/// `ui/src/lib/store.ts` is what the chip in the bar and the Deck's "Waiting on you"
+/// heading are both drawn from; pushing that same number makes "the badge matches the
+/// Deck" true by construction, where a second count in Rust would be a second answer
+/// that agrees until the two partitions drift. `ThreadState::needs_user` is the mirror
+/// this side, and `threadstate.grouping.test.ts` fails when the two stop agreeing.
+///
+/// Zero clears the badge instead of drawing one — [`crate::macos::dock::badge_for`] says
+/// why that is Tervin's decision and not the platform's.
+#[tauri::command]
+pub fn dock_badge_set(window: tauri::Window, count: usize) -> Result<()> {
+    window
+        .set_badge_count(crate::macos::dock::badge_for(count))
+        .map_err(|e| CommandError::new("dock_badge_set", e))
+}
+
+/// The window a notification decision is made about.
+///
+/// `tauri.conf.json` gives the one window this label, and `crate::hotkey` reads it for
+/// the same reason: a decision about whether the user is watching is a decision about a
+/// window, and there is exactly one to ask.
+const MAIN_WINDOW: &str = "main";
+
+/// Tell the user a long command finished, when they were not there to watch it.
+///
+/// Split in two on purpose. Whether to notify is
+/// [`crate::macos::notify::should_notify_long_command`], which is pure and held by
+/// `tests/notification_policy.rs`; whether anything is delivered is
+/// [`crate::macos::notify::post`], which does nothing at all in a process with no
+/// application bundle — every test binary and the binary `tauri dev` runs. The rule is
+/// the half a test can assert, and `docs/MANUAL-TEST.md` carries the half it cannot.
+///
+/// Called from the thread that persists the finished Block rather than from the PTY
+/// pump: `is_focused` crosses to the main thread and waits for an answer, and the pump
+/// is where a stall shows up as the terminal freezing.
+fn notify_long_command(app: &AppHandle, block: &block_engine::Block) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        // macOS keeps an application running with no window open. There is nothing for
+        // the user to have been looking away from, and nothing that separates a command
+        // they walked away from from one they closed the window on.
+        return;
+    };
+    // A window that cannot answer is read as focused, which is the direction that stays
+    // quiet. The other default would post a banner for every command on a build where
+    // `is_focused` never answers, and an unwanted notification is not undone by the next
+    // one being correct.
+    let focused = window.is_focused().unwrap_or(true);
+    if !crate::macos::notify::should_notify_long_command(block.duration_ms, focused) {
+        return;
+    }
+
+    let outcome = match block.status {
+        BlockStatus::Succeeded => "Succeeded",
+        BlockStatus::Failed => "Failed",
+        BlockStatus::Interrupted => "Interrupted",
+        // `Running` does not reach a `Finished` event, and `Unknown` is a shell that
+        // exited mid-command. Both are "it ended and Tervin cannot say how", which is
+        // what the word says rather than a verdict neither has earned.
+        BlockStatus::Running | BlockStatus::Unknown => "Finished",
+    };
+    // Present by construction: the rule above is false for a Block with no duration.
+    let ran_for = crate::macos::notify::describe_duration(block.duration_ms.unwrap_or(0));
+
+    let _ = crate::macos::notify::post(&crate::macos::notify::Notification {
+        title: format!("{outcome} after {ran_for}"),
+        // The directory as well as the command, because the command alone does not say
+        // which of several panes it was: `cargo test` is the same sentence in every
+        // checkout on the machine.
+        body: format!("{}\n{}", first_line(&block.command), block.cwd),
+        // One group for every long command, so a run of them left while the user is away
+        // collapses into one entry. Five separate lines would be five things to dismiss
+        // and the last one is the one they came back for.
+        group: "tervin.long-command".to_string(),
+        // No buttons and no named identifier. A finished command has nothing left to
+        // decide, and a fresh id per post is what keeps two of them from overwriting
+        // one another silently.
+        category: None,
+        id: None,
+    });
+}
+
+/// Say that a Thread has stopped, once, and only when it really has.
+///
+/// No focus check, unlike a long command: a Thread that failed is a thing to know about
+/// whichever surface is on screen, and macOS decides for itself whether a banner is
+/// presented while Tervin is frontmost. Slice 18.1c gave Tervin a notification centre
+/// delegate and deliberately did not implement `willPresentNotification` on it, so that
+/// default still stands.
+///
+/// `task_title` is what a person recognises the Thread by. It is passed in rather than
+/// read here because the two callers already hold it at different costs: one has it in
+/// hand, the other has to ask the database.
+fn notify_thread_end(
+    thread_id: &ThreadId,
+    state: tervin_core::ThreadState,
+    task_title: Option<&str>,
+) {
+    if !state.is_terminal() {
+        return;
+    }
+
+    let _ = crate::macos::notify::post(&crate::macos::notify::Notification {
+        // "Thread completed", "Thread failed", "Thread interrupted", "Thread
+        // disconnected" — the Deck's own words for the same four states, so a banner and
+        // the surface behind it do not describe one event two ways.
+        title: format!("Thread {}", state.label().to_lowercase()),
+        body: match task_title.map(str::trim).filter(|t| !t.is_empty()) {
+            Some(title) => first_line(title),
+            // A Thread Tervin observed in a pane rather than started has no title until
+            // its transcript names one. The id is at least what the Deck lists it under.
+            None => thread_id.as_str().to_string(),
+        },
+        // Grouped per Thread, so one agent leaves one entry however many times it is
+        // resumed and finishes again.
+        group: thread_id.as_str().to_string(),
+        // Nothing to answer: a Thread that has stopped is a fact, not a question.
+        category: None,
+        id: None,
+    });
+}
+
 /// Persist finished Blocks and forward Block activity to the UI.
 fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<BlockEvent>) {
     for event in events {
@@ -902,6 +1106,10 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         }
                     }
                     let _ = app.emit("block://finished", &to_emit);
+                    // After the emit, not before: the tab strip's own marker is the
+                    // thing the user sees when they do come back, and it should not wait
+                    // on a round trip to Notification Center to appear.
+                    notify_long_command(&app, &to_emit);
                 });
             }
             BlockEvent::CwdChanged { pane_id, cwd, host } => {
@@ -965,6 +1173,23 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                                 "label": thread_state.label(),
                             }),
                         );
+
+                        // An agent someone started in a pane, which has just stopped.
+                        // The rule lives in `notify_thread_end`; it is asked here as
+                        // well so a Thread that merely moved from Reading to Editing
+                        // does not cost a database read per transition.
+                        //
+                        // Read back rather than taken from `observation.thread`, which
+                        // is only set on the observation that first identified the
+                        // Thread — the one that ends it is a later one.
+                        if thread_state.is_terminal() {
+                            let known = state.store.get_thread(thread_id).ok().flatten();
+                            notify_thread_end(
+                                thread_id,
+                                *thread_state,
+                                known.as_ref().map(|t| t.task_title.as_str()),
+                            );
+                        }
                     }
                 });
             }
@@ -2222,13 +2447,69 @@ fn mark_observed(risk: &mut tervin_core::RiskAssessment) {
     risk.enforceable = false;
 }
 
+/// Answer a permission from the approval sheet.
+///
+/// `async` since slice 18.4b, and for one reason: with Touch ID turned on this call waits
+/// for a person to put a finger on a sensor, and a synchronous `#[tauri::command]` runs
+/// wherever Tauri chooses to run one. Blocking that thread for the length of a biometric
+/// prompt is a window that stops painting while the prompt is up — at the moment somebody
+/// is looking at Tervin to see what their decision did. `spawn_blocking` puts the wait on
+/// a worker instead. The body is unchanged and is still [`resolve_request`], which is what
+/// keeps this the same decision the banner and the menu bar extra take.
 #[tauri::command]
-pub fn rules_resolve(
+pub async fn rules_resolve(
     state: State<'_, Arc<AppState>>,
     request_id: String,
     outcome: ApprovalOutcome,
 ) -> Result<serde_json::Value> {
+    let app = state.inner().clone();
+    blocking(move || Ok(resolve_request(&app, &request_id, outcome))).await
+}
+
+/// The body of [`rules_resolve`], reachable without a webview.
+///
+/// Split out for the reason [`set_color_scheme`] and [`evaluate_action`] are — a
+/// `State` cannot be built outside a running app — and for one that is specific to
+/// this command. Spec 18 wants a permission answered from a notification banner and
+/// from a menu bar extra, and neither of those is a webview call, so neither can invoke
+/// a `#[tauri::command]`. The alternative to this seam is a second decision path, which
+/// would mean a second set of audit rows, a second reading of `interceptable`, and two
+/// places that could drift on what a denial means. There is one path and every surface
+/// runs it.
+///
+/// The two `append_audit` calls stay inside this function rather than moving up to the
+/// caller, and that placement is the point: they are the whole of what makes a decision
+/// reviewable afterwards, and a caller that had to remember to write them is a caller
+/// that can forget. `ReEvaluate` and `Unknown` write nothing on purpose — an edit has
+/// not been decided on yet, and an id the engine is not holding is a surface answering
+/// late, not a decision.
+///
+/// Slice 18.4b added the one thing above the engine call, and its placement is the same
+/// argument: [`confirm_high_risk`] runs here rather than in the sheet, so the banner and
+/// the menu bar extra cannot be two ways around it.
+///
+/// Returns what the renderer reads: the outcome as a word, and the command to run when
+/// the decision produced one.
+pub fn resolve_request(
+    state: &Arc<AppState>,
+    request_id: &str,
+    outcome: ApprovalOutcome,
+) -> serde_json::Value {
     let id = tervin_core::RequestId::from_external(request_id);
+
+    // Before `RulesEngine::resolve`, whose first act is to take the request out of the
+    // pending set. A confirmation asked after that point would have already destroyed the
+    // thing a refusal exists to leave standing — the request still waiting, for the same
+    // decision to be taken again.
+    //
+    // `None` is a request the engine is not holding, which the arm below already answers
+    // as `unknown`: there is nothing to gate and nothing to run.
+    if let Some(request) = pending_request(state, &id) {
+        if let Some(refusal) = confirm_high_risk(state, &request, &outcome) {
+            return refusal;
+        }
+    }
+
     let result = state.rules.resolve(&id, outcome);
 
     let (kind, command) = match &result {
@@ -2270,7 +2551,243 @@ pub fn rules_resolve(
         rules_engine::ResolveResult::Unknown => ("unknown", None),
     };
 
-    Ok(serde_json::json!({ "result": kind, "command": command }))
+    serde_json::json!({ "result": kind, "command": command })
+}
+
+/// What [`resolve_request`] answers when a decision was not put through because it was
+/// not confirmed on the sensor.
+///
+/// A word of its own rather than `denied`, and the difference is the whole point: a
+/// denial is a decision somebody took and is recorded as one, and this is the absence of
+/// a decision — nothing ran, nothing was granted, no audit row exists, and the request is
+/// still in `pending_requests()` waiting to be answered again.
+///
+/// `ApprovalSheet.tsx` matches on both of these, so they are wire vocabulary and not a
+/// log line. `store.ts` publishes whatever word the host sends without interpreting it,
+/// which is what lets a word be added here without a build of the workspace that predates
+/// it recording a guess.
+pub const UNCONFIRMED: &str = "unconfirmed";
+
+/// What [`resolve_request`] answers when nothing could be asked at all.
+///
+/// Kept apart from [`UNCONFIRMED`] because the two call for different things from the
+/// reader: one means the prompt was answered no and there is nothing to fix, the other
+/// means the machine could not put a prompt up and the setting cannot work until
+/// something changes. Collapsing them would send somebody to System Settings for a
+/// cancelled prompt, and leave somebody with no enrolled fingerprint pressing Approve
+/// forever.
+pub const UNAVAILABLE: &str = "unavailable";
+
+/// Ask for a fingerprint where the user has asked to be asked, and refuse the resolution
+/// if one does not arrive.
+///
+/// `None` means carry on and `Some(answer)` means stop — and stopping is deliberately the
+/// *only* thing this can do besides nothing. It cannot approve, it cannot deny, and it
+/// cannot record: a security check that could resolve a request in its own right would be
+/// the second decision path that [`resolve_request`] exists to prevent.
+///
+/// The refusal writes no audit row, and that is not an omission. The audit table holds
+/// decisions, and nothing was decided here: the request is still pending, the action is
+/// still unrun, and the next press of Approve is the same decision arriving for the first
+/// time. `ReEvaluate` and `Unknown` write nothing for the same reason.
+///
+/// The setting is read on every call rather than cached at startup, for the reason
+/// [`HELP_PARSING_KEY`] is: it decides whether a security check runs, so turning it on has
+/// to take effect on the next decision rather than on the next launch.
+fn confirm_high_risk(
+    state: &Arc<AppState>,
+    request: &ApprovalRequest,
+    outcome: &ApprovalOutcome,
+) -> Option<serde_json::Value> {
+    use crate::macos::touch_id::{self, Gate, Requirement, Verdict};
+
+    let requirement = match state.store.kv_get(touch_id::SETTING_KEY) {
+        Ok(stored) => touch_id::requirement(stored.as_deref()),
+        // Deliberately not folded into "absent means off". A missing row is the user not
+        // having asked for this; a table that will not answer is Tervin not knowing what
+        // it promised, and only one of the two is safe to read as "no gate here".
+        Err(e) => Requirement::Unreadable(e.to_string()),
+    };
+
+    match touch_id::gate(&requirement, request, outcome) {
+        Gate::Proceed => None,
+        Gate::Refuse(why) => Some(not_confirmed(UNAVAILABLE, why)),
+        Gate::Confirm(reason) => match touch_id::sensor().confirm(&reason) {
+            Verdict::Confirmed => None,
+            Verdict::Refused(why) => Some(not_confirmed(
+                UNCONFIRMED,
+                format!("{why} Nothing has run and the request is still waiting in Tervin."),
+            )),
+            Verdict::Unavailable(why) => Some(not_confirmed(
+                UNAVAILABLE,
+                format!("{why} Nothing has run and the request is still waiting in Tervin."),
+            )),
+        },
+    }
+}
+
+/// The answer a caller gets when a decision was not put through.
+///
+/// `command` is null, and it has to be: the field is what the renderer runs, and a
+/// decision that was not confirmed must not hand anybody something to run. `reason` is
+/// the sentence somebody reads — verbatim from macOS where macOS had one, because
+/// "Biometry is locked out" and "No identities are enrolled" call for different things.
+fn not_confirmed(result: &'static str, reason: String) -> serde_json::Value {
+    tracing::info!("an approval was not confirmed: {reason}");
+    serde_json::json!({
+        "result": result,
+        "command": serde_json::Value::Null,
+        "reason": reason,
+    })
+}
+
+/// The request behind an id, for a surface that has to draw one before answering it.
+///
+/// [`rules_pending`] serves the approval sheet, which draws every waiting request at
+/// once. A notification banner or a menu bar row is about exactly one, and it cannot
+/// render that one honestly without reading it first: `interceptable` is the difference
+/// between "Approve" and "Acknowledge" in `ApprovalSheet.tsx`, and a banner that offered
+/// to approve something Tervin could only watch would be presenting an observation as a
+/// gate. `risk.level` is the other field a caller outside the sheet needs, because a
+/// high-risk action is the one spec 18.4b puts behind a biometric prompt.
+///
+/// `None` once the request is resolved, which is also how a banner that has been sitting
+/// on a lock screen learns the decision was already taken somewhere else.
+pub fn pending_request(
+    state: &Arc<AppState>,
+    id: &tervin_core::RequestId,
+) -> Option<ApprovalRequest> {
+    state
+        .rules
+        .pending_requests()
+        .into_iter()
+        .find(|request| &request.id == id)
+}
+
+/// Emitted when a permission was answered somewhere the webview could not see.
+///
+/// The workspace repopulates `pendingApprovals` from `rules_pending` whenever it hears
+/// a Thread ask for one; nothing told it a request had *stopped* being pending, because
+/// until slice 18.1c every answer came from the webview itself. Without this, approving
+/// from a banner leaves the sheet on screen offering a decision that would come back
+/// `unknown` — a question that has been answered still being asked.
+pub const APPROVAL_RESOLVED_EVENT: &str = "rules://resolved";
+
+/// What a banner's button did.
+///
+/// Returned rather than acted on, because two of the three outcomes are not this
+/// function's to carry out: bringing a window forward needs a window, and saying
+/// nothing happened needs somewhere to say it.
+#[derive(Debug)]
+pub enum BannerAnswer {
+    /// The request was answered. Carries what [`resolve_request`] returned, which is
+    /// the same JSON the sheet gets back.
+    Decided(serde_json::Value),
+    /// Show the request in Tervin. Nothing was decided and the request is still
+    /// pending.
+    Foreground,
+    /// Nothing happened, and why. The sentence is the user-facing one.
+    Ignored(&'static str),
+}
+
+/// Answer a permission from the notification banner.
+///
+/// Spec 18's constraint for this route is a sentence: an approval answered from a
+/// banner must be *the same decision path* as the in-app sheet — same Rules
+/// classification, same audit entry, same `enforceable` flag. So this function does not
+/// decide anything. It reads which button was pressed, turns that into an
+/// [`ApprovalOutcome`] through [`crate::macos::notify::approval::action_for`], and hands
+/// it to [`resolve_request`], which is the body `rules_resolve` runs for the sheet. Rules
+/// is not consulted a second time, no audit row is written here, and no grant is
+/// recorded — those all happen exactly once, in the one place they happened before.
+///
+/// Two guards before any of that, and both are refusals rather than best guesses:
+///
+/// - **A banner that is not an approval is not an approval.** One delegate serves every
+///   notification Tervin posts, so a tap on a finished Thread's banner arrives here too.
+///   The category identifier is what separates them, and a response carrying one Tervin
+///   did not post an approval under only ever brings the window forward.
+/// - **A request nobody is holding is not answered.** [`pending_request`] returning
+///   `None` is how a banner left on a lock screen learns the decision was already taken
+///   in the app. Putting the answer through anyway would reach `ResolveResult::Unknown`
+///   and be harmless, but it would also mean this path could not tell a late press from
+///   a wrong id — and the user is told which it was.
+///
+/// Since slice 18.4b there is a third way for a press to decide nothing: with Touch ID
+/// required, [`resolve_request`] can refuse to put the decision through. That comes back
+/// as [`BannerAnswer::Ignored`] rather than as a `Decided` carrying the word, and the
+/// distinction is not cosmetic — `Ignored` is what makes the window say a sentence about
+/// it and leave the pending set alone, which is exactly what happened.
+pub fn answer_from_banner(
+    state: &Arc<AppState>,
+    response: &crate::macos::notify::approval::Response,
+) -> BannerAnswer {
+    use crate::macos::notify::approval;
+
+    if response.category != approval::CATEGORY_GATE
+        && response.category != approval::CATEGORY_OBSERVED
+    {
+        // A finished Thread or a long command. Tapping one has always brought Tervin
+        // forward and still does; there is nothing else it could mean.
+        return BannerAnswer::Foreground;
+    }
+
+    match approval::action_for(&response.action) {
+        approval::BannerAction::Foreground => BannerAnswer::Foreground,
+        approval::BannerAction::Ignore(why) => BannerAnswer::Ignored(why),
+        approval::BannerAction::Decide(outcome) => {
+            let id = tervin_core::RequestId::from_external(&response.notification);
+            if pending_request(state, &id).is_none() {
+                return BannerAnswer::Ignored(
+                    "That request was already answered in Tervin, so the banner had nothing \
+                     left to decide.",
+                );
+            }
+            let answer = resolve_request(state, response.notification.as_str(), outcome);
+            // A decision the sensor did not confirm is not a decision, and the banner is
+            // one of the two surfaces where saying so matters most: the window may not
+            // even be on screen, so without a sentence the press would look like a
+            // button that did nothing.
+            match not_decided(&answer) {
+                Some(why) => BannerAnswer::Ignored(why),
+                None => BannerAnswer::Decided(answer),
+            }
+        }
+    }
+}
+
+/// What [`UNCONFIRMED`] is told to somebody who answered outside the window.
+///
+/// Shorter than the approval sheet's own sentence and deliberately: this one goes on the
+/// notice rail, which has no room for the remedy, and there is none to give — a prompt
+/// that was cancelled needs nothing fixed.
+pub const NOT_CONFIRMED_NOTICE: &str =
+    "Touch ID did not confirm that, so nothing was decided. The action has not run and \
+     the request is still waiting in Tervin.";
+
+/// What [`UNAVAILABLE`] is told to the same person.
+///
+/// The half they can act on is where the machine's own answer is written down, so the
+/// sentence ends by naming it rather than by repeating it.
+pub const COULD_NOT_ASK_NOTICE: &str =
+    "Tervin could not ask for a fingerprint, so nothing was decided. The action has not \
+     run and the request is still waiting. Settings › macOS says what this Mac reported.";
+
+/// The sentence to say when a press decided nothing, or `None` when it decided something.
+///
+/// Read off [`resolve_request`]'s own answer rather than re-derived, and shared by the
+/// notification banner and the menu bar extra for the reason
+/// `notify::approval::DENIED_BY_THE_USER` is shared: the two surfaces that answer a
+/// permission without the window in front of you describe one outcome, and two copies of
+/// that description are two things that can drift. Both of them need it — a refusal that
+/// says nothing on either looks like a control that is broken, on the surface where there
+/// is no sheet on screen to look at instead.
+pub fn not_decided(answer: &serde_json::Value) -> Option<&'static str> {
+    match answer["result"].as_str() {
+        Some(UNCONFIRMED) => Some(NOT_CONFIRMED_NOTICE),
+        Some(UNAVAILABLE) => Some(COULD_NOT_ASK_NOTICE),
+        _ => None,
+    }
 }
 
 #[tauri::command]
@@ -3288,6 +3805,10 @@ pub async fn thread_start(
         let app_state = state.inner().clone();
         let app = app.clone();
         let thread_id = thread_id.clone();
+        // What a notification about this Thread calls it. Taken here, where it is
+        // already in hand, rather than read back per state change: the alternative is a
+        // database query on the path every event in the session travels.
+        let task_title = thread.task_title.clone();
         let mut events = launched.events;
         tokio::spawn(async move {
             // Pointer to body, for events not yet seen. The runtime sends a payload
@@ -3322,6 +3843,11 @@ pub async fn thread_start(
                             "label": state.label(),
                         }),
                     );
+                    // The agent has stopped, and the person who started it may be in
+                    // another application. `notify_thread_end` returns immediately for
+                    // every state that is not terminal, so this is one comparison on the
+                    // path every state change takes.
+                    notify_thread_end(&thread_id, *state, Some(&task_title));
                 }
                 // Save what the runtime actually said alongside the event. Without
                 // this the pointer on the event names nothing, and the first
@@ -4738,21 +5264,64 @@ pub async fn hotkey_set(
 ///
 /// Keyed by the pane id that the *saved session* records, because pane ids are generated
 /// per run — restoring maps the old key onto whichever pane takes its place.
+///
+/// `pane_id` is a second, different id: the backend's, naming the live pty this body was
+/// serialised from. It is what makes the refusal below possible, and it is optional
+/// because a pane whose session never started has no backend id to give — such a pane
+/// has also never run anything, so there is nothing to refuse.
 #[tauri::command]
 pub async fn scrollback_save(
     state: State<'_, Arc<AppState>>,
     pane_key: String,
+    pane_id: Option<String>,
     program: Option<String>,
     cwd: Option<String>,
     body: String,
 ) -> Result<()> {
-    let store = state.store.clone();
-    blocking(move || {
-        store
-            .save_scrollback(&pane_key, program.as_deref(), cwd.as_deref(), &body)
-            .map_err(CommandError::from)
-    })
-    .await
+    let state = Arc::clone(&state);
+    blocking(move || save_scrollback(&state, &pane_key, pane_id.as_deref(), program, cwd, &body))
+        .await
+}
+
+/// The body of [`scrollback_save`], reachable without a webview.
+///
+/// Separated for the reason [`resolve_request`] is: the gate below is a security
+/// decision, and a decision only a `#[tauri::command]` can reach is a decision no test
+/// can drive. `tests/secure_input_capture.rs` calls this one with a real `AppState`, a
+/// real database and a real pane at a real password prompt.
+///
+/// **The refusal is the slice.** A serialised pane buffer is the pane's screen, and the
+/// screen of a pane that is reading a password is the one screen Tervin must not put in
+/// SQLite. The window declines to serialise it as well — see `store.ts`'s `saveSession`
+/// — and this is the second lock on the same door, here because it is the last point
+/// before the write and the only one that knows the pane's real state.
+///
+/// What is *lost* when this refuses, stated because it is a real cost: that pane keeps
+/// whatever row the previous save left, so restoring it brings back an older screen than
+/// the one on the display. The pane says it is holding a password prompt while it holds
+/// one, which is where a user can see the reason.
+pub fn save_scrollback(
+    state: &Arc<AppState>,
+    pane_key: &str,
+    pane_id: Option<&str>,
+    program: Option<String>,
+    cwd: Option<String>,
+    body: &str,
+) -> Result<()> {
+    if let Some(pane_id) = pane_id {
+        if state.is_secure_input(&PaneId::from(pane_id.to_string())) {
+            return Err(CommandError::new(
+                "scrollback_save",
+                "this pane is reading input it does not echo — a password prompt — so its \
+                 screen was not saved. The previously saved screen is untouched, and \
+                 saving resumes when the prompt is answered.",
+            ));
+        }
+    }
+    state
+        .store
+        .save_scrollback(pane_key, program.as_deref(), cwd.as_deref(), body)
+        .map_err(CommandError::from)
 }
 
 /// Load a pane's saved output.
@@ -4840,16 +5409,34 @@ pub fn set_project_root(state: State<'_, Arc<AppState>>, path: String) -> Result
             "That path is not a directory.",
         ));
     }
-    *state.project_root.lock() = path.clone();
+    Ok(open_project(&state, &path))
+}
+
+/// Point the workspace at a project, and rebuild everything that described the last one.
+///
+/// The body of [`set_project_root`], extracted for the reason slice 18.0 extracted
+/// [`resolve_request`]: a `#[tauri::command]` takes a `State`, a `State` exists only
+/// inside a webview call, and a `tervin://project/…` link arrives at an AppKit event
+/// with no webview anywhere near it. Writing the sequence out again there would be a
+/// second answer to "what does opening a project mean" — one that could forget the
+/// index, or the triggers, and drift from this one a release later.
+///
+/// `path` is a directory that has already been checked. Both callers do that first and
+/// in different ways, because they are answering different questions: the command was
+/// given a path by the person using Tervin, and the link was given one by whatever
+/// produced the link — see [`navigation_for`].
+pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
+    *state.project_root.lock() = path.to_path_buf();
     // Remembered so the next launch opens here rather than re-inferring.
     let _ = state
         .store
         .kv_set(crate::state::LAST_PROJECT_KEY, &path.display().to_string());
 
-    // A new project means a new index. Off-thread: the caller is a UI action.
+    // A new project means a new index. Off-thread, because both callers are answering
+    // something a person is waiting on: a click in the palette, or a link they opened.
     {
         let files = state.files.clone();
-        let root = path.clone();
+        let root = path.to_path_buf();
         std::thread::spawn(move || {
             files.rebuild(&root);
         });
@@ -4862,8 +5449,502 @@ pub fn set_project_root(state: State<'_, Arc<AppState>>, path: String) -> Result
     // command may be dispatched is a separate question, asked when one fires.
     state.reload_project_triggers();
 
-    Ok(path.display().to_string())
+    path.display().to_string()
 }
+
+// ============================================================ tervin:// links
+//
+// A `tervin://` link is untrusted input, and unusually so: macOS hands one to this
+// process from whatever produced it — a page in a browser, a message, a document
+// somebody opened — with no gesture behind it beyond a click on text that need not say
+// where it goes. One sentence covers the whole surface: **a link may say what to look
+// at, and may not say what to do.**
+//
+// That is true by construction rather than by review. `Navigation` has two variants,
+// each naming something that is already on this machine: a directory, and a Thread
+// already on record. There is no variant carrying a command, a prompt, a program, a
+// setting, or bytes for a pane, so nothing downstream of the parser has anything to run
+// even if the parser is wrong. What the parser adds is that everything which is not one
+// of those two is refused *by name*, so a link that did something surprising can be
+// found in the log rather than reasoned about afterwards.
+//
+// `tests/url_scheme.rs` holds both halves: a table of hostile links, each refused with
+// the reason named, and a scan of this section and of the handler in `lib.rs` for any
+// call that could execute anything.
+
+/// The scheme Tervin answers to, without its colon.
+///
+/// Declared to macOS in `crates/tervin-app/Info.plist`, which the bundler merges into
+/// the built app's own. `tests/url_scheme.rs` holds the two against each other: a scheme
+/// this code accepts and the bundle does not claim would work only for whoever typed the
+/// url into a terminal, and one the bundle claims and this code refuses would put Tervin
+/// in the Open With list for links it does nothing about.
+pub const URL_SCHEME: &str = "tervin";
+
+/// The whole of what a link may ask for.
+///
+/// Two, and both of them nouns. The allowlist is the security argument — everything not
+/// on it is refused before its path or its parameters are looked at — so it is written
+/// out here rather than assembled from a match, and the test that a third entry is a
+/// deliberate act reads this constant.
+pub const VERBS: [&str; 2] = ["project", "thread"];
+
+/// The longest link that will be looked at.
+///
+/// macOS bounds a path at `PATH_MAX` = 1024 bytes, and percent-encoding can take each
+/// byte to three characters, so the longest legitimate `tervin://project/…` link is a
+/// little over 3 KiB. 4 KiB is the next round number above that. The bound is here so
+/// that a megabyte of url is refused before anything decodes it, compares it, or writes
+/// a slice of it into a log line.
+const MAX_URL_BYTES: usize = 4096;
+
+/// The longest identifier a `tervin://thread/…` link may carry.
+///
+/// Tervin's own ids are 36 characters (`thr_` and a simple uuid), and
+/// `ThreadId::from_external` also adopts ids a runtime issued, which are longer. 128 is
+/// well past any of those and far short of a path, which is the other thing that could
+/// be put there.
+const MAX_THREAD_ID: usize = 128;
+
+/// What a link asked Tervin to show.
+///
+/// Two variants, and the absence of a third is the feature. Each names something that
+/// already exists: a directory on this disk, and a Thread already in the workspace
+/// database. Neither carries anything that could be run, and adding a variant that did
+/// would fail `tests/url_scheme.rs`, which matches on this exhaustively.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Navigation {
+    /// Open a project. The path has been resolved and found inside the roots
+    /// [`navigation_for`] allows.
+    Project { path: PathBuf },
+    /// Bring a Thread into view. The id belongs to a Thread the store holds.
+    Thread { id: ThreadId },
+}
+
+/// Why a link was not acted on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// A short, stable name for the rule that refused it. `'static` because every
+    /// refusal in this file is one of a fixed set: a code assembled from the link would
+    /// be the link naming its own refusal.
+    pub code: &'static str,
+    /// The sentence written to the log, which says what was asked for and what Tervin
+    /// does instead. Nothing shows it to the user — see `crate::open_link` for why.
+    pub reason: String,
+}
+
+impl Refusal {
+    fn new(code: &'static str, reason: impl std::fmt::Display) -> Self {
+        Self {
+            code,
+            reason: reason.to_string(),
+        }
+    }
+}
+
+/// A link that is *shaped* like one Tervin accepts, before anything on disk is asked.
+///
+/// Separate from [`Navigation`] because the two halves fail differently and a reader
+/// needs to be able to tell them apart: this one is decided by the text alone, so
+/// `tests/url_scheme.rs` can put a hundred hostile strings through it without a
+/// database or a directory, while the half after it depends on what is on the machine.
+///
+/// Named for the target rather than the link because `tervin_core::Link` is already a
+/// thing — a reference inside an agent event — and two types called `Link` a crate apart
+/// would be two things a reader has to keep separate for no benefit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkTarget {
+    Project { path: PathBuf },
+    Thread { id: String },
+}
+
+/// Which verb a link named.
+///
+/// An enum rather than the matched string, so that turning a verb into an action is a
+/// match the compiler checks. The string form stays in [`VERBS`], which is what the
+/// allowlist test reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verb {
+    Project,
+    Thread,
+}
+
+impl Verb {
+    fn named(text: &str) -> Option<Self> {
+        // Case-insensitively, because the authority component of a url is
+        // case-insensitive and macOS may hand this over already folded.
+        if text.eq_ignore_ascii_case(VERBS[0]) {
+            Some(Verb::Project)
+        } else if text.eq_ignore_ascii_case(VERBS[1]) {
+            Some(Verb::Thread)
+        } else {
+            None
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Verb::Project => VERBS[0],
+            Verb::Thread => VERBS[1],
+        }
+    }
+}
+
+/// A piece of a link, made fit to appear in a sentence.
+///
+/// Both halves are about where that sentence ends up. [`first_line`] bounds it to eighty
+/// characters of a single line, because a refusal is a sentence and not a copy of what
+/// was sent; and every remaining control character becomes `?`, because these sentences
+/// are written to a log a person reads in a terminal, where an escape sequence would
+/// move the cursor rather than be read.
+fn quoted(text: &str) -> String {
+    let line: String = first_line(text)
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect();
+    format!("`{line}`")
+}
+
+/// Split on the first `needle`, returning what came before and what came after it.
+///
+/// `None` for the second half means the character was not there at all, which is a
+/// different fact from it being there with nothing after it: `?` with an empty query is
+/// still a link carrying parameters, and is refused as one.
+fn split_marker(text: &str, needle: char) -> (&str, Option<&str>) {
+    match text.split_once(needle) {
+        Some((before, after)) => (before, Some(after)),
+        None => (text, None),
+    }
+}
+
+/// Decide what a link *says*, using nothing but the link.
+///
+/// The order of the checks is deliberate. The verb is decided before the query and the
+/// fragment, so the log names what was asked for rather than how it was spelled; and
+/// everything is decided before the filesystem or the database is touched, so a link
+/// that will be refused is refused without Tervin looking anything up on its behalf.
+pub fn link_for(url: &str) -> std::result::Result<LinkTarget, Refusal> {
+    if url.len() > MAX_URL_BYTES {
+        return Err(Refusal::new(
+            "too_long",
+            format!(
+                "A link of {} bytes was refused unread. Nothing Tervin accepts is longer \
+                 than {MAX_URL_BYTES}.",
+                url.len()
+            ),
+        ));
+    }
+
+    let Some((scheme, rest)) = url.split_once(':') else {
+        return Err(Refusal::new(
+            "not_a_url",
+            format!(
+                "{} names no scheme, so it is not a link at all.",
+                quoted(url)
+            ),
+        ));
+    };
+    if !scheme.eq_ignore_ascii_case(URL_SCHEME) {
+        return Err(Refusal::new(
+            "not_our_scheme",
+            format!(
+                "{} is not a {URL_SCHEME}:// link. Tervin was handed it by mistake and \
+                 does nothing with it.",
+                quoted(scheme)
+            ),
+        ));
+    }
+    let Some(rest) = rest.strip_prefix("//") else {
+        return Err(Refusal::new(
+            "no_verb",
+            format!(
+                "{} names no verb. A link is {URL_SCHEME}://project/<path> or \
+                 {URL_SCHEME}://thread/<id>, and nothing else.",
+                quoted(url)
+            ),
+        ));
+    };
+
+    let (before_fragment, fragment) = split_marker(rest, '#');
+    let (authority, query) = split_marker(before_fragment, '?');
+    let (verb, tail) = split_marker(authority, '/');
+
+    let Some(verb) = Verb::named(verb) else {
+        return Err(Refusal::new(
+            "unknown_verb",
+            format!(
+                "{} is not something a link may ask for. A {URL_SCHEME}:// link may name \
+                 a project or a thread; anything else is a request to *do* something, \
+                 which a link does not get to make.",
+                quoted(verb)
+            ),
+        ));
+    };
+    let verb_name = verb.as_str();
+
+    // A query and a fragment are refused rather than ignored, and on the accepted verbs
+    // as much as on anything else. Parameters are the shape a link takes when it wants
+    // to carry an instruction, so `tervin://project/x?cmd=id` is refused here rather
+    // than opening `x` and quietly dropping the rest — which would leave the allowlist
+    // as the only thing standing between a page and a parameter somebody later reads.
+    if let Some(query) = query {
+        return Err(Refusal::new(
+            "carries_a_query",
+            format!(
+                "A {URL_SCHEME}://{verb_name} link carried the query {}. No verb takes \
+                 parameters.",
+                quoted(query)
+            ),
+        ));
+    }
+    if let Some(fragment) = fragment {
+        return Err(Refusal::new(
+            "carries_a_fragment",
+            format!(
+                "A {URL_SCHEME}://{verb_name} link carried the fragment {}. No verb takes \
+                 one.",
+                quoted(fragment)
+            ),
+        ));
+    }
+
+    let Some(tail) = tail else {
+        return Err(Refusal::new(
+            "nothing_named",
+            format!(
+                "A {URL_SCHEME}://{verb_name} link named nothing to open. What to open is \
+                 the rest of the link."
+            ),
+        ));
+    };
+    let decoded = percent_decoded(tail)?;
+
+    // Before either verb looks at what it was given. `..` cannot be part of a real
+    // directory name or a real id, so there is no legitimate link this costs; and the
+    // refusal is worth having even though canonicalising would catch a traversal
+    // anyway, because it names what happened. It runs on the decoded text specifically:
+    // `%2e%2e%2f` is the same request as `../` and has to be the same refusal.
+    if let Some(refusal) = traversal_in(&decoded) {
+        return Err(refusal);
+    }
+
+    match verb {
+        Verb::Project => {
+            if decoded.is_empty() {
+                return Err(Refusal::new(
+                    "nothing_named",
+                    format!(
+                        "A {URL_SCHEME}://project link named no directory. The path is the \
+                         rest of the link: {URL_SCHEME}://project/Users/you/code/thing."
+                    ),
+                ));
+            }
+            // The separator the authority was split on is the path's leading slash, so
+            // what a project link can name is an absolute path and only that. A relative
+            // one is not a case to catch here: there is no way to write it.
+            Ok(LinkTarget::Project {
+                path: PathBuf::from(format!("/{decoded}")),
+            })
+        }
+        Verb::Thread => {
+            // One trailing slash is how a browser and the Finder both spell "no more
+            // path", so it is trimmed rather than refused; anything else with a
+            // separator in it is more than one identifier.
+            let id = decoded.strip_suffix('/').unwrap_or(&decoded);
+            if id.is_empty() {
+                return Err(Refusal::new(
+                    "nothing_named",
+                    format!("A {URL_SCHEME}://thread link named no Thread."),
+                ));
+            }
+            if id.contains('/') {
+                return Err(Refusal::new(
+                    "not_one_identifier",
+                    format!(
+                        "{} is more than one segment. A {URL_SCHEME}://thread link names \
+                         exactly one Thread.",
+                        quoted(id)
+                    ),
+                ));
+            }
+            if id.len() > MAX_THREAD_ID {
+                return Err(Refusal::new(
+                    "not_one_identifier",
+                    format!(
+                        "A Thread id of {} characters was refused. No id Tervin issues or \
+                         adopts is longer than {MAX_THREAD_ID}.",
+                        id.len()
+                    ),
+                ));
+            }
+            Ok(LinkTarget::Thread { id: id.to_string() })
+        }
+    }
+}
+
+/// The refusal for a `..` in `path`, if there is one.
+fn traversal_in(path: &str) -> Option<Refusal> {
+    path.split('/').any(|segment| segment == "..").then(|| {
+        Refusal::new(
+            "traversal",
+            format!(
+                "{} climbs out of what it names. A link says which thing to open, not how \
+                 to get there from somewhere else.",
+                quoted(path)
+            ),
+        )
+    })
+}
+
+/// Undo the percent-encoding a url arrives in, refusing anything that is not text.
+///
+/// Hand-written rather than reached for, because the decisions are the point: an
+/// incomplete escape is a refusal rather than a literal `%`, bytes that are not UTF-8
+/// are a refusal rather than a lossy replacement, and a control character is a refusal
+/// wherever it appears. That last one covers the NUL that would truncate a path on its
+/// way into a system call, and the escape sequence that would otherwise be written to a
+/// log a person is reading.
+fn percent_decoded(text: &str) -> std::result::Result<String, Refusal> {
+    let bytes = text.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] != b'%' {
+            out.push(bytes[at]);
+            at += 1;
+            continue;
+        }
+        // `get` rather than a slice: the two characters after a `%` may be the middle of
+        // a multi-byte character, in which case this is not an escape and asking for it
+        // as a string returns nothing rather than panicking.
+        let escape = text
+            .get(at + 1..at + 3)
+            .filter(|pair| pair.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
+        let Some(byte) = escape else {
+            return Err(Refusal::new(
+                "malformed_escape",
+                format!(
+                    "{} is not a percent-escape. A link that Tervin cannot read exactly is \
+                     refused rather than guessed at.",
+                    quoted(&text[at..])
+                ),
+            ));
+        };
+        out.push(byte);
+        at += 3;
+    }
+
+    let decoded = String::from_utf8(out).map_err(|_| {
+        Refusal::new(
+            "not_text",
+            "A link decoded to bytes that are not text. Nothing Tervin opens is named in \
+             anything but UTF-8.",
+        )
+    })?;
+    if let Some(control) = decoded.chars().find(|c| c.is_control()) {
+        return Err(Refusal::new(
+            "control_character",
+            format!(
+                "A link carried U+{:04X}, a control character. A path with a NUL in it is \
+                 not the path it looks like, and an escape sequence in one is not text at \
+                 all.",
+                control as u32
+            ),
+        ));
+    }
+    Ok(decoded)
+}
+
+/// Decide what a link names on *this* machine, or refuse it.
+///
+/// The second half of the parse, and the one that needs the workspace: a project has to
+/// be a directory that is there, and a Thread has to be one the store holds. Both are
+/// refusals rather than questions, which is the difference between this and
+/// [`open_path`]. That command asks the user about a path outside the project, because a
+/// path printed by a command they ran is theirs and clicking it is a decision they took.
+/// A link is not: it arrives from whatever produced it, the click that opened it was on
+/// text that need not have said where it went, and there is nobody to ask — so a link
+/// that names somewhere outside the open project and the home directory is refused, with
+/// no confirmation route to be talked through.
+///
+/// It reads a directory entry and one row of the workspace database, so it belongs off
+/// the main thread; `crate::open_link` is what puts it there.
+pub fn navigation_for(
+    state: &Arc<AppState>,
+    url: &str,
+) -> std::result::Result<Navigation, Refusal> {
+    match link_for(url)? {
+        LinkTarget::Project { path } => {
+            let named = path.display().to_string();
+            // Canonicalised before the comparison, so a symlink inside the home
+            // directory pointing at a volume outside it is one case with the rest rather
+            // than the one that gets through. Same rule as `decide_and_open` and as ACP
+            // filesystem access; three answers to one question would eventually be three
+            // different answers.
+            let resolved = path.canonicalize().map_err(|e| {
+                Refusal::new(
+                    "no_such_path",
+                    format!("{} cannot be opened: {e}.", quoted(&named)),
+                )
+            })?;
+            if !resolved.is_dir() {
+                return Err(Refusal::new(
+                    "not_a_dir",
+                    format!(
+                        "{} is not a directory, and a project is one.",
+                        quoted(&named)
+                    ),
+                ));
+            }
+            if !contained_by(
+                &resolved,
+                &state.project_root(),
+                dirs::home_dir().as_deref(),
+            ) {
+                return Err(Refusal::new(
+                    "outside_the_roots",
+                    format!(
+                        "{} is outside the open project and your home directory. Open it \
+                         from the palette, where the choice is yours.",
+                        quoted(&resolved.display().to_string())
+                    ),
+                ));
+            }
+            Ok(Navigation::Project { path: resolved })
+        }
+        LinkTarget::Thread { id } => {
+            let id = ThreadId::from_external(id);
+            // A Thread already on record, which is the whole grant: a link can point at
+            // a conversation that happened, and cannot bring one into being.
+            match state.store.get_thread(&id) {
+                Ok(Some(_)) => Ok(Navigation::Thread { id }),
+                Ok(None) => Err(Refusal::new(
+                    "no_such_thread",
+                    format!(
+                        "{} is not a Thread this workspace holds.",
+                        quoted(id.as_str())
+                    ),
+                )),
+                Err(e) => Err(Refusal::new(
+                    "unreadable",
+                    format!(
+                        "{} could not be looked up: {e}. A link is refused when Tervin \
+                         cannot tell whether what it names exists.",
+                        quoted(id.as_str())
+                    ),
+                )),
+            }
+        }
+    }
+}
+
+/// The event carrying a link's destination to the window.
+///
+/// Emitted by `crate::open_link` after the host has done its half. Named here beside the
+/// other event constants rather than in `lib.rs`, so the one place a reader looks for
+/// "what does this process emit" has all of them.
+pub const LINK_OPENED_EVENT: &str = "link://opened";
 
 // ============================================================ triggers
 //
@@ -6969,7 +8050,17 @@ fn shellexpand_tilde(path: &str) -> String {
     }
 }
 
-fn first_line(text: &str) -> String {
+/// The first line of something, short enough for a place that has one line to give.
+///
+/// Eighty characters because every caller is a notification body or a one-line summary,
+/// and Notification Center wraps a body to about three lines before truncating it —
+/// long enough for a command anyone typed, short enough that a heredoc pasted into one
+/// does not push the line under it off the banner.
+///
+/// `pub(crate)` for `macos::notify::approval::banner`, which composes the third of
+/// those bodies. One bound in one place: two would drift, and the drift would only be
+/// visible on a banner nobody can screenshot from a test.
+pub(crate) fn first_line(text: &str) -> String {
     let line = text.lines().next().unwrap_or("").trim();
     if line.chars().count() > 80 {
         line.chars().take(80).collect::<String>() + "…"
@@ -9624,6 +10715,9 @@ mod tests {
                     forwarded.extend_from_slice(&chunk.bytes);
                     seen.extend(chunk.signals.iter().map(|s| s.signal.clone()));
                 }
+                // The claim here is about a marker's position in the bytes, which a
+                // termios transition carries none of.
+                Ok(PtyEvent::SecureInput { .. }) => {}
                 Ok(PtyEvent::Exited { .. }) => break,
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,

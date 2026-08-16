@@ -199,6 +199,22 @@ export interface Pane {
    */
   bell: boolean;
   /**
+   * The program in this pane is reading input it does not echo — a password prompt.
+   *
+   * `sudo`, `ssh` asking for a passphrase, `read -s`, a bare `stty -echo`. Observed by
+   * the host off the pty master's line discipline and delivered on `pane://secure-input`;
+   * nothing in the window can work it out for itself, and for a daemon-supervised pane
+   * the fd is not even in this process.
+   *
+   * It gates three things — this pane's screen is not serialised or saved, a broadcast
+   * covering it sends nothing to anyone, and a paste into it is not kept in the paste
+   * ring — and the pane wears a mark saying so for as long as it holds. Deliberately
+   * absent from `SavedPane`: it describes a prompt inside a process that will not exist
+   * after a restart, and a restored pane claiming one would gate a shell that is not
+   * asking for anything.
+   */
+  secureInput?: boolean;
+  /**
    * Program to run instead of the user's shell.
    *
    * Set for SSH, tmux, serial, WSL, and Tier 3 agent panes — anything resolved
@@ -432,6 +448,24 @@ const BROADCAST_NOTICE =
   "Nothing gates it — Tervin Rules classify commands a shell reports, not keystrokes — " +
   "and a paste you confirm once is sent to all of them. Panes opened from now on do not " +
   "join; switch it off and on again to include them.";
+
+/**
+ * What the rail says while a broadcast is holding for a password prompt.
+ *
+ * The one thing broadcast *does* gate, and it has to be said out loud: keystrokes stop
+ * arriving in the other panes and nothing else on screen would explain why. A broadcast
+ * that quietly delivered to some panes and not others would be worse than either — the
+ * password would land in exactly the panes that are echoing and capturing it — so the
+ * fan-out stops entirely and this sentence is why.
+ *
+ * A fixed sentence, like {@link BROADCAST_NOTICE}, so `clearNotice` can take it back by
+ * text the moment the prompt is answered. Which pane is holding it is on that pane's own
+ * mark, where it stays true as panes come and go.
+ */
+export const BROADCAST_SECURE_INPUT_NOTICE =
+  "Broadcast is holding: a pane in this tab is reading input it does not echo — a " +
+  "password prompt — so nothing you type is being sent to the others. It resumes when " +
+  "that prompt is answered.";
 
 /**
  * The broadcast that survives a change to the pane tree.
@@ -1993,6 +2027,17 @@ interface WorkspaceActions {
    */
   markPaneBell: (paneId: string) => void;
   /**
+   * A pane started, or stopped, reading input it does not echo.
+   *
+   * The host's observation of the pty's line discipline, arriving on
+   * `pane://secure-input`. It is only ever set from that event: the window has no way
+   * to work the answer out, and a second source would be a guess sitting beside a
+   * measurement.
+   *
+   * See {@link Pane.secureInput} for what holding one gates.
+   */
+  markPaneSecureInput: (paneId: string, active: boolean) => void;
+  /**
    * A pane changed directory.
    *
    * The backend has emitted `pane://cwd` since Blocks existed and nothing listened, so a
@@ -2596,8 +2641,20 @@ export const NO_INSPECTOR_ON_AGENTS =
  * Not in `lib/pasteboard.ts`, which imports nothing on purpose — that is what makes
  * process exit the only eraser, and `pasteboard.test.ts` asserts it.
  */
-export function noteClipboardText(text: string): void {
-  if (!useWorkspace.getState().appearance.pasteHistory) return;
+export function noteClipboardText(text: string, intoPane?: string): void {
+  const state = useWorkspace.getState();
+  if (!state.appearance.pasteHistory) return;
+  // `intoPane` is passed by the one route that puts text *into* a pane — the paste
+  // handler — and by nothing that copies out of one. A pane reading input it does not
+  // echo is at a password prompt, so this text is a password on its way there, and this
+  // is the single case where Tervin can know that in advance. The list's own header
+  // says it routinely holds a credential; when the credential can be recognised it is
+  // not kept.
+  //
+  // A copy *out* of a pane is deliberately not gated on the same fact. The screen of a
+  // pane that is not echoing does not have the password on it, and refusing a selection
+  // the user made would be a control that silently did nothing.
+  if (intoPane && state.panes[intoPane]?.secureInput) return;
   recordPasteboardText(text);
 }
 
@@ -3104,10 +3161,28 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // Each pane's visible history, keyed by the id the snapshot recorded.
     await Promise.all(
       snapshot.panes.map(async (saved) => {
+        // A pane reading input it does not echo is at a password prompt, and its screen
+        // is the one screen that must not reach the database. Skipped before it is
+        // serialised rather than only refused at the other end — the host refuses it
+        // too, and both are wanted: this one keeps the text out of an IPC payload, and
+        // that one is the last point before the write and knows the pane's real state.
+        //
+        // The cost is stated rather than hidden: this pane keeps whatever row the last
+        // save left, so a restore brings back an older screen. The pane says it is
+        // holding a password prompt while it holds one, which is where the reason is
+        // readable — a capture that stops without saying so is a capability claim in
+        // reverse.
+        if (state.panes[saved.id]?.secureInput) return;
         const body = serialisePane(saved.id);
         if (!body) return;
         await api
-          .scrollbackSave(saved.id, saved.program ?? null, saved.cwd || null, body)
+          .scrollbackSave(
+            saved.id,
+            state.panes[saved.id]?.backendId ?? null,
+            saved.program ?? null,
+            saved.cwd || null,
+            body,
+          )
           .catch(() => {});
       }),
     );
@@ -3623,8 +3698,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // an answer: a spawn that produced a shell which immediately ended has been
       // answered, and a pane left saying "Connecting" would be waiting for something
       // that has already happened.
+      //
+      // And the secure-input claim goes with the process that made it. The host clears
+      // its own record on the same event and deliberately sends no
+      // `pane://secure-input {active:false}` — an `active: false` racing an exit would
+      // be about a pane that has gone — so this is the only place the window's copy can
+      // be dropped, and the pane record itself outlives the exit to carry "[process
+      // exited]" and the offer to reconnect. Left standing it would be an amber strip,
+      // a held broadcast and a skipped session write about a process that no longer
+      // exists, and no event that could ever clear them.
+      const { secureInput: _ended, ...rest } = pane;
       return {
-        panes: { ...s.panes, [paneId]: { ...pane, exited: true, exitCode, connecting: false } },
+        panes: { ...s.panes, [paneId]: { ...rest, exited: true, exitCode, connecting: false } },
       };
     }),
 
@@ -3696,6 +3781,22 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // with a message a program deliberately sent.
       if (visiblePanes(s).includes(paneId) && activeTab?.activePaneId === paneId) return {};
       return { panes: { ...s.panes, [paneId]: { ...pane, bell: true } } };
+    }),
+
+  markPaneSecureInput: (paneId, active) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      // Unchanged is the common case: the host reports edges, but an attach is also
+      // told the state of a pane already holding one, and that arrival is not an edge.
+      // Returning a new object for it would rerender every pane for no change.
+      if (!pane || Boolean(pane.secureInput) === active) return {};
+      // Removed rather than set to `false`, so a pane that has never held one and a
+      // pane that has stopped holding one are the same object — a `secureInput: false`
+      // in a saved layout would be a claim about a process that no longer exists, and
+      // `Object.hasOwn` is what a reader would use to tell the two apart.
+      const { secureInput: _cleared, ...without } = pane;
+      const next: Pane = active ? { ...pane, secureInput: true } : without;
+      return { panes: { ...s.panes, [paneId]: next } };
     }),
 
   setPaneCwd: (paneId, cwd) =>

@@ -1,0 +1,1005 @@
+//! The menu bar extra offers two answers, and both are the ones the workspace gives.
+//!
+//! Slice 18.3. Spec 18 asks for "a compact Deck — approve or stop a thread without
+//! switching apps", and states the constraint in one sentence: *the decision path is the
+//! real one, not a shortcut around Rules.* A status item that wrote its own audit row, or
+//! that offered "Approve" for something Tervin could only watch, would be a second
+//! opinion about the most consequential question the product asks — so the claims here
+//! are about sameness rather than about a menu appearing.
+//!
+//! Everything below drives the real thing. A real `AppState` on a real SQLite workspace
+//! database under a redirected `HOME`, real command lines through the real
+//! `RulesEngine::evaluate` until it answers `RequireApproval`, a real Thread row written
+//! through the real `Store`, and the real body of the `rules_resolve` command. The audit
+//! rows are read back through `Store::recent_audit`, which is the call the Audit surface
+//! makes: a row asserted through anything else would be a row nobody can see.
+//!
+//! **What none of this proves, said plainly.** No test here draws a status item and none
+//! can: a menu bar extra belongs to a running application, and every binary `cargo test`
+//! builds is not one. `tauri::menu::Menu` cannot even be constructed outside a running
+//! main thread, which is exactly why the menu is a model first and AppKit objects second
+//! — the model carries every decision and is what is asserted, and `crate::menu_bar_menu`
+//! turns it into objects and decides nothing. Nothing here has seen an item appear in the
+//! menu bar; `docs/MANUAL-TEST.md` §9m is that half — the item drawn, pressed with the
+//! window hidden, and the audit row read back afterwards — and it has not been run.
+//!
+//! Nor does anything here call `crate::handle_menu_bar_item`, which is the four lines
+//! between an answer and the window hearing about it. It needs a `tauri::AppHandle`, and
+//! the one thing about it that a suite could not catch anyway is the thread it runs on.
+//!
+//! One thing here is a placeholder rather than the real article, and it is worth naming.
+//! `state.threads` maps a Thread id to the session handle Tervin would shut down to stop
+//! it, and the menu never calls a single method on that handle — it reads whether there
+//! *is* one, because that is the difference between a Thread Tervin can stop and one it
+//! merely watched. So [`HeldSession`] stands in the map and nothing is asserted about it.
+//! `thread_stop`'s own shutdown path is `tests/thread_worktrees.rs`'s.
+//!
+//! Named `menu_bar_extra` inside, because cargo's `--` filter matches test paths rather
+//! than file names: without the module, `cargo test -p tervin-app -- menu_bar_extra`
+//! reports a cheerful green run of zero tests.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use agent_runtime::runtime::RuntimeDiagnostic;
+use agent_runtime::{AgentSession, Attachment, PermissionState, RuntimeError, SessionMetadata};
+use block_engine::AuditRecord;
+use rules_engine::{
+    ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest, ApprovalScope, Decision,
+};
+use tervin_app::macos::menu_bar::{self, DeckMenu, MenuAnswer};
+use tervin_app::macos::touch_id;
+use tervin_app::state::{AppState, ThreadRuntime};
+use tervin_core::thread::{AgentIdentity, Thread};
+use tervin_core::{Capabilities, RiskLevel, ThreadId, Tier};
+
+/// One test at a time.
+///
+/// `HOME` is process-wide, and it is what points `tervin_core::paths` at a temporary data
+/// directory instead of the developer's own — without which building `AppState` would
+/// open the real workspace database and write real audit rows into it. Same shape, and
+/// the same reason, as `approval_decision_path.rs`.
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    // A poisoned lock only means an earlier test panicked while holding it. The next test
+    // sets `HOME` itself before touching anything, so there is no state to have been
+    // corrupted.
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A session handle for a Thread the menu is asked about.
+///
+/// See the module docs: the menu reads whether Tervin holds one of these and never calls
+/// it. Every method here answers the smallest true thing rather than a plausible one, so
+/// that a future test which *does* call one gets an obvious answer instead of a
+/// convincing lie.
+struct HeldSession;
+
+#[async_trait::async_trait]
+impl AgentSession for HeldSession {
+    async fn send_input(&self, _content: String, _attachments: Vec<Attachment>) -> Result {
+        Err(RuntimeError::SessionEnded)
+    }
+
+    async fn interrupt(&self) -> Result {
+        Err(RuntimeError::SessionEnded)
+    }
+
+    async fn set_permission_mode(&self, _mode: &str) -> Result {
+        Err(RuntimeError::SessionEnded)
+    }
+
+    fn session_metadata(&self) -> SessionMetadata {
+        SessionMetadata::default()
+    }
+
+    fn permissions(&self) -> PermissionState {
+        PermissionState {
+            mode: "ask".to_string(),
+            tervin_can_intercept: false,
+            explanation: "This session exists so the menu has a Thread to be about.".to_string(),
+            denials: Vec::new(),
+        }
+    }
+
+    fn diagnostics(&self) -> Vec<RuntimeDiagnostic> {
+        Vec::new()
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::unknown(Tier::GenericTerminal)
+    }
+
+    fn is_running(&self) -> bool {
+        true
+    }
+
+    async fn shutdown(&self) -> Result {
+        Ok(())
+    }
+}
+
+/// The runtime's own result type, spelled once.
+type Result = std::result::Result<(), RuntimeError>;
+
+/// A workspace with a real database in it, under a home of its own.
+struct Workspace {
+    /// Held for the test's lifetime: dropping it removes the temporary data directory,
+    /// and `HOME` still names it until then.
+    _home: tempfile::TempDir,
+    state: Arc<AppState>,
+    /// The directory commands are classified as running in.
+    ///
+    /// The temporary home rather than the repository, because `classify` reads the cwd:
+    /// a test whose classification depended on where `cargo test` was run from would be
+    /// asserting about the machine.
+    cwd: String,
+}
+
+impl Workspace {
+    fn open() -> Self {
+        let home = tempfile::tempdir().expect("could not make a temporary home");
+        std::env::set_var("HOME", home.path());
+        let state = AppState::new().expect("could not build application state");
+        let cwd = home.path().display().to_string();
+        Self {
+            _home: home,
+            state,
+            cwd,
+        }
+    }
+
+    /// Put a command to the real rules engine and return the request it held.
+    fn hold(&self, command: &str) -> ApprovalRequest {
+        let ctx = ActionContext::user(self.cwd.clone());
+        match self
+            .state
+            .rules
+            .evaluate(command, ActionKind::Command, &ctx)
+        {
+            Decision::RequireApproval { request } => *request,
+            other => panic!("`{command}` was not held for approval: {other:?}"),
+        }
+    }
+
+    /// The same, as a runtime whose actions Tervin can only watch.
+    ///
+    /// The other half of the `interceptable` split, and the only way to reach it: the
+    /// flag comes from the `ActionContext`, so a request Tervin could merely observe has
+    /// to be asked for as one.
+    fn hold_observed(&self, command: &str) -> ApprovalRequest {
+        let ctx = ActionContext::agent(
+            "gemini-acp",
+            self.cwd.clone(),
+            ThreadId::from_external("thr_observed"),
+            false,
+        );
+        match self
+            .state
+            .rules
+            .evaluate(command, ActionKind::Command, &ctx)
+        {
+            Decision::RequireApproval { request } => *request,
+            other => panic!("`{command}` was not held for approval: {other:?}"),
+        }
+    }
+
+    /// Start a Thread the way the menu needs one: a row in the Threads table, and a
+    /// session in the registry `thread_stop` reaches for.
+    fn start_thread(&self, title: &str) -> ThreadId {
+        let mut thread = Thread::new(
+            AgentIdentity::new("claude-code", "Claude Code", Tier::Structured),
+            self.cwd.clone(),
+            title,
+        );
+        thread.state = tervin_core::ThreadState::Executing;
+        self.state
+            .store
+            .upsert_thread(&thread)
+            .expect("could not write a Thread row");
+        self.state.threads.write().insert(
+            thread.id.clone(),
+            ThreadRuntime {
+                session: Arc::new(HeldSession),
+                profile_id: "claude-code".to_string(),
+                runtime_id: "claude-code".to_string(),
+            },
+        );
+        thread.id
+    }
+
+    /// Every decision row the audit table holds for one action, newest first.
+    fn decisions(&self, action: &str) -> Vec<AuditRecord> {
+        self.state
+            .store
+            .recent_audit(1000)
+            .expect("could not read the audit table")
+            .into_iter()
+            .filter(|row| row.phase == "decided" && row.action == action)
+            .collect()
+    }
+
+    fn newest_decision(&self, action: &str) -> AuditRecord {
+        self.decisions(action)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| panic!("nothing was recorded as decided for `{action}`"))
+    }
+}
+
+/// Recursive deletion of a build directory: `High`, destructive, and not the cwd.
+const DESTRUCTIVE: &str = "rm -rf build/";
+
+/// Privilege escalation: `Critical`.
+const ELEVATED: &str = "sudo launchctl unload /Library/LaunchDaemons/com.example.plist";
+
+/// Exactly what the sheet's Deny button sends. See `ApprovalSheet.tsx`.
+const SHEET_DENY_REASON: &str = "Denied by the user.";
+
+/// A Touch ID sensor that answers the same way every time it is asked.
+///
+/// The one double in this file besides [`HeldSession`], and the reason is the same one
+/// `tests/approval_decision_path.rs` gives at length: a fingerprint needs a finger, and no
+/// binary `cargo test` builds can produce one. Everything the menu item then does with the
+/// answer is real.
+struct RefusingSensor(touch_id::Verdict);
+
+impl touch_id::Sensor for RefusingSensor {
+    fn confirm(&self, _reason: &str) -> touch_id::Verdict {
+        self.0.clone()
+    }
+}
+
+mod menu_bar_extra {
+    use super::*;
+
+    /// The whole menu, as a list of the items it offers.
+    fn ids(menu: &DeckMenu) -> Vec<String> {
+        menu.ids().into_iter().map(str::to_string).collect()
+    }
+
+    /// The claim the exit criterion makes: what is waiting, what is running, and nothing
+    /// else at all.
+    ///
+    /// The ids are compared whole rather than searched, because the failure this guards
+    /// is an item appearing rather than one going missing — a menu bar extra that grew a
+    /// "Run" item, or one that listed a Thread with a Stop that could not stop it, would
+    /// pass every containment check ever written.
+    #[test]
+    fn the_menu_lists_every_waiting_request_and_every_thread_tervin_can_stop() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+
+        let gated = ws.hold(DESTRUCTIVE);
+        let observed = ws.hold_observed(ELEVATED);
+        let thread = ws.start_thread("Fix the parser");
+
+        let menu = menu_bar::deck_menu_for(&ws.state);
+
+        assert_eq!(
+            ids(&menu),
+            vec![
+                format!("{}{}", menu_bar::REQUEST, gated.id.as_str()),
+                format!("{}{}", menu_bar::APPROVE, gated.id.as_str()),
+                format!("{}{}", menu_bar::DENY, gated.id.as_str()),
+                format!("{}{}", menu_bar::REQUEST, observed.id.as_str()),
+                format!("{}{}", menu_bar::APPROVE, observed.id.as_str()),
+                format!("{}{}", menu_bar::DENY, observed.id.as_str()),
+                format!("{}{}", menu_bar::THREAD, thread.as_str()),
+                format!("{}{}", menu_bar::STOP, thread.as_str()),
+                menu_bar::OPEN.to_string(),
+            ],
+            "the menu is not the two waiting requests, the one running Thread, and the way \
+             back to the workspace"
+        );
+
+        // The requests are in the order the engine holds them, which is oldest first —
+        // the same order the approval sheet works through them in. A menu that reordered
+        // them would be a menu whose second item is somewhere else next time.
+        assert_eq!(
+            menu.label(&format!("{}{}", menu_bar::REQUEST, gated.id.as_str())),
+            Some(DESTRUCTIVE),
+            "the item does not name the command it is asking about"
+        );
+        assert_eq!(
+            menu.label(&format!("{}{}", menu_bar::THREAD, thread.as_str())),
+            Some("Fix the parser"),
+            "the Thread item does not name the Thread"
+        );
+
+        // And what the menu *says*, as opposed to what it offers. The headings are the
+        // Deck's own, so the two surfaces name one thing one way.
+        let statements = menu.statements();
+        assert!(
+            statements.contains(&"Waiting on you"),
+            "the requests are listed under no heading: {statements:?}"
+        );
+        assert!(
+            statements.contains(&"Threads"),
+            "the Threads are listed under no heading: {statements:?}"
+        );
+        assert!(
+            statements.iter().any(|s| s.contains("Claude Code")
+                && s.contains(tervin_core::ThreadState::Executing.label())),
+            "the Thread item does not say what it is doing: {statements:?}"
+        );
+    }
+
+    /// A Thread Tervin merely watched is not offered a Stop that would not stop it.
+    ///
+    /// This is the honesty rule at its narrowest on this surface. `thread_stop` shuts a
+    /// session down, and there is no session for an agent somebody started by hand in a
+    /// pane — so a "Stop" item there would end the Thread's *row* and leave the process
+    /// running, which is worse than not offering it. It is in the Deck, and the
+    /// capability row says so.
+    #[test]
+    fn a_thread_tervin_never_started_is_not_offered_a_stop_that_would_not_stop_it() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+
+        // The same row the pane-agent detector writes, and deliberately nothing in
+        // `state.threads`: that map is where the session handle lives.
+        let mut observed = Thread::new(
+            AgentIdentity::new("claude-code", "Claude Code", Tier::Structured),
+            ws.cwd.clone(),
+            "Started in a pane",
+        );
+        observed.state = tervin_core::ThreadState::Executing;
+        ws.state
+            .store
+            .upsert_thread(&observed)
+            .expect("could not write a Thread row");
+
+        let menu = menu_bar::deck_menu_for(&ws.state);
+        assert_eq!(
+            ids(&menu),
+            vec![menu_bar::OPEN.to_string()],
+            "a Thread Tervin holds no session for reached the menu"
+        );
+
+        // And the answer path refuses it too, so a stale menu cannot get one through.
+        let answered = menu_bar::answer(
+            &ws.state,
+            &format!("{}{}", menu_bar::STOP, observed.id.as_str()),
+        );
+        let MenuAnswer::Stale { request, why } = answered else {
+            panic!("a Thread with no session was accepted for stopping: {answered:?}");
+        };
+        assert!(
+            request.is_none(),
+            "a Thread item was reported as a permission"
+        );
+        assert!(
+            why.contains("stopped"),
+            "the reason does not say what happened: {why}"
+        );
+    }
+
+    /// The other half of 18.3's exit: pressing Stop on a Thread the menu offers reaches
+    /// `thread_stop`.
+    ///
+    /// Its negative is the test above, and for a while that was the only half asserted —
+    /// which left a prefix typo in [`menu_bar::STOP`], or an `answer` that returned
+    /// `Stale` unconditionally, passing every test in the file while shipping a Stop item
+    /// that silently did nothing. On the one surface whose whole purpose is answering
+    /// without the window in front of you.
+    ///
+    /// `MenuAnswer::Stop` is the claim rather than a stopped session, and that is
+    /// deliberate: `answer` returns the intention because `thread_stop` is `async` and
+    /// this function is called from a blocking worker. What that call then does — the
+    /// session shut down, the grants dropped, the worktree decided — is
+    /// `tests/thread_worktrees.rs`'s, and `crate::handle_menu_bar_item` is the four lines
+    /// between them.
+    #[test]
+    fn a_running_thread_the_menu_offers_a_stop_for_is_handed_to_thread_stop() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let thread = ws.start_thread("Rewrite the parser");
+
+        // The item the menu actually drew, taken from the menu rather than assembled, so
+        // a prefix that changed on one side of the pair is a failure here.
+        let item = menu_bar::deck_menu_for(&ws.state)
+            .ids()
+            .into_iter()
+            .find(|id| id.starts_with(menu_bar::STOP))
+            .expect("the menu offered no Stop for a Thread Tervin holds a session for")
+            .to_string();
+
+        let answered = menu_bar::answer(&ws.state, &item);
+        let MenuAnswer::Stop(named) = answered else {
+            panic!("`{item}` did not ask for the Thread to be stopped: {answered:?}");
+        };
+        assert_eq!(
+            named,
+            thread.as_str(),
+            "the answer names a different Thread than the item did"
+        );
+        // And the id is one `thread_stop` can find. A `Stop` carrying something the
+        // registry does not hold would reach that command and return `Unknown`, which is
+        // the same silence this test exists to rule out.
+        assert!(
+            ws.state
+                .threads
+                .read()
+                .contains_key(&ThreadId::from_external(named)),
+            "the menu asked to stop a Thread Tervin holds no session for"
+        );
+    }
+
+    /// A press the sensor did not confirm says so, rather than looking like a dead item.
+    ///
+    /// The menu bar extra and the notification banner are the two surfaces that answer a
+    /// permission with the window somewhere else, and a refusal on either has to carry a
+    /// sentence for the same reason: there is no approval sheet on screen to read it
+    /// from. This was `Decided { result: "unconfirmed" }` for a while, which the window's
+    /// handler draws as nothing at all — a menu item that took a decision and reported
+    /// none.
+    ///
+    /// The sensor is a double and only the sensor is: real `AppState`, real database,
+    /// real classification, real `resolve_request`. A fingerprint needs a finger, which
+    /// `tests/approval_decision_path.rs` says at length.
+    #[test]
+    fn a_press_the_sensor_did_not_confirm_leaves_the_menu_a_sentence_to_say() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        ws.state
+            .store
+            .kv_set(touch_id::SETTING_KEY, "true")
+            .expect("could not store the Touch ID setting");
+
+        for (verdict, expected) in [
+            (
+                touch_id::Verdict::Refused("The prompt was cancelled.".to_string()),
+                tervin_app::commands::NOT_CONFIRMED_NOTICE,
+            ),
+            (
+                touch_id::Verdict::Unavailable("No identities are enrolled.".to_string()),
+                tervin_app::commands::COULD_NOT_ASK_NOTICE,
+            ),
+        ] {
+            touch_id::install(Arc::new(RefusingSensor(verdict)));
+            let request = ws.hold(ELEVATED);
+
+            let item = format!("{}{}", menu_bar::APPROVE, request.id.as_str());
+            let answered = menu_bar::answer(&ws.state, &item);
+            let MenuAnswer::Ignored {
+                request: named,
+                why,
+            } = answered
+            else {
+                panic!("a decision the sensor refused was reported as one: {answered:?}");
+            };
+            assert_eq!(
+                named,
+                request.id.as_str(),
+                "the report does not name the request it was about"
+            );
+            // The banner's own sentence, from `commands`, so the two surfaces outside the
+            // window describe one outcome one way.
+            assert_eq!(why, expected);
+
+            // And the world is where it was. Nothing ran, nothing was recorded, and the
+            // question is still being asked — which is what makes this a report rather
+            // than a decision.
+            assert!(
+                ws.decisions(ELEVATED).is_empty(),
+                "a refused fingerprint left a decision row: {:?}",
+                ws.decisions(ELEVATED)
+            );
+            assert!(
+                tervin_app::commands::pending_request(&ws.state, &request.id).is_some(),
+                "a refused fingerprint took the request out of the pending set"
+            );
+        }
+    }
+
+    /// An action Tervin could only watch is acknowledged, never approved.
+    ///
+    /// The sheet chooses between those two words on `interceptable` and so does this,
+    /// from the same value. And because a menu item has no room for the sheet's
+    /// disclosure block, the line under it says outright that answering changes nothing —
+    /// the one place that sentence may not be missing is the surface where the rest of
+    /// the request cannot be seen.
+    #[test]
+    fn an_action_tervin_could_only_watch_is_acknowledged_and_never_approved() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+
+        let gated = ws.hold(DESTRUCTIVE);
+        assert!(gated.interceptable, "{gated:?}");
+        let observed = ws.hold_observed(ELEVATED);
+        assert!(
+            !observed.interceptable,
+            "the fixture stopped being the case this test is about: {observed:?}"
+        );
+
+        let menu = menu_bar::deck_menu_for(&ws.state);
+
+        assert_eq!(
+            menu.label(&format!("{}{}", menu_bar::APPROVE, observed.id.as_str())),
+            Some("Acknowledge"),
+            "the menu offers to approve something Tervin could not have stopped"
+        );
+        assert_eq!(
+            menu.label(&format!("{}{}", menu_bar::APPROVE, gated.id.as_str())),
+            Some("Approve once"),
+            "a request Tervin genuinely gates is not offered the sheet's own word"
+        );
+        // Deny reads the same in both, because it means the same in both.
+        for request in [&gated, &observed] {
+            assert_eq!(
+                menu.label(&format!("{}{}", menu_bar::DENY, request.id.as_str())),
+                Some("Deny")
+            );
+        }
+
+        let statements = menu.statements();
+        assert!(
+            statements.iter().any(|s| s.contains("does not undo it")),
+            "the menu does not say that answering an observed action changes nothing: \
+             {statements:?}"
+        );
+        // Exactly one of them carries it. A disclosure on every item is a disclosure
+        // nobody reads, and it would be a lie about the gated request besides.
+        assert_eq!(
+            statements
+                .iter()
+                .filter(|s| s.contains("does not undo it"))
+                .count(),
+            1,
+            "a request Tervin genuinely gates was disclosed as one it does not: \
+             {statements:?}"
+        );
+    }
+
+    /// Every field of an audit row that makes a decision reviewable.
+    ///
+    /// `id` and `ts` are left out and that is the whole of what is left out: one is a
+    /// row's identity and the other is when it was written.
+    fn assert_same_row(menu: &AuditRecord, sheet: &AuditRecord, item: &str) {
+        assert_eq!(
+            menu.actor, sheet.actor,
+            "`{item}` attributed the decision to somebody else: {menu:?} vs {sheet:?}"
+        );
+        assert_eq!(menu.action, sheet.action, "{menu:?} vs {sheet:?}");
+        assert_eq!(menu.phase, sheet.phase, "{menu:?} vs {sheet:?}");
+        assert_eq!(
+            menu.decision, sheet.decision,
+            "`{item}` recorded a different verdict: {menu:?} vs {sheet:?}"
+        );
+        assert_eq!(
+            menu.authority, sheet.authority,
+            "`{item}` recorded a different authority: {menu:?} vs {sheet:?}"
+        );
+        assert_eq!(
+            menu.scope, sheet.scope,
+            "`{item}` recorded a different reach: {menu:?} vs {sheet:?}"
+        );
+        assert_eq!(
+            menu.detail, sheet.detail,
+            "`{item}` recorded a different reason: {menu:?} vs {sheet:?}"
+        );
+        assert_eq!(menu.thread_id, sheet.thread_id, "{menu:?} vs {sheet:?}");
+        // The classification, verbatim. It carries `enforceable`, so a surface that had
+        // re-derived the honesty flag rather than carrying the request's own would part
+        // company here.
+        assert_eq!(
+            menu.risk, sheet.risk,
+            "`{item}` recorded a different assessment: {menu:?} vs {sheet:?}"
+        );
+    }
+
+    /// The claim spec 18 states as a sentence, for this surface.
+    ///
+    /// One request is answered the way the approval sheet answers it and another through
+    /// the menu item, and the two audit rows are compared field by field. The sheet's
+    /// half is its **wire payload**, parsed by the same serde impl `rules_resolve` parses
+    /// it with: `ApprovalSheet.tsx` sends exactly those objects, so a test built from a
+    /// hand-made `ApprovalOutcome` would be comparing the menu against a second opinion
+    /// about what the sheet sends rather than against the sheet.
+    #[test]
+    fn an_approval_answered_from_the_menu_writes_the_sheets_audit_row() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+
+        for (prefix, sheet_payload, verdict) in [
+            (
+                menu_bar::APPROVE,
+                r#"{"outcome":"approve","scope":{"scope":"once"}}"#,
+                "approved",
+            ),
+            (
+                menu_bar::DENY,
+                r#"{"outcome":"deny","reason":"Denied by the user."}"#,
+                "denied",
+            ),
+        ] {
+            // Both held before either is answered. A grant left behind by the first
+            // decision cannot reach the second this way, which is what makes the two rows
+            // comparable rather than merely similar.
+            let for_sheet = ws.hold(DESTRUCTIVE);
+            let for_menu = ws.hold(DESTRUCTIVE);
+
+            let outcome: ApprovalOutcome = serde_json::from_str(sheet_payload)
+                .expect("the sheet's own payload no longer parses as an outcome");
+            tervin_app::commands::resolve_request(&ws.state, for_sheet.id.as_str(), outcome);
+            let sheet_row = ws.newest_decision(DESTRUCTIVE);
+
+            let item = format!("{prefix}{}", for_menu.id.as_str());
+            let answered = menu_bar::answer(&ws.state, &item);
+            let MenuAnswer::Decided { request, answer } = answered else {
+                panic!("`{item}` did not decide anything: {answered:?}");
+            };
+            assert_eq!(
+                request,
+                for_menu.id.as_str(),
+                "the answer names a different request than the item did"
+            );
+            assert_eq!(answer["result"], verdict, "{answer}");
+
+            assert_same_row(&ws.newest_decision(DESTRUCTIVE), &sheet_row, &item);
+
+            // The pending set moved exactly as the sheet's answer moved it.
+            assert!(
+                tervin_app::commands::pending_request(&ws.state, &for_menu.id).is_none(),
+                "`{item}` was answered and the request is still being offered"
+            );
+        }
+    }
+
+    /// A refusal from the menu leaves the audit row the sheet leaves, and nothing else.
+    ///
+    /// Split out from the comparison above because a denial has a second half that only
+    /// the engine can answer: nothing was granted. A surface that recorded "denied" and
+    /// left a grant behind would look identical in the audit table and let the command
+    /// through the next time it was asked about.
+    #[test]
+    fn denying_from_the_menu_records_the_sheets_reason_and_grants_nothing() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let request = ws.hold(ELEVATED);
+        assert_eq!(
+            request.risk.level,
+            RiskLevel::Critical,
+            "the fixture stopped being the case this test is about: {:?}",
+            request.risk
+        );
+
+        let answered = menu_bar::answer(
+            &ws.state,
+            &format!("{}{}", menu_bar::DENY, request.id.as_str()),
+        );
+        let MenuAnswer::Decided { answer, .. } = answered else {
+            panic!("the Deny item did not decide anything: {answered:?}");
+        };
+        assert_eq!(answer["result"], "denied", "{answer}");
+        // Nothing to run, and the field is null rather than absent: a caller that read a
+        // command out of a denial would run what was just refused.
+        assert!(answer["command"].is_null(), "{answer}");
+
+        let rows = ws.decisions(ELEVATED);
+        assert_eq!(rows.len(), 1, "one decision, {} rows: {rows:?}", rows.len());
+        assert_eq!(
+            rows[0].detail.as_deref(),
+            Some(SHEET_DENY_REASON),
+            "the menu wrote its own words for a refusal the sheet already has words for: \
+             {:?}",
+            rows[0]
+        );
+        // No scope on a denial, deliberately: a scope is the reach of an approval, and a
+        // row carrying one for a refusal would read as a standing grant.
+        assert_eq!(rows[0].scope, None, "{:?}", rows[0]);
+
+        let ctx = ActionContext::user(ws.cwd.clone());
+        assert!(
+            matches!(
+                ws.state.rules.evaluate(ELEVATED, ActionKind::Command, &ctx),
+                Decision::RequireApproval { .. }
+            ),
+            "a command denied from the menu bar was allowed the next time it was asked about"
+        );
+    }
+
+    /// The menu approves once, and only once, whatever else the request offers.
+    ///
+    /// A scope is how far an approval reaches, and the two wider ones are decisions to
+    /// take with `available_scopes` and the risk detail in front of you. A menu item has
+    /// room for a label, so offering one there would be asking for consent to something
+    /// it had not described.
+    #[test]
+    fn the_menu_never_takes_a_scope_wider_than_this_one_execution() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let request = ws.hold(DESTRUCTIVE);
+        assert!(
+            request.available_scopes.contains(&ApprovalScope::Workspace),
+            "the fixture stopped offering a wider scope for the menu to decline: {request:?}"
+        );
+
+        menu_bar::answer(
+            &ws.state,
+            &format!("{}{}", menu_bar::APPROVE, request.id.as_str()),
+        );
+
+        let row = ws.newest_decision(DESTRUCTIVE);
+        assert_eq!(
+            row.scope.as_deref(),
+            Some(ApprovalScope::Once.label()),
+            "the menu recorded a reach wider than the one execution it asked about: {row:?}"
+        );
+        // And the reach is real rather than a label: the same command asked about again is
+        // held again.
+        let ctx = ActionContext::user(ws.cwd.clone());
+        assert!(
+            matches!(
+                ws.state
+                    .rules
+                    .evaluate(DESTRUCTIVE, ActionKind::Command, &ctx),
+                Decision::RequireApproval { .. }
+            ),
+            "approving once from the menu bar left a standing grant behind"
+        );
+    }
+
+    /// A menu built before the decision was taken does not take it a second time.
+    ///
+    /// This surface is the one most likely to be out of date: a menu is built when the
+    /// pointer reaches the icon and answered some seconds later, and in between the
+    /// question can be answered in the window. Putting the late press through would reach
+    /// `ResolveResult::Unknown` and be harmless, and the user would have no way to tell a
+    /// decision that was taken from one that was not.
+    #[test]
+    fn a_request_answered_in_the_window_is_reported_rather_than_answered_again() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let request = ws.hold(DESTRUCTIVE);
+
+        tervin_app::commands::resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::Approve {
+                scope: ApprovalScope::Once,
+            },
+        );
+
+        let answered = menu_bar::answer(
+            &ws.state,
+            &format!("{}{}", menu_bar::DENY, request.id.as_str()),
+        );
+        let MenuAnswer::Stale {
+            request: named,
+            why,
+        } = answered
+        else {
+            panic!("a late press was treated as a decision: {answered:?}");
+        };
+        assert_eq!(
+            named.as_deref(),
+            Some(request.id.as_str()),
+            "the report does not name the request it was about"
+        );
+        assert!(
+            why.contains("Tervin"),
+            "the reason does not say where the question was answered: {why}"
+        );
+
+        let rows = ws.decisions(DESTRUCTIVE);
+        assert_eq!(
+            rows.len(),
+            1,
+            "a late press left {} decision rows: {rows:?}",
+            rows.len()
+        );
+        assert_eq!(
+            rows[0].decision.as_deref(),
+            Some("approved"),
+            "the late answer overwrote the decision that was actually taken: {:?}",
+            rows[0]
+        );
+    }
+
+    /// One handler is called for every menu in the application, and it answers for one.
+    ///
+    /// Tauri's menu event listener is global: a Window menu item, or a menu another slice
+    /// adds later, arrives at the same closure. Nothing outside this menu's own ids may
+    /// reach the rules engine, and the shape of the module makes that one missing `if`
+    /// away — so the worst-case string is asserted rather than a plausible one.
+    #[test]
+    fn an_item_from_another_menu_never_reaches_the_rules_engine() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let request = ws.hold(DESTRUCTIVE);
+
+        for item in [
+            "quit",
+            "tauri://window/close",
+            // A request id on its own, with none of this menu's prefixes. The closest a
+            // foreign item could get to being one of ours.
+            request.id.as_str(),
+            // And the submenu that *contains* the answers, which macOS never sends
+            // because a submenu is not a control.
+            &format!("{}{}", menu_bar::REQUEST, request.id.as_str()),
+        ] {
+            let answered = menu_bar::answer(&ws.state, item);
+            assert!(
+                matches!(answered, MenuAnswer::Elsewhere),
+                "`{item}` was read as one of this menu's own: {answered:?}"
+            );
+        }
+
+        assert!(
+            ws.decisions(DESTRUCTIVE).is_empty(),
+            "an item from another menu wrote a decision row"
+        );
+        assert!(
+            tervin_app::commands::pending_request(&ws.state, &request.id).is_some(),
+            "an item from another menu answered a real request"
+        );
+    }
+
+    /// An empty workspace gets a sentence, not an empty menu.
+    ///
+    /// "Nothing is waiting" is the answer to the question somebody opened the menu to
+    /// ask. A menu with one item in it and no explanation looks like a menu that failed
+    /// to load.
+    #[test]
+    fn an_empty_deck_says_nothing_is_waiting_rather_than_showing_an_empty_menu() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+
+        let menu = menu_bar::deck_menu_for(&ws.state);
+        assert_eq!(
+            ids(&menu),
+            vec![menu_bar::OPEN.to_string()],
+            "an idle workspace offered something to decide"
+        );
+        assert!(
+            menu.statements()
+                .iter()
+                .any(|s| s.contains("Nothing is waiting")),
+            "an empty menu says nothing about being empty: {:?}",
+            menu.statements()
+        );
+    }
+
+    /// Past the bound, the menu says how many it is not showing.
+    ///
+    /// A menu that runs off the bottom of the screen is worse than one that stops, and a
+    /// menu that stops silently is worse than both: the ninth request would simply not
+    /// exist as far as this surface is concerned.
+    #[test]
+    fn more_requests_than_the_menu_draws_are_counted_rather_than_dropped() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+
+        let held: Vec<ApprovalRequest> = (0..menu_bar::MOST_SHOWN + 2)
+            .map(|_| ws.hold(DESTRUCTIVE))
+            .collect();
+        let menu = menu_bar::deck_menu_for(&ws.state);
+
+        // One submenu and two answers each, for the first eight, plus the way back.
+        assert_eq!(
+            menu.ids().len(),
+            menu_bar::MOST_SHOWN * 3 + 1,
+            "the menu drew {} items for {} requests",
+            menu.ids().len(),
+            held.len()
+        );
+        assert!(
+            menu.statements()
+                .iter()
+                .any(|s| s.starts_with("2 more waiting")),
+            "the two requests the menu left out are not accounted for: {:?}",
+            menu.statements()
+        );
+    }
+
+    /// The icon is a template image: alpha only, no colour, no count drawn into it.
+    ///
+    /// macOS paints a template image in whatever colour the menu bar is using, which is
+    /// the only way one icon is legible in a light bar, a dark one, and under a desktop
+    /// tint. A single non-zero colour channel switches that off — the icon stops
+    /// inverting and stays black on a dark menu bar, where it disappears.
+    #[test]
+    fn the_menu_bar_icon_is_a_template_image_with_no_colour_in_it() {
+        let rgba = menu_bar::mark_rgba();
+        assert_eq!(
+            rgba.len() as u32,
+            menu_bar::MARK_WIDTH * menu_bar::MARK_HEIGHT * 4,
+            "the bitmap is not the size it says it is"
+        );
+
+        let coloured = rgba
+            .chunks_exact(4)
+            .filter(|px| px[0] != 0 || px[1] != 0 || px[2] != 0)
+            .count();
+        assert_eq!(
+            coloured, 0,
+            "{coloured} pixels carry a colour, so macOS will not tint the icon with the \
+             menu bar"
+        );
+
+        // And it is a shape rather than a blank or a solid block: some of it is drawn and
+        // some of it is not. A rasteriser that silently produced nothing would otherwise
+        // pass every assertion above.
+        let opaque = rgba.chunks_exact(4).filter(|px| px[3] == 255).count();
+        let clear = rgba.chunks_exact(4).filter(|px| px[3] == 0).count();
+        assert!(
+            opaque > 0 && clear > 0,
+            "the icon is not a shape: {opaque} pixels drawn, {clear} left clear"
+        );
+        // The mark's inner edges are diagonals, so anti-aliasing is what stops them
+        // reading as a staircase at 18 points.
+        assert!(
+            rgba.chunks_exact(4).any(|px| px[3] > 0 && px[3] < 255),
+            "no pixel is partly covered, so the diagonals were drawn without anti-aliasing"
+        );
+    }
+
+    /// A command with a shell operator in it is drawn as the command, not as a mnemonic.
+    ///
+    /// muda reads `&` in a macOS menu title as an access-key marker and removes it, so
+    /// `git commit && git push` would appear in the menu as `git commit  git push` —
+    /// the surface whose whole purpose is that a person can see what they are approving,
+    /// quietly showing them something else. Nothing else in the suite would notice: the
+    /// model is right, the menu builds, and only the drawn string is wrong.
+    #[test]
+    fn a_command_with_a_shell_operator_is_drawn_as_the_command_it_is() {
+        // What muda does to a title, from its own `strip_mnemonic`: `&&` becomes `&`,
+        // and a lone `&` becomes nothing.
+        fn as_drawn(title: &str) -> String {
+            title
+                .replace("&&", "\u{0}")
+                .replace('&', "")
+                .replace('\u{0}', "&")
+        }
+
+        for command in [
+            "git commit && git push",
+            "make build & tail -f log",
+            "grep -r 'a && b' src/",
+            "cargo test",
+        ] {
+            assert_eq!(
+                as_drawn(&tervin_app::menu_label(command)),
+                command,
+                "the menu would misquote `{command}`"
+            );
+        }
+
+        // And the check is not vacuous: an unescaped title really is mangled, which is
+        // the whole reason `menu_label` exists.
+        assert_ne!(as_drawn("git commit && git push"), "git commit && git push");
+    }
+
+    /// The signal the menu follows is one the application actually emits.
+    ///
+    /// `thread://state` is a string literal in `commands.rs` beside the payload it
+    /// carries, and a second literal in `lib.rs` that listens for it. There is nothing to
+    /// import and nothing that would fail to compile if one of them were renamed — the
+    /// menu bar extra would simply stop keeping up, silently, which is the failure this
+    /// whole surface can least afford.
+    #[test]
+    fn the_signal_the_menu_follows_is_one_the_app_actually_emits() {
+        let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src/");
+        let emitted = std::fs::read_to_string(format!("{src}commands.rs"))
+            .expect("this crate has a commands.rs");
+        let listened =
+            std::fs::read_to_string(format!("{src}lib.rs")).expect("this crate has a lib.rs");
+
+        assert!(
+            emitted.contains("\"thread://state\""),
+            "`commands.rs` no longer emits `thread://state`, and the menu bar extra is \
+             still listening for it"
+        );
+        assert!(
+            listened.contains("const THREAD_STATE_EVENT: &str = \"thread://state\""),
+            "`lib.rs` no longer listens for `thread://state`"
+        );
+        // The other half of the same claim, and the one that does not need a grep: the
+        // banner's event is a constant, and this is it.
+        assert_eq!(
+            tervin_app::commands::APPROVAL_RESOLVED_EVENT,
+            "rules://resolved"
+        );
+    }
+}

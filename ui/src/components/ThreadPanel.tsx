@@ -27,6 +27,15 @@ import { borderForKind, deckGroup, threadStatus } from "../lib/threadstate";
 import { placementNote } from "../lib/placement";
 import { PathComplete } from "./PathComplete";
 
+/**
+ * How deep the Thread's own title sits.
+ *
+ * Two, matching the Deck's group headings beside it: both are the top of a region
+ * inside the surface, and neither is the top of the window. A rotor list where one of
+ * them said level one would claim that half of the Agents surface outranks the other.
+ */
+const THREAD_HEADING_LEVEL = 2;
+
 export function ThreadPanel() {
   const s = useWorkspace();
   const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
@@ -468,7 +477,16 @@ export function ThreadPanel() {
           <>
             <span className={`dot dot-${status.tone}`} />
             <span className="col grow truncate" style={{ gap: 0, minWidth: 0 }}>
-              <span className="truncate" title={thread.title}>
+              {/* The heading for everything below it, and the Deck's rows are the
+                  other place the rotor can land on a Thread by name. A role and a
+                  level on the span that is already here rather than an `<h2>`, which
+                  would arrive with margins and a size to reset. */}
+              <span
+                className="truncate"
+                role="heading"
+                aria-level={THREAD_HEADING_LEVEL}
+                title={thread.title}
+              >
                 {thread.title}
               </span>
               {/* Where the work is happening, under the title rather than buried in
@@ -558,6 +576,14 @@ export function ThreadPanel() {
       <div
         className="grow"
         data-testid="thread-timeline"
+        // A named region so the rotor can reach the transcript, and deliberately **not**
+        // a live region. A working agent emits events several times a second, and a
+        // polite log here would queue an announcement for each of them — the same
+        // argument `BehindStrip` makes in `TerminalPane`, one surface up. The one change
+        // in a Thread that is worth interrupting for is the agent stopping to ask
+        // something, and the top bar's waiting count announces that once.
+        role="region"
+        aria-label="Thread timeline"
         style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-2)" }}
       >
         {!thread ? (

@@ -41,6 +41,17 @@ const INPUT_GATE_POLL: Duration = Duration::from_millis(5);
 /// would delay real keystrokes for no benefit.
 const INPUT_GATE_MAX: Duration = Duration::from_millis(1500);
 
+/// How often the pane's line discipline is read once its input gate is open.
+///
+/// The window this has to close is between a program printing `Password:` and a
+/// person reaching for the keyboard, which is several hundred milliseconds at the
+/// very fastest. 20 ms is an order under that and costs one `tcgetattr` — a single
+/// ioctl into the tty driver, no allocation and no lock — fifty times a second per
+/// pane. While the gate is still closed the poll runs at [`INPUT_GATE_POLL`]
+/// instead, because that loop is already awake at 5 ms and a managed `ssh` can ask
+/// for a passphrase inside the gate's own patience.
+const SECURE_INPUT_POLL: Duration = Duration::from_millis(20);
+
 /// Whether the child has put the terminal into a mode it reads input from itself.
 ///
 /// A line editor — zsh's ZLE, bash's readline — clears `ICANON` as it takes over,
@@ -60,6 +71,44 @@ fn accepts_input(fd: std::os::unix::io::RawFd) -> bool {
             return false;
         }
         settings.c_lflag & libc::ICANON == 0
+    }
+}
+
+/// Whether the pane is reading a line it will not echo — a password prompt.
+///
+/// `ECHO` cleared **while `ICANON` is set**, and the second half carries all of the
+/// discrimination. A line editor clears `ECHO` too: zsh's ZLE and bash's readline
+/// draw every character themselves, and they clear `ICANON` in the same `tcsetattr`
+/// — as does every full-screen program. So `ECHO` on its own reads as true at an
+/// idle zsh prompt and inside `vim`, and a signal that is true for the whole session
+/// would pause capture for the whole session, which is the failure mode that matters
+/// more than the one it was trying to prevent.
+///
+/// A canonical read with echo suppressed is what `getpass(3)` does, and with it
+/// `sudo`, `ssh`'s `readpassphrase`, `read -s` in both zsh and bash, and a bare
+/// `stty -echo`. All four were driven over a real pty while this was written, along
+/// with `cat`, `less`, `vim` and an idle prompt, which are the ones that must read as
+/// false; `tests/secure_input.rs` keeps that comparison.
+///
+/// Read off this master rather than from `IsSecureEventInputEnabled()`. The Carbon
+/// flag is process-global — it answers for whichever application called
+/// `EnableSecureEventInput`, which may not even be Tervin, and it cannot say *which*
+/// pane. This pty belongs to exactly one.
+///
+/// `None` when the master cannot be read, which is deliberately not `false`. A pane
+/// whose fd has gone answers nothing, and turning a failed `tcgetattr` into "no
+/// longer reading a password" would re-open capture on the strength of an error.
+#[cfg(unix)]
+fn reading_unechoed_line(fd: std::os::unix::io::RawFd) -> Option<bool> {
+    // SAFETY: as `accepts_input` above — `fd` is this session's pty master, owned by
+    // the session and open for as long as the watcher runs, and `tcgetattr` only
+    // reads, and only into the local struct.
+    unsafe {
+        let mut settings: libc::termios = std::mem::zeroed();
+        if libc::tcgetattr(fd, &mut settings) != 0 {
+            return None;
+        }
+        Some(settings.c_lflag & libc::ICANON != 0 && settings.c_lflag & libc::ECHO == 0)
     }
 }
 
@@ -237,6 +286,26 @@ impl PtyChunk {
 #[derive(Debug, Clone)]
 pub enum PtyEvent {
     Chunk(PtyChunk),
+    /// The pane started, or stopped, reading input it does not echo.
+    ///
+    /// Emitted on the transition only — the state is polled, and a consumer told the
+    /// same thing fifty times a second would have to de-duplicate it before it could
+    /// say when the window opened and closed.
+    ///
+    /// It comes from the termios watcher rather than the pump, so it is **not**
+    /// ordered against [`PtyEvent::Chunk`], and it cannot be: nothing puts a mark in
+    /// the byte stream at the moment a program calls `tcsetattr`. A consumer uses
+    /// this to decide what it does with a pane — whether to persist its screen,
+    /// whether to duplicate its keystrokes elsewhere — never to cut a stream at an
+    /// offset.
+    ///
+    /// [`PtyEvent::Exited`] ends this claim along with every other the pane made. A
+    /// pane that has gone is reading nothing, and an `active: false` racing the exit
+    /// would arrive after the pane it names.
+    SecureInput {
+        pane_id: PaneId,
+        active: bool,
+    },
     /// The child exited. `exit_code` is `None` if it could not be determined.
     Exited {
         pane_id: PaneId,
@@ -555,6 +624,10 @@ impl PtySession {
                 .map_err(PtyError::Io)?;
         }
 
+        // Cloned before the pump takes ownership: the termios watcher below emits on
+        // the same sink, so a consumer has one place to learn everything a pane says.
+        let watch_sink = sink.clone();
+
         // Pump thread: coalesce reads into batches and run the OSC tap.
         {
             let pane = config.pane_id.clone();
@@ -671,21 +744,48 @@ impl PtySession {
         let master = Mutex::new(pair.master);
         let writer = Arc::new(Mutex::new(writer));
 
-        // Release input as soon as the child can actually receive it.
+        // Release input as soon as the child can actually receive it, then keep
+        // watching the same line discipline for the pane's whole life.
+        //
+        // One thread for both because both questions are `tcgetattr` on this master,
+        // and because the first has to be answered before the second is interesting:
+        // a pane whose gate is still shut has not yet run anything that could ask for
+        // a password. The watch does run during the gate's own patience, though —
+        // `ssh` spawned straight into a pane asks for a passphrase well inside 1.5 s
+        // and never clears `ICANON`, so a watcher that only started afterwards would
+        // miss the whole prompt.
         #[cfg(unix)]
         {
             let fd = master.lock().as_raw_fd();
             let pending = pending_input.clone();
             let writer = writer.clone();
             let alive = alive.clone();
+            let pane = config.pane_id.clone();
+            let sink = watch_sink;
             std::thread::Builder::new()
-                .name(format!("tervin-pty-ready-{}", config.pane_id))
+                .name(format!("tervin-pty-termios-{}", config.pane_id))
                 .spawn(move || {
+                    // Transitions only. `None` — an unreadable master — leaves this
+                    // exactly as it was, so capture is never re-opened by an error.
+                    let mut secure = false;
+                    let mut report = |now: Option<bool>| {
+                        if let Some(now) = now {
+                            if now != secure {
+                                secure = now;
+                                sink(PtyEvent::SecureInput {
+                                    pane_id: pane.clone(),
+                                    active: now,
+                                });
+                            }
+                        }
+                    };
+
                     let deadline = Instant::now() + INPUT_GATE_MAX;
                     while Instant::now() < deadline
                         && alive.load(Ordering::SeqCst)
                         && !fd.is_some_and(accepts_input)
                     {
+                        report(fd.and_then(reading_unechoed_line));
                         std::thread::sleep(INPUT_GATE_POLL);
                     }
 
@@ -693,16 +793,33 @@ impl PtySession {
                     // takes, so nothing written afterwards can overtake what was
                     // held. A child that never leaves canonical mode — `cat`, a
                     // pager reading lines — discards nothing and must not be gated.
-                    let mut pending = pending.lock();
-                    if let Some(queued) = pending.take().filter(|q| !q.is_empty()) {
-                        let mut w = writer.lock();
-                        let _ = w.write_all(&queued).and_then(|()| w.flush());
+                    {
+                        let mut pending = pending.lock();
+                        if let Some(queued) = pending.take().filter(|q| !q.is_empty()) {
+                            let mut w = writer.lock();
+                            let _ = w.write_all(&queued).and_then(|()| w.flush());
+                        }
                     }
+
+                    while alive.load(Ordering::SeqCst) {
+                        report(fd.and_then(reading_unechoed_line));
+                        std::thread::sleep(SECURE_INPUT_POLL);
+                    }
+                    // Nothing is emitted on the way out. `Exited` is already on its
+                    // way from the pump and ends every claim this pane made; a
+                    // trailing `active: false` would race it and arrive after the
+                    // pane it names had been forgotten.
                 })
                 .map_err(PtyError::Io)?;
         }
         #[cfg(not(unix))]
         {
+            // Nothing here watches the line discipline, so no pane on this platform
+            // ever reports secure input. That is a stated absence rather than a quiet
+            // one: `PtySession` is Unix-only in practice — `portable-pty` opens a
+            // console pty on Windows, whose termios does not exist — and macOS is the
+            // only platform Tervin claims.
+            let _ = watch_sink;
             *pending_input.lock() = None;
         }
 

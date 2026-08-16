@@ -321,6 +321,10 @@ fn observe_written(
 
     while Instant::now() < deadline {
         match rx.recv_timeout(Duration::from_millis(250)) {
+            // A pane's line discipline changing carries no bytes and no signals,
+            // which is all this file reads. `terminal-core`'s `secure_input.rs`
+            // asserts it against real programs.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Chunk(chunk)) => {
                 observed
                     .text
@@ -524,6 +528,10 @@ fn observe_nested(
 
     while Instant::now() < deadline && !matches!(step, Step::Done) {
         match rx.recv_timeout(NESTED_QUIET) {
+            // A pane's line discipline changing carries no bytes and no signals,
+            // which is all this file reads. `terminal-core`'s `secure_input.rs`
+            // asserts it against real programs.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Chunk(chunk)) => {
                 text.push_str(&String::from_utf8_lossy(&chunk.bytes));
                 signals.extend(chunk.signals.iter().map(|s| s.signal.clone()));
@@ -1026,6 +1034,10 @@ fn a_bash_pane_the_user_asked_tervin_to_stay_out_of_still_starts() {
     let deadline = Instant::now() + TIMEOUT;
     while Instant::now() < deadline {
         match rx.recv_timeout(NESTED_QUIET) {
+            // A pane's line discipline changing carries no bytes and no signals,
+            // which is all this file reads. `terminal-core`'s `secure_input.rs`
+            // asserts it against real programs.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Chunk(chunk)) => {
                 text.push_str(&String::from_utf8_lossy(&chunk.bytes));
                 signals.extend(chunk.signals.iter().map(|s| s.signal.clone()));
@@ -1269,6 +1281,10 @@ fn nushell_integration_survives_the_users_own_pre_execution_hook() {
     let mut typed = false;
     while Instant::now() < deadline {
         match rx.recv_timeout(Duration::from_millis(250)) {
+            // A pane's line discipline changing carries no bytes and no signals,
+            // which is all this file reads. `terminal-core`'s `secure_input.rs`
+            // asserts it against real programs.
+            Ok(PtyEvent::SecureInput { .. }) => {}
             Ok(PtyEvent::Chunk(chunk)) => {
                 text.push_str(&String::from_utf8_lossy(&chunk.bytes));
                 signals.extend(chunk.signals.iter().map(|s| s.signal.clone()));
