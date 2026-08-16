@@ -121,6 +121,7 @@ const COMMIT_PARSE: api.CommandInspection = {
     enforceable: false,
   },
   cross_command_reasons: [],
+  explanation: null,
   expansion: null,
   caveats: [],
 };
@@ -181,6 +182,7 @@ const SUDO_AND_PUSH_PARSE: api.CommandInspection = {
   // The `sudo` row carries the whole of it, so there is nothing the line has that a
   // command in it does not. `CURL_PIPED_INTO_SH_PARSE` is the case where there is.
   cross_command_reasons: [],
+  explanation: null,
   expansion: null,
   caveats: [],
 };
@@ -242,6 +244,7 @@ const CURL_PIPED_INTO_SH_PARSE: api.CommandInspection = {
   cross_command_reasons: [
     "Downloads a script from the network and executes it immediately.",
   ],
+  explanation: null,
   expansion: null,
   caveats: [],
 };
@@ -288,6 +291,9 @@ const DEPLOY_ALIAS_PARSE: api.CommandInspection = {
     enforceable: false,
   },
   cross_command_reasons: [],
+  // What `rules_engine::explain` restates for this line: the rule that matched, with
+  // its markup taken off. Only Guided draws it, and this file is not about Guided.
+  explanation: "kubectl targets what looks like a production environment.",
   expansion: {
     original: "deploy",
     expanded: "kubectl apply -f k8s/ --context prod-cluster",

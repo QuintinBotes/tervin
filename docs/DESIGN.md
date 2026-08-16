@@ -318,6 +318,34 @@ files, diff, test result, evidence.
 In Guided mode add exactly one plain-English sentence under a command: no jargon,
 no second sentence.
 
+**One surface implements that rule and no other surface reads the level.** It is the
+Block row — the **Block** entry above gives the line its geometry — and the sentence
+comes from `rules-engine`'s `explain`, which returns the classifier's own `reason`
+for the most dangerous thing it found, or a clause from a small table of programs
+Tervin already models, or nothing at all. *Nothing at all is the common case*, and it
+is the rule holding rather than the mode failing: a level that always had something to
+say would have to start guessing, and a line under every command is furniture. A
+sentence that could not be read is drawn exactly like a command that has none, so a
+Block that is waiting and a Block that will never have one look identical rather than
+flickering a placeholder.
+
+Standard draws the line nowhere. Expert removes explanatory text and confirmations
+that are not safety-bearing, and **removes no safety confirmation** — a level that
+quietly disabled a check is `bypassPermissions` under another name, which this product
+refuses, so the picker says what Expert leaves alone in the same breath as what it
+takes away. There is no fourth level.
+
+**Expert removes nothing today**, and that is stated on screen rather than left to be
+discovered: no surface has less to say at Expert than at Standard. The rule above is
+the one a surface has to satisfy when it starts reading the level, not a description of
+a build that already does. The level is named in the status rail and set in
+Settings → Appearance and on the third step of first run, from one vocabulary
+(`ui/src/lib/disclosure.ts`) so the three cannot come to describe a level differently.
+
+Say what a level does *today*, never only what it means. `DISCLOSURE_READS_TODAY` is
+that sentence, it is on screen in Settings and in the rail's tooltip, and it names the
+one surface — narrow it in the change that widens it, and not before.
+
 ## Instant rejects
 
 Gradients · Glassmorphism · Purple-blue AI styling · Glowing orbs · Emoji · Big

@@ -23,6 +23,10 @@ import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { themeContrast } from "./contrast";
 import {
+  ANSI_ORDER,
+  ANSI_REQUIRED,
+  DEFAULT_LIGHT_THEME_ID,
+  DEFAULT_THEME_ID,
   MAX_CUSTOM_THEMES,
   THEMES,
   allThemes,
@@ -289,5 +293,159 @@ describe("loading the stored list at startup", () => {
     // good. What must not happen is the colour scheme going unanswered.
     expect(useWorkspace.getState().appearance.themeId).toBe("deleted-last-week");
     expect(reportedDark).toBe(true);
+  });
+});
+
+/**
+ * A palette read out of another terminal, and what happens to it.
+ *
+ * The claim these hold in place is "offered, never adopted". The colours come from a
+ * file on the user's disk that they have not been asked about, so an import that also
+ * *applied* the theme would be a workspace that changed colour because another terminal
+ * is installed — which is the same shape of wrong as the fake-parity failures elsewhere:
+ * something happened that nobody chose.
+ */
+describe("importing a palette from another terminal", () => {
+  /** Tomorrow Night, in ANSI order — the palette the Rust fixtures also carry. */
+  const IMPORTED = [
+    "#1d1f21",
+    "#cc6666",
+    "#b5bd68",
+    "#f0c674",
+    "#81a2be",
+    "#b294bb",
+    "#8abeb7",
+    "#c5c8c6",
+    "#969896",
+    "#d54e53",
+    "#b9ca4a",
+    "#e7c547",
+    "#7aa6da",
+    "#c397d8",
+    "#70c0b1",
+    "#eaeaea",
+  ];
+
+  const ITERM2 = {
+    source: "iTerm2",
+    path: "~/Library/Preferences/com.googlecode.iterm2.plist",
+    profile: "Solarised Work",
+    colors: IMPORTED,
+  };
+
+  beforeEach(() => {
+    vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
+    // Set rather than assumed: the tests above run `loadAppearance` and leave the record
+    // holding whatever they stored, and this block's whole claim is about that field not
+    // moving.
+    useWorkspace.setState({
+      customThemes: [],
+      appearance: {
+        ...useWorkspace.getState().appearance,
+        themeId: DEFAULT_THEME_ID,
+        themeSync: false,
+      },
+    });
+  });
+
+  it("an_imported_palette_registers_as_a_custom_theme_and_is_not_applied_until_it_is_chosen", () => {
+    expect(useWorkspace.getState().importPalette(ITERM2)).toBeNull();
+
+    const imported = allThemes().find((t) => t.id === "imported-iterm2");
+    expect(imported).toBeDefined();
+
+    // The sixteen are the user's, exactly and in order. A prompt framework draws itself
+    // out of these, so one shifted index is a prompt in the wrong colours.
+    for (const [index, key] of ANSI_ORDER.entries()) {
+      expect(imported!.ansi[key]).toBe(IMPORTED[index]);
+    }
+
+    // Named with its source, and carrying the file as evidence — a theme claiming to be
+    // the user's own colours has to say where it read them.
+    const base = findTheme(DEFAULT_THEME_ID);
+    expect(imported!.name).toContain("iTerm2");
+    expect(imported!.name).toContain("Solarised Work");
+    expect(imported!.note).toContain("com.googlecode.iterm2.plist");
+    // And saying what did *not* come across, which is everything but the palette: a user
+    // whose terminal background is unchanged after an import must be able to read why.
+    expect(imported!.surface).toEqual(base.surface);
+    expect(imported!.note).toContain(base.name);
+
+    // The claim in the name of this test. Nothing about the workspace moved.
+    expect(useWorkspace.getState().appearance.themeId).toBe(DEFAULT_THEME_ID);
+    // Persisted, so the offer survives a restart rather than having to be made again.
+    expect(api.settingsSet).toHaveBeenCalledWith(
+      "customThemes",
+      expect.stringContaining("imported-iterm2"),
+    );
+    // Measurable, which is what going through the registry guarantees and what a theme
+    // editor opened on this theme depends on.
+    expect(themeContrast(imported!)).toHaveLength(19);
+  });
+
+  it("a_palette_imported_on_a_light_workspace_arrives_with_light_chrome", () => {
+    useWorkspace.setState({
+      appearance: { ...useWorkspace.getState().appearance, themeId: DEFAULT_LIGHT_THEME_ID },
+    });
+
+    expect(useWorkspace.getState().importPalette(ITERM2)).toBeNull();
+
+    const imported = findTheme("imported-iterm2");
+    // Both halves, because `appearance` is what `reportColorScheme` answers a program's
+    // DEC 2031 query with: light surfaces tagged "dark" would tell a TUI to draw light
+    // text on a light background.
+    expect(imported.appearance).toBe("light");
+    expect(imported.surface).toEqual(findTheme(DEFAULT_LIGHT_THEME_ID).surface);
+    expect(imported.ansi.red).toBe("#cc6666");
+  });
+
+  it("importing_the_same_terminal_twice_replaces_the_theme_rather_than_adding_a_second", () => {
+    useWorkspace.getState().importPalette(ITERM2);
+    const retuned = [...IMPORTED];
+    retuned[1] = "#ff5f5f";
+    useWorkspace.getState().importPalette({ ...ITERM2, colors: retuned });
+
+    // A picker holding "iTerm2 · Solarised Work" twice, one of them stale, is a list
+    // nobody can choose from.
+    expect(allThemes().filter((t) => t.id === "imported-iterm2")).toHaveLength(1);
+    expect(findTheme("imported-iterm2").ansi.red).toBe("#ff5f5f");
+  });
+
+  it("a_palette_that_is_not_sixteen_colours_is_refused_and_nothing_is_registered", () => {
+    const problem = useWorkspace.getState().importPalette({
+      source: "Ghostty",
+      path: "~/.config/ghostty/config",
+      colors: IMPORTED.slice(0, 15),
+    });
+
+    // Fifteen is not a palette: the terminal would draw the sixteenth out of whatever
+    // theme is underneath, which is a colour from no terminal the user has ever used.
+    expect(problem).toContain("Ghostty");
+    expect(problem).toContain("~/.config/ghostty/config");
+    expect(themeExists("imported-ghostty")).toBe(false);
+  });
+
+  it("a_colour_that_is_not_a_colour_is_refused_with_the_slot_it_was_going_to_fill", () => {
+    const wrong = [...IMPORTED];
+    wrong[5] = "magenta";
+
+    const problem = useWorkspace.getState().importPalette({
+      source: "Alacritty",
+      path: "~/.config/alacritty/alacritty.toml",
+      colors: wrong,
+    });
+
+    // Through the registry's own validator, so an import cannot put a value on
+    // `--tervin-ansi-magenta` that a hand-written theme would have been refused for.
+    expect(problem).toContain("ansi.magenta");
+    expect(problem).toContain("alacritty.toml");
+    expect(themeExists("imported-alacritty")).toBe(false);
+  });
+
+  it("the_order_a_palette_arrives_in_holds_the_same_sixteen_names_the_registry_requires", () => {
+    // The seam. `ANSI_ORDER` is what an index from the host is read through and
+    // `ANSI_REQUIRED` is what validation walks; a colour in one and not the other would
+    // be either an import that cannot pass or a field nothing imports.
+    expect([...ANSI_ORDER].sort()).toEqual([...ANSI_REQUIRED].sort());
   });
 });

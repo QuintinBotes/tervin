@@ -103,6 +103,42 @@ asserted by `crates/tervin-app/tests/approval_decision_path.rs` and the prompt i
 scrollback, file contents, or environment variables: the promise is enforced by there
 being no other way in. This holds for local endpoints too.
 
+`crates/tervin-app/tests/nothing_leaves_this_machine.rs` is what keeps that a fact
+rather than an intention, and it does two things. It **enumerates** every outbound
+construct in `crates/*/src` — `reqwest`, a `TcpStream`, a socket address being
+resolved, `ssh` being spawned — and fails until each one is named in a list with what
+it reaches and what it carries, keyed on file *and* construct so a new kind of call in
+an already-listed module fails too. And it asserts the payload against the real thing:
+a hand-written HTTP server records the exact bytes of a turn, and the body must equal
+the prompt plus the text of the attachments, byte for byte, with the process's `PATH`,
+its `HOME`, and the contents of a file that was not attached all absent from the whole
+request including its headers.
+
+### Every place Tervin's own process reaches the network
+
+Three, as of this writing, and the test above fails when a fourth appears.
+
+| Where | What it reaches | What it carries |
+| --- | --- | --- |
+| `agent-runtime/src/local/mod.rs` | The base URL of an OpenAI-compatible endpoint you configured. The four Tervin looks for by default are all `127.0.0.1`, so on an unmodified install this leaves nothing; a remote address is one you typed. | On `POST /v1/chat/completions`, the conversation: your prompt and the text of your attachments. On `GET /v1/models`, which runs at discovery and therefore **outside any turn**, no body at all. |
+| `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call — it asks a multiplexing master you already started, over that master's local control socket. |
+| `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
+
+Two things that enumeration deliberately does not cover, stated rather than left to be
+discovered. **An agent is a separate program.** Tervin spawns Claude Code, an ACP agent
+or Codex and speaks to it over stdio; that program opens its own connection to its own
+provider, and no test here can speak for what it sends — what Tervin controls is that it
+is handed your prompt and your attachments and nothing else. And **the destination is
+subject to your proxy settings**: reqwest is built with its default behaviour, which
+consults `ALL_PROXY`/`HTTP_PROXY`/`HTTPS_PROXY` and, on macOS, the system network
+configuration — exactly as `curl` does, and for the same reason.
+
+The scan finds the shapes it names. A call assembled at runtime, or an outbound path
+spelled in a way nobody listed, is invisible to it; it is a tripwire on the plausible
+edit rather than a proof of absence. Programs *you* run in a pane — `curl`, `git push`,
+a hand-typed `ssh` — are out of scope by definition: a terminal that could not run them
+would not be a terminal.
+
 **One constant is sent to SSH hosts, and it is this one.** An SSH pane Tervin opens
 runs `ssh -t -o SendEnv=LC_TERVIN <alias>` with `LC_TERVIN=1` in that `ssh` process's
 environment. It is the whole of the exception to the paragraph above, and it is stated

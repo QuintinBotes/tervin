@@ -49,6 +49,116 @@ const ANNOTATABLE_LINES = 2000;
  */
 const GUTTER_WIDTH = 40;
 
+/**
+ * Commands whose Guided sentence is remembered, at most.
+ *
+ * The classifier is a split and a table of rules over one line of text with no process,
+ * no database and no filesystem behind it, so this is not a cache for speed — one call
+ * per row would be affordable. It is a cache for *repetition*: a history list is mostly
+ * the same twenty commands over and over, and without it a screen of Blocks asks the
+ * same question of the same string forty times.
+ *
+ * 512 because a Block query returns at most a few hundred rows and the distinct commands
+ * within them are far fewer, so this holds a whole screen's worth several times over
+ * while staying a few tens of kilobytes. Oldest-first eviction, which a `Map` gives for
+ * nothing by preserving insertion order.
+ */
+const EXPLANATION_CACHE_ENTRIES = 512;
+
+/**
+ * Answers already asked for, keyed by the command and the directory it ran in.
+ *
+ * The *promise* rather than the answer, which is the difference between a cache that
+ * works and one that looks like it does. Every row of a freshly rendered list asks at
+ * the same time, before any answer exists, so a map of settled values would miss on all
+ * forty rows of the same command and only start helping on a later render.
+ */
+const explanations = new Map<string, Promise<string | null>>();
+
+/**
+ * Ask the classifier what this command does, at most once per command and directory.
+ *
+ * A failed read is forgotten rather than remembered. Caching a rejection would silence
+ * that command for the life of the window because the host was gone for one frame, and
+ * the next row that wants it is the natural retry.
+ */
+function explanationFor(command: string, cwd: string): Promise<string | null> {
+  // A tab, because it is the one character a shell will not hand back inside either
+  // half: `cwd` comes from OSC 7 and the command from a Block record, and a key built
+  // with a space would make `~/a b` + `ls` and `~/a` + `b ls` the same question.
+  const key = `${cwd}\t${command}`;
+  const asked = explanations.get(key);
+  if (asked !== undefined) return asked;
+
+  const answer = api.commandInspect(command, cwd).then((inspection) => inspection.explanation);
+  answer.catch(() => explanations.delete(key));
+
+  if (explanations.size >= EXPLANATION_CACHE_ENTRIES) {
+    const oldest = explanations.keys().next();
+    if (!oldest.done) explanations.delete(oldest.value);
+  }
+  explanations.set(key, answer);
+  return answer;
+}
+
+/**
+ * Whether a Block was recorded on this machine.
+ *
+ * `local` and the empty string both mean here: OSC 7 names the local host too, and a
+ * Block captured before the shell reported one carries neither. Shared with the row's
+ * host chip so the two questions cannot drift into different answers.
+ */
+function recordedHere(host: string): boolean {
+  return host === "" || host === "local";
+}
+
+/**
+ * The one sentence Guided mode draws under a command, or null.
+ *
+ * Null at every other level without asking, so Standard and Expert cost no IPC at all —
+ * and null in Guided too until the answer arrives, and for every command the classifier
+ * has nothing to say about, which is most of them.
+ *
+ * `cwd` is part of the question and part of the key: `rm -rf .` deleting the whole
+ * project is a different sentence from `rm -rf .` deleting a directory, and the Block
+ * recorded the directory it ran in precisely so this can be asked correctly.
+ *
+ * Null for a Block recorded on another host, and that is honesty rather than thrift.
+ * `command_inspect` expands *this* machine's alias table before it classifies, so a
+ * `deploy` that ran on `build-07` would be read as whatever `deploy` is aliased to here
+ * — `kubectl apply --context prod` on the laptop, an unrelated script on the host — and
+ * the row would carry a confident sentence about a command that never ran there. The
+ * completion strip that normally consumes this parse draws `expansion` beside it, so the
+ * substitution is at least visible; one line under a Block has nowhere to put that. The
+ * honest answer for a Block from somewhere else is no sentence at all.
+ */
+function useGuidedExplanation(command: string, cwd: string, host: string): string | null {
+  const guided = useWorkspace((s) => s.disclosure === "guided");
+  const [text, setText] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!guided || command === "" || !recordedHere(host)) {
+      setText(null);
+      return;
+    }
+    let live = true;
+    explanationFor(command, cwd)
+      .then((answer) => {
+        if (live) setText(answer);
+      })
+      // Swallowed, and `docs/INDICATION.md` section 8 carries the reason: an explanation
+      // that could not be fetched is drawn exactly as an explanation that does not exist,
+      // which is the ordinary case on most rows. A notice per unexplained Block would put
+      // one sentence on the notice rail per command in the history.
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [guided, command, cwd, host]);
+
+  return guided ? text : null;
+}
+
 interface Props {
   /**
    * Client-side narrowing to failures.
@@ -245,6 +355,7 @@ function BlockRow({
 }) {
   const s = useWorkspace();
   const tone = toneForStatus(block.status);
+  const explanation = useGuidedExplanation(block.command, block.cwd, block.host);
 
   return (
     <div className={`block-row${expanded ? " block-row-open" : ""}`}>
@@ -300,7 +411,7 @@ function BlockRow({
             drawn: OSC 7 names the local host too, so every Block on a laptop that has
             never connected anywhere would carry a chip saying nothing. A name here
             means the shell that reported it was somewhere else. */}
-        {block.host !== "" && block.host !== "local" && (
+        {!recordedHere(block.host) && (
           <span className="chip" title={`Recorded on ${block.host}, not this machine`}>
             {block.host}
           </span>
@@ -353,6 +464,34 @@ function BlockRow({
           {block.bookmarked ? "Bookmarked" : "Bookmark"}
         </button>
       </div>
+
+      {/* Guided mode's one sentence, drawn per `DESIGN.md`'s Block entry: a muted line
+          behind a 2px `--tervin-line` border. The border sits in the gutter at 18px and the
+          text lands at 26px, exactly under the command it is about — the same left edge
+          the note below uses, so a row carrying both reads as one column rather than two.
+
+          `--text-secondary` is the 12px rung the design names, and it is the right rung
+          rather than merely the right number: this is prose about a command, not mono
+          metadata beside one, so it takes the secondary-body step and not `--text-meta`.
+
+          Nothing is drawn while the classifier answers, and nothing is drawn when it has
+          nothing to say — those are the same absence on purpose, and most rows are the
+          second one. `docs/INDICATION.md` section 8 records why. */}
+      {explanation !== null && (
+        <div
+          data-testid="block-explanation"
+          className="tone-muted"
+          style={{
+            margin: "0 18px 9px 18px",
+            paddingLeft: 6,
+            borderLeft: "2px solid var(--tervin-line)",
+            fontSize: "var(--text-secondary)",
+            textWrap: "pretty",
+          }}
+        >
+          {explanation}
+        </div>
+      )}
 
       {/* A note on a collapsed row, drawn as itself rather than as a marker saying one
           exists. An annotation nobody can read without opening the row is an annotation

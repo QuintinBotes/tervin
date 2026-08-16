@@ -22,6 +22,7 @@
 import { act, render, type RenderResult } from "@testing-library/react";
 import App from "./App";
 import { DEFAULT_APPEARANCE, useWorkspace } from "./lib/store";
+import { DEFAULT_DISCLOSURE } from "./lib/disclosure";
 
 /**
  * The four things standing between jsdom and a mounted workspace.
@@ -109,6 +110,9 @@ export function resetWorkspace(): void {
     // Deck and a slot in its rail, from a host neither test spoke to.
     tasks: [],
     appearance: DEFAULT_APPEARANCE,
+    // A level left behind by one test would name itself in the next one's status rail,
+    // from a settings row that test never wrote.
+    disclosure: DEFAULT_DISCLOSURE,
     // An observation left behind by one test would decide which half of a theme pair
     // the next one paints with, from a system setting the next test never mentions.
     systemAppearance: null,
@@ -143,6 +147,17 @@ export function resetWorkspace(): void {
     // the panel it opens into is the one that says what a repository may do.
     workspaceDir: null,
     workspaceDirOpen: false,
+    // First run. Left open by one test it would hold the keyboard through the next one
+    // — every pane in the window stops taking keystrokes while it is up — and a survey
+    // left behind would draw the next test's step 2 out of a machine it never asked
+    // about.
+    onboardingStep: null,
+    onboardingSurvey: { state: "unread" },
+    // A summary left behind by one test would put step 2 of the next one's flow into
+    // the state where it reports writes instead of offering them.
+    onboardingApplied: null,
+    onboardingApplying: false,
+    onboardingApplyError: null,
     // The two panels that reach a prompt with a committed command line. Left open by one
     // test they would hold the keyboard through the next one, and a focus left behind
     // would open the next test's panel on a file that test never named.

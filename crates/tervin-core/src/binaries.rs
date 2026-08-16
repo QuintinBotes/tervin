@@ -81,6 +81,17 @@ pub enum Located {
     Unproven { reason: String },
 }
 
+/// The clause that says absence was *not* established.
+///
+/// Named rather than typed out because it has to be recognised somewhere else. A
+/// discovery result carries "available: false" and a note, and that bool covers two
+/// different claims — "it is not installed" and "the search could not tell" — so a
+/// surface reading one has only the note to separate them. The onboarding survey
+/// matches on this constant; a second copy of the sentence drifting from this one
+/// would turn "Tervin could not check" back into "you have not installed this", which
+/// is the claim this module exists to stop making.
+pub const ABSENCE_NOT_ESTABLISHED: &str = "cannot tell whether it is installed";
+
 impl Located {
     /// The absolute path, when one was found.
     pub fn path(&self) -> Option<&Path> {
@@ -114,8 +125,8 @@ impl Located {
             )),
             Self::Unproven { reason } => Some(format!(
                 "`{binary}` was not found on the PATH Tervin was started with, and your \
-                 login shell's PATH could not be read ({reason}), so Tervin cannot tell \
-                 whether it is installed."
+                 login shell's PATH could not be read ({reason}), so Tervin \
+                 {ABSENCE_NOT_ESTABLISHED}."
             )),
         }
     }
@@ -548,7 +559,10 @@ mod tests {
             "Tervin cannot claim absence it did not check: {note}"
         );
         assert!(note.contains("$SHELL is not set"), "{note}");
-        assert!(note.contains("cannot tell"), "{note}");
+        // Through the constant rather than the words: another crate reads this sentence
+        // back out of a discovery note to tell "could not check" from "not installed",
+        // and the two spellings drifting apart is the failure that would not be seen.
+        assert!(note.contains(ABSENCE_NOT_ESTABLISHED), "{note}");
     }
 
     #[test]

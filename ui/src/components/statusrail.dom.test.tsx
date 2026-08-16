@@ -43,6 +43,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type * as api from "../lib/api";
 import { useWorkspace, type Pane, type Tab, type ThreadView } from "../lib/store";
+import { DEFAULT_DISCLOSURE } from "../lib/disclosure";
 import { leaf } from "../lib/panes";
 import { StatusRail } from "../App";
 
@@ -240,6 +241,9 @@ beforeEach(() => {
     activeTabId: null,
     activeMode: "",
     broadcast: null,
+    // A level left behind by one test would name itself in the next one's rail, from a
+    // settings row that test never wrote.
+    disclosure: DEFAULT_DISCLOSURE,
   });
 });
 
@@ -505,6 +509,38 @@ describe("the status rail", () => {
 
     expect(slot(el, "rail-host")).toBeNull();
     expect(el.textContent).not.toContain("local");
+  });
+
+  it("the_status_rail_names_the_disclosure_level_in_force", () => {
+    // Spec 19.4's `{{levelLabel}} mode`. The store is driven through the real action
+    // rather than through `setState`, because the claim is about the pair: the level
+    // Settings writes is the level the rail reads, and a slot fed from a second copy of
+    // that value could agree with the store and disagree with the control.
+    const el = rail();
+    // The default is drawn, not skipped. This is the one slot in the line that is
+    // present in every state, and the reason is the user who chose Expert weeks ago and
+    // is now looking for where the explanations went.
+    expect(slot(el, "rail-disclosure")).toBe("Standard mode");
+
+    act(() => useWorkspace.getState().setDisclosure("guided"));
+    expect(slot(el, "rail-disclosure")).toBe("Guided mode");
+
+    act(() => useWorkspace.getState().setDisclosure("expert"));
+    expect(slot(el, "rail-disclosure")).toBe("Expert mode");
+
+    // What Expert does and does not do, in the tooltip, because a level chosen to be
+    // asked less is exactly where someone would assume the safety questions went too.
+    const title = el
+      .querySelector('[data-testid="rail-disclosure"]')
+      ?.getAttribute("title");
+    expect(title).toContain("Safety confirmations stay");
+    expect(title).toContain("Settings");
+    // And what actually reads the level, said where the level is shown rather than only
+    // in the panel. One surface does; a rail that named a level and left the reader to
+    // discover that nearly nothing turns on it is the claim this project's honesty rule
+    // exists to stop. Narrow this in the change that widens what reads the level.
+    expect(title).toContain("One surface reads the level");
+    expect(title).toContain("Expert removes no text");
   });
 });
 

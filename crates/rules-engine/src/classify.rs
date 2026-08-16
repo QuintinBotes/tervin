@@ -451,6 +451,15 @@ pub struct LineParse {
     /// text is already inside `line.reasons`; carrying it separately is what lets a
     /// surface attribute it to the line rather than guess which row it belongs to.
     pub cross_command_reasons: Vec<String>,
+    /// The one sentence Guided mode may draw under this line, when there is one.
+    ///
+    /// Carried here rather than asked for separately because it is derived from this
+    /// parse and nothing else: a second command answering it could be given a different
+    /// line, and a Guided sentence describing a line other than the one on screen is a
+    /// worse failure than no sentence. `None` is an ordinary answer — see
+    /// [`crate::explain`] for why it has to be.
+    #[serde(default)]
+    pub explanation: Option<String>,
 }
 
 /// Split and classify a command line, keeping the parse.
@@ -506,7 +515,7 @@ pub fn inspect(command: &str, cwd: &str) -> LineParse {
         })
         .collect();
 
-    LineParse {
+    let mut parse = LineParse {
         commands,
         line: assess(&segments, cwd),
         // The same function `assess` just used, so the attribution cannot drift from
@@ -516,7 +525,13 @@ pub fn inspect(command: &str, cwd: &str) -> LineParse {
             .into_iter()
             .map(|f| f.reason)
             .collect(),
-    }
+        explanation: None,
+    };
+    // Filled from the finished parse rather than alongside it, so the sentence is a
+    // reading of exactly what a surface will draw. Everything it needs — the rows, the
+    // joins, and the line's own verdict — is only complete here.
+    parse.explanation = crate::explain::explain(&parse);
+    parse
 }
 
 fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {

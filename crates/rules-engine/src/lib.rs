@@ -5,6 +5,10 @@
 //!
 //! - [`classify`] judges what an action would do, conservatively.
 //! - [`policy`] decides what happens as a result, and records why.
+//!
+//! [`explain`] is a third module and deliberately not a third decision: it turns a
+//! classification into the single plain-English sentence Guided mode may show, and
+//! answers `None` wherever there is not an honest one.
 
 // `panic = "abort"` in the release profile means a panic on any thread ends the
 // whole window, so a production panic costs the session rather than one feature.
@@ -25,11 +29,13 @@
 )]
 
 pub mod classify;
+pub mod explain;
 pub mod policy;
 
 pub use classify::{
     classify, inspect, split_segments, Argument, ArgumentRole, LineParse, ParsedCommand, Segment,
 };
+pub use explain::explain;
 pub use policy::{
     default_rules, ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest, ApprovalScope,
     Decision, Effect, Pattern, PolicyRule, ResolveResult, RulesEngine,

@@ -204,6 +204,7 @@
 //!   [`save_scrollback`] is: a decision only a `#[tauri::command]` could reach is one no
 //!   test can drive.
 
+use crate::onboarding;
 use crate::state::{AppState, PaneState, ThreadRuntime, ThreadWorktree};
 use agent_runtime::runtime::{Attachment, LaunchConfig};
 use agent_runtime::{AgentProfile, ImportCandidate, ProfileConfig};
@@ -2261,6 +2262,10 @@ pub fn evaluate_action(
 ///
 /// The parse and the tiers are the classifier's own, and `expansion` is set when an
 /// alias meant the classifier read something other than what is on the screen.
+///
+/// The flattened parse carries `explanation`, which is the one sentence Guided mode may
+/// draw and is usually `null`. It is on the parse rather than beside it because it is
+/// derived from that parse and nothing else — see `rules_engine::explain`.
 #[derive(Debug, Serialize)]
 pub struct CommandInspection {
     #[serde(flatten)]
@@ -2356,6 +2361,14 @@ pub fn inspect_line(line: &str, cwd: &str, aliases: &ShellAliases) -> CommandIns
             note_unknown(&mut parse.line, &reason);
         }
     }
+
+    // Read again, because the line the classifier explained is no longer the line this
+    // function is returning. `rules_engine::inspect` answered for a `cd` it took to be
+    // the builtin; if `cd` is a shell function on this machine, the calm sentence it
+    // produced describes a program that is not the one that will run. Re-reading the
+    // parse after the unknowns are folded in makes that case fall to no sentence, which
+    // is the only honest answer available — and it costs a table lookup over one line.
+    parse.explanation = rules_engine::explain(&parse);
 
     let caveats = inspection_caveats(&parse, aliases);
 
@@ -2875,9 +2888,12 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
     })
 }
 
-/// What is installed. Slow and failure-prone by nature, which is why it stands alone.
-#[tauri::command]
-pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsDiscovery> {
+/// Probe every adapter and every generic agent.
+///
+/// Shared by [`agents_discovery`] and [`onboarding_survey`] rather than written twice:
+/// they ask the same question of the machine, and two copies of the loop would be two
+/// answers the moment a runtime is added to one of them.
+async fn discover_agents(state: &AppState) -> Vec<agent_runtime::Discovery> {
     // Snapshot under the lock, then release it: discovery spawns processes and
     // must not hold the registry lock while it awaits them.
     let adapters = state.agents.read().snapshot();
@@ -2888,6 +2904,13 @@ pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsD
     for agent in agent_runtime::GENERIC_AGENTS {
         discovered.push(agent_runtime::registry::discover_generic(agent).await);
     }
+    discovered
+}
+
+/// What is installed. Slow and failure-prone by nature, which is why it stands alone.
+#[tauri::command]
+pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsDiscovery> {
+    let discovered = discover_agents(state.inner()).await;
 
     let existing: Vec<String> = state
         .profiles
@@ -4219,6 +4242,90 @@ pub async fn environment(state: State<'_, Arc<AppState>>) -> Result<ShellEnviron
         })
     })
     .await
+}
+
+// ============================================================ onboarding
+
+/// What Tervin observed on this machine, for the import step of first run.
+///
+/// Expensive by nature: it probes every agent, asks the login shell for its aliases,
+/// stats a search path, and asks tmux and zellij what they are holding. So it is asked
+/// once, by the screen that shows it, and everything after the probe runs on the
+/// blocking pool.
+///
+/// It reports only what it found. A source that is not on this machine is absent from
+/// the response rather than present and empty, and no field is a count — see
+/// [`crate::onboarding`] for why the shape is the enforcement.
+#[tauri::command]
+pub async fn onboarding_survey(state: State<'_, Arc<AppState>>) -> Result<onboarding::Survey> {
+    let discovered = discover_agents(state.inner()).await;
+    let index = state.files.snapshot();
+    let shell_dir = tervin_core::paths::shell_dir();
+
+    blocking(move || {
+        let home = dirs::home_dir();
+        Ok(onboarding::survey(onboarding::SurveyInputs {
+            home: home.as_deref(),
+            shell_dir: &shell_dir,
+            discovered: &discovered,
+            index_root: walked_root(&index),
+            index_truncated: index.truncated,
+        }))
+    })
+    .await
+}
+
+/// The root the project index walked, or `None` because it has not walked one yet.
+///
+/// `FileIndex` answers with `Snapshot::default()` — an empty root, `truncated: false` —
+/// until the walk `AppState::new` spawns finishes, and first run is the launch where
+/// that walk is longest: a profile with no `last_project_root` gets whatever
+/// `default_project_root` picks, and step 2 is reachable while it is still going.
+/// Handing that snapshot over as `Some` produced a "Project" row with an empty line in
+/// it and a `truncated: false` claiming the index held the whole tree, which is the
+/// empty row the survey's shape exists to make impossible.
+fn walked_root(index: &file_index::Snapshot) -> Option<&std::path::Path> {
+    (!index.root.as_os_str().is_empty()).then_some(index.root.as_path())
+}
+
+/// Apply exactly what the user left ticked on the second step of first run.
+///
+/// The only command in the flow that writes anything. The survey reads, the steps
+/// navigate, and the checklist is a list of offers — so this takes the accepted items
+/// themselves rather than a token meaning "what you found", and re-reading the machine
+/// here would be applying something nobody was shown.
+///
+/// Every item comes back with the file it landed in or the reason it did not land, and
+/// nothing that was not accepted is opened at all. See [`crate::onboarding::apply`].
+#[tauri::command]
+pub async fn onboarding_apply(
+    state: State<'_, Arc<AppState>>,
+    choices: onboarding::Choices,
+) -> Result<onboarding::ApplyReport> {
+    let store = state.store.clone();
+    let profiles = state.profiles.read().clone();
+
+    let applied = blocking(move || {
+        Ok(onboarding::apply(onboarding::ApplyInputs {
+            choices: &choices,
+            profiles: &profiles,
+            profiles_path: &ProfileConfig::path(),
+            store: &store,
+            store_path: &tervin_core::paths::workspace_db(),
+        }))
+    })
+    .await?;
+
+    // In force now rather than at the next launch: a profile written to `agents.toml`
+    // and missing from the picker is indistinguishable from an import that did nothing.
+    if let Some(profiles) = applied.profiles {
+        *state.profiles.write() = profiles;
+    }
+
+    Ok(onboarding::ApplyReport {
+        items: applied.items,
+        settings_path: tervin_core::paths::abbreviate(&tervin_core::paths::workspace_db()),
+    })
 }
 
 /// What Tervin could learn about reaching one SSH host.
@@ -8970,6 +9077,24 @@ mod tests {
         path.to_path_buf()
     }
 
+    #[test]
+    fn an_index_that_has_not_walked_anything_is_not_reported_as_a_project() {
+        // The state `onboarding_survey` reads on a first launch that reached step 2
+        // before the startup walk finished. `Some` here draws a "Project" heading over
+        // an empty line and says `truncated: false` about a tree nothing looked at.
+        assert_eq!(walked_root(&file_index::Snapshot::default()), None);
+
+        let walked = file_index::Snapshot {
+            root: PathBuf::from("/tmp/tervin-walked"),
+            ..Default::default()
+        };
+        assert_eq!(
+            walked_root(&walked),
+            Some(Path::new("/tmp/tervin-walked")),
+            "a walk that finished has a root and must still be reported"
+        );
+    }
+
     /// What `command_inspect` sends the completion menu's strip.
     ///
     /// Grouped so `cargo test -p tervin-app -- inspector` runs them together. The claims
@@ -9130,6 +9255,39 @@ mod tests {
                     .level,
                 tervin_core::RiskLevel::Low
             );
+        }
+
+        #[test]
+        fn a_guided_sentence_is_withdrawn_when_the_program_it_describes_is_a_shell_function() {
+            // `rules_engine::explain` answers for the `cd` it was given, and it was given
+            // a builtin. On a machine where `cd` is a function the calm sentence it
+            // produced — "moves this shell to another directory, and changes nothing on
+            // disk" — describes a program whose body Tervin cannot read, which is the one
+            // place a Guided line could be confidently wrong. `inspect_line` re-reads the
+            // parse after folding the unknown in, and this is what that re-read buys.
+            let plain = inspect_line("cd crates", INSPECT_CWD, &no_aliases());
+            assert!(
+                plain
+                    .parse
+                    .explanation
+                    .as_deref()
+                    .is_some_and(|s| s.contains("directory")),
+                "the builtin has a sentence to withdraw: {:?}",
+                plain.parse.explanation
+            );
+
+            let mut aliases = no_aliases();
+            aliases.absorb(shell_integration::Shell::Zsh, "\u{1}fn\u{1}cd\n");
+            let shadowed = inspect_line("cd crates", INSPECT_CWD, &aliases);
+
+            assert_eq!(shadowed.parse.explanation, None);
+            // And the row still says why, rather than going quiet in both places at once.
+            assert!(shadowed
+                .parse
+                .line
+                .reasons
+                .iter()
+                .any(|r| r.contains("shell function")));
         }
 
         #[test]

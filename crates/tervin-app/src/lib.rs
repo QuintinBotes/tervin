@@ -28,6 +28,7 @@ pub mod config_watch;
 pub mod connection_profiles;
 pub mod hotkey;
 pub mod macos;
+pub mod onboarding;
 pub mod pane_agents;
 pub mod state;
 pub mod tasks;
@@ -850,6 +851,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::path_index_rebuild,
             commands::ui_log,
             commands::environment,
+            commands::onboarding_survey,
+            commands::onboarding_apply,
             commands::shell_integration_install,
             commands::shell_integration_uninstall,
             commands::remote_integration_plan,

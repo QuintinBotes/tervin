@@ -120,6 +120,23 @@ would look complete and then fail to authenticate. There is no vault and no Keyc
 behind this: `SECURITY.md` explains why an unsigned application storing Keychain items is
 a worse answer than the environment.
 
+**First run offers the same profiles, under the same rules.** Step 2 of the first-run flow
+lists every Claude configuration directory it found — `~/.claude` and each `~/.claude-*` —
+as one profile per directory, ticked, with the directory beside it. Accepting them writes
+`agents.toml` and nothing else: each profile pins its own configuration directory, and
+`default_profile` is **left alone**, because adopting a work account is not the same as
+choosing to run as it. Which one is the default stays a decision you make in
+Settings → Agents. Nothing is applied until *Apply and continue* is pressed, unticking a
+row is enough to decline it, and the key-name rule above holds identically here — a
+discovered alias carrying `ANTHROPIC_API_KEY=sk-…` produces a profile naming the variable
+and not the value. `cargo test -p tervin-app --test onboarding_apply` drives all of that
+against throwaway home directories, including a real interactive zsh for the alias case;
+`docs/MANUAL-TEST.md` §0b is the same pass over a machine that really has two accounts.
+
+An agent the probe could not reach a conclusion about is reported as **unknown**, with the
+probe's own sentence, rather than as not installed. An absence Tervin observed and a
+question it could not answer are different facts, and only the first is an observation.
+
 ## Where a Thread works
 
 **A Thread gets a git worktree of its own.** That is what lets two agents work in one

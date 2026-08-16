@@ -41,7 +41,8 @@ machine each with its permission tier.
 *"You can change this later in Settings — it only affects how much Tervin explains."*
 Guided · Standard · Expert.
 
-Closing line: **"Nothing leaves this machine until you run an agent."**
+Closing line: **"Nothing leaves this machine until you run an agent."** — not printed; see
+19.5 for what replaced it and why.
 
 ## Slices
 
@@ -107,13 +108,30 @@ confirmation. A test asserts the second claim.
 ### 19.5 — The privacy line, and making it true
 *"Nothing leaves this machine until you run an agent."*
 
-That is the strongest claim in the entire product and it is mechanically enforced today —
-there is no code path that ships scrollback, files or environment to a provider. Onboarding
-displaying it is fine **only if a test proves it**, because a claim in an onboarding screen
-is exactly where a future regression would go unnoticed.
+That is the strongest claim in the entire product. Onboarding displaying it is fine **only
+if a test proves it**, because a claim in an onboarding screen is exactly where a future
+regression would go unnoticed.
 
-*Exit:* a test enumerates every outbound network call and asserts each is a user-configured
-endpoint reached only during an agent turn.
+**The exit criterion below was reworded in the slice that built it, and the mockup's line
+is not printed.** Writing the enumeration is what showed the absolute to be false. Three
+things reach the network with no agent involved: `LocalModelRuntime::discover` asks each
+configured endpoint whether it is running, at startup; opening a saved SSH connection
+reaches that host; and asking whether an SSH host is up opens a connection to it. None can
+be removed without deleting a feature — a Tervin that cannot say whether your local model
+is running, or cannot open an SSH pane.
+
+The claim that *is* true, and is `README.md`'s own wording, is about **content rather than
+timing**: nothing about this machine — scrollback, file contents, environment — leaves it
+except as something the user attached, in a turn they started. That is what onboarding
+prints, and its three exceptions are named on the closing step rather than implied.
+
+*Exit:* `cargo test -p tervin-app --test nothing_leaves_this_machine` passes
+`every_outbound_network_call_site_is_named_and_justified`, which fails when an unlisted
+outbound construct appears anywhere under `crates/*/src`, and
+`no_outbound_call_carries_scrollback_files_or_environment`, which asserts against a real
+HTTP endpoint and a real TCP listener that a turn's body is exactly the prompt plus its
+attachments and that a reachability probe sends nothing. The enumeration is recorded in
+`SECURITY.md` beside the threat model.
 
 ## Verification
 

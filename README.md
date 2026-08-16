@@ -87,7 +87,10 @@ demos look good.
   reviewable.
 - Nothing leaves your machine that you did not attach. There is no code path that
   ships scrollback, files, or environment to a provider: the privacy promise is
-  enforced by there being no other way in.
+  enforced by there being no other way in. Every outbound call in the Rust crates is
+  enumerated with what it reaches and what it carries, a test fails when an unlisted
+  one appears, and a turn's body is asserted byte for byte against a real endpoint —
+  see [SECURITY.md](SECURITY.md#data-handling).
 
 ## Agents
 
@@ -115,6 +118,31 @@ open, the session's permission text says so, and the hook prints
 Tervin also **never answers `allow`** through a hook: only `deny` or `defer`. `allow`
 would skip the runtime's *own* checks, and a safety feature that quietly disables
 another safety feature is not one.
+
+## First run reads, and asks before it writes
+
+The first launch on a new profile opens three steps over a terminal that is already
+running: what Tervin can see on this machine, what of that to bring across, and how much
+it should explain. Escape leaves at any point and lands in that terminal;
+Settings → Appearance runs it again.
+
+What it reports is what it observed. A source that is not on the machine is absent from
+the screen rather than shown as zero, no number on it is anything but the length of a list
+beside it, and a terminal whose colour file Tervin will not read is listed **with the
+reason** rather than left out. Only four things can actually be carried across — an agent
+install, the terminal font, a terminal's sixteen ANSI colours, a folder to remember — and
+everything else it found is an observation with a sentence saying why it has no box. Two
+Claude installs stay two accounts, each pinned to its own configuration directory.
+
+Nothing is applied until you press *Apply and continue*, unticking a row declines it, and
+the summary afterwards names the file every accepted item was written to, failures beside
+successes.
+
+**Guided, Standard and Expert** decide how much is explained and nothing else. In Guided a
+Block carries one plain-English sentence under the command where Tervin's own classifier
+has one to give — and none where it does not, which is most commands. No level removes a
+safety confirmation, and there is no fourth level that does: `bypassPermissions` under
+another name is still `bypassPermissions`.
 
 ## `cd` knows where you have been
 
@@ -303,8 +331,9 @@ at the top: it is not boilerplate, it lists the specific things that are not fin
 
 What is genuinely done and tested: the terminal core, the Block engine, the agent adapters
 (Claude Code, ACP, Codex, local models), session restore, prompt history, the optional
-`tervin daemon` that keeps panes running past the window, and the permission model
-including the parts where Tervin admits it cannot enforce anything.
+`tervin daemon` that keeps panes running past the window, the first-run flow and its
+disclosure levels, and the permission model including the parts where Tervin admits it
+cannot enforce anything.
 
 What is deliberately incomplete, and tracked rather than hidden:
 
@@ -320,6 +349,14 @@ What is deliberately incomplete, and tracked rather than hidden:
   on purpose. What a reattached pane does about an agent that was already running in it
   is checked by hand and by nothing else.
 
+- **What first run does not read.** It does not read iTerm2's or Terminal.app's
+  keybindings, and it does not read VS Code's default keymap — only your own
+  `keybindings.json`, which it lists with its path and maps onto nothing, because a
+  command id from another application does not name anything Tervin can do.
+  Terminal.app's palette is reported as a refusal with the reason rather than decoded: its
+  colours are archived `NSColor` objects, and the sixteen can be typed into the theme
+  editor by hand. The flow claims none of these, and they are written down here and in
+  `docs/MANUAL-TEST.md` §0b so the absence is not rediscovered as a defect.
 - **CLI flag completions**: the largest remaining gap against Warp. The design question is
   open, not the implementation: shipping spec data, executing `--help`, and asking the
   user's shell all have real costs, and picking wrong is worse than waiting.

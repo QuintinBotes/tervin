@@ -103,6 +103,12 @@ const TERMINAL_TEXT = new Set([
   'components/SettingsPanel.tsx — fontSize: "",',
   'components/SettingsPanel.tsx — fontSize: profile.font_size ? String(profile.font_size) : "",',
   "components/SettingsPanel.tsx — onChange={(e) => setDraft({ ...draft, fontSize: e.target.value })}",
+  // First run carrying VS Code's editor size onto the terminal. It goes into
+  // `appearance.fontSize` through `setAppearance`, so it is the terminal's size taking
+  // a third route in — and the value is someone's own editor setting rather than a
+  // number this repository chose. The second line is a presence test, not a size.
+  "components/Onboarding.tsx — if (vscode.font_size !== undefined) patch.fontSize = vscode.font_size;",
+  "components/Onboarding.tsx — if (patch.fontFamily === undefined && patch.fontSize === undefined) return null;",
 ]);
 
 /**

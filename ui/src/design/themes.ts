@@ -902,6 +902,37 @@ export const ANSI_REQUIRED = keysOf<RequiredKeys<AnsiPalette>>({
   brightWhite: true,
 });
 
+/**
+ * The sixteen ANSI colours in the order every terminal indexes them.
+ *
+ * Written out rather than derived from `ANSI_REQUIRED`, even though that list happens
+ * to be in this order today. The difference matters because *this* order crosses a
+ * process boundary: `session_manager::palette` reads another terminal's configuration
+ * and hands back sixteen colours as a list, and nothing but the index says which is
+ * which. Reordering the map above is a harmless edit; reordering it while an index was
+ * quietly relying on it would recolour every imported palette. A test asserts the two
+ * lists hold the same sixteen names, so a field added to `AnsiPalette` cannot pass
+ * validation while being absent from an import.
+ */
+export const ANSI_ORDER = [
+  "black",
+  "red",
+  "green",
+  "yellow",
+  "blue",
+  "magenta",
+  "cyan",
+  "white",
+  "brightBlack",
+  "brightRed",
+  "brightGreen",
+  "brightYellow",
+  "brightBlue",
+  "brightMagenta",
+  "brightCyan",
+  "brightWhite",
+] as const satisfies readonly (keyof AnsiPalette)[];
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }

@@ -23,6 +23,7 @@ and putting it there would bury the token and geometry rules that file exists fo
 |---|---|
 | **present** | The transition was already indicated. Nothing changed; the row is here so a later sweep can check it is still true. |
 | **fixed here** | It was not indicated. The fix and a test that asserts the indication both landed with this document. |
+| **fixed later** | It was **recorded** when this document was written, and a later slice closed it. The row says which slice and what the test asserts, so the history is readable rather than overwritten — a row that silently changed verdict would make the next sweep unable to tell a gap that was closed from one that was never real. |
 | **recorded** | It is not indicated, deliberately, and the reason is written both in this table and at the call site. |
 
 Nothing in this document is a plan. A row that needs work is either fixed or refused,
@@ -53,10 +54,15 @@ grep -rn 'setInterval(\|setTimeout(\|requestAnimationFrame(' ui/src \
 #     the rest of ui/src with comments stripped. See §6 for what the scan cannot see.
 ```
 
-Counts at the time of writing, after this sweep's changes: 24 asynchronous store
-actions, 30 `.catch(() => {})` and 28 binding-free `catch {}`, 35 `disabled={…}`
+Counts at the time of writing, after this sweep's changes: 27 asynchronous store
+actions, 30 `.catch(() => {})` and 28 binding-free `catch {}`, 37 `disabled={…}`
 expressions, 21 timers and 9 `requestAnimationFrame` calls, 371 declared fields
 across the exported interfaces in `api.ts`.
+
+Two of those are kept current rather than left as a snapshot, because §2 and §5 each
+claim to list *all* of what they count and a table that has quietly stopped being
+complete is worse than one that says so: the store-action count and the
+`disabled={…}` count move with the tree. The rest are the sweep's own numbers.
 
 A sixth mechanism has no grep and is the one that found the largest gap in §6: read the
 `serde` structs in `crates/tervin-app/src/commands.rs` against the interfaces in
@@ -67,8 +73,16 @@ read.
 
 ## 2. Asynchronous actions on the store
 
-All 24. Each has a window where a control is live and the answer has not come back, and
-each has two ends: what is shown while it runs, and what is shown when it fails.
+All 27, plus three setters whose write is asynchronous while the action is not. Each has
+a window where a control is live and the answer has not come back, and each has two
+ends: what is shown while it runs, and what is shown when it fails.
+
+The extra three are `setDisclosure`, `dismissOnboarding` and `completeOnboarding`, and
+they are here rather than in §3 because the transition each starts is this table's
+shape: a control is pressed, a settings row is written, and something on screen has to
+be right whichever way that write goes. Grep 1 in §1 will not find any of them — they
+are `setDisclosure: (level) => …`, not `async (` — which is why they are named here
+rather than left for a later sweep to find missing.
 
 Two facts hold for the whole table and are not repeated per row. `pushNotice` keeps one
 copy of a repeated sentence, so a backend failing on every event does not turn the rail
@@ -81,7 +95,12 @@ so.
 |---|---|---|---|
 | `saveSession` | nothing — it is a debounced background write, never user-initiated | swallowed, with the reason at the call site: a failed save costs the next restore, not this session | present |
 | `restoreSession` | the panes appear as they are built | returns `false`; the workspace opens empty, which is what a fresh start looks like | present |
-| `loadAppearance` | nothing — startup | a refused theme is named on the rail; an unreadable system appearance is stored as `"unreadable"` and Settings says so rather than offering a switch that cannot move | present |
+| `loadAppearance` | nothing — startup | a refused theme is named on the rail; a stored disclosure level that is not one of the three is named there too, with the value quoted back and the level actually in force said out loud; an unreadable system appearance is stored as `"unreadable"` and Settings says so rather than offering a switch that cannot move | present |
+| `setDisclosure` | nothing — the level is in force in the store before the write is attempted, and the picker and the status rail both redraw from it | swallowed, with the reason at the call site: the level on screen is the level in force, and a refused write costs the memory of it after a restart rather than the choice itself | present |
+| `openOnboardingIfUnseen` | nothing — startup, and the whole point of the read is to decide whether to draw anything at all | swallowed, and this is the one place in `store.ts` where a *read* failure is deliberately silent: a read that threw is an unknown rather than a fresh profile, so the flow does not open, and what that costs is a screen the user was never going to be shown. A sentence on the rail about a settings row nobody can act on, at the moment the workspace is first drawn, is noise | present |
+| `runOnboardingSurvey` | the step says so, and says why it is slow: "Looking at this machine. Tervin asks each agent it knows about whether it is installed, which runs a program per agent." This is the exception to the no-indicator rule above — it is not one SQLite read but a subprocess per adapter — and Continue stays live throughout, because what is behind it is a step rather than a result | the host's own sentence **inside the step**, not on the notice rail, with "this is not the same as a machine with nothing on it" beside it and a "Look again" button under it. The rail is drawn underneath the flow's overlay, so a notice raised while it is up is one nobody can read | present |
+| `applyOnboardingChoices` | the control that starts it says so both before and during: "Apply and continue" becomes "Applying…" and is disabled while its own writes are in flight, which is the one disabled control in this flow and the label is the explanation for it. It is also the only control in first run that writes anything, and the step says that out loud in `NOTHING_CHANGED_YET` rather than leaving it to be inferred from a button | two different failures, kept apart because they are different facts about somebody's machine. A **row** that failed is drawn in the summary beside the ones that did not, with the host's own sentence — a summary listing only successes reads as complete and is worse than none. A **call** that was refused outright means nothing was applied at all: the flow does not advance, the checklist stays exactly as it was, and the step says so above it, because the host writes first and this side writes second | fixed here |
+| `dismissOnboarding`, `completeOnboarding` | nothing — the overlay is gone before the write is attempted, and the terminal behind it already has the keyboard back | swallowed, with the reason at the call site: a refused write costs one more opening of the flow on the next launch, which is a repeated question rather than a lost setting. Blocking the dismissal on a database would make Escape the one key that does not work | present |
 | `refreshEnvironment` | nothing | notice | present |
 | `refreshWorkspaceDir` | nothing | notice | present |
 | `answerWorkspaceDir` | nothing | notice, then a re-read so what is on screen becomes what is on disk | present |
@@ -170,8 +189,8 @@ and the question each row answers is what the flag *shows* while it is set.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-35 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 35 are below, grouped where one component disables several controls on one
+37 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 37 are below, grouped where one component disables several controls on one
 condition — the approval sheet's six buttons are one row here because they are one
 decision. The model is the `thread-turn-limit` row in `ThreadPanel.tsx`: an amber line
 carrying the runtime's own reason verbatim, an entry saying who is holding the prompt,
@@ -210,6 +229,7 @@ what to do with either answer.
 | `SavedCommands` — Save | name or template is empty | as above | present |
 | `ConnectionsPanel` — every row, `Row.disabled` | a connection is opening | §4 | recorded |
 | `ConnectionsPanel` — check | that host is being probed | the label becomes "checking…" | present |
+| `Onboarding` — Apply and continue | its own writes are in flight | the label becomes "Applying…", and a `title` saying what is being written. It is the only control in first run that changes anything, so it is also the only one there that can be dim | present |
 
 ## 6. Fields that cross the boundary and nothing reads
 
@@ -225,7 +245,9 @@ had gone wrong and drawing nothing. **Fixed here** — the strip above the compo
 errors and warnings, one row each, and counts the `info` chatter rather than drawing it,
 because Codex forwards its whole tracing log at that severity.
 
-The rest, all recorded rather than fixed:
+The rest were all recorded rather than fixed when this sweep ran. Two of them have since
+been closed by the slice that built the screen they were waiting on, and they carry
+*fixed later* rather than a rewritten history:
 
 | Field | Where it should be drawn | Verdict |
 |---|---|---|
@@ -237,6 +259,8 @@ The rest, all recorded rather than fixed:
 | `Capabilities.subagents`, `image_input`, `model_selection`, `remote_execution`, `multi_turn` | the capability strip draws seven of the fifteen levels | recorded — the strip is bounded on purpose, and the eight it leaves out are read elsewhere or are not claims a reader acts on: `concurrent_turns` decides whether the composer holds a prompt, `hooks` is the hook strip beside it, `interrupt` is the Interrupt button's existence. Nothing here is claimed falsely; it is claimed in fewer places than it is modelled. |
 | `ContextBundle.files_touched`, `refusals`, `omissions`, `last_message` | the handoff preview | recorded — the handoff prompt is composed in Rust and shown verbatim in the composer, which is the honest rendering; these are the structured form of the same content |
 | `BlockFilter.cwd_prefix`, `command_contains` | the Blocks filter row | recorded — request fields with no control, not answers with no drawing |
+| `OnboardingSurvey` — every field | the import step of the first-run flow | fixed later, across spec 19's flow and consent slices — this row was "a boundary with nothing behind it yet" until `Onboarding.tsx` landed, and "drawn but never applied" until `applyOnboardingChoices` did. Step 2 renders every field the response can carry, each as the list it came with rather than as a count, and a source that is absent from the response draws nothing at all rather than a row saying zero. Four of those fields now also carry a box — installs, the VS Code font, a palette, a folder — and the rest are observations with a sentence saying why they have none: `NOT_CARRIED_ACROSS`, which names the tab width Tervin has no setting for and the SSH hosts it reads live instead of copying. **The sentence above was false for four fields when it was written, and the way each was made true is the point of this section.** `VsCodeFound.keybindings` carried the whole of a user's `keybindings.json` — every chord, command id and `when` clause — into the webview for a screen that draws the *path* and says nothing was mapped; the field is gone rather than recorded, because a command id from another application will never name anything Tervin can do and there is no row for one to arrive in. `AgentFound.notes` is now drawn under each agent, which matters more than the count of it: an installed Codex carries "Tervin reads Codex but cannot gate it", and a first-run list with a tier badge and no such line is a claim about a gate Tervin does not have. `PromptFinding.kind` was in the React key and nowhere else, so a framework and a theme were two rows a reader had to already understand; it is on the row now. `SshHostFound.source_file` is drawn when it is not the file already named above the list — every host in a config with no `Include` repeats that path, and a column that says the same thing on every row is not an answer to "why is this here". |
+| `OnboardingSurvey.palettes` | the same screen, as sixteen swatches per terminal with its file named | fixed later, in spec 19's consent slice — the drawing landed with the flow and the import with `applyOnboardingChoices`, which is now `store.importPalette`'s caller. The swatches are on step 2, refusals included and each with its own reason, because the survey keeps refusals precisely so a screen cannot quietly list three terminals and skip the fourth. A refused palette has no box, because there is nothing behind it to accept; a read one has a ticked box that registers it under `imported-<terminal>` and leaves `themeId` alone, so what an import produces is a theme in the picker rather than a workspace that changed colour while nobody asked. |
 
 Two limits of the scan, stated because a scan whose blind spots are unwritten is worse
 than no scan. It matches by field *name* across the whole tree, so a field read only
@@ -274,6 +298,11 @@ so the next sweep does not "fix" them.
   behind it, so it answers in well under a frame; a placeholder would flash rather than
   inform. The completion query beside it *is* slow — a real shell is asked — and that one
   says "Asking your shell…".
+  **`BlocksPanel`'s Guided line is the same read and the same decision**, with one more
+  reason: most commands have no sentence at all, so "waiting for an answer" and "there is
+  no answer" have to look identical or every Block would carry a placeholder that resolves
+  to nothing. A failed read is drawn the same way and raises no notice, because otherwise
+  a host that had gone away would put one sentence on the rail per command in the history.
 - **A runtime with nothing unclassified draws no row in Settings.** "0 unclassified"
   would claim Tervin models everything that runtime can send. It knows only that it
   classified everything that runtime *has* sent.
@@ -286,4 +315,12 @@ so the next sweep does not "fix" them.
 - [`DESIGN.md`](./DESIGN.md) — the instant rejects this list enforces one of
 - [`HANDOFF.md`](./HANDOFF.md) — the bug class, and the six times it was fixed one at a time
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md) — why the store is the only place a transition can be observed from
-- `ui/src/components/indication.dom.test.tsx` — the evidence for every "fixed here" above
+- `ui/src/components/indication.dom.test.tsx` — the evidence for every "fixed here" this
+  sweep wrote. It is no longer the only such file, and saying so is cheaper than a reader
+  running it and finding two rows unaccounted for: the `applyOnboardingChoices` row in §2
+  and the `Onboarding` row in §5 arrived with spec 19's consent slice, and their evidence
+  is `ui/src/components/onboarding.dom.test.tsx` —
+  `an_item_that_failed_is_on_the_summary_beside_the_ones_that_did_not` for the failure
+  half and `a_host_that_refused_the_call_says_nothing_was_applied_and_keeps_the_list` for
+  the other. A row added by a later slice names its own test here; the alternative is a
+  pointer that quietly covers less of the table every time the table grows.

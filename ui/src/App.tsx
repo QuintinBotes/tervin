@@ -30,6 +30,7 @@ import {
   inspectorVisible,
   keyContextFor,
   NO_INSPECTOR_ON_AGENTS,
+  overlayOpen,
   profileAppearance,
   runningInPanes,
   runningTasks,
@@ -47,6 +48,7 @@ import {
   type ThreadView,
 } from "./lib/store";
 import { applyTheme, findTheme } from "./design/themes";
+import { disclosureRailLabel, disclosureRailTitle } from "./lib/disclosure";
 import { threadStatus } from "./lib/threadstate";
 import { listPanes, serialise as serialisePaneTree } from "./lib/panes";
 import {
@@ -99,6 +101,7 @@ import { FileExplorer } from "./components/FileExplorer";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
 import { WorkspaceDirectory } from "./components/WorkspaceDirectory";
+import { Onboarding } from "./components/Onboarding";
 import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
@@ -425,6 +428,14 @@ export default function App() {
         remote: saved.remote,
       }));
       if (!restored) s.ensureFirstPane(makePane());
+
+      // Last, and after the pane, which is the whole of what makes the flow skippable.
+      // Escape at any step has to land in a working terminal, and the cheapest way to
+      // guarantee that is for the terminal to already be there — the overlay is then
+      // only ever in front of a session that is running, and dismissing it uncovers
+      // rather than starts one. Asked here rather than in the `Promise.all` above for
+      // the same reason: onboarding must never be the thing racing the first pane.
+      await s.openOnboardingIfUnseen();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -807,6 +818,10 @@ export default function App() {
       {s.connectionsOpen && <ConnectionsOverlay />}
       {s.savedCommandsOpen && <SavedCommands />}
       {s.workspaceDirOpen && <WorkspaceDirectory />}
+      {/* First run. An overlay for the same reason universal search is one, and last of
+          the workspace's own overlays because it is the only one that can be up before
+          the user has asked for anything — the terminal behind it is already running. */}
+      {s.onboardingStep !== null && <Onboarding />}
       {s.workflowsOpen && <Workflows />}
       {s.notebooksOpen && <Notebook />}
       {s.markdownFile !== null && <MarkdownView />}
@@ -2784,6 +2799,27 @@ export function StatusRail() {
         </span>
       )}
 
+      {/* Spec 19.4's `{{levelLabel}} mode`, and the only place outside Settings that
+          says which level is in force. Drawn for all three rather than only for the two
+          that are not the default, which is the opposite of how every other slot in this
+          line behaves — and deliberately. The other slots describe something that is
+          happening; this one describes how much Tervin is saying about what happens, and
+          the person who needs it is the one who chose Expert weeks ago and is now
+          wondering where the explanations went. A slot that appears only in the states
+          they are trying to leave would be absent exactly when it is looked for.
+
+          No tone: a disclosure level is a preference the user set, not a state worth
+          noticing. Capitalised, unlike the mode beside it, because it is a name rather
+          than a word in a sentence — "Guided" is what Settings calls it and what
+          onboarding asked about, and the rail must use the same word or it is a second
+          vocabulary for one setting. */}
+      <span
+        data-testid="rail-disclosure"
+        title={disclosureRailTitle(s.disclosure)}
+      >
+        {disclosureRailLabel(s.disclosure)}
+      </span>
+
       {mode ? (
         <span data-testid="rail-mode" title={mode.description ?? undefined}>
           {mode.name.toLowerCase()}
@@ -3324,7 +3360,13 @@ export function runAction(action: string, pane: string | null): boolean {
     case "keybindings.reference":
       s.setReference(true);
       return true;
-    case "overlay.close":
+    case "overlay.close": {
+      // Answered before anything is closed. `s` is the snapshot `runAction` took and
+      // zustand replaces the state object rather than mutating it, so the setters below
+      // would leave it saying the truth anyway — but a decision that depends on reading
+      // a stale object fifteen lines later is one the next edit gets wrong.
+      const onlyFirstRun = !overlayOpen({ ...s, onboardingStep: null });
+
       s.setPalette(false);
       s.setSearch(false);
       // Universal search, and this is the only place it can be answered: this handler
@@ -3360,6 +3402,22 @@ export function runAction(action: string, pane: string | null): boolean {
       // here, consumed here, and closed nothing: the panel stayed on screen with the
       // terminal underneath still muted, because `overlayOpen` counts it.
       s.setWorkspaceDirOpen(false);
+      // First run, and this is the only place it can be answered from the keyboard —
+      // this handler runs on `window` in capture, so an Escape branch inside the flow
+      // would never be reached. Escape here *is* an answer, unlike the remote-install
+      // question below: the flow is skippable by design and its own control says the
+      // same thing, so leaving is recorded and it does not open again.
+      //
+      // Only when first run is the thing on screen, though, and that is not the same
+      // question as "is first run up". `Keymap.resolve` falls back to the `global`
+      // bindings from the `overlay` context, so every chord still fires while the flow
+      // is drawn: ⌘K puts the palette over it, ⌘, and ⌘J mount *behind* its scrim and
+      // hold the keyboard where nobody can see them. Without this guard the Escape that
+      // dismisses one of those spends the profile's one first run, and the only way back
+      // in is a button in Settings the user has not reached yet. Asked through
+      // `overlayOpen` with the flow itself taken out, so an overlay added later is
+      // covered without anybody remembering this line.
+      if (onlyFirstRun) s.dismissOnboarding();
       // Escape is the cancel. Left out, the close question would keep `overlayOpen`
       // true — the terminal has given up the keyboard, so the one key that reliably
       // dismisses a dialog would be consumed here and do nothing.
@@ -3369,6 +3427,7 @@ export function runAction(action: string, pane: string | null): boolean {
       // machine, and recording one would be putting words in someone's mouth.
       s.answerRemoteIntegration("later", null);
       return true;
+    }
 
     case "settings.open":
       s.setSettings(true);

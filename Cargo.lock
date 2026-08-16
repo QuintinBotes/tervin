@@ -4077,6 +4077,7 @@ name = "session-manager"
 version = "0.1.0"
 dependencies = [
  "dirs",
+ "plist",
  "serde",
  "serde_json",
  "tempfile",

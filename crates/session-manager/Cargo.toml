@@ -16,6 +16,14 @@ dirs = "6.0.0"
 # read, diff and commit. Same version as `agent-runtime` uses, so one parser's
 # behaviour describes both config files.
 toml = "1.1.4"
+# iTerm2's preferences are a property list, and the copy on disk is binary — macOS
+# rewrites the XML form the moment anything touches it — so a text parser would read
+# the file nobody actually has. Same version the Tauri bundler already resolves, so this
+# adds a dependency edge rather than a crate. `default-features = false` drops the
+# serde derive support: this reads a handful of keys out of a `plist::Value` by name,
+# and a document shape typed in Rust would be a promise about a file another
+# application writes.
+plist = { version = "1.10.0", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"

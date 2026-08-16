@@ -321,6 +321,17 @@ export interface CommandInspection {
    * nothing to say about the one line most likely to have been pasted from a web page.
    */
   cross_command_reasons: string[];
+  /**
+   * The one plain-English sentence Guided mode may draw under this line.
+   *
+   * Usually `null`, and that is the design rather than a shortfall: `rules_engine`'s
+   * `explain` answers only where it can restate a rule that matched or a program Tervin
+   * already models, and says nothing for everything else. A surface that filled the gap
+   * with a sentence of its own would be the second parser this whole interface avoids —
+   * and a Guided mode with a line under every command is the chatty one `DESIGN.md`
+   * forbids. Never more than one sentence; the Rust side declines rather than truncates.
+   */
+  explanation: string | null;
   /** Set when an alias meant the classifier read something other than what is typed. */
   expansion: Expansion | null;
   /**
@@ -844,6 +855,224 @@ export interface ShellEnvironment {
    * same supervisor — which is why it arrives with the environment and not with a spawn.
    */
   supervisor: SupervisorStatus;
+}
+
+// --------------------------------------------------------------- onboarding
+
+/**
+ * What Tervin observed on this machine, for the import step of first run.
+ *
+ * Every field is optional in the strict sense, and that is the shape rather than a
+ * convention: `onboarding.rs` omits the key entirely for a source that is not on this
+ * machine, so a machine without VS Code produces an object with no `vscode` in it. Read
+ * a present key as "there is something to show" — there is no shape here that can draw
+ * a row saying zero.
+ *
+ * Which is also why nothing below is a count. Every quantity a screen puts on the
+ * page has to be the `length` of one of these lists, so "6 folders added" can only ever
+ * be six paths the user can also see. A count field arriving here would be a number
+ * nobody reading the screen could check.
+ */
+export interface OnboardingSurvey {
+  /** Agent installs found and not adopted — two Claude accounts arrive as two entries. */
+  profiles?: ImportCandidate[];
+  agents?: AgentFound[];
+  shell?: ShellFound;
+  prompt?: PromptFinding[];
+  ssh?: SshFound;
+  multiplexers?: MultiplexerSession[];
+  project?: ProjectFound;
+  vscode?: VsCodeFound;
+  /** One entry per terminal on this machine that keeps a palette in a file. */
+  palettes?: PaletteImport[];
+  /** Folders an agent has already been run in. Each one exists right now. */
+  folders?: FolderFound[];
+}
+
+/**
+ * The sixteen ANSI colours of one terminal, or the reason there are not sixteen.
+ *
+ * A refused entry is still an entry, which is the one place this response deliberately
+ * breaks the "absent means not there" rule above, and for the same reason that rule
+ * exists: a terminal Tervin found and would not import from has to say so, or a list of
+ * three terminals that skips the fourth reads as one that checked it and found nothing.
+ *
+ * The colours are what a prompt framework draws itself out of, so they are exact or they
+ * are not offered — `session_manager::palette` converts only from sRGB and refuses any
+ * other colour space by name.
+ */
+export interface PaletteImport {
+  source: "iterm2" | "ghostty" | "alacritty" | "terminal_app";
+  /** The application's own spelling of its name, e.g. `iTerm2`. */
+  display_name: string;
+  /** The file the colours were read from. The evidence for the row. */
+  path: string;
+  /** The profile inside that file, when the format has profiles in it. */
+  profile?: string;
+  outcome: PaletteOutcome;
+}
+
+export type PaletteOutcome =
+  /** Sixteen `#rrggbb` colours in ANSI order: eight normal, then eight bright. */
+  | { state: "read"; colors: string[]; notes?: string[] }
+  /** The file is there and Tervin will not offer what is in it. */
+  | { state: "refused"; reason: string };
+
+export interface AgentFound {
+  runtime_id: string;
+  display_name: string;
+  /** Read from the runtime's own capabilities, so the badge cannot outlive them. */
+  tier: Capabilities["tier"];
+  presence: AgentPresence;
+  /**
+   * Whatever the probe wanted the user to know, verbatim and in its own order.
+   *
+   * Drawn under the row on step 2. Codex's is why: an install that answered `--version`
+   * still carries "Tervin reads Codex but cannot gate it", and a tier badge with that
+   * sentence left off is a claim about what Tervin can hold.
+   */
+  notes?: string[];
+}
+
+/**
+ * What a probe concluded. There is deliberately no "absent" — an agent whose absence
+ * was established is not in the survey at all, so the only two things this can say are
+ * "it is here" and "Tervin could not tell". The second must never be drawn as the first
+ * or as a missing agent: it is an open question, and the reason says whose.
+ */
+export type AgentPresence =
+  | { state: "installed"; version?: string; path?: string }
+  | { state: "unknown"; reason: string };
+
+export interface ShellFound {
+  shell?: IntegrationStatus["shell"];
+  /** `$SHELL` itself, which is what the version came from. */
+  program?: string;
+  /** The first line of `--version`, verbatim. Absent means the shell did not answer. */
+  version?: string;
+  /** Tervin's hook, for the shell the user actually runs. */
+  integration?: IntegrationStatus;
+  installed?: ShellProfile[];
+}
+
+/** One thing found in the prompt setup, and the file that says so. */
+export interface PromptFinding {
+  kind: "framework" | "theme";
+  /** The framework's own name, or the theme exactly as the rc file spells it. */
+  name: string;
+  source: string;
+}
+
+export interface SshFound {
+  hosts: SshHostFound[];
+  /** Includes that could not be read, reported rather than quietly skipped. */
+  warnings?: string[];
+  config_path: string;
+}
+
+/** One host, as read. Nothing here was reached — see `ssh_probe` for that. */
+export interface SshHostFound {
+  alias: string;
+  /** What `ssh <alias>` would connect to, resolved by the config itself. */
+  target: string;
+  source_file?: string;
+}
+
+export interface ProjectFound {
+  root: string;
+  /** True when the walk stopped at its limit, so the index holds part of the tree. */
+  truncated: boolean;
+}
+
+export interface VsCodeFound {
+  settings_path?: string;
+  font_family?: string;
+  font_size?: number;
+  tab_size?: number;
+  /**
+   * The file, and deliberately not what is in it.
+   *
+   * The bindings crossed this boundary once and no component ever drew them: a command
+   * id from another application does not name anything Tervin can do, so there is no row
+   * for a chord to go into. Step 2 names the path and says nothing was mapped, which is
+   * the whole of what the flow does with the file.
+   */
+  keybindings_path?: string;
+  /** Files that were found and could not be read, which is not the same as absent. */
+  notes?: string[];
+}
+
+/** One folder somebody has already worked in, and where Tervin learned about it. */
+export interface FolderFound {
+  /**
+   * The directory as it is on disk, and the only value that may be sent back to be
+   * remembered. {@link display} has a `~` in it and opens nothing.
+   */
+  path: string;
+  /** The same path with the home prefix replaced, for display only. */
+  display: string;
+  /** The project list this came out of, abbreviated. */
+  source: string;
+}
+
+// ------------------------------------------------------ onboarding: applying
+
+/**
+ * What the user left ticked on the second step of first run.
+ *
+ * Item by item, never a flag meaning "all of it". The host applies exactly this and
+ * re-reads nothing, so an import cannot apply something that was not on the screen when
+ * the question was asked.
+ *
+ * The two halves of the import are split by who owns the destination, and this carries
+ * only the host's half. The terminal font and an imported palette are settings rows the
+ * running workspace owns and rewrites whole — a second writer would lose whichever
+ * update landed first — so those are applied in `applyOnboardingChoices` through the
+ * setters that already own them.
+ */
+export interface OnboardingChoices {
+  /**
+   * Agent installs to carry across, exactly as the survey offered them.
+   *
+   * The profile is sent back as it arrived, which is what keeps a key out of
+   * `agents.toml`: an alias reading `ANTHROPIC_API_KEY=sk-… claude` arrives with the
+   * *name* in `secrets_from_env` and no value anywhere, so there is nothing here to
+   * write down.
+   */
+  profiles: AgentProfile[];
+  /** Absolute paths — {@link FolderFound.path}, never `display`. */
+  folders: string[];
+}
+
+/** One accepted item and what became of it. */
+export interface AppliedItem {
+  /** The checklist row this answers, so a summary line ties back to the box ticked. */
+  id: string;
+  label: string;
+  detail?: string;
+  outcome: ApplyOutcome;
+}
+
+/**
+ * Where an accepted item went, or why it did not go anywhere.
+ *
+ * There is deliberately no "applied" without a destination: a line that said only
+ * "done" is the shape of claim this product refuses, because the reader cannot open it.
+ */
+export type ApplyOutcome =
+  | { state: "wrote"; path: string }
+  | { state: "failed"; reason: string };
+
+export interface ApplyReport {
+  items: AppliedItem[];
+  /**
+   * The workspace database, abbreviated.
+   *
+   * Resolved by the host rather than written down here: the location differs by
+   * platform, and a summary that said `~/.config/tervin` would name a directory that
+   * does not exist on macOS. It is what the rows applied on this side name.
+   */
+  settings_path: string;
 }
 
 export interface CommandError {
@@ -1678,6 +1907,30 @@ export const threadEvents = (threadId: string, limit: number) =>
 // ------------------------------------------------------ environment & settings
 
 export const environment = () => invoke<ShellEnvironment>("environment");
+
+/**
+ * What Tervin can see of this machine, read once by the screen that shows it.
+ *
+ * Expensive on the host side — it probes every agent, asks the login shell for its
+ * aliases, and asks tmux and zellij what they are holding — so this is asked for on
+ * open and not polled. It changes nothing: the survey reads, and slice 19.4 is where
+ * anything gets applied.
+ *
+ * Nothing it returns has left the machine. The SSH hosts in particular are read from
+ * `~/.ssh/config` and not contacted; probing a hundred of them because a screen opened
+ * would be a port scan of the user's own infrastructure.
+ */
+export const onboardingSurvey = () => invoke<OnboardingSurvey>("onboarding_survey");
+
+/**
+ * Apply exactly what was left ticked, and say where every write landed.
+ *
+ * The only call in the whole flow that changes this machine. It takes the accepted
+ * items themselves rather than a token meaning "what you found", so nothing the user
+ * was not shown can be applied, and nothing that was not accepted is opened at all.
+ */
+export const onboardingApply = (choices: OnboardingChoices) =>
+  invoke<ApplyReport>("onboarding_apply", { choices });
 
 export const shellIntegrationInstall = (shell: string) =>
   invoke<Record<string, unknown>>("shell_integration_install", { shell });

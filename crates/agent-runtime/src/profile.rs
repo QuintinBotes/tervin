@@ -413,12 +413,25 @@ pub struct ImportCandidate {
 ///    Protocol whose binary is on `PATH`, because a structured integration that
 ///    the user has to hand-configure is one most people will never find.
 pub fn import_candidates() -> Vec<ImportCandidate> {
+    import_candidates_in(dirs::home_dir().as_deref())
+}
+
+/// [`import_candidates`] with the home directory named rather than discovered.
+///
+/// Only the config-directory scan takes it, because that is the only source here that
+/// is a question about one directory: the other three ask the machine — its PATH, its
+/// login shell's aliases — and mean the same thing whichever home is being surveyed.
+///
+/// It is a parameter so a caller can survey a home that is not this process's without
+/// setting `$HOME`, which is a process-wide change that every other thread and every
+/// other test would see.
+pub fn import_candidates_in(home: Option<&Path>) -> Vec<ImportCandidate> {
     let mut out: Vec<ImportCandidate> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
 
     for candidate in candidates_from_aliases()
         .into_iter()
-        .chain(candidates_from_config_dirs())
+        .chain(candidates_from_config_dirs(home))
         .chain(candidates_from_acp_agents())
         .chain(candidates_from_codex())
     {
@@ -616,11 +629,11 @@ fn parse_alias_line(line: &str) -> Option<(String, AgentProfile)> {
 }
 
 /// Offer a profile per `~/.claude-*` configuration directory.
-fn candidates_from_config_dirs() -> Vec<ImportCandidate> {
-    let Some(home) = dirs::home_dir() else {
+fn candidates_from_config_dirs(home: Option<&Path>) -> Vec<ImportCandidate> {
+    let Some(home) = home else {
         return Vec::new();
     };
-    let Ok(entries) = std::fs::read_dir(&home) else {
+    let Ok(entries) = std::fs::read_dir(home) else {
         return Vec::new();
     };
 

@@ -212,9 +212,12 @@ it is the one thing in spec 19's step 3 that has a safe default. It ships as Sta
 in Settings, and the dialog's closing line points at it. Spec 19.4's constraint is unchanged:
 Expert removes explanation, never a safety confirmation.
 
-The closing line stays: **"Nothing leaves this machine until you run an agent."** Spec 19.5
-requires a test behind it before it is displayed, and that requirement is not relaxed by the
-change of form.
+The closing line stays, and it is **not** the mockup's sentence. Spec 19.5 required a test
+behind that absolute before it could be displayed; the test was written, it disproved the
+absolute — a saved SSH connection reaches a host with no agent involved — and what onboarding
+prints instead is the claim about content that the test does prove, with its three exceptions
+named. Carry `PRIVACY_LINE` and `PRIVACY_ENUMERATED` across unchanged rather than rewriting
+them for the new form.
 
 Behaviour: Escape closes and lands in a working terminal — it is never blocking. It re-runs
 from Settings and from the palette, which in the v3 build already carries a

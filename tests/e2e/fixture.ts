@@ -307,11 +307,20 @@ export function buildFixture(profileHome: string): {
   // `Store::migrate` opens with `CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY
   // KEY, value TEXT NOT NULL)` (crates/block-engine/src/store.rs), so a file holding
   // exactly that table is left alone and every other table is created around it.
+  //
+  // The second row is first run, and it is here for the same reason the first one is:
+  // every scenario in this lane launches into a profile that has never been used, and
+  // that is precisely the profile Tervin opens its three-step setup flow over. Without
+  // this the whole suite would start behind an overlay holding the keyboard, and the
+  // screenshot baselines would be of step 1. `openOnboardingIfUnseen` in
+  // `ui/src/lib/store.ts` opens the flow only when this row is *absent*, so writing any
+  // value settles it; `skipped` is the honest one, because that is what a profile that
+  // never saw the flow did with it.
   run("/usr/bin/sqlite3", [db], {
     cwd: profileHome,
     input: [
       "CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
-      `INSERT OR REPLACE INTO kv (key, value) VALUES ('last_project_root', ${sqlString(repo)});`,
+      `INSERT OR REPLACE INTO kv (key, value) VALUES ('last_project_root', ${sqlString(repo)}), ('onboarding', 'skipped');`,
       "",
     ].join("\n"),
   });

@@ -1,0 +1,872 @@
+//! The enumeration behind the strongest sentence in the product.
+//!
+//! `README.md` and `SECURITY.md` both say it: **nothing leaves your machine that you did
+//! not attach**. Spec 19.5 wants onboarding to print the mockup's absolute — *"Nothing
+//! leaves this machine until you run an agent"* — and is explicit that it may do so only
+//! once a test proves it, because a claim on a first-run screen is read once, by somebody
+//! with nothing to check it against, and a regression under it would sit unnoticed for a
+//! year.
+//!
+//! ## The exit criterion had to be reworded before a test could match it
+//!
+//! Spec 19.5 asked for "every outbound network call … reached only during an agent turn".
+//! That sentence is false today and cannot be made true without deleting a feature:
+//!
+//! - `LocalModelRuntime::discover` does a `GET /v1/models` at startup, for each endpoint
+//!   the user configured. That is outside any turn, and removing it would mean Tervin
+//!   could no longer say whether a local model is running.
+//! - A saved SSH connection reaches a host when the user opens it. There is no turn
+//!   involved, and there never will be.
+//!
+//! The claim that *is* true is the one the README already makes, and it is about
+//! **content, not timing**: nothing about this machine — scrollback, file contents,
+//! environment — leaves it except as something the user attached, in a turn they started.
+//! The two tests here assert that shape. `SECURITY.md` carries the same enumeration in
+//! prose, beside the rest of the threat model.
+//!
+//! ## Two halves, and this is the Rust one
+//!
+//! The webview half is `capability_surface.rs`: `the_production_csp_cannot_reach_off_this_machine`
+//! parses `tauri.conf.json` and asserts `connect-src` reaches nothing external, which is
+//! what stops page script sending anything on its own without going through a command.
+//! This file covers the process itself.
+//!
+//! ## What the scan is, and what it is not
+//!
+//! [`every_outbound_network_call_site_is_named_and_justified`] is a static sweep of
+//! `crates/*/src` for the constructs that are a way off this machine, requiring each hit
+//! to appear in [`OUTBOUND`] against the module that owns it and the reason it is there.
+//! The allowlist is the whole point: a new call site fails the test until somebody writes
+//! down what it reaches and what it carries, which is the review this claim actually
+//! needs. It is deliberately keyed on **file and construct together**, so a `reqwest` that
+//! appears inside `probe.rs` fails even though `probe.rs` is already listed.
+//!
+//! Stated plainly, because a silent gap is worse than a named one:
+//!
+//! - **It finds the shapes it names.** A call assembled at runtime — `Command::new(&program)`
+//!   where `program` came from a config file — is invisible to it, and so is an outbound
+//!   path spelled in a way nobody thought to list. This is a tripwire on the plausible
+//!   edits, not a proof of absence.
+//! - **It does not cover programs the user runs in a pane.** `curl`, `git push`, a
+//!   hand-typed `ssh`: a terminal that could not run those would not be a terminal. What
+//!   is in scope is Tervin's own process reaching the network, and the one program Tervin
+//!   spawns *in order to* reach a host.
+//! - **Unix domain sockets are excluded by name.** `terminal-core::daemon`, the Claude
+//!   Code hook socket, and `tervin-core::paths` all use `UnixListener`/`UnixStream`, and
+//!   a Unix socket cannot leave the machine. `SECURITY.md` covers those as local attack
+//!   surface, which is the different question they raise.
+//! - **`#[cfg(test)]` items are skipped and nothing else is**: `probe.rs` stands up a
+//!   real `TcpListener` in its own unit tests, and a test binding a loopback port is not
+//!   a shipped one. Each such item is cut out of the text rather than the file being
+//!   truncated at the first one — see [`production_only`] for the two files that made
+//!   the difference ~340 lines of shipped Rust.
+//!
+//! It lives in `tervin-app` for the reason `capability_surface.rs` and `production_panics.rs`
+//! do: this is the crate at the top, and a claim about the whole workspace has to be
+//! asserted from somewhere that can see all of it.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// Every construct that is a way off this machine, and why each one counts.
+///
+/// Matched as plain substrings of the file's production text, comments included. A
+/// mention in a comment costs one line in [`OUTBOUND`] to acknowledge; a missed call
+/// costs the claim, so the scan errs towards asking.
+const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
+    (
+        "reqwest",
+        "the HTTP client in this workspace's dependency graph",
+    ),
+    (
+        "hyper::",
+        "HTTP one layer below reqwest, which would bypass everything reqwest is \
+         configured with. Spelled with the `::` because `hyperlink` is ordinary \
+         vocabulary in a terminal.",
+    ),
+    ("ureq", "a blocking HTTP client, not in the graph today"),
+    ("isahc", "an HTTP client, not in the graph today"),
+    ("tungstenite", "a WebSocket, which is a socket with a URL"),
+    ("TcpStream", "a TCP connection, in std or in tokio"),
+    (
+        "TcpListener",
+        "a listening port. Inbound rather than outbound, and here because SECURITY.md \
+         claims there is no listening port in any downloadable build.",
+    ),
+    ("UdpSocket", "UDP, which needs no connection to send"),
+    ("connect_timeout", "the bounded form of a TCP connect"),
+    (
+        "ToSocketAddrs",
+        "name resolution: a DNS query is a packet sent to a resolver, and it carries \
+         the name being looked up",
+    ),
+    ("to_socket_addrs", "the method form of the same"),
+    ("lookup_host", "tokio's asynchronous resolver"),
+    ("tokio::net::Tcp", "TCP on the async side"),
+    ("tokio::net::Udp", "UDP on the async side"),
+    (
+        "Command::new(\"ssh\")",
+        "spawning ssh, which is Tervin asking a program to reach a host for it",
+    ),
+    ("Command::new(\"scp\")", "copying a file to or from a host"),
+    ("Command::new(\"rsync\")", "the same, over its own protocol"),
+    (
+        "Command::new(\"curl\")",
+        "an HTTP request through a program",
+    ),
+    ("Command::new(\"nc\")", "a raw socket through a program"),
+    (
+        "program: \"ssh\"",
+        "a pane resolved to run ssh. `LaunchSpec` is how a program reaches a pty here, \
+         so a network client named in one is a call site even though nothing in this \
+         process opens the socket.",
+    ),
+];
+
+/// One module that reaches the network, what it reaches, and what it carries.
+///
+/// `constructs` is exhaustive for that file: the test compares the found set against the
+/// declared set in both directions, so an unlisted construct fails and a construct that
+/// was removed fails too rather than rotting into a description of code that is gone.
+struct Site {
+    /// Workspace-relative, because that is what a failure message should print.
+    path: &'static str,
+    constructs: &'static [&'static str],
+    /// The destination, in terms of who chose it.
+    reaches: &'static str,
+    /// The payload. This is the column the product claim is actually about.
+    carries: &'static str,
+}
+
+/// Every outbound call site in `crates/*/src`, as of this slice.
+///
+/// Three, and the shortness is the point. Two of them are the ones spec 19.5's survey
+/// named; the third — a pane resolved to run `ssh` — is the same reachability the probe
+/// has, at the moment somebody actually connects, and leaving it out would have made the
+/// enumeration's name untrue.
+const OUTBOUND: &[Site] = &[
+    Site {
+        path: "crates/agent-runtime/src/local/mod.rs",
+        constructs: &["reqwest"],
+        reaches: "the base URL of an OpenAI-compatible endpoint the user configured — \
+                  `http://127.0.0.1:1234/v1` and its neighbours by default, or any \
+                  address typed into Settings. reqwest is built with its default proxy \
+                  behaviour, so a proxy set in the environment or in macOS's network \
+                  settings applies here as it does to curl.",
+        carries: "on `POST /v1/chat/completions`, the conversation: each turn is the \
+                  prompt the user typed with the text of the `Attachment`s they chose, \
+                  and nothing else. On `GET /v1/models`, which runs at discovery and so \
+                  outside any turn, no body at all.",
+    },
+    Site {
+        path: "crates/session-manager/src/probe.rs",
+        constructs: &[
+            "TcpStream",
+            "connect_timeout",
+            "ToSocketAddrs",
+            "to_socket_addrs",
+            "Command::new(\"ssh\")",
+        ],
+        reaches: "one host from the user's own `~/.ssh/config`, on an explicit per-host \
+                  action. Never on startup and never across the file: the module doc \
+                  says why — probing a hundred hosts at launch is a port scan of \
+                  somebody's infrastructure.",
+        carries: "nothing. `probe_tcp` opens the socket, asks the kernel whether it has \
+                  a peer, and drops it, so the host sees a connection and an immediate \
+                  EOF. `ssh -O check` is not a network call at all — it asks a \
+                  multiplexing master the user already started, over that master's local \
+                  control socket — and its argv is the alias and `BatchMode=yes`.",
+    },
+    Site {
+        path: "crates/session-manager/src/lib.rs",
+        constructs: &["program: \"ssh\""],
+        reaches: "the host behind a saved connection, when the user opens it. This is a \
+                  pane running `ssh`, so the bytes on it are the user's own session.",
+        carries: "one variable, `LC_TERVIN=1`, forwarded with `-o SendEnv=LC_TERVIN`. It \
+                  is the whole of the exception to the promise, it is a constant rather \
+                  than anything read from this machine, and `SECURITY.md` states it where \
+                  the promise about environment variables is made.",
+    },
+];
+
+// ------------------------------------------------------------------ the sweep
+
+fn workspace_root() -> PathBuf {
+    // CARGO_MANIFEST_DIR is crates/tervin-app, so the workspace is two levels up.
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    manifest
+        .parent()
+        .and_then(Path::parent)
+        .unwrap_or_else(|| panic!("{} has no grandparent", manifest.display()))
+        .to_path_buf()
+}
+
+/// The attribute that marks the code this sweep is allowed not to read.
+///
+/// Spelled exactly. `#[cfg(all(test, unix))]` — `tervin-core/src/paths.rs` has one — does
+/// not match, so that module is read as production. That costs a false positive at
+/// worst, and a false positive here is a failing test somebody looks at; the failure this
+/// list cannot afford is the silent one.
+const CFG_TEST: &str = "#[cfg(test)]";
+
+/// Everything in a source file compiled outside `cfg(test)`.
+///
+/// `production_panics.rs` truncates at the file's first `#[cfg(test)]`, and its own doc
+/// says what that costs: a file with production code *after* its test module hides from
+/// it. It can afford that, because the guard there is a clippy lint and the sweep is only
+/// a backstop for the one macro the lint cannot see. Here there is no lint behind the
+/// sweep — this list is the whole of the evidence for the sentence `README.md` and
+/// `SECURITY.md` print — so the convention has to be read rather than assumed. Two files
+/// break it today: `tervin-app/src/trigger_capture.rs` keeps a `cfg(test)` accessor
+/// beside the queue it measures, and `block-engine/src/model.rs` declares two row types
+/// after its test module. Truncating left ~340 lines of shipped Rust unread, and a
+/// `TcpStream` in either region would have passed this test in silence.
+///
+/// So each `#[cfg(test)]` item is cut out and everything around it kept. Cutting an item
+/// means finding where it ends, which means counting braces, which means not counting the
+/// ones inside strings, comments and character literals — a test module is full of `"{}"`
+/// and `profile.rs` writes `#[cfg(test)]` itself into a fixture string. Hence the scan
+/// below rather than a `split_once`.
+fn production_only(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut at = 0;
+    while let Some(offset) = text[at..].find(CFG_TEST) {
+        let attribute = at + offset;
+        let past = attribute + CFG_TEST.len();
+
+        // Only when the attribute opens its own line. A doc comment quoting
+        // `#[cfg(test)]` is prose in production code — `profile.rs` and
+        // `workspace_dir.rs` both have one — and skipping the item under it would cut
+        // exactly the kind of hole this function exists to close.
+        let line_start = text[..attribute]
+            .rsplit_once('\n')
+            .map_or(&text[..attribute], |(_, line)| line);
+        if !line_start.chars().all(char::is_whitespace) {
+            kept.push_str(&text[at..past]);
+            at = past;
+            continue;
+        }
+
+        kept.push_str(&text[at..attribute]);
+        at = end_of_item(text, past);
+    }
+    kept.push_str(&text[at..]);
+    kept
+}
+
+/// The offset just past the item an attribute ending at `from` applies to.
+///
+/// An item is either a block — `mod tests { … }`, a `fn`, an `impl` — or a single
+/// statement ending in `;`, which is what a `#[cfg(test)] use super::*;` is. Whichever
+/// of `{` and `;` comes first outside a string decides which this one is.
+fn end_of_item(text: &str, from: usize) -> usize {
+    let bytes = text.as_bytes();
+    let mut at = from;
+    let mut depth = 0usize;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'/' if bytes.get(at + 1) == Some(&b'/') => {
+                at = text[at..]
+                    .find('\n')
+                    .map_or(bytes.len(), |end| at + end + 1);
+            }
+            b'/' if bytes.get(at + 1) == Some(&b'*') => at = end_of_block_comment(bytes, at + 2),
+            b'"' => at = end_of_string(bytes, at),
+            b'\'' => at = end_of_quote(text, at),
+            b'{' => {
+                depth += 1;
+                at += 1;
+            }
+            b'}' => {
+                at += 1;
+                // Saturating, and returning either way: a `}` with no `{` before it means
+                // this scan has lost the thread, and stopping the skip hands the rest of
+                // the file to the sweep. That is the direction to be wrong in.
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return at;
+                }
+            }
+            b';' if depth == 0 => return at + 1,
+            _ => at += 1,
+        }
+    }
+    bytes.len()
+}
+
+/// The offset just past a `/* … */`, which nests in Rust.
+fn end_of_block_comment(bytes: &[u8], from: usize) -> usize {
+    let mut at = from;
+    let mut depth = 1usize;
+    while at + 1 < bytes.len() {
+        if bytes[at] == b'/' && bytes[at + 1] == b'*' {
+            depth += 1;
+            at += 2;
+        } else if bytes[at] == b'*' && bytes[at + 1] == b'/' {
+            depth -= 1;
+            at += 2;
+            if depth == 0 {
+                return at;
+            }
+        } else {
+            at += 1;
+        }
+    }
+    bytes.len()
+}
+
+/// The offset just past a string literal whose opening quote is at `quote`.
+///
+/// It looks backwards first because a raw string is told from an ordinary one by what
+/// precedes the quote. `r#"…"#` has no escapes and ends only at a quote followed by the
+/// same number of hashes it opened with, so a scanner that read `\` as an escape inside
+/// one would run off the end of the first Windows path in a fixture.
+fn end_of_string(bytes: &[u8], quote: usize) -> usize {
+    let mut hashes = 0;
+    while quote > hashes && bytes[quote - hashes - 1] == b'#' {
+        hashes += 1;
+    }
+    let raw = quote > hashes && bytes[quote - hashes - 1] == b'r';
+
+    let mut at = quote + 1;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' if !raw => at += 2,
+            b'"' if raw => {
+                let closing = bytes[at + 1..]
+                    .iter()
+                    .take(hashes)
+                    .take_while(|b| **b == b'#')
+                    .count();
+                if closing == hashes {
+                    return at + 1 + hashes;
+                }
+                at += 1;
+            }
+            b'"' => return at + 1,
+            _ => at += 1,
+        }
+    }
+    bytes.len()
+}
+
+/// The offset just past a character literal, or past the quote that opens a lifetime.
+///
+/// The two are told apart exactly rather than by looking a few bytes ahead for a closing
+/// quote: `where T: 'a { … }` puts a lifetime immediately before an opening brace, and a
+/// scanner that guessed it was a literal would swallow the brace and lose the block.
+fn end_of_quote(text: &str, quote: usize) -> usize {
+    let bytes = text.as_bytes();
+    if bytes.get(quote + 1) == Some(&b'\\') {
+        // An escape. `'\''` and `'\u{1F600}'` both close at the first quote after the
+        // escaped character, and the braces inside the second are not structure.
+        let mut at = quote + 3;
+        while at < bytes.len() && bytes[at] != b'\'' {
+            at += 1;
+        }
+        return (at + 1).min(bytes.len());
+    }
+    match text[quote + 1..].chars().next() {
+        Some(c) if bytes.get(quote + 1 + c.len_utf8()) == Some(&b'\'') => quote + 2 + c.len_utf8(),
+        // A lifetime: the quote is the whole of it.
+        _ => quote + 1,
+    }
+}
+
+/// Every `.rs` file under `crates/*/src`, workspace-relative and sorted.
+fn production_sources() -> Vec<PathBuf> {
+    let root = workspace_root();
+    let mut found = Vec::new();
+    let crates = root.join("crates");
+    let entries = fs::read_dir(&crates).unwrap_or_else(|e| panic!("{}: {e}", crates.display()));
+    for entry in entries.flatten() {
+        collect_rs(&entry.path().join("src"), &mut found);
+    }
+    found.sort();
+    found
+        .into_iter()
+        .map(|path| path.strip_prefix(&root).unwrap_or(&path).to_path_buf())
+        .collect()
+}
+
+fn collect_rs(dir: &Path, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rs(&path, found);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            found.push(path);
+        }
+    }
+}
+
+#[test]
+fn every_outbound_network_call_site_is_named_and_justified() {
+    // The excision is a scanner, so prove it on a fixture before trusting it on the
+    // tree. One that returned nothing would report a workspace with no outbound calls at
+    // all — which the `stale` assertion below would catch, but only after a reader had
+    // spent time on the wrong explanation — and one that stopped at the first
+    // `#[cfg(test)]` would report the same clean workspace while reading two files short.
+    //
+    // Every line of this fixture is a shape that is in `crates/*/src` today: a test
+    // module in the middle of a file, a brace inside a string inside it, an attribute
+    // quoted in a doc comment, a `cfg(test)` item that is not a module, and production
+    // code after all of it.
+    let fixture = concat!(
+        "fn a() { TcpStream::connect(a) }\n",
+        "/// Truncating at `#[cfg(test)]` is what this fixture is about.\n",
+        "fn b() { TcpStream::connect(b) }\n",
+        "#[cfg(test)]\n",
+        "use std::net::UdpSocket;\n",
+        "#[cfg(test)]\n",
+        "mod tests {\n",
+        "    fn c() { TcpStream::connect(c) }\n",
+        "    fn d() { assert_eq!(s, \"a } inside a string\"); }\n",
+        "}\n",
+        "fn e() { TcpStream::connect(e) }\n",
+    );
+    let scanned = production_only(fixture);
+    assert_eq!(
+        scanned.matches("TcpStream").count(),
+        3,
+        "the cfg(test) excision is broken. It must keep every production call — the one \
+         under a doc comment that quotes the attribute, and the one *after* the test \
+         module — and drop the one inside it. Got: {scanned}"
+    );
+    assert!(
+        !scanned.contains("UdpSocket"),
+        "a `#[cfg(test)]` item that is not a module was kept: {scanned}"
+    );
+
+    let root = workspace_root();
+    let sources = production_sources();
+    // An empty walk would make every assertion below vacuously true and report a clean
+    // workspace while reading nothing at all.
+    assert!(
+        sources.len() > 30,
+        "walked {} source files under crates/*/src — the walk is broken",
+        sources.len()
+    );
+
+    let mut found: BTreeSet<(String, &str)> = BTreeSet::new();
+    for relative in &sources {
+        let absolute = root.join(relative);
+        let text =
+            fs::read_to_string(&absolute).unwrap_or_else(|e| panic!("{}: {e}", absolute.display()));
+        let production = production_only(&text);
+
+        // On every real file, and not only on the fixture: the excision may never read
+        // *less* than the truncation it replaces. A scanner that lost the end of an item
+        // and ran to the end of the file would drop the production code before the
+        // attribute along with it, and then report a clean workspace it never looked at —
+        // silently, which is the one failure this list cannot have.
+        let truncated = text
+            .split_once(CFG_TEST)
+            .map_or(text.as_str(), |(before, _)| before);
+        assert!(
+            production.len() >= truncated.len(),
+            "{}: the cfg(test) excision kept {} bytes where truncating at the first \
+             attribute keeps {}. The scan lost the end of an item and swallowed \
+             production code with it.",
+            relative.display(),
+            production.len(),
+            truncated.len()
+        );
+
+        for (needle, _) in OUTBOUND_CONSTRUCTS {
+            if production.contains(needle) {
+                found.insert((relative.to_string_lossy().into_owned(), needle));
+            }
+        }
+    }
+
+    let declared: BTreeSet<(String, &str)> = OUTBOUND
+        .iter()
+        .flat_map(|site| {
+            site.constructs
+                .iter()
+                .map(move |construct| (site.path.to_string(), *construct))
+        })
+        .collect();
+
+    // Every declared construct must be one the sweep knows how to look for, or the
+    // entry describes something this test can never find.
+    let known: BTreeSet<&str> = OUTBOUND_CONSTRUCTS.iter().map(|(n, _)| *n).collect();
+    for (path, construct) in &declared {
+        assert!(
+            known.contains(construct),
+            "{path} is listed as using {construct:?}, which is not in \
+             OUTBOUND_CONSTRUCTS — so nothing scans for it and the entry proves nothing"
+        );
+    }
+
+    let unlisted: Vec<&(String, &str)> = found.difference(&declared).collect();
+    assert!(
+        unlisted.is_empty(),
+        "{unlisted:?} reaches off this machine and is not in OUTBOUND. Add it with what \
+         it reaches and what it carries, and then check that SECURITY.md's enumeration \
+         and the onboarding closing line are both still true — that sentence is the \
+         strongest claim in the product and this list is the whole of the evidence for it."
+    );
+
+    let stale: Vec<&(String, &str)> = declared.difference(&found).collect();
+    assert!(
+        stale.is_empty(),
+        "{stale:?} is described in OUTBOUND and no longer in the source. A list that \
+         describes code that is gone is worse than no list: delete the entry, and delete \
+         the paragraph in SECURITY.md with it."
+    );
+
+    for site in OUTBOUND {
+        assert!(
+            !site.reaches.trim().is_empty() && !site.carries.trim().is_empty(),
+            "{} is listed with nothing said about it. The point of the list is the \
+             sentence, not the path.",
+            site.path
+        );
+    }
+}
+
+// ----------------------------------------------------------- what is on the wire
+
+/// A real OpenAI-compatible endpoint that keeps every byte it was sent.
+///
+/// Written by hand for the same reason `agent-runtime/tests/local_model.rs` writes one:
+/// this test is about the exact bytes, and a server framework would parse and re-render
+/// them into something that is no longer evidence. The *whole* request is recorded —
+/// request line, headers and body — because a header is as good a place to smuggle
+/// something as a JSON field, and a check on the body alone would not see it.
+struct Recorder {
+    base_url: String,
+    requests: std::sync::Arc<tokio::sync::Mutex<Vec<String>>>,
+}
+
+async fn recorder(model: &str) -> Recorder {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("no loopback port");
+    let port = listener.local_addr().expect("no local address").port();
+    let models = serde_json::json!({
+        "object": "list",
+        "data": [{ "id": model, "object": "model" }],
+    })
+    .to_string();
+
+    let requests = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::new()));
+    let recorded = requests.clone();
+
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let models = models.clone();
+            let recorded = recorded.clone();
+            tokio::spawn(async move {
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 4096];
+                let mut body_at = None;
+                loop {
+                    let Ok(read) = socket.read(&mut buf).await else {
+                        return;
+                    };
+                    if read == 0 {
+                        return;
+                    }
+                    raw.extend_from_slice(&buf[..read]);
+                    if body_at.is_none() {
+                        body_at = raw
+                            .windows(4)
+                            .position(|w| w == b"\r\n\r\n")
+                            .map(|at| at + 4);
+                    }
+                    if let Some(start) = body_at {
+                        let head = String::from_utf8_lossy(&raw[..start]).to_lowercase();
+                        let announced = head
+                            .split("content-length:")
+                            .nth(1)
+                            .and_then(|rest| rest.split("\r\n").next())
+                            .and_then(|v| v.trim().parse::<usize>().ok())
+                            .unwrap_or(0);
+                        if raw.len() >= start + announced {
+                            break;
+                        }
+                    }
+                }
+
+                let request = String::from_utf8_lossy(&raw).to_string();
+                let is_models = request.starts_with("GET /v1/models");
+                recorded.lock().await.push(request);
+
+                if is_models {
+                    let _ = socket
+                        .write_all(
+                            format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                                 Content-Length: {}\r\nConnection: close\r\n\r\n{models}",
+                                models.len()
+                            )
+                            .as_bytes(),
+                        )
+                        .await;
+                    return;
+                }
+
+                // Enough of a stream that the turn finishes rather than being left
+                // hanging on a socket the test then has to time out on.
+                let _ = socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
+                          Connection: close\r\n\r\n",
+                    )
+                    .await;
+                let _ = socket
+                    .write_all(
+                        b"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"index\":0}]}\n\n\
+                          data: [DONE]\n\n",
+                    )
+                    .await;
+            });
+        }
+    });
+
+    Recorder {
+        base_url: format!("http://127.0.0.1:{port}/v1"),
+        requests,
+    }
+}
+
+/// Wait until the endpoint has been asked `count` times, or give up saying so.
+async fn wait_for(recorder: &Recorder, count: usize) -> Vec<String> {
+    // Generous: this is a loopback socket and a local process, so the only thing this
+    // bound is protecting against is a hang, not slowness.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let seen = recorder.requests.lock().await.clone();
+        if seen.len() >= count {
+            return seen;
+        }
+        if Instant::now() > deadline {
+            panic!(
+                "the endpoint was asked {} times, expected {count}",
+                seen.len()
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_outbound_call_carries_scrollback_files_or_environment() {
+    use agent_runtime::local::LocalModelRuntime;
+    use agent_runtime::runtime::{AgentRuntime, Attachment, LaunchConfig};
+    use tervin_core::ThreadId;
+
+    // Two real files. One is attached; the other is not, and is what a leak would most
+    // plausibly look like — a file that happened to be nearby.
+    let dir = tempfile::tempdir().expect("no temp dir");
+    let attached = dir.path().join("attached.txt");
+    let unattached = dir.path().join("private-notes.txt");
+    fs::write(&attached, "CONTENTS-OF-THE-ATTACHED-FILE\n").expect("write");
+    fs::write(&unattached, "CONTENTS-NOBODY-ATTACHED\n").expect("write");
+
+    // Real values out of the real process environment, so the check is against what is
+    // actually here rather than against a variable this test planted for itself.
+    let path_var = std::env::var("PATH").unwrap_or_default();
+    assert!(
+        path_var.len() > 8,
+        "PATH is empty in this process, so the environment assertion below would pass \
+         on a substring of nothing"
+    );
+
+    let selection = "SELECTED-TERMINAL-OUTPUT-abc123";
+    let prompt = "what does this do?";
+
+    let endpoint = recorder("test-model").await;
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", &endpoint.base_url);
+
+    // Discovery first, because that is the call spec 19.5's original wording could not
+    // account for: it runs at startup, outside any turn.
+    let discovery = runtime.discover().await;
+    assert!(discovery.available, "the recorder did not answer discovery");
+
+    let mut config = LaunchConfig::new(ThreadId::new(), dir.path().to_string_lossy().to_string())
+        .with_prompt(prompt);
+    // Named explicitly so the request sequence is exactly one GET then one POST: with
+    // no model, `launch` asks for the list again and the assertions below would be
+    // indexing into a different conversation.
+    config.model = Some("test-model".to_string());
+    config.attachments = vec![
+        Attachment::File {
+            path: attached.to_string_lossy().to_string(),
+        },
+        Attachment::Selection {
+            text: selection.to_string(),
+        },
+    ];
+    let _launched = runtime.launch(config).await.expect("launch failed");
+
+    let seen = wait_for(&endpoint, 2).await;
+    let models = &seen[0];
+    let turn = &seen[1];
+
+    // --- the discovery call: no body at all.
+    assert!(
+        models.starts_with("GET /v1/models"),
+        "the first request was not the model list: {models}"
+    );
+    let models_body = models.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+    assert!(
+        models_body.is_empty(),
+        "discovery sent a body, and it runs before any turn: {models_body:?}"
+    );
+
+    // --- the turn: exactly the prompt and the attachments, byte for byte.
+    let body = turn
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b)
+        .unwrap_or_else(|| panic!("no body in the chat request: {turn}"));
+    let sent: serde_json::Value = serde_json::from_str(body)
+        .unwrap_or_else(|e| panic!("the chat request body is not JSON ({e}): {body}"));
+
+    let messages = sent["messages"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no messages in {sent}"));
+    assert_eq!(
+        messages.len(),
+        1,
+        "the first turn sent {} messages: {sent}",
+        messages.len()
+    );
+    // Written out rather than built from `Attachment::to_prompt_text`, which is the code
+    // under test: an expectation computed by the thing it is checking would agree with
+    // any change to it, including one that started appending the environment.
+    let expected = format!(
+        "Relevant file: {}\n\nSelected terminal output:\n```\n{selection}\n```\n\n{prompt}",
+        attached.to_string_lossy()
+    );
+    assert_eq!(
+        messages[0]["content"].as_str(),
+        Some(expected.as_str()),
+        "the turn is not exactly the prompt and its attachments"
+    );
+    assert_eq!(messages[0]["role"].as_str(), Some("user"));
+
+    // Belt and braces over the whole request rather than the parsed body, because a
+    // header is as good a place to put something as a field. Each of these is one of
+    // the three things the promise names.
+    assert!(
+        !turn.contains("CONTENTS-NOBODY-ATTACHED"),
+        "a file nobody attached is on the wire: {turn}"
+    );
+    assert!(
+        !turn.contains(&unattached.to_string_lossy().to_string()),
+        "the path of a file nobody attached is on the wire: {turn}"
+    );
+    // Even the attached file goes as its path: this adapter names a file rather than
+    // reading it, so accepting the attachment did not put the contents anywhere either.
+    assert!(
+        !turn.contains("CONTENTS-OF-THE-ATTACHED-FILE"),
+        "an attachment's file contents are on the wire, and this adapter only sends the \
+         path: {turn}"
+    );
+    assert!(
+        !turn.contains(&path_var),
+        "the process environment is on the wire: {turn}"
+    );
+    if let Ok(home) = std::env::var("HOME") {
+        // The prompt, the selection and the temp directory are all built above and none
+        // of them is under HOME, so a match here is something this test did not put there.
+        assert!(
+            !turn.contains(&home),
+            "the home directory is on the wire: {turn}"
+        );
+    }
+
+    // --- the SSH probe: a connection, and not one byte on it.
+    let received = tokio::task::spawn_blocking(probe_bytes_received)
+        .await
+        .expect("the probe thread panicked");
+    assert!(
+        received.is_empty(),
+        "probing a host sent {received:?}. A reachability check is allowed to be a \
+         connection and nothing else — anything on the socket is something the host \
+         learned that nobody chose to tell it."
+    );
+
+    // --- an SSH pane: one constant, and it is the documented exception.
+    let spec = session_manager::resolve(
+        &session_manager::SessionKind::Ssh {
+            alias: "prod".to_string(),
+        },
+        &[],
+        None,
+    );
+    let marker = tervin_core::SSH_INTEGRATION_MARKER;
+    assert_eq!(
+        spec.env,
+        vec![(marker.to_string(), "1".to_string())],
+        "an ssh pane carries more than the marker: {:?}",
+        spec.env
+    );
+    let forwarded: Vec<&String> = spec
+        .args
+        .iter()
+        .filter(|arg| arg.starts_with("SendEnv="))
+        .collect();
+    assert_eq!(
+        forwarded,
+        vec![&format!("SendEnv={marker}")],
+        "a host is being told more than that this pane is Tervin"
+    );
+}
+
+/// Stand up a real listener, probe it, and report every byte the probe sent.
+///
+/// Blocking, because `probe_tcp` is: it is meant to be called off the UI thread, and
+/// driving it through an async shim would be testing the shim.
+fn probe_bytes_received() -> Vec<u8> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("no loopback port");
+    let port = listener.local_addr().expect("no local address").port();
+
+    let accepted = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().expect("nothing connected");
+        // The probe closes immediately, so the read returns EOF rather than blocking.
+        // The timeout is the backstop for the case this test is looking for: a probe
+        // that wrote something and then held the socket open.
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .expect("no read timeout");
+        let mut got = Vec::new();
+        let mut buf = [0u8; 1024];
+        loop {
+            match socket.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => got.extend_from_slice(&buf[..n]),
+                Err(_) => break,
+            }
+        }
+        got
+    });
+
+    let outcome = session_manager::probe::probe_tcp(
+        "127.0.0.1",
+        port,
+        session_manager::probe::CONNECT_TIMEOUT,
+    );
+    assert!(
+        matches!(outcome, session_manager::Reachability::Open { .. }),
+        "the probe did not reach its own listener: {outcome:?}. Everything below would \
+         then be asserting that a connection which never happened sent nothing."
+    );
+
+    accepted.join().expect("the listener thread panicked")
+}

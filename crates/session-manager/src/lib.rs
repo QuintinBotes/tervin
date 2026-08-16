@@ -31,11 +31,13 @@
 )]
 
 pub mod agent;
+pub mod palette;
 pub mod probe;
 pub mod ssh;
 pub mod terminal_profile;
 
 pub use agent::{agent_state, key_status, AgentState, KeyStatus};
+pub use palette::{palettes_in, PaletteImport, PaletteOutcome, PaletteSource};
 pub use probe::{probe, Reachability};
 pub use ssh::{SshConfig, SshHost};
 pub use terminal_profile::{TerminalLaunch, TerminalProfile, TerminalProfileConfig};

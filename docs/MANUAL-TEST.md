@@ -65,6 +65,224 @@ Two things that will waste your time if you skip them:
 
 ---
 
+## 0. First run, on a profile that has never run Tervin
+
+**Do this before anything else on this page.** Not because it matters most, but
+because every other section starts by opening Tervin, and opening Tervin is what
+answers the question first run asks. The `onboarding` row is written the moment the
+flow is skipped or finished, and a profile only has one of them.
+
+*Manual throughout, and one reason covers every box: no automated run has ever seen
+this flow over a real machine's own configuration.
+`ui/src/components/onboarding.dom.test.tsx` walks all three steps in jsdom against a
+survey the test supplies; `cargo test -p tervin-app --test onboarding_detection` and
+`--test onboarding_apply` drive the reading and the writing halves against throwaway
+home directories the tests build. What none of them can be is your machine — your
+iTerm2 profile, your two Claude accounts, your VS Code. The second pass below is the
+one worth the most, because it is the case `declining_every_item_changes_nothing_on_disk`
+approximates rather than reproduces: that test hashes a home directory it made itself.*
+
+**The desktop lane deliberately never sees this flow.** `tests/e2e/fixture.ts` seeds
+`('onboarding', 'skipped')` in the same `INSERT` that builds every scenario's database,
+or every spec would open onto step 1 instead of onto a terminal.
+`the_end_to_end_fixture_seeds_the_row_that_keeps_first_run_off_every_scenario` ties that
+literal to the store's own key, so a rename cannot drift.
+
+### Getting back to a first run
+
+Two routes, and they answer different questions. **Settings → Appearance → First-run
+setup → Run setup again** re-opens the flow over the configuration you already have,
+which is what every box below except the first uses. A genuinely *fresh* profile needs
+the rows gone — with Tervin closed:
+
+```sh
+db="$YOUR_DATA_DIR/tervin/workspace.sqlite3"
+sqlite3 "$db" "DELETE FROM kv WHERE key IN ('onboarding','disclosureLevel');"
+```
+
+`workspace.sqlite3` lives in Tervin's data directory, which Tervin resolves at runtime
+and this page deliberately does not write down; §4g has the same note and the same
+`dirs::data_dir()/tervin` pointer. Deleting the whole database is a larger reset than
+this needs and takes your Blocks and your layout with it.
+
+- [ ] Delete the rows, launch. **Step 1 of 3** is up, and behind the scrim is a *running*
+      shell rather than an empty workspace. Read it rather than click it: this is the one
+      overlay here that does **not** close on a click outside, because leaving spends the
+      profile's single first run and a stray click is not an answer. *The flow is opened
+      after the session is restored, precisely so Escape does not have to build a
+      terminal to land in one.*
+- [ ] Press **Escape** at step 1. The overlay goes, the pane has the keyboard back, and
+      typing reaches the shell. Relaunch: it does not come back. Do the same again from
+      steps 2 and 3. *`escape_at_any_step_leaves_a_usable_terminal` asserts this in
+      jsdom against the pane's real helper textarea; what it cannot judge is whether the
+      terminal you land in is usable to a person.*
+- [ ] Reset, relaunch, and press **Continue**. While the survey runs, step 2 says so and
+      says why it is the slow one — a program per agent — and Continue stays live
+      throughout rather than going dim under a probe.
+- [ ] **Every number on step 2 is the length of a list beside it.** There is no count
+      anywhere you cannot check by reading the rows under it. *This is a property of the
+      response as well as of the screen:
+      `every_number_the_survey_reports_is_the_length_of_a_list_it_also_returns` fails on
+      a field that is a bare quantity.*
+- [ ] **A source you do not have draws nothing at all** — no "VS Code: none", no zero.
+      If you have no VS Code, there is no VS Code section; if you have no
+      `~/.ssh/config`, there is no SSH section. *`a_machine_without_vscode_offers_no_vscode_path`
+      and `an_ssh_config_that_is_not_there_is_not_an_empty_list_of_hosts`.*
+- [ ] **Terminal colours.** Your terminal's sixteen ANSI colours are drawn as swatches
+      with the file they were read from. If Terminal.app is on the machine it is listed
+      here as **refused**, with the reason, rather than left out — its colours are
+      archived `NSColor` objects Tervin has no decoder for, and the row says so and says
+      the sixteen can be typed into the theme editor by hand.
+      *`terminal_app_is_named_as_a_shortfall_rather_than_left_out`.*
+- [ ] Read the paragraph at the bottom of step 2. It names three things Tervin read and
+      is **not** carrying across, each with a different reason: your shell, prompt and
+      SSH hosts (read from their own files whenever they are used, so a copy would be a
+      second thing to go stale), VS Code's tab width (no setting here to put it in), and
+      VS Code's keybindings (listed, never mapped).
+- [ ] Press **Apply and continue**, then read the summary. Each row says **written to**
+      and a path, and any row that failed is drawn beside the ones that did not, with the
+      reason. *A summary listing only successes reads as complete, which is worse than
+      none. `the_summary_names_where_every_applied_item_went` and
+      `an_item_that_failed_is_on_the_summary_beside_the_ones_that_did_not`.*
+- [ ] Open one of the paths it printed. It is the file that was written. *Paths are
+      abbreviated for reading and resolved before they are opened —
+      `applying_reports_the_abbreviated_path_of_every_file_it_wrote`.*
+- [ ] If a palette was accepted: **Settings → Appearance → Theme** now offers
+      `imported-<terminal>`, and the workspace has **not** changed colour. Choosing it is
+      what applies it, and the theme's own note says the chrome, terminal background and
+      cursor are the shipped theme's rather than your terminal's — only the sixteen came
+      across. *`an_accepted_palette_is_registered_as_a_theme_and_is_not_applied`.*
+- [ ] Step 3 offers Guided, Standard and Expert, and the paragraph under them names the
+      one surface that reads the level today. The closing paragraph names all three
+      places Tervin's own process reaches the network. Press **Start working**, relaunch:
+      the flow does not open again.
+- [ ] **Settings → Appearance → Run setup again** re-opens it at step 1 with the
+      checklist back, and Settings closes behind it. The machine survey is **not** run a
+      second time. *A button that quietly declined because the profile had been through
+      it already would be the silent dead control `DESIGN.md` rejects;
+      `settings_can_run_the_setup_again` and
+      `re_entering_the_flow_does_not_run_the_machine_survey_a_second_time`.*
+
+## 0b. VS Code and two Claude installs, declining everything
+
+The spec's own manual step, and the one no test reproduces. You need a machine with VS
+Code installed and two Claude configuration directories — a `~/.claude` and at least one
+`~/.claude-<something>`.
+
+Take a digest first, **with Tervin closed**. Include Tervin's own configuration
+directory (`agents.toml` is what an accepted profile would land in), both Claude
+directories, and VS Code's `User` directory:
+
+```sh
+# $CFG is Tervin's config directory — the same one the page above does not write down;
+# $CODE is VS Code's User directory.
+files() { find "$CFG" "$HOME/.claude" "$HOME"/.claude-* "$CODE" -type f 2>/dev/null | sort; }
+files | xargs shasum -a 256 > /tmp/before.sha
+```
+
+Then launch, walk the flow, **untick every box**, press Apply and continue, finish, and
+quit. Re-run the same line into `/tmp/after.sha` and `diff` them. If you would rather not
+run the flow against your real configuration at all, copy those directories somewhere
+disposable and point a throwaway `HOME` at the copy — that is a smaller pass and it is
+still more than any test here does.
+
+- [ ] `diff /tmp/before.sha /tmp/after.sha` is empty. *This is
+      `declining_every_item_changes_nothing_on_disk` against your machine instead of a
+      fixture: that test walks and hashes a home directory it built, which cannot contain
+      the file of yours that a wrong path would have written to.*
+- [ ] The summary after applying nothing says so: **"Nothing was applied, because nothing
+      was left ticked. This machine is exactly as it was."** *Not an empty list under a
+      heading — an empty report and a report of nothing are different screens.*
+- [ ] **Two rows for the two installs, not one.** Each names its own configuration
+      directory. *Two installs on one machine are usually two accounts, and a profile
+      that did not pin its own directory would let an ambient `CLAUDE_CONFIG_DIR` answer
+      for the other — which is the thing `profile.rs` scrubs for.
+      `two_claude_installs_become_two_profiles_that_do_not_share_an_account`.*
+- [ ] Now run it again and **accept both**. `agents.toml` gains two profiles, and
+      **Settings → Agents** still shows whichever default it had: adopting a work account
+      is not choosing to run as it.
+- [ ] If either alias set an API key, open `agents.toml` and search for the value. It is
+      not there — only the variable's **name**, read from Tervin's own environment when
+      the agent launches. *`an_imported_alias_carrying_a_key_stores_the_name_and_not_the_value`
+      drives this against a real interactive zsh reading a real `.zshrc`.*
+- [ ] Two rows in the flow **do** write, and they are Tervin's own settings rather than
+      anything of yours: pressing a level on step 3 writes `disclosureLevel`, and leaving
+      the flow writes `onboarding`. Both are in `workspace.sqlite3`, neither is in the
+      digest above, and neither is part of the claim this section is checking.
+
+**What detection does not read, so nobody rediscovers it.** All of these are silent —
+the flow does not mention them, because it makes no claim about them:
+
+- **iTerm2 and Terminal.app keybindings.** The mockup lists them as something onboarding
+  maps. Nothing reads either file, and nothing claims to.
+- **VS Code's default keymap.** Only your own `keybindings.json` is read, and it is
+  *listed with its path* rather than mapped: a command id from another application does
+  not name anything Tervin can do.
+- **Terminal.app's palette.** Named as a refusal rather than decoded — see the box above.
+  A palette in a colour space Tervin cannot convert from is refused the same way, with
+  the space quoted out of the file, rather than converted approximately
+  (`a_palette_in_a_colour_space_tervin_cannot_convert_is_reported_rather_than_guessed`).
+- **Recent folders come from an agent's project list, not from VS Code.** The mockup puts
+  recent folders under VS Code; what is actually read is the project list Claude Code
+  keeps beside its own configuration, and a name that no longer resolves to a directory
+  is not offered at all. *`a_project_name_decodes_to_the_folder_that_is_actually_there`,
+  and `a_folder_that_moved_since_the_survey_is_reported_rather_than_remembered` for one
+  that moved between the survey and the press.*
+- **An agent that could not be probed is `unknown`, not missing.** A row saying the
+  question is open is not a row saying the agent is not installed
+  (`an_agent_probe_that_failed_is_reported_as_unknown_rather_than_missing`).
+
+## 0c. Guided, Standard, Expert
+
+*Manual throughout: the levels are asserted in `blocks.guided.dom.test.tsx` and
+`disclosure.safety.dom.test.tsx`, both in jsdom, and the second of those is a scan of
+source files rather than a press. What a person is here for is whether the Guided
+sentence reads as English beside a real command, and whether anything else on screen
+moved when it should not have.*
+
+- [ ] **Settings → Appearance → How much Tervin explains**, choose **Guided**. Run
+      `git status` in a pane. The Block carries **one** line under the command, in muted
+      text behind a left rule. Never two. *`a_block_carries_one_explanation_in_guided_and_none_in_standard`.*
+- [ ] Now run `git status --short`, then `ls -la`. There is **no line at all** under
+      either, and no placeholder that resolves to nothing. *The flag is the point of the
+      first one: the table does not read flags, and a flag can invert a program, so it
+      declines rather than describing the command it recognised. Most commands get
+      nothing, and that is the rule holding rather than the mode failing —
+      `a_command_the_classifier_says_nothing_about_gets_no_line_at_all`.*
+- [ ] Run something Tervin Rules flags — `rm -rf node_modules` in the testbed. Where a
+      line gets a sentence here it is the classifier's **own reason**, in the words the
+      approval sheet would show an agent asking to run it, and not a second description
+      written for reading. *A reason that is not exactly one sentence is declined rather
+      than truncated, so a flagged command with no line under it is correct rather than
+      broken.*
+- [ ] Run the same command twice. Both rows carry the sentence, and it was asked for
+      once. *`the_same_command_on_two_rows_is_asked_about_once`; you cannot see this on
+      screen, which is why it is a test and this box is only the readability half.*
+- [ ] Switch to **Standard**, then **Expert**. The lines go. **Nothing else anywhere
+      changes.** If you find a second surface that moved, then `DISCLOSURE_READS_TODAY`,
+      `DESIGN.md`'s copy section and this page have all stopped being true together.
+- [ ] The status rail names the level at all three — `Guided mode`, `Standard mode`,
+      `Expert mode` — including the default. *A rail that drew nothing for Standard would
+      leave the person who chose Expert weeks ago with nowhere to find out.*
+- [ ] On **Expert**, have an agent propose something high-risk. The approval sheet asks
+      exactly the question it asks on Guided, with the same buttons.
+      *`expert_mode_removes_no_safety_confirmation` scans the confirmation surfaces and
+      `a_high_risk_approval_asks_the_same_question_at_every_level` renders one at each
+      level; neither has ever pressed Deny on a real agent, which is what this box is.*
+- [ ] With Tervin closed, put something else in the row and launch:
+
+      ```sh
+      sqlite3 "$db" "INSERT OR REPLACE INTO kv(key,value) VALUES('disclosureLevel','bypass');"
+      ```
+
+      The notice rail quotes the value back, says it is not a level Tervin has, says
+      **Standard** is in force, and adds that Tervin has no level that removes a safety
+      confirmation. *`bypass` is the value most likely to be typed in by hand, and being
+      silently put on Standard is not an answer to what it was asking:
+      `a_stored_level_nobody_recognises_is_named_rather_than_summarised`.*
+
+---
+
 ## 1. The terminal is a terminal
 
 Nothing else matters if this is wrong.

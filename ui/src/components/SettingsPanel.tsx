@@ -21,6 +21,12 @@ import {
 import { ProjectInstructions } from "./ProjectInstructions";
 import { Triggers } from "./Triggers";
 import { PASTE_HISTORY_CAP } from "../lib/pasteboard";
+import {
+  DISCLOSURE_LEVELS,
+  DISCLOSURE_NAMES,
+  DISCLOSURE_READS_TODAY,
+  DISCLOSURE_NOTES,
+} from "../lib/disclosure";
 import { restoreClaim } from "../lib/session";
 // The tier vocabulary is shared with the inspector's meta line, which draws the rung
 // without the name — one table rather than two that can disagree about which runtime
@@ -303,6 +309,94 @@ function AppearanceSection() {
 
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
+      {/* Spec 19.4, and the row onboarding's third step sets. First in the section
+          because it is the coarsest thing here — it decides how much of everything else
+          Tervin says — and because a user who arrives looking for it arrives from the
+          status rail, which names the level and nothing else about where to change it.
+
+          No new section: Appearance already owns what the workspace looks like, and a
+          section of one row would make the level look like a subsystem rather than a
+          preference. */}
+      <Field
+        label="How much Tervin explains"
+        hint="It only affects explanation. No level removes a safety confirmation and none of them changes what an agent is allowed to do — that is the Rules section, and it is a separate question."
+      >
+        <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          {DISCLOSURE_LEVELS.map((level) => (
+            <button
+              key={level}
+              className="btn"
+              data-testid={`disclosure-${level}`}
+              // Pressed as well as coloured. The rows below this one mark their choice
+              // with a border alone, which is a fact only available to someone who can
+              // see the border; this row is the one a screen-reader user is most likely
+              // to be looking for, since it is what decides how much they are read.
+              aria-pressed={s.disclosure === level}
+              title={DISCLOSURE_NOTES[level]}
+              onClick={() => s.setDisclosure(level)}
+              style={{
+                borderColor: s.disclosure === level ? "var(--tervin-accent)" : undefined,
+                color: s.disclosure === level ? "var(--tervin-accent)" : undefined,
+              }}
+            >
+              {DISCLOSURE_NAMES[level]}
+            </button>
+          ))}
+        </div>
+        {/* The chosen level's own sentence, under the row rather than only in a
+            tooltip: a title attribute is not readable by touch, by keyboard, or by
+            anyone who does not hover, and this is the one setting whose whole subject
+            is how much gets said out loud.
+
+            Followed by what actually reads it. Exactly one surface does, and every other
+            surface is identical at all three levels — so a picker that stopped at the
+            sentence above would be describing behaviour Tervin does not have, in the
+            panel whose whole job is to say what it does. */}
+        <div className="meta" style={{ marginTop: "var(--sp-2)", maxWidth: "68ch", textWrap: "pretty" }}>
+          {DISCLOSURE_NOTES[s.disclosure]}
+        </div>
+        <div
+          className="meta"
+          data-testid="disclosure-reads-today"
+          style={{ maxWidth: "68ch", textWrap: "pretty" }}
+        >
+          {DISCLOSURE_READS_TODAY}
+        </div>
+      </Field>
+
+      {/* Here rather than in About, beside the level first run's third step sets: this
+          is the only route back into the flow once it has been left, and somebody
+          looking for it is looking for the setting they remember answering.
+
+          Settings closes with it, because the flow is an overlay and two of them at
+          once would need a second answer to what Escape closes. Nothing is asked about
+          the stored row first — "Run setup again" is a request, and a button that
+          quietly declined because the profile had already been through it would be the
+          silent dead control `DESIGN.md` rejects outright. */}
+      {/* The hint said "it reads and reports; nothing on this machine is changed by
+          running it", which was true of the flow when only the reading half existed and
+          stopped being true when applying landed. A route back into a flow that can now
+          write `agents.toml` must not open with a promise that it cannot. What it says
+          instead is which step writes and which control does it, because that is the
+          fact somebody pressing this button needs. */}
+      <Field
+        label="First-run setup"
+        hint="Three steps: what Tervin can see on this machine, what of that to bring across, and how much it explains. Step 2 writes nothing until you press Apply and continue, and then only what you left ticked; step 3 sets the level above."
+      >
+        <div>
+          <button
+            className="btn btn-sm"
+            data-testid="run-onboarding-again"
+            onClick={() => {
+              s.beginOnboarding();
+              s.setSettings(false);
+            }}
+          >
+            Run setup again
+          </button>
+        </div>
+      </Field>
+
       <SystemThemeSync choices={choices} />
 
       <Field
@@ -3368,10 +3462,23 @@ function AboutSection() {
         <div style={{ fontSize: "var(--text-heading)", fontWeight: 600 }}>Tervin</div>
         <div className="meta">The agent-native terminal workspace.</div>
       </div>
-      <Field label="Local-first" hint="Nothing leaves this machine unless you run an agent or integration that needs it.">
+      {/* The same claim onboarding closes on, at the same strength, because two screens
+          describing the network differently is how one of them ends up out of date.
+          `crates/tervin-app/tests/nothing_leaves_this_machine.rs` is what holds it: it
+          enumerates every outbound call in the Rust crates and asserts a real turn's body
+          is exactly the prompt and its attachments. */}
+      <Field label="Local-first" hint="Tervin sends nothing you did not attach: a turn carries the prompt you typed and what you chose to put with it.">
         <div className="meta col" style={{ gap: 2 }}>
           <span>Workspace database, Blocks, events, and audit log are stored locally.</span>
           <span>No telemetry. No cloud sync. No account.</span>
+          {/* The exceptions, named rather than implied. Three, and the Rust test above
+              fails when a fourth appears. */}
+          <span>
+            Tervin itself reaches the network in three places, all listed in SECURITY.md: a
+            model endpoint you configured, an SSH host when you open a saved connection, and
+            that host again when you ask whether it is reachable. An agent you run is a
+            separate program and talks to its own provider.
+          </span>
           <span className="mono selectable">{s.environment?.home}/.local/share/tervin</span>
         </div>
       </Field>

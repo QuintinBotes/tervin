@@ -316,6 +316,43 @@ This is not a mocked suite, which is why it is worth running:
   binary rather than taken from documentation. The table then exists twice, in Rust and in
   the UI, and a generated fixture both sides assert against means neither can drift
   silently. Verified by breaking each side in turn and confirming the test fails.
+- **A throwaway home directory with real files in it**, for what first run reads and what
+  it writes. `tervin-app/tests/onboarding_detection.rs` builds a home containing a real
+  VS Code `settings.json` with comments and trailing commas in it, a real `~/.ssh/config`
+  with an `Include`, an rc file naming a prompt framework, and two Claude configuration
+  directories, then asserts on the JSON the survey actually returns rather than on its
+  Rust types — which is where the two honesty rules are enforceable: a source that is not
+  on the machine has **no key at all** in the response, and no field anywhere is a bare
+  count. `session-manager/tests/palette_import.rs` reads a real *binary* property list
+  through the `plist` crate, because the copy of iTerm2's preferences on disk is binary
+  and a text parser would be reading a file nobody has. `onboarding_apply.rs` is the
+  writing half: it walks and hashes the whole fixture home before and after,
+  `declining_every_item_changes_nothing_on_disk` asserts the two digests are equal, and
+  the alias case drives a **real interactive zsh** over a real `.zshrc` under a throwaway
+  `ZDOTDIR` to prove an imported profile keeps a credential's *name* and not its value.
+  Verified by making the profile write unconditional and watching the digest test fail.
+  **What none of them is, is somebody's actual machine**, and that is the whole of
+  `MANUAL-TEST.md` §0b: a hash of a home directory the test built cannot contain the file
+  of yours a wrong path would have written to.
+- **A hand-written HTTP server, a real TCP listener, and a scan of every crate**, for the
+  claim the product rests on. `tervin-app/tests/nothing_leaves_this_machine.rs` names
+  twenty outbound *constructs* — `reqwest`, `TcpStream`, `UdpSocket`, a socket address
+  being resolved, `Command::new("ssh")` — and three call sites with what each reaches and
+  what it carries, then compares the found set with the declared set **in both
+  directions**, so an unlisted call fails, a new kind of call inside an already-listed
+  file fails, and an entry describing code that has been deleted fails too. The payload
+  half records the exact bytes: a turn's body must equal the prompt plus its attachments,
+  written out literally in the test rather than computed from the code under test, and
+  the whole raw request including its headers must not contain the process's `PATH`, its
+  `HOME`, or an unattached file's contents or path. The SSH probe must send **zero
+  bytes**, asserted against a real listener. Proved to bite three ways for the
+  enumeration and twice for the payload — appending `PATH` to the turn is caught by the
+  byte equality, and smuggling it into a *header* is caught only by the raw-request
+  check, which the first regression never reached. The enumeration is written out in
+  `SECURITY.md` beside the threat model. **Two things it cannot cover, and both are
+  stated rather than left to be found:** a call assembled at runtime is invisible to a
+  scan of shapes, and an agent is a separate program that opens its own connection to its
+  own provider.
 
 ### The application itself, mounted in jsdom
 
@@ -1234,6 +1271,39 @@ lock every pane's matching serialises on, which `PERFORMANCE.md` names and nobod
 measured. If you are doing the manual pass, `MANUAL-TEST.md` §4j is the closest thing to
 this — a few thousand real compiler warnings in one Block — and it is minutes rather than
 an hour.
+
+### 4.10 First run, and how much Tervin explains
+
+*Manual throughout, and the desktop lane covers none of it by design: `tests/e2e/fixture.ts`
+seeds the `onboarding` row so no scenario opens onto step 1. What is automated is scoped
+in §2 — the survey and the applying against throwaway home directories, the three steps in
+jsdom against a supplied survey — and none of it has ever been your machine's own
+configuration. `MANUAL-TEST.md` §0 runs this in full; these are the short form and ticking
+them is not ticking those.*
+
+- [ ] On a profile with no `onboarding` row, first launch opens step 1 **over a terminal
+      that is already running**, and Escape at any step leaves that terminal usable.
+      *`escape_at_any_step_leaves_a_usable_terminal` asserts it against the pane's real
+      helper textarea in jsdom; whether what you land in is usable is yours.*
+- [ ] Nothing on step 2 is a number you cannot check by reading the list beside it, and a
+      source that is not on the machine draws nothing rather than a row saying zero.
+- [ ] Unticking everything and pressing Apply changes nothing on disk. *This is
+      `declining_every_item_changes_nothing_on_disk` against a real home instead of a
+      built one — see `MANUAL-TEST.md` §0b for the digest to take.*
+- [ ] In Guided, a Block carries **one** sentence and never two, and most commands carry
+      none. In Standard and Expert there is no line, and **nothing else on any surface
+      moves** between the three levels.
+- [ ] A high-risk approval asks the same question on Expert as on Guided.
+      *`expert_mode_removes_no_safety_confirmation` is a scan of the confirmation surfaces
+      and `a_new_confirmation_cannot_be_added_without_being_named_here` fails when a new
+      one appears unlisted; neither has pressed Deny on a real agent.*
+
+**What is written down rather than tested, because nothing reads it.** Onboarding does not
+read iTerm2's or Terminal.app's keybindings, and does not read VS Code's default keymap —
+only your own `keybindings.json`, which is listed with its path and mapped onto nothing.
+Terminal.app's palette is reported as a refusal with its reason rather than decoded. The
+flow says none of this, because it makes no claim about any of it; `MANUAL-TEST.md` §0b is
+where the absence is recorded so it is not rediscovered as a bug.
 
 ---
 
