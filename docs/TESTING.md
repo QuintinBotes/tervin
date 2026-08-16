@@ -132,6 +132,31 @@ This is not a mocked suite, which is why it is worth running:
 - **Real PTYs driving real programs.** The terminal tests spawn actual `vim` and `less` and
   assert on what comes back, so a change that breaks a full-screen program fails here rather
   than in your hands.
+- **A real daemon, over a real Unix socket, and then as a real process.** The claims about
+  a pane — a marker split across reads, an OSC 52 query, a large burst, a resize reaching
+  the child, `vim` entering and leaving the alternate screen — are written once in
+  `terminal-core/tests/harness/` and run twice: `pty_roundtrip.rs` runs them with the pty in
+  this process, `daemon_client.rs` runs the same assertions through a real `UnixListener`, a
+  real `Supervisor` and a real `DaemonClient`. That is what makes "the pane behaves
+  identically through the socket" a comparison rather than a claim, and it is why dropping
+  the alternate-screen flag from the decoder turns the socket half red while the in-process
+  half stays green. Above it, `tervin-app/tests/daemon_lifecycle.rs` and
+  `daemon_failure_modes.rs` spawn the shipped binary as a real detached daemon: an idle one
+  exiting on its own with its own log line naming the timeout it ran to, a `tervin daemon
+  stop` that prints the pane count before it signals and process ids that are actually gone
+  afterwards, a daemon killed with `SIGKILL` while two panes are live, and version skew
+  refused by name with the old daemon left running. After the kill, what is asserted is what
+  the window *recorded* about each pane — the same reason, no exit status, no "exited" in the
+  wording — rather than that an event fired. **No Rust test here sees a screen**; the two
+  e2e files below are where a restored pane's own line is read.
+
+  One test in `daemon_server.rs` is there to hold a decision rather than a feature.
+  `two_clients_attached_at_once_are_fed_the_same_pane_and_the_daemon_prefers_neither` is the
+  only place two connections are subscribed to one live pane *at the same moment* — every
+  other multi-client test drops the first and waits for the daemon to notice — and it asserts
+  the symmetry that makes stage 3 of `COMPETITIVE-SPEC.md` §3.8 more than plumbing: neither
+  connection is the pane's owner, so nothing there decides which window would record the
+  Block. Anything that makes one of them a reader turns it red, which is the point.
 - **Real `nu` and real `pwsh`** for the shell hooks that ship for them
   (`shell-integration/tests/real_shells.rs`). Reading a hook back only proves what is
   written in it, which for nushell was actively misleading: nushell emits OSC 133 itself,
@@ -526,6 +551,26 @@ outlives the worker and would otherwise hold the port the next run needs. And th
 a `SIGTERM`: no `pagehide` reaches the webview, so the store's flush-on-close never runs
 and the scenario proves the save had already landed before stopping anything.
 
+**It restarts twice, against two different supervisors.** The first restart is a window
+that owned its own pseudo-terminals, where nothing survives and every pane says so. The
+second starts a daemon, relaunches so the window finds it, and quits with a build running
+in one pane and a shell already ended in another — a *mixed* restore, which is the case
+09-daemon.md requires be told apart, and the reason both live in one file: the same
+sentence has to be present in one and absent in the other, in the same run.
+
+**`reattach.e2e.ts` uses the same machinery with `SIGKILL`**, which is a different claim
+rather than a blunter version of the same one: no handler runs, nothing is flushed, and
+nothing is let go of. It starts a real daemon with `tervin daemon start` against the run's
+own profile — Tervin never starts one for you, so a run that did not would exercise the
+in-process path and prove nothing — relaunches the window so it finds it, and reads the
+supervisor back out of the `environment` command before killing anything. That read is
+what stops the scenario passing for the wrong reason: a pane that was never in a daemon
+comes back replayed with the honest old line, and every assertion about a process
+surviving would still hold, because the daemon keeps it alive whether or not the window
+managed to take it back. The assertions that separate the two are the pane's identity
+across both windows, the daemon's pane count being *unchanged* rather than one higher,
+and which of the two lines is drawn under the restored output.
+
 **The restart was the one flaky thing in this suite, and this is what was done about it.**
 Two consecutive `pnpm e2e` runs on the same machine did not agree: one run in three went
 red on both restart scenarios, with the relaunched app up and indexing but its WebDriver
@@ -768,7 +813,8 @@ What the desktop lane covers here:
 | --- | --- |
 | `terminal-pane.e2e.ts` | a clean shell, and the first character of what you type |
 | `pickers.e2e.ts` | §4.5, all three pickers: Enter fills the pane and does not run |
-| `persistence.e2e.ts` | §4.2 across a relaunch; §4.3 layout, directory and the restored line |
+| `persistence.e2e.ts` | §4.2 across a relaunch; §4.3 layout, directory and the restored line; a quit with a daemon holding one pane and not another |
+| `reattach.e2e.ts` | a `SIGKILL`'d window, a daemon that kept the pane, and the line drawn under it |
 | `failure-modes.e2e.ts` | §4.8's two causable cases: a missing agent binary, a `kill -9`'d shell |
 | `permission-gate.e2e.ts` | §4.4's central claim, for an ACP agent |
 | `project-fixture.e2e.ts` | the workspace a run drives, asserted before anything else runs |
@@ -826,10 +872,23 @@ result looks right on screen is the half it cannot.*
 - [x] Layout, directories and recent output all return. *(automated: the pane comes back in
       the directory it was left in — asserted from a command's own `cwd`, not a label —
       with the output that was above it.)*
-- [x] Each pane shows *"restored from your last session; nothing above is running"*. If that
-      line is missing, that is a bug: a restored screen must never look live. *(automated,
-      and the negative control is documented: deleting the line from `TerminalPane.tsx`
-      turns `persistence.e2e.ts` red.)*
+- [x] Each pane shows *"restored from your last session; nothing above is running"* — unless
+      a daemon handed that pane's session back, in which case it says the session above it
+      is still running. If neither line is there, that is a bug: a restored screen must
+      never look live. *(automated, both ways, in one restore; and the negative control is
+      documented: swapping the two lines in `TerminalPane.tsx` turns three scenarios of
+      `persistence.e2e.ts` red.)*
+- [x] With a daemon running, a pane it still holds comes back **live** and the rest come
+      back replayed, in the same restore. *(automated twice: `reattach.e2e.ts` for a window
+      killed outright, `persistence.e2e.ts` for a clean stop with one pane the daemon held
+      and one whose shell had already ended. Neither can quit from the menu, so the ⌘Q
+      version of this and everything about a daemon failing are `MANUAL-TEST.md` §10d.)*
+- [x] With **no** daemon — the default, because Tervin never starts one — nothing changes
+      about any of the above. *(automated: `persistence.e2e.ts` runs both restarts in one
+      file, and its first one is a window that owned its own pseudo-terminals. The two
+      lines are asserted mutually exclusive per pane in the daemon restart, where both
+      appear; the no-daemon restart asserts only that the old line is there, which is the
+      whole of what that window can say.)*
 - [ ] Settings, turn restore off. It says it deleted what was saved. Relaunch gives one
       empty pane. *Manual: unwritten. The scenario would have to leave the setting off for
       whatever ran next, and the lane shares one application.*

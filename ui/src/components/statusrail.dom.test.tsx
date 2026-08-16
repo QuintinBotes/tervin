@@ -191,6 +191,7 @@ function environment(): api.ShellEnvironment {
     home: "/Users/dev",
     notices: [],
     completion: null,
+    supervisor: { kind: "window", socket: null, reason: "No daemon was asked for.", lost: null },
   };
 }
 

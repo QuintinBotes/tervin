@@ -1452,6 +1452,7 @@ describe("CommandHistory", () => {
         // "there is a driver", never "completion works" — the second is only knowable
         // once a shell has actually been asked.
         completion: null,
+        supervisor: { kind: "window", socket: null, reason: "No daemon was asked for.", lost: null },
       },
     });
     render(<CommandHistory />);

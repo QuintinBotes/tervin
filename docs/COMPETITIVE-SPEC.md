@@ -191,9 +191,11 @@ Native session persistence is still on its roadmap as of 2026.
 
 **Gaps for Tervin:**
 
-- **Detach and reattach.** A Tervin pane dies with the app. Session restore replays layout
-  and scrollback but not *processes*. tmux's whole value is that a long build survives a
-  closed laptop. **§3.8: the single largest functional gap in this document.**
+- **Detach and reattach.** Was the single largest functional gap in this document, and is
+  now the opt-in daemon in §3.8: a pane dies with the window unless you have run
+  `tervin daemon start`, and a pane that daemon still holds comes back running. What tmux
+  still has and Tervin does not is attaching from a second window — and being usable over a
+  bare `ssh` into the machine at all, which is a different thing again.
 - **Floating panes.** §3.9.
 - **Layout files as a shareable artefact.** Tervin saves a session automatically; zellij lets
   you commit `layout.kdl` to a repository. §3.10.
@@ -646,22 +648,83 @@ claiming them is impossible without replacing the renderer. Say so in the docs r
 leaving people to discover it.
 
 ### 3.8 Detach and reattach: processes that survive
-`P1, and the largest gap in this document.` tmux's entire value is that a build survives a
-closed laptop. Tervin's session restore replays layout and scrollback; the processes are gone,
-and the UI says so honestly, but honesty is not the same as capability.
+`P1, and the largest gap in this document. Stages 1 and 2 are built; stage 3 is declined.`
+tmux's entire value is that a build survives a closed laptop. Tervin's session restore
+replayed layout and scrollback and said honestly that the processes were gone — and honesty
+is not the same as capability, which is what this section was written to say.
 
-*Approach:* a small supervisor process that owns the PTYs and outlives the app, with the app
-as a client that attaches over a Unix socket. This is what tmux and zellij do, and it is a
-significant architectural change: the PTY registry moves out of `tervin-app` into a daemon,
-and `terminal-core` grows a client mode.
+*Approach, and what it turned into:* a supervisor process that owns the PTYs and outlives the
+window, with the app as a client over a Unix socket, in `crates/terminal-core/src/daemon/`
+and `crates/tervin-app/src/daemon.rs`. One thing was built differently from the sentence
+above: the registry did not *move*. `AppState::terminals` is an enum over the in-process
+registry and the daemon client with the same four calls, so a window that finds no daemon
+runs the code it always ran rather than a degraded imitation of the daemon path.
+`ARCHITECTURE.md` has the design and the constraints that survived it.
 
-*Staging:* (1) daemon owns PTYs for the current app session, with the app reattaching after a
-crash or reload. (2) Daemon survives app exit; panes reattach on next launch with live
-processes. (3) Attach from a second window or machine, which is where it starts competing with
-tmux directly.
+*Staging, and where each stage now stands:*
+- **(1) The daemon owns the PTYs and the app reattaches after a crash or a reload. Built and
+  observed.** `tests/e2e/reattach.e2e.ts` starts a real daemon, opens a pane, kills the
+  window with `SIGKILL` during a running `sleep`, relaunches, and asserts the child is the
+  same process id, that the daemon holds no *more* panes than before — a reattach rather
+  than a second pane beside the first — and that the pane says the session above it is
+  running. Underneath it, `daemon_reattach.rs` holds the replay's claims and
+  `supervisor_choice.rs` holds the window's.
+- **(2) The daemon survives a clean exit and panes come back live. Built and observed, with
+  one gap named.** `persistence.e2e.ts` quits a window with a build running in one pane and
+  a shell already ended in another, relaunches, and asserts the build is still running under
+  the reattached line while the other pane carries the old one — a mixed restore, told apart,
+  in one run. What the harness performs is a `SIGTERM` rather than ⌘Q from the menu;
+  `MANUAL-TEST.md` §10d is the box that covers the menu. The lifetime policy this stage needs
+  is built, and two thirds of it are driven against a real daemon process in
+  `daemon_lifecycle.rs`: a configurable idle timeout that only ever collects a daemon holding
+  nothing, and an explicit `tervin daemon stop` that prints what it is about to end *before*
+  it signals. The third piece is the seven-day cap that stops a forgotten daemon being
+  immortal, and it is **built but not observed** — seven days is not a length a test waits
+  for. What is asserted is the rule rather than the daemon: `ending_now` in `daemon.rs` is the
+  supervision loop's decision lifted out of the loop, and
+  `a_daemon_nobody_has_attached_to_for_a_week_stops_however_busy_its_panes_are` reads it at
+  both ticks either side of the bound and at the point where it meets the idle timeout.
+  Nothing has watched a real daemon reach it.
+- **(3) Attach from a second window or machine. Declined, and this is the decision rather
+  than a gap left open.** The transport half is real and is now asserted as such:
+  `two_clients_attached_at_once_are_fed_the_same_pane_and_the_daemon_prefers_neither` in
+  `crates/terminal-core/tests/daemon_server.rs` holds two connections on one live pane at the
+  same moment — every other multi-client test in this tree drops the first connection and
+  waits for the daemon to notice before the second attaches — and shows that both are sent
+  the same bytes and that either may type into the pane.
 
-*Honest note:* until stage 2 lands, "session restore" should keep saying plainly that processes
-are not revived. It does.
+  That test is also the reason the fan-out is not most of the work. The daemon prefers neither
+  connection, so nothing decides which window assembles the Blocks. What follows from that is
+  read out of the code rather than observed, and is written here as a deduction because nobody
+  has run two Tervin processes against one daemon and counted the rows: each process holds its
+  own `BlockBuilder` per pane and its own connection to one SQLite, so both would record the
+  same command. Inside a single process it goes wrong the other way round — `AppState::panes`
+  is keyed on the pane id alone, so a second attach replaces the first window's builder and
+  output channel and the first window goes blank. Neither of those is a design. Both are what
+  falls out of a model with one window in it, and deciding who assembles is what stage 3 has
+  to settle before any of it is drawn.
+
+  What else it needs, read out of the tree rather than estimated: **window-scoped events**,
+  because all twenty-two `emit` calls in `tervin-app` broadcast to every webview and nothing
+  uses `emit_to`; **a session snapshot per window**, because both windows would write the one
+  `SESSION_ID` workspace row; **per-window scrollback retention**, because
+  `Store::retain_scrollback` deletes every saved pane not in the caller's list, so the second
+  window's save would delete the first window's output; **more than one sink per pane** in
+  `DaemonClient`, whose `sinks` map holds exactly one and replaces it on the second attach;
+  and **a second window to open at all** — `crates/tervin-app/tauri.conf.json` declares one,
+  labelled `main`. The e2e harness drives one binary per session, so a second window built
+  today would have nothing able to assert it. A second *machine* needs more still: this socket
+  never leaves this machine, and nothing here would make it safe to.
+
+  §6 put this in "later, or never" territory by implication, `docs/v1/specs/09-daemon.md`
+  names stopping at stage 2 as an acceptable outcome, and that is the outcome. Stage 2 is
+  where the user-facing value is, and it is built.
+
+*Honest note, weakened exactly as far as the evidence goes:* "session restore" still says
+plainly that processes are not revived — for every pane that was not observed being handed
+back. The other sentence exists only where a supervisor answered for that pane, each pane
+decides on its own evidence, and Tervin never starts a daemon on your behalf, so a machine
+where nobody ran `tervin daemon start` reads exactly as it did before any of this was built.
 
 ### 3.9 Floating panes
 `P3.` A pane that overlays the tiled layout, persists across tab switches, and can be moved
@@ -955,9 +1018,10 @@ Naming these matters as much as the roadmap, because each is a plausible request
 **Now: credibility.** Linux and Windows in CI (§3.1). Read `AGENTS.md` and existing MCP
 config (§4.2). CLI completion via the shell (§3.2).
 
-**Next: the two structural gaps.** Detach and reattach (§3.8). Parallel Threads with worktree
-isolation (§4.1). These are the largest pieces of work here and the two that change what
-Tervin *is*.
+**Next: the two structural gaps.** Detach and reattach (§3.8 — built to stage 2, opt-in, with
+stage 3 declined and the reason written down there). Parallel Threads with worktree
+isolation (§4.1). These are the
+largest pieces of work here and the two that change what Tervin *is*.
 
 **Then: the differentiator.** The portable Context Bundle, both directions, with import from
 a cloud agent's PR being the part nobody else has (§4.3). Local models as real actors (§4.6).

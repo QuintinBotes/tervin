@@ -149,6 +149,146 @@ Mouse reporting itself is not decoded. Tervin tracked it for a while and nothing
 the program itself, and reports the tracking mode to the UI directly — so what the PTY
 pump carried was a second copy of an answer with no question attached.
 
+## The pane supervisor
+
+A pane used to end with the window that drew it. It can now outlive one:
+`crates/terminal-core/src/daemon/` is a supervisor that owns the pseudo-terminals and a
+client that drives them over a Unix socket, and `crates/tervin-app/src/daemon.rs` is the
+process around it — `tervin daemon start|status|stop`.
+
+It is opt-in, and the shape of the whole subsystem follows from that. **Tervin never
+starts a daemon on your behalf.** A window that finds one listening opens its panes
+through it; a window that finds none owns them itself and says which in Settings, in
+every pane it restores, and in the sentence the restore setting states in advance
+(`ui/src/lib/session.ts`). Auto-spawn was declined rather than deferred: starting a
+process that keeps a user's shells alive is a change to what their machine does after
+they close a window, and it is not a change to make for them silently.
+
+### The registry did not move; it gained a second implementation
+
+`TerminalRegistry` is still there and still opens panes in-process.
+`AppState::terminals` is a `Terminals` enum over it and `DaemonSupervisor`, with the
+same four calls, so every call site in `commands.rs` is unchanged and the fallback path
+is the same code it always was rather than a degraded imitation of the daemon path.
+
+What could not be kept identical is `spawn`'s return. The registry hands back the
+`PtySession` because the session is in this process; the daemon arm returns the
+supervisor's own observed `PaneStatus`, because a handle on this side would answer
+`is_alive()` with a guess.
+
+### The PTY is not split across the socket
+
+Everything `PERFORMANCE.md` and this document say about the pump stays true because none
+of it moved. The 6 ms/32 KiB coalescing, the 120 ms synchronized-output ceiling and the
+`tcgetattr` input gate all live inside `PtySession::spawn`, and the daemon calls that
+function unchanged. One flush becomes one frame: the benchmark finds the same median
+chunk count on both paths, which is how "the socket is not re-splitting what the pump
+coalesced" is a measurement rather than an intention.
+
+That is also why the supervisor is OS threads and a blocking `UnixListener` rather than
+an async runtime. A runtime would have had to be threaded through `PtySession`, which is
+the one place the terminal's timing lives, to gain nothing a pane's own pump thread was
+not already doing.
+
+**Terminal bytes never become JSON on this socket either.** Control is one JSON object
+per line — it always opens `{` — and terminal bytes are a binary frame carrying the
+chunk's own bytes verbatim, with the non-byte half of `PtyChunk` omitted entirely when
+there is nothing in it. `a_plain_chunk_carries_no_json_at_all` asserts that on the wire,
+so the hot path parses no JSON at all.
+
+### Disconnecting is not closing, and a client that falls behind is told
+
+A client going away removes a subscriber and does nothing else, because `impl Drop for
+PtySession` kills the child and only an explicit `Close` should do that: a reload that
+tidied up after itself would kill the build the daemon exists to keep. When a child does
+exit, the supervisor records the pane and its status before reaping, so a client
+attaching afterwards is told the pane finished rather than refused as though it had
+never existed.
+
+A subscriber's queue is bounded, and a full one is not drained quietly — the backlog is
+discarded, a refusal *naming the loss* is queued in its place, and the connection ends.
+Sending a prefix and stopping would hand a client something that looks like the whole of
+it, which is the same failure the restore banner exists to prevent, one layer down.
+
+### The replay is bytes, and there is no screen model behind it
+
+A pane that is reattached is shown what it missed: the supervisor keeps each live pane's
+most recent 256 KiB of output and replays it before any live frame, closing it with a
+control message that is the boundary. Without it, stage 1 is satisfied by a pane that is
+live and blank, which a user cannot tell from a build that has said nothing.
+
+Three constraints make that safe, and they are the same constraint three times: the
+buffer holds *whole chunks*, because every offset a `PtyChunk` carries indexes its own
+bytes; eviction is from the front, because a suffix is the only shape that cannot paint
+a screen that never existed; and a chunk that changes the alternate screen is dropped
+whole and takes the buffer with it, because `1049h` and `1049l` are only meaningful as a
+pair and a ring that evicted the enter would hand a fresh terminal a sequence that puts
+it into the alternate screen with nothing to take it out. There is no VT parser here for
+the same reason there is none anywhere else in `terminal-core`.
+
+What the replay could not carry, it says. `Replay.missing` is `Option<String>`: `None`
+is the claim that the daemon held all of it, and anything else names the bytes and the
+cause, composed from what was observed when each loss happened rather than inferred at
+attach time.
+
+### The daemon is the same binary
+
+`tervin --tervin-daemon <socket>` *is* the daemon, dispatched in `main()` before any
+window, database or Tauri context exists. This is
+[the hook client's arrangement](#the-hook-client-is-the-same-binary) and it is here for
+the same reasons: `current_exe()` is exact where a `PATH` lookup is a guess, and a second
+executable would have to be bundled into the `.app`, signed, and kept in step with the
+first. It carries more weight here than there, because this process is the one holding
+the user's running shells across an upgrade.
+
+Single instance is an `flock` on `<socket>.lock`, held for the supervisor's life and
+taken before anything is bound. That makes "is another daemon running?" a question about
+a live process rather than about a file: the kernel drops the lock however the holder
+died, so a socket left by a `kill -9` no longer looks like an incumbent. Detachment is
+`setsid` between `fork` and `exec`, and a `setsid` that fails is an error rather than
+something to carry on past — a daemon that only looks detached dies with the terminal
+that started it, which is the one thing it exists not to do.
+
+**Nothing kills a daemon to make room for a newer one.** Version skew is refused by both
+halves with a sentence naming both protocol versions and what stopping the incumbent
+would cost, and the incumbent keeps running: it is the process holding the user's
+builds, and a newer binary turning up is not a reason to lose them.
+
+### A lost connection is not an exit
+
+This is the honesty rule in the place it is easiest to break. When a daemon goes while
+panes are live, the window knows one thing — it can no longer reach them — and it does
+not know whether the children are running. So `pane://supervisor-lost` is its own event,
+`Pane.supervisorLost` its own field and the strip its own component, rather than a reuse
+of the exit path: `pane://exited` and the Disconnected strip are about a process Tervin
+watched finish, with a status it was given. The pane writes the connection's reason,
+hides its cursor, stops accepting input, and offers to look for the session again.
+Nothing anywhere says the process exited, and
+`no_pane_looks_live_after_its_supervisor_goes` asserts the recorded reason contains none
+of "exited", "exit status" or "finished".
+
+### What the daemon still does not do
+
+- **A Thread the app started is not in it.** Only pseudo-terminals moved. An agent
+  Tervin launched is a child of the window, is never written to a session snapshot, and
+  cannot be reattached to; `pty_attach` deliberately builds its pane with no thread id.
+- **Blocks resume from the reattach, and the pane says so.** Replayed bytes are never
+  fed to a fresh `BlockBuilder` — they went through one in the process that died, whose
+  Blocks are on disk — so the command someone reattached in order to watch is the one
+  that will not be captured. The line under the replay states exactly that.
+- **A second window is not built, and nothing decides who would own a pane if there
+  were one.** The supervisor does take more than one subscriber per pane —
+  `two_clients_attached_at_once_are_fed_the_same_pane_and_the_daemon_prefers_neither`
+  holds two connections on one live pane and shows both are fed it and either may type.
+  What that test also says is that the daemon prefers neither of them, so nothing
+  chooses which window's `BlockBuilder` records the command. Two windows in two
+  processes would each record it, into one database; two in one process would collide
+  instead, because `AppState::panes` is keyed on the pane id alone and the second attach
+  replaces the first's builder and channel. That rule has to be decided before a second
+  window is drawn, which is why the fan-out being finished is not the same as stage 3
+  being close. `COMPETITIVE-SPEC.md` §3.8 records the decision not to build it and what
+  it would take.
+
 ## Blocks
 
 A PTY merges stdout and stderr into one stream. There is no way to separate them
@@ -266,6 +406,11 @@ Tervin's `PreToolUse` hook is Tervin itself, invoked as `tervin --tervin-hook <s
 `main()` checks for the flag before any window or database opens. This avoids a second
 artefact to install and makes the hook's path exact: `std::env::current_exe()` rather
 than a `PATH` lookup that might resolve to something else.
+
+`--tervin-daemon` is dispatched beside it and for the same reasons; [The daemon is the
+same binary](#the-daemon-is-the-same-binary) says what changes when the process on the
+other end of that argument is one holding the user's shells rather than one answering a
+single question and exiting.
 
 ## Shell integration is injected, not requested
 

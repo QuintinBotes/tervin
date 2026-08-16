@@ -797,6 +797,31 @@ export interface UndrivableShell {
   reason: string;
 }
 
+/**
+ * Which process owns this session's pseudo-terminals — `SupervisorStatus` in Rust.
+ *
+ * Two shapes in one, and the fields are exclusive on purpose. `daemon` carries the socket
+ * a daemon actually answered a handshake on; `window` carries the reason it is this
+ * process instead, because "in-process" on its own cannot tell a Tervin that never looked
+ * for a daemon from one that found a daemon it could not speak to. Something has to be
+ * drawn for either, so neither half is optional in practice — only in the shape.
+ */
+export interface SupervisorStatus {
+  kind: "daemon" | "window";
+  /** Where the daemon was reached. Non-null exactly when `kind` is `daemon`. */
+  socket: string | null;
+  /** Why panes are owned by this window. Non-null exactly when `kind` is `window`. */
+  reason: string | null;
+  /**
+   * Why the connection to that daemon is no longer usable, once it is not.
+   *
+   * The kind stays `daemon`: a daemon still owns the panes, and what changed is that
+   * this window cannot reach it. A row that showed only the socket after this was set
+   * would be claiming a working connection.
+   */
+  lost: string | null;
+}
+
 export interface ShellEnvironment {
   shell: string | null;
   integration: IntegrationStatus[];
@@ -812,6 +837,13 @@ export interface ShellEnvironment {
    * is `ShellCompletions.support`, and that is only true of a line that was completed.
    */
   completion: UndrivableShell | null;
+  /**
+   * Who owns the pseudo-terminals behind this window's panes.
+   *
+   * A fact about the session rather than about a pane — every pane in a window has the
+   * same supervisor — which is why it arrives with the environment and not with a spawn.
+   */
+  supervisor: SupervisorStatus;
 }
 
 export interface CommandError {
@@ -966,6 +998,87 @@ export async function ptySpawn(
     );
   };
   return invoke<SpawnResponse>("pty_spawn", { request, onOutput: channel });
+}
+
+/**
+ * Where a reattached pane's replay stopped and its live stream started.
+ *
+ * Arrives on the pane's own output channel rather than as an event, and that is not
+ * an implementation detail: a Tauri channel numbers its messages and delivers them in
+ * that order, so this lands after the last replayed byte and before the first live
+ * one. Anything on a second transport could arrive in the middle of the replay, which
+ * would put the line the user reads above output it is meant to sit under.
+ */
+export interface ReplayBoundary {
+  kind: "replayed";
+  pane_id: string;
+  /** Output bytes the daemon replayed, all delivered before this arrived. */
+  bytes: number;
+  /**
+   * Why the replay is less than everything the pane wrote, if it is.
+   *
+   * The daemon's own sentence, shown as it was written. `null` is a claim — the
+   * daemon still held all of it — and the UI has nothing of its own to add either way.
+   */
+  missing: string | null;
+}
+
+export interface AttachResponse {
+  pane_id: string;
+  /**
+   * Whether the supervisor reports the child still running.
+   *
+   * `false` is an answer rather than a failure: the daemon watched this pane finish
+   * and still remembers it. Either way there is nothing to take over, and the caller
+   * starts a shell instead.
+   */
+  alive: boolean;
+}
+
+/**
+ * Take over a pane a previous Tervin process opened.
+ *
+ * `onOutput` receives what the daemon buffered, then the boundary, then whatever the
+ * pane says next — one channel, in that order. The two shapes are told apart by what
+ * arrives: terminal output is bytes and a boundary is an object, so a message that is
+ * neither an `ArrayBuffer` nor an array of numbers is the statement about the stream.
+ *
+ * Rejects when there is nothing to attach to — no daemon, or a pane it never had —
+ * and the message is the supervisor's own reason.
+ */
+export async function ptyAttach(
+  paneId: string,
+  cwd: string | null,
+  onOutput: (bytes: Uint8Array) => void,
+  onReplayed: (boundary: ReplayBoundary) => void,
+): Promise<AttachResponse> {
+  const channel = new Channel<ArrayBuffer | number[] | ReplayBoundary>();
+  channel.onmessage = (message) => {
+    if (message instanceof ArrayBuffer) {
+      onOutput(new Uint8Array(message));
+    } else if (Array.isArray(message)) {
+      onOutput(Uint8Array.from(message));
+    } else {
+      onReplayed(message);
+    }
+  };
+  return invoke<AttachResponse>("pty_attach", { paneId, cwd, onOutput: channel });
+}
+
+/**
+ * `pane://supervisor-lost`: this window can no longer reach the process holding a pane.
+ *
+ * A separate event from `pane://exited` because it is a separate fact, and the two are
+ * the opposite claims about the same screen. An exit is a child that finished, with a
+ * status Tervin watched it finish with. This is the connection to the supervisor ending
+ * — the child may still be running, somewhere this window cannot see. Nothing here
+ * carries an exit code, and there is none to carry.
+ */
+export interface SupervisorLost {
+  /** The supervisor's own id for the pane, which is what a pane matches on. */
+  pane_id: string;
+  /** Why the connection ended, in the words of whichever half noticed. */
+  reason: string;
 }
 
 export const ptyWrite = (paneId: string, data: Uint8Array) =>

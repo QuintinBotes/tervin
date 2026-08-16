@@ -4834,6 +4834,7 @@ dependencies = [
  "dirs",
  "file-index",
  "git-service",
+ "libc",
  "parking_lot",
  "rules-engine",
  "serde",

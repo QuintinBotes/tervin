@@ -190,6 +190,29 @@ interface Handles {
   renderer: RendererMode;
   backendPaneId: string | null;
   /**
+   * Why this window can no longer reach the supervisor holding this pane's session.
+   *
+   * Beside `backendPaneId` rather than replacing it, because the id is what the offer to
+   * look for that session again is made with — clearing it would throw away the only
+   * name the supervisor knows the pane by. What this does instead is stop the write
+   * paths: a keystroke sent down a connection that has ended is a rejected promise per
+   * character, and a pane that swallowed them would be taking input for a shell it
+   * cannot reach.
+   *
+   * On the handle rather than read from the store at each keystroke, for the reason
+   * `backendPaneId` is here: the input path runs per character and must not take a
+   * detour through React.
+   */
+  supervisorLost: string | null;
+  /**
+   * Ask a supervisor for this pane's session again.
+   *
+   * Held here for the reason `respawn` is: the button that calls it is outside the mount
+   * effect, and a pane that moved between tabs must reattach into the terminal it is
+   * drawn in now.
+   */
+  reattach: (() => void) | null;
+  /**
    * Start a session in this pane, for a pane whose own has ended.
    *
    * Held here rather than closed over by the mount effect for the reason `term` is:
@@ -695,8 +718,23 @@ export function currentLine(paneId: string): string | null {
  */
 export function writeToPane(paneId: string, text: string): void {
   const handles = handlesByPane.get(paneId);
-  if (!handles?.backendPaneId) return;
-  void api.ptyWrite(handles.backendPaneId, new TextEncoder().encode(text));
+  const target = handles && writableBackendId(handles);
+  if (!target) return;
+  void api.ptyWrite(target, new TextEncoder().encode(text));
+}
+
+/**
+ * The session id this pane's input may be sent to, or null when there is none to reach.
+ *
+ * One place rather than a check at each write site, because "which pane do I write to"
+ * has two answers that must never diverge: the id `pty_spawn` or `pty_attach` gave, and
+ * whether this window can still reach the process behind it. A pane whose supervisor has
+ * gone keeps the first and loses the second — the id is what its offer to look for the
+ * session again is made with — so a site that read `backendPaneId` alone would be
+ * sending keystrokes down a connection that has ended, once per character.
+ */
+function writableBackendId(handles: Handles): string | null {
+  return handles.supervisorLost ? null : handles.backendPaneId;
 }
 
 /**
@@ -795,7 +833,8 @@ function broadcastWrite(fromPaneId: string, bytes: Uint8Array): void {
   for (const handles of broadcastTargets(fromPaneId)) {
     // Present by construction — a pane with no session is not a target — and checked
     // rather than asserted, because the alternative to a check here is a `!`.
-    if (handles.backendPaneId) void api.ptyWrite(handles.backendPaneId, bytes);
+    const target = writableBackendId(handles);
+    if (target) void api.ptyWrite(target, bytes);
   }
 }
 
@@ -818,7 +857,7 @@ function broadcastTargets(fromPaneId: string): Handles[] {
   for (const id of broadcast.paneIds) {
     if (id === fromPaneId) continue;
     const handles = handlesByPane.get(id);
-    if (!handles || handles.disposed || !handles.backendPaneId) continue;
+    if (!handles || handles.disposed || !writableBackendId(handles)) continue;
     // The store rather than the handle: a pane whose shell has ended keeps its backend id
     // until it is asked for a new session, and writing into that is writing into nothing.
     if (state.panes[id]?.exited) continue;
@@ -941,22 +980,55 @@ export function pasteIntoPane(paneId: string, text: string): "sent" | "asked" | 
  * `exited` is the authority rather than the handle's `backendPaneId`: a live pane
  * given a second spawn would leave its first shell running with nothing reading it.
  *
+ * A pane whose *supervisor* went away is the second case it accepts, and it is the
+ * weaker of the two claims on purpose: nothing observed that session end, so a fresh
+ * shell here may be running beside one that is still going. The pane's own strip offers
+ * to look for that session first, and says what starting a new one leaves behind — this
+ * is the answer for someone who has read that and wants a prompt anyway.
+ *
  * Returns whether a spawn was sent, so a caller outside React can say why nothing
  * happened rather than appearing to do nothing.
  */
 export function reconnectPane(paneId: string): boolean {
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed || !handles.respawn) return false;
-  if (!useWorkspace.getState().panes[paneId]?.exited) return false;
+  const pane = useWorkspace.getState().panes[paneId];
+  if (!pane?.exited && !pane?.supervisorLost) return false;
   // The session that ended. Cleared before the spawn so `startPty`'s own guard lets
   // it through, and so a late event naming the old session is ignored rather than
   // acted on as though it were about the new one.
   handles.backendPaneId = null;
+  // And the gate on this pane's write paths, which the id it belonged to has just been
+  // dropped: the new session is reachable by construction.
+  handles.supervisorLost = null;
   // The reason belonged to that session too. A second `ssh` reaches a shell that was
   // started again and may answer differently, and carrying the sentence across would
   // have the pane describing a process that no longer exists.
   withdrawNoBlocks(paneId);
   handles.respawn();
+  return true;
+}
+
+/**
+ * Ask a supervisor whether it still has this pane's session, and take it back if so.
+ *
+ * The offer a pane makes after losing its supervisor, and the reason that loss is not
+ * reported as an exit: there are three answers and only one of them means the session is
+ * gone. A supervisor may still hold it, in which case this pane is showing a live shell
+ * again; a supervisor may be listening and have never heard of the pane, which is the
+ * session ending with the process that held it; or nothing may be listening at all,
+ * which is a supervisor to start rather than a session to mourn. The backend says which,
+ * and the pane repeats it rather than summarising.
+ *
+ * Refused for a pane that has not lost its supervisor, for the reason `reconnectPane` is
+ * refused for a pane that has not exited: a second attach on a live pane would put two
+ * streams into one terminal.
+ */
+export function reattachPane(paneId: string): boolean {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.disposed || !handles.reattach) return false;
+  if (!useWorkspace.getState().panes[paneId]?.supervisorLost) return false;
+  handles.reattach();
   return true;
 }
 
@@ -981,6 +1053,96 @@ export function serialisePane(paneId: string, lines = 2000): string | null {
 
 export function clearPane(paneId: string): void {
   handlesByPane.get(paneId)?.term.clear();
+}
+
+/**
+ * One line of pane chrome, written into the terminal rather than drawn around it.
+ *
+ * Dim rather than coloured, and bracketed by rules rather than boxed: the terminal's
+ * own text is what the user is reading, and a statement Tervin makes about it should
+ * be legible without competing with it. `\r` before the `\n` because these are written
+ * straight to xterm and not through a line discipline.
+ */
+function paneNote(text: string): string {
+  return `\x1b[2m── ${text} ──\x1b[0m\r\n`;
+}
+
+/**
+ * The line under output brought back from a saved session.
+ *
+ * Says two things and both are load-bearing. The output is from last time, and nothing
+ * that produced it is running — a restored screen is otherwise indistinguishable from a
+ * live one, and someone will believe a build is still going. It stays exactly this
+ * plain until a pane can be observed reattaching, which is what `reattachedBanner` is
+ * for: those are different facts and they must never be said in the same words.
+ */
+export function replayedBanner(): string {
+  return `\r\n${paneNote("restored from your last session; nothing above is running")}`;
+}
+
+/**
+ * The lines under output a supervisor replayed into a pane that took its session back.
+ *
+ * The opposite claim from `replayedBanner`, so it shares none of its words: the process
+ * that wrote the output above is still running, and the prompt below it is that same
+ * shell rather than a new one.
+ *
+ * The second line is the part that is easy to leave out and dishonest to leave out.
+ * Blocks are assembled in *this* process, from a builder that has just been created, so
+ * a command that was already running when Tervin restarted has no start marker for the
+ * new builder to bracket against and will not be recorded. Capture resumes at the next
+ * prompt the shell draws. Without this the pane would silently lose exactly the command
+ * a user reattached in order to watch.
+ *
+ * A shortfall in the replay is the daemon's own sentence, shown as it was written. It
+ * is between the two because it is about the output above it.
+ */
+export function reattachedBanner(boundary: api.ReplayBoundary): string {
+  return (
+    `\r\n${paneNote("reattached; the session that wrote the output above is still running")}` +
+    (boundary.missing ? paneNote(boundary.missing) : "") +
+    paneNote(
+      "Blocks resume from here; a command already under way has no start marker to bracket against",
+    )
+  );
+}
+
+/**
+ * The lines under output whose supervisor this window has stopped being able to reach.
+ *
+ * The third claim about a screen, and it shares wording with neither of the other two on
+ * purpose. `replayedBanner` says the processes above are over. `reattachedBanner` says
+ * they are running and this window has them. This one says the only thing that was
+ * actually observed: the connection ended, so nothing above is being updated any more —
+ * and the session behind it may still be running somewhere this window cannot see.
+ *
+ * That last half is why it does not say "exited" and why the pane does not offer to run
+ * the command again as its first answer. A pane that reported an exit here would be
+ * inventing a status nobody watched, and someone reading it over a build would start it
+ * a second time alongside the one still going.
+ *
+ * The cursor is hidden with it, through the terminal's own DECTCEM rather than by
+ * styling: there is no program at the other end drawing one, and a blinking cursor over
+ * a frozen screen is the single strongest thing an interface can say to claim otherwise.
+ */
+export function supervisorLostBanner(reason: string): string {
+  return (
+    `\r\n${paneNote(`the connection to this pane's supervisor ended: ${reason}`)}` +
+    paneNote(
+      "nothing above is updating; the session may still be running where this window cannot see it",
+    ) +
+    "\x1b[?25l"
+  );
+}
+
+/** What is written above a replay the pane asked for after losing its supervisor. */
+export function lookingAgainBanner(): string {
+  return `\r\n${paneNote("asking for this session again; anything the supervisor still holds is replayed below")}`;
+}
+
+/** What a pane says when the supervisor it asked could not give the session back. */
+export function notTakenBackBanner(reason: string): string {
+  return `\r\n${paneNote(`this session could not be taken back: ${reason}`)}`;
 }
 
 export function selectAllInPane(paneId: string): void {
@@ -1719,6 +1881,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
   const exitCode = useWorkspace((s) => s.panes[paneId]?.exitCode ?? null);
   const connecting = useWorkspace((s) => s.panes[paneId]?.connecting ?? false);
+  const supervisorLost = useWorkspace((s) => s.panes[paneId]?.supervisorLost ?? null);
   /**
    * What this pane's broadcast mark says, or null when this pane is not in a broadcast.
    *
@@ -1742,15 +1905,23 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     if (!broadcast?.paneIds.includes(paneId)) return null;
     let exited = 0;
     let starting = 0;
+    let lost = 0;
     for (const id of broadcast.paneIds) {
       if (s.panes[id]?.exited) exited++;
+      // Counted before "no session yet", because a pane that lost its supervisor has
+      // one and cannot be written to — and the two are different sentences, one of
+      // which resolves on its own within a frame and one of which does not.
+      else if (s.panes[id]?.supervisorLost) lost++;
       else if (!handlesByPane.get(id)?.backendPaneId) starting++;
     }
-    return describeBroadcast(broadcast.paneIds.length, exited, starting);
+    return describeBroadcast(broadcast.paneIds.length, exited, starting, lost);
   });
   const markPaneExited = useWorkspace((s) => s.markPaneExited);
   const setPaneConnecting = useWorkspace((s) => s.setPaneConnecting);
   const markPaneRunning = useWorkspace((s) => s.markPaneRunning);
+  const markPaneSupervisorLost = useWorkspace((s) => s.markPaneSupervisorLost);
+  const supervisorChanged = useWorkspace((s) => s.supervisorChanged);
+  const setPaneBackend = useWorkspace((s) => s.setPaneBackend);
   const markPaneBell = useWorkspace((s) => s.markPaneBell);
   const setPaneCwd = useWorkspace((s) => s.setPaneCwd);
   const setPaneTitle = useWorkspace((s) => s.setPaneTitle);
@@ -2008,6 +2179,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         noBlocksReason: null,
         renderer: attached,
         backendPaneId: null,
+        supervisorLost: null,
+        reattach: null,
         respawn: null,
         started: false,
         disposed: false,
@@ -2239,12 +2412,128 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         term.write(saved);
         // Said plainly, because a restored screen is indistinguishable from a live one
         // and someone could otherwise believe a command is still running.
-        term.write(
-          "\r\n\x1b[2m── restored from your last session; nothing above is running ──\x1b[0m\r\n",
-        );
+        term.write(replayedBanner());
       } catch {
         // A pane with no history is the normal case, not a failure worth a notice.
       }
+    };
+
+    /**
+     * Take back the session this pane was running, if a supervisor still has it.
+     *
+     * Resolves to whether this pane is now showing a session it did not start. That is
+     * the only question the caller has: everything a reattach differs in — no saved
+     * history is replayed, no line claims nothing is running — follows from it.
+     *
+     * Every route to `false` here is a pane with nothing to take over, and they are
+     * different facts rather than one: no id was saved, no daemon is listening, the
+     * daemon has never heard of the id, or it watched that pane finish. None of them
+     * is an error to show — a fresh shell in a restored pane is the ordinary outcome
+     * and has its own honest line — so the reason is logged rather than raised.
+     */
+    const attachPty = async (): Promise<boolean> => {
+      const pane = useWorkspace.getState().panes[paneId];
+      const attachId = pane?.attachId;
+      if (!attachId || handles.disposed || handles.backendPaneId) return false;
+      return takeBackSession(attachId);
+    };
+
+    /**
+     * Ask a supervisor for `sessionId` and stream this pane from wherever it is.
+     *
+     * One route for both moments a pane asks: at mount, for a session a saved snapshot
+     * recorded, and from the pane's own strip, for a session this window lost sight of
+     * mid-run. They differ in what the caller does with the answer and in nothing else,
+     * and two copies of this would be free to disagree about the one thing that matters
+     * — whether a pane showing a replay is showing something live.
+     */
+    const takeBackSession = async (sessionId: string): Promise<boolean> => {
+      const pane = useWorkspace.getState().panes[paneId];
+      // Whether this is the mid-session offer rather than a restore at launch. Read
+      // before the round trip, because taking the session back is what clears it.
+      const wasLost = Boolean(pane?.supervisorLost);
+      try {
+        const response = await api.ptyAttach(
+          sessionId,
+          pane?.cwd ?? cwd ?? null,
+          (bytes) => {
+            if (!handles.disposed) term.write(bytes);
+          },
+          // The boundary, on the same channel as the bytes and therefore after all of
+          // them. This is the only line the user gets that says which half of the
+          // screen is history, so it is written where the daemon says the history
+          // stopped rather than wherever this promise happened to resolve.
+          (boundary) => {
+            if (!handles.disposed) term.write(reattachedBanner(boundary));
+          },
+        );
+        if (handles.disposed) return false;
+        if (!response.alive) {
+          // The daemon remembers this pane and remembers it finishing. Nothing to
+          // take over, and the restored history plus its own line is the honest
+          // rendering of that.
+          reportNotTakenBack(
+            "the supervisor still remembers this session and watched it finish",
+          );
+          return false;
+        }
+        handles.backendPaneId = response.pane_id;
+        // The gate on this pane's write paths comes off here and nowhere else: a pane
+        // is writable exactly when this window has a connection carrying it, which is
+        // what an attach that answered proves.
+        handles.supervisorLost = null;
+        // The size this window is drawing the pane at, which the child has never been
+        // told. `pty_spawn` carries `cols` and `rows`; an attach carries neither, because
+        // the pane already exists and the supervisor has been holding it at whatever the
+        // *previous* window set. Nothing else closes that gap: `term.onResize` is the
+        // only other caller of `ptyResize`, it is gated on a backend id this line has
+        // just produced, and the fit that would have fired it ran before the attach was
+        // even sent. So a session handed back into a narrower window, a different
+        // display, or a changed font size keeps redrawing at a width that is not there —
+        // long lines wrap in the wrong column and `vim` paints a screen of the wrong
+        // shape until the user drags the window. Sent unconditionally: this side does
+        // not know what the last window asked for, and a resize to the size it already
+        // has costs one `ioctl` and no redraw.
+        void api.ptyResize(response.pane_id, term.cols, term.rows);
+        // The cursor `supervisorLostBanner` hid. The shell about to redraw would put
+        // one back on its own in most cases, but "most" is not a claim to leave a
+        // reattached pane resting on.
+        term.write("\x1b[?25h");
+        setPaneBackend(paneId, response.pane_id);
+        markPaneRunning(paneId);
+        return true;
+      } catch (e) {
+        void api.uiLog("info", `pane ${paneId} could not be reattached: ${String(e)}`);
+        reportNotTakenBack(String(e));
+        return false;
+      } finally {
+        // The other edge of the loss, and it is asked on every outcome rather than only
+        // on the one that worked. `Terminals::attach` reconnects the client that
+        // `SupervisorStatus.lost` is read from before it asks anything, so a supervisor
+        // that answered at all — even to say it has never heard of this pane — is one
+        // this window can reach again, and the row saying "unreachable" is now the
+        // stale one. Which errors mean that is not a judgement to make here: Rust holds
+        // the connection and is asked. Skipped for a restore at launch, where the
+        // bootstrap read is already the current answer.
+        if (wasLost && !handles.disposed) supervisorChanged();
+      }
+    };
+
+    /**
+     * What a pane that asked for its session back and did not get it is told.
+     *
+     * Only for a pane that had one to lose. At mount this path is the ordinary case —
+     * a snapshot from a window that owned its own panes, a daemon that has since been
+     * stopped — and the pane already says the right thing about it through
+     * `replayedBanner`, so a second sentence would be noise. After a disconnection it
+     * is the answer to a question the user asked by pressing a button, and the reason
+     * replaces the one on the strip so the offer stops repeating a stale account.
+     */
+    const reportNotTakenBack = (reason: string) => {
+      if (handles.disposed || !handles.supervisorLost) return;
+      term.write(notTakenBackBanner(reason));
+      handles.supervisorLost = reason;
+      markPaneSupervisorLost(paneId, reason);
     };
 
     /**
@@ -2269,8 +2558,16 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // Said in the terminal as well as in the banner. The scrollback above belongs
         // to a session that has ended, and nothing on screen would otherwise mark
         // where the old one stopped and the new one began.
+        //
+        // Two wordings, because a pane reaching here after losing its supervisor has not
+        // watched anything end. "The one above has ended" would be exactly the invented
+        // observation this whole path exists to avoid, written into the terminal where it
+        // outlives every strip and banner around it.
         term.writeln(
-          "\r\n\x1b[90m[starting a new session — the one above has ended and is not resumed]\x1b[0m",
+          pane?.supervisorLost
+            ? "\r\n\x1b[90m[starting a new session — whatever was running above is not " +
+                "resumed, and may still be running where this window cannot see it]\x1b[0m"
+            : "\r\n\x1b[90m[starting a new session — the one above has ended and is not resumed]\x1b[0m",
         );
       }
 
@@ -2292,10 +2589,18 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       )
       .then((response) => {
         handles.backendPaneId = response.pane_id;
+        // The same id, in the one place a session snapshot can read it. The handle is
+        // where the keystroke path reads it from and must stay; this copy is what
+        // makes the pane findable again by the process that comes after this one.
+        setPaneBackend(paneId, response.pane_id);
         // A session is running here again, so the pane stops reporting the exit it
         // was showing. A no-op on a first spawn, which is why it is safe to do here
         // rather than only on the reconnect path.
         markPaneRunning(paneId);
+        // Starting a new session is the other way a lost connection comes back:
+        // `Terminals::spawn` reconnects before it spawns, so a daemon that answered
+        // here is one this window can reach again. Same reason as the attach path.
+        if (pane?.supervisorLost) supervisorChanged();
         // Integration is injected automatically, so this only fires when it
         // genuinely could not be — and then it says why.
         if (!response.integration_installed) {
@@ -2334,6 +2639,16 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // Reassigned on every mount, so a pane that moved between tabs reconnects into
     // the terminal it is drawn in now.
     handles.respawn = () => startPty(true);
+    handles.reattach = () => {
+      const sessionId = handles.backendPaneId;
+      if (!sessionId) return;
+      // Written before the request goes out, so the replay that follows arrives under a
+      // line saying it is one. Without it the supervisor's buffer would print a second
+      // copy of output already on this screen with nothing to mark where the repeat
+      // began.
+      term.write(lookingAgainBanner());
+      void takeBackSession(sessionId);
+    };
 
     /**
      * Bring the pane up: history first, then the shell.
@@ -2360,9 +2675,17 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const startPane = () => {
       if (handles.disposed || handles.started) return;
       handles.started = true;
-      // The shell is not made to wait on a database read completing successfully,
-      // because a slow restore must not delay a usable prompt.
-      void restoreScrollback().finally(startPty);
+      // The attach comes first, and it decides whether the rest happens at all. A
+      // pane that took its old session back has its history from the supervisor —
+      // the bytes that session actually wrote, ending where the daemon says they do
+      // — so replaying a saved copy on top would print an overlapping second version
+      // of it under a line saying nothing above is running.
+      void attachPty().then((attached) => {
+        if (attached || handles.disposed) return;
+        // The shell is not made to wait on a database read completing successfully,
+        // because a slow restore must not delay a usable prompt.
+        return restoreScrollback().finally(startPty);
+      });
     };
 
     // Two frames: one for the browser to lay the flex tree out, one for xterm to
@@ -2530,8 +2853,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const typed = handles.userInput && !handles.pointerGesture;
       handles.userInput = false;
       const bytes = new TextEncoder().encode(data);
-      if (handles.backendPaneId) {
-        void api.ptyWrite(handles.backendPaneId, bytes);
+      const target = writableBackendId(handles);
+      if (target) {
+        void api.ptyWrite(target, bytes);
       }
       if (typed) broadcastWrite(paneId, bytes);
     });
@@ -2542,13 +2866,15 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const binarySub = term.onBinary((data) => {
       const bytes = new Uint8Array(data.length);
       for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i) & 0xff;
-      if (handles.backendPaneId) {
-        void api.ptyWrite(handles.backendPaneId, bytes);
+      const target = writableBackendId(handles);
+      if (target) {
+        void api.ptyWrite(target, bytes);
       }
     });
 
     const resizeSub = term.onResize(({ cols, rows }) => {
-      if (handles.backendPaneId) void api.ptyResize(handles.backendPaneId, cols, rows);
+      const target = writableBackendId(handles);
+      if (target) void api.ptyResize(target, cols, rows);
     });
 
     // ResizeObserver rather than a window listener: a pane also changes size
@@ -2827,6 +3153,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       (payload) => {
         if (payload.paneId !== handles.backendPaneId) return;
         markPaneExited(paneId, payload.exitCode);
+        // The supervisor's id goes with the session it named. A snapshot that kept it
+        // would send the next launch to ask a daemon about a pane it has finished
+        // with, and the answer would be a refusal in place of a restored shell.
+        setPaneBackend(paneId, null);
         // The backend closes an open Block through `on_session_end`, so `block://finished`
         // is on its way — but a shell killed from outside can lose the race, and a pane
         // whose Block never opened has nothing coming at all. Either way the command in
@@ -2837,6 +3167,42 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           `\r\n\x1b[90m[process exited${
             payload.exitCode === null ? "" : ` with status ${payload.exitCode}`
           }]\x1b[0m`,
+        );
+      },
+    );
+
+    // The other way a pane stops producing output, and the one that is not an ending.
+    //
+    // Everything below is the mirror of the exit handler above, and every difference is
+    // deliberate. The supervisor id is *kept*, because it is what the offer to look for
+    // the session again is made with. Nothing is written about a status, because none
+    // was observed. And the running Blocks are cleared for the same reason they are on
+    // an exit — this window will see no more of them either way, and a rail that went on
+    // showing a command as running here would be reporting on a stream it stopped
+    // receiving.
+    const supervisorUnlisten = api.on<api.SupervisorLost>(
+      "pane://supervisor-lost",
+      (payload) => {
+        if (handles.disposed || payload.pane_id !== handles.backendPaneId) return;
+        // The write gate, before anything else: the pane may already be holding
+        // keystrokes from a user who has not read the banner yet.
+        handles.supervisorLost = payload.reason;
+        markPaneSupervisorLost(paneId, payload.reason);
+        clearRunningBlocks(paneId);
+        term.write(supervisorLostBanner(payload.reason));
+        // And the window's own account of who owns the panes, which Settings draws from
+        // a snapshot rather than from this event. Without it that row keeps its green
+        // dot and its bare socket — a working connection claimed a few pixels away from
+        // the pane saying the connection has gone. Serialised in the store, so a
+        // supervisor holding six panes does not make six overlapping reads.
+        supervisorChanged();
+        // One sentence for the window, not one per pane. `pushNotice` drops a duplicate,
+        // so a supervisor holding six panes raises this once — the reason is identical
+        // across them, because it is the connection that ended rather than any pane.
+        pushNotice(
+          `Lost the connection to the pane supervisor: ${payload.reason} Each pane it was ` +
+            `holding says so and offers to look for its session again; nothing was reported ` +
+            `as exited, because nothing was observed exiting.`,
         );
       },
     );
@@ -2911,6 +3277,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       void clipboardUnlisten.then((un) => un());
       void clipboardReadUnlisten.then((un) => un());
       void exitUnlisten.then((un) => un());
+      void supervisorUnlisten.then((un) => un());
 
       if (moving) {
         // Nothing below runs, and each line of it is a reason the naive version of this
@@ -3165,7 +3532,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         on the same edge, and a pane whose session has ended has one thing worth saying
         and it is not how far up the output you are.
       */}
-      {behind > 0 && !scrollbackView && !(remote && (exited || connecting)) && (
+      {behind > 0 && !scrollbackView && !supervisorLost && !(remote && (exited || connecting)) && (
         <BehindStrip
           behind={behind}
           onJump={() => {
@@ -3186,12 +3553,27 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         drops is a different event, and the difference is that the thing at the other
         end is gone rather than finished.
       */}
-      {remote && (exited || connecting) && (
+      {remote && !supervisorLost && (exited || connecting) && (
         <ConnectionStrip
           connecting={connecting}
           exitCode={exitCode}
           command={[program, ...(paneArgs ?? [])].filter(Boolean).join(" ")}
           onReconnect={() => reconnectPane(paneId)}
+        />
+      )}
+
+      {/*
+        For any pane, local or remote, because losing a supervisor is not about what the
+        pane was opened to run. It takes precedence over the strip above: a pane cannot
+        both have watched its command exit and have lost sight of it, and the sentence
+        that claims an exit is the wrong one whenever this is set.
+      */}
+      {supervisorLost && (
+        <SupervisorLostStrip
+          reason={supervisorLost}
+          connecting={connecting}
+          onReattach={() => reattachPane(paneId)}
+          onNewSession={() => reconnectPane(paneId)}
         />
       )}
 
@@ -3529,6 +3911,88 @@ function ConnectionStrip({
         <button className="btn btn-sm" onClick={onReconnect}>
           Reconnect
         </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What a pane says when this window can no longer reach the process holding it.
+ *
+ * Deliberately not `ConnectionStrip`, and none of its words. That one reports an exit —
+ * a process that finished, with a status Tervin watched it finish with — and offers to
+ * run the command again. Neither is true here: nothing was observed exiting, and the
+ * first thing to try is not a second copy of the command but finding out whether the
+ * first is still going.
+ *
+ * So there are two actions and the order is the argument. **Reattach** asks a supervisor
+ * whether it still has this session; the answer is a fact, and all three of its possible
+ * answers are useful. **New session** is the same thing `ConnectionStrip` offers, kept
+ * second and worded so nobody presses it thinking it recovers anything — a pane whose
+ * supervisor is merely unreachable may have a shell in it still, and starting another
+ * puts two builds in one directory.
+ *
+ * Amber rather than red, and no animation: this is a state that can last minutes while
+ * somebody starts a daemon in another window, and a pane that pulsed at them the whole
+ * time would be a pane they learn to stop reading.
+ */
+function SupervisorLostStrip({
+  reason,
+  connecting,
+  onReattach,
+  onNewSession,
+}: {
+  reason: string;
+  connecting: boolean;
+  onReattach: () => void;
+  onNewSession: () => void;
+}) {
+  return (
+    <div
+      className="row"
+      data-testid="supervisor-lost"
+      // The same geometry as `ConnectionStrip`: along the bottom, over the output rather
+      // than pushing it, because the terminal's row count is what the shell was told.
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 6,
+        gap: "var(--sp-4)",
+        padding: "var(--sp-3) var(--sp-4)",
+        background: "var(--tervin-bg)",
+        borderTop: "1px solid var(--tervin-line)",
+      }}
+      role="status"
+    >
+      <span className={connecting ? "dot" : "dot dot-amber"} aria-hidden="true" />
+      <div className="col grow" style={{ gap: 1, minWidth: 0 }}>
+        <span style={{ fontSize: "var(--text-control)" }}>
+          {connecting ? "Starting a new session" : "Supervisor unreachable"}
+        </span>
+        <span className="meta" style={{ textWrap: "pretty" }}>
+          {connecting
+            ? "Whatever was running here is not resumed, and may still be running where " +
+              "this window cannot see it."
+            : `${reason} Nothing above is updating. The session may still be running where ` +
+              "this window cannot see it, so it is not reported as exited. Reattach asks a " +
+              "supervisor for it again; New session starts a fresh shell here and leaves " +
+              "whatever was running where it is."}
+        </span>
+      </div>
+      {/* Withdrawn rather than disabled while a spawn is in flight. A greyed button with
+          nothing beside it to say why is the silent dead end DESIGN.md rejects, and the
+          line above has already changed to say what is happening. */}
+      {!connecting && (
+        <>
+          <button className="btn btn-sm" onClick={onReattach}>
+            Reattach
+          </button>
+          <button className="btn btn-sm" onClick={onNewSession}>
+            New session
+          </button>
+        </>
       )}
     </div>
   );

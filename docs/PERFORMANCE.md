@@ -6,6 +6,7 @@ reproduce with:
 
 ```sh
 cargo bench -p terminal-core --bench osc_scan
+cargo bench -p terminal-core --bench pty_throughput
 cargo bench -p block-engine  --bench trigger_scan
 cargo bench -p file-index    --bench fuzzy_match
 cargo bench -p rules-engine  --bench classify
@@ -63,6 +64,71 @@ where the marker-splitting bug lived. The carry-over is cheap as well as correct
 Marker-dense output is ~3× slower per byte than plain text because each sequence is
 parsed rather than skipped. It is also the rarest shape: a few hundred bytes per
 prompt.
+
+## The daemon socket
+
+**In use when you have started one.** A window that finds a daemon listening opens every
+pane through it; a window that finds none opens them itself, and Tervin never starts a
+daemon on your behalf — so which of these two rows you are paying for is a decision you
+made at a prompt. The measurement was taken *before* the switch, because spec 09.2 asks
+for it before, so the design was judged on a number rather than defended after the fact.
+
+| Where the PTY lives | Throughput |
+| --- | --- |
+| In this process, sink on its pump | **145 MiB/s** |
+| In the supervisor, every byte across a Unix socket | **126 MiB/s** |
+
+**The daemon path runs at 0.85 of the in-process path — about 15% slower — and that
+ratio stayed between 0.82 and 0.97 across eleven runs of the benchmark.** It is not the
+two figures above divided: the ratio is taken inside each round, where both paths ran
+back to back, and the median of those is reported. The absolute figures were taken on
+an Apple M1 Max laptop that was *not* idle — load average around 8, from other work on
+the same machine — so they are a floor rather than a best case. The ratio is the
+durable half, as everywhere else in this document.
+
+It is `cargo bench`, but it is not criterion, and `benches/pty_throughput.rs` says why:
+criterion times a closure it can run thousands of times, and what is timed here is one
+real `cat` draining one real pty, where forking the process costs a large fraction of
+the transfer and cannot be lifted out of the closure. 32 MiB of plain build output,
+nine rounds, each running both paths back to back so a machine that stalls for a second
+stalls both of them, and timed from the first byte reaching the sink to the last so the
+fork is not counted as transfer.
+
+Two things it pins down past the headline. **The chunk count is identical on both
+paths** — a median of 1025 flushes for the whole payload — so the socket is not
+re-splitting what the pump coalesced: the 6 ms/32 KiB batching happens once, in the
+daemon, and one flush becomes one frame. And **the payload arrives whole**, which one
+round of each path is spent checking byte for byte rather than timing, because a client
+that falls further behind than the supervisor's 8 MiB backlog cap is disconnected on
+purpose and a throughput taken over a truncated stream would be a fiction.
+
+That check is made on the content and not on the byte count, for a reason worth
+recording. The line discipline inserts a number of carriage returns that varies run to
+run — around 560 beyond the one per newline `ONLCR` accounts for, moving by a dozen or
+two between otherwise identical runs, on both paths alike. The payload's own bytes
+never vary: take the carriage returns back out and the file is there exactly, every
+time. An equality check on the total would therefore be asserting something about macOS
+rather than about Tervin, and it would almost never pass. Across sixteen transfers in a
+single instrumented run the total took nine different values spanning 17 bytes, while
+the newline count was 480,937 on every one of them, and so was the count of the letter
+that starts every line. The first version of this benchmark did compare totals, and it
+stopped on its first round.
+
+**What a daemon holds is bounded rather than measured**, and the difference is worth
+stating: these are caps read out of `daemon/server.rs`, not a footprint anybody has put a
+number on. Each live pane keeps its most recent 256 KiB of output as whole chunks, which
+is what a window reattaching is shown; each connected client has 8 MiB of queue before it
+is disconnected with the loss named; and 256 pane exits are remembered so a later attach
+is told the pane finished, which is the one structure that would otherwise grow with
+uptime. A daemon holding eight panes for a week is therefore a few megabytes of buffer
+plus whatever the shells themselves cost, and nothing in that grows with how long it has
+been running. Nobody has measured the resident size of a long-lived daemon.
+
+Finally, read this against [OSC scanning](#osc-scanning) above. 145 MiB/s is what a pty
+on this machine actually delivers, against a scanner that walks plain output at
+1.24 GiB/s. That is the measurement behind the claim in that section that the scanner
+is not the constraint: the line discipline is, by roughly a factor of nine, and the
+socket does not change which of the two is the bottleneck.
 
 ## Trigger matching
 

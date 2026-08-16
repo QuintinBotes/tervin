@@ -20,6 +20,8 @@
     )
 )]
 
+mod daemon;
+
 fn main() {
     // Hook mode, checked before anything else.
     //
@@ -31,6 +33,21 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(socket) = agent_runtime::claude::hooks::hook_socket_from_args(&args) {
         std::process::exit(agent_runtime::claude::hooks::run_hook_client(&socket));
+    }
+
+    // Daemon mode, for the same reasons and in the same place. This process owns the
+    // pseudo-terminals and outlives the app, so it must reach `serve` without opening a
+    // window, a database or a Tauri context — each of which would be a second copy of
+    // state that already has an owner.
+    if let Some(code) = daemon::serve_from_args(&args) {
+        std::process::exit(code);
+    }
+
+    // `tervin daemon start|status|stop`. Handled before the app starts because none of
+    // them wants a window, and answered here rather than fallen through because a
+    // mistyped subcommand opening the workspace is not what was asked for.
+    if let Some(code) = daemon::run_subcommand(&args) {
+        std::process::exit(code);
     }
 
     if let Err(e) = tervin_app::run() {

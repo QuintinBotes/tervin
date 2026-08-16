@@ -21,6 +21,7 @@ import {
 import { ProjectInstructions } from "./ProjectInstructions";
 import { Triggers } from "./Triggers";
 import { PASTE_HISTORY_CAP } from "../lib/pasteboard";
+import { restoreClaim } from "../lib/session";
 // The tier vocabulary is shared with the inspector's meta line, which draws the rung
 // without the name — one table rather than two that can disagree about which runtime
 // sits on which rung.
@@ -589,9 +590,19 @@ function AppearanceSection() {
 
       <RendererField />
 
+      {/* What this promises depends on who owns the pseudo-terminals, which is why the
+          sentence is chosen rather than written here. A window that owns its own loses
+          them on exit; a window whose panes are in a daemon can ask for them back. The
+          second wording is only reachable because a daemon answered a handshake — a
+          capability upgraded by evidence, never by configuration — and it still refuses
+          to say how the restore will go, because that is settled pane by pane at the
+          next launch. See `restoreClaim`. */}
       <Field
         label="Reopen last session"
-        hint="Tabs, splits, each pane's directory and its recent output come back on launch. The processes do not — they exited with the app — so each pane starts a fresh shell below its old output, and says so. Recent output is held in the same local database as Blocks, ages out on the same retention window, and is deleted as soon as this is switched off."
+        // Chained through `supervisor` as well as `environment`: this reads a value that
+        // crossed IPC, and the weaker claim is the right answer to a shape that did not
+        // carry one — the same reason `null` means the window's wording below.
+        hint={restoreClaim(s.environment?.supervisor?.kind ?? null)}
       >
         <Toggle
           checked={a.restoreSession}
@@ -1699,6 +1710,54 @@ function ShellSection() {
             <span style={{ width: 96, flex: "none" }}>Completion</span>
             <span className="meta grow selectable">
               {env.completion.shell} — {env.completion.reason}
+            </span>
+          </div>
+        )}
+      </Field>
+
+      {/* Who owns the pseudo-terminals, stated because the answer changes what closing
+          this window costs. A row rather than a control: nothing here is settable from
+          Settings — a daemon is started with `tervin daemon start`, and the app uses one
+          if it is listening when Tervin launches.
+
+          Both halves are drawn from what the backend observed. The daemon line names the
+          socket a handshake actually completed on; the window line carries the backend's
+          own reason, because "this window" alone cannot tell a Tervin that never looked
+          for a daemon from one that found a daemon it could not speak to.
+
+          A third state, and it is the one this row must not round off: a daemon that was
+          reached and has since gone. The kind is still `daemon` — a daemon owns those
+          panes and this window does not — so showing the socket alone would be claiming
+          a connection that has ended. The reason replaces it and the dot stops being
+          green. */}
+      <Field
+        label="Pane supervisor"
+        hint="Which process owns the pseudo-terminals behind your panes. This window owns them unless a daemon is already listening when Tervin starts; Tervin never starts one itself. A daemon keeps panes running past a window that crashes or reloads, and the next window takes them back: what the daemon still held is replayed above a line saying the session is live, and a pane it could not hand back carries the old line saying nothing above it is running. Each pane says which of the two it is, so a restore where some came back and some did not is not one claim about all of them. If a daemon stops while Tervin is open, each pane it held says the connection went and offers to look for the session again; Tervin does not report those panes as exited, because nothing observed them exit. `tervin daemon status` lists what one is holding."
+      >
+        {env?.supervisor && (
+          <div
+            className="row"
+            data-testid="pane-supervisor"
+            style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
+          >
+            <span
+              className={`dot ${
+                env.supervisor.kind === "daemon" && !env.supervisor.lost
+                  ? "dot-green"
+                  : env.supervisor.lost
+                    ? "dot-amber"
+                    : "dot-muted"
+              }`}
+            />
+            <span style={{ width: 96, flex: "none" }}>
+              {env.supervisor.kind === "daemon" ? "Daemon" : "This window"}
+            </span>
+            <span className="meta grow selectable">
+              {env.supervisor.kind !== "daemon"
+                ? env.supervisor.reason
+                : env.supervisor.lost
+                  ? `${env.supervisor.socket} — unreachable: ${env.supervisor.lost}`
+                  : env.supervisor.socket}
             </span>
           </div>
         )}

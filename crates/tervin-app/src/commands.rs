@@ -122,6 +122,15 @@
 //!   `Container`, which decides whether the far side's shell starts as a login shell.
 //!   It is named here because the audit scans parameters by name and `destination` is
 //!   now one of them, which is the price of catching an export that took only one.
+//! - [`pty_attach`] — `cwd` is what the pane's new `BlockBuilder` records as the
+//!   directory its Blocks ran in, and whose last component becomes the project label.
+//!   Nothing is opened and nothing is joined onto it. The shell being taken over chose
+//!   its own directory before this process existed and keeps it either way; this is
+//!   only what the window remembers of it, which is why it is a label and not a
+//!   location. A wrong value mislabels Blocks in the rail and reaches no file. It is
+//!   deliberately not confined for the same reason [`pty_spawn`]'s `cwd` is not — a
+//!   pane the daemon is holding open somewhere outside the project is exactly the pane
+//!   worth taking back.
 //! - [`scrollback_save`] — `cwd` is stored as a column.
 //! - [`forget_directory`] — deletes the row with that key.
 //! - [`recent_directories`] — takes a query, not a path. It does stat the paths it
@@ -193,6 +202,7 @@ use rules_engine::{
 use serde::{Deserialize, Serialize};
 use shell_integration::{HelpParsing, IntegrationStatus, Shell, ShellAliases};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, State};
@@ -390,50 +400,18 @@ pub async fn pty_spawn(
         PaneState {
             builder,
             thread_id: request.thread_id.clone().map(ThreadId::from_external),
+            supervisor_lost: None,
         },
     );
 
-    let sink_state = state.inner().clone();
-    let sink_app = app.clone();
-    let sink = Arc::new(move |event: PtyEvent| match event {
-        PtyEvent::Chunk(chunk) => {
-            // Bytes to the renderer first: nothing else may delay drawing.
-            let _ = on_output.send(InvokeResponseBody::Raw(chunk.bytes.clone()));
-
-            // Colour-scheme handling before the Block engine, because it is not a Block
-            // concern: it is the terminal answering a question the program asked.
-            answer_color_scheme(&sink_state, &chunk);
-
-            // `133;B` is deliberately *not* announced here. It says the shell has drawn
-            // a prompt and is reading, and what the UI wants from it is a column — which
-            // only means anything at the point in the byte stream where the marker sits.
-            // An event travels on a different transport from the bytes, so it cannot be
-            // ordered against them, and the pane component ended up waiting for xterm's
-            // whole write queue to drain instead: a column past any type-ahead the same
-            // chunk carried. `TerminalPane.tsx` reads the marker out of the stream with
-            // an OSC handler, which is why the bytes above go to the renderer verbatim.
-
-            let events = match sink_state.panes.write().get_mut(&chunk.pane_id) {
-                Some(pane) => pane.builder.consume(&chunk),
-                None => Vec::new(),
-            };
-            handle_block_events(&sink_state, &sink_app, events);
-        }
-        PtyEvent::Exited { pane_id, exit_code } => {
-            let events = match sink_state.panes.write().get_mut(&pane_id) {
-                Some(pane) => pane.builder.on_session_end(exit_code),
-                None => Vec::new(),
-            };
-            handle_block_events(&sink_state, &sink_app, events);
-            // The Threads stay on disk — the conversation happened. Only the live
-            // session mapping goes, so a new agent in a reused pane id starts clean.
-            sink_state.pane_agents.forget_pane(&pane_id);
-            let _ = sink_app.emit(
-                "pane://exited",
-                serde_json::json!({ "paneId": pane_id.as_str(), "exitCode": exit_code }),
-            );
-        }
-    });
+    // Live from its first byte: everything this pane will ever say is said by a child
+    // this process started, so there is no replay for the gate below to hold back.
+    let sink = pane_sink(
+        state.inner().clone(),
+        app.clone(),
+        on_output,
+        Arc::new(AtomicBool::new(true)),
+    );
 
     state
         .terminals
@@ -446,6 +424,279 @@ pub async fn pty_spawn(
         integration_installed: integration_active,
         integration_note,
     })
+}
+
+/// Where a pane's events go: the renderer, the Block engine, and the window.
+///
+/// One closure for both ways a pane arrives, because the two must behave identically
+/// once the bytes are flowing — a second copy would be free to disagree about, say,
+/// whether a colour-scheme query is answered, and the disagreement would only show up
+/// in a reattached pane.
+///
+/// `live` is the one difference, and it is what a reattach needs. A pane taken over
+/// from a daemon is sent what the daemon buffered before it is sent anything current,
+/// and those bytes have already been through a `BlockBuilder` — in the process that
+/// has since died, whose Blocks are on disk. Feeding them through again would record
+/// every command in the replay a second time, and answering a colour-scheme query out
+/// of it would write a reply to a question asked before Tervin restarted. So until the
+/// boundary arrives the bytes are drawn and nothing else. `pty_spawn` passes a flag
+/// that starts true, which costs it one relaxed load per flush.
+fn pane_sink(
+    state: Arc<AppState>,
+    app: AppHandle,
+    on_output: Channel<InvokeResponseBody>,
+    live: Arc<AtomicBool>,
+) -> Arc<dyn Fn(PtyEvent) + Send + Sync> {
+    Arc::new(move |event: PtyEvent| match event {
+        PtyEvent::Chunk(chunk) => {
+            // Bytes to the renderer first: nothing else may delay drawing. Replayed
+            // output goes here too — it is what the pane looked like, and the user is
+            // owed the screen they left behind.
+            let _ = on_output.send(InvokeResponseBody::Raw(chunk.bytes.clone()));
+
+            if !live.load(Ordering::Acquire) {
+                return;
+            }
+
+            // Colour-scheme handling before the Block engine, because it is not a Block
+            // concern: it is the terminal answering a question the program asked.
+            answer_color_scheme(&state, &chunk);
+
+            // `133;B` is deliberately *not* announced here. It says the shell has drawn
+            // a prompt and is reading, and what the UI wants from it is a column — which
+            // only means anything at the point in the byte stream where the marker sits.
+            // An event travels on a different transport from the bytes, so it cannot be
+            // ordered against them, and the pane component ended up waiting for xterm's
+            // whole write queue to drain instead: a column past any type-ahead the same
+            // chunk carried. `TerminalPane.tsx` reads the marker out of the stream with
+            // an OSC handler, which is why the bytes above go to the renderer verbatim.
+
+            let events = match state.panes.write().get_mut(&chunk.pane_id) {
+                Some(pane) => pane.builder.consume(&chunk),
+                None => Vec::new(),
+            };
+            handle_block_events(&state, &app, events);
+        }
+        PtyEvent::Exited { pane_id, exit_code } => {
+            let events = match state.panes.write().get_mut(&pane_id) {
+                Some(pane) => pane.builder.on_session_end(exit_code),
+                None => Vec::new(),
+            };
+            handle_block_events(&state, &app, events);
+            // The Threads stay on disk — the conversation happened. Only the live
+            // session mapping goes, so a new agent in a reused pane id starts clean.
+            state.pane_agents.forget_pane(&pane_id);
+            let _ = app.emit(
+                "pane://exited",
+                serde_json::json!({ "paneId": pane_id.as_str(), "exitCode": exit_code }),
+            );
+        }
+    })
+}
+
+/// What a reattaching pane is told about the output it was just sent.
+///
+/// Carried on the pane's own output channel rather than as an event or a return value,
+/// and that is the whole reason this type exists. A Tauri channel numbers its messages
+/// and the JavaScript side delivers them in that order, so a boundary sent this way
+/// arrives after the last replayed byte and before the first live one — which is the
+/// only position it means anything from. An event on a different transport, or a value
+/// resolved from the `invoke` promise, could land in the middle of the replay and put
+/// the line the user reads above output it is meant to be under.
+#[derive(Debug, Serialize)]
+pub struct ReplayBoundary {
+    /// Always `replayed`. What tells the channel's reader this message is a statement
+    /// about the stream rather than more of it.
+    pub kind: &'static str,
+    pub pane_id: String,
+    /// Output bytes the daemon replayed, all of which were sent before this.
+    pub bytes: u64,
+    /// Why the replay is less than everything the pane has written, if it is.
+    ///
+    /// The daemon's own words, carried across whole. `None` is a claim — it held all
+    /// of it — and this process observed none of the loss, so it has nothing of its
+    /// own to add.
+    pub missing: Option<String>,
+}
+
+/// What an attach found.
+#[derive(Debug, Serialize)]
+pub struct AttachResponse {
+    pub pane_id: String,
+    /// Whether the supervisor reports the child still running.
+    ///
+    /// `false` is an answer and not a failure: the daemon watched the pane finish and
+    /// still remembers it, which is a different fact from a pane it never had. Either
+    /// way there is nothing to take over, and the caller opens a shell instead.
+    pub alive: bool,
+}
+
+/// Take over a pane a previous Tervin process opened, and stream it from where it is.
+///
+/// The pane keeps the id the supervisor knows it by — that id is what a saved session
+/// carries, and asking for it is the whole of the request. What comes back on
+/// `on_output` is what the daemon buffered, then a [`ReplayBoundary`], then the pane
+/// speaking now.
+///
+/// No shell integration is claimed here, and none can be: whether the hook is loaded is
+/// a fact about a shell that has been running since before this process started, and
+/// nothing observable from an attach settles it. The pane's own `pane://integration`
+/// reports it from bytes, the same way it corrects every other guess in this file.
+#[tauri::command]
+pub async fn pty_attach(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    pane_id: String,
+    cwd: Option<String>,
+    on_output: Channel<InvokeResponseBody>,
+) -> Result<AttachResponse> {
+    let id = PaneId::from_external(pane_id);
+    let cwd = cwd.unwrap_or_else(|| state.project_root().display().to_string());
+
+    // A fresh builder for a shell that is not fresh, which is exactly what has to be
+    // said out loud to the user: it starts `Unsynced`, so nothing is recorded until the
+    // shell draws its next prompt. Deliberately given no launch command — that would
+    // state where this pane's prompt is, and a pane in the middle of a command is not
+    // at one. And no Thread: a pane hosting an agent Tervin launched is never written
+    // to a session snapshot, so no reattach can be about one.
+    let mut builder = BlockBuilder::new(
+        id.clone(),
+        SessionId::new(),
+        cwd.clone(),
+        state.spill_dir.clone(),
+    );
+    builder.set_project(
+        std::path::Path::new(&cwd)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(String::from),
+    );
+    builder.set_triggers(Arc::clone(&state.triggers().compiled));
+    state.panes.write().insert(
+        id.clone(),
+        PaneState {
+            builder,
+            thread_id: None,
+            // A pane taken back is a pane this window can see again, so whatever was
+            // recorded about losing it is over. Written by replacing the record rather
+            // than by clearing a field, because everything else about the pane — the
+            // builder, its spill directory — is new here too.
+            supervisor_lost: None,
+        },
+    );
+
+    let live = Arc::new(AtomicBool::new(false));
+    let sink = pane_sink(
+        state.inner().clone(),
+        app.clone(),
+        on_output.clone(),
+        Arc::clone(&live),
+    );
+
+    let boundary_live = Arc::clone(&live);
+    let boundary = Box::new(move |replay: terminal_core::Replay| {
+        let announced = serde_json::to_string(&ReplayBoundary {
+            kind: "replayed",
+            pane_id: replay.pane_id.to_string(),
+            bytes: replay.bytes,
+            missing: replay.missing,
+        });
+        // Announced before the gate opens, so the two cannot be reordered even in
+        // principle: the line the user reads sits under the replay and above whatever
+        // the pane says next.
+        //
+        // A boundary that could not be serialised — which nothing here can produce,
+        // since every field is a string or a number — leaves the gate shut rather than
+        // opening it silently. A pane that is drawing and not recording is a pane the
+        // rail can still be honest about; one recording from an unknown point is not.
+        match announced {
+            Ok(json) => {
+                let _ = on_output.send(InvokeResponseBody::Json(json));
+                boundary_live.store(true, Ordering::Release);
+            }
+            Err(e) => tracing::error!("could not announce a replay boundary: {e}"),
+        }
+    });
+
+    let status = match state.terminals.attach(&id, sink, boundary) {
+        Ok(status) => status,
+        Err(e) => {
+            // Nothing will ever be delivered to it. Left behind, the builder would sit
+            // in the map for the life of the window holding a spill directory for a
+            // pane that never opened.
+            state.panes.write().remove(&id);
+            return Err(CommandError::new("pty_attach", e));
+        }
+    };
+
+    if !status.alive {
+        state.panes.write().remove(&id);
+    }
+
+    Ok(AttachResponse {
+        pane_id: id.to_string(),
+        alive: status.alive,
+    })
+}
+
+/// The event a pane whose supervisor went away is woken by.
+///
+/// Its own name rather than `pane://exited`, and that is the whole point of it. An exit
+/// is a child that finished and a status this process watched it finish with; this is a
+/// window that can no longer see a child which may well still be running. A pane told
+/// the first when the second happened would say "process exited" over a build that is
+/// still going, and would offer to run the command again — which is the one thing that
+/// must not be suggested about a session somebody may still be able to take back.
+pub const SUPERVISOR_LOST_EVENT: &str = "pane://supervisor-lost";
+
+/// What a pane is told when this window loses the supervisor holding it.
+#[derive(Debug, Clone, Serialize)]
+pub struct SupervisorLost {
+    /// The supervisor's own id for the pane, which is what the pane matches on.
+    pub pane_id: String,
+    /// Why the connection ended, in the words of whichever half noticed.
+    pub reason: String,
+}
+
+/// Mark every pane a lost connection was carrying, and tell each one.
+///
+/// Installed by [`crate::run`] as the daemon client's disconnect watcher, and called on
+/// whichever thread noticed — the client's reader, usually. It does three things and
+/// deliberately not a fourth:
+///
+/// - records the loss on the pane, so anything that asks this process later gets the
+///   same answer as the pane on screen;
+/// - emits one event per pane, because each pane draws its own sentence and a single
+///   window-wide event would leave every pane to guess whether it was one of the ones
+///   affected;
+/// - leaves the `BlockBuilder` in place. Nothing will feed it again, but `on_session_end`
+///   would write a session end that was never observed, and the open Block it would
+///   close belongs to a command that may still be running.
+///
+/// The fourth thing is closing the panes, and it is not done here for the reason
+/// `DaemonClient` does not close them either: the children are somewhere this process
+/// cannot reach, and a window that tidied them away would be deciding they had ended.
+pub fn supervisor_lost(state: &Arc<AppState>, app: &AppHandle, lost: terminal_core::Disconnect) {
+    // Recorded first, so nothing can reach this process asking about a pane between the
+    // event going out and the record being written.
+    for pane_id in state.note_supervisor_lost(&lost) {
+        let _ = app.emit(
+            SUPERVISOR_LOST_EVENT,
+            SupervisorLost {
+                pane_id: pane_id.to_string(),
+                reason: lost.reason.clone(),
+            },
+        );
+    }
+
+    // One line in the log whatever the window does with it, because a disconnection
+    // that produced no visible pane — every pane already closed, say — would otherwise
+    // leave no record anywhere of why the next spawn had to find a daemon again.
+    tracing::warn!(
+        panes = lost.panes.len(),
+        "lost the connection to the pane supervisor: {}",
+        lost.reason
+    );
 }
 
 /// Whether this launch is a shell Tervin may rewrite the arguments of.
@@ -3400,6 +3651,14 @@ pub struct ShellEnvironment {
     /// shortfall is stated here, which is the direction the honesty rule allows without
     /// evidence.
     pub completion: Option<shell_integration::UndrivableShell>,
+    /// Which process owns this session's pseudo-terminals, and why it is that one.
+    ///
+    /// Here rather than on the spawn response because it is a fact about the session and
+    /// not about a pane: every pane in this window has the same supervisor, and a user
+    /// asking "does anything survive me closing this?" is asking it once. It sits beside
+    /// the shell-integration rows for the same reason those are there — both are standing
+    /// statements about what this Tervin can and cannot do on this machine.
+    pub supervisor: crate::state::SupervisorStatus,
 }
 
 #[tauri::command]
@@ -3427,6 +3686,10 @@ pub async fn environment(state: State<'_, Arc<AppState>>) -> Result<ShellEnviron
             home: dirs::home_dir().map(|p| p.display().to_string()),
             notices: app.startup_notices.read().clone(),
             completion,
+            // Read from the supervisor in force rather than from a setting: which one
+            // this is was decided at launch by whether a daemon answered, and a stored
+            // preference would report a capability from configuration.
+            supervisor: app.terminals.status(),
         })
     })
     .await

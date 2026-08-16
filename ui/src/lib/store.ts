@@ -175,6 +175,22 @@ export interface Pane {
    */
   connecting?: boolean;
   /**
+   * Why this window can no longer reach the supervisor holding this pane's session.
+   *
+   * The opposite claim from {@link Pane.exited} and it must never be collapsed into it.
+   * An exit is a process that finished and a status Tervin watched it finish with; this
+   * is a window that lost sight of a process which may still be running. A pane that
+   * reported the first when the second happened would say "process exited" over a live
+   * build and offer to run the command again, which is the one action that must not be
+   * suggested about a session somebody may still be able to take back.
+   *
+   * Cleared by `markPaneRunning`, which is called from every route that gets a session
+   * into a pane — a fresh shell, or the reattach the pane offers. Deliberately absent
+   * from `SavedPane`, for the reason `connecting` is: it describes the reach of a
+   * process that will not exist after a restart, and the next window asks for itself.
+   */
+  supervisorLost?: string;
+  /**
    * Something in this pane rang the terminal bell while the pane was not focused.
    *
    * Attention, not history: it is set by `markPaneBell` and cleared the moment the
@@ -221,6 +237,28 @@ export interface Pane {
    * by the old id and this is what maps it onto the pane that took its place.
    */
   restoreKey?: string;
+  /**
+   * The supervisor's own id for the session running in this pane, or absent when
+   * none is.
+   *
+   * Written by `TerminalPane` when a spawn or an attach answers, cleared when the
+   * session ends. It is here and not only on the pane's handle because it is part of
+   * what a session snapshot has to record: `buildSnapshot` reads it, and a daemon
+   * asked for a pane by any other name has never heard of it.
+   *
+   * It changes once per session rather than once per frame, which is what makes it
+   * safe to keep in React at all — see the invariant in CLAUDE.md.
+   */
+  backendId?: string;
+  /**
+   * The supervisor id a restored pane may still be able to take over.
+   *
+   * Set only while restoring, exactly as {@link Pane.restoreKey} is, and read once by
+   * `TerminalPane` before it decides between attaching and starting a shell. Separate
+   * from `backendId` because the two are different claims: this one is a key from a
+   * file, and `backendId` names a session this process has been told is running.
+   */
+  attachId?: string;
   /**
    * A command line stored with a launch configuration, waiting for a prompt to be
    * typed at.
@@ -345,15 +383,23 @@ export interface Broadcast {
  * would be claiming a delivery that did not happen — which is the whole failure this
  * indicator exists to prevent, in miniature.
  *
- * Two ways to be unreachable and they are told apart, because the answer to each is
- * different: an exited shell is over and the pane is one short for good, while a pane
- * whose session has not started yet will join within a frame or two of opening.
+ * Three ways to be unreachable and they are told apart, because the answer to each is
+ * different: an exited shell is over and the pane is one short for good; a pane whose
+ * session has not started yet will join within a frame or two of opening; and a pane
+ * whose supervisor this window has lost may still have a shell in it, somewhere nothing
+ * here can write to. The third is counted rather than folded into the first, because
+ * "the shell exited" is a claim about a process and losing a supervisor is not.
  *
  * The digits are unseparated: these are counts of panes on one screen, never large
  * enough for a thousands separator to be doing anything but adding a character.
  */
-export function describeBroadcast(total: number, exited: number, starting: number): string {
-  const reachable = total - exited - starting;
+export function describeBroadcast(
+  total: number,
+  exited: number,
+  starting: number,
+  lost = 0,
+): string {
+  const reachable = total - exited - starting - lost;
   if (reachable === total) return `Broadcast · ${total} panes`;
 
   const why: string[] = [];
@@ -362,6 +408,9 @@ export function describeBroadcast(total: number, exited: number, starting: numbe
   }
   if (starting > 0) {
     why.push(starting === 1 ? "one has no session yet" : `${starting} have no session yet`);
+  }
+  if (lost > 0) {
+    why.push(lost === 1 ? "one has lost its supervisor" : `${lost} have lost their supervisor`);
   }
   return `Broadcast · ${reachable} of ${total} panes; ${why.join(", ")}`;
 }
@@ -769,9 +818,11 @@ export interface Appearance {
    * directory, one on a remote host — is the cost that keeps people running tmux under a
    * terminal that cannot do this.
    *
-   * The processes are not revived, and each restored pane says so above its new prompt.
-   * Recent output is kept in the same local database as Blocks, ages out on the same
-   * retention window, and is cleared the moment this is switched off.
+   * The processes are not revived — unless a daemon is holding them, which is the
+   * user's own decision and never Tervin's — and each restored pane says which of the
+   * two happened to it, above its new prompt. Recent output is kept in the same local
+   * database as Blocks, ages out on the same retention window, and is cleared the
+   * moment this is switched off.
    */
   restoreSession: boolean;
   /**
@@ -1903,13 +1954,35 @@ interface WorkspaceActions {
    */
   setPaneConnecting: (paneId: string, connecting: boolean) => void;
   /**
+   * This window lost the supervisor that was holding this pane's session.
+   *
+   * Records the reason and nothing else. It does not mark the pane exited, does not
+   * clear the supervisor id, and does not touch the exit code, because none of those
+   * were observed: what is known is that the connection ended, and the session behind
+   * it is unaccounted for. The id in particular has to stay — it is what the pane's
+   * offer to look for the session again is made with.
+   */
+  markPaneSupervisorLost: (paneId: string, reason: string) => void;
+  /**
    * A shell answered in this pane.
    *
    * Clears the exit that a Reconnect was answering, so a pane that has come back
    * stops saying it is disconnected. Called on every spawn rather than only on a
    * reconnect, so there is one place where "a session is running here" is recorded.
+   *
+   * It clears a lost supervisor for the same reason and by the same argument: a pane
+   * with a session in it is one this window can see, however it got there.
    */
   markPaneRunning: (paneId: string) => void;
+  /**
+   * Record which session the supervisor is running in this pane, or that none is.
+   *
+   * Written from the answer to a spawn or an attach and cleared on the exit, so what
+   * a snapshot saves is an id something confirmed rather than one this side hoped
+   * for. Clearing also drops any `attachId` the pane was restored with: a key that
+   * has already been tried and either taken over or refused has nothing left to say.
+   */
+  setPaneBackend: (paneId: string, backendId: string | null) => void;
   /**
    * A pane rang the bell.
    *
@@ -2046,6 +2119,34 @@ interface WorkspaceActions {
   loadAppearance: () => Promise<void>;
 
   refreshEnvironment: () => Promise<void>;
+  /**
+   * Re-read the environment because who owns the panes has just changed.
+   *
+   * `environment.supervisor.lost` is the one field in that snapshot which moves without
+   * the user doing anything. Rust reads it live off the connection on every call — see
+   * `Terminals::status`, "read rather than remembered, so this row cannot go on
+   * describing a connection that has since ended" — but the UI holds a copy, and the
+   * copy was only re-taken when a project was opened or a shell integration installed.
+   * Neither of those happens when a daemon stops. So Settings drew a green dot and a
+   * bare socket next to panes the same window had just told the user it could not
+   * reach, which is precisely the claim the field exists to prevent.
+   *
+   * Called on both edges and not only the loss. A pane that takes its session back has
+   * reconnected the client that field is read from, so a cache refreshed on the way
+   * down alone would trade a stale "connected" for a stale "unreachable" — the same
+   * defect facing the other way, and harder to notice because it errs quietly.
+   *
+   * The whole environment is re-read rather than `lost` patched in from the event's own
+   * `reason`: the row is decided in Rust, and one assembled here from two sources would
+   * be two answers to one question. `refreshEnvironment` is not called directly because
+   * a disconnection arrives once *per pane* — a supervisor holding six of them is still
+   * one connection ending — and six overlapping reads would not merely be six round
+   * trips that each stat the shell search path, they would land in whatever order they
+   * finished in, which is how a cache ends up holding an answer older than the one it
+   * replaced. Reads are serialised instead, and a burst costs one read plus one more
+   * for everything that arrived during it.
+   */
+  supervisorChanged: () => void;
   /**
    * Read this project's `.tervin/`, and say on the rail when there is one to look at.
    *
@@ -2742,6 +2843,22 @@ const releasing = new Set<string>();
  */
 const releaseGeneration = new Map<string, number>();
 
+/**
+ * Whether a supervisor-driven environment read is in flight, and whether the answer it
+ * is carrying was already out of date when it was asked for.
+ *
+ * The same shape of race as `releaseGeneration` above and closed the same way. A
+ * disconnection wakes every pane the supervisor held, so `supervisorChanged` is called
+ * once per pane for one event; and a reconnect can land inside the round trip that the
+ * disconnection started, which would resolve a "still connected" answer on top of the
+ * loss. `stale` is what makes the second case re-read instead of settling on the older
+ * of two answers.
+ *
+ * Module scope rather than store state, and for the reason `releasing` is: nothing
+ * renders it, and it is only alive across one `environment` call.
+ */
+const supervisorRead = { running: false, stale: false };
+
 export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get) => ({
   surface: "terminal",
   listColumnWidth: 320,
@@ -3034,12 +3151,21 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
     // `restoreKey` is what lets each pane find the output saved against the pane it
     // replaces; the ids themselves cannot be reused, since they name dead processes.
+    //
+    // `attachId` is the one thing in a snapshot that might not name a dead process.
+    // It is carried across as a question rather than an answer: `TerminalPane` asks
+    // the supervisor about it, and everything downstream — whether history is
+    // replayed, and which line is drawn under it — follows from what it is told.
     const byNewId = new Map(plan.panes.map((p) => [p.newId, p]));
     const panes: Record<string, Pane> = {};
     for (const pane of created) {
       const planned = byNewId.get(pane.id);
       if (!planned) continue;
-      panes[pane.id] = { ...pane, restoreKey: planned.restoreKey };
+      panes[pane.id] = {
+        ...pane,
+        restoreKey: planned.restoreKey,
+        ...(planned.backendId ? { attachId: planned.backendId } : {}),
+      };
     }
 
     const tabs: Tab[] = plan.tabs.map((tab) => ({
@@ -3509,18 +3635,49 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return { panes: { ...s.panes, [paneId]: { ...pane, connecting } } };
     }),
 
+  markPaneSupervisorLost: (paneId, reason) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane || pane.supervisorLost === reason) return {};
+      // `connecting` goes because the question it stood for has been answered, badly:
+      // a pane still waiting for a spawn whose supervisor has gone is waiting for
+      // something that is not coming. Nothing else is touched — see the action's own
+      // documentation for why an exit is not written here.
+      return {
+        panes: { ...s.panes, [paneId]: { ...pane, supervisorLost: reason, connecting: false } },
+      };
+    }),
+
   markPaneRunning: (paneId) =>
     set((s) => {
       const pane = s.panes[paneId];
       // Unchanged is the common case — every first spawn arrives here — and a new
       // object each time would rerender the pane and its subtree for nothing.
-      if (!pane || (!pane.exited && !pane.connecting && pane.exitCode === null)) return {};
+      if (
+        !pane ||
+        (!pane.exited && !pane.connecting && pane.exitCode === null && !pane.supervisorLost)
+      ) {
+        return {};
+      }
+      const { supervisorLost: _found, ...rest } = pane;
       return {
         panes: {
           ...s.panes,
-          [paneId]: { ...pane, exited: false, exitCode: null, connecting: false },
+          [paneId]: { ...rest, exited: false, exitCode: null, connecting: false },
         },
       };
+    }),
+
+  setPaneBackend: (paneId, backendId) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane) return {};
+      // The restored key is consumed either way. It was a question — "is this one
+      // still running?" — and by the time a session id arrives or is cleared, that
+      // question has been answered by the supervisor rather than by this store.
+      const { backendId: _was, attachId: _tried, ...rest } = pane;
+      const next: Pane = backendId ? { ...rest, backendId } : rest;
+      return { panes: { ...s.panes, [paneId]: next } };
     }),
 
   markPaneBell: (paneId) =>
@@ -3877,6 +4034,29 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     } catch (e) {
       get().pushNotice(describeError(e));
     }
+  },
+
+  supervisorChanged: () => {
+    if (supervisorRead.running) {
+      // The read now in flight was asked for before this change, so its answer may
+      // predate it. Marked rather than started, and re-run below once it lands.
+      supervisorRead.stale = true;
+      return;
+    }
+    const read = () => {
+      supervisorRead.running = true;
+      supervisorRead.stale = false;
+      // `refreshEnvironment` handles its own failure — a read that could not be made
+      // leaves the previous answer standing and raises the reason on the rail — so
+      // this only has to decide whether to ask again.
+      void get()
+        .refreshEnvironment()
+        .finally(() => {
+          supervisorRead.running = false;
+          if (supervisorRead.stale) read();
+        });
+    };
+    read();
   },
 
   refreshWorkspaceDir: async () => {

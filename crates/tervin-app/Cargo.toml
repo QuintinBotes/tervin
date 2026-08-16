@@ -55,7 +55,23 @@ dirs = "6.0.0"
 # is what the upstream WDIO guide suggests, because Cargo does not evaluate
 # `debug_assertions` when selecting dependencies — it warns and links the crate
 # into the release build regardless. A feature is the only condition that holds.
+#
+# It therefore has to stay in *this* table, above every `[target.…]` header below.
+# Nothing about the line changes when it drifts under one — it still reads
+# `optional = true`, and the two `cargo tree` tests still pass on a unix host — but
+# the condition silently becomes the target as well as the feature, which is the
+# arrangement the paragraph above rules out.
+# `the_manifest_keeps_the_webdriver_plugin_optional_and_out_of_default` is what
+# notices; it has caught this line drifting once already.
 tauri-plugin-wdio-webdriver = { version = "1.3.0", optional = true }
+
+# The three system calls the daemon process is made of, and which std has no stable
+# equivalent for on this toolchain: `setsid` between fork and exec, so the daemon
+# outlives the terminal that started it; `signal`, so `tervin daemon stop` is noticed
+# rather than fatal; and `kill`, which is what `stop` sends. Already in this
+# workspace's dependency graph via terminal-core and portable-pty.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [features]
 # `custom-protocol` is what decides whether Tauri serves the built frontend or the

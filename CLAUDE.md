@@ -17,6 +17,12 @@ npm install
 npm run app              # dev app, hot reload (tauri dev)
 npm run app:build        # .app and .dmg
 
+# Optional, and worth doing before a session of Rust edits: the pseudo-terminals move
+# into a process the watcher's restart cannot take with it. The window still restarts
+# on every Rust edit; the shells in its panes no longer die with it. Needs a `tervin`
+# on your PATH, and it is that binary's protocol version the app then has to match.
+tervin daemon start      # also: status, stop
+
 # Rust tests, including real PTYs and real subprocesses. `--no-fail-fast` because
 # without it one failing binary stops the run and understates the total.
 cargo test --workspace --no-fail-fast
@@ -42,7 +48,7 @@ running except the adapter for it.
 
 ```
 crates/tervin-core        ids, the event vocabulary, capabilities, risk, paths
-crates/terminal-core      PTY, OSC/CSI scanning, alternate-screen detection
+crates/terminal-core      PTY, OSC/CSI scanning, alternate-screen detection, the daemon
 crates/shell-integration  zsh/bash/fish/pwsh hooks, alias expansion, injection
 crates/block-engine       commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
 crates/git-service        porcelain v2, hunk-level diffs and apply
@@ -139,6 +145,16 @@ Breaking one of these looks harmless and is not.
 - **The OSC scanner is hand-rolled and non-destructive**, markers can split across
   reads, and the alternate screen pauses Block capture. See ARCHITECTURE.md before
   touching `terminal-core`.
+- **A lost connection to the daemon is not an exit.** When the supervisor goes, the
+  window knows it cannot reach those panes and does not know whether the processes are
+  running. `pane://supervisor-lost` is a separate event from `pane://exited` for exactly
+  that reason, and nothing on that path may say a process exited or show a status: none
+  was observed. A pane that says a build ended when it did not is worse than one that
+  says it lost sight of it.
+- **A pane may say its session is live only if a supervisor handed that pane back.** The
+  restore line is per pane and decided on that pane's own evidence, so a mixed restore is
+  never one claim about all of them. Replayed bytes never reach a `BlockBuilder` either —
+  they were already recorded by the process that died.
 - **`LaunchConfig.env` uses empty values as removals** — an empty var is an empty path,
   not an absent one.
 

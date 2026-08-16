@@ -45,6 +45,7 @@ function environment(completion: api.UndrivableShell | null): api.ShellEnvironme
     home: "/Users/dev",
     notices: [],
     completion,
+    supervisor: { kind: "window", socket: null, reason: "No daemon was asked for.", lost: null },
   };
 }
 

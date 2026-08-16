@@ -67,7 +67,23 @@ pub fn run() -> anyhow::Result<()> {
         .with_target(false)
         .init();
 
-    let state = state::AppState::new()?;
+    // Who owns the panes, decided here and nowhere else.
+    //
+    // A daemon already listening is used; nothing else is. Tervin does not start one —
+    // `Terminals::connect` says why — and it does not fall back silently either: the
+    // reason it is this process instead reaches Settings on `ShellEnvironment`, so
+    // "panes end when this window does" is a sentence the user can read rather than a
+    // behaviour they discover on quitting.
+    let terminals = state::Terminals::connect(&state::daemon_socket());
+    tracing::info!("panes are supervised by {:?}", terminals.status().kind);
+    // Read before the state takes ownership. `Some` only when a daemon answered and
+    // could not be used, which is the case a person can act on — see
+    // `Terminals::connect`.
+    let supervisor_notice = terminals.startup_notice();
+    let state = state::AppState::with_terminals(terminals)?;
+    if let Some(notice) = supervisor_notice {
+        state.notice(notice);
+    }
 
     // Warm the alias cache off the startup path so the first window paint is not
     // waiting on the user's rc files.
@@ -95,6 +111,7 @@ pub fn run() -> anyhow::Result<()> {
     let watch_state = Arc::clone(&state);
     let hotkey_state = Arc::clone(&state);
     let task_state = Arc::clone(&state);
+    let supervisor_state = Arc::clone(&state);
 
     builder
         .plugin(tauri_plugin_opener::init())
@@ -112,6 +129,19 @@ pub fn run() -> anyhow::Result<()> {
             // the moment Tervin is up rather than from the first paint of the webview.
             // A profile that never set one — every fresh profile — registers nothing.
             hotkey::restore(&handle, &hotkey_state);
+
+            // Registered here rather than beside `Terminals::connect`, because there is
+            // nowhere to send the news until Tauri has a handle. A window that lost its
+            // supervisor between those two points is still told: `on_disconnect` runs a
+            // watcher registered after the fact immediately, so the gap costs the
+            // ordering and not the message.
+            let lost_handle = handle.clone();
+            let lost_state = Arc::clone(&supervisor_state);
+            supervisor_state
+                .terminals
+                .watch_disconnect(Arc::new(move |lost| {
+                    commands::supervisor_lost(&lost_state, &lost_handle, lost);
+                }));
 
             // Background work becomes visible from here on. The startup prune has
             // already finished by now and the first index walk may still be running —
@@ -144,6 +174,7 @@ pub fn run() -> anyhow::Result<()> {
         .invoke_handler(tauri::generate_handler![
             // terminal
             commands::pty_spawn,
+            commands::pty_attach,
             commands::pty_write,
             commands::pty_resize,
             commands::pty_close,

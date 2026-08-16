@@ -13,6 +13,10 @@
 //! has to track CSI, DCS, APC, and PM sequences, since `]` (0x5D) is a legal CSI
 //! final byte and would otherwise be mistaken for the start of an OSC string.
 
+// These types cross the daemon socket as the non-byte half of a chunk, so they
+// carry serde derives. Nothing in the scanner itself serialises.
+use serde::{Deserialize, Serialize};
+
 /// Maximum OSC payload we will buffer. A garbled or hostile stream must not be
 /// able to grow this without bound; oversized payloads are dropped, not truncated
 /// into something that might parse as a different command.
@@ -67,7 +71,8 @@ pub struct OscHit {
 /// These are set and reset with `CSI ? <n> h` / `CSI ? <n> l`. Tervin does not
 /// implement them — the renderer does — but it has to *know* about them, because
 /// each changes what the surrounding machinery should do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PrivateMode {
     /// 1049 / 1047 / 47 — the alternate screen.
     ///
@@ -104,7 +109,8 @@ pub enum PrivateMode {
 ///
 /// Collected rather than answered, so replying stays the caller's decision — the same
 /// rule OSC 52 reads follow, where Tervin deliberately never answers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "query", rename_all = "snake_case")]
 pub enum TerminalQuery {
     /// `CSI ? 996 n` — whether the background is light or dark.
     ColorScheme {
@@ -148,7 +154,7 @@ impl ColorScheme {
 }
 
 /// A DEC private mode changing state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModeChange {
     pub mode: PrivateMode,
     /// True for `h` (set), false for `l` (reset).
@@ -162,7 +168,11 @@ pub struct ModeChange {
 /// A PTY read can split anywhere, including between the `ESC ]` introducer and
 /// its terminator. Consumers that exclude marker bytes from captured output need
 /// to know those trailing bytes are the head of a sequence, not real output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+// Externally tagged, unlike the other enums here: `StartedAt` is a newtype
+// variant around an integer, and serde cannot fold that into an internally
+// tagged object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PendingMarker {
     /// The slice ended cleanly.
     #[default]

@@ -28,3 +28,10 @@ tempfile = "3.27.0"
 [[bench]]
 name = "osc_scan"
 harness = false
+
+# Not criterion, unlike the one above, and the file says why: this times one real
+# `cat` draining one real pty, which is not a closure that can be run thousands of
+# times.
+[[bench]]
+name = "pty_throughput"
+harness = false

@@ -36,6 +36,15 @@ restarts the app, killing the user's Threads mid-run. **Switching branches does
 the same thing** — the watcher sees the changed files. Use a `git worktree` for
 branch work while the app is up.
 
+*Half of that trap now has a way out, and only half.* Run `tervin daemon start`
+before launching and the pseudo-terminals live in a process the restart cannot
+take with it: the window still goes, and the next one takes the panes back with
+their shells still running. What was observed is a window killed outright and
+relaunched (`tests/e2e/reattach.e2e.ts`); nobody has watched the watcher itself
+do it. **Threads are not covered** — an agent Tervin launched is a child of the
+window and still dies with it — so the trap stands for the case it was written
+about, and the worktree advice with it.
+
 **`gh pr merge --delete-branch` auto-closes any PR based on that branch**, and a
 closed PR cannot be reopened or have its base changed. That is how #34 was lost
 and became #37. Retarget dependent PRs *before* merging their base.

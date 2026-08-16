@@ -1,0 +1,1230 @@
+//! The supervisor: the half of the daemon that owns the pseudo-terminals.
+//!
+//! One [`Supervisor`] owns one [`TerminalRegistry`] and a table of connected
+//! clients, served over a `UnixListener` in the socket directory. Clients spawn
+//! panes, subscribe to their output, write input, resize and close them; the PTYs
+//! themselves never leave this process.
+//!
+//! ### Threads, not a runtime
+//!
+//! `terminal-core` has no async dependency and its PTY reader is already a
+//! blocking OS thread, so a runtime here would be the odd one out — and it would
+//! have to be threaded through [`PtySession::spawn`](crate::pty::PtySession::spawn),
+//! which is the one place the coalescing, the synchronized-output ceiling and the
+//! `tcgetattr` input gate live. A connection therefore gets two threads: one that
+//! reads it, and one that writes it.
+//!
+//! ### The pump is never allowed to block
+//!
+//! Output arrives on the pane's own pump thread, which is also the thread that
+//! reads the PTY. If that thread ever waited on a socket, a client that stopped
+//! reading would stall the terminal it is showing. So the sink only appends to
+//! each subscriber's **bounded** queue and returns; the per-client writer thread
+//! does the blocking write.
+//!
+//! A queue that fills is not drained quietly. The connection is closed with a
+//! stated reason, because a pane that has silently lost output is exactly the
+//! "looks live and is not" failure this subsystem exists to prevent.
+//!
+//! ### A client leaving does not end a pane
+//!
+//! [`PtySession`](crate::pty::PtySession)'s `Drop` kills the child, so dropping a
+//! session is killing a program the user is running. Only an explicit
+//! [`ControlMessage::Close`] does
+//! that. A disconnect — a reload, a crash, a closed window — removes the
+//! subscriber and nothing else, which is the whole point of moving the PTYs out
+//! here.
+//!
+//! ### One daemon per socket
+//!
+//! [`Supervisor::bind`] takes an exclusive `flock` on a lock file derived from the
+//! socket path before it binds anything, and holds it for its whole life. That is
+//! what makes "is another daemon running?" a question about a live process rather
+//! than about a file: the kernel releases a `flock` when the holder dies, however it
+//! died, so a socket file left by a `kill -9` no longer looks like an incumbent.
+//!
+//! ### A reattaching pane is shown what it missed, bounded and marked
+//!
+//! Each live pane keeps a [`Backlog`]: its most recent [`MAX_REPLAY_BYTES`] of
+//! output, as whole chunks. [`ControlMessage::Attach`] replays it ahead of any live
+//! frame and then sends [`ControlMessage::Replayed`], which is the boundary — before
+//! it, buffered; after it, live. Without this, a reattached pane would be live and
+//! blank, which is its own kind of dishonesty: the user cannot tell it apart from a
+//! pane that has said nothing.
+//!
+//! What the replay does not carry, it says. A pane showing a full-screen program
+//! replays nothing at all, because the daemon keeps bytes and not a screen — see
+//! [`Backlog`] for why replaying them would be worse than replaying none.
+//!
+//! ### Several clients may hold one pane, and none of them owns it
+//!
+//! Nothing here limits a pane to one subscriber. Two connections attached at the
+//! same time are treated identically: both are sent every chunk, and a keystroke
+//! from either reaches the child, because there is one terminal and no notion on
+//! this socket of a read-only attachment.
+//! `two_clients_attached_at_once_are_fed_the_same_pane_and_the_daemon_prefers_neither`
+//! in `tests/daemon_server.rs` is that behaviour, asserted rather than assumed.
+//!
+//! It is deliberately *not* an ownership rule, and the difference matters one layer
+//! up. `tervin-app` assembles Blocks from these bytes, and nothing on this socket
+//! decides which attached window should — so two of them in two processes would each
+//! record the same command into one database. That much is read out of the code
+//! rather than watched happening; what is asserted here is only the symmetry it
+//! follows from. Settling ownership is the first thing stage 3 of
+//! `COMPETITIVE-SPEC.md` §3.8 needs, and it is why "the transport already fans out"
+//! is not most of the work — see that section for what is and is not built.
+//!
+//! ### What this does not do yet
+//!
+//! A pane that exits takes its backlog with it, so a build that finished while
+//! nothing was attached is remembered as an exit status and not as output. Nothing
+//! in this file decides when a daemon should exit either — a supervisor serves until
+//! it is dropped, and the lifetime policy that ends one lives with the process that
+//! hosts it, in `tervin-app`'s `daemon` module.
+
+use crate::daemon::protocol::{
+    control_name, encode_chunk, encode_control, ControlMessage, Decoder, Message, PaneStatus,
+    SpawnConfig, PROTOCOL_VERSION,
+};
+use crate::osc::PrivateMode;
+use crate::pty::{PtyChunk, PtyEvent};
+use crate::registry::TerminalRegistry;
+use parking_lot::{Condvar, Mutex};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs::File;
+use std::io::{Read, Write};
+use std::net::Shutdown;
+use std::os::unix::io::AsRawFd;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
+use tervin_core::PaneId;
+
+/// Most bytes the daemon will hold for one connection before closing it.
+///
+/// The pump flushes at 32 KiB, so this is roughly 256 flushes of backlog: a
+/// client that is merely busy drains it, and a client that has stopped reading
+/// altogether reaches it in well under a second of heavy output. Past this the
+/// choice is between delaying the terminal and dropping bytes, and both are worse
+/// than saying so and hanging up.
+const MAX_CLIENT_BACKLOG_BYTES: usize = 8 * 1024 * 1024;
+
+/// Size of each read from a client connection.
+///
+/// The same 64 KiB as a PTY read, so one socket read can carry a whole flush
+/// rather than splitting it across two.
+const CLIENT_READ_BUF: usize = 64 * 1024;
+
+/// Most output bytes the daemon keeps per pane, to replay to a client that
+/// attaches later.
+///
+/// Sized against a screen, not against a session. This exists so a reattached pane
+/// is not blank while being live; scrollback is the app's own, kept in SQLite and
+/// restored from there. 256 KiB is roughly two thousand lines of 120-column output —
+/// more than any window shows at once, and about what a build prints in the seconds
+/// an app takes to restart. It is also eight of the pump's 32 KiB flushes, so fifty
+/// live panes cost 12.5 MiB at worst: a bound that does not grow with uptime.
+///
+/// Public because a client that has to say how much of a gap it is showing cannot
+/// name the size of the buffer unless the daemon states it.
+pub const MAX_REPLAY_BYTES: usize = 256 * 1024;
+
+/// How many finished panes the daemon remembers.
+///
+/// Enough that a client reattaching after a reload learns *why* a pane it knew is
+/// gone rather than being told it never existed. It is a bound and not a history:
+/// a window opens panes in the dozens over a long session, and past this the
+/// oldest are forgotten so a daemon's memory cannot grow with uptime.
+const REMEMBERED_EXITS: usize = 256;
+
+#[derive(Debug, thiserror::Error)]
+pub enum SupervisorError {
+    #[error("a daemon is already listening on {0}")]
+    AlreadyRunning(PathBuf),
+    #[error("could not take the single-instance lock at {path}: {source}")]
+    Lock {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("could not listen on {path}: {source}")]
+    Bind {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("could not start the daemon's accept thread: {0}")]
+    Thread(std::io::Error),
+}
+
+/// The daemon's server half: one registry of live PTYs, and the clients watching
+/// them.
+pub struct Supervisor {
+    socket: PathBuf,
+    /// The single-instance lock, held open for as long as this supervisor exists.
+    ///
+    /// Kept as a field and never read: a `flock` lives on the open file description,
+    /// so closing this file is releasing the lock, and dropping it anywhere but here
+    /// would let a second daemon in while this one is still serving.
+    _lock: File,
+    registry: TerminalRegistry,
+    clients: Mutex<Vec<Arc<Client>>>,
+    /// Serialises the "is this pane id free?" check with the spawn that follows it.
+    ///
+    /// [`TerminalRegistry::spawn`] inserts by pane id, so a second spawn for an id
+    /// already in use would drop the first session — and dropping a session kills
+    /// the program inside it. Two connections racing on one id must get a refusal,
+    /// not a dead pane.
+    spawn_gate: Mutex<()>,
+    /// Recent output per live pane, for a client that attaches later.
+    ///
+    /// A lock per pane inside a lock over the table, rather than one lock over
+    /// everything: the inner one is taken on every flush of that pane and held
+    /// across the broadcast, and a single lock would put every pane's pump behind
+    /// every other pane's.
+    backlogs: Mutex<HashMap<PaneId, Arc<Mutex<Backlog>>>>,
+    /// Panes whose child has exited, oldest first, with the status if there was one.
+    exits: Mutex<VecDeque<(PaneId, Option<i32>)>>,
+    next_client_id: AtomicU64,
+    stopping: AtomicBool,
+}
+
+impl Supervisor {
+    /// Bind the socket and start serving.
+    ///
+    /// Two things decide whether this is allowed to proceed, in this order.
+    ///
+    /// The **lock** is the authority on whether another daemon exists. A `flock` is
+    /// held by an open file description and released by the kernel when the process
+    /// holding it dies, however it died, which is what makes it an answer about a
+    /// live process rather than about a file somebody once wrote.
+    ///
+    /// The **connect** that follows decides only whether the socket *file* is
+    /// rubbish. One a live daemon answers is never removed — taking over its address
+    /// would leave its panes running with nothing able to reach them — but a file
+    /// nothing answers is what a killed daemon leaves behind, and `bind` will not
+    /// replace it on its own. Unlinking under the lock is what keeps two daemons
+    /// starting at once from each removing the other's socket.
+    pub fn bind(socket: &Path) -> Result<Arc<Self>, SupervisorError> {
+        let lock = take_instance_lock(socket)?;
+
+        if socket.exists() {
+            match UnixStream::connect(socket) {
+                Ok(_) => return Err(SupervisorError::AlreadyRunning(socket.to_path_buf())),
+                Err(_) => {
+                    let _ = std::fs::remove_file(socket);
+                }
+            }
+        }
+
+        let listener = UnixListener::bind(socket).map_err(|source| SupervisorError::Bind {
+            path: socket.to_path_buf(),
+            source,
+        })?;
+        // The 0700 directory is the authentication; this is the second lock on the
+        // same door, for the same reason the hook socket sets it.
+        set_owner_only(socket).map_err(|source| SupervisorError::Bind {
+            path: socket.to_path_buf(),
+            source,
+        })?;
+
+        let supervisor = Arc::new(Self {
+            socket: socket.to_path_buf(),
+            _lock: lock,
+            registry: TerminalRegistry::new(),
+            clients: Mutex::new(Vec::new()),
+            spawn_gate: Mutex::new(()),
+            backlogs: Mutex::new(HashMap::new()),
+            exits: Mutex::new(VecDeque::new()),
+            next_client_id: AtomicU64::new(1),
+            stopping: AtomicBool::new(false),
+        });
+
+        // The accept thread holds a `Weak`, so a supervisor nobody else references
+        // is dropped rather than kept alive by its own listener.
+        let weak = Arc::downgrade(&supervisor);
+        std::thread::Builder::new()
+            .name("tervin-daemon-accept".to_string())
+            .spawn(move || accept_loop(listener, weak))
+            .map_err(SupervisorError::Thread)?;
+
+        Ok(supervisor)
+    }
+
+    pub fn socket_path(&self) -> &Path {
+        &self.socket
+    }
+
+    /// Panes the daemon owns, live ones only.
+    pub fn pane_ids(&self) -> Vec<PaneId> {
+        self.registry.pane_ids()
+    }
+
+    /// How many connections are open.
+    ///
+    /// The daemon's own answer to "is anything attached", which is a different
+    /// question from how many panes it owns — a daemon with panes and no clients
+    /// is the state this whole subsystem exists to make possible, and the state a
+    /// lifecycle policy will have to time out.
+    pub fn client_count(&self) -> usize {
+        self.clients.lock().len()
+    }
+
+    /// Stop accepting connections and hang up on the ones open.
+    ///
+    /// Panes are not closed here. They die with the process, because the registry
+    /// dies with it — that is stage 2's problem, not this one — but a supervisor
+    /// that is merely no longer serving must not kill a build.
+    pub fn shutdown(&self) {
+        if self.stopping.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // The accept thread is blocked in a call nothing else ends. One connection
+        // to our own socket wakes it; it then sees `stopping` and stops.
+        let _ = UnixStream::connect(&self.socket);
+        let _ = std::fs::remove_file(&self.socket);
+
+        for client in std::mem::take(&mut *self.clients.lock()) {
+            client.close();
+            // Both halves, unlike a normal disconnect: there is no longer anything
+            // that could deliver what is queued, so leaving the write half open
+            // would only leave a thread blocked on a socket nobody reads.
+            let _ = client.stream.shutdown(Shutdown::Both);
+        }
+    }
+
+    // ------------------------------------------------------------- connections
+
+    fn register(self: &Arc<Self>, stream: UnixStream) -> std::io::Result<()> {
+        let id = self.next_client_id.fetch_add(1, Ordering::SeqCst);
+        let reading = stream.try_clone()?;
+        let writing = stream.try_clone()?;
+
+        let client = Arc::new(Client {
+            id,
+            stream,
+            panes: Mutex::new(HashSet::new()),
+            outbox: Mutex::new(Outbox::default()),
+            wake: Condvar::new(),
+        });
+        self.clients.lock().push(client.clone());
+
+        // Both sides state their version first, so an app talking to a daemon left
+        // behind by an older build learns the mismatch from an answer rather than
+        // from frames it cannot read.
+        client.send_control(&ControlMessage::Hello {
+            protocol: PROTOCOL_VERSION,
+        });
+
+        let weak = Arc::downgrade(self);
+        let for_writer = client.clone();
+        let started = std::thread::Builder::new()
+            .name(format!("tervin-daemon-write-{id}"))
+            .spawn(move || write_loop(weak, for_writer, writing))
+            .and_then(|_| {
+                let weak = Arc::downgrade(self);
+                let for_reader = client.clone();
+                std::thread::Builder::new()
+                    .name(format!("tervin-daemon-read-{id}"))
+                    .spawn(move || read_loop(weak, for_reader, reading))
+            });
+
+        if let Err(err) = started {
+            // Half a connection is worse than none: one with no reader accepts no
+            // commands, and one with no writer answers nothing. Undo it here rather
+            // than leave a client in the table that can never be served.
+            self.unregister(&client);
+            client.close();
+            let _ = client.stream.shutdown(Shutdown::Both);
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    /// Forget a connection. Its panes stay open; see the module docs.
+    fn unregister(&self, client: &Arc<Client>) {
+        self.clients.lock().retain(|other| other.id != client.id);
+    }
+
+    fn subscribers(&self, pane_id: &PaneId) -> Vec<Arc<Client>> {
+        self.clients
+            .lock()
+            .iter()
+            .filter(|client| client.subscribes_to(pane_id))
+            .cloned()
+            .collect()
+    }
+
+    // ----------------------------------------------------------------- traffic
+
+    /// Handle one message from a client. `false` means stop reading this
+    /// connection.
+    fn handle(
+        self: &Arc<Self>,
+        client: &Arc<Client>,
+        greeted: &mut bool,
+        message: Message,
+    ) -> bool {
+        match message {
+            Message::Control(ControlMessage::Hello { protocol }) => {
+                if protocol != PROTOCOL_VERSION {
+                    // Refused and explained rather than guessed at: a daemon that
+                    // keeps serving a client misreading its frames produces a pane
+                    // that looks live and is not.
+                    //
+                    // It refuses the connection and not itself. This daemon owns
+                    // running processes, and a build is not something to end because
+                    // a newer binary turned up wanting the socket — so the message
+                    // says what stopping it would cost and leaves the choice with the
+                    // person who knows what is running.
+                    client.refuse_and_close(format!(
+                        "this daemon speaks protocol {PROTOCOL_VERSION} and this client speaks \
+                         {protocol}; the daemon will not stop itself, because the panes it owns \
+                         end with it — run `tervin daemon stop` when you are ready to lose them"
+                    ));
+                    return false;
+                }
+                *greeted = true;
+                true
+            }
+            _ if !*greeted => {
+                client.refuse_and_close(
+                    "the first message on a connection must be `hello`, so both halves state \
+                     their protocol version before anything is spawned"
+                        .to_string(),
+                );
+                false
+            }
+            Message::Control(ControlMessage::Spawn { config }) => {
+                self.spawn_pane(client, config);
+                true
+            }
+            Message::Control(ControlMessage::Attach { pane_id }) => {
+                self.attach(client, pane_id);
+                true
+            }
+            Message::Control(ControlMessage::Resize {
+                pane_id,
+                cols,
+                rows,
+            }) => {
+                if let Err(err) = self.registry.resize(&pane_id, cols, rows) {
+                    client.send_control(&ControlMessage::Refused {
+                        reason: format!("could not resize pane {pane_id}: {err}"),
+                    });
+                }
+                true
+            }
+            Message::Control(ControlMessage::Close { pane_id }) => {
+                self.close_pane(client, pane_id);
+                true
+            }
+            Message::Control(ControlMessage::List) => {
+                client.send_control(&ControlMessage::Panes {
+                    panes: self.pane_statuses(),
+                });
+                true
+            }
+            Message::Input { pane_id, bytes } => {
+                if let Err(err) = self.registry.write(&pane_id, &bytes) {
+                    // Said rather than swallowed. Input that goes nowhere is the
+                    // one thing a user cannot see for themselves: the pane simply
+                    // does not answer.
+                    client.send_control(&ControlMessage::Refused {
+                        reason: format!(
+                            "{} bytes were not written to pane {pane_id}: {err}",
+                            bytes.len()
+                        ),
+                    });
+                }
+                true
+            }
+            // Messages only a daemon sends. A client that sends one has mistaken
+            // which end of the socket it is on, which is worth saying rather than
+            // ignoring — but not worth dropping the connection over.
+            Message::Control(control) => {
+                client.send_control(&ControlMessage::Refused {
+                    reason: format!(
+                        "`{}` is a message the daemon sends, not one it accepts",
+                        control_name(&control)
+                    ),
+                });
+                true
+            }
+            Message::Chunk(chunk) => {
+                client.send_control(&ControlMessage::Refused {
+                    reason: format!(
+                        "an output frame for pane {} arrived from a client; output only travels \
+                         from the daemon",
+                        chunk.pane_id
+                    ),
+                });
+                true
+            }
+        }
+    }
+
+    fn spawn_pane(self: &Arc<Self>, client: &Arc<Client>, config: SpawnConfig) {
+        let pane_id = config.pane_id.clone();
+        let _gate = self.spawn_gate.lock();
+
+        if self.registry.get(&pane_id).is_some() {
+            client.send_control(&ControlMessage::Refused {
+                reason: format!("pane {pane_id} is already open in this daemon"),
+            });
+            return;
+        }
+
+        // Subscribed before the child exists, not after. A shell writes its prompt
+        // within microseconds of `spawn` returning, and a subscription added
+        // afterwards would race it — the pane would open with its first line
+        // broadcast to nobody.
+        client.subscribe(&pane_id);
+        // The buffer is in place before the pane can produce a byte, for the same
+        // reason. A backlog created after the spawn returned would begin at the
+        // second thing the shell said.
+        self.backlogs
+            .lock()
+            .insert(pane_id.clone(), Arc::new(Mutex::new(Backlog::default())));
+
+        // `Weak`, because the sink is owned by the session, which is owned by the
+        // registry, which is owned by the supervisor: an `Arc` here would be a
+        // cycle that never frees a pane.
+        let weak = Arc::downgrade(self);
+        let sink: Arc<dyn Fn(PtyEvent) + Send + Sync> = Arc::new(move |event| {
+            if let Some(supervisor) = weak.upgrade() {
+                supervisor.on_event(event);
+            }
+        });
+
+        match self.registry.spawn(config.into(), sink) {
+            Ok(session) => {
+                self.forget_exit(&pane_id);
+                // Answered rather than left silent: a client must not have to infer
+                // that a pane opened from the absence of a refusal.
+                client.send_control(&ControlMessage::Panes {
+                    panes: vec![PaneStatus {
+                        pane_id,
+                        alive: session.is_alive(),
+                    }],
+                });
+            }
+            Err(err) => {
+                client.unsubscribe(&pane_id);
+                self.backlogs.lock().remove(&pane_id);
+                client.send_control(&ControlMessage::Refused {
+                    reason: format!("could not open pane {pane_id}: {err}"),
+                });
+            }
+        }
+    }
+
+    /// Subscribe a client to a pane it did not open, and show it what it missed.
+    ///
+    /// The order on the wire is the answer, then the replay, then the boundary, then
+    /// whatever the pane says next. A client therefore never has to infer which side
+    /// of the boundary a frame was on.
+    fn attach(&self, client: &Arc<Client>, pane_id: PaneId) {
+        if let Some(session) = self.registry.get(&pane_id) {
+            let alive = session.is_alive();
+            let backlog = self.backlogs.lock().get(&pane_id).cloned();
+            // The subscription, the replay and the boundary happen under the pane's
+            // own backlog lock — the same one its pump holds while it broadcasts.
+            // Without that, a flush landing between the subscribe and the replay
+            // would reach this client *before* output older than itself, and the
+            // pane would show its history out of order.
+            let held = backlog.as_deref().map(|backlog| backlog.lock());
+            client.subscribe(&pane_id);
+            client.send_control(&ControlMessage::Panes {
+                panes: vec![PaneStatus {
+                    pane_id: pane_id.clone(),
+                    alive,
+                }],
+            });
+
+            let (bytes, missing) = match held.as_deref() {
+                Some(backlog) => replay(client, backlog),
+                // Unreachable: a live session always has a backlog, because one is
+                // put in place before its PTY is opened. Said rather than assumed,
+                // because a client that received no replay and no explanation would
+                // read an empty one as "the pane has printed nothing".
+                None => (
+                    0,
+                    Some("the daemon holds no buffered output for this pane".to_string()),
+                ),
+            };
+            client.send_control(&ControlMessage::Replayed {
+                pane_id,
+                bytes,
+                missing,
+            });
+            return;
+        }
+
+        if let Some(exit_code) = self.remembered_exit(&pane_id) {
+            // The pane is gone and this says why. "No such pane" would be a
+            // different claim — that it never ran — and a client cannot tell the
+            // two apart from a refusal.
+            client.send_control(&ControlMessage::Panes {
+                panes: vec![PaneStatus {
+                    pane_id: pane_id.clone(),
+                    alive: false,
+                }],
+            });
+            // No boundary here, and none is owed. A boundary marks where a replay
+            // stops and a live stream starts, and this attach subscribed to nothing:
+            // the pane has finished, and `Exited` is the whole of the answer. A
+            // client already has to handle an attach that yields no replay, because
+            // one for a pane the daemon has never heard of is refused.
+            client.send_control(&ControlMessage::Exited { pane_id, exit_code });
+            return;
+        }
+
+        client.send_control(&ControlMessage::Refused {
+            reason: format!("pane {pane_id} is not open in this daemon"),
+        });
+    }
+
+    fn close_pane(&self, client: &Arc<Client>, pane_id: PaneId) {
+        if self.registry.get(&pane_id).is_none() {
+            client.send_control(&ControlMessage::Refused {
+                reason: format!("pane {pane_id} is not open in this daemon"),
+            });
+            return;
+        }
+        // No acknowledgement on success, on purpose. Killing the child ends the
+        // PTY, the pump reports the exit, and every subscriber is told the same way
+        // it would be told about a pane that exited on its own.
+        if let Err(err) = self.registry.close(&pane_id) {
+            client.send_control(&ControlMessage::Refused {
+                reason: format!("could not close pane {pane_id}: {err}"),
+            });
+        }
+    }
+
+    /// Called on the pane's pump thread for every event a session produces.
+    fn on_event(&self, event: PtyEvent) {
+        match event {
+            PtyEvent::Chunk(chunk) => {
+                // Shared rather than cloned: the backlog keeps this chunk and the
+                // broadcast reads it, and a pane's whole output would otherwise be
+                // copied once per flush for the buffer's sake alone.
+                let chunk = Arc::new(chunk);
+                let backlog = self.backlogs.lock().get(&chunk.pane_id).cloned();
+                match backlog {
+                    // Held across the broadcast, not merely across the record: an
+                    // `Attach` that slotted its replay between the two would send
+                    // this chunk before output older than it.
+                    Some(backlog) => {
+                        let mut held = backlog.lock();
+                        held.record(&chunk);
+                        self.broadcast(&chunk);
+                    }
+                    // A pane with no buffer is one already reaped. Still broadcast:
+                    // a subscriber that has not yet been told about the exit is owed
+                    // the last thing the pane said.
+                    None => self.broadcast(&chunk),
+                }
+            }
+            PtyEvent::Exited { pane_id, exit_code } => {
+                self.record_exit(pane_id.clone(), exit_code);
+                for client in self.subscribers(&pane_id) {
+                    client.send_control(&ControlMessage::Exited {
+                        pane_id: pane_id.clone(),
+                        exit_code,
+                    });
+                }
+                // The fact of the exit outlives the session, but the output does
+                // not: a replay of a finished pane would hold 256 KiB per remembered
+                // exit, which is a quarter of a gigabyte for a daemon at its cap.
+                self.backlogs.lock().remove(&pane_id);
+                // Reaping frees the pty, the child handle and the threads behind
+                // them; `exits` keeps what a client reattaching later actually
+                // needs, which is the status.
+                self.registry.reap();
+            }
+        }
+    }
+
+    /// Send one chunk to everything subscribed to its pane.
+    fn broadcast(&self, chunk: &Arc<PtyChunk>) {
+        let subscribers = self.subscribers(&chunk.pane_id);
+        // Nothing attached: the bytes have already gone to the backlog, and there is
+        // nobody to frame them for. Checked before encoding so a detached daemon
+        // does no protocol work per flush.
+        if subscribers.is_empty() {
+            return;
+        }
+        let mut wire = Vec::new();
+        match encode_chunk(chunk, &mut wire) {
+            Ok(()) => {
+                // Encoded once and shared: one flush of a busy pane can go to
+                // several connections, and none of them modifies it.
+                let frame = Arc::new(wire);
+                for client in subscribers {
+                    client.push(frame.clone());
+                }
+            }
+            Err(err) => {
+                // The protocol writes one frame per chunk and never re-splits one,
+                // because every offset the chunk carries indexes its own bytes. So a
+                // chunk too large to frame cannot be delivered in pieces — the
+                // subscribers are told they have lost output instead of being left
+                // with a gap.
+                for client in subscribers {
+                    client.refuse_and_close(format!(
+                        "pane {} produced {} bytes in one batch, which does not fit a frame: \
+                         {err}",
+                        chunk.pane_id,
+                        chunk.bytes.len()
+                    ));
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------- panes
+
+    fn pane_statuses(&self) -> Vec<PaneStatus> {
+        let mut panes: Vec<PaneStatus> = self
+            .registry
+            .pane_ids()
+            .into_iter()
+            .map(|pane_id| {
+                let alive = self
+                    .registry
+                    .get(&pane_id)
+                    .is_some_and(|session| session.is_alive());
+                PaneStatus { pane_id, alive }
+            })
+            .collect();
+
+        // A pane that exited a moment ago is briefly in both places: the exit is
+        // recorded before the session is reaped. Listing it twice would make a
+        // client's count wrong.
+        for (pane_id, _) in self.exits.lock().iter() {
+            if !panes.iter().any(|pane| &pane.pane_id == pane_id) {
+                panes.push(PaneStatus {
+                    pane_id: pane_id.clone(),
+                    alive: false,
+                });
+            }
+        }
+        panes
+    }
+
+    fn record_exit(&self, pane_id: PaneId, exit_code: Option<i32>) {
+        let mut exits = self.exits.lock();
+        exits.retain(|(known, _)| known != &pane_id);
+        exits.push_back((pane_id, exit_code));
+        while exits.len() > REMEMBERED_EXITS {
+            exits.pop_front();
+        }
+    }
+
+    /// The recorded status of a finished pane: `Some(None)` for one that was
+    /// killed and so has no status of its own.
+    fn remembered_exit(&self, pane_id: &PaneId) -> Option<Option<i32>> {
+        self.exits
+            .lock()
+            .iter()
+            .find(|(known, _)| known == pane_id)
+            .map(|(_, exit_code)| *exit_code)
+    }
+
+    /// Drop the record for a pane id that has been opened again.
+    fn forget_exit(&self, pane_id: &PaneId) {
+        self.exits.lock().retain(|(known, _)| known != pane_id);
+    }
+}
+
+impl Drop for Supervisor {
+    fn drop(&mut self) {
+        // Without this the accept thread would sit in `accept` on a socket file
+        // nothing will ever connect to, holding the listener open for the life of
+        // the process.
+        self.shutdown();
+    }
+}
+
+/// Narrow the socket to its owner.
+///
+/// Set explicitly rather than left to the process umask, which on a default macOS
+/// or Linux install leaves a new file reachable by every other account.
+fn set_owner_only(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+}
+
+// ---------------------------------------------------------- one daemon per socket
+
+/// Where the single-instance lock for a socket lives.
+///
+/// Derived from the socket path rather than named separately, so a lock and the
+/// socket it guards cannot be paired wrongly: one determines the other, and a second
+/// socket in the same directory gets a second lock without anyone deciding anything.
+pub fn lock_path(socket: &Path) -> PathBuf {
+    let mut name = socket.as_os_str().to_os_string();
+    name.push(".lock");
+    PathBuf::from(name)
+}
+
+/// The process id of the daemon serving `socket`, if a daemon is serving it.
+///
+/// The lock is the evidence, not the file. A pid written into a file records what a
+/// process once intended and survives it dying; a `flock` nobody else can take is a
+/// process alive enough to still be holding it. So this asks for the lock first and
+/// reads the pid only once the lock has been refused.
+///
+/// `None` covers three cases that a caller need not tell apart — no lock file, a lock
+/// nobody holds, and a lock file with nothing readable in it — because all three mean
+/// the same thing: nothing here is serving that socket.
+pub fn running_daemon_pid(socket: &Path) -> Option<u32> {
+    let path = lock_path(socket);
+    let file = File::open(&path).ok()?;
+    if try_lock_exclusive(&file).is_ok() {
+        // Released at once. Closing the file would do it anyway, but a lock held for
+        // even the length of this function is one a daemon starting alongside us
+        // would be refused by, and this call is supposed to observe the daemon rather
+        // than get in its way.
+        let _ = unlock(&file);
+        return None;
+    }
+    std::fs::read_to_string(&path).ok()?.trim().parse().ok()
+}
+
+/// Take the lock for `socket`, and record which process holds it.
+///
+/// The lock file is created and never removed. Unlinking it would be the classic way
+/// to lose the mutual exclusion it provides: a daemon starting while another is
+/// exiting would open the file, the other would unlink that same inode, and the next
+/// one along would create a *new* file and lock that instead — two daemons, each
+/// holding a lock, neither on the same object. An empty file per socket is cheaper
+/// than that failure.
+fn take_instance_lock(socket: &Path) -> Result<File, SupervisorError> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = lock_path(socket);
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(&path)
+        .map_err(|source| SupervisorError::Lock {
+            path: path.clone(),
+            source,
+        })?;
+
+    if try_lock_exclusive(&file).is_err() {
+        return Err(SupervisorError::AlreadyRunning(socket.to_path_buf()));
+    }
+
+    // Written under the lock, so what `running_daemon_pid` reads back is always the
+    // pid of whoever currently holds it. Truncated first: a shorter pid than the last
+    // one would otherwise leave that one's trailing digits behind.
+    file.set_len(0)
+        .and_then(|()| {
+            use std::io::Seek;
+            file.rewind()?;
+            writeln!(file, "{}", std::process::id())?;
+            file.flush()
+        })
+        .map_err(|source| SupervisorError::Lock { path, source })?;
+
+    Ok(file)
+}
+
+fn try_lock_exclusive(file: &File) -> std::io::Result<()> {
+    // SAFETY: `flock` reads a file descriptor and two flag bits and touches nothing
+    // else. The descriptor is valid for as long as `file` is borrowed here.
+    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+fn unlock(file: &File) -> std::io::Result<()> {
+    // SAFETY: as above.
+    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+// -------------------------------------------------------- what a pane can replay
+
+/// What a client attaching to a pane in the alternate screen is told.
+///
+/// Refusing to replay is the honest answer rather than a limitation being made the
+/// best of. The bytes that drew a full-screen program's window are cursor moves and
+/// partial repaints against a screen the daemon does not model, and replaying an
+/// arbitrary suffix of them paints something the program never drew. Worse, the
+/// `1049h` that entered the alternate screen can be evicted while the `1049l` that
+/// leaves it has not happened yet, which leaves a freshly opened terminal stuck in
+/// a screen nothing will take it out of.
+const ALTERNATE_SCREEN_REPLAY: &str =
+    "a full-screen program is drawing this pane, and the daemon keeps its bytes rather than \
+     its screen — nothing was replayed, because a screen cannot be rebuilt from an arbitrary \
+     part of the output that drew it";
+
+/// One pane's recent output, kept so a client attaching later is not shown a pane
+/// that is live and blank.
+///
+/// Whole chunks, never a cut one. Every offset a [`PtyChunk`] carries indexes its
+/// own bytes, so trimming one to fit the cap would leave a signal pointing past the
+/// end of what it describes — the defect `protocol.rs` refuses to reintroduce a
+/// layer down. Dropping the oldest chunk entire also keeps the replay a *suffix* of
+/// what the pane wrote, and a suffix is the only shape that is safe: a gap in the
+/// middle would paint a screen that never existed.
+///
+/// There is no VT parser here and no screen model — `ARCHITECTURE.md` refuses one on
+/// purpose — so this is bytes in and the same bytes back out.
+#[derive(Default)]
+struct Backlog {
+    chunks: VecDeque<Arc<PtyChunk>>,
+    /// Output bytes across `chunks`, tracked rather than summed: this is checked
+    /// once per flush, on the pane's own pump thread.
+    bytes: usize,
+    /// Whether the pane held the alternate screen at the last chunk.
+    alternate_screen: bool,
+    /// Output bytes dropped to keep `bytes` under the cap.
+    evicted: u64,
+    /// Output bytes not kept because a full-screen program was drawing.
+    full_screen: u64,
+}
+
+impl Backlog {
+    /// Take one chunk, on the pane's pump thread.
+    fn record(&mut self, chunk: &Arc<PtyChunk>) {
+        let bytes = chunk.bytes.len();
+        // Read from the mode changes rather than inferred from the end state,
+        // because a chunk that enters *and* leaves the alternate screen ends where
+        // it started and is still a chunk whose bytes only make sense together.
+        let changes_screen = chunk
+            .mode_changes
+            .iter()
+            .any(|change| change.mode == PrivateMode::AlternateScreen);
+        self.alternate_screen = chunk.alternate_screen;
+
+        if changes_screen {
+            // The screen changed inside these bytes, and the buffer cannot say
+            // where: the offsets it has describe markers, not this. So the chunk
+            // goes whole and takes everything before it, which is output belonging
+            // to a screen that is no longer the one on display.
+            self.full_screen += self.bytes as u64 + bytes as u64;
+            self.forget();
+            return;
+        }
+        if self.alternate_screen {
+            // Kept out rather than kept and withheld: see `ALTERNATE_SCREEN_REPLAY`.
+            self.full_screen += bytes as u64;
+            return;
+        }
+        if bytes > MAX_REPLAY_BYTES {
+            // One batch larger than the whole buffer. Nothing older can survive
+            // alongside it, and half of it is not a thing that can be sent.
+            self.evicted += self.bytes as u64 + bytes as u64;
+            self.forget();
+            return;
+        }
+
+        self.chunks.push_back(Arc::clone(chunk));
+        self.bytes += bytes;
+        while self.bytes > MAX_REPLAY_BYTES {
+            let Some(old) = self.chunks.pop_front() else {
+                break;
+            };
+            self.bytes -= old.bytes.len();
+            self.evicted += old.bytes.len() as u64;
+        }
+    }
+
+    /// What a client attaching now would be sent, oldest first.
+    fn replayable(&self) -> impl Iterator<Item = &Arc<PtyChunk>> {
+        // Nothing while a full-screen program holds the pane. The buffer is already
+        // empty in that state; iterating it anyway would make that an accident
+        // rather than the rule.
+        let held = self.alternate_screen;
+        self.chunks.iter().filter(move |_| !held)
+    }
+
+    /// Why the replay is less than everything the pane has written, if it is.
+    ///
+    /// Composed from what was observed at the time each loss happened, not guessed
+    /// at now: "bytes are gone" and "this is why they are gone" are two claims, and
+    /// one message that inferred the second from the first would be inventing it.
+    fn missing(&self) -> Option<String> {
+        if self.alternate_screen {
+            return Some(ALTERNATE_SCREEN_REPLAY.to_string());
+        }
+        let mut reasons = Vec::new();
+        if self.evicted > 0 {
+            reasons.push(format!(
+                "{} earlier bytes are past the {} KiB the daemon keeps for each pane",
+                self.evicted,
+                MAX_REPLAY_BYTES / 1024
+            ));
+        }
+        if self.full_screen > 0 {
+            reasons.push(format!(
+                "{} bytes were written while a full-screen program held this pane and were not \
+                 kept",
+                self.full_screen
+            ));
+        }
+        (!reasons.is_empty()).then(|| reasons.join("; "))
+    }
+
+    fn forget(&mut self) {
+        self.chunks.clear();
+        self.bytes = 0;
+    }
+}
+
+/// Queue a pane's buffered output for one client, and say what it did not carry.
+///
+/// Called with the pane's backlog lock held, so nothing the pane produces can slip
+/// in between two replayed chunks.
+fn replay(client: &Arc<Client>, backlog: &Backlog) -> (u64, Option<String>) {
+    let mut sent = 0u64;
+    let mut unframed = 0u64;
+    for chunk in backlog.replayable() {
+        let mut wire = Vec::new();
+        match encode_chunk(chunk, &mut wire) {
+            Ok(()) => {
+                sent += chunk.bytes.len() as u64;
+                client.push(Arc::new(wire));
+            }
+            // Unreachable while `MAX_REPLAY_BYTES` stays two orders of magnitude
+            // under a frame's cap, and counted rather than skipped even so: a replay
+            // with a hole in it that claimed to be whole is precisely the pane that
+            // looks live and is not.
+            Err(_) => unframed += chunk.bytes.len() as u64,
+        }
+    }
+
+    let mut missing = backlog.missing();
+    if unframed > 0 {
+        let note = format!("{unframed} buffered bytes could not be framed and were not sent");
+        missing = Some(match missing {
+            Some(existing) => format!("{existing}; {note}"),
+            None => note,
+        });
+    }
+    (sent, missing)
+}
+
+// ------------------------------------------------------------------- one client
+
+/// One connection, from the supervisor's side.
+struct Client {
+    id: u64,
+    /// Kept only to hang up with. A connection is closed by shutting the socket
+    /// down, because both of its threads are otherwise blocked in calls that
+    /// nothing else ends.
+    stream: UnixStream,
+    /// Panes whose output this connection has asked for.
+    panes: Mutex<HashSet<PaneId>>,
+    outbox: Mutex<Outbox>,
+    wake: Condvar,
+}
+
+#[derive(Default)]
+struct Outbox {
+    queued: VecDeque<Arc<Vec<u8>>>,
+    /// Bytes across `queued`, tracked rather than summed: the check runs on the
+    /// pump thread once per flush.
+    bytes: usize,
+    /// Nothing more will be queued. The writer sends what is left and hangs up.
+    closing: bool,
+}
+
+impl Client {
+    fn subscribes_to(&self, pane_id: &PaneId) -> bool {
+        self.panes.lock().contains(pane_id)
+    }
+
+    fn subscribe(&self, pane_id: &PaneId) {
+        self.panes.lock().insert(pane_id.clone());
+    }
+
+    fn unsubscribe(&self, pane_id: &PaneId) {
+        self.panes.lock().remove(pane_id);
+    }
+
+    fn send_control(&self, message: &ControlMessage) {
+        let mut wire = Vec::new();
+        if encode_control(message, &mut wire).is_err() {
+            // Only an implausibly large message can fail to encode here, and the
+            // client is still owed the news that its answer is not coming.
+            self.refuse_and_close(
+                "the daemon could not encode its own reply, and closed this connection rather \
+                 than leave the request unanswered"
+                    .to_string(),
+            );
+            return;
+        }
+        self.push(Arc::new(wire));
+    }
+
+    /// Queue bytes for the writer thread. Never blocks: this runs on a pane's pump.
+    fn push(&self, frame: Arc<Vec<u8>>) {
+        {
+            let mut out = self.outbox.lock();
+            if out.closing {
+                return;
+            }
+            if out.bytes + frame.len() <= MAX_CLIENT_BACKLOG_BYTES {
+                out.bytes += frame.len();
+                out.queued.push_back(frame);
+                drop(out);
+                self.wake.notify_one();
+                return;
+            }
+        }
+        self.refuse_and_close(format!(
+            "this connection fell more than {} MiB behind and was closed; the output it had not \
+             read is gone",
+            MAX_CLIENT_BACKLOG_BYTES / (1024 * 1024)
+        ));
+    }
+
+    /// Discard the backlog, say why, and hang up once the reason is on the wire.
+    ///
+    /// The backlog goes because the connection is ending: writing a prefix of what
+    /// the pane produced and then stopping would hand the client something that
+    /// looks like the whole of it.
+    fn refuse_and_close(&self, reason: String) {
+        {
+            let mut out = self.outbox.lock();
+            if out.closing {
+                return;
+            }
+            out.queued.clear();
+            out.bytes = 0;
+            let mut wire = Vec::new();
+            if encode_control(&ControlMessage::Refused { reason }, &mut wire).is_ok() {
+                out.bytes = wire.len();
+                out.queued.push_back(Arc::new(wire));
+            }
+            out.closing = true;
+        }
+        self.wake.notify_all();
+    }
+
+    /// Stop queueing. Whatever is already queued is still written.
+    fn close(&self) {
+        self.outbox.lock().closing = true;
+        self.wake.notify_all();
+    }
+
+    fn is_closing(&self) -> bool {
+        self.outbox.lock().closing
+    }
+}
+
+// ------------------------------------------------------------------- the threads
+
+fn accept_loop(listener: UnixListener, supervisor: Weak<Supervisor>) {
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else { break };
+        let Some(supervisor) = supervisor.upgrade() else {
+            break;
+        };
+        if supervisor.stopping.load(Ordering::SeqCst) {
+            // This is the connection `shutdown` made to wake us, or one that
+            // arrived alongside it. Either way there is nothing left to serve.
+            break;
+        }
+        if supervisor.register(stream).is_err() {
+            // Out of threads. Nothing can be said on a connection with no writer,
+            // so it is dropped rather than left half-served.
+            continue;
+        }
+    }
+}
+
+fn read_loop(supervisor: Weak<Supervisor>, client: Arc<Client>, mut stream: UnixStream) {
+    let mut decoder = Decoder::new();
+    let mut buf = vec![0u8; CLIENT_READ_BUF];
+    // Whether this connection has stated its protocol version yet.
+    let mut greeted = false;
+
+    'reading: loop {
+        let read = match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        decoder.feed(&buf[..read]);
+
+        loop {
+            match decoder.next_message() {
+                Ok(Some(message)) => {
+                    let Some(supervisor) = supervisor.upgrade() else {
+                        break 'reading;
+                    };
+                    if !supervisor.handle(&client, &mut greeted, message) {
+                        break 'reading;
+                    }
+                }
+                Ok(None) => break,
+                Err(err) => {
+                    // Not resynchronised. Everything after a byte that cannot start
+                    // a message is at an unknown offset, and guessing would
+                    // eventually deliver a fragment of one keystroke as another.
+                    client.refuse_and_close(format!(
+                        "the daemon could not read this connection and closed it: {err}"
+                    ));
+                    break 'reading;
+                }
+            }
+        }
+    }
+
+    if let Some(supervisor) = supervisor.upgrade() {
+        supervisor.unregister(&client);
+    }
+    // The read half is finished either way. The write half stays open until the
+    // writer has flushed the refusal it may still owe — hanging up here would
+    // close a connection with the explanation still in its queue.
+    let _ = stream.shutdown(Shutdown::Read);
+    if !client.is_closing() {
+        client.close();
+    }
+}
+
+fn write_loop(supervisor: Weak<Supervisor>, client: Arc<Client>, mut stream: UnixStream) {
+    loop {
+        let next = {
+            let mut out = client.outbox.lock();
+            loop {
+                if let Some(frame) = out.queued.pop_front() {
+                    out.bytes = out.bytes.saturating_sub(frame.len());
+                    break Some(frame);
+                }
+                if out.closing {
+                    break None;
+                }
+                client.wake.wait(&mut out);
+            }
+        };
+        let Some(frame) = next else { break };
+        if stream.write_all(&frame).is_err() {
+            break;
+        }
+    }
+
+    let _ = stream.flush();
+    if let Some(supervisor) = supervisor.upgrade() {
+        supervisor.unregister(&client);
+    }
+    // Everything this connection was owed has been written, so the far end gets
+    // end-of-stream rather than a connection that simply stops answering.
+    let _ = client.stream.shutdown(Shutdown::Both);
+}

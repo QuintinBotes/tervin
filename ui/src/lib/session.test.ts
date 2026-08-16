@@ -13,6 +13,7 @@ import {
   buildSnapshot,
   parseSnapshot,
   planRestore,
+  restoreClaim,
   SESSION_VERSION,
   type SavedPane,
   type SnapshotSource,
@@ -334,6 +335,41 @@ describe("planRestore", () => {
     expect(remote.remote).toBe(true);
   });
 
+  it("carries the supervisor's own pane id forward, which is the only thing a reattach can ask for", () => {
+    // A pane's id here names a rectangle and is regenerated on every launch, which is
+    // why `restoreKey` exists at all. The supervisor's id is the other one: it names a
+    // pseudo-terminal in the process that owns it, and a daemon asked about anything
+    // else has never heard of it. Losing it between the file and the plan means every
+    // restored pane starts a fresh shell however many of them are still running.
+    const state = twoTabs();
+    state.panes.p1 = pane("p1", { backendId: "pane_owned_by_the_daemon" });
+
+    const plan = planRestore(snapshotOf(state), fresh);
+    expect(plan.panes.find((p) => p.restoreKey === "p1")!.backendId).toBe(
+      "pane_owned_by_the_daemon",
+    );
+    // And a pane that was never given one carries none, so nothing is asked about it.
+    expect(plan.panes.find((p) => p.restoreKey === "p3")!.backendId).toBeUndefined();
+  });
+
+  it("reads a file written before supervisor ids existed as having nothing to reattach to", () => {
+    // `SESSION_VERSION` deliberately did not move for `backendId`, on the same reading
+    // `titlePinned` was added under. The absence of the field is not a gap to guess at:
+    // it says this snapshot recorded no session id, which is exactly right for a file
+    // written by a build that could not have had one.
+    const older = parseSnapshot(
+      JSON.stringify({
+        version: 1,
+        tabs: [{ title: "t", tree: serialise(leaf("p1")), activePaneId: "p1" }],
+        panes: [{ id: "p1", title: "Shell", cwd: "/a" }],
+      }),
+    )!;
+
+    const plan = planRestore(older, fresh);
+    expect(plan.tabs).toHaveLength(1);
+    expect(plan.panes[0]!.backendId).toBeUndefined();
+  });
+
   it("drops a leaf whose pane entry is missing and collapses the tree around it", () => {
     // The layout and the pane list are stored separately, so they can disagree — a
     // partial write, or an edited file.
@@ -397,5 +433,51 @@ describe("planRestore", () => {
     const plan = planRestore(snapshot, fresh);
     const work = plan.tabs.find((t) => t.title === "work")!;
     expect(work.activePaneId).toBe(listPanes(work.root)[0]);
+  });
+});
+
+describe("what Settings may promise about reopening the last session", () => {
+  // The one sentence in the product that describes a restore *before* one happens, which
+  // is the one place a claim can run ahead of the evidence. 09-daemon.md: the banner may
+  // not be strengthened until stage 2 is observed, and a mixed restore must distinguish
+  // its panes — so this sentence is chosen from what a supervisor was observed to be, and
+  // even then says only the shape of the answer.
+
+  it("says the processes end with the window when the window owns them", () => {
+    const said = restoreClaim("window");
+    expect(said).toContain("The processes do not — they exited with the app");
+    expect(said).toContain("each pane starts a fresh shell below its old output, and says so");
+    // Nothing about coming back running, in the case where nothing does.
+    expect(said).not.toContain("comes back running");
+  });
+
+  it("says a daemon-held pane comes back running and one it cannot hand back does not", () => {
+    const said = restoreClaim("daemon");
+    expect(said).toContain("comes back running");
+    expect(said).toContain("the session above it is live");
+    expect(said).toContain("nothing above is running");
+    // The half that keeps it honest: it promises no count and no proportion, because how
+    // a restore goes is settled pane by pane at the next launch.
+    expect(said).toContain("Each pane says which of the two it is");
+    expect(said).not.toContain("every pane");
+    // And it does not carry the flat claim it replaced, which would now be false for
+    // half the window.
+    expect(said).not.toContain("The processes do not");
+  });
+
+  it("falls back to the weaker claim while nobody has said who owns the panes", () => {
+    // The environment is fetched after the first paint, so `null` is a real state this
+    // renders in. The two mistakes do not cost the same: promising a build will survive
+    // a quit and losing it is worse than failing to mention that it might.
+    expect(restoreClaim(null)).toBe(restoreClaim("window"));
+  });
+
+  it("says the same thing about stored output whoever owns the panes", () => {
+    // A retention promise is about the database and has nothing to do with supervisors;
+    // if it ever appears in one wording and not the other, one of them is a surface
+    // where the deletion is not disclosed.
+    for (const owner of ["window", "daemon", null] as const) {
+      expect(restoreClaim(owner)).toContain("deleted as soon as this is switched off");
+    }
   });
 });

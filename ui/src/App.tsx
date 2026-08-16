@@ -2932,6 +2932,10 @@ function makePane(cwd?: string): Pane {
  *   have both panes' Blocks counted against the same Thread by `builder.set_thread`.
  * - `restoreKey`, which points at scrollback saved for a pane from the last run. A copy
  *   of it would have this pane adopt output no process of its own ever wrote.
+ * - `backendId` and `attachId`, which name a session in the supervisor. One session
+ *   belongs to one pane: a duplicate carrying either would try to take over the pane it
+ *   was duplicated from, leaving two panes reading one shell and the original with
+ *   nothing.
  * - `oscTitle`, `bell`, `exited` and `exitCode`, which describe a process that does not
  *   exist here yet. The new pane starts unnamed, unrung, and running.
  */

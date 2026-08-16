@@ -24,11 +24,13 @@
     )
 )]
 
+pub mod daemon;
 pub mod osc;
 pub mod pty;
 pub mod registry;
 pub mod signals;
 
+pub use daemon::{ClientError, DaemonClient, Disconnect, Replay, Supervisor, SupervisorError};
 pub use osc::{
     ColorScheme, ModeChange, OscHit, OscScanner, PendingMarker, PrivateMode, TerminalQuery,
 };

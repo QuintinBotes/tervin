@@ -2457,6 +2457,136 @@ themselves" is a claim about jsdom, not about the shipped app.
       whether the words appear at all, which reading the DOM in the inspector settles
       if the eye cannot.
 
+## 10d. Panes that outlive the window
+
+**Partly automated.** `pnpm e2e:spec -- tests/e2e/reattach.e2e.ts` starts a real daemon,
+connects a real window to it, kills that window with `SIGKILL` during a running `sleep`,
+relaunches, and asserts the child is the same process id, that the daemon holds no more
+panes than before, and that the pane says the session above it is still running rather
+than that nothing is. `persistence.e2e.ts` does the same for an *exit* rather than a
+crash, with two panes going different ways in one restore: a build that comes back
+running under the reattached line, and a pane whose shell had already ended coming back
+under the old one.
+
+What those cannot cover is everything on the other side of the boundary: a daemon started
+before this build, a daemon stopped while a window is watching it, and what any of it
+*looks* like. Nor can they quit from the menu — see §10 — which is why the ⌘Q box below
+stays: what the harness performs is a `SIGTERM`, and the daemon cannot tell that from ⌘Q
+(the process ends and the socket closes either way), but the page's own last-moment flush
+only runs for a real quit.
+
+**Tervin never starts a daemon for you.** Panes are owned by the window unless you have
+run `tervin daemon start`, and Settings → Environment says which is in force.
+
+A pane surviving the window is now observed for a crash *and* for an exit, which is what
+lets Settings say a daemon-held pane comes back running. What no automated run has seen
+is ⌘Q from the menu with a build in flight. No line moves for the difference either way:
+each pane says on its own evidence whether it was taken back or replayed, so a restore
+where some came back and some did not is never one claim about all of them.
+
+- [ ] With no daemon running, open Settings → Environment. The **Pane supervisor** row
+      reads *This window* and gives the reason. Quit and reopen: every restored pane
+      carries `restored from your last session; nothing above is running`.
+- [ ] Run `tervin daemon start`, then relaunch Tervin. The same row now names the
+      socket. *A capability upgraded by evidence: the row says `daemon` only for one
+      that answered a handshake.*
+- [ ] Start a long build in a pane. Kill the window — Activity Monitor's Force Quit, or
+      `kill -9` from another terminal — and launch Tervin again. The build is still
+      running, its output is above the line `reattached; the session that wrote the
+      output above is still running`, and typing into the pane reaches the same shell.
+- [ ] The line under it reads `Blocks resume from here; a command already under way has
+      no start marker to bracket against` — and check that it is true: the build that
+      was already running produces **no Block** when it finishes, while the next command
+      you type does. *This is the shortfall the line exists to disclose; a pane that
+      said nothing would lose exactly the command you reattached to watch.*
+- [ ] Do the same with a pane running `vim` or `less` when the window dies. The
+      reattached pane says what could not be replayed rather than repainting a broken
+      screen. *`1049h` and `1049l` are only meaningful as a pair.*
+- [ ] Leave a build running for long enough to push more than 256 KiB of output, then
+      kill and relaunch. The pane names the bytes it could not bring back and why.
+- [ ] With a daemon running, a long build in one pane and a second pane whose shell you
+      have ended with `exit`, **quit with ⌘Q** and reopen. The build is still running,
+      its pane carries `reattached; the session that wrote the output above is still
+      running`, and the other pane carries `restored from your last session; nothing
+      above is running`. *One restore, two answers. The automated run performs a
+      `SIGTERM` instead of ⌘Q, so this box is what covers the menu — and it is also the
+      only route that exercises the flush the page does as the window closes.*
+- [ ] Leave that build running, quit, and come back **the next day**. It is still there.
+      *`IDLE_TIMEOUT` only collects a daemon holding nothing; the cap that would end a
+      running one is seven days without a client. `tervin daemon start --idle-timeout
+      10m` shortens the first of those and neither the second.*
+- [ ] `tervin daemon stop` with that build running. It prints the count before it sends
+      anything — `1 running pane ends with it` — and the build is gone afterwards.
+      *Ending processes is what this command is for; printing the number first is what
+      makes it a decision rather than a discovery.*
+- [ ] Kill the window while a pane is running `claude` rather than a build, and relaunch.
+      The process is still there — it is a child of a shell the daemon holds — and the
+      pane is **not** listed as a Thread again. *Expected rather than observed: the
+      reattach path builds its pane with no Thread on purpose, and nothing automated has
+      watched what an agent pane does across one. This box is the only thing that would
+      find out otherwise, so write down what you see.*
+
+**What no pass here covers, because it is not built.** A second window attaching to the
+same pane is stage 3 of `COMPETITIVE-SPEC.md` §3.8 and does not exist: Tervin builds one
+window, and there is nothing to open a second one with. If you find yourself testing it,
+you are testing something that has not been written.
+
+### The ways a supervisor fails you
+
+**Partly automated.** `cargo test -p tervin-app --test daemon_failure_modes` drives each
+of these against a real daemon process: a daemon that is absent, one speaking another
+protocol, one killed with `SIGKILL` while two panes are running, and a window asking a
+*new* daemon for a pane the old one held. What it asserts is what the window recorded
+about each pane, not that an event fired. What it cannot see is the screen, which is
+what the boxes below are for.
+
+The thing to be watching for in all of them is one sentence: **nothing may say a process
+exited unless something watched it exit.** A lost connection is not an ending. The child
+may still be running under a daemon this window cannot reach, and the whole of this
+section is the difference between saying that and guessing.
+
+- [ ] `tervin daemon stop` while Tervin is open, with a pane live. Each pane it held
+      writes `the connection to this pane's supervisor ended`, its cursor disappears,
+      and a strip along the bottom reads **Supervisor unreachable**. Nowhere does the
+      pane say `process exited`, and no exit status is shown — none was observed.
+- [ ] Type into that pane. Nothing is sent and nothing is echoed. *A pane that took
+      keystrokes for a shell it cannot reach would be the failure this section exists
+      to prevent, in miniature.*
+- [ ] The rail carries one notice for the window rather than one per pane, and it ends
+      by saying nothing was observed exiting.
+- [ ] Settings → Environment, **Pane supervisor**: the row still says *Daemon* — a
+      daemon owns those panes and this window does not — but the dot is amber and the
+      socket is followed by `unreachable:` and the reason.
+- [ ] Press **Reattach** with nothing listening. The pane says, in the backend's own
+      words, that no daemon could be reached, and the offer stays. Now
+      `tervin daemon start` and press it again: the new daemon has never held that
+      session, so the pane says so. *Three different answers, and only one of them means
+      the session is gone.*
+- [ ] Press **New session** instead. A fresh shell opens in the same pane, below the
+      output, and the strip's own copy has already said this leaves whatever was running
+      where it is. *It is second for a reason: it recovers nothing.*
+- [ ] Open a pane, then kill the daemon with `kill -9` rather than stopping it, and open
+      a **new** pane afterwards. With a daemon started since, it opens through that one:
+      the window looks for a supervisor again rather than keeping the connection that
+      died. With **nothing** listening it does not open — the pane says, in the backend's
+      own words, that no daemon could be reached on that socket, and so does every pane
+      opened afterwards until one is started. *Both halves are the built behaviour, and
+      the second is not a defect to file. Which process owns the panes is decided once,
+      at launch; a window that quietly started opening its own would be handing out panes
+      that end with it under a Settings row still reading `Daemon`, which is the claim
+      §10d's amber dot exists to stop. `cargo test -p tervin-app --test
+      daemon_failure_modes` drives the first half against two real daemon processes; the
+      refusal is only checked here.*
+- [ ] Start a daemon from an older build (or edit `PROTOCOL_VERSION` and rebuild), then
+      launch Tervin. The rail carries the refusal at startup rather than leaving it in
+      Settings, it names both protocol versions, and the daemon is **still running**
+      afterwards — check with `tervin daemon status`. *Tervin never stops the process
+      holding your builds to make room for itself.*
+- [ ] With no daemon at all, launch Tervin. There is **no** notice about it. *The
+      ordinary state of every terminal before tmux does not deserve an interruption on
+      every launch; Settings states it, and a notice nobody needs is how people learn to
+      dismiss notices unread.*
+
 ## 11. Before distributing
 
 *Manual throughout: every box is about an artefact that has been built, signed

@@ -1,0 +1,736 @@
+//! The supervisor, over a real socket, against real shells.
+//!
+//! Every test here binds an actual `UnixListener`, connects a client that speaks
+//! the wire protocol by hand, and drives `/bin/sh`. Nothing is mocked: the claim
+//! being tested is that a pane opened through the socket behaves like a pane, and
+//! a fake PTY or an in-process shortcut would answer a different question.
+//!
+//! The one that matters most is `a_client_that_disconnects_does_not_kill_the_pane`.
+//! `PtySession`'s `Drop` kills the child, so "the pane survived" is a claim about
+//! ownership, not about bookkeeping — and the only proof that it is the *same*
+//! child is its pid, which is why the shells here print `$$`.
+//!
+//! The last one in the file is not about a feature. It holds two connections on one
+//! live pane at the same moment and asserts the daemon prefers neither of them, which
+//! is the decision `COMPETITIVE-SPEC.md` §3.8 records about a second window: the
+//! fan-out works, and nothing decides who would own the pane if it were used.
+
+use std::collections::VecDeque;
+use std::io::{Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+use terminal_core::daemon::protocol::{
+    encode_control, encode_input, ControlMessage, Decoder, Message, PaneStatus, SpawnConfig,
+    PROTOCOL_VERSION,
+};
+use terminal_core::daemon::{Supervisor, SupervisorError};
+use tervin_core::PaneId;
+
+/// How long to wait for a real shell to say something.
+///
+/// Generous for the same reason `pty_roundtrip.rs` is: a shell on a real machine
+/// may source a large amount of the user's own configuration first, and input is
+/// held until the child has taken the terminal over.
+const TIMEOUT: Duration = Duration::from_secs(20);
+
+/// How long a single read from the daemon may block before the deadline is
+/// re-checked.
+const POLL: Duration = Duration::from_millis(50);
+
+// ------------------------------------------------------------------- the client
+
+/// A client that speaks the protocol by hand.
+///
+/// Deliberately not a library client: this slice builds the server half, and a
+/// test that drove it through code written in the same commit would prove the two
+/// agree rather than that either is right.
+struct RawClient {
+    stream: UnixStream,
+    decoder: Decoder,
+    ready: VecDeque<Message>,
+    /// Output bytes from every chunk, in arrival order. Each test drives one pane,
+    /// so a single buffer is unambiguous.
+    output: Vec<u8>,
+    /// Every control message seen, in order.
+    controls: Vec<ControlMessage>,
+    eof: bool,
+    /// Bytes per read, and how long to wait between reads.
+    ///
+    /// Only the backlog test changes these: to make the daemon's queue fill, the
+    /// client has to be slower than a pane writing at memory speed.
+    read_piece: usize,
+    dawdle: Duration,
+}
+
+impl RawClient {
+    fn connect(socket: &Path) -> Self {
+        let stream = UnixStream::connect(socket).expect("could not connect to the daemon");
+        stream
+            .set_read_timeout(Some(POLL))
+            .expect("could not set a read timeout");
+        Self {
+            stream,
+            decoder: Decoder::new(),
+            ready: VecDeque::new(),
+            output: Vec::new(),
+            controls: Vec::new(),
+            eof: false,
+            read_piece: 64 * 1024,
+            dawdle: Duration::ZERO,
+        }
+    }
+
+    fn send(&mut self, message: &ControlMessage) {
+        let mut wire = Vec::new();
+        encode_control(message, &mut wire).expect("could not encode a control message");
+        self.stream
+            .write_all(&wire)
+            .expect("could not write to the daemon");
+    }
+
+    fn send_input(&mut self, pane_id: &PaneId, bytes: &[u8]) {
+        let mut wire = Vec::new();
+        encode_input(pane_id, bytes, &mut wire).expect("could not encode an input frame");
+        self.stream
+            .write_all(&wire)
+            .expect("could not write to the daemon");
+    }
+
+    /// Exchange hellos, which the protocol requires before anything else.
+    fn handshake(&mut self) {
+        self.send(&ControlMessage::Hello {
+            protocol: PROTOCOL_VERSION,
+        });
+        match self.expect_control() {
+            ControlMessage::Hello { protocol } => assert_eq!(
+                protocol, PROTOCOL_VERSION,
+                "the daemon greeted with a protocol version this build does not speak"
+            ),
+            other => panic!("expected the daemon's hello, got {other:?}"),
+        }
+    }
+
+    /// The next message, or `None` once the stream ends or the deadline passes.
+    fn next_message(&mut self, deadline: Instant) -> Option<Message> {
+        loop {
+            if let Some(message) = self.ready.pop_front() {
+                return Some(message);
+            }
+            if self.eof || Instant::now() >= deadline {
+                return None;
+            }
+            if !self.dawdle.is_zero() {
+                std::thread::sleep(self.dawdle);
+            }
+            let mut buf = vec![0u8; self.read_piece];
+            match self.stream.read(&mut buf) {
+                Ok(0) => self.eof = true,
+                Ok(read) => {
+                    self.decoder.feed(&buf[..read]);
+                    while let Some(message) = self
+                        .decoder
+                        .next_message()
+                        .expect("the daemon sent something this build cannot decode")
+                    {
+                        self.ready.push_back(message);
+                    }
+                }
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) => {}
+                Err(err) => panic!("could not read from the daemon: {err}"),
+            }
+        }
+    }
+
+    /// Pull messages until one is a control message, keeping any output seen.
+    fn expect_control(&mut self) -> ControlMessage {
+        let deadline = Instant::now() + TIMEOUT;
+        while let Some(message) = self.next_message(deadline) {
+            match message {
+                Message::Control(control) => {
+                    self.controls.push(control.clone());
+                    return control;
+                }
+                Message::Chunk(chunk) => self.output.extend_from_slice(&chunk.bytes),
+                Message::Input { .. } => panic!("the daemon sent an input frame"),
+            }
+        }
+        panic!("the daemon sent no control message within {TIMEOUT:?}");
+    }
+
+    fn expect_panes(&mut self) -> Vec<PaneStatus> {
+        match self.expect_control() {
+            ControlMessage::Panes { panes } => panes,
+            ControlMessage::Refused { reason } => panic!("the daemon refused: {reason}"),
+            other => panic!("expected a pane list, got {other:?}"),
+        }
+    }
+
+    /// Collect output until `done` is satisfied, or the deadline passes.
+    ///
+    /// Returns what was collected either way, so a failing assertion can show what
+    /// the shell actually said.
+    fn output_until(&mut self, done: impl Fn(&str) -> bool) -> String {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            let text = String::from_utf8_lossy(&self.output).to_string();
+            if done(&text) {
+                return text;
+            }
+            match self.next_message(deadline) {
+                Some(Message::Chunk(chunk)) => self.output.extend_from_slice(&chunk.bytes),
+                Some(Message::Control(control)) => self.controls.push(control),
+                Some(Message::Input { .. }) => panic!("the daemon sent an input frame"),
+                None => return String::from_utf8_lossy(&self.output).to_string(),
+            }
+        }
+    }
+
+    /// Read until the daemon hangs up, returning every control message seen.
+    fn drain_to_end(&mut self) -> Vec<ControlMessage> {
+        let deadline = Instant::now() + TIMEOUT;
+        while let Some(message) = self.next_message(deadline) {
+            match message {
+                Message::Control(control) => self.controls.push(control),
+                Message::Chunk(chunk) => self.output.extend_from_slice(&chunk.bytes),
+                Message::Input { .. } => panic!("the daemon sent an input frame"),
+            }
+        }
+        assert!(
+            self.eof,
+            "the daemon did not hang up within {TIMEOUT:?}; it sent {} control messages",
+            self.controls.len()
+        );
+        assert_eq!(
+            self.decoder.buffered(),
+            0,
+            "the connection ended part-way through a message"
+        );
+        self.controls.clone()
+    }
+}
+
+// ------------------------------------------------------------------- fixtures
+
+/// A socket path inside a temporary directory.
+///
+/// The name is one character because a Unix socket path is capped near 104 bytes,
+/// far below `PATH_MAX`, and a temporary directory has already spent half of it.
+fn socket_in(dir: &TempDir) -> PathBuf {
+    dir.path().join("d.sock")
+}
+
+fn shell(pane_id: &PaneId, script: &str) -> SpawnConfig {
+    SpawnConfig {
+        pane_id: pane_id.clone(),
+        program: "/bin/sh".to_string(),
+        args: vec!["-c".to_string(), script.to_string()],
+        cwd: Some(std::env::temp_dir().display().to_string()),
+        env: Vec::new(),
+        cols: 80,
+        rows: 24,
+        term: "xterm-256color".to_string(),
+    }
+}
+
+/// Open a pane and wait for the daemon's answer.
+fn open_pane(client: &mut RawClient, pane_id: &PaneId, script: &str) {
+    client.send(&ControlMessage::Spawn {
+        config: shell(pane_id, script),
+    });
+    let panes = client.expect_panes();
+    assert_eq!(
+        panes,
+        vec![PaneStatus {
+            pane_id: pane_id.clone(),
+            alive: true,
+        }],
+        "a spawn is answered with the pane it opened"
+    );
+}
+
+/// Join a pane another connection opened, and read through to the end of the replay.
+///
+/// The daemon answers an attach with the pane, then whatever it had buffered, then
+/// the boundary. Stopping at the boundary here is what lets a later `output_until`
+/// be a claim about *live* output rather than about the replay that preceded it.
+fn attach_pane(client: &mut RawClient, pane_id: &PaneId) {
+    client.send(&ControlMessage::Attach {
+        pane_id: pane_id.clone(),
+    });
+    assert_eq!(
+        client.expect_panes(),
+        vec![PaneStatus {
+            pane_id: pane_id.clone(),
+            alive: true,
+        }],
+        "an attach to a live pane is answered with that pane"
+    );
+    match client.expect_control() {
+        ControlMessage::Replayed { pane_id: ended, .. } => assert_eq!(
+            &ended, pane_id,
+            "the replay boundary named a different pane than the attach"
+        ),
+        other => panic!("expected the replay boundary, got {other:?}"),
+    }
+}
+
+/// Wait for a condition the daemon reaches on its own threads.
+fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + TIMEOUT;
+    while Instant::now() < deadline {
+        if ready() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("{what} did not happen within {TIMEOUT:?}");
+}
+
+/// The pid a `tick <pid>` line reports.
+fn pid_in(text: &str) -> &str {
+    text.lines()
+        .find_map(|line| line.strip_prefix("tick "))
+        .map(str::trim)
+        .unwrap_or_else(|| panic!("no `tick <pid>` line in: {text:?}"))
+}
+
+// ---------------------------------------------------------------------- tests
+
+#[test]
+fn a_write_reaches_the_child_and_its_reply_comes_back_through_the_protocol() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+
+    let pane = PaneId::from("pane_echo");
+    open_pane(&mut client, &pane, "read x; echo got-$x");
+
+    client.send_input(&pane, b"tervin\n");
+
+    // `got-` is on the front so the pty's own echo of what was typed cannot pass
+    // for the shell having run.
+    let text = client.output_until(|text| text.contains("got-tervin"));
+    assert!(
+        text.contains("got-tervin"),
+        "the child never saw the write; it said {text:?}"
+    );
+
+    match client.expect_control() {
+        ControlMessage::Exited { pane_id, exit_code } => {
+            assert_eq!(pane_id, pane);
+            assert_eq!(
+                exit_code,
+                Some(0),
+                "the daemon reports the child's own status, not a guess"
+            );
+        }
+        other => panic!("expected the child's exit, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_resize_is_seen_by_the_child() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+
+    let pane = PaneId::from("pane_resize");
+    // Opened at 80x24 and asked about after the resize, so the answer cannot be
+    // the size it was spawned with.
+    open_pane(&mut client, &pane, "read x; stty size");
+
+    client.send(&ControlMessage::Resize {
+        pane_id: pane.clone(),
+        cols: 100,
+        rows: 40,
+    });
+    client.send_input(&pane, b"go\n");
+
+    let text = client.output_until(|text| text.contains("40 100"));
+    assert!(
+        text.contains("40 100"),
+        "the child's terminal was not resized; `stty size` said {text:?}"
+    );
+}
+
+#[test]
+fn a_client_that_disconnects_does_not_kill_the_pane() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let pane = PaneId::from("pane_survivor");
+    let first_pid;
+    {
+        let mut client = RawClient::connect(&socket);
+        client.handshake();
+        open_pane(
+            &mut client,
+            &pane,
+            "while :; do printf 'tick %s\\n' \"$$\"; sleep 1; done",
+        );
+        let text = client.output_until(|text| text.contains("tick "));
+        first_pid = pid_in(&text).to_string();
+        // Dropping the connection is what a crashed or reloaded app looks like
+        // from here.
+    }
+
+    wait_until("the daemon noticing the disconnect", || {
+        supervisor.client_count() == 0
+    });
+    assert!(
+        supervisor.pane_ids().contains(&pane),
+        "the pane was closed when its client went away"
+    );
+
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+    client.send(&ControlMessage::List);
+    assert_eq!(
+        client.expect_panes(),
+        vec![PaneStatus {
+            pane_id: pane.clone(),
+            alive: true,
+        }],
+        "the daemon lost track of a pane it is still running"
+    );
+
+    client.send(&ControlMessage::Attach {
+        pane_id: pane.clone(),
+    });
+    assert_eq!(
+        client.expect_panes(),
+        vec![PaneStatus {
+            pane_id: pane.clone(),
+            alive: true,
+        }]
+    );
+
+    let text = client.output_until(|text| text.contains("tick "));
+    assert_eq!(
+        pid_in(&text),
+        first_pid,
+        "the pane is producing output, but from a different child than before"
+    );
+}
+
+#[test]
+fn closing_a_pane_ends_the_child_and_a_later_attach_is_told_why_it_is_gone() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+
+    let pane = PaneId::from("pane_closed");
+    open_pane(
+        &mut client,
+        &pane,
+        "while :; do printf 'tick\\n'; sleep 1; done",
+    );
+    client.output_until(|text| text.contains("tick"));
+
+    client.send(&ControlMessage::Close {
+        pane_id: pane.clone(),
+    });
+    match client.expect_control() {
+        ControlMessage::Exited { pane_id, .. } => assert_eq!(pane_id, pane),
+        other => panic!("expected the child's exit, got {other:?}"),
+    }
+    wait_until("the closed pane being reaped", || {
+        supervisor.pane_ids().is_empty()
+    });
+
+    // The pane is gone, and this is the difference between "it finished" and "it
+    // never existed" — which a client cannot tell apart from a refusal.
+    client.send(&ControlMessage::Attach {
+        pane_id: pane.clone(),
+    });
+    assert_eq!(
+        client.expect_panes(),
+        vec![PaneStatus {
+            pane_id: pane.clone(),
+            alive: false,
+        }]
+    );
+    match client.expect_control() {
+        ControlMessage::Exited { pane_id, .. } => assert_eq!(pane_id, pane),
+        other => panic!("expected the recorded exit, got {other:?}"),
+    }
+}
+
+#[test]
+fn input_for_a_pane_the_daemon_does_not_have_is_refused_rather_than_swallowed() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+
+    let pane = PaneId::from("pane_absent");
+    client.send_input(&pane, b"ls\n");
+
+    match client.expect_control() {
+        ControlMessage::Refused { reason } => assert!(
+            reason.contains("pane_absent"),
+            "the refusal does not say which pane the input was lost for: {reason}"
+        ),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_client_that_stops_reading_is_told_it_lost_output_instead_of_being_shown_a_prefix() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+
+    let pane = PaneId::from("pane_flood");
+    open_pane(&mut client, &pane, "cat /dev/zero");
+
+    // Slower than a pane writing at memory speed, which is the whole point: the
+    // daemon's queue fills, and the question is what it does then.
+    client.read_piece = 4 * 1024;
+    client.dawdle = Duration::from_millis(2);
+
+    let controls = client.drain_to_end();
+    let last = controls
+        .last()
+        .unwrap_or_else(|| panic!("the daemon hung up without saying anything"));
+    match last {
+        ControlMessage::Refused { reason } => assert!(
+            reason.contains("behind"),
+            "the client was disconnected without being told it had lost output: {reason}"
+        ),
+        other => panic!("expected a refusal explaining the disconnect, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_client_speaking_a_different_protocol_version_is_refused_and_told_both_numbers() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.send(&ControlMessage::Hello {
+        protocol: PROTOCOL_VERSION + 1,
+    });
+
+    let controls = client.drain_to_end();
+    let last = controls
+        .last()
+        .unwrap_or_else(|| panic!("the daemon hung up without saying why"));
+    match last {
+        ControlMessage::Refused { reason } => {
+            assert!(
+                reason.contains(&PROTOCOL_VERSION.to_string())
+                    && reason.contains(&(PROTOCOL_VERSION + 1).to_string()),
+                "a version refusal has to name both versions: {reason}"
+            );
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_message_before_the_handshake_is_refused_rather_than_acted_on() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    let pane = PaneId::from("pane_ungreeted");
+    client.send(&ControlMessage::Spawn {
+        config: shell(&pane, "sleep 60"),
+    });
+
+    let controls = client.drain_to_end();
+    assert!(
+        controls
+            .iter()
+            .any(|control| matches!(control, ControlMessage::Refused { .. })),
+        "an ungreeted client was not refused: {controls:?}"
+    );
+    assert!(
+        supervisor.pane_ids().is_empty(),
+        "a pane was opened for a client that had not stated its protocol version"
+    );
+}
+
+#[test]
+fn a_socket_left_behind_by_a_dead_daemon_is_replaced() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+
+    // A listener dropped without unlinking is exactly what a daemon that was
+    // killed leaves on disk: the file is there and nothing answers it.
+    let stale = UnixListener::bind(&socket).expect("could not bind a stale socket");
+    drop(stale);
+    assert!(
+        socket.exists(),
+        "the stale socket file should still be there"
+    );
+
+    let _supervisor = Supervisor::bind(&socket).expect("a stale socket must not block a daemon");
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+}
+
+#[test]
+fn a_second_daemon_refuses_to_take_over_a_live_socket() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let first = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let pane = PaneId::from("pane_incumbent");
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+    open_pane(
+        &mut client,
+        &pane,
+        "while :; do printf 'tick\\n'; sleep 1; done",
+    );
+    client.output_until(|text| text.contains("tick"));
+
+    match Supervisor::bind(&socket) {
+        Err(SupervisorError::AlreadyRunning(path)) => assert_eq!(path, socket),
+        Err(other) => panic!("expected a refusal naming the live daemon, got {other}"),
+        Ok(_) => panic!("a second daemon took over a socket with live panes behind it"),
+    }
+
+    // The incumbent is untouched: its pane is still running and still reachable.
+    assert!(first.pane_ids().contains(&pane));
+    let text = client.output_until(|text| text.matches("tick").count() >= 2);
+    assert!(
+        text.matches("tick").count() >= 2,
+        "the incumbent daemon stopped serving after the second one was refused"
+    );
+}
+
+/// The half of stage 3 that exists, and the half that does not.
+///
+/// `COMPETITIVE-SPEC.md` §3.8 stage 3 is a second window on one pane. This is the
+/// part of it the socket already does, said properly: two connections subscribed to
+/// one live pane **at the same moment**, rather than one after the other, which is
+/// what every other multi-client test in this workspace actually does — each of them
+/// drops the first connection and waits for the daemon to notice before the second
+/// one attaches.
+///
+/// It is also the record of what the fan-out does not settle. The daemon treats the
+/// two connections symmetrically: both are sent the same bytes, and a keystroke from
+/// either reaches the child, because there is one terminal and no notion here of a
+/// read-only attachment. So nothing on this socket nominates one of them as the
+/// pane's owner — and two Tervin processes attached this way would each assemble a
+/// Block from these bytes and write both into one SQLite. Deciding who assembles is
+/// the first thing stage 3 needs and the reason it is not merely UI work.
+///
+/// This test is where that decision would show up. Anything that makes one of the
+/// two a reader turns it red, which is the point: the rule should be changed
+/// deliberately, not discovered afterwards.
+#[test]
+fn two_clients_attached_at_once_are_fed_the_same_pane_and_the_daemon_prefers_neither() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    // The shell waits on a file rather than a clock. "After both were attached" is a
+    // claim about order, and a sleep long enough to be probably-true on a loaded
+    // machine is how a suite acquires a test that fails once a fortnight.
+    let gate = dir.path().join("both-attached");
+    let pane = PaneId::from("pane_two_windows");
+
+    let mut first = RawClient::connect(&socket);
+    first.handshake();
+    open_pane(
+        &mut first,
+        &pane,
+        &format!(
+            "printf 'ONE-ATTACHED\\n'; \
+             until [ -f {gate} ]; do sleep 0.05; done; \
+             printf 'BOTH-ATTACHED\\n'; \
+             read a; printf 'typed-%s\\n' \"$a\"; \
+             read b; printf 'typed-%s\\n' \"$b\"; \
+             sleep 60",
+            gate = gate.display()
+        ),
+    );
+    first.output_until(|text| text.contains("ONE-ATTACHED"));
+
+    let mut second = RawClient::connect(&socket);
+    second.handshake();
+    attach_pane(&mut second, &pane);
+    assert_eq!(
+        supervisor.client_count(),
+        2,
+        "the daemon is not holding both connections, so nothing below is about two at once"
+    );
+
+    // Released only now, so `BOTH-ATTACHED` cannot have reached the second client in
+    // the replay: it is output the pane produced while both were subscribed.
+    std::fs::write(&gate, b"").expect("could not release the pane");
+
+    let one = first.output_until(|text| text.contains("BOTH-ATTACHED"));
+    let two = second.output_until(|text| text.contains("BOTH-ATTACHED"));
+    assert!(
+        one.contains("BOTH-ATTACHED"),
+        "the connection that opened the pane stopped receiving it once a second one \
+         attached: {one:?}"
+    );
+    assert!(
+        two.contains("BOTH-ATTACHED"),
+        "the second connection was not sent live output: {two:?}"
+    );
+
+    // Typed at the second connection. `typed-` is on the front so the pty's own echo
+    // of the keystrokes cannot pass for the shell having read them.
+    second.send_input(&pane, b"from-the-second\n");
+    let one = first.output_until(|text| text.contains("typed-from-the-second"));
+    let two = second.output_until(|text| text.contains("typed-from-the-second"));
+    assert!(
+        one.contains("typed-from-the-second"),
+        "a keystroke from the second connection did not reach the first one's screen: {one:?}"
+    );
+    assert!(
+        two.contains("typed-from-the-second"),
+        "the second connection typed into the pane and was not shown the reply: {two:?}"
+    );
+
+    // And the other way round, because "symmetric" is two claims. The line above says
+    // the second connection is not a reader; this one says attaching it did not hand
+    // the pane to whoever asked last and leave the first connection watching.
+    first.send_input(&pane, b"from-the-first\n");
+    let one = first.output_until(|text| text.contains("typed-from-the-first"));
+    let two = second.output_until(|text| text.contains("typed-from-the-first"));
+    assert!(
+        one.contains("typed-from-the-first"),
+        "the connection that opened the pane could no longer type into it: {one:?}"
+    );
+    assert!(
+        two.contains("typed-from-the-first"),
+        "the second connection was not shown what the first one typed: {two:?}"
+    );
+
+    assert_eq!(
+        supervisor.client_count(),
+        2,
+        "one of the two connections was dropped during the exchange"
+    );
+}

@@ -13,6 +13,15 @@
  * profile, and points the same WebDriver session at it. That is why it runs last —
  * see `specsInOrder` in wdio.conf.ts.
  *
+ * There are two restarts here, and they are two different claims. The first describe is
+ * a window that owns its own pseudo-terminals: nothing it was running survives, every
+ * restored pane says so, and that is the whole of what Tervin could promise before
+ * `09-daemon.md`. The second is a window whose panes are in a daemon, where one pane
+ * comes back running and another cannot — the mixed restore 09.4 requires be told
+ * apart. Neither describe may borrow the other's line, which is why both are here
+ * rather than in separate files: the same sentence has to be present in one and absent
+ * in the other, in the same run, against the same build.
+ *
  * ## What the restart is, and what it is not
  *
  * The app is stopped with `SIGTERM`. A Tauri app installs no handler for it, so the
@@ -42,10 +51,11 @@
  * Local only: the profile, the fixture repository and the database are all inside the
  * throwaway HOME wdio.conf.ts creates.
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Key } from "webdriverio";
-import { appPid, profileHome, relaunchApp } from "./app";
+import { appPid, daemonCommand, profileHome, relaunchApp } from "./app";
 import { fixtureRepo } from "./fixture";
 import { ipc, waitForWorkspace } from "./ipc";
 import {
@@ -95,6 +105,14 @@ const REBOUND_CHORD = "mod+shift+k";
 interface SavedPane {
   id: string;
   cwd: string;
+  /**
+   * The supervisor's own id for the session this pane was running, when there was one.
+   *
+   * Absent from a snapshot written by a window that owned its own pseudo-terminals, and
+   * that absence is exactly right rather than missing data: there is nothing to ask a
+   * supervisor for. See `SavedPane` in ui/src/lib/session.ts.
+   */
+  backendId?: string;
 }
 
 /** The panes the last save recorded. */
@@ -289,5 +307,365 @@ describe("A restart", () => {
     // overlay open leaves a final frame that says nothing about the workspace.
     await browser.keys([Key.Escape]);
     await input.waitForDisplayed({ reverse: true, timeoutMsg: "the palette stayed open" });
+  });
+});
+
+/**
+ * The same restart, with the panes in a daemon — and one pane that cannot come back.
+ *
+ * `docs/v1/specs/09-daemon.md` 09.4, stage 2: *"quit the app during a running build;
+ * relaunch; the build is still running and the banner says so. Panes that could not be
+ * reattached still carry the old, honest line."* Both halves in one window, because a
+ * restore where every pane goes the same way cannot show that the choice is made per
+ * pane — and per pane is the whole requirement: *"a mixed restore where some panes are
+ * live and some are replayed must distinguish them."*
+ *
+ * ## What "quit" is here, exactly
+ *
+ * The application is stopped with `SIGTERM`, which is the only route this harness has —
+ * see `stopApp`. From the *daemon's* side that is indistinguishable from ⌘Q: either way
+ * the app process ends and the socket closes under it, and the daemon is deliberately
+ * built to treat a client going away as nothing at all. What ⌘Q additionally does is
+ * deliver `pagehide` to the page, so the snapshot is waited for on disk here rather than
+ * being left to that flush. What that path may *not* do — close a pane on the way out —
+ * is asserted in `ui/src/components/terminal-restore-copy.dom.test.tsx`, which delivers
+ * both events to a real pane and checks nothing was ended. Quitting from the menu with a
+ * build running stays in `docs/MANUAL-TEST.md` §10d, where it is now a confirmation of a
+ * stated outcome rather than an open question.
+ *
+ * ## Why the daemon is started here rather than by the app
+ *
+ * Tervin never starts one on the user's behalf — `Terminals::connect` says why — so the
+ * run starts one and relaunches, because the supervisor is chosen once, at startup. The
+ * choice is then read back before anything is stopped: a run where the daemon failed to
+ * start would otherwise pass everything below for the wrong reason, with both panes
+ * replayed and nothing to notice it.
+ */
+describe("A restart with the panes in a daemon", () => {
+  /** Unique per run, so nothing here can match output from an earlier one. */
+  const BUILD = `build-${RUN}`;
+  const FINISHED = `finished-${RUN}`;
+
+  /**
+   * The long-running child standing in for the build.
+   *
+   * Not sixty seconds, for the reason `reattach.e2e.ts` gives: stopping a debug build and
+   * starting another takes most of a minute, and a sleep that ended on its own would fail
+   * this for a reason that has nothing to do with the daemon. The odd number is also what
+   * makes it findable, and it is a different odd number from the one that spec uses so
+   * the two can never match each other's process.
+   */
+  const SLEEP_SECONDS = 908;
+  const SLEEP_COMMAND = `sleep ${SLEEP_SECONDS}`;
+
+  /** The line a pane that took its session back draws instead of the replayed one. */
+  const REATTACHED_BANNER = "the session that wrote the output above is still running";
+
+  /** The process id of the build, so "still running" is a claim about the same process. */
+  let buildPid = 0;
+
+  /**
+   * The supervisor's ids for the two panes, taken from Blocks rather than the snapshot.
+   *
+   * A Block is attributed to the pane the shell that ran it is in, by the id the
+   * supervisor knows that pane by — so this is exact, where scanning a snapshot for "a
+   * pane with an id" would pick whichever came first in a session that has several.
+   */
+  let buildSession = "";
+  let finishedSession = "";
+
+  /** The process ids of everything running `SLEEP_COMMAND`, as `pgrep` reports them. */
+  function sleepPids(): number[] {
+    try {
+      return execFileSync("/usr/bin/pgrep", ["-f", `^sleep ${SLEEP_SECONDS}$`], {
+        encoding: "utf8",
+      })
+        .split("\n")
+        .map((line) => Number(line.trim()))
+        .filter((pid) => Number.isInteger(pid) && pid > 1);
+    } catch {
+      // pgrep exits non-zero when nothing matched, which is an answer and not a failure.
+      return [];
+    }
+  }
+
+  /** Whether a process id names something the operating system still has. */
+  function alive(pid: number): boolean {
+    try {
+      execFileSync("/bin/ps", ["-p", String(pid)], { stdio: "ignore" });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** When the last save happened, so a scenario can wait for a *newer* one. */
+  async function savedAt(): Promise<string> {
+    const json = await ipc<string | null>("workspace_load", { id: SESSION_ID });
+    if (!json) return "";
+    return (JSON.parse(json) as { savedAt?: string }).savedAt ?? "";
+  }
+
+  /**
+   * Every saved pane paired with the output saved against it, flattened.
+   *
+   * One call at a time, and that is not a style choice: `ipc()` stashes its answer in a
+   * single slot on `window` and reads it back, so calls started together overwrite each
+   * other's results. Run through `Promise.all`, this returned the same body for every
+   * pane — four panes that all appeared to be showing whichever one answered last.
+   */
+  async function everyPanesOutput(): Promise<Array<{ pane: SavedPane; body: string }>> {
+    const rows: Array<{ pane: SavedPane; body: string }> = [];
+    for (const pane of await savedPanes()) {
+      const body = await ipc<string | null>("scrollback_load", {
+        paneKey: pane.id,
+        program: null,
+      });
+      if (body) rows.push({ pane, body: flatten(body) });
+    }
+    return rows;
+  }
+
+  /**
+   * The one saved pane whose output carries `marker`.
+   *
+   * The pane record comes back with the text, because half of what has to be asserted
+   * here is not on the screen: whether the pane standing there is the session the daemon
+   * was holding or a new shell wearing its place.
+   */
+  async function paneShowing(marker: string): Promise<{ pane: SavedPane; body: string }> {
+    const flat = flatten(marker);
+    let found: Array<{ pane: SavedPane; body: string }> = [];
+    await browser.waitUntil(
+      async () => {
+        found = (await everyPanesOutput()).filter((row) => row.body.includes(flat));
+        return found.length > 0;
+      },
+      {
+        timeout: 60_000,
+        timeoutMsg: `no restored pane's saved output carried "${marker}"`,
+      },
+    );
+    expect(found).toHaveLength(1);
+    return found[0]!;
+  }
+
+  /** The workspace's own id for every pane on screen, in document order. */
+  async function paneIds(): Promise<string[]> {
+    return browser.execute(() =>
+      Array.from(document.querySelectorAll("[data-pane]")).map(
+        (el) => el.getAttribute("data-pane") ?? "",
+      ),
+    );
+  }
+
+  /**
+   * Open a pane with ⌘T and answer with its id.
+   *
+   * By id, and everything below types by id, rather than through `newPane()` and
+   * `runInPane()`. Those name the pane holding the keyboard through xterm's own `focus`
+   * class, and this is the one place in the suite where that is ambiguous: two panes
+   * carry it at once here, because the class is removed by a `blur` event and this
+   * window is not the frontmost application while the run drives it. Typing through the
+   * class would then reach whichever pane came first in the document — the old one — and
+   * a scenario about two panes going different ways would quietly be about one.
+   */
+  async function openPane(): Promise<string> {
+    const before = new Set(await paneIds());
+    await browser.keys([Key.Command, "t"]);
+    let opened = "";
+    await browser.waitUntil(
+      async () => {
+        opened = (await paneIds()).find((id) => !before.has(id)) ?? "";
+        return opened !== "";
+      },
+      { timeout: 20_000, timeoutMsg: "⌘T opened no pane" },
+    );
+    await $(`[data-pane="${opened}"] .xterm-helper-textarea`).waitForExist({
+      timeout: 20_000,
+      timeoutMsg: `the pane ${opened} never drew a terminal to type into`,
+    });
+    return opened;
+  }
+
+  /** Type a command into one named pane and send it. */
+  async function runIn(paneId: string, command: string): Promise<void> {
+    await $(`[data-pane="${paneId}"] .xterm-helper-textarea`).addValue(`${command}\n`);
+  }
+
+  /** The supervisor the running window reports, as an observation rather than a setting. */
+  async function supervisorKind(): Promise<{ kind: string; reason: string | null }> {
+    const environment = await ipc<{ supervisor: { kind: string; reason: string | null } }>(
+      "environment",
+    );
+    return environment.supervisor;
+  }
+
+  before(async () => {
+    const started = daemonCommand("start");
+    if (started.code !== 0) {
+      throw new Error(
+        `\`tervin daemon start\` failed, so there is no supervisor to survive a quit:\n${started.output}`,
+      );
+    }
+
+    // The window chooses its supervisor once, at startup, so it has to be started again
+    // now that there is one to find.
+    await relaunchApp();
+    await waitForWorkspace();
+    await openTerminalSurface();
+
+    const supervisor = await supervisorKind();
+    if (supervisor.kind !== "daemon") {
+      throw new Error(
+        `the window reports its panes are supervised by "${supervisor.kind}" — ` +
+          `${supervisor.reason ?? "no reason given"} — so both panes below would be replayed ` +
+          `and nothing here would be a claim about surviving a quit`,
+      );
+    }
+
+    // The pane that will not come back: it says something recognisable and then its shell
+    // ends, which this window watches it do. Tervin drops the supervisor's id at that
+    // moment — `pane://exited` in `TerminalPane.tsx`, so the next launch does not ask a
+    // daemon about a session it has finished with — and the snapshot therefore records
+    // this pane with no session at all. There is nothing to take back, and the old line
+    // is the honest rendering of that rather than merely the line nobody updated.
+    const finishedPane = await openPane();
+    await runIn(finishedPane, `cd ${REPO}`);
+    await runIn(finishedPane, `echo ${FINISHED}`);
+    finishedSession = (await waitForBlock(`echo ${FINISHED}`)).pane_id;
+    await runIn(finishedPane, "exit");
+    // Waited for in the pane's own chrome, which React draws and xterm does not: it is
+    // both the proof that `exit` reached *this* pane and the proof that the shell has
+    // actually gone, which is what the daemon has to have watched.
+    await $(`[data-pane="${finishedPane}"] [data-testid="pane-exited"]`).waitForExist({
+      timeout: 30_000,
+      timeoutMsg: `the shell in ${finishedPane} never ended, so nothing was left for the daemon to remember finishing`,
+    });
+
+    // And the pane that will come back. The build is left in the foreground, so the pane
+    // is genuinely occupied: this is something somebody walked away from, not a
+    // background job they could have started anywhere.
+    const buildPane = await openPane();
+    await runIn(buildPane, `cd ${REPO}`);
+    await runIn(buildPane, `echo ${BUILD}`);
+    buildSession = (await waitForBlock(`echo ${BUILD}`)).pane_id;
+    // Two panes, two sessions. If anything above typed into the wrong one, these are the
+    // same string and everything after it would be one pane wearing two names.
+    expect(buildSession).not.toBe(finishedSession);
+
+    if (sleepPids().length > 0) {
+      throw new Error(`something was already running \`${SLEEP_COMMAND}\` before this started`);
+    }
+    await runIn(buildPane, SLEEP_COMMAND);
+    await browser.waitUntil(() => sleepPids().length === 1, {
+      timeout: 30_000,
+      timeoutMsg: `\`${SLEEP_COMMAND}\` never started in the pane`,
+    });
+    buildPid = sleepPids()[0]!;
+
+    // Both halves have to be on disk before the application is stopped, and they are
+    // different halves. The build pane's session id is the whole of the request the next
+    // window makes for it; the finished pane has no id to record, so what has to be there
+    // instead is its output — that is what the next window replays, and the line under it
+    // is what this is all about. Waited for rather than assumed, because `SIGTERM` gives
+    // the store no chance to flush.
+    await browser.waitUntil(
+      async () => {
+        const saved = await everyPanesOutput();
+        return (
+          saved.some((row) => row.pane.backendId === buildSession) &&
+          saved.some((row) => row.body.includes(flatten(FINISHED)) && !row.pane.backendId)
+        );
+      },
+      {
+        timeout: 60_000,
+        timeoutMsg:
+          `the saved session never carried ${buildSession} alongside a pane holding "${FINISHED}" ` +
+          `and no session of its own, so the restore below would not be a mixed one`,
+      },
+    );
+  });
+
+  after(() => {
+    // This run's daemon is holding a `sleep`; left alone it would sit through its idle
+    // timeout with the build still in it.
+    daemonCommand("stop");
+  });
+
+  it("leaves_the_build_running_when_the_application_is_quit", async () => {
+    const stopped = appPid();
+    await relaunchApp();
+    await waitForWorkspace();
+    expect(appPid()).not.toBe(stopped);
+
+    // The claim, and it is about the operating system rather than about Tervin: the same
+    // process id, still running, after the application that started it has gone.
+    expect(alive(buildPid)).toBe(true);
+    expect(sleepPids()).toEqual([buildPid]);
+  });
+
+  it("says_the_build_is_still_running_in_the_pane_it_came_back_in", async () => {
+    await openTerminalSurface();
+    await browser.waitUntil(async () => (await paneCount()) > 0, {
+      timeout: 30_000,
+      timeoutMsg: "the restored session opened no panes",
+    });
+
+    // A layout change is what provokes a save, and `cd` is not available here: this
+    // pane's shell is running a build. A new pane changes the layout without touching
+    // it, and `saveSession` serialises every pane's visible buffer — which is how the
+    // lines drawn under a restored pane become readable from a test at all.
+    const wasSavedAt = await savedAt();
+    const before = await paneCount();
+    await browser.keys([Key.Command, "t"]);
+    await browser.waitUntil(async () => (await paneCount()) > before, {
+      timeout: 20_000,
+      timeoutMsg: "⌘T opened no pane, so no layout change provoked a session save",
+    });
+    // A *newer* save than the one the restore itself provoked: that one is written while
+    // the panes are still being drawn, so it holds the replay without the line under it.
+    await browser.waitUntil(async () => (await savedAt()) !== wasSavedAt, {
+      timeout: 60_000,
+      timeoutMsg: "the layout change never reached disk, so there is nothing to read back",
+    });
+
+    const build = await paneShowing(BUILD);
+
+    // The same pane rather than a replacement standing where it was: the id the daemon
+    // knew this session by is what the *new* window saved for it. A pane that had fallen
+    // back to a fresh shell would carry a different one, and would look identical on
+    // screen until you typed into it.
+    expect(build.pane.backendId).toBe(buildSession);
+
+    expect(build.body).toContain(flatten(REATTACHED_BANNER));
+    // The line this slice is allowed to stop drawing, and only here: a pane holding a
+    // running build while telling its user that nothing above it is running is the exact
+    // failure the old line exists to prevent, reached from the other direction.
+    expect(build.body).not.toContain(flatten(RESTORE_BANNER));
+    // And under, not over. A line above the replay would be describing the prompt.
+    expect(build.body.indexOf(flatten(BUILD))).toBeLessThan(
+      build.body.indexOf(flatten(REATTACHED_BANNER)),
+    );
+  });
+
+  it("still_says_nothing_is_running_in_the_pane_the_daemon_could_not_hand_back", async () => {
+    // The same window and the same restore, going the other way — which is why the line
+    // could not become a statement about the session. This pane's shell ended before the
+    // quit, so there was no session to ask for, and what it is showing is the output the
+    // database kept under the line every restored pane carried before any of this existed.
+    const finished = await paneShowing(FINISHED);
+
+    // The shell in it started in *this* window: a different session from the one that
+    // wrote the output above it, and not the one the last window watched end.
+    expect(finished.pane.backendId).toBeTruthy();
+    expect(finished.pane.backendId).not.toBe(finishedSession);
+    expect(finished.pane.backendId).not.toBe(buildSession);
+
+    expect(finished.body).toContain(flatten(RESTORE_BANNER));
+    expect(finished.body).not.toContain(flatten(REATTACHED_BANNER));
+    expect(finished.body.indexOf(flatten(FINISHED))).toBeLessThan(
+      finished.body.indexOf(flatten(RESTORE_BANNER)),
+    );
   });
 });

@@ -53,19 +53,27 @@ process.env.TERVIN_E2E_HOME = profileHome;
  * The specs to run, in the order they are run in.
  *
  * A directory listing rather than a hand-kept list, so a spec added later is picked
- * up rather than silently never run — with one exception made explicit: the spec that
- * restarts the application goes last. Every other scenario expects a live window it
- * did not have to build, and a restart that failed halfway would take all of them
- * with it, turning one broken thing into a page of red that says nothing about which.
+ * up rather than silently never run — with one exception made explicit: the specs that
+ * restart the application go last, in the order below. Every other scenario expects a
+ * live window it did not have to build, and a restart that failed halfway would take
+ * all of them with it, turning one broken thing into a page of red that says nothing
+ * about which.
+ *
+ * Between the two restarting specs the order is not alphabetical and is load-bearing.
+ * `persistence.e2e.ts` asserts that a restored pane says nothing above it is running,
+ * which is true of a window that owns its own pseudo-terminals; `reattach.e2e.ts`
+ * starts a daemon and leaves the window connected to it, after which restored panes are
+ * reattached and correctly say the opposite. Running them the other way round would
+ * have the first spec assert the old line about a pane that had just been taken over.
  */
-const RESTARTS_THE_APP = "persistence.e2e.ts";
+const RESTART_THE_APP = ["persistence.e2e.ts", "reattach.e2e.ts"];
 function specsInOrder(): string[] {
   const files = fs
     .readdirSync(configDir)
     .filter((name) => name.endsWith(".e2e.ts"))
     .sort();
-  const rest = files.filter((name) => name !== RESTARTS_THE_APP);
-  const last = files.filter((name) => name === RESTARTS_THE_APP);
+  const rest = files.filter((name) => !RESTART_THE_APP.includes(name));
+  const last = RESTART_THE_APP.filter((name) => files.includes(name));
   return [...rest, ...last].map((name) => path.join(configDir, name));
 }
 

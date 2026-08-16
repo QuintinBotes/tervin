@@ -131,6 +131,13 @@ processes do not: they exited with the app, so each pane starts a fresh shell be
 old output, under a line saying exactly that. A restored screen that looked live would be
 worse than no restore at all.
 
+Unless you run `tervin daemon start`, which puts the pseudo-terminals in a process that
+outlives the window. Then a pane whose session that daemon still holds comes back
+*running*, under a line saying the session above it is live, and a pane it cannot hand
+back carries the old line. Each pane says which of the two it is, because a restore where
+some came back and some did not is not one claim about all of them. Tervin never starts
+the daemon for you, and Settings → Environment says which is in force.
+
 Saved output is only returned to a pane running the same program, so a local shell's
 history can never reappear inside an SSH session. It ages out on the same retention window
 as agent history and is deleted as soon as you switch the setting off.
@@ -295,10 +302,23 @@ TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime -- the_real_cli_honours_a_refus
 at the top: it is not boilerplate, it lists the specific things that are not finished.
 
 What is genuinely done and tested: the terminal core, the Block engine, the agent adapters
-(Claude Code, ACP, Codex, local models), session restore, prompt history, and the
-permission model including the parts where Tervin admits it cannot enforce anything.
+(Claude Code, ACP, Codex, local models), session restore, prompt history, the optional
+`tervin daemon` that keeps panes running past the window, and the permission model
+including the parts where Tervin admits it cannot enforce anything.
 
 What is deliberately incomplete, and tracked rather than hidden:
+
+- **Attaching to one pane from two windows.** The supervisor takes more than one client
+  and the second is caught up before it sees anything live, but Tervin builds a single
+  window and nothing has driven two of them against one pane. That is the third stage of
+  the detach work and it is unclaimed, not half-claimed. Nor does any of this leave the
+  machine: the socket is a local file whose permissions are its authentication, and there
+  is no route to a daemon over a network.
+- **A Thread does not survive the window.** Only the pseudo-terminals moved into the
+  daemon. An agent Tervin launched is a child of the window and ends with it, and a pane
+  taken back from a daemon is taken back as a pane: the reattach path carries no Thread,
+  on purpose. What a reattached pane does about an agent that was already running in it
+  is checked by hand and by nothing else.
 
 - **CLI flag completions**: the largest remaining gap against Warp. The design question is
   open, not the implementation: shipping spec data, executing `--help`, and asking the

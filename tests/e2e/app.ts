@@ -10,7 +10,7 @@
  * chose, and a guess that drifts is a scenario asserting against a profile the app
  * never opened.
  */
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -151,6 +151,32 @@ export function launchEnv(home: string): Record<string, string | undefined> {
   return env;
 }
 
+/**
+ * Run `tervin daemon <subcommand>` against this run's profile.
+ *
+ * The same binary and the same environment the window is launched with, which is what
+ * makes the daemon it starts the one the window then finds: the socket path is derived
+ * from `HOME` (crates/tervin-core/src/paths.rs), so a daemon started with any other
+ * environment would listen somewhere Tervin never looks.
+ *
+ * Never throws on a non-zero exit. `daemon status` answers "not running" with one, and
+ * that is an answer a scenario reads rather than an error it recovers from.
+ */
+export function daemonCommand(subcommand: "start" | "status" | "stop"): {
+  code: number | null;
+  output: string;
+} {
+  const result = spawnSync(appBinaryPath, ["daemon", subcommand], {
+    env: { ...process.env, ...launchEnv(profileHome()) } as NodeJS.ProcessEnv,
+    encoding: "utf8",
+    // `daemon start` waits until the daemon answers before it returns, and a cold
+    // debug binary takes a moment to get there. Bounded so a wedged one fails the
+    // scenario rather than the whole run's timeout.
+    timeout: 60_000,
+  });
+  return { code: result.status, output: `${result.stdout ?? ""}${result.stderr ?? ""}` };
+}
+
 /** The command line and environment of a process, as `ps` reports them. */
 export function processDescription(pid: number): string | null {
   try {
@@ -202,17 +228,23 @@ async function until(
 /**
  * Stop the application.
  *
- * `SIGTERM`, and it is worth being plain about what that is not: a Tauri app installs
- * no handler for it, so the webview never gets `pagehide` and the store's own flush of
- * the session never runs. Anything a scenario needs on disk has to be there *before*
- * this is called, and `persistence.e2e.ts` asserts that it is rather than assuming it.
- * There is no route to a real ⌘Q here — the WebDriver plugin dispatches JavaScript key
- * events into the page, which never reach the native menu.
+ * `SIGTERM` by default, and it is worth being plain about what that is not: a Tauri app
+ * installs no handler for it, so the webview never gets `pagehide` and the store's own
+ * flush of the session never runs. Anything a scenario needs on disk has to be there
+ * *before* this is called, and `persistence.e2e.ts` asserts that it is rather than
+ * assuming it. There is no route to a real ⌘Q here — the WebDriver plugin dispatches
+ * JavaScript key events into the page, which never reach the native menu.
+ *
+ * `SIGKILL` is the other one a scenario asks for, and it is a different claim rather
+ * than a harder version of the same one: it is the crash, with no chance to write
+ * anything, close anything or let go of anything. `reattach.e2e.ts` needs exactly that,
+ * because a daemon that only survives an orderly exit has not survived the case it
+ * exists for.
  */
-async function stopApp(): Promise<void> {
+async function stopApp(signal: NodeJS.Signals = "SIGTERM"): Promise<void> {
   const pid = appPid();
   if (pid === null) return;
-  process.kill(pid, "SIGTERM");
+  process.kill(pid, signal);
   await until(`the application (pid ${pid}) to exit`, () => appPid() === null, 20_000);
 }
 
@@ -424,11 +456,14 @@ export async function pinWindow(): Promise<void> {
  * scenario: the app is confirmed gone before the new one starts, so the two never
  * share a `workspace.sqlite3`, and the session is re-pinned afterwards because the
  * service keys its window bookkeeping on a session id that `reloadSession` replaces.
+ *
+ * `signal` is how the process is asked to go. See `stopApp` for why `SIGKILL` is a
+ * different scenario rather than a blunter one.
  */
-export async function relaunchApp(): Promise<void> {
+export async function relaunchApp(signal: NodeJS.Signals = "SIGTERM"): Promise<void> {
   const port = browser.options.port;
   if (!port) throw new Error("this session has no port, so the app cannot be reached to restart");
-  await stopApp();
+  await stopApp(signal);
   await startApp(port);
   await browser.reloadSession();
   await pinWindow();
