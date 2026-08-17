@@ -212,6 +212,57 @@ the socket `0600`, set explicitly rather than left to the umask. Anything runnin
 your user can reach it, so the payload is bounded and input Tervin cannot parse is
 *refused* rather than allowed.
 
+**The pane daemon, which exists only because you started one.** `tervin daemon start`
+leaves a second long-lived process running as you, holding the pseudo-terminals of
+every pane a window opens while it is connected — which is the point: a build survives
+a reload, a crash and a quit. Nothing starts one on your behalf. A window that finds no
+daemon owns its own pseudo-terminals and says so, in Settings and in every pane it
+restores, so "is there a process holding my shells after I quit?" has an answer you
+gave rather than one you have to go looking for.
+
+Its socket is created `0600`, inside the `0700` directory
+`tervin_core::paths::socket_dir()` returns, both set explicitly rather than left to
+the umask — filesystem permissions are the authentication here exactly as they are for
+the hook socket. That has to be the whole of it, because a message on this socket
+*spawns a process*: anything that can reach it can run a program as you.
+`socket_dir()` is the runtime directory beside your data when a socket path still fits
+there, and a short private directory under the temp directory when it does not; a Unix
+socket path is capped near 104 bytes, far below `PATH_MAX`, so a deep enough home
+makes `bind` fail outright rather than merely look untidy. The fallback is named from
+the data directory, so two profiles never share one.
+
+**One daemon per socket, decided by a lock and not by a file.** `Supervisor::bind`
+takes an exclusive `flock` on `<socket>.lock` before it binds anything and holds it
+for its whole life, which makes "is another daemon running?" a question about a live
+process: the kernel releases a `flock` when the holder dies, however it died, so a
+`kill -9` leaves no phantom incumbent for the next start to argue with. A socket file
+a live daemon answers is never unlinked — taking over its address would leave its
+panes running with nothing able to reach them — and one nothing answers is removed
+under the lock, so two daemons starting at once cannot each delete the other's.
+
+**Detachment is checked, and version skew is refused rather than resolved.** The spawn
+calls `setsid` between `fork` and `exec`, and a `setsid` that fails is an error rather
+than something to carry on past: a daemon still in the starting terminal's process
+group dies with that terminal, which is the exact failure this subsystem exists to
+remove. Its output goes to a log file, `0600`, which records when it began listening
+and what stopping it ended, and holds nothing a pane printed. When the build that
+started a daemon and the build asking for it disagree about the protocol, **both halves
+refuse and name both versions, and the incumbent is left running** — it is the process
+holding your shells, and a newer binary turning up is not a reason to lose them.
+
+**What it holds, and for how long.** Each live pane keeps its most recent 256 KiB of
+output in memory, so a window reattaching is shown what it missed with a stated
+boundary between replayed and live; that buffer is dropped when the pane exits and is
+never written to disk. A pane's unechoed-read state crosses the socket as well, so a
+window attaching in the middle of a `sudo` prompt is told the pane is holding one. A
+daemon nothing has attached to for seven days exits and writes down what it ended, and
+an idle one — no client, no live pane — exits after five minutes by default.
+
+**It adds no row to the enumeration above.** A Unix socket cannot leave the machine,
+which is why `nothing_leaves_this_machine.rs` excludes `UnixListener` and `UnixStream`
+by name, and why the daemon belongs here as local attack surface rather than in that
+table.
+
 **Agent-hosted commands.** Under ACP, `terminal/create` runs commands on the agent's
 behalf. These are spawned directly rather than through a shell: the agent supplies a
 command and arguments, and `sh -c` would reintroduce word splitting and globbing that
@@ -290,6 +341,94 @@ within five seconds, Tervin falls back to the PATH it inherited and says it coul
 check — rather than guessing at `/opt/homebrew/bin`, which would be right on one
 machine and wrong on the next.
 
+### A project's `.tervin/`, which arrives with a clone
+
+A repository can commit a `.tervin/` directory holding workflows, notebooks, saved
+commands, pane layouts and triggers. It is the local answer to Warp Drive: no account,
+no seat, no server. It is also written by whoever wrote the repository, who you may
+never have met, and every file in it is a command line.
+
+**Reading it cannot run it, structurally rather than carefully.**
+`block-engine/src/workspace_dir.rs` takes a path, reads bytes, and returns values: it
+starts no process, opens no pipe and alters no file, and there is no code path in it
+that could. That is a claim a reviewer can check by reading one file, and
+`no_route_here_writes_or_runs_anything` checks it on every build — it scans the shipped
+half of `workspace_dir.rs`, `workflow.rs` and `notebook.rs` for a write route or a
+process route and fails the build if one appears. It also does not write *to*
+`.tervin/`: a committed file is edited in an editor and reviewed in a diff, and a
+product that edits it behind you turns a reviewable artefact into one with two authors.
+
+**Consent is recorded over a digest of the bytes you were shown, not as a flag on the
+directory.** `Workspace::digest` is a SHA-256 over each member's name and its own
+content — or, for a file that could not be used, the sentence saying why — every field
+length-prefixed, computed inside the same read that produced the listing. So a `git
+pull` that rewrites a workflow, or adds a trigger, makes your earlier answer read as
+**stale**: treated exactly as never having been asked by everything that would act on
+it, and worded differently to you, who are being asked a second time about a directory
+you approved once and are owed the reason. It covers file contents rather than parsed
+documents because a notebook's fenced commands and a layout's panes are not parsed at
+that stage, and would otherwise be free to change under an answer.
+
+**The bounds exist because the input is somebody else's**, and each reports rather than
+skips: 512 members, 256 KiB per member taken from the directory entry so an enormous
+file is *named* as over-cap without being read, and four levels of nesting. Hitting one
+sets `truncated` instead of presenting a partial listing as a complete one, because a
+listing that quietly omits something is worse than one admitting it stopped. Directory
+symlinks are not followed, since a cloned repository can link to `/`.
+
+**The parser under the YAML is not memory-safe Rust.** `serde_norway` is used rather
+than the unmaintained `serde_yaml`, and its transitive `unsafe-libyaml-norway` is a
+machine translation of libyaml — so the code reading a cloned repository's workflow
+files is C semantics wearing Rust syntax. That is written down beside the dependency in
+`block-engine/Cargo.toml` rather than left to be found, and it is in Known gaps below.
+
+### Triggers, which act with nobody at the keyboard
+
+A trigger is a regular expression over a pane's output and a list of things to do when
+it matches. Everything else in Tervin that runs a command has a person in front of it.
+This does not, which is the whole of why it is in this document.
+
+Of the five actions a trigger can name, `highlight` is **performed nowhere in this
+build** and is labelled as not performed rather than offered as a switch. `notify` and
+`capture` only report — a row on the notice rail, and a note on the Block the match
+happened in. `run` and `start a Thread` act, and the rules below are theirs.
+
+**Both wait for the matched Block to close.** A match arrives *during* a command by
+construction — matching build output is the point — so the pane's foreground process at
+the moment of a match is the command that matched, not the shell. Writing there would
+hand a command line to whatever is reading stdin. The only evidence Tervin has that a
+pane is not mid-command is the shell's own hook reporting the Block finished, so that
+is what both of these wait for, and **a match with no Block to wait on is refused by
+name** rather than typed into a pane whose state Tervin cannot see.
+
+**`run` goes through Tervin Rules, and the actor is the trigger.** It is classified,
+audited and gated exactly as an agent's command is, and `rules_evaluate` is given the
+trigger's *name*, so the approval sheet and the audit row say `trigger “Rust error”`.
+Saying a user requested it would be a lie in the one record that exists to be read
+later. A trigger's own output goes back through the scanner that matched it, so a
+per-trigger guard and a cooldown stop a trigger firing on what it caused; what is held
+back is the command, never the fact that output matched.
+
+**`start a Thread` is the only path in Tervin that sends text to a provider without a
+person pressing anything**, and it is built around the rule that nothing is sent that
+the user did not attach. Writing the trigger is the attaching, and only for the trigger
+that says so: `attach_output` is per action, and a trigger asking to start a Thread
+without it starts nothing and says which trigger and why — a refusal rather than a
+smaller version of the same action, because a Thread carrying no failure in it is a
+different claim wearing the same label.
+
+**A pattern out of `.tervin/triggers.toml` needs that directory's recorded consent as
+well.** Both halves apply to it: the Rules decision, and the answer given against the
+digest above. That consent is read when a match is *dispatched* rather than when the
+file was loaded, which is what makes a `git pull` rewriting `triggers.toml` turn its
+command off without a restart. A withheld match is emptied rather than flagged — it
+reaches the interface carrying no command line and no prompt, only a count of what was
+held back and the reason — so there is nothing for the renderer to put to Tervin Rules
+and nothing for it to attach. The three actions that only report do not wait on any of
+this, because they run nothing and send nothing. And nothing in the matcher itself
+treats a committed pattern differently from a typed one: matching is one pass per line,
+and a second set would be a second pass over every line of every pane.
+
 ## Why unsigned is a decision, not a gap
 
 Tervin will not be code-signed or notarised. This is a choice, so here is the reasoning
@@ -347,11 +486,54 @@ right-click, Open, once, or switch to a route that never triggers it.
 
 ## Known gaps
 
-Stated rather than omitted:
+Stated rather than omitted, each with what would close it. None of these is a to-do list
+item somebody forgot; they are the places where this document's claims run out.
 
-- **Linux is untested.** The code is written for Unix generally, but untested is not
-  supported.
+- **No third party has reviewed any of this.** Everything above is the author's account
+  of the author's code, checked by the author's tests. *Closed by* an external review of
+  the permission model and the local attack surface — not by more tests, which is the
+  same reader looking again.
 - **A malicious agent is not contained.** Tervin gates what it is asked about. An agent
-  that finds a path Tervin does not mediate, through a command that spawns another
-  process, for instance, is limited by your OS, not by Tervin. Use the OS mechanisms
-  you would use for any untrusted program.
+  that finds a path Tervin does not mediate — through a command that spawns another
+  process, for instance — is limited by your OS, not by Tervin. *Closed by* an actual
+  sandbox, which is a different product; in the meantime, use the OS mechanisms you
+  would use for any untrusted program.
+- **Linux is deferred, and separately, Linux is untested.** It was taken out of the v1.0
+  order by decision on 2026-08-16: macOS is the platform this release is for. Deferring
+  changed what ships and not what is true — the code is written for Unix generally,
+  nobody has exercised it there, and untested is not supported either way, so neither
+  half of this can be read as permission to promote the other. *Closed by* a Linux
+  runner in CI and someone using what it produces, in that order.
+- **Nothing inspects a published `.app` for the WebDriver plugin.** The three tests in
+  `crates/tervin-app/tests/e2e_feature_off_by_default.rs` and the release workflow's
+  re-check all read the *source* and the resolved dependency graph. That the bundle you
+  downloaded contains no HTTP server is therefore an inference from the build inputs.
+  *Closed by* a check that opens the released bundle and looks for the plugin in it.
+- **Two windows against one daemon-held pane is undecided.** The socket fans out and
+  takes no view: two clients attached to one pane are fed identically, and nothing on it
+  says which of them should assemble the Blocks — so two windows in two processes would
+  each record the same command into one database. Tervin builds one window and nothing
+  drives two, so this is read out of the code rather than watched happening. *Closed by*
+  an ownership rule on the socket, which `COMPETITIVE-SPEC.md` §3.8 has as the first
+  thing its stage 3 needs.
+- **No test has seen the Touch ID prompt.** A fingerprint needs a finger. Everything
+  around the gate is asserted — that denying is never gated, that an unconfirmed prompt
+  writes no audit row and leaves the request pending, that a machine which cannot ask
+  refuses rather than approving — and the prompt itself is `docs/MANUAL-TEST.md` §9l.
+  *Closed by* a run on enrolled hardware, recorded with what was seen.
+- **The outbound-call scan is a tripwire, not a proof of absence.** It fails on the
+  introduction of a construct it names, in a file it reads. A call assembled at runtime,
+  or an outbound path spelled in a way nobody listed, is invisible to it. *Closed by*
+  nothing cheap: the honest strengthening is a sandboxed run with the network denied,
+  asserting that the product still works.
+- **The code that reads a cloned repository's YAML is not memory-safe Rust.**
+  `serde_norway`'s transitive `unsafe-libyaml-norway` is a machine translation of
+  libyaml, reached by every `.tervin/workflows/*.yaml` in a project you open. The bounds
+  above limit how much of it is fed in; they do not change what parses it. *Closed by* a
+  pure-Rust YAML parser that reads Warp's published format, which does not exist today.
+- **The Claude Code hook gate fails open**, which is a property of the hook design
+  rather than an oversight, and is described in full by
+  [the permission gates](#the-permission-gates-precisely) above. It is listed here
+  because a gate documented as fallible in one section is still a gap in the section
+  that lists them. *Closed by* Claude Code treating an unreachable hook as a refusal,
+  which is upstream's decision and not Tervin's.

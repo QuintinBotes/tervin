@@ -27,7 +27,7 @@ tervin daemon start      # also: status, stop
 # without it one failing binary stops the run and understates the total.
 cargo test --workspace --no-fail-fast
 npx vitest run           # UI tests
-npm run typecheck        # tsc --noEmit
+npm run typecheck        # both projects: tsconfig.json, then tests/e2e/tsconfig.json
 cargo fmt && cargo clippy
 ```
 
@@ -40,6 +40,51 @@ variable and skipped by default:
 TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime -- the_real_cli_honours_a_refusal
 ```
 
+## Three answers that are not what they look like
+
+The honesty rule pointed back at the tools: a count, an absence and a silence that each
+mean less than they appear to.
+
+**`cargo test --workspace` stops at the first test binary that fails.** Everything after
+it never ran, so a red run's totals are the ones it reached rather than the workspace's:
+"2 failed" can be the first two of thirty. `--no-fail-fast` above is the documented form
+for that reason, and a count from a run without it is not a measurement.
+
+**A process that did not inherit an interactive login shell's PATH cannot see what you
+installed.** `/usr/bin:/bin:/usr/sbin:/sbin` is what launchd hands a `.app`, and a build
+step, an editor or a tooling harness is often no better off: no `cargo`, nothing from
+Homebrew, none of the user's agents. That is the fact `tervin-core/src/binaries.rs`
+exists for, and it applies to the person as much as to the product — before believing a
+"not installed", check whether the thing that said it could have seen the binary at all.
+
+**A NUL byte makes a source file binary to `git` and to `grep`, and both go quiet about
+it.** `git diff` says "Binary files differ" instead of showing the change, and every
+grep-shaped scan skips the file without a word, so a half-written file reads as an
+unchanged one. An editor or an agent killed mid-write has done this here. The sweep,
+which uses only the `grep` macOS ships:
+
+```sh
+git ls-files -z '*.rs' '*.ts' '*.tsx' | while IFS= read -r -d '' f; do
+  LC_ALL=C grep -qI '' "$f"
+  case $? in
+    1) echo "not text: $f" ;;
+    2) echo "unreadable: $f" ;;
+  esac
+done
+```
+
+`-I` is grep's own "this is not text", so the check is the symptom rather than a proxy
+for it — but only if the two failing exits are told apart. `1` is "no line matched",
+which under `-I` and an empty pattern means binary or empty; `2` is "could not read it",
+which a tracked file deleted from the working tree produces and which is not damage.
+Collapsing them reports a file that is not there as one that is broken. `-z` and
+`read -d ''` are the same care one level down: a path with a space in it was otherwise
+split into two names, neither of which existed.
+
+Two answers under `not text:` are still not damage: a zero-length file, and
+`ui/src/lib/markdown.test.ts`, which writes a literal NUL into a `javascript:` URL to
+prove the destination is refused.
+
 ## Layout
 
 Ten Rust crates and one React app. The dependency direction is strictly one-way: no
@@ -47,16 +92,16 @@ crate below `tervin-app` knows about the UI, and no crate knows which agent is
 running except the adapter for it.
 
 ```
-crates/tervin-core        ids, the event vocabulary, capabilities, risk, paths
-crates/terminal-core      PTY, OSC/CSI scanning, alternate-screen detection, the daemon
-crates/shell-integration  zsh/bash/fish/pwsh hooks, alias expansion, injection
+crates/tervin-core        ids, the event vocabulary, capabilities, risk, paths, binaries, tasks
+crates/terminal-core      PTY, OSC/CSI scanning, alternate screen, the daemon and its protocol
+crates/shell-integration  zsh/bash/fish/pwsh hooks, alias expansion, injection, completion
 crates/block-engine       commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
-crates/git-service        porcelain v2, hunk-level diffs and apply
+crates/git-service        porcelain v2, hunk-level diffs and apply, Thread worktrees
 crates/file-index         gitignore-aware walk, fzf-style fuzzy matching
-crates/session-manager    shells, terminal profiles, SSH config, tmux/zellij, serial
-crates/rules-engine       risk classification, policy, approvals, audit
+crates/session-manager    shells, terminal profiles, palette import, SSH, tmux/zellij, serial
+crates/rules-engine       risk classification, policy, approvals, audit, the Guided sentence
 crates/agent-runtime      the AgentRuntime interface and every adapter
-crates/tervin-app         Tauri host, IPC, application state
+crates/tervin-app         Tauri host, IPC, application state, macOS integration, onboarding
 ui/                       React 19 + xterm.js workspace
 ```
 
@@ -123,6 +168,12 @@ Breaking one of these looks harmless and is not.
   an `ArrayBuffer`.
 - **Panes are a tree, not a list.** Splitting one half of an existing split is the
   second thing anyone does in a terminal, and a list cannot express it.
+- **There are seven surfaces and exactly one list of them.** `SURFACES` is exported from
+  `App.tsx` and the command palette reads it rather than declaring its own. This is a
+  defect that already happened: the palette built its Surface rows from a literal of its
+  own, the copy fell a member behind, and History — bound to a chord, drawn in the nav,
+  named in the keymap's action table — was the one surface a search could not find. Two
+  lists cannot disagree if there is one.
 - **Renderer fallback survives a GPU crash.** A marker is written before WebGL is
   created and cleared only after a frame paints; a surviving marker steps down
   `webgl → canvas → dom` on next launch.
@@ -155,8 +206,30 @@ Breaking one of these looks harmless and is not.
   restore line is per pane and decided on that pane's own evidence, so a mixed restore is
   never one claim about all of them. Replayed bytes never reach a `BlockBuilder` either —
   they were already recorded by the process that died.
+- **PATH resolution is one implementation, `tervin_core::binaries`.** A report that finds
+  a binary while a launch cannot is the same bug twice, so the discovery row and the name
+  handed to `Command::new` come from the same answer —
+  `the_name_handed_to_a_spawn_is_absolute_when_it_resolves`. A caller that enumerates
+  rather than resolves takes `search_dirs` and not a list of its own: shell discovery
+  carried six hardcoded directories for exactly one release, and what that cost was a
+  shell outside them missing from Settings with nothing said. The four arms of `Located`
+  are the honesty rule in a type: `Unproven { reason }` is "Tervin could not check" and is
+  never collapsed into `NotInstalled`, which is an observation and requires the login
+  shell to have answered.
 - **`LaunchConfig.env` uses empty values as removals** — an empty var is an empty path,
   not an absent one.
+- **Guided's sentence is an `Option`, and `None` is an answer rather than a gap.**
+  `explain.rs` parses nothing: a sentence is either the classifier's own `reason` or a
+  fixed clause keyed on a program `classify::inspect` already identified. A mode that
+  always has something to say starts guessing at the first line it does not understand,
+  and `git push`, `git restore`, `git branch` and `commit --amend` are absent from the
+  table on purpose — each has a form that inverts it, and one clause cannot cover both.
+- **A task's progress is a count with no denominator.** `TaskProgress` carries `done` and
+  a `unit` and deliberately no `total`, so no determinate bar can be drawn from it. None
+  of the sources can name one: a directory walk does not know how many files it will find,
+  and a `DELETE` reports its rows when it commits. A denominator is a claim about when the
+  work ends. `progress_is_a_count_that_no_bar_can_be_drawn_from` asserts it on the wire
+  format, which is where the interface reads it.
 
 ## Style
 

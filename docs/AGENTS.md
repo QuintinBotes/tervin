@@ -87,6 +87,50 @@ Two consequences worth knowing:
 Any agent that adopts the same envelope is picked up the same way; nothing in the
 handling is specific to Claude Code beyond the names it reports.
 
+## A trigger is a way a Thread starts
+
+A trigger is a regular expression matched against a pane's output — one line at a time,
+escape sequences already removed — and a list of things a match asks for. Most of them
+stay inside the window: a line on the notice rail, a note written onto the Block. One
+does not. **Start a Thread** is the only path in Tervin that sends text to a provider
+without a person pressing anything, so it is built to be asked for rather than arrived
+at.
+
+**The asking is `attach_output`, and it travels with the action.** A `start_thread` that
+does not carry it starts nothing at all, and the rail names the trigger and says why.
+That is a refusal rather than a smaller version of the same action: what the action is
+*for* is turning a failed command into an agent task, and a Thread carrying a prompt
+with no failure in it is a different and much smaller claim wearing the same label.
+
+What is sent is the Block the match happened in — the command and its output, as one
+attachment the Thread's context list names. The prompt is the trigger author's own
+words, which Tervin neither composes nor edits. The one sentence it adds is a statement
+that the output was cut, when it was, because an agent reading a truncated log cannot
+tell that it is truncated and would answer confidently about a build it had seen only
+the end of.
+
+**It waits for the command to finish.** The match lands in the middle of a command and a
+Block's output does not exist until that command ends, so the Thread starts when the
+Block closes: in the Block's own directory rather than the pane's — a `cd` in between
+would put the agent somewhere the failure never was — and on the default profile,
+because a trigger names no agent and choosing one here would be Tervin deciding which
+provider a failure is sent to. A match in a pane with no Block to wait on, inside `ssh`
+or without shell integration, has nothing to attach and is refused by name rather than
+sent the matched line instead: one line is what pointed at the failure, not the failure.
+
+**A trigger out of the project's `.tervin/` starts nothing until you enable that
+directory.** It arrived with a `git clone`, from somebody you have not necessarily met.
+Until then the match carries no prompt and no command at all — only the count of what
+was withheld, so there is something to say and nothing to submit, and the lines
+themselves stay in the `.tervin/` panel beside the pattern that would fire them. A
+trigger that only reports is not held back, because saying so runs nothing and sends
+nothing.
+
+Triggers are written in Settings › Triggers. A trigger's `run` action goes to Tervin
+Rules with the trigger as the actor rather than you, for the same reason: nobody typed
+it, and an approval sheet saying a person asked for a command they never wrote would be
+the wrong name on the decision.
+
 ## Multiple accounts
 
 Tervin launches agents as direct child processes, so a shell alias cannot be used:
@@ -132,6 +176,34 @@ discovered alias carrying `ANTHROPIC_API_KEY=sk-…` produces a profile naming t
 and not the value. `cargo test -p tervin-app --test onboarding_apply` drives all of that
 against throwaway home directories, including a real interactive zsh for the alias case;
 `docs/MANUAL-TEST.md` §0b is the same pass over a machine that really has two accounts.
+
+## Finding the agent at all
+
+An application opened from Finder, the Dock or Spotlight inherits launchd's PATH —
+`/usr/bin:/bin:/usr/sbin:/sbin` — and not the one your shell builds. Every Homebrew,
+npm-global, MacPorts and Nix install is invisible to it. A released Tervin therefore
+found none of its agents and reported each as not on PATH, which was Tervin's own short
+PATH worded as your mistake.
+
+So a lookup searches twice: the PATH this process inherited, and the PATH an interactive
+login shell would build, asked for once and parsed rather than executed. The same
+resolution does the launching as well as the reporting — a report that finds the binary
+and a launch that cannot is the same bug twice. It has four answers, and they are four
+because they ask different things of you:
+
+- **Found on Tervin's own PATH.** The ordinary case, and nothing is said about it.
+- **Found only through your login shell.** Tervin names where it found it and launches
+  it from there. This is what an application opened from Finder always looks like, and
+  it is a fact rather than a fault.
+- **Not installed.** On neither PATH, and the login shell did answer. Install it.
+- **Absence not established.** Absent from Tervin's PATH, with the login shell's PATH
+  unread. The note carries the shell's own failure and then says plainly that Tervin
+  *cannot tell whether it is installed*.
+
+The fourth exists because a discovery result also carries an availability flag, and that
+flag covers two different claims — "it is not there" and "the search could not tell".
+Only the sentence separates them, so onboarding matches on that sentence rather than on
+the flag when it decides whether to call a runtime missing.
 
 An agent the probe could not reach a conclusion about is reported as **unknown**, with the
 probe's own sentence, rather than as not installed. An absence Tervin observed and a
@@ -196,6 +268,69 @@ checkout this process still holds for a Thread, and accepting one on the strengt
 branch name would make the shape of a path the check. Remove one with `git worktree
 remove <path>` followed by `git branch -d tervin/<id>`; git refuses both if there is work
 in them, which is the same refusal Tervin relies on.
+
+## Choosing a model and an effort before a Thread starts
+
+The composer carries a model picker, a reasoning-effort picker and a start mode, and
+every option in them comes from the adapter rather than from a list written in the
+interface. A runtime that declares none shows no picker at all, which is why these are
+Claude Code's today: ACP has no model selector in the protocol, so the capability strip
+states the absence rather than a control being drawn that could not work, and Codex and
+the local endpoints take a model at launch without publishing a list to choose it from —
+a Thread on one of those runs on whatever that runtime would pick for itself. Switching
+profile clears whatever was selected, because an alias one runtime understands means
+nothing to another.
+
+**They are launch flags, so they apply to the next Thread rather than the one running.**
+The pickers stay visible while a Thread works, with *next Thread* beside them. They were
+once hidden instead, and the effect was that the one moment the model picker could not
+be reached was while watching a Thread run on the wrong model.
+
+**The empty choice is a real choice.** It means whatever the profile and the CLI's own
+configuration already select — not an empty flag — and it is how a Thread runs on the
+account's own default without anything being overridden.
+
+Models are offered as aliases, because that is what the CLI documents them as and it
+resolves each to whatever is current; a pinned dated identifier would ship a list that
+rots into quietly running the wrong model rather than into an error. The alias is not
+what runs, so the composer's profile line shows what was asked for beside what actually
+answered, and the difference between them is what it costs. Effort is the opposite case
+and its list has to be exact: an unrecognised value is a warning rather than an error,
+so the CLI falls back to its default and runs anyway, and a typo would produce a session
+that looks like it is running at the effort you asked for and is not.
+
+**Start mode is offered before launch because plan mode can only be chosen there.** An
+agent proposes a plan by calling `ExitPlanMode`, and it only does that when it started in
+plan mode, so a Thread launched in auto never produces one however patiently you wait for
+it. Four modes are offered: Plan, Auto, Accept edits and Manual. `bypassPermissions` is
+deliberately not among them — Tervin will not present a one-click way to disable every
+check, because that cannot be reconciled with telling you your actions are reviewable.
+
+## One turn at a time, and where your next prompt goes
+
+`concurrent_turns` is the narrow question of whether **one session** will work on a
+second turn while the first is still running. It is not the question of running several
+Threads at once: Threads are separate processes or connections that share nothing, three
+of them on three runtimes are driven simultaneously in the tests, and the worktrees above
+are what keep their files apart. This is the smaller limit inside one of them, and every
+runtime Tervin adapts reports it as unsupported for a reason of its own.
+
+Under ACP a prompt sent mid-turn is refused rather than queued, because queuing would
+reorder the conversation. A local endpoint refuses because the conversation Tervin would
+send is missing the reply that has not finished arriving. Codex refuses because each turn
+is a fresh `codex exec resume` of the same thread, so two at once would be two processes
+resuming one conversation.
+
+Claude Code reports it unsupported as well and its reason is not a refusal: a prompt sent
+while it is working is written onto the same input stream and joins the conversation.
+Nothing is held there, and the prompt goes through.
+
+Where it *is* a refusal, **Tervin holds the prompt itself** and sends it when the turn
+ends. The Send button reads *Hold*, and the runtime's own sentence for refusing is on
+screen beside the control rather than behind it, because a disabled button is a silent
+no. Everything said about a waiting prompt names Tervin as the one holding it and never
+the agent — which is precisely why it can still be cancelled: the runtime has never been
+told it exists.
 
 ## Reading the permission status
 
@@ -275,6 +410,47 @@ fails is named in the Thread panel with its exit code and stderr: hooks otherwis
 silently, and a broken one degrades every session with no message anywhere. A hook that
 *blocks* something appears in the timeline as a denial attributed to the runtime, not
 to Tervin.
+
+## The instruction files a project already has
+
+Thirty-odd tools write instructions into a repository, so a project usually arrives with
+some in place already: `AGENTS.md`, `CLAUDE.md`, Cursor rules, Copilot instructions,
+`GEMINI.md`. Settings › Agents lists what is there. Tervin writes none of them — a
+committed file is edited in an editor and reviewed in a diff, and a product that also
+edited it behind your back would turn a reviewable artefact into one with two authors.
+
+**The list is not the point; the column beside it is.** The same `CLAUDE.md` is in force
+for Claude Code and ignored by Codex, so an undifferentiated list is how somebody comes
+to believe an instruction file is governing an agent that has never seen it. Every file
+is therefore reported against a runtime — the active Thread's, unless you pick another —
+and there are four answers:
+
+- **the runtime reads it itself**, in which case Tervin must not also inject it;
+- **the runtime ignores it**, reported so nobody assumes it is in force;
+- **the runtime reads no instruction files**, so Tervin *could* pass this one in;
+- **Tervin cannot tell**, which is what a generic ACP agent gets. It may read anything or
+  nothing, and a guess there is worse than an admission.
+
+**An answer of "the runtime reads it" is shown with its evidence, verbatim.** Claude Code
+hardcodes `CLAUDE.md` / `AGENTS.md` discovery as one mechanism covering both filenames,
+which is why injecting `AGENTS.md` into it would hand the agent the same instructions
+twice. That was established by reading the shipped binary rather than its documentation,
+and the version it was checked against is recorded beside the claim, so a change in
+behaviour becomes a stale note instead of a confident wrong answer. The same binary knows
+about `.cursorrules`, `GEMINI.md` and the rest without discovering them, which is why
+those are reported as ignored for it.
+
+**Discovery reads names and sizes, never contents.** A file's text is read when you ask to
+see it, or when you ask Tervin to pass it into a runtime that reads nothing; both are
+things you do rather than things that happen. Size is shown because a 40 KB instruction
+file is worth knowing about before it goes into a context window. The search for nested
+files is bounded by total work rather than by depth, and it says so when it stopped early
+rather than presenting a sample as the whole list.
+
+"Tervin could pass this in" is not "this is in force". Until you ask, it has not been.
+The same pass also lists the MCP configuration a project and its runtimes already carry —
+`.mcp.json`, Claude Code's, Codex's, Gemini CLI's — which is a different thing from the
+servers Tervin supplies, below.
 
 ## MCP
 

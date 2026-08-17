@@ -152,10 +152,22 @@ another name is still `bypassPermissions`.
 
 Terminal, Plan, Agents, Review, Debug, Tasks and History. The top bar, the command palette
 and the three layout modes read one list rather than three, so a surface cannot be in the
-navigation and missing from a search. ⌘B opens the inspector as a column beside whichever
-one you are on — never a permanent panel, and never at the cost of taking the terminal
+navigation and missing from a search.
+
+The window has five zones and no sixth: the top command bar, the surface area, the
+terminal canvas, the context inspector and the status rail. There is no activity rail —
+a rail plus a terminal plus an inspector is three columns, and on a laptop the one that
+loses is the terminal. ⌘B opens the inspector as a column beside whichever surface you are
+on, never permanent and never a chat window, and never at the cost of taking the terminal
 under 80 columns: in a window too narrow for both, it says so and returns when the window
 is wide enough again.
+
+What each zone shows is derived rather than written down when something is inserted. One
+function answers what a Thread is doing and whether Tervin can actually stop it, so the
+Deck, the Plan surface, the Thread header and the status rail cannot disagree about the
+same Thread. The cost in the status rail comes from the runtime's own snapshots rather
+than from a capability flag, because a capability is a promise and a snapshot is the
+thing itself.
 
 **Debug** is a log feed over what the app already receives, across thread, adapter and PTY
 sources, with a diagnostics dock under it that groups a Block's parsed problems. It is a
@@ -168,6 +180,121 @@ the command lines the host planned rather than a reassembly of them. Where a pro
 `.tervin/` has not been enabled, or has changed since you enabled it, Run is *absent*
 rather than greyed out: a disabled control would be offering something consent was never
 given for.
+
+## Tabs and panes, and a shell that survives the move
+
+⌥⌘T moves the focused pane into a tab of its own and the pane keeps running: same
+terminal, same scrollback, same process. ⇧⌘T duplicates the pane you are in, with its
+program, its directory and its environment rather than a login shell wearing its label.
+Detaching a pane to a separate *window* is refused, and the reason is in the capability
+file rather than in a control that does nothing.
+
+A tab takes its title from OSC 0/2, de-duplicated because zsh rewrites the title before
+every prompt; double-click renames and pins it, and clearing the name unpins it. ⌥⌘←
+and ⌥⌘→ reorder, as does dragging, on all four strip positions — the chords carry ⌥
+because ⌘ with a bare arrow is line-start and line-end in every readline shell. A bell
+marks the pane and its tab as a 180ms inset hairline that does not reflow the grid, and
+the sound is off by default, because a shell rings on every ambiguous completion.
+
+⇧⌘W closes a tab, and its confirmation says only what was observed. Tervin has no process
+table, so the question it can answer is whether the pane would have *seen* a command
+start: observed, not observed with the pane's own reason, or no shell integration at all.
+With nothing to report there is no dialog, because a confirmation that always appears is
+one people learn to dismiss unread.
+
+**An OSC 52 clipboard read is refused out loud**, rather than looking like a sequence
+Tervin did not understand while the program waits for a reply nobody mentioned. There is
+deliberately no field anywhere that could become one. A clipboard *write* asks, per pane
+and per host, and "always allow" is per host rather than global.
+
+## Scrollback you can move a cursor over, and input you can send to every pane
+
+⇧⌘Space puts a vi cursor over the scrollback: `h j k l`, `0 ^ $`, `w b`, `gg G`, `v V`,
+`y`, `/ n N`, Escape. A strip names the mode, the line, the selection and the keys. It
+ends by itself the moment the pane stops holding the keyboard, and anything carrying a
+modifier still reaches the shell.
+
+⌥⌘B fans your typing out to every pane in the tab, with a strip on each member and a count
+that shrinks when a shell exits. Switching it on states the part the interface cannot
+show: the keystrokes leave the pane, **nothing gates them**, and a paste confirmed once in
+the focused pane is sent to every member.
+
+⇧⌘H is paste history — a ring of what crossed Tervin at a paste, a copy and the context
+menu. It is **narrower than a clipboard manager** and says so where you would look for
+one: macOS keeps no clipboard history for an application to read, and Tervin does not
+poll the pasteboard to fake one. It is cleared on quit, by a module with no way to write
+to disk at all.
+
+A note can be attached to a Block, and to a range of its output. A Block's output is
+written once and never rewritten, so "lines 2 to 4" still means the same text next month.
+The same anchor does not exist for live scrollback, and storing a row index there anyway
+is refused in writing rather than shipped as the version that is quietly wrong.
+
+## Every binding is editable, and ⌘/ prints the ones that work
+
+Settings has a Keyboard section grouped by scope, with a Record button on every action.
+Only your overrides are stored, so a row you never touched follows a default that changes.
+A conflict names its rival — "⌘J is Jump to a directory" — and taking the chord unbinds
+the loser in one write.
+
+A bare or shift-only chord is refused in terminal scope and told why; a Control chord is
+allowed and warned about, naming the nine readline and tty keys it takes. Telling someone
+what they are taking is the constraint, not stopping them.
+
+⌘/ is the reference sheet, built from the keymap in force rather than from a list beside
+it — as is the optional hint bar, and every chord the interface draws anywhere. **A table
+of chords is not a table of features**: every action records whether anything answers its
+keystroke, and where nothing does, the sheet prints the reason instead of dropping the
+row.
+
+## Themes, terminal profiles, and a hotkey the OS answered
+
+Two chromes ship, Paper and Graphite, and the window follows the system light/dark setting
+if you let it — the native title bar and menus follow the OS either way. Inactive panes
+can dim, capped at half, because the layer covers the bell's hairline.
+
+The theme editor carries a contrast report derived from the stylesheet rather than
+hand-copied, split into three groups with different thresholds: one AA threshold flags
+every terminal palette ever published, and a warning that is always on is not a warning.
+It never disables Save. Importing narrows by shape, so pointing it at an SSH key gets an
+error naming the file and never its contents.
+
+A terminal profile leaves `program` absent for a login shell rather than freezing today's
+`$SHELL`, and arguments named against no program are refused when you save. A launch
+configuration can type a command at the pane's first prompt — and reports that it did
+*not*, rather than typing blind, when no prompt arrives.
+
+A global hotkey can be registered, and Settings says **"registered with the system"**
+rather than "working". The OS accepting a chord is not proof a keystroke arrives, and
+nothing on either side of that boundary can observe it.
+
+Window opacity and background blur are **refused** rather than missing: both are one
+compile-time switch away on macOS, and the Settings row renders no control instead of a
+disabled one.
+
+## Blocks over SSH and inside nested shells
+
+`ssh build-server` used to end Blocks with no error and no empty state — the surface that
+is the reason to use Tervin quietly became a scrollback pane. Now the pane says when it
+has stopped forming Blocks and why. The decision is made about the command line the shell
+reported, never about an absence of bytes, and it is withdrawn by evidence: a prompt mark
+from the far side, or a Block that actually forms.
+
+The hook can be installed on the other side, shown in full before a byte is sent and typed
+into the connection you are already sitting at — no second connection, no ControlMaster,
+no cached credential. It reaches `docker exec` too. Which second shells lose the hook was
+*measured* rather than reasoned about, and each is recorded as inherited, lost with a
+note, or unobserved with a note. History can be narrowed to one machine once there are
+two, and a Block row carries its host when it is not local.
+
+`ssh -t -o SendEnv=LC_TERVIN` is the single thing that crosses to a remote host, and it is
+the whole exception to "nothing you did not attach is ever sent": `TERM_PROGRAM` does not
+survive an `ssh` hop, so a hook installed there would return on its first line for ever.
+`docker exec`, `kubectl exec` and a hand-typed `ssh` are given nothing.
+
+**Nobody has run the join.** No test in the suite opens an SSH connection, and nothing
+starts a container or a cluster. The classification is tested as text, and the install
+against a local filesystem standing in for a remote one.
 
 ## `cd` knows where you have been
 
@@ -223,8 +350,13 @@ newline to you.
 A trigger is a regular expression over every line a pane produces, plus what to do about a
 match. Matching happens after Tervin's own markers are stripped and never inside the
 alternate screen, so a pattern cannot see Tervin's sequences or fire while you are in
-`vim`. Fifty patterns are one pass over the line rather than fifty; going from ten to
-fifty costs 7% of throughput.
+`vim`.
+
+Watching a pane is not free, and the measured cost is the first trigger rather than the
+fiftieth: plain build output that matches nothing runs at 655 MiB/s with none and
+218 MiB/s with fifty, and going from ten to fifty is 7% of that. Fifty patterns are one
+pass over the line rather than fifty, which is why the set can grow cheaply once it
+exists. [PERFORMANCE.md](docs/PERFORMANCE.md) has the corpora and what is still unmeasured.
 
 **notify** puts one line in the rail. **capture** annotates the Block the match happened
 in, findable afterwards by the trigger's name. **run** dispatches its command through

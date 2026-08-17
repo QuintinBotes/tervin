@@ -14,16 +14,16 @@ crate below `tervin-app` knows about the UI, and no crate knows which agent is
 running except the adapter for it.
 
 ```
-tervin-core        ids, the event vocabulary, capabilities, risk, paths
-  ├── terminal-core       PTY, OSC/CSI scanning, alternate-screen detection
-  ├── shell-integration   zsh/bash/fish/pwsh hooks, alias expansion, injection
+tervin-core        ids, the event vocabulary, capabilities, risk, paths, binaries, tasks
+  ├── terminal-core       PTY, OSC/CSI scanning, alternate screen, the daemon and its protocol
+  ├── shell-integration   zsh/bash/fish/pwsh hooks, alias expansion, injection, completion
   ├── block-engine        commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
-  ├── git-service         porcelain v2, hunk-level diffs and apply
+  ├── git-service         porcelain v2, hunk-level diffs and apply, Thread worktrees
   ├── file-index          gitignore-aware walk, fzf-style fuzzy matching
-  ├── session-manager     shells, terminal profiles, SSH config, tmux/zellij, serial
-  ├── rules-engine        risk classification, policy, approvals, audit
+  ├── session-manager     shells, terminal profiles, palette import, SSH, tmux/zellij, serial
+  ├── rules-engine        risk classification, policy, approvals, audit, the Guided sentence
   └── agent-runtime       the AgentRuntime interface and every adapter
-        └── tervin-app    Tauri host, IPC, application state
+        └── tervin-app    Tauri host, IPC, application state, macOS integration, onboarding
               └── ui/     React workspace
 ```
 
@@ -98,6 +98,66 @@ numbered 0 rather than 4. A model endpoint answers and cannot act; numbering it 
 a generic terminal would read as "a worse agent" when it is a different kind of thing.
 Its label says `Answers · cannot act`, and every capability implying action is
 `Unsupported` with a reason.
+
+## A binary Tervin cannot see is not a binary that is not there
+
+A macOS `.app` opened from Finder, the Dock or Spotlight inherits launchd's PATH —
+`/usr/bin:/bin:/usr/sbin:/sbin` — and not the one the user's shell builds. Every
+Homebrew, npm-global, MacPorts and Nix install is invisible to a process that reads only
+`std::env::var_os("PATH")`, so the released build found none of its agents and reported
+each as "not found on PATH": Tervin's own short PATH, worded as the user's mistake. That
+is the honesty rule broken in the most expensive direction, because the sentence is
+about the reader's machine rather than about Tervin's.
+
+`tervin-core/src/binaries.rs` is the fix, and where it lives is half of it. It was
+written in `agent-runtime` first, where it repaired `claude`, `codex` and the ACP agents
+and nothing else: `session-manager` kept its own `which` over the inherited PATH alone,
+so on the same bundle a Homebrew `tmux` or `zellij` was invisible and the multiplexer
+list was silently empty, and `picocom` fell back to `screen`. Shell discovery escaped
+that migration by carrying a hardcoded list of directories — `/opt/homebrew/bin`,
+`/usr/local/bin` and four more — which made the common case work and left the same defect
+underneath it: a shell in `~/.nix-profile/bin` or an `asdf` shim directory was absent from
+the list with nothing said, which is Tervin's short PATH worded as the user's mistake
+again. `tervin-core` is the crate everything already depends on, which is what makes "one
+resolution" true rather than aspirational.
+
+**Discovery enumerates and every other caller resolves, and they read the same list.**
+`search_dirs` exists for that one difference: shell discovery is not asking where `fish`
+is but which of the shells it knows about are on this machine, and a machine can have two
+installs of one shell with `$SHELL` naming the second — `locate` answers with the first
+match and would hide it. So it hands back every directory `locate` would try, in the order
+it tries them, and `discover_shells` walks that rather than a list of its own.
+`a_shell_outside_the_inherited_path_is_still_discovered` puts a real executable in a
+directory this process's PATH does not contain, and
+`shell_discovery_searches_what_every_other_lookup_searches` is what stops a second list
+growing back.
+
+**`Located` has four arms because the failures need different things from the reader.**
+`OnPath` is the ordinary case; `OnLoginPath` says Tervin's own PATH does not reach the
+binary and names where it was launched from instead; `NotInstalled` is an observation,
+reached only when the login shell *did* answer; and `Unproven { reason }` is the one that
+matters — absent from the inherited PATH, with the login shell's PATH unknown. A
+discovery result carries `available: false` for the last two alike, so the sentence
+separating them is a named constant that the onboarding survey matches on rather than a
+string written twice: a second copy drifting would turn "Tervin could not check" back
+into "you have not installed this". `a_shell_that_will_not_answer_leaves_absence_unproven`
+holds it.
+
+The probe asks an interactive login shell to print its PATH and parses the answer, and
+nushell needs a second spelling of the question. nushell accepts the POSIX probe and
+*succeeds* at it, printing `$PATH` back literally — a non-empty answer that is not a
+search path, which is worse than no answer at all;
+`the_real_nushell_answers_the_probe_written_for_it` drives the real binary.
+
+`agent-runtime/src/path.rs` is a thin wrapper and deliberately not a second
+implementation. Every caller there arrives from an `async fn` behind a
+`#[tauri::command]`, and the probe waits up to five seconds for a shell that sources
+somebody's nvm or conda init. Left where it lands it holds a Tauri IPC worker for that
+whole time, and the two clicks that pay for it — the first Settings → Agents open and the
+first Start Thread — are the two least able to afford an unexplained stall. So the
+wrappers move the blocking call off the worker and change nothing else;
+`a_slow_login_shell_does_not_park_the_worker_its_caller_runs_on` fails if the hop is
+removed.
 
 ## Terminal correctness
 
@@ -306,8 +366,8 @@ error rather than simply matching nothing yet.
 
 A trigger is a regular expression a user wrote, run over output a line at a time. The
 obvious home for it is `terminal-core`, which already touches every byte; it is in
-`block-engine` instead, and the reason is that a match has to be able to say *where* it
-happened.
+`block-engine/src/trigger.rs` instead, and the reason is that a match has to be able to
+say *where* it happened.
 
 `terminal-core` sees a stream. What it does not have is the two things a hit needs to be
 useful: escape sequences already off, and a line number that means the same thing to
@@ -349,6 +409,34 @@ type-ahead the shell runs afterwards, unattributed, while the run's own Block wa
 watching the command that matched. A match with no Block is refused by name for the same
 reason: no boundary is no evidence, and writing anyway would be a guess about a tty.
 
+### A capture waits for the Block it will be written on
+
+The `capture` action writes the match to a Block annotation, and the two halves of that
+sentence happen at different times. A Block reaches the database when it *finishes* —
+`handle_block_events` upserts it on `BlockEvent::Finished`, and until then
+`Store::add_annotation` refuses it by name and the foreign key refuses it again — while a
+match happens *during* a command, which is the whole point of a trigger. So
+`tervin-app/src/trigger_capture.rs` holds captures in memory and writes them from the
+same thread that does the upsert, before `block://finished` is emitted, so the panel's
+first read of the annotations already has them.
+
+Everything in that queue is put there by output somebody else's program is producing, so
+it is bounded on both axes and neither bound is silent. A pattern like `^warning` against
+a two-hundred-thousand-line build log is a row in `block_annotations` and an indexed row
+in `annotations_fts` per line, each in its own transaction, on the thread that has just
+persisted the Block; past a hundred marks on one command the count is the useful fact and
+is written down as one, at the line where the marks stopped being drawn. A pane killed
+mid-command never finishes its Block, so a second bound evicts the oldest waiting Block —
+which is also the one least likely to have a destination left.
+`matches_past_the_cap_are_counted_rather_than_queued` and
+`a_block_that_never_finished_is_evicted_rather_than_kept_forever` are the two claims.
+
+The note names the trigger that wrote it, which is what makes a capture retrievable
+rather than decorative: `annotations_fts` indexes the text, so a trigger's own name typed
+into History's filter finds the run it fired on. It is the same sentence the notice rail
+shows for the same match, built from the same two parts, so the thing on screen and the
+thing in the database are one wording rather than two.
+
 ### The index does not walk protected folders
 
 macOS guards `~/Desktop`, `~/Documents`, `~/Downloads`, `~/Music`, `~/Pictures`,
@@ -378,6 +466,35 @@ inspect is not a safe command.
 `rm -rf /`. This is the whole reason approvals are keyed on the action rather than a
 tool name.
 
+### Guided mode says one sentence, or says nothing
+
+`DESIGN.md` allows Guided mode *"exactly one plain-English sentence under a command: no
+jargon, no second sentence"*, and `rules-engine/src/explain.rs` returns `Option<String>`
+so that the absence is expressible. The `None` is the feature. A mode that always has
+something to say has to start guessing at the first line it does not understand, and a
+line under every command is furniture where a line under some of them is information.
+
+**Nothing in it parses anything**, which is the constraint that keeps it from becoming a
+second opinion. A sentence is either the classifier's own `reason` for the most dangerous
+thing it found — the same strings the approval sheet already shows verbatim, so restating
+one *is* the classifier rather than a paraphrase of it — or a fixed clause from a small
+table keyed on the program and subcommand `classify::inspect` has already identified. A
+prettier parser written for readable English would eventually disagree with the one that
+gates an agent's commands, and the disagreement would be invisible in the one place a
+person is being told what a command does.
+
+The table is not a command dictionary and must not become one: every entry is a program
+whose work Tervin *already does or already reads*, which is what stops it turning into a
+partial, stale copy of a set of man pages. What is deliberately missing is the part worth
+recording, because it looks like an oversight. `git push` is out because `git push origin
+:main` deletes a branch on the remote and carries no flag saying so, and no single clause
+about pushing commits is true of both; `git restore` and `git branch` are out because
+`--staged` and `-d` invert them; `git commit --amend` rewrites the commit it appears to
+add. Each of those gets no sentence, and that is the correct answer rather than a gap —
+`a_recognised_program_is_described_by_the_table_and_an_unrecognised_one_is_not` and
+`a_reason_that_grew_into_two_sentences_is_declined_rather_than_cut_in_half` hold both
+edges.
+
 ## Agent adapters
 
 `AgentRuntime` + `AgentSession` are the only interface. An adapter translates its
@@ -400,6 +517,38 @@ account runs. Passing those pairs to `Command::envs` sets them to empty strings:
 wrong account. `apply_env` calls `env_remove` for empty values and exists so no
 adapter can reintroduce the bug.
 
+### An instruction file is reported with who will read it
+
+Thirty-odd tools write instructions into a repository, so a user arrives with `AGENTS.md`,
+`CLAUDE.md`, `.cursorrules` and three more already in place. Finding them is trivial and
+almost worthless. `agent-runtime/src/instructions.rs` exists for the part that is not:
+whether the runtime you are about to launch will actually read the one you are looking at.
+
+Both ways of getting that wrong are quiet and expensive. Injecting a file the runtime
+already reads gives the agent its instructions twice, which burns context and makes its
+behaviour depend on something invisible; assuming a file is in force when the runtime
+ignores it costs an hour of wondering why the agent keeps doing the thing the file forbids.
+So every file carries a `Readership` **per runtime**, and the fourth arm is the point:
+`Unknown` is a generic ACP agent, which may read anything or nothing. Inventing an answer
+there would be worse than admitting there is none. `Injectable` is deliberately not
+`in_force()` either — the runtime *could* be given the file and has not been, and the two
+are one word apart in the only reading that matters.
+
+**The table is an observation, not a citation.** The obvious assumption is that Claude Code
+reads `CLAUDE.md` and needs `AGENTS.md` passed in; that is false, and the shipped binary is
+where it was checked rather than the documentation. The same binary knows about
+`.cursorrules`, `GEMINI.md` and `.windsurfrules` only inside its `/init` prompt and its
+migration adapter and not in discovery, which is why those are reported as ignored.
+`VERIFIED_AGAINST` records the versions, so somebody else's release makes this a stale note
+rather than a confident wrong answer.
+
+Discovery reads names and sizes and never contents. Contents are read when a user asks to
+see a file, or when Tervin injects one into a runtime that reads nothing, and both are
+explicit actions — the same promise `mcp.rs` makes about servers. The search is bounded by
+total directories visited rather than by depth, because the first version's depth limit of
+three set `truncated` on every real repository, and a caveat that is always on stops
+carrying information.
+
 ### The hook client is the same binary
 
 Tervin's `PreToolUse` hook is Tervin itself, invoked as `tervin --tervin-hook <socket>`.
@@ -411,6 +560,49 @@ than a `PATH` lookup that might resolve to something else.
 same binary](#the-daemon-is-the-same-binary) says what changes when the process on the
 other end of that argument is one holding the user's shells rather than one answering a
 single question and exiting.
+
+## Threads run in parallel, and a worktree is what keeps them apart
+
+Two agents editing one repository land in each other's working tree, so a Thread gets a
+git worktree of its own by default. Not every project can have one, and each case where
+it cannot is a *value* rather than a silent fallback: `ThreadPlacement` is either
+`Isolated` or `Shared { path, reason }`, because "the agent is editing a checkout of its
+own" and "the agent is editing the files you are looking at" are different situations and
+the interface has to be able to say which is happening.
+
+There are two shared cases and both are stated. A directory that is not a git repository
+has no worktree to make. A repository with **no commits** is the one that had to be found
+rather than reasoned about: `git worktree add -b` does not fail there, it infers
+`--orphan` and hands back an empty directory containing none of the project, and an agent
+started in it would find nothing to work on — which is worse than sharing.
+`a_repository_with_no_commits_gets_no_worktree_and_says_that_is_why` is that case pinned
+to a real repository.
+
+Branch names all begin `tervin/`, so `git branch --list 'tervin/*'` is a whole-set query
+rather than a substring guess, and they carry eight hex characters of the Thread id
+because a `git branch` listing of full ids is a wall of noise. The mapping back stays
+exact anyway, because the worktree directory carries the whole id. A collision is not
+silent either: `git worktree add -b` refuses a branch that exists, and the Thread is then
+placed with git's own refusal as the stated reason.
+
+**A Thread's directory cannot name its project, which is why `LaunchConfig` carries one.**
+An isolated Thread runs in `<worktrees_dir>/<thread-id>`, so a project name read off the
+running directory would file every prompt and every agent Block under a uuid — where
+"this project" in universal search can never find them and History shows them as
+belonging somewhere else. The name comes from the directory the Thread was *asked* to
+work in, which is the same derivation a pane's directory gets, so a Block an agent ran
+and a Block you ran agree about where they happened.
+
+**Cleanup never passes `--force`, and that is the whole policy.** git's refusal to remove
+a worktree that contains modified or untracked files is the only thing standing between a
+Thread ending and an agent's uncommitted work being deleted, so the refusal is kept as
+the mechanism rather than worked around. A worktree kept that way is listed with the
+number of files in it and git's own words for why — counted *after* the refusal, never
+before, since a count taken first would be a second opinion competing with the one that
+decided. Both claims are driven against real temporary repositories and real `git`:
+`a_thread_stopped_with_uncommitted_work_keeps_its_worktree_and_names_what_is_in_it`,
+and `two_threads_editing_one_file_each_see_only_their_own_change` for the isolation
+itself.
 
 ## Shell integration is injected, not requested
 
@@ -488,6 +680,79 @@ and forming Blocks again with the exact command text, in
 nushell prompts in `shell-integration/tests/remote_install.rs`. **No test opens an SSH
 connection or starts a container**; `docs/TESTING.md` says what that leaves unobserved.
 
+### Completion is the user's own shell answering, and three shells need three drivers
+
+`COMPETITIVE-SPEC.md` §3.2 weighed the alternatives and rejected both: a shipped corpus
+of completion specs goes stale and knows nothing about internal tools, and running
+`--help` executes an arbitrary program out of `PATH` in order to find out what its flags
+are — fish parses man pages specifically to avoid that. zsh's compsys already knows every
+spec the user has installed and is already correct about them, so
+`shell-integration/src/completion.rs` drives a real zsh and reads what it offers. Nothing
+is guessed, nothing the user has not installed is consulted, and a private tool with its
+own completion works for free.
+
+It is in `shell-integration` rather than `terminal-core` because it reads *rendered*
+output — columns, padding, a redrawn prompt. `terminal-core` is a scanner that
+deliberately does not interpret the screen, so it has no screen lines to hand over.
+
+**There is no common mechanism to abstract over, so there is no abstraction.** zsh has no
+way to answer except by being driven interactively on a pty, because completion functions
+only exist inside a widget context. fish answers a plain subprocess in one line,
+`complete --do-complete=`. bash sits between them: it has the machinery, and on macOS
+nothing registers a completion into it, so the bash driver reports what it *observed* —
+candidates from a completion that ran, or `Partial` naming the fact that there was none.
+`Supported` is written only where a completion actually ran, never because a shell was
+found or a file existed, and a shell with no driver at all answers `Unsupported` with a
+reason rather than failing. That distinction is a test:
+`a_command_bash_has_nothing_for_is_partial_rather_than_an_empty_list`.
+
+The zsh driver's awkward parts are worth knowing before touching it, because each fails
+*silently* and the failure looks exactly like "this shell has no completions installed".
+`-f` skips the user's rc files, so their plugins cannot change the answer and their
+startup code does not run to service a keystroke; `compinit -u -D` is what stops zsh
+prompting about insecure directories and stops it writing the user's `.zcompdump` behind
+their back; `TERM=dumb` disables ZLE entirely and with it the whole completion system.
+`LISTMAX` has to be large and `list-prompt` must *not* be set: with the pager on, a
+24-row pty stops after 23 of git's 141 subcommands and ends `At Top: Hit TAB for more`,
+which reads as a short but successful answer and is worse than an obvious failure.
+
+Synchronisation is the actual problem, and it decided the design. **ZLE flushes the
+completion display when the widget returns**, so a marker printed from inside the
+completing widget lands *before* the candidates and the first version read back an empty
+listing every time. The terminator therefore has to be a second keystroke rather than a
+second statement. The same flush hands the opening edge over for free, which is why the
+answer is what lies between two markers rather than what follows a row that looked like
+the echo — an echo wider than the pty wraps, zsh's wrap workaround inserts a space, and a
+search for the typed text then finds it nowhere. In front of all of that is a race that
+is fatal on macOS rather than flaky: until ZLE takes the tty into raw mode the line
+discipline still owns the control characters, and `^T` is `VSTATUS` there, so the kernel
+eats it and prints `load: … cmd: zsh` where the candidates should be. The driver sends a
+bare `^G` first and waits for the marker it prints, which is proof ZLE is running.
+`git_commit_dash_returns_the_flags_the_users_own_compsys_knows` and
+`a_command_line_wider_than_the_pty_still_returns_the_flags_the_shell_offered` are run
+against a real zsh on a real pty.
+
+**`--help` parsing exists and is off, and the setting says what turning it on means
+rather than describing a feature.** Learning that `mytool` takes `--dry-run` means
+*running* `mytool`, and Tervin has no way to know what that program does before it does
+it. So `shell-integration/src/help_parse.rs` is built around one question — did anything
+execute? — and the answer is readable from outside. `HelpParsing` is a type rather than a
+`bool`, a decision that cannot be defaulted into a call by an argument that was already
+there; the parser itself is a pure function over captured text that runs nothing; and the
+one function that starts a process reports that it did not far more often than it does.
+What runs is `<program> --help` and nothing
+else: never `-h`, which is `--human-readable` on `df`, `du` and `ls`; nothing else the
+user typed is passed, so a half-typed `rm -rf / -` runs `rm --help` and cannot run
+anything else; there is no shell in the path; and a command word containing a path
+separator is refused outright. The answer carries the name of the binary that was
+started, so nothing downstream can present a program's own account of itself as something
+the user's completion system knew. Output is bounded twice and both bounds have fired:
+BSD `yes --help` prints `--help` for ever.
+`nothing_is_executed_while_the_setting_is_off`,
+`a_command_the_shell_answered_is_never_executed` and
+`a_program_that_writes_without_end_is_cut_off_rather_than_waited_out` are the three
+claims that matter here.
+
 ## Configuration a person edits by hand is watched, and keeps the last good value
 
 Three files are read at startup and are meant to be opened in an editor: `agents.toml`
@@ -512,6 +777,26 @@ with a program, a directory and an environment, and nothing can reach back into 
 there is only *when* the user learns the file is broken, at the save rather than when a
 session later turns out to have no tools.
 
+**Two of those three hold something called a profile, and they are different things.**
+`agent-runtime`'s profile names one install or account of an *agent* — which `claude`
+binary runs, under which credentials — and `session-manager/src/terminal_profile.rs`
+names one *terminal*: a program, its arguments, a directory, an environment and an
+appearance, ready to open in a pane. Its `program` is an `Option`, and `None` means "the
+user's login shell, resolved at launch" rather than the path `$SHELL` had when the
+profile was saved — a shell that moves between `/usr/bin` and Homebrew would otherwise
+leave the profile pointing at a binary that is gone, and the failure would arrive as a
+pane that will not open. The one restriction that costs is refused out loud rather than
+dropped: arguments need a program to belong to.
+
+Its `env` is the mirror image of
+[`LaunchConfig.env`](#launchconfigenv-uses-empty-values-as-removals) and the two are easy
+to confuse, because both are `(name, value)` lists reaching a child process. A terminal
+profile's pairs are *additions* on top of the environment Tervin inherited, so `FOO = ""`
+sets `FOO` to the empty string and nothing here removes a variable at all. A terminal
+profile has no removals to spell, so it does not spell one. The file is written
+owner-only for the reason `agents.toml` and `mcp.json` are: `env` is exactly where
+somebody puts an API token by hand.
+
 A poll rather than a kernel watch, because `FSEvents`/`inotify` is a new dependency and
 a per-platform surface bought to be woken sooner about a change a person is about to
 look at. The comparison is modification time *and* length, since a filesystem that
@@ -520,6 +805,29 @@ rounds mtimes to the second reports two saves a few hundred milliseconds apart a
 config directory with `HOME` pointed somewhere disposable, and asserts the live
 profiles are byte-identical after a malformed save rather than merely that something
 was reported.
+
+### A saved connection is stored, and a row this version cannot read survives the write
+
+`session-manager`'s discovery keeps nothing: `Connections::discover` re-reads
+`~/.ssh/config`, `/etc/shells`, tmux, zellij and `/dev` on every call, which is right for a
+list of what exists on the machine and useless for a list of what the user chose to keep.
+So a named connection is the first thing in that crate Tervin has to remember, and
+`tervin-app/src/connection_profiles.rs` is where it goes: the workspace database's
+key-value table, the one behind `settings_get`/`settings_set`, rather than a fourth config
+file to find, migrate and explain. What is stored is an id, a label, a kind and a
+directory. No host, user, port or credential is copied, because `ssh` re-reads the same
+config and a copy taken at save time diverges the moment a `Match` block applies. The
+launch spec on a row is resolved on read, so the row previews the command the current
+config produces rather than one from whenever it was saved.
+
+**The stored value is parsed one element at a time, and a row that fails is carried through
+the next write untouched.** The obvious implementation reads `Vec<ConnectionProfile>` and
+writes back what it read, which silently deletes anything it did not understand — written
+by a later version, or hand-edited — the first time somebody renames an unrelated profile.
+That is "do not drop what you cannot classify" applied to storage rather than to events,
+and it is the same answer: the row is kept, and `SavedConnections::unreadable` carries one
+sentence per row that did not parse, rendered verbatim. A stored connection that has
+stopped working is exactly the thing a user would otherwise notice only by its absence.
 
 ## The project's `.tervin/` is somebody else's text
 
@@ -603,6 +911,204 @@ it would need a second Rust implementation of the pane tree; Rust reads only the
 identifying header from one — id, name, version, saved-at, pane count — so `block-engine`
 never acquires an opinion about what a pane is.
 
+## One query, several stores, and no order between them
+
+Universal search asks every store Tervin keeps and labels each answer with where it came
+from. It can only live in `tervin-app`: `Store`, `GitService` and `FileIndex` meet on
+`AppState` and nowhere below it, and giving a lower crate a second one of them would be
+exactly the dependency the layout exists to prevent.
+
+**Ranking between sources is deliberately absent.** Hits come back source by source,
+because a single merged order needs a score comparable across an FTS5 rank, a fuzzy path
+score and a commit date, and there is no such score. Grouping is the honest shape of that,
+not a stage on the way to something better.
+
+The spec's ten sources are not ten indexes, and collapsing them is the honest reading
+rather than a shortcut: commands, output and errors are three *columns of one Block*, and
+three fan-out arms over one index would return the same Block three times and call it
+three findings. They are content-type filters instead, which is where a filter belongs.
+
+**A source that found nothing and a source that could not be asked are different facts.**
+`SourceReport` carries `unavailable` and `partial` separately, and `partial` is set only
+where the search was bounded *before* matching began — FTS5 and the fuzzy matcher consider
+every row and hand back the best of them, while `git log` and the project index walk stop
+early, so a miss there is not evidence of absence. `Sessions` is a declared absence rather
+than a source at all: the history schema has no session record to search and
+`blocks.session_id` is a column with no table behind it, so reporting zero matches would
+be a claim about data Tervin does not keep. `nothing_claims_a_session_source` and
+`outside_a_git_repository_commits_are_unavailable_with_a_reason_rather_than_empty` hold
+both halves.
+
+**Live scrollback is searched in the renderer, and that follows from an invariant rather
+than from convenience.** A pane's buffer lives inside its xterm instance and never crosses
+IPC, so the host cannot be asked about it; the search box scans the panes in this process
+and merges the group in. It takes five lines per pane against the twenty a host source
+gets, because this group is divided between panes and the others are not — six panes at
+twenty apiece would be one source stacked over four, and the pane that happened to be
+printing a build log would be nearly all of it.
+
+## Tasks have a count, and no denominator
+
+A Block is one command in one pane and a Thread is an agent conversation with a permission
+surface. A task is the third thing: work Tervin started that outlives the keystroke asking
+for it, has a beginning and an end, and is worth looking at while it runs. The model is
+`tervin-core/src/task.rs` and the registry is `tervin-app/src/tasks.rs`; indexing a
+project and pruning old history are the two producers that exist, and both wrap work
+Tervin already did silently rather than being invented for the sake of having a row.
+
+`TaskProgress` has `done` and a `unit` and deliberately **no `total`**, and that single
+absence is why the type exists rather than a fraction. A denominator is a claim about the
+future, and none of the sources Tervin has can make it: a directory walk does not know how
+many files it will find until it has found them, a `DELETE` reports the rows it removed,
+and `subagent.progress` — the closest thing in the event vocabulary — reports `tool_uses`,
+`total_tokens` and `elapsed_ms` with no denominator for any of them. A determinate bar
+drawn over an invented denominator is a picture of a number Tervin does not have, and it
+is read as a promise about when the work will end, so the model cannot express one.
+`progress_is_a_count_that_no_bar_can_be_drawn_from` asserts that on the wire format, which
+is where the interface reads it.
+
+Two smaller consequences of the same rule. Neither producer can be asked partway through —
+`FileIndex::rebuild` returns one snapshot at the end and a `DELETE` reports its count when
+it commits — so a task is `Running` with no number and then finished with one, said out
+loud rather than papered over with an estimate. And `TaskKind` is a closed enum, short on
+purpose: a variant is added together with the code that produces it, so nothing in the
+rail can describe work that cannot happen.
+
+## macOS integration is a table of levels, not a panel of switches
+
+The mockup's Settings has a macOS tab with four groups and nineteen switches. This build
+has two Tauri plugins and one window. Drawing those switches would be the fake feature
+parity `DESIGN.md` rejects by name, and leaving the tab out would make the largest
+designed-and-unbuilt surface in the project a silent absence rather than a stated one.
+
+So the section exists, in `tervin-app/src/macos.rs`, and every row carries a
+`CapabilityLevel` instead of a toggle. The type is what makes that more than a
+convention: `Unsupported` cannot be constructed without a reason and `Partial` cannot be
+constructed without a note, so a row added here has to say what it does not do and where
+the thing is instead. Twenty rows against the mockup's nineteen, and both differences are
+deliberate. "Shortcuts.app and URL scheme" is *split*, because one is blocked by code
+signing for ever and the other is a bundle declaration with a security constraint
+attached, and a single reason covering both would be true of neither; that is the
+twentieth row. "Screen Time and Sleep" is *renamed* to what the row actually describes —
+Screen Time is parental controls and has no bearing on whether a build finishes.
+`the_section_answers_every_switch_the_mockup_drew_and_names_each_difference` holds the
+count, so a third difference has to be argued for before it can land.
+
+The table is declarative, and one row is not: following the system light/dark setting is
+`Supported` only once this window has answered the question. That is the honest split,
+because Tervin cannot probe for a Dock badge it never sets. What stops the declarations
+drifting is `tervin-app/tests/macos_capabilities.rs`, which reads the crate's own manifest
+and holds each notification row to what the build can reach — a row may claim a banner
+only while something here posts one, and may claim it as `Partial` only while the delivery
+cannot be observed from a test.
+`away_from_the_mac_the_section_is_one_stated_absence_rather_than_twenty_wrong_rows` and
+`a_notification_row_cannot_claim_a_banner_while_nothing_here_can_post_one` are the two
+that would fail first.
+
+**Touch ID lives in `commands::resolve_request`, not in the approval sheet.** It runs
+before `RulesEngine::resolve`, whose first act is to take the request out of the pending
+set — a confirmation asked after that point would already have destroyed the thing a
+refusal exists to leave standing, which is the request still waiting for the same decision
+to be taken again. Putting it in the sheet would also make the approval banner and the
+menu bar extra two ways around it; both inherit it instead, and a decision the sensor did
+not confirm comes back as ignored, with the sentence, rather than as a decision carrying
+the word. The prompt itself needs the thread that draws every window, and the call blocks,
+so the menu handler hops off that thread before calling in — from it, the window would
+freeze waiting for a prompt that could never appear.
+
+**A `tervin://` link may say what to look at, and may not say what to do.** macOS hands
+one to this process from whatever produced it, with no gesture behind it beyond a click on
+text that need not say where it goes. That sentence is true by construction rather than by
+review: `Navigation` has two variants, each naming something already on this machine — a
+directory, and a Thread already on record — and there is no variant carrying a command, a
+prompt, a program, a setting or bytes for a pane, so nothing downstream of the parser has
+anything to run even if the parser is wrong. What the parser adds is that everything else
+is refused *by name*, so a link that did something surprising can be found in the log
+rather than reasoned about afterwards. `nothing_on_the_link_path_can_run_a_command` scans
+for the second half and `the_allowlist_is_two_verbs_and_neither_of_them_is_a_thing_to_do`
+for the first. The Services entry is the same parser reached with a mouse: it builds the
+link naming the folder and hands it to the route a real link takes, so it inherits every
+refusal rather than being a second one with answers of its own.
+
+### The global hotkey is registered by the host, never by the webview
+
+`tauri-plugin-global-shortcut` ships commands of its own, and calling them from
+JavaScript would mean granting `global-shortcut:allow-register` to the web content — the
+power to take any chord on the machine *and* to choose what pressing it does. None of it
+is granted: the plugin's commands appear in no capability file, the chord is registered
+by `tervin-app/src/hotkey.rs`, and the only thing a press can reach is the toggle and the
+window it decides about.
+
+It is unset by default, which is a decision rather than an omission: a chord chosen for
+the user on first run takes it from whichever application already had it, without asking
+and without saying so.
+
+**"Registered" means the operating system accepted it, and nothing beyond that.** The
+status flag is set from the return of the registration call and never from the fact that a
+chord is stored, so a chord the OS refused stays visible in Settings with the refusal
+beside it rather than sitting there looking live. What acceptance does not prove is that
+the chord will ever arrive — a combination the window server keeps for itself can be
+accepted here and swallowed before any application sees it, and nothing on this side can
+observe that. So the copy says "registered with the system", never "working", and pressing
+it is a numbered step in `docs/MANUAL-TEST.md` rather than something a test claims.
+`nothing_is_registered_until_the_system_has_taken_it` holds the flag to the call.
+
+## What Tervin can see of the machine it was opened on
+
+`tervin-app/src/onboarding.rs` is one read-only survey, composed from the subsystems that
+already answer these questions — `agent-runtime` for installs and agents,
+`shell-integration` for the hook,
+`session-manager` for shells, SSH hosts and multiplexers, `file-index` for the project
+walk. Nothing in it re-implements any of them; `tervin-app` is the only crate allowed to
+depend on all four at once, which is why the composition is there rather than in one of
+them. Nothing in it writes, and nothing in it leaves the machine.
+
+Three rules shape it, and all three are the honesty rule wearing different clothes.
+
+**A source that is not there is absent from the answer, never present with zero.** Every
+field is an `Option` omitted from the JSON entirely when nothing was found, so there is no
+shape the interface could use to draw a row reading "VS Code: 0 settings".
+
+**The items, never the counts.** Nothing reports a quantity on its own: "six folders
+added" can only ever be the length of a list of six real paths that came back with it,
+which is the only way the sentence can be checked by the person reading it. The one thing
+that costs is the index's file count — a number with no list beside it — so it stays where
+it already lives rather than being copied onto a screen that promises observations.
+`every_number_the_survey_reports_is_the_length_of_a_list_it_also_returns` is that rule as
+a test.
+
+**A probe that failed is not an absence.** A discovery result reports `available: false`
+both for an agent that is not installed and for one whose search could not reach a
+conclusion, and only the first is an observation. The second arrives as
+`Presence::Unknown` carrying its reason — the four-way `Located` answer above, reaching a
+screen — because reporting it as missing would be a claim about the user's machine that
+Tervin never made.
+
+**Reading and applying are two halves, and they are deliberately not connected.** A survey
+does not become a plan: there is no shape in `Choices` meaning "everything you found", the
+apply path writes only what it was handed, and it names the file for each thing it wrote.
+An import that re-read the machine and applied whatever it found the second time would be
+applying something nobody was shown. `declining_every_item_changes_nothing_on_disk` is the
+case that matters most.
+
+The ANSI palette is the part of this most likely to be mistaken for decoration. oh-my-zsh,
+powerlevel10k, starship and spaceship all draw themselves out of the sixteen ANSI colours,
+so **the palette is the user's prompt**: carrying a font across without it moves someone's
+prompt onto colours that are not theirs, and their prompt is wrong however good the chrome
+looks. `session-manager/src/palette.rs` reads iTerm2, Ghostty and Alacritty and converts
+**only from sRGB**, because a palette held in Display P3 rendered unchanged is a colour on
+screen that is not the one the user tuned, presented as though it were. A file naming
+another colour space is refused with the space quoted from it. Terminal.app is named and
+not read — its colours are archived `NSColor` objects, which is a different job and not a
+smaller one — and a refusal is an *entry* rather than a silence, because a terminal listed
+nowhere reads as a terminal that was checked and found empty. Only the sixteen are taken:
+a Tervin chrome is fourteen surface tokens with no equivalent in any of those files, and a
+theme built half from the user's terminal and half from guesses would be legible by luck.
+Nothing here adopts a palette either — it is offered, and the theme registry in the UI is
+where a choice makes it real.
+`a_palette_in_a_colour_space_tervin_cannot_convert_is_reported_rather_than_guessed` and
+`terminal_app_is_named_as_a_shortfall_rather_than_left_out` are read from real fixtures.
+
 ## The UI
 
 **State that changes per frame does not live in React.** Scrollback lives inside each
@@ -615,6 +1121,16 @@ bytes and a parse per frame.
 
 **Panes are a tree, not a list.** The moment someone splits one half of an existing
 split, the second thing anyone does in a terminal, a list cannot express it.
+
+**There are seven surfaces and exactly one list of them.** Terminal, Plan, Agents, Review,
+Debug, Tasks and History; `SURFACES` in `App.tsx` is exported and the palette reads it.
+That is not tidiness, it is a defect that already happened: the palette used to build its
+Surface rows from a literal of its own, that copy had four members to this one's five, and
+History — bound to a chord, present in the nav, carried in the keymap's own action table —
+was the one surface a search could not find. Two lists cannot disagree if there is one,
+which is why adding Debug and Tasks to this one was the whole of adding them to the
+palette as well. They went in before History rather than after it, which is what moved
+History's chord — and the chord moving is the visible part of there being one list.
 
 **Chrome and palette are two types, and the well belongs to the chrome.** Spec 20.4
 split what used to be one `Theme`. A `ChromeTheme` is the workspace furniture and there

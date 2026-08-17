@@ -21,7 +21,7 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_BINDINGS, formatChord } from "./keymap";
 
@@ -98,6 +98,65 @@ const ACCOUNTED_FOR: Record<string, RegExp> = {
  */
 const COUNT_WORDS = ["Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 
+/**
+ * How the README accounts for each specification in `docs/v1/specs/`.
+ *
+ * A `RegExp` is a claim the README has to carry; a string is a reason it deliberately
+ * does not. Both are answers — what is not allowed is a spec that lands and is neither,
+ * which is precisely what happened: six of these shipped, every one of them updated the
+ * document it touched, and none of them reached the file a stranger reads first. The
+ * README described the agent half of the product and not the terminal half.
+ *
+ * The patterns are deliberately specific. A keyword test — does "ssh" appear — passed
+ * this whole list while five of the six were missing, because "ssh" appears in a list of
+ * programs that work, in a paste-history sentence and in a latency refusal. Each pattern
+ * here is a phrase that only the section describing that spec would contain, so deleting
+ * the section fails rather than being covered by a word somewhere else.
+ *
+ * The keys are asserted against the directory, so a twenty-seventh specification fails
+ * here before anyone has to notice the README never learned about it.
+ */
+const SPECS_IN_THE_README: Record<string, RegExp | string> = {
+  "00-hardening-audit.md": /Every outbound call in the Rust crates is enumerated/,
+  "01-terminal-hygiene.md": /⇧⌘W closes a tab/,
+  "02-keybindings.md": /⌘\/ is the reference sheet/,
+  "03-completion.md": /## ⌘E asks your own shell what completes/,
+  "04-blocks-remote.md": /## Blocks over SSH and inside nested shells/,
+  "05-profiles-appearance.md": /"registered with the system"/,
+  "06-workflows.md": /## A project's own `\.tervin\/`/,
+  "07-triggers.md": /## Triggers watch a pane's output/,
+  "08-input-parity.md": /⌥⌘B fans your typing out to every pane/,
+  "09-daemon.md": /Unless you run `tervin daemon start`/,
+  // Deferred rather than built, and the README's job is to say so — which the platform
+  // notice does, in the two sentences its own test above pins.
+  "10-linux.md": /deferred rather than merely unexercised/,
+  "11-agent-ux.md": /held in order with that runtime's own reason/,
+  "12-docs-truth.md":
+    "a pass over the documentation for claims that are false. It corrects this file " +
+    "rather than adding a feature to it, so there is nothing for a reader to be told.",
+  "13-security-sweep.md":
+    "a re-audit of code that already shipped. What it changes is described where it " +
+    "changed something; a sweep that found nothing has nothing to announce.",
+  "14-terminal-baseline.md": /⌥⌘T moves the focused pane into a tab of its own/,
+  "15-ia-rail-inspector.md": /five zones and no sixth/,
+  "16-tasks-and-deck.md": /## Threads run in parallel, each in its own worktree/,
+  "17-universal-search.md": /⇧⌘F is universal search/,
+  "18-macos-integration.md": /`tervin:\/\/` navigates and never runs/,
+  "19-onboarding-disclosure.md": /\*\*Guided, Standard and Expert\*\*/,
+  "20-design-pass.md": /Two chromes ship, Paper and Graphite/,
+  "21-new-surfaces.md": /\*\*Debug\*\* is a log feed/,
+  "22-token-baseline.md":
+    "a repair of the design tokens the interface was already drawn from. Nothing a " +
+    "reader can see changed, and docs/DESIGN.md is where the scales are written down.",
+  "23-e2e-verification.md":
+    "the end-to-end harness and the visual baselines. They are how this repository " +
+    "checks itself, which belongs in docs/TESTING.md and not in a product tour.",
+  "24-docs-describe-what-exists.md":
+    "this pass over the README itself. A specification whose output is the document " +
+    "cannot also be an entry in it.",
+  "25-install-routes.md": /## Installing/,
+};
+
 describe("what the README says about the product", () => {
   it("every_chord_the_readme_prints_is_the_chord_the_keymap_binds", () => {
     // The README documents macOS, which is the only platform anything has been run on,
@@ -107,7 +166,14 @@ describe("what the README says about the product", () => {
     vi.stubGlobal("navigator", { platform: "MacIntel" });
     const bound = new Set(DEFAULT_BINDINGS.map((binding) => formatChord(binding.keys)));
 
-    const printed = [...new Set(README.match(/[⌃⌥⇧⌘]+[A-Za-z0-9/]/gu) ?? [])];
+    // The named keys are alternatives rather than an afterthought: `[A-Za-z0-9/]` alone
+    // reads ⇧⌘Space as ⇧⌘S, which is a different and really-bound chord, so a wrong
+    // spelling of the vi-mode chord would have passed on the strength of Saved commands.
+    // The arrows are here for the same reason — ⌥⌘← and ⌘⌥← are one glyph swap apart and
+    // only one of them is what `formatChord` prints.
+    const printed = [
+      ...new Set(README.match(/[⌃⌥⇧⌘]+(?:Space|Esc|↵|⇥|⌫|⌦|[A-Za-z0-9/←→↑↓])/gu) ?? []),
+    ];
     expect(printed.length, "the scan found no chords in the README at all").toBeGreaterThan(5);
 
     expect(
@@ -155,6 +221,33 @@ describe("what the README says about the product", () => {
         `The README's trigger section does not account for ${action}.`,
       ).toBe(true);
     }
+  });
+
+  it("every_specification_that_landed_is_either_in_the_readme_or_said_to_be_absent", () => {
+    const specs = readdirSync(join(REPO, "docs", "v1", "specs"))
+      .filter((name) => name.endsWith(".md"))
+      .sort();
+    expect(specs.length, "docs/v1/specs holds no specifications").toBeGreaterThan(20);
+
+    expect(
+      Object.keys(SPECS_IN_THE_README).sort(),
+      `docs/v1/specs gained or lost a specification. Say what the README owes its ` +
+        `reader for it — a phrase the section describing it would contain — or write ` +
+        `down why the reader is owed nothing. Both are answers; leaving the key out is ` +
+        `how the six that shipped without a line in the README got there.`,
+    ).toEqual(specs);
+
+    const missing = Object.entries(SPECS_IN_THE_README)
+      .filter(([, claim]) => claim instanceof RegExp && !claim.test(FLAT))
+      .map(([spec]) => spec);
+
+    expect(
+      missing,
+      `A specification landed and the README does not carry the claim recorded for it. ` +
+        `Either the feature is described somewhere this pattern does not reach — in ` +
+        `which case fix the pattern — or the README is describing a product that is ` +
+        `missing the half this spec built.`,
+    ).toEqual([]);
   });
 
   it("the_platform_notice_still_calls_linux_a_guess_and_says_it_was_deferred", () => {

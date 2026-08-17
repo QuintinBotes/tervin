@@ -5,7 +5,671 @@ log says what changed, and this is for what it means to someone using it.
 
 ## Unreleased
 
-Everything below is unreleased.
+Work done since the first public build. None of it is in a release anyone can install:
+v0.1.0 is still the only tag, so everything below is what a build from source has and a
+downloaded one does not.
+
+### Tabs have a bell, a close, a title and an order
+
+- **⌘↑ and ⌘↓ move between commands** rather than scrolling ten lines. They walk the
+  prompt marks a pane already registers, stop at either end instead of wrapping, and a
+  pane with no shell integration says so rather than looking dead.
+- A **bell** marks the pane and its tab, as a 180ms inset hairline that does not reflow
+  the grid. The sound is synthesised rather than shipped as an asset and is **off by
+  default**, because a shell rings on every ambiguous completion.
+- **⇧⌘W closes a tab**, and the confirmation says only what was observed. Tervin has no
+  process table, so the question it can answer is whether the pane would have *seen* a
+  command start: observed, not observed with the pane's own reason, or no shell at all.
+  With nothing to report there is no dialog, because a confirmation that always appears
+  is one people learn to dismiss unread.
+- **Titles come from OSC 0/2**, de-duplicated because zsh rewrites the title before every
+  prompt; double-click renames and pins a tab, and clearing the name unpins it.
+- **Reorder with ⌘⌥← / ⌘⌥→ or by dragging**, on all four strip positions. The chords carry
+  ⌥ because bare ⌘← / ⌘→ are line-start and line-end in every readline shell.
+- **An OSC 52 clipboard read is refused out loud.** It used to look like a sequence Tervin
+  had not understood while the program waited for a reply nobody had been told about.
+  There is deliberately no field anywhere that could become one. A clipboard *write* asks,
+  per pane and per host, and "always allow" is per host rather than global.
+
+### A pane can move without ending its shell
+
+- **⌥⌘T moves the focused pane into a tab of its own** and the pane keeps running: same
+  terminal, same scrollback, same process. Detaching to a separate *window* stays out, and
+  the reason sits in the capability file rather than in a control that does nothing.
+- **⇧⌘T duplicates the pane you are in.** It used to copy four fields, so duplicating an
+  `ssh prod` pane silently opened a local login shell wearing the label "Shell".
+- **Option-click expands the selection** to the smart-selection kind under the pointer,
+  else the word, else the line — and the context menu names what it found, because a
+  modifier that silently does something different is a silent disabled control.
+- **nushell and PowerShell have hooks now.** nushell already emits OSC 133 and OSC 7 on
+  its own, so Tervin's hook supplies the one missing signal and nothing else. Both are
+  reported as `Partial` with the missing part named, not as supported.
+- **`agents.toml` and `mcp.json` are watched**, and a half-typed save costs nothing: a
+  parse failure on reload leaves the profiles that were working in place. A reload cannot
+  change a running agent session and the copy says so rather than levelling the two.
+- **Named connections**, stored as an id, a label, a kind and a directory. No host, user,
+  port or credential is copied — `ssh` re-reads the same config, and a copy taken at save
+  time diverges the moment a `Match` block applies. A directory is refused for the kinds
+  that would ignore it, with a sentence saying what to do instead.
+
+### Scrollback you can move a cursor over, and input you can send to every pane
+
+- **⇧⌘Space turns on a vi cursor over scrollback**: `h j k l`, `0 ^ $`, `w b`, `gg G`,
+  `v V`, `y`, `/ n N`, Escape. A strip names the mode, the line, the selection and the
+  keys. It ends by itself the instant the pane stops holding the keyboard, and anything
+  carrying a modifier still reaches the shell.
+- **⌥⌘B fans typing out to every pane in the tab**, with a strip on each member and a
+  count that shrinks when a shell exits. Switching it on states what the interface cannot
+  show: the keystrokes leave the pane, **nothing gates them**, and a paste confirmed once
+  in the focused pane is sent to every member.
+- **A scrolled-behind indicator**, not a scroll lock. xterm already holds a scrolled-up
+  viewport and snaps back on input, so there was no lock to build; what there was is a
+  React render per output line, now coalesced into one frame.
+- **Paste history** — a ring of what crossed Tervin at a paste, a copy, and the context
+  menu. It is **narrower than a clipboard manager** and says so in four places: macOS keeps
+  no clipboard history for an application to read, and Tervin does not poll the pasteboard
+  to fake one. Cleared on quit, by a module that has no way to write to disk at all.
+- **A note on a Block, and on a range of its output.** A Block's output is written once
+  and never rewritten, so "lines 2 to 4" still means the same text next month. The same
+  anchor does not exist for live scrollback, and storing a row index there anyway is
+  refused in writing rather than shipped as the version that is quietly wrong.
+- **Multi-cursor input is refused**, with the trade written down: a second caret means
+  replacing the composer's textarea, which costs IME composition, dead keys, spellcheck,
+  the platform's undo, VoiceOver and `@path` completion.
+
+### Themes you can edit, profiles you can save, and a hotkey the OS answered
+
+- **Inactive panes can dim**, capped at 0.5 because the layer covers the bell's hairline.
+- **A theme editor** with a contrast report derived from the stylesheet rather than
+  hand-copied, split into three groups with different thresholds — one AA threshold flags
+  every terminal palette ever published, and a warning that is always on is not a warning.
+  Save is never disabled by it. Importing narrows by *shape*: point it at an SSH key and
+  the error names the file and never its contents.
+- **Follow the system's light/dark setting.** The main window no longer pins its theme,
+  which is what made the toggle a real control rather than one that does nothing; the
+  native title bar and menus now follow the OS whether the toggle is on or off.
+- **Terminal profiles and launch configurations.** A profile leaves `program` absent for
+  a login shell rather than freezing today's `$SHELL`, arguments named against no program
+  are refused at save, and a launch configuration can type a command at the pane's first
+  prompt — and reports that it did not, rather than typing blind, if no prompt arrives.
+- **A global hotkey.** Settings says **"registered with the system"**, never "working":
+  the OS accepting a chord is not proof a keystroke arrives, and nothing on either side of
+  that boundary can observe it. The panel asks the host rather than reading what is stored.
+- **Window opacity and background blur are refused**, in the design document, in the
+  competitive spec and in Settings' own row, which renders no control rather than a
+  disabled one. Both are one compile-time switch on macOS, so this is a refusal rather
+  than a gap.
+
+### Every keybinding is editable, and the interface stopped naming chords that do nothing
+
+- **A Keyboard section in Settings**, grouped by scope, every action with a Record button.
+  Only overrides are stored, so a row you never touched follows a default that changes.
+- **A conflict names its rival** — "⌘J is Jump to a directory" — and taking the chord
+  unbinds the loser in one write, so the state the dialog says is not stored cannot be
+  stored by the write meant to prevent it.
+- **A bare or shift-only chord is refused** in terminal scope and named; a Control chord
+  is allowed and warned about, naming the nine readline and tty keys it takes. Telling
+  someone what they are taking is the constraint, not stopping them.
+- **A hint bar** (off by default) and a **reference sheet on ⌘/**, both built from the
+  keymap in force. Every chord the interface displays is now a lookup by action id, and
+  **six of the literals it replaced were wrong** the day they were written — a zoom chord
+  for an action bound elsewhere, two written in an order the formatter never emits, and
+  three in the About list naming other actions' keys.
+- **A table of chords is not a table of features.** Every action records whether anything
+  answers its keystroke, and five reach nothing: the sheet prints the reason rather than
+  dropping the row. `agent.approve` was the expensive one — it consumed the key, switched
+  surface behind the approval sheet, and left the request unanswered with nothing said.
+
+### Completion comes from your own shell, and guesses nothing
+
+- **⌘E asks the shell you actually use** what completes the line, in the pane's own
+  directory: zsh's compsys driven on a pty, fish's `complete --do-complete`, or bash's own
+  completion entry point derived from PATH. A private tool with its own completion spec
+  works for free; a tool with none is reported as having none.
+- **Tab is untouched**, for the third time in this keymap's history. Accepting a candidate
+  types the missing characters and does not run anything.
+- The answer is a value with a **support level on it**, not an array, so "your shell had
+  nothing for this" cannot be drawn as an ordinary empty list. On stock macOS, bash answers
+  `git checkout ` as `Partial` with the reason and what still works.
+- **A shell Tervin cannot drive says so once, by name**, in Settings rather than as a
+  message per keystroke, and says that path and command-history completion are unaffected.
+  zsh, bash and fish render no row at all: a row reading "supported" would be a capability
+  claimed from configuration.
+- **`--help` parsing exists and is off**, and the off state is what is tested. Turned on,
+  it runs only after the shell has answered with nothing, only for a flag, and only
+  `<program> --help` — never `-h`, which is `--human-readable` on `df`, `du` and `ls`, and
+  never any word the user typed. Bounded at one second and 128 KB per stream, because BSD
+  `yes --help` prints forever.
+- The approach was **checked against a real zsh 5.9 before it was built**, which is where
+  the pager prompt, the `^T` race against the line discipline, and the column packing came
+  from; each of those fails silently and looks exactly like a shell with no completions.
+
+### The line you typed, as the classifier reads it
+
+- A strip above the completion menu shows **what has already been typed**: how many
+  commands, each program with its arguments in the order they were written, its tier, and
+  the classifier's own sentence.
+- It ends in the word **observed**, and the word is read off the assessment rather than
+  written into the component. Tervin can see a line typed at a prompt and cannot stop it;
+  the bytes go to a pty and the shell runs them.
+- **One parser, not two.** The strip reaches the same assessment the gate would, proved by
+  comparing it against the gate rather than against its neighbour — which is how the
+  `curl … | sh` shape was found reading as two muted low chips on the one surface built to
+  say otherwise.
+- **Aliases are expanded first**, or the tier would be the tier of a word. A shell
+  *function* is not an alias and expands to nothing, so it is reported as Moderate with the
+  reason on its own row; an alias table that could not be read says so in the words
+  Settings already uses; a zsh global alias is named and its value shown, with the tiers
+  stated as having been read without it.
+
+### Blocks over SSH and inside nested shells
+
+- **A pane says when it stops forming Blocks, and why.** `ssh build-server` used to end
+  Blocks with no error and no empty state — the surface that was the reason to use Tervin
+  quietly became a scrollback pane. The decision is made about the command line the shell
+  reported, never about an absence of bytes, and it is withdrawn by evidence: a prompt mark
+  from the far side, or a Block that actually formed.
+- **The hook can be installed on the other side**, shown in full before a byte is sent and
+  typed into the connection you are already sitting at. No second connection, no
+  ControlMaster, no cached credential. It reaches `docker exec` too.
+- **`ssh -t -o SendEnv=LC_TERVIN`** is the one thing that crosses to a remote host, and it
+  is the whole exception to "nothing you did not attach is ever sent": `TERM_PROGRAM` does
+  not survive an `ssh` hop, so a hook installed there would return on its first line
+  forever. `docker exec`, `kubectl exec` and a hand-typed `ssh` are given nothing.
+- **Which second shells lose the hook was measured**, not reasoned about, and recorded as
+  inherited, lost with a note, or unobserved with a note. A local subshell is offered one
+  line naming a file on *this* disk.
+- **History can be narrowed to one machine**, once there are two, and a Block row carries
+  its host when it is not local.
+- **Nobody has run the join.** No test opens an SSH connection and nothing starts a
+  container or a cluster; the classification is tested as text and the install against a
+  local filesystem standing in for a remote one.
+
+### A project's own `.tervin/`, and nothing in it runs until you say so
+
+- Opening a project **lists what a cloned repository's `.tervin/` holds** — workflows,
+  notebooks, saved commands, layouts — and runs none of it. Consent is recorded against a
+  digest of the directory's own bytes, so a `git pull` that rewrote a workflow reads as
+  stale rather than as approved.
+- **Workflows** parse Warp's published format field for field, plus a `steps:` form for
+  the multi-step case that format cannot express. Every command line is shown unrendered
+  and holes-and-all before it runs: a row saying "2 steps" would be asking someone to
+  approve a number.
+- **Each step goes through Tervin Rules** and the run stops at the first step that does not
+  succeed. A pane Tervin cannot observe is refused by name, re-checked before every step,
+  and any approval the run raised is denied on the way out.
+- **A notebook's output is never written into the file.** `.tervin/` is committed, and
+  output carries tokens, hostnames and home directories; a run leaves a reference that
+  resolves through the Blocks store instead, distinct from a reference this machine has
+  never had.
+- **Export writes the committed bytes verbatim** rather than re-serialising somebody's
+  comments and key order away. Neither surface says share, link, publish or cloud anywhere,
+  and a test asserts it across every rendered string.
+- `commands.toml` and `layouts/*.json` are **listed and adopted by nothing**, which is
+  recorded rather than left to be discovered.
+
+### Triggers watch a pane's output
+
+- **A regex over every line a pane produces**, matched after Tervin's own markers are
+  stripped and outside the alternate screen, so a trigger cannot see Tervin's sequences or
+  fire inside vim. Watching a pane costs throughput, measurably: plain build output that
+  matches nothing goes from 655 MiB/s with no triggers to 218 MiB/s with fifty, about a
+  third of what a pane with no triggers pays. Almost all of that is the first trigger —
+  ten to fifty is a further 7%, because fifty patterns are one pass over the line rather
+  than fifty. `docs/PERFORMANCE.md` has the corpora and the limits that are still real.
+- **notify** puts one line in the rail per match. **capture** annotates the finished Block,
+  findable by the trigger's name in search.
+- **run** is dispatched **through Tervin Rules like any other command**, with the trigger
+  itself as the actor so a denial is attributed to it rather than to you or to an agent.
+  It **waits for the Block to close**: a match lands mid-command, and Tervin has no
+  foreground-process knowledge beyond what a shell's hook reports.
+- **start_thread** attaches the finished Block's output, cut at 64 KiB and stated in the
+  prompt, and gets a worktree of its own. A hit with no Block refuses by name rather than
+  attaching something smaller under the same label.
+- **highlight is accepted, stored, and performed nowhere** — marked *(not performed)*
+  everywhere the action is shown, because decorating a live pane means owning a marker's
+  position through reflow and the alternate screen. It stays in the vocabulary so a
+  project file naming it is read rather than silently dropped.
+- A project's triggers are held back from `run` and `start_thread` until consent, re-asked
+  rather than cached, and a withheld match names the reason and the panel to open. **When a
+  trigger last fired is in memory only** and does not survive a restart.
+
+### One search across Blocks, prompts, files, commits and live panes
+
+- **⇧⌘F queries every source at once.** A source that cannot answer **says so by name**
+  instead of returning zero rows that read as "nothing matched" — outside a repository,
+  commits say so, and sessions are permanently unavailable because the schema has no table
+  behind them.
+- **A pane's scrollback is searched in the renderer**, because it lives inside xterm and
+  never crosses IPC. Bounded per pane, with a wrapped line joined back together first so a
+  hit across the wrap is still found, and the query is a literal so `[` finds a bracket.
+- **Filters the database could not answer before**: branch, agent, and errors-only, which
+  catches a build that printed forty errors and exited zero. The vocabularies come from
+  what was recorded, so a deleted branch keeps its history and a configured-but-never-run
+  agent is not offered.
+- **No ranking between sources.** A full-text rank, a fuzzy score and a commit date are not
+  comparable numbers, so sections are drawn in the host's order and never re-ranked.
+- Rows obey the picker rule: a Block writes its command unrun, a file writes its path, a
+  commit writes `git show`.
+
+### Panes that outlive the window, if you start the daemon
+
+- **`tervin daemon start` puts the pseudo-terminals in a process the window's death cannot
+  take with it.** Kill the window during a build and the next one takes the pane back with
+  the same process still running; quit cleanly and the same holds.
+- **Tervin never starts a daemon on your behalf.** A window that finds one listening uses
+  it and says so; one that finds none owns its panes itself and says that instead. A
+  supervisor spawned quietly behind somebody's back is a change to what their machine does
+  after they close a window.
+- **A Thread is not covered.** An agent Tervin launched is a child of the window and still
+  dies with it; the daemon holds shells.
+- **Attaching from a second window is declined, not deferred**, with the evidence: every
+  event is broadcast to every webview, saved scrollback is deleted for any pane the caller
+  does not name, and the client holds one subscriber per pane. Building around that without
+  a writer-election protocol is exactly what the honesty rule exists to prevent.
+- Each live pane keeps its most recent 256 KiB **as whole chunks**, so a replayed signal
+  never points past the bytes it describes, and what the buffer could not hold is **named**
+  rather than silently omitted. Reattach never re-feeds replayed bytes into a fresh Block
+  builder, and says where Blocks resume from.
+- The daemon path measures at roughly **0.85× in-process throughput** on this machine, with
+  the line discipline rather than the socket accounting for the gap. See docs/PERFORMANCE.md.
+
+### Threads run in parallel, each in its own worktree
+
+- **Three Threads on three runtimes at once**, proved by stop-and-wait rather than inferred
+  from timing. This was a model limit rather than a runtime one — the event stream was
+  already provider-neutral.
+- **Every runtime states its own concurrency limit in its own words** rather than being
+  levelled: an ACP agent's refusal while a turn is active, Claude Code's one conversation
+  per stdin, `codex exec`'s one turn at a time, a local endpoint's reply not yet joined. A
+  second prompt into a busy session is refused with that same reason, never silently
+  dropped.
+- **Each Thread gets its own git worktree by default**, and the header and the Deck say
+  where it is working and that it was checked out at HEAD and **does not see uncommitted
+  work** — the sentence a user otherwise learns by watching an agent read a stale file.
+  Sharing the project directory is an explicit per-Thread choice.
+- **Stopping a Thread cleans up only what is safe to lose.** A clean worktree is removed
+  and its branch deleted; a dirty one is kept whole and names the path, the uncommitted
+  count and git's own refusal; clean-but-unmerged keeps the commits.
+- **The Deck groups by state** — waiting on you, working, failed, done, idle or unknown —
+  with a state Tervin cannot classify filed under unknown rather than defaulting to
+  working, which would be a claim.
+- **Background tasks carry a count and no total**, because neither producer can say how
+  much work remains, and the status rail shows them instead of claiming task progress has
+  no source.
+
+### Choose a model and a reasoning effort before a Thread starts
+
+- `--model` was plumbed and never set, so every Thread ran whatever the CLI defaulted to —
+  the one thing that most changes what a Thread costs was the one thing the composer could
+  not express. Both pickers now send what they show.
+- **The options are declared by the adapter**, not listed in the interface, so a runtime
+  that takes neither draws no controls and Codex is not offered another runtime's aliases.
+- **Models are aliases rather than pinned identifiers.** A pinned identifier rots in the
+  worst way: the old name still resolves, so it fails by quietly running last year's model.
+  The effort list is exact and pinned by a test, because an unrecognised value only warns
+  and then runs at the default.
+- The pickers stay reachable while a Thread runs, marked **"next Thread"**, rather than
+  disappearing at the one moment somebody wants them.
+
+### A Thread says where it is working, and what it is doing
+
+- **The working directory is on screen**, under the Thread title and under each Deck row.
+  It is the runtime's own answer rather than the directory Tervin asked for, because the
+  two can differ and only one decides what a relative path means. With no Thread it says
+  where the *next* one will run.
+- **A Thread starts where the terminal is**, falling back to the project root, and can be
+  pinned elsewhere by typing rather than through a file chooser. `@path` completion in the
+  same composer already resolved against the pane's directory, so the two halves used to be
+  able to disagree about what one path meant.
+- **A subagent's work is visible.** A `Task` hands work to a subagent that can run for
+  minutes while the parent says nothing, so a Thread working hard was indistinguishable
+  from one that had died — and was read that way, nudged, and reported as stopped. Its
+  type, current action, tool count, tokens and elapsed time were arriving and being
+  discarded the whole time; they now fold into one live line above the composer.
+- **A proposed plan announces itself**, shows the agent's own text when it is prose rather
+  than a list, and offers Approve only while the agent is actually stopped and waiting.
+  Approval is sent as a turn rather than as an invented protocol answer, so the transcript
+  records what was said.
+- **The project root is inferred by walking up to the outermost repository**, never above
+  home. Tervin had been rooting itself at one crate under `tauri dev`, so the file index
+  held 64 files and `@docs/` matched nothing.
+
+### The instruction files a project already has
+
+- Thirty-odd tools write instructions into a repository. Finding them is trivial; the
+  useful part is **saying whether the runtime you are about to launch will read each one**,
+  so a file is not injected twice or believed to be in force while it is ignored.
+- The readership table was **read out of the shipped binaries**, not the documentation:
+  Claude Code discovers `AGENTS.md` natively, and knows several other tools' files only
+  inside its own init prompt, which is a mention rather than a readership.
+- **`Unknown` is a real answer**, not a placeholder: a generic ACP agent may read anything
+  or nothing, and matching is exact rather than substring.
+- **MCP discovery reads server names and nothing else** — an entry routinely holds an API
+  key — and adoption is offered with its source named, never applied.
+
+### An agent that is busy says so, and what Tervin cannot classify is shown
+
+- **A prompt sent mid-turn is held in order** with the runtime's own reason and a
+  Hold/Cancel, instead of joining Claude's stdin or dying silently against another
+  runtime's refusal. It releases the moment the turn ends, gated against a send already on
+  its way out and a stale poll describing the wrong turn.
+- **`runtime.unclassified` is drawn.** Every adapter recorded it and nothing showed it — a
+  filter discarded it one layer above where the honesty rule was being honoured, which is
+  how subagent progress stayed invisible while being logged. The timeline shows the
+  adapter's summary; Settings shows a count per runtime with the newest example and its
+  raw payload, computed against the store so it does not shrink on restart.
+- **An audit of every place the app acts without saying so**, about a hundred rows across
+  async actions, swallowed rejections, disabled controls and IPC fields, is in
+  docs/INDICATION.md. The largest find: a field every adapter filled and no component read,
+  so a runtime failing loudly on stderr produced a Thread that looked idle.
+
+### Onboarding, and how much Tervin explains
+
+- **First launch reads what is on the machine** — shells, shell integration, SSH config,
+  multiplexer sessions, agent installs, prompt frameworks, VS Code settings — and **writes
+  nothing until you say so.** Consent is structural: the function that applies has no way
+  to write anything the choices do not name.
+- **A source that is absent is absent from the answer, and a probe that failed is an
+  explicit unknown.** No number on any screen is a raw count; each is the length of a list
+  that came back beside it.
+- **Guided, Standard and Expert.** Guided adds one plain-English sentence to a Block row
+  when the classifier's reasoning or a small table has one to give; Standard and Expert
+  issue no request for it at all. **Expert removes no safety confirmation**, held by a scan
+  over every confirmation surface rather than by intent.
+- **ANSI palette import** reads iTerm2, Ghostty and Alacritty and refuses rather than
+  guesses: a non-sRGB colour space is declined by name, an out-of-range component is
+  refused rather than clamped. Only the sixteen ANSI colours cross.
+- **What leaves this machine is enumerated by file and construct**, in both directions, so
+  an unlisted call and a stale entry both fail. It found three real exceptions — local
+  model discovery, the SSH liveness probe, and opening a saved SSH connection — and names
+  the fourth it cannot cover: an agent is a separate program that opens its own connection.
+
+### macOS integration
+
+- **Notification Center**, built on the framework directly so finished Threads group into
+  one banner rather than piling up, and so an approval banner can carry buttons. Answering
+  from a banner runs the same decision path as the sheet — one Rules call, one audit row.
+  An observed request's banner adds the line the sheet does not need: Tervin could not have
+  stopped this, and your answer does not undo it. Every notification row stays **`Partial`**
+  and says why: macOS gives a process with no application bundle no notification centre at
+  all, so **delivery is observed from the built `Tervin.app` alone** and from nothing
+  `tauri dev` or a test binary can run. What a test holds is the decision — the audit row a
+  banner button writes is compared against the sheet's, field by field.
+- **A menu bar deck** listing Threads waiting on you, with two staleness refusals for a
+  request already answered and a Thread that already stopped. Stop reaches only Threads
+  Tervin holds a session for — never one running in a pane by hand.
+- **A Dock badge** carrying the exact number the waiting chip already shows. **No progress
+  bar**: nothing reports a completion fraction, so there is no denominator to draw one
+  from, and the row says that rather than "not supported".
+- **Touch ID before a High or Critical approval**, and it is **off until you turn it on** —
+  a biometric prompt nobody asked for arrives at the worst moment. The check sits before
+  the request leaves the pending set, so every surface that can answer inherits it. A
+  cancelled or unavailable prompt resolves nothing, writes no audit row, and leaves the
+  request where it was. **No test has seen the prompt appear** — a fingerprint needs a
+  finger; what is asserted is the gate around it.
+- **Secure input is detected from the line discipline**, measured against real shells,
+  editors and `getpass` rather than assumed: echo off while canonical reads are still on.
+  While a pane holds it, scrollback is not saved, the session is not serialised, and
+  broadcast and paste refuse the whole fan-out, with a strip on the pane throughout.
+- **`tervin://` has exactly two verbs**, each naming something that already exists. No
+  variant carries a command, a program or bytes for a pane, so a parser bug has nothing to
+  run. A third verb, a query, a fragment, `..` before or after decoding, and a control
+  character are each refused by name. The Finder Service is a thin translation into the
+  same link, so it inherits every one of those refusals.
+- **Accessibility**: landmarks and headings the rotor can list, two live regions mounted
+  before their first text, a focus trap on the approval sheet in both directions, and the
+  screen-reader control that had never been offered.
+
+### Paper Chrome
+
+- **Two chromes and fifteen terminal palettes.** What used to be one theme is now workspace
+  furniture (Paper and Graphite) and the sixteen ANSI colours, chosen independently. The
+  terminal well is furniture's floor and is the darkest colour either chrome writes.
+- **No component branches on which chrome is active** — only tokens do — held by a test
+  that walks every mounted surface under both.
+- **Every scale is pinned and enforced by a test that reads the stylesheet back**: four
+  height rungs by role, one spacing scale, three radii, one shadow, one motion duration
+  with a 180ms ceiling. docs/COMPONENTS.md names the eight controls the design brief never
+  did.
+- **A stored theme from before the split is brought forward** rather than refused or
+  quietly discarded, and what had to be dropped is reported.
+- **Emoji are gone from the interface**, with the guard built on emoji *presentation* so it
+  does not also reject the characters this interface draws on purpose.
+- **Bypass-equivalent agent permission modes are refused at the wire.** The mode is removed
+  from what is offered, a diagnostic names it, and the refusal blames Tervin rather than
+  the agent. A mode the agent reports being *already in* is still shown: refusing to offer
+  a mode and refusing to report the session's real state are different things.
+- The pass found real defects, not just inconsistency: a Block's warning count was parsed,
+  stored and never drawn; a hover marker had been invisible under one chrome since it
+  landed; the sticky header could draw a command in a different face from the pane's own;
+  the review tree clipped the end of a path, which is the half that tells two files apart;
+  five bars inside the well mixed their fill from the chrome and sank into it; thirteen
+  dialogs each declared their own surface and nine floated wrong. Contrast is measured and
+  reported rather than silently re-picked.
+- **Fifty-four empty states** now name both the state and how to change it, through a
+  component that reads the user's own binding and refuses to name a chord for an action
+  nothing dispatches.
+
+### The workspace has five zones, and the inspector is real
+
+- The activity rail is gone. It had nine typed members and no renderer, and the inspector
+  was a tab name that resolved to a surface switch a thousand lines away. Surface
+  navigation is a top bar, and **the inspector is a real column on ⌘B** — never a chat
+  window, never permanent.
+- **Everything each zone shows is derived rather than written down at insert time.** One
+  function answers what a Thread is doing and whether Tervin can actually stop it, so the
+  Deck, the Plan surface, the Thread header and the status rail cannot disagree.
+- **The status rail shows real cost from snapshots** rather than from a capability flag — a
+  capability is a promise and a snapshot is the thing itself. Building it surfaced a double
+  count in the Codex adapter, where cached input tokens are a subset of the input count
+  rather than a sibling of it.
+- **The inspector force-closes rather than squeezing the terminal below 80 columns**, at a
+  threshold measured against a real terminal in the WebView Tauri actually ships and
+  recomputed from font size rather than frozen as a constant. Three controls read that and
+  say what the window could not deliver instead of toggling something invisible.
+- Three layout modes are reachable from the palette. A fourth was **named and refused** at
+  the time, because it could only have been the Terminal surface under a false name.
+
+### Debug and Tasks
+
+- **Seven surfaces** — Terminal, Plan, Agents, Review, Debug, Tasks, History — on ⌘1 to ⌘7,
+  in the palette and in the layout modes, all three reading one list.
+- **Debug** is a log feed over what the app already receives, across thread, adapter and
+  PTY sources, classified through a severity table whose documented default is `info` for a
+  kind this build has never seen. It is a 2,000-line ring in memory and says so: the events
+  themselves are on disk. Beneath it, a **diagnostics dock** groups a Block's parsed
+  problems and renders a path as a route **only where the parser saw it on disk**, because
+  "the file is missing" is one of three things a missing route could mean.
+- **Tasks** is the project's runnable workflow sequences over the session's background
+  tasks, showing the exact command lines the host planned and never a client-side
+  reassembly. Where `.tervin/` is unenabled or stale, **Run is absent rather than
+  disabled** — a greyed-out control would be offering something consent was never given
+  for.
+- **Settings grew to eleven sections**, gaining Bridge — where the capability story now
+  lives in one place — and Hosts.
+- **Onboarding's three-step wizard is gone from the model**, not just the screen: first run
+  is one dialog with four independent rows and a count computed at render, because a step
+  order implied a sequence those rows do not have. It yields rather than closes when a
+  permission request is waiting.
+- Stated absences rather than silent ones: the daemon is not a log source, the diagnostics
+  dock cannot open a file at a line or name the process behind a port, and Tasks has no
+  step-detail column.
+
+### macOS is the platform, and Linux is deferred
+
+- Linux was removed from the road to 1.0 at the owner's direction. The work was stopped
+  during its survey, so nothing is half-built, and the specification is kept rather than
+  deleted because what it describes does not change by being deferred.
+- **Deferring changes what ships, not what is true.** "Should work on Linux" is still a
+  guess rather than a claim, Linux is still listed as untested, and nothing here should be
+  read as permission to promote a platform claim about a platform nobody exercised.
+
+### `npx tervin` is not published, and the route table says so
+
+- Publishing to npm fails with a 403: the token authenticates and is then refused, because
+  the account requires two-factor authentication for writes and a classic token cannot
+  satisfy it. Classic automation tokens were removed in November 2025, so the release job
+  now requests an OIDC token and publishes without a long-lived secret at all — and a 403
+  prints both remedies with their steps, including that a package must already exist before
+  trusted publishing can be configured for it.
+- `npx tervin` and the flags that only exist through it are **marked unavailable rather
+  than described**, and the status banner no longer says nothing has been tagged: v0.1.0 is
+  tagged, and its checksum manifest and Homebrew cask and formula went with it.
+
+### The webview asks the OS for less, and secrets stop arriving by accident
+
+- **The path grant is gone from the capability surface.** Any frontend path could ask the
+  OS to open any file on disk; scoping that in the capability file is not expressible,
+  because those scopes are static JSON compiled into the binary and the project root is
+  chosen at runtime. The decision moved into Rust, against the open project.
+- **The content security policy is asserted by test**, including that its connect list
+  reaches nothing but IPC, which is what mechanically enforces the promise that nothing
+  leaves the machine.
+- **Every production `unwrap` and `expect` carries the argument for why it cannot fire**,
+  with a test that fails on a new unjustified one. Release builds abort on panic, so a
+  reachable one in a PTY reader thread takes the window with it.
+- **A discovered shell alias could carry a secret into a config file.** Every leading
+  `VAR=value` was copied out of the alias into a profile that was then serialised with no
+  mode set and rendered in Settings. The variable's *name* is stored now and its value read
+  from the environment at launch, and config files carrying user input are written 0600
+  rather than inheriting the umask.
+- **The Keychain was refused with the reason**, rather than adopted: item access binds to a
+  code signature, Tervin ships unsigned by decision, and an ad-hoc signature changes on
+  every rebuild — so a stored item either re-prompts forever or becomes unreadable.
+- **A punctuation-only search term quietly returned nothing.** The full-text query builder
+  was safe from injection exactly as suspected and lossy in a way nobody had looked for: the
+  term tokenised to an empty phrase and took the whole search with it. Both constructed SQL
+  statements gained a comment saying what makes them safe rather than a change they did not
+  need.
+
+### The assembled application is tested now, and so is what it looks like
+
+- **A WebDriver server compiled into the binary**, behind a Cargo feature that is off by
+  default and never enabled by a development or release build. macOS ships no WKWebView
+  driver, so there is no external driver to install, and two tests assert the dependency is
+  absent from a default build in both directions.
+- **Scenarios drive the real window**, including one that actually restarts the
+  application and asserts the process id changed while the Block, the pane and the restored
+  output above the banner did not. The permission gate is checked against **a real ACP agent
+  speaking the protocol over a real pipe**, asserting first that the file still exists and
+  no Block was written, and only then that the agent was told why.
+- **Twelve committed baseline images**, at two widths under both chromes, compared at zero
+  colour tolerance — and **refused rather than compared** when the machine's chrome,
+  viewport, scale factor or OS version does not match what the baseline was taken under.
+  Updating one is a script that prints each diff's path, pixel count and box before
+  touching anything and accepts only surfaces named exactly.
+- One baseline **records a real layout defect rather than hiding it**: at the narrow width
+  the navigation's last label is drawn under the agent profile button, asserted failing,
+  because which control gives way is a product decision.
+- **Nobody has read a run of the desktop end-to-end job in CI.** It exists and runs the
+  suite; whether a runner gives that process a session in which a window can be painted is
+  a question nobody can answer by reasoning.
+- Three test defects fixed on the way, each the kind that trains people to re-run rather
+  than read: a Block test that answered a slow shell with a false statement about the
+  product, a scratch home two parallel tests could claim at once, and a suite total that
+  was short because **`cargo test --workspace` halts at the first failing binary** —
+  `--no-fail-fast` is the documented form now.
+- The real-shell suite reached the shells that had no coverage of their own: **nushell over
+  a real PTY**, the vendor slot Tervin refuses to take when the user has already set it,
+  and a **PowerShell test that is written and has not yet run** — it is the harness for a
+  first execution rather than the first execution, and it says so where it skips. A test
+  needing a binary this machine does not have returns early rather than failing, so a green
+  suite there has proved nothing about that shell.
+
+### Fixed since the first public build
+
+- **The permission gate an ACP agent went through classified the wrapper instead of the
+  command.** A command an agent asks Tervin to run arrives as a tool named `execute`, so
+  the classifier was asked about `execute {"command":"rm -rf /tmp/x"}` and answered *low* —
+  the program it sees is `execute`, and no `rm` is ever parsed. Every such command passed
+  the gate while the timeline beside it showed the high-risk assessment the adapter had
+  computed from the same text. The tools that mean "run this shell command" are now named
+  across every adapter, and the adapter's own second hole — asking the gate about a label
+  the protocol makes optional — is closed with it. Earlier in the same area: the gate
+  **failed open on every single tool call** because an async decision was bridged from
+  inside an async context and the task died, and later it **ended every Thread at its first
+  tool call**, because Tervin's word for "no objection" is not a word the protocol knows
+  and any unknown answer ends the turn reporting success. The hook now prints nothing when
+  Rules do not object. **None of that changes what the hook is:** it can refuse and never
+  approve, and it is still non-blocking if Tervin is unreachable, so an unreachable Tervin
+  does not stop your work and does not check it either. The session's permission text says
+  so, and the hook writes that the call was not checked rather than failing quietly.
+- **The multi-line paste warning arrived after the paste had run.** The listener was
+  registered on the same element xterm registers its own on, earlier, and xterm's handler
+  never consults whether the event was prevented — so "Paste 2 lines?" rendered while the
+  two lines were already on their way to the shell. That is an observation wearing the
+  clothes of a gate. It attaches on the ancestor in the capture phase now, proved by
+  reverting it and watching the test fail with the shell's own echo in the message.
+- **Switching tabs closed the shells in the tab you left**, and opening History closed every
+  pane in the workspace: the pane tree rendered only the active tab, and a pane's teardown
+  closes its process. Panes now mount on first view and are hidden rather than unmounted.
+  The same defect had a second form — **every pane reshape silently killed shells.**
+  Splitting closed the pane you split, closing one half of a split closed both, and zooming
+  ended every shell in the tab. All measured against a real spawn log rather than inferred.
+- **A pane's directory still did not follow `cd`, after a release said it had been fixed.**
+  The event names a pane by the id the *backend* generates, and the store keys panes by the
+  id the interface made before the shell existed, so the listener looked one up in the
+  other, found nothing, and did nothing quietly. It now lives in the one place both ids
+  exist. Its sibling: left- and right-clicking the same underlined file opened two different
+  files, because the link provider had captured the directory the pane was *spawned* in
+  while the context menu followed `cd`.
+- **A restored pane could come back empty and then lose the output for good.** The restore
+  hung off frame callbacks, which a window that is not on top can have throttled, so the
+  path that actually starts the shell ran without it — and the save that followed deleted
+  what the restore had not read yet. Both routes go through one latched start now, and live
+  keys are kept for one generation.
+- **Ten IPC commands were defined and never registered**, while the interface invoked all
+  ten by name. Saved commands, command history, directory jump, SSH reachability, SSH key
+  status and the colour-scheme reply had therefore been failing in the shipped application.
+  The suite could not see it because the interface tests stood in for that boundary and one
+  of the failures was swallowed by an empty catch. A static test now fails when an invoked
+  name is not registered.
+- **A released Tervin reported every installed agent as missing.** An application launched
+  from Finder inherits launchd's four-entry PATH rather than the shell's, so Homebrew was
+  invisible — Tervin blaming the user's machine for its own short PATH. Resolution now runs
+  once over both the inherited PATH and a login-shell probe (a *login* shell, because
+  Homebrew's line lives in a file only that reads), every adapter spawn takes the resolved
+  absolute path, and the answer is four-way: on PATH, on the login PATH only, not installed,
+  or unproven — because "installed somewhere Tervin cannot see" and "not installed" need
+  different sentences.
+- **Seven CSS custom properties were read in production and defined nowhere**, and CSS gives
+  no error channel for that: a declaration containing an undefined variable is dropped at
+  parse time. Every overlay drew square corners, every dialog title at inherited size, the
+  sticky command header in generic monospace, and three list overlays lost the fill on their
+  selected row. **No font had ever loaded** either — the file the design document pointed at
+  did not exist and the typeface it named has never been in this repository. Both are fixed,
+  with the interface and monospace faces bundled as subsetted local files.
+- **Input written a moment too early was destroyed, not delayed.** A line editor discards
+  what is already queued when it starts reading, so a command could run one character short
+  — a command that does not exist rather than a useful error. Input is now held until the
+  child takes the terminal out of canonical mode, bounded, because plenty of programs read
+  canonically for their whole life and must not be held.
+- **Tervin reported its own gate failures as the user's configuration.** Detection matched a
+  flag the runtime echoes back only when a hook *blocked*, so the flag was present whenever
+  the gate worked and absent every time it broke: Tervin found its own dead socket, saw no
+  flag, and blamed the user's hooks at the one moment the distinction carries weight.
+- **A failed probe hid the profiles somebody had configured.** One command answered two
+  unrelated questions — what is in the config file, and what is installed on this machine —
+  so a subprocess failing anywhere threw away a perfectly good profile list and showed "no
+  agent profile configured". They are two commands now, and the shell probe is bounded.
+- **Every local `cd` looked like it had happened on another machine.** The parser treated
+  only an *empty* host as local while the shells announce a hostname, so recent directories
+  stayed empty after weeks of use and a pane's directory never moved from where it spawned.
+- **A pane inherited the environment Tervin was launched from**, including a marker that
+  makes an agent conclude it is a child session and stop saving transcripts, and eighteen
+  variables from the build tool that told the shell it was running inside a package script.
+- **Output was being dropped in front of a marker** whenever a prompt sequence began in an
+  earlier read that the pump had already coalesced into the same chunk; the assembler now
+  carries the marker's head across the reads it spans. In the same pass: a **bash pane
+  silently got no shell integration**, because a login bash reads neither of the flags it
+  was being given, and `--norc` — the escape hatch the manual test hands a reader — was
+  dying on a usage dump because bash stops accepting long options after a short one.
+
+## 0.1.0
+
+First public build.
+
 ### A sticky header says which command you are reading
 
 - Three screens into a build log, the command that produced it has scrolled away and
@@ -65,8 +729,6 @@ restored, and the duplicate is gone.
   is not there. An unreachable agent is likewise "unknown" rather than "not loaded".
 - A loaded key shows nothing at all. A row decorated with "fine" for every host is noise
   that hides the one that is not.
- No version has been tagged and nothing has been published,
-so this is a record of what has been built rather than of what anyone can install.
 ### Codex, read over `codex exec --json`
 
 - Codex prints structured JSONL, so every message, command, file change and token count
@@ -299,7 +961,3 @@ directory, so `@src/…` in a split means that pane's `src` rather than the proj
 - A cancelled model turn hung forever if the server went quiet.
 - Fuzzy matching is **17× faster** on a specific query and **1.9× faster** on the worst
   case: a subsequence prefilter plus reused scratch buffers. See docs/PERFORMANCE.md.
-
-## 0.1.0
-
-First public build.
