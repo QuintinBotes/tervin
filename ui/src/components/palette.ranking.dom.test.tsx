@@ -46,10 +46,20 @@
  * `--text-meta`'s 11.5px, with kerning ignored, which makes every number an upper
  * bound. The test enforces that the palette's category vocabulary is exactly the set
  * that was measured, so a category added later fails here rather than quietly painting
- * across the label beside it. The other half of that — that `--text-meta` is still
- * 11.5px, without which every number here describes a screen that no longer exists —
- * is asserted in `design/token-values.test.ts`, which reads the stylesheet; vitest
- * stubs a CSS import to an empty string, so this file cannot.
+ * across the label beside it. The other half of that is asserted in
+ * `design/token-values.test.ts`, which reads the stylesheet, because vitest stubs a CSS
+ * import to an empty string and this file cannot: that `--text-meta` is still 11.5px,
+ * and that `.meta` still declares no `font-family`. Either one moving makes every
+ * number here a description of a screen that no longer exists — the size obviously, and
+ * the face because `.meta` sits one rung from the section label, which spec 20.6 did
+ * put on the mono face. That spec moved no rung this column depends on, and the guard
+ * is what makes that a fact rather than a thing that happened to be true this time.
+ *
+ * `design/columns.test.ts` measures three more columns the same way and takes its
+ * advances out of the `woff2` at run time rather than by hand. It asserts "Terminal
+ * profiles" at the 87.52px recorded below as its own soundness check, so the two
+ * methods hold each other up: a hand measurement nobody can reproduce and a parser
+ * that could be returning anything are each other's missing half.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

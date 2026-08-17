@@ -26,6 +26,7 @@ import {
 import { borderForKind, deckGroup, threadStatus } from "../lib/threadstate";
 import { placementNote } from "../lib/placement";
 import { PathComplete } from "./PathComplete";
+import { Shortcut } from "./Shortcut";
 
 /**
  * How deep the Thread's own title sits.
@@ -476,7 +477,7 @@ export function ThreadPanel() {
         {thread && status ? (
           <>
             <span className={`dot dot-${status.tone}`} />
-            <span className="col grow truncate" style={{ gap: 0, minWidth: 0 }}>
+            <span className="col grow truncate" style={{ minWidth: 0 }}>
               {/* The heading for everything below it, and the Deck's rows are the
                   other place the rotor can land on a Thread by name. A role and a
                   level on the span that is already here rather than an `<h2>`, which
@@ -541,7 +542,7 @@ export function ThreadPanel() {
             <HandoffButton threadId={thread.id} />
           </>
         ) : (
-          <span className="col grow" style={{ gap: 0, minWidth: 0 }}>
+          <span className="col grow" style={{ minWidth: 0 }}>
             <span className="meta">No Thread running</span>
             {/* Said before starting, and changeable. By default it follows the
                 focused pane, so `cd` in the terminal moves it; clicking pins it
@@ -588,9 +589,10 @@ export function ThreadPanel() {
       >
         {!thread ? (
           <div className="empty">
-            Start a Thread by describing a task below. Tervin shows the plan, the
-            files read and changed, every command run, and the test results — and
-            says plainly who is deciding about each action.
+            Start a Thread by describing a task in the composer below and sending it
+            with <Shortcut action="composer.send" otherwise="the Send button" />. Tervin
+            shows the plan, the files read and changed, every command run, and the test
+            results — and says plainly who is deciding about each action.
           </div>
         ) : (
           <>
@@ -621,6 +623,14 @@ export function ThreadPanel() {
             <div className="meta row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
               <span
                 className={`dot ${perms.tervin_can_intercept ? "dot-teal" : "dot-amber"}`}
+                // Optical centring on the first line, not a spacing rung — which is why
+                // it is 5 and not one of the `--sp-` values. The row is
+                // `align-items: flex-start`, because the explanation beside it wraps to
+                // several lines and a centred dot would float to the middle of the
+                // paragraph; that puts the 6px dot at the very top instead. 5 is
+                // `(11.5 × 1.45 − 6) / 2` rounded down — the `.meta` line box less the
+                // dot, halved — so the dot sits on the middle of the first line, which
+                // is the line it belongs to.
                 style={{ marginTop: 5 }}
               />
               <span className="selectable">
@@ -1176,7 +1186,15 @@ function NextThreadCwd({ path, pinned }: { path: string; pinned: boolean }) {
               : "Following the focused pane. Click to type a different directory."
           }`}
         >
-          {pinned ? "📌 " : ""}
+          {/* A word, not a glyph. This was a pin emoji, which `docs/DESIGN.md`
+              rejects outright and which said nothing to anyone reading the button
+              by name. `unpin` beside it is the action; this is the state, and the
+              two are different claims — the reason the docblock above insists the
+              state is visible either way is that an agent working in the wrong
+              repository is the failure. Written as text rather than as a span so
+              the path stays one anonymous flex item and `.truncate` keeps
+              ellipsising it. */}
+          {pinned ? "pinned · " : ""}
           {abbreviatePath(path)}
         </button>
         {pinned && (
@@ -1193,7 +1211,7 @@ function NextThreadCwd({ path, pinned }: { path: string; pinned: boolean }) {
   }
 
   return (
-    <span className="col" style={{ gap: 2, minWidth: 0, position: "relative" }}>
+    <span className="col" style={{ gap: "var(--sp-0)", minWidth: 0, position: "relative" }}>
       <input
         ref={inputRef}
         className="mono"
@@ -1219,10 +1237,15 @@ function NextThreadCwd({ path, pinned }: { path: string; pinned: boolean }) {
           }
         }}
         onBlur={() => commit(draft)}
+        // A floor and not a width, which is what makes it safe to write as a number
+        // against text drawn in the terminal's own face: the field is `width: 100%` and
+        // grows with the header, so 220 only stops it collapsing to nothing in a narrow
+        // split. `design/columns.test.ts` measures the fixed columns in these surfaces
+        // and this is deliberately not one of them — a floor cannot clip.
         style={{ width: "100%", minWidth: 220 }}
       />
       {matches.length > 0 && (
-        <span className="col" style={{ gap: 0 }}>
+        <span className="col">
           {matches.slice(0, 4).map((m) => (
             <button
               key={m.path}
@@ -1304,6 +1327,26 @@ function SubagentLine({ progress }: { progress: Record<string, unknown> }) {
   );
 }
 
+/**
+ * Whether a mode turns every permission check off at once.
+ *
+ * The product declines to offer one — `README.md` states the refusal, and
+ * `COMPETITIVE-SPEC.md` §5 lists it under what Tervin will not build — so this is
+ * the last of three places the same rule is applied: `SessionMode::is_bypass` in
+ * `crates/agent-runtime/src/runtime.rs` is what takes it out of the set an ACP agent
+ * reports, `parseDisclosure` in `lib/disclosure.ts` says so when the word turns up as
+ * a stored disclosure level, and this keeps the control off the screen if metadata
+ * ever reaches the window carrying one anyway. All three test a case-insensitive
+ * `bypass` prefix, so the two sides of the IPC boundary agree on what the word means.
+ *
+ * Both halves are checked because an agent chooses both: a mode named "Bypass
+ * permissions" makes the offer whatever its id is.
+ */
+function isBypassMode(mode: api.SessionMode): boolean {
+  const bypass = (text: string) => text.trim().toLowerCase().startsWith("bypass");
+  return bypass(mode.id) || bypass(mode.name);
+}
+
 /** Capabilities as a compact strip, with reasons on hover for what is absent. */
 /**
  * The mode control for a running Thread.
@@ -1316,10 +1359,15 @@ function SubagentLine({ progress }: { progress: Record<string, unknown> }) {
 function ModePicker({ thread }: { thread: ThreadView }) {
   const s = useWorkspace();
   const [busy, setBusy] = useState(false);
-  const modes = thread.info?.metadata?.modes ?? [];
+  const reported = thread.info?.metadata?.modes ?? [];
+  // Removed here as well as at the wire, and named rather than quietly dropped: a
+  // control that is one option short with no explanation cannot be told apart from a
+  // runtime that never offered it.
+  const modes = reported.filter((m) => !isBypassMode(m));
+  const refused = reported.filter(isBypassMode);
   const current = thread.info?.metadata?.permission_mode ?? thread.permissions?.mode ?? "";
 
-  if (modes.length === 0) return null;
+  if (modes.length === 0 && refused.length === 0) return null;
 
   async function choose(id: string) {
     if (!id || id === current) return;
@@ -1342,42 +1390,58 @@ function ModePicker({ thread }: { thread: ThreadView }) {
 
   return (
     <>
-      <select
-        value={modes.some((m) => m.id === current) ? current : ""}
-        disabled={busy || noProcess}
-        onChange={(e) => void choose(e.target.value)}
-        aria-label="Mode"
-        // The description says who decides, which is the only thing a mode name needs
-        // to convey — except when the control cannot act, and then the reason it cannot
-        // is the only thing worth saying. Two ways to be dead, and they need different
-        // things from a reader: wait, or start a Thread.
-        title={
-          busy
-            ? "Waiting for the agent to accept the new mode."
-            : noProcess
-              ? "There is no running process to set a mode on. The picker beside this one sets the mode the next Thread starts in."
-              : (active?.description ?? "How this agent handles permissions")
-        }
-      >
-        {/* Shown only when the runtime reported a mode Tervin does not have an entry
-            for, so the control never silently misrepresents the current state. */}
-        {!modes.some((m) => m.id === current) && (
-          <option value="">{current || "Mode"}</option>
-        )}
-        {modes.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.name}
-          </option>
-        ))}
-      </select>
+      {/* An agent whose every mode was refused leaves nothing to choose between, and
+          an empty picker is a dead control. The sentence below still runs, so the
+          absence is stated rather than presented as a runtime with no modes. */}
+      {modes.length > 0 && (
+        <select
+          value={modes.some((m) => m.id === current) ? current : ""}
+          disabled={busy || noProcess}
+          onChange={(e) => void choose(e.target.value)}
+          aria-label="Mode"
+          // The description says who decides, which is the only thing a mode name needs
+          // to convey — except when the control cannot act, and then the reason it cannot
+          // is the only thing worth saying. Two ways to be dead, and they need different
+          // things from a reader: wait, or start a Thread.
+          title={
+            busy
+              ? "Waiting for the agent to accept the new mode."
+              : noProcess
+                ? "There is no running process to set a mode on. The picker beside this one sets the mode the next Thread starts in."
+                : (active?.description ?? "How this agent handles permissions")
+          }
+        >
+          {/* Shown only when the runtime reported a mode Tervin does not have an entry
+              for, so the control never silently misrepresents the current state. This
+              includes a refused one: an agent already sitting in a bypass mode is a
+              fact about the session, and hiding it would be the dishonest direction. */}
+          {!modes.some((m) => m.id === current) && (
+            <option value="">{current || "Mode"}</option>
+          )}
+          {modes.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      )}
       {/* Beside the control rather than only in its `title`. A browser is not obliged
           to open a tooltip over a disabled element — see `docs/INDICATION.md` section 5
           — so a sentence that only lives there is a sentence the one reader who needs
           it may never see. Short, because it sits in a wrapping row of pickers; the
           `title` carries the rest. */}
-      {noProcess && (
+      {noProcess && modes.length > 0 && (
         <span className="meta" data-testid="thread-mode-inert">
           no running process to set it on
+        </span>
+      )}
+      {refused.length > 0 && (
+        <span
+          className="meta"
+          data-testid="thread-mode-refused"
+          title="Tervin does not offer a mode that turns every permission check off at once, because a product that tells you your actions are reviewable cannot also hand you one click that stops reviewing them."
+        >
+          {refused.map((m) => m.id).join(", ")} not offered
         </span>
       )}
     </>
@@ -1543,7 +1607,7 @@ function HookRuns({ runs }: { runs: api.HookRun[] }) {
   const fine = theirs.length - failed.length - blocked.length;
 
   return (
-    <div className="meta col" style={{ gap: 2, marginTop: "var(--sp-1)" }}>
+    <div className="meta col" style={{ gap: "var(--sp-0)", marginTop: "var(--sp-1)" }}>
       {/* Grouped, not listed. One broken hook fires per tool call, so an hour of
           work produced 59 byte-identical lines and a panel nobody could read. The
           same reasoning the working hooks already got: the count is the
@@ -1637,7 +1701,7 @@ function RuntimeDiagnostics({
   const undrawn = loud.length - shown.length;
 
   return (
-    <div className="meta col" style={{ gap: 2, marginTop: "var(--sp-1)" }} data-testid="thread-diagnostics">
+    <div className="meta col" style={{ gap: "var(--sp-0)", marginTop: "var(--sp-1)" }} data-testid="thread-diagnostics">
       {shown.map(({ entry, count }) => (
         <div
           key={`${entry.severity}-${entry.message}`}
@@ -1728,6 +1792,33 @@ function sameEvent(a: api.TervinEvent, b: api.TervinEvent): boolean {
   return a.payload.type === b.payload.type && a.summary === b.summary;
 }
 
+/**
+ * The timeline row's two fixed columns, the gap between them, and the indent a detail
+ * line takes to sit under the summary. All in pixels.
+ *
+ * Neither column clips: the spans have no `overflow`, so a string wider than its
+ * column paints across the one beside it rather than ending in an ellipsis. Both
+ * numbers are therefore measurements of the interface face rather than round numbers,
+ * and `design/columns.test.ts` takes them off the shipped `woff2` — the clock against
+ * six of the widest digit, and the kind against every name in the event vocabulary.
+ *
+ * `KIND_COLUMN` was 108 and had been since the app rendered in `system-ui`. Under the
+ * IBM Plex Sans that is now actually bundled, `permission.requested` measures 112.96px
+ * at 11.5px, so the most common event in a gated Thread was painting five pixels of
+ * itself across its own summary. 116 is that measurement with the three pixels of
+ * clearance a following column wants; the clock is 48.12px inside its 52.
+ *
+ * `ROW_GAP` is `--sp-2` copied into TypeScript because the indent is arithmetic and
+ * the gap is CSS; the copy is checked against `base.css` rather than trusted. And
+ * `DETAIL_INDENT` is that arithmetic instead of the 172 it used to be written as: a
+ * literal sum cannot follow a column that moves, and the detail line landing in the
+ * middle of a word is not the kind of thing anybody notices in a diff.
+ */
+const TIME_COLUMN = 52;
+const KIND_COLUMN = 116;
+const ROW_GAP = 6;
+const DETAIL_INDENT = TIME_COLUMN + KIND_COLUMN + ROW_GAP * 2;
+
 function TimelineRow({
   event,
   repeated = 1,
@@ -1764,20 +1855,20 @@ function TimelineRow({
   return (
     <div
       data-testid="thread-event"
+      className="event-row"
       // The event's own name, so a scenario can assert that a particular kind of
       // row exists rather than that some row happens to contain a string.
       data-event-kind={kind}
-      style={{
-        padding: "var(--sp-1) var(--sp-2)",
-        borderLeft: `2px solid ${borderForKind(kind)}`,
-        marginBottom: 2,
-      }}
+      // The one thing the rule cannot carry: the marker's colour is the event's kind,
+      // which changes per row. Its width, its padding and the gap to the next row are
+      // `.event-row`'s, and the inspector's activity card reads the same rule.
+      style={{ borderLeftColor: borderForKind(kind) }}
     >
       <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
-        <span className="meta tabular" style={{ flex: "none", width: 52 }}>
+        <span className="meta tabular" style={{ flex: "none", width: TIME_COLUMN }}>
           {new Date(event.ts).toLocaleTimeString([], { hour12: false })}
         </span>
-        <span className="meta" style={{ flex: "none", width: 108 }} title={kind}>
+        <span className="meta" style={{ flex: "none", width: KIND_COLUMN }} title={kind}>
           {kind}
         </span>
         <span
@@ -1811,7 +1902,7 @@ function TimelineRow({
         <div
           className="meta selectable"
           style={{
-            paddingLeft: 172,
+            paddingLeft: DETAIL_INDENT,
             marginTop: "var(--sp-1)",
             whiteSpace: "pre-wrap",
             textWrap: "pretty",
@@ -1822,7 +1913,7 @@ function TimelineRow({
       )}
 
       {open && risk && (
-        <div className="meta selectable" style={{ paddingLeft: 172, marginTop: "var(--sp-1)" }}>
+        <div className="meta selectable" style={{ paddingLeft: DETAIL_INDENT, marginTop: "var(--sp-1)" }}>
           {risk.reasons.map((r) => (
             <div key={r}>· {r}</div>
           ))}

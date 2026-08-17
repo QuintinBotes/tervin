@@ -14,6 +14,38 @@ usually a real Claude account, a real remote host, or a judgement only a person
 can make. Where every box in a section has the same reason it is stated once,
 under the heading, rather than repeated on each line.
 
+## Status of this pass: 9 of 700 done
+
+Stated here rather than left to be discovered by counting, because the number changes
+what the rest of this page means. **691 boxes are unticked.** Nine are ticked, and those
+nine are the *(automated)* ones the desktop suite covers — so **no box on this page has
+been ticked by a person looking at a screen.**
+
+Run the count yourself; it is two greps and it is the only honest way to read a
+checklist this long:
+
+```sh
+grep -c '^- \[x\]' docs/MANUAL-TEST.md    # 9
+grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 691
+```
+
+What that leaves unproven is not evenly spread. These are the exit criteria of shipped
+slices that no automated test can stand in for, and each is carried as **unverified**
+rather than as done:
+
+| Slice | Exit criterion | Section |
+| --- | --- | --- |
+| 20.6 | the app renders in IBM Plex Sans with the network disabled, on first frame | §10b |
+| 20.8 | measured screenshots match the reference build's zone dimensions | §10g |
+| 20.12 | VoiceOver reaches and announces every control; every workflow completes without a mouse | §10o |
+| 20.14 | the 2560px window is not sparse | §10q |
+| — | three colour decisions explicitly deferred to "a person's eye" | §10p |
+
+§10g and §10p already carry their own account of why, at length. This block exists
+because a reader deciding whether a slice is finished should not have to find them.
+`ui/src/design/manual-test.test.ts` keeps the two numbers above honest; it cannot make
+the pass happen.
+
 **What the desktop suite covers today**, in the order the specs run:
 
 | Spec | Section here |
@@ -358,6 +390,18 @@ Nothing else matters if this is wrong.
       undim at once rather than fading. *Manual: `design/dim.test.ts` asserts the
       fade is left where the blanket reduced-motion rule reaches it; whether the
       WebView honours the preference is again the system's answer.*
+- [ ] Open the command palette (`⌘K`): the app behind it dims into place over about
+      an eighth of a second, and the palette itself is at full strength in the first
+      frame rather than fading up with the background. *Manual: `design/motion.test.ts`
+      asserts the scrim animates its colour and not its opacity, which is what keeps
+      the card legible; whether 120ms reads as settling rather than as a lag is a
+      picture.*
+- [ ] Toggle any switch in Settings — **Audible bell** will do. The track's colour
+      changes over the same eighth of a second and the knob is at the other end
+      immediately; it does not slide across. *Manual: this is the one deliberate
+      removal in spec 20.11 and it is the change most likely to be reported as a
+      regression, so it is written here as intended behaviour.
+      `design/motion.test.ts` fails if the slide comes back.*
 - [ ] Run `sleep 30` in a pane and press `⇧⌘W`. Tervin asks before closing and
       names `sleep 30`; **Cancel** leaves the tab, its panes and the command alone —
       check with `ps` that the process is still there. *Automated in jsdom over the
@@ -386,7 +430,8 @@ Nothing else matters if this is wrong.
       still `deploy`, still pinned. Double-click again, clear the field, press
       Return — the tab goes back to following its pane. *Manual for the restart:
       the round trip through the snapshot is unit-tested in `session.test.ts`, but
-      only a real quit exercises the debounced save on the way out.*
+      only a real quit exercises the debounced save on the way out. This is also the
+      one box in this document with no keyboard route at all — see §10o.*
 - [ ] Split a tab and let both panes title themselves differently (`vim` in one,
       a prompt in the other). The strip shows the *focused* pane's title and
       changes as you move between them with `⌘]`.
@@ -2108,8 +2153,8 @@ new Thread are unwritten.*
       it **follows the focused pane**: `cd` somewhere in the terminal and it moves.
 - [ ] Click it and type a path. `Tab` takes the first completion, `Enter` accepts,
       `Escape` abandons the edit without changing anything.
-- [ ] A pinned directory shows 📌 and an **unpin**. Emptying the box unpins rather
-      than pinning to nothing.
+- [ ] A pinned directory reads **pinned ·** before the path, with an **unpin** beside
+      it. Emptying the box unpins rather than pinning to nothing.
 - [ ] A running Thread shows the directory the runtime reports, under its title.
 
 **What that directory is.** In the testbed, which is a git repository with at least
@@ -2322,7 +2367,7 @@ whether the agent carries the plan's context into execution.*
 ## 9a. The fifteen themes, and the chrome around them
 
 The appearance pass `docs/v1/specs/05-profiles-appearance.md` asks for. The five
-sections after this one carry the rest of that spec — §9b writing a theme, §9c
+sections after this one carry the rest of that spec — §9b writing a palette, §9c
 following the system, §9d terminal profiles, §9e launch configurations, §9f the
 global hotkey — and this one carries what none of them do: whether what ships is
 legible, and whether the workspace survives being drawn light and turned on its side.
@@ -2397,6 +2442,23 @@ composites nothing, so every box below is yours.
       across it. *`app.zones.dom.test.tsx` asserts the corner and the border are
       declared and that the pane box takes the same radius; jsdom lays nothing out, so
       whether they line up on screen is this box.*
+- [ ] **Under the light chrome, the well is still the darkest thing on screen.** Switch
+      to Paper and look at a pane: a dark slab on a warm off-white page, with no rim
+      around it — the value gap is the edge, and a visible lighter outline there means
+      the well is drawing a chrome hairline again. Then focus and unfocus it: the teal
+      ring has to be findable against the dark side of that edge, which is the reason
+      it is the well's teal and not the chrome's darker one.
+      *`app.well.dom.test.tsx` measures every surface the workspace paints behind the
+      well and `design/well.test.ts` measures what the stylesheet draws on it; neither
+      composites a pixel, so how it reads is this box.*
+- [ ] **Every bar inside the well stays graphite under Paper.** Get each of them up and
+      check the text on it is light-on-dark rather than a dark smudge: run a long
+      command and scroll back for the **sticky command header**, **⌥⌘B** for the
+      **broadcast** mark, a `sudo` prompt for the **secure-input** mark and its amber
+      pane border, **⇧⌘Space** for the **vi-mode** strip, and scroll up mid-output for
+      **jump to bottom** — whose button is on the well and reads out of it too. These
+      are Tervin drawing inside the terminal's own rectangle, so they do not follow the
+      chrome; a bar that turns pale under Paper is one that got a chrome token back.
 - [ ] Run `seq 1 400` in a pane and confirm the **status rail is still on screen** and
       the window has not grown a scrollbar of its own. Then do it again with a notice
       showing — pull the network and start a Thread — which is the case that puts a
@@ -2406,50 +2468,65 @@ composites nothing, so every box below is yours.
       is a chord that was written out beside the control instead of read from the
       keymap, which is the defect this replaced twice before.
 
-## 9b. Writing a theme
+## 9b. Writing a palette
 
 `settings.themes.dom.test.tsx` drives the editor in jsdom and
 `commands.rs` writes and reads real theme files in a temporary directory, so what
 is left here is what neither can see: whether the colours are legible, and whether
 a theme survives the application closing.
 
-Settings → Appearance → **New theme**.
+Since spec 20.4 the editor writes a **palette** — the sixteen ANSI colours, the
+foreground and the cursor — and not the chrome. There are two chromes, Paper and
+Graphite, they are chosen in the row above and neither is authorable.
+
+Settings → Appearance → **New palette**.
 
 - [ ] The preview changes as you type, and the workspace behind Settings does
-      not. It is painted onto the preview panel alone, so the terminals underneath
-      keep the theme you were using until you save.
+      not. It is drawn on the preview panel alone, so the terminals underneath
+      keep the palette you were using until you save.
+- [ ] The preview's background is the **well**, not a colour from the form. There is
+      no field for it, and the sentence at the top of the editor says why.
 - [ ] Type a half-finished colour — `#8c` — into any field. The preview holds the
-      last whole theme rather than blanking, and says why.
-- [ ] Drive one colour badly on purpose: set `terminalFg` close to `terminalBg`.
-      The contrast report names the pair and the ratio, and **Save stays live**.
-      A theme that is hard to read is allowed; a control that refuses without
-      saying so is not.
-- [ ] Save. The theme is in the picker beside the fifteen themes, is applied, and a pane
-      that was already open takes the new palette — including a running `vim` or
-      `htop`, which redraws in the new colours rather than keeping the old ones.
-- [ ] Now do the same with **Follow the system** on. Before pressing Save, the button
-      says which half it will write — "the theme used while the system is dark". After
-      it, that half of the pair names the new theme and the workspace is drawn in it.
-      *`app.themeedit.dom.test.tsx` asserts both halves of this in jsdom; what is left
-      here is that the colours are the ones you chose.*
-- [ ] With sync still on, **Edit** the theme now applied, change one colour, and save.
-      The chrome and every open pane repaint. Nothing else moves: the pair still names
-      the same two themes and the grid selection below is untouched.
+      last whole palette rather than blanking, and says why.
+- [ ] Drive one colour badly on purpose: set `foreground` close to `#141514`. The
+      contrast report names the pair, the ratio and **which well it measured on**, and
+      **Save stays live**. A palette that is hard to read is allowed; a control that
+      refuses without saying so is not.
+- [ ] Save. The palette is in the picker beside the fifteen, is applied, and a pane
+      that was already open takes it — including a running `vim` or `htop`, which
+      redraws in the new colours rather than keeping the old ones.
+- [ ] With **Follow the system** on, **Edit** the palette now applied, change one
+      colour, and save. Every open pane repaints and **the chrome does not move**: the
+      workspace furniture is whichever chrome the system called for, before and after.
+      *`app.themeedit.dom.test.tsx` asserts this in jsdom; what is left here is that the
+      colours are the ones you chose.*
 - [ ] Run something that uses the whole palette: `ls --color=always`, `git diff`,
       a prompt framework. The sixteen ANSI slots are distinguishable from each
-      other and from the background.
+      other and from the well.
+- [ ] Choose one of the four palettes drawn for a light page — Tervin Light,
+      Parchment, Porcelain, Sandstone. The picker prints its weakest measured ratio,
+      the preview shows what you are about to get, and the terminal is genuinely
+      quiet. **That is the honest outcome, not a defect**: their hues are ink colours
+      for white paper and the well is dark under both chromes. What must *not* happen
+      is unreadable default text — the foreground of all four was re-picked for the
+      well in 20.4.
 - [ ] **Export to a file.** The message names a path that exists. Open it: it is
-      readable JSON, one colour per line.
-- [ ] Quit with ⌘Q and relaunch. The theme is still in the picker and still
+      readable JSON, one colour per line, and there is no background field anywhere
+      in it.
+- [ ] Quit with ⌘Q and relaunch. The palette is still in the picker and still
       applied. *This is the half no test in the tree reaches: the store write is
       asserted, the process restart is not.*
 - [ ] **Import from a file…** and pick the file you exported. It loads into the
       editor and nothing is saved until you save it.
-- [ ] Point the import at something that is not a theme — `~/.zshrc`, a photo,
+- [ ] If you have a theme file exported by a build from before spec 20.4, import that
+      too. It loads, its sixteen colours and its foreground come across, and the
+      message says its chrome colours were dropped and why. A silent load here would
+      be a user hunting for a terminal background that no longer exists.
+- [ ] Point the import at something that is not a palette — `~/.zshrc`, a photo,
       any large file. It is refused by name, and none of the file's contents
       appear anywhere in the message.
-- [ ] Delete the theme while it is applied. The workspace returns to Tervin Dark
-      rather than being left on a theme that no longer exists.
+- [ ] Delete the palette while it is applied. The workspace returns to Tervin Dark
+      rather than being left on one that no longer exists.
 
 ## 9c. Following the system light/dark setting
 
@@ -2461,10 +2538,14 @@ enabled DEC mode 2031. Between them sits the one link neither can touch: that
 macOS actually tells the window, and that the window actually tells Tervin. Until
 these boxes are ticked, "Tervin follows the system setting" is unverified.
 
+**What follows the system is the chrome, and only the chrome.** Spec 20.4 separated
+the two: the sixteen colours a prompt framework draws itself out of are the palette's,
+and an operating system that repainted those at sunset would be recolouring a user's
+prompt. There is one light chrome and one dark one, so there is no pair to configure.
+
 Settings → Appearance → **Follow the system light/dark setting**. Have System
-Settings → Appearance open beside Tervin, and a pane running something that
-restyles itself — Neovim with a `background`-aware colourscheme, `btop`, `delta`,
-or `helix`, all of which set mode 2031.
+Settings → Appearance open beside Tervin, and a pane running a prompt framework —
+powerlevel10k or starship — so the half that must *not* move is visible.
 
 - [ ] Before switching sync on: the row names what Tervin observed — "the system is
       currently dark" — and it matches System Settings. If it says *light* while
@@ -2472,25 +2553,34 @@ or `helix`, all of which set mode 2031.
 - [ ] Switch macOS to Light with sync **off**. Tervin does not change. A terminal
       that repaints itself when nobody asked it to is the failure this defaults off
       for.
-- [ ] Switch sync on. The workspace takes the light theme immediately, and the
-      **Light** and **Dark** selects appear naming the pair.
+- [ ] Switch sync on. The workspace takes Paper immediately, and the two chrome
+      buttons go **disabled with the sentence saying why** — they cannot act while the
+      system is deciding, and a control that dimmed without a reason is an instant
+      reject here.
 - [ ] Toggle macOS between Light and Dark a few times, with Settings closed. Tervin
       follows each time, in both directions, without a relaunch.
-- [ ] The running TUI restyles itself on the same switch. *This is the DEC 2031 half
-      seen from the only place it can be seen: a program redrawing because the
-      terminal told it the background moved.*
+- [ ] **The prompt does not move.** Every colour inside the well is exactly where it
+      was through all of that, and the well itself stays the darkest thing on screen
+      under Paper as well as under Graphite. This is the whole point of the split; a
+      prompt that changed colour with the room is the bug 20.4 removed.
 - [ ] A pane running a plain shell shows **no stray characters** on its command
-      line. The report goes only to programs that asked; a `^[[?997;2n` appearing at
-      a `zsh` prompt means it went to one that did not.
+      line. The DEC 2031 report goes only to programs that asked; a `^[[?997;2n`
+      appearing at a `zsh` prompt means it went to one that did not.
+      *Note what a subscribed program is now told: the well is dark under both
+      chromes, so the answer does not change when the chrome does, and a TUI that used
+      to restyle on this switch no longer has anything to restyle for. That is the
+      correct answer rather than a regression — the background it draws on really did
+      not move. `crates/tervin-app/tests/system_color_scheme.rs` still owns what a
+      report does when there is one.*
 - [ ] Set macOS to **Auto** and let it cross sunset, or move the schedule. Tervin
       follows without being touched. *Optional, and slow — but it is the case the
       feature exists for.*
-- [ ] Switch sync off. The theme goes back to exactly the one selected in the grid,
-      not to whichever half was last in force.
-- [ ] Quit with ⌘Q and relaunch while the system is light. Tervin comes up on the
-      light theme, first frame. *The window's background colour is still the dark
-      one, so expect the frame before the webview paints to be dark — that is a
-      known, deliberate cost of not having a second background to swap.*
+- [ ] Switch sync off. The chrome goes back to exactly the one selected above, not to
+      whichever the system was last on, and the buttons become pressable again.
+- [ ] Quit with ⌘Q and relaunch while the system is light. Tervin comes up on Paper,
+      first frame. *The window's background colour is still the dark one, so expect
+      the frame before the webview paints to be dark — that is a known, deliberate
+      cost of not having a second background to swap.*
 
 ## 9d. Terminal profiles
 
@@ -3108,6 +3198,12 @@ themselves" is a claim about jsdom, not about the shipped app.
       than simply going grey. On a fast local database this is brief; the box is
       whether the words appear at all, which reading the DOM in the inspector settles
       if the eye cannot.
+- [ ] A dim control is dim by **opacity**, at 45%, and the pointer over it still becomes
+      `not-allowed`. *Spec 20.12 was asked for `pointer-events: none` alongside the
+      opacity and refused it, precisely so that the first box above stays answerable:
+      turning pointer events off would guarantee the tooltip never opens and would take
+      the cursor with it. If anyone adds it later, this section stops being a question
+      anyone can answer.*
 
 ## 10d. Panes that outlive the window
 
@@ -3238,6 +3334,592 @@ section is the difference between saying that and guessing.
       ordinary state of every terminal before tmux does not deserve an interruption on
       every launch; Settings states it, and a notice nobody needs is how people learn to
       dismiss notices unread.*
+
+## 10e. The focus ring, which only a real window draws
+
+Spec 20.12 moved the ring to `outline: 2px solid` the accent at `outline-offset: 2px`
+and narrowed the terminal's exemption to xterm's own text area.
+`ui/src/components/accessibility.dom.test.tsx` settles *which rule wins* — jsdom
+implements the real `:focus-visible` heuristic, so a Tab in that lane is a Tab. What it
+cannot settle is anything about pixels: jsdom performs no layout, so nothing there can
+say whether a ring is clipped, or whether two rings on one small bar are legible.
+
+- [ ] With a permission request on screen, press Tab repeatedly. Every control in the
+      sheet takes a **2px teal ring sitting 2px outside its own border**, and the ring
+      moves with the keyboard. The sheet's dimmed backdrop itself takes **no** ring at
+      any point, including the moment it opens. *A ring around a full-bleed scrim is an
+      accent line around the whole window, which is what this drew at 1px before anyone
+      looked.*
+- [ ] Scroll a pane up until **Jump to bottom** appears, then Tab to it. It is ringed,
+      and the ring is the **lighter teal the bar's own hover uses** rather than the
+      chrome's darker one — switch to Paper chrome and check it again, because that is
+      the chrome the difference exists for. Confirm the ring is not cut off by the
+      well's rounded corner or by the bottom edge of the pane.
+- [ ] In vi-mode scrollback (§1f2) press `/`. The search field is ringed while it holds
+      the keyboard. *It had no mark of any kind before: no border, no ring, and every
+      unmodified key belonging to it.*
+- [ ] Click a button with the mouse rather than tabbing to it. **No ring appears.** That
+      is `:focus-visible` doing its job; a ring on every click is the thing that makes
+      people ask for focus rings to be removed.
+- [ ] Tab into a text field and watch its corners. They go from 5px to 4px while it is
+      focused, because an outline follows the element's own radius and there is no way
+      in CSS to round one without the other. The box is whether that one pixel is
+      noticeable enough to be worth fixing — if it is, the fix is a radius on the focus
+      rule that matches the control rung, not deleting the rule, which would give every
+      bare icon button a hard rectangle.
+
+## 10f. The pinned component vocabulary, at real sizes
+
+Spec 20.9 pinned four control heights — 20 for a state chip, 22 inline, 26 for the
+shell, 30 for a dialog's decisions — and `ui/src/design/components.test.ts` proves
+nothing in the product writes a fifth. What no test can say is whether the set *reads*
+right, because jsdom lays nothing out and there is no rendered pixel anywhere in the
+lane. Two of the boxes below are about a change most likely to be reported as a
+regression: the default button got two pixels shorter everywhere.
+
+- [ ] Open any panel with a toolbar. Every unmarked button is **26px**, not 28. It was
+      28 and the product wrote `.btn-sm` at twenty-one call sites to get back to 26, so
+      the visible change is that the two sizes are now one. *If a row of controls looks
+      cramped rather than tighter, that is the box: say which row.*
+- [ ] Put a permission request on screen. Its decisions along the bottom are **taller
+      than a toolbar button and have a slightly softer corner** — 30px at radius 6,
+      the only control in the product at either. Beside them, "Answer in the inspector"
+      is deliberately *not* one of those: it is the control that says nothing has been
+      decided.
+- [ ] In the same sheet, the three facts under the command each carry a **visible
+      label** — Working directory, Host, Requested by — in a column of their own. They
+      used to be three bare strings with the labels only in a tooltip. Check the paths
+      do not wrap under the labels at a narrow window.
+- [ ] Move that request into the inspector. The command appears in a **dark slab with a
+      rounded corner**, drawn on the same near-black the terminal is drawn on. Switch to
+      Paper chrome: the slab must stay dark and its text must stay legible, and the rim
+      around it must not read as a raised bevel.
+- [ ] With uncommitted changes, look at the inspector's **Changed files**. The paths are
+      **teal**; the +/M marker before each one is not. This is the only teal *text* in
+      the product. Hover one — it lightens. *If teal text has appeared anywhere else,
+      that is a bug regardless of how good it looks.*
+- [ ] Open the command palette. Rows have **no rule between them and no accent edge**;
+      the selected row is a fill only, and hovering a row selects it. Walk it with the
+      arrow keys and with the pointer alternately and confirm they are the same mark.
+- [ ] In the top bar, a surface with something waiting shows a **bare number** beside its
+      label — no chip, no fill, no border — and the number does not shift the label as it
+      goes from 9 to 10.
+- [ ] Settings → Appearance: each chrome button carries a **26px square** split
+      diagonally between that chrome's page colour and its well. Both squares look the
+      same whichever chrome is in force; only the button's pressed state moves.
+
+## 10g. The five zones, and the comparison that was not made
+
+Spec 20.8's exit has two halves. The mechanical half is built: `design/accent.test.ts`
+enumerates every rule that reaches for teal and proves the accent fills nothing wider
+than 30px, and `app.zones.dom.test.tsx` proves the top bar declares no fill while the
+status rail declares one.
+
+**The other half was not performed, and this is the record of it.** The exit reads
+*"measured screenshots match the reference build's zone dimensions at 1440px"*, against
+`Tervin Workspace v3.dc.html`. That file is not in this repository. `docs/reference/`
+holds the **v2** mockup, which spec 20 supersedes and which carries at least one
+decision the product deliberately refuses (`ROADMAP.md` and spec 18 both record the
+bypass-mode entry in its keyboard table). So there is nothing here to measure against,
+and every number below is Paper Chrome's brief rather than the build's — which is the
+order the spec itself sets when the two disagree, so the numbers are not in doubt; only
+the *comparison* is missing. Spec 22 owns visual baselines and is where a rendered pixel
+is first available at all.
+
+Until then, these are the questions the lane cannot answer:
+
+- [ ] At a 1440px-wide window, the top bar is **44px** and the status rail is **26px**,
+      and neither moves when the surface changes.
+- [ ] The bar has **no fill**: it is the same colour as the surface area under it, with
+      a single hairline between them. Under Paper especially — a filled bar there reads
+      as a ledge the window hangs from, which is what this is checking for.
+- [ ] The rail **is** filled, one step off the page, and it reads as a floor rather than
+      as the brightest band in the window. Switch chromes and confirm the direction
+      holds: darker than the page under Paper, lighter under Graphite.
+- [ ] Both hairlines are the **same colour and equally visible**. The rule under the bar
+      was drawn in a fill token until 20.8 and was effectively absent under Paper, so
+      this box is specifically about the light chrome.
+- [ ] The three buttons in the bar — identity, agent profile, Settings — have a
+      **visible 1px outline** under Paper. All three overrode it to a fill token.
+- [ ] Open Settings. Its button takes a **teal 1px border and teal label**, and that is
+      the only teal outline in the bar.
+- [ ] Hover a Block row. The **2px left mark** is visible under both chromes. It was
+      drawn in `--panel2` — within one level of the hover fill under each — so this had
+      been invisible since spec 20.4 and no test could see it.
+
+## 10h. The one overlay card, which only a real window separates from the page
+
+Spec 20.10.1 moved every dialog in the product onto `.overlay-surface`. Thirteen of
+them drew the card themselves — three fills between them and the shadow on none — so
+`design/overlays.test.ts` and `components/overlays.dom.test.tsx` now prove which
+declaration each one reaches for. Neither can prove the thing the change was made for:
+jsdom resolves no `var()` and lays nothing out, so "the card lifts off the page" is a
+question with no answer in the lane. Spec 22 owns the baseline; these are the boxes
+until it exists.
+
+**Under Paper especially.** Under Graphite the old cards were merely inconsistent;
+under Paper two of nineteen were *darker* than the page they floated over and the other
+nine barely separated from it, which is the defect this closes.
+
+- [ ] Open the command palette, then Settings, then the keyboard reference, under
+      **Paper**. Each card is very slightly *warmer and lighter* than the page behind
+      it, and each casts a soft shadow well below itself. *If any dialog reads as a
+      grey panel sunk into the page, that is the old `--raised` fill and it is a bug.*
+- [ ] Same three under **Graphite**. The relationship inverts — the card is lighter
+      than a darker page — and the shadow is still visible rather than a black halo the
+      size of the dialog.
+- [ ] Compare two dialogs side by side across a session: palette, saved commands,
+      command history, paste history, directory jump, Universal Search. They are the
+      **same fill, same corner, same edge, same shadow**; only their widths differ.
+- [ ] Put a **high-risk** permission request on screen. Its card is outlined in amber
+      while every other dialog is outlined in the hairline — and the corner, the shadow
+      and the border width are unchanged. Then a **low-risk** one: no amber, and the
+      card is indistinguishable from the palette's.
+- [ ] Give that sheet a long command and several reasons. **The card itself scrolls**,
+      and the rounded corners still cut the content at the top and bottom rather than
+      letting it run square to the edge.
+- [ ] Close a tab with something running, paste more than a screenful, and open a path
+      outside the project. All three headings are the **same size and weight as
+      "Approval required"** on the permission sheet. They were a rung smaller and
+      noticeably heavier until this slice, so this box is about them matching.
+
+## 10i. The terminal's own surfaces, at the pixel
+
+Spec 20.10.2 restyled everything around the well. `design/terminal-surfaces.test.ts`
+does the arithmetic against the stylesheet and
+`components/terminal-surfaces.dom.test.tsx` proves which rule reaches each element, but
+jsdom lays nothing out and resolves no `var()` — so alignment, colour and the face a bar
+is drawn in are all questions with no answer in the lane. These are the boxes until
+spec 22's baselines exist.
+
+- [ ] Open the Blocks panel with a dozen finished commands in it. **A Block's status dot
+      is on the same left edge as the word "Blocks" in the header above the list.** It
+      was two pixels right of it; the fix subtracts the row's 2px marker border from its
+      inset, so if the dot sits proud of the header again that subtraction has been
+      undone.
+- [ ] Annotate a Block, and turn Guided mode on so a row draws its explanation. **Both
+      lines start directly under the command**, not under the dot and not right of the
+      command. The note was six pixels left of it before this slice.
+- [ ] Hover a Block row. A 2px line appears down its left edge in the hairline colour —
+      not teal, which belongs to a row that is *selected*.
+- [ ] Set a **terminal profile with a distinctive font** — something obviously unlike the
+      workspace default — and open a pane on it. Run a long command so the sticky header
+      appears. **The `$ command` in the header is drawn in the pane's font, matching the
+      output two lines below it.** It drew the workspace font until this slice, which is
+      only visible when the two differ.
+- [ ] In that same pane, trigger a password prompt (`sudo -k; sudo true`) while a
+      broadcast is on. The two marks stack on the top edge, **the same height as each
+      other**, with the sticky header directly under them and no overlap.
+- [ ] Enter vi-mode scrollback and press `/`. **The strip does not grow when the field
+      opens.** It grew by nineteen pixels before this, because the field carried a form
+      control's padding inside a 22px bar.
+- [ ] Open an SSH pane and let its session end, under **Paper**. The `remote` label above
+      the well and the exit notice below it are **the same grey**. They were two
+      different ones, one lighter than the page and one darker.
+- [ ] Type `@` in the agent composer to open the file picker. Its rows look like the
+      command palette's — selection is a **fill and nothing else**, with no accent border
+      down the left of the current row.
+
+## 10j. The agent surfaces, and the columns nothing lays out
+
+Spec 20.10.3 restyled `ThreadPanel`, the Deck and the inspector, and re-measured the
+fixed columns in all three. `design/columns.test.ts` sums advances out of the bundled
+`woff2` and `components/agents.dom.test.tsx` mounts the surfaces under both chromes and
+under every mono face the picker offers — but jsdom performs no layout, so *"the runtime
+name does not paint across the state beside it"* is a claim about a font file rather
+than about a screen. These are the boxes until spec 22's baselines exist.
+
+- [ ] Open the Deck with three or four Threads in it and **run your eye down the state
+      column**. Every state starts on one edge, including the background-task rows at
+      the bottom. Those sat two pixels right of the Thread rows' until this slice, from a
+      copied width that stopped following the spacing rung it was derived from.
+- [ ] Rename an agent profile to something long — *"Claude Code — work account, opus"* —
+      and look at the Deck. The name **ends in an ellipsis** and the state beside it is
+      untouched. Before this slice the tail of the name was painted over the state.
+      Hovering the name shows the whole thing.
+- [ ] Open a Thread with a `permission.requested` event in it. The event's name and the
+      summary beside it **do not touch**, and neither does the clock left of the name.
+- [ ] Set the terminal font to each of the faces in Settings → Terminal font and go back
+      to the Thread each time. **Nothing in the timeline moves.** The columns are drawn
+      in the interface face, not the terminal's; if a column changes width with the font
+      then something in it has been given `.mono` and the column can no longer be
+      measured.
+- [ ] Compare the Thread timeline with the inspector's activity card side by side. The
+      rows have **the same left marker and the same rhythm**; they were two inline
+      geometries two pixels apart in vertical padding.
+- [ ] Defer a permission request into the inspector. The card's corner is a hair rounder
+      than a button's and clearly tighter than the card around it — 6 between the
+      control's 5 and the panel's 8 — and its edge is **the risk colour**, red at
+      critical, amber at high, and the neutral hairline at low.
+- [ ] Under **Paper**, check the inspector's changed-file list. The one-letter change
+      markers line up in their own column and the paths all start on the same edge.
+
+## 10k. Review, at the width the columns actually get
+
+Spec 20.10.4 moved Review's changed-file list into a 236px column beside the diff and
+gave it a 172px docked placement for the one-column layout. `design/review.test.ts`
+holds the numbers against the argument for them and
+`components/review.layout.dom.test.tsx` proves which rule reaches each placement — but
+jsdom lays nothing out, so *"the path is readable in 236 pixels"* is a question only a
+window answers. These are the boxes until spec 22's baselines exist.
+
+- [ ] Open Review on a repository with a dozen changed files across several
+      directories, in a wide window. **The list stands to the left of the diff and the
+      diff runs the full height of the surface.** It was a band across the top before
+      this slice, and the diff started a fifth of the way down.
+- [ ] In that list, find two files with the same name in different directories —
+      `mod.rs`, `index.ts`. **Both file names are drawn whole**, with as much of the
+      directory in front of each as fits and an ellipsis where it does not. The name is
+      the last thing to go; if a row ends in `…` with no file name in it, the shrink
+      weights on `.path-label` have been flattened.
+- [ ] Drag the window down to 720px, the narrowest it opens at. **The list docks above
+      the diff** rather than standing beside it, and the diff keeps the full width.
+- [ ] With a file selected, look at the left edge of its row. It is the **2px teal
+      border** every other list in the product marks a selection with. It was an inline
+      fill that under Paper was *darker* than the panel behind it.
+- [ ] Zoom the terminal font up (`⌘=` several times) and go back to Review. **The line
+      numbers and the `+`/`−` signs stay the size they were**; only the code grows. The
+      sign column used to grow with the code inside a fixed 12px box and painted over
+      the first character of each line.
+- [ ] Switch to side by side. **The code starts on the same edge in both panes**,
+      whether a line number is three digits or five. It did not before this slice.
+- [ ] Look at the repository panel to the left. Its branch line, its group headers and
+      its paths all start on **the same edge as the `Repository` label** above them, and
+      an unmerged file is marked `!` where an untracked one is `?` — both were `U`.
+
+## 10l. Plan, History and the project's instructions, where the labels are read
+
+Spec 20.10.5 restyled `PlanSurface`, `HistorySurface` and `ProjectInstructions`, which
+between them hold eleven of the forty-one `.label` call sites — so this is the slice
+where spec 20.6's move of that rule to 10.5px uppercase mono is judged at real strings.
+`design/columns.test.ts` measures every literal label against the narrowest panel header
+the product can produce and `components/plan-history.dom.test.tsx` mounts all three under
+both chromes, but neither renders anything: *"a tracked capital label at 10.5px is still
+readable"* is a question only a screen answers. These are the boxes until spec 22's
+baselines exist.
+
+- [ ] Open History and read the section labels down the surface — `COMMANDS`, `ABOUT
+      THESE RESULTS`, `SLOWEST HERE`. Each one **reads as a name at a glance** rather
+      than as something to be spelled out. Two labels in this slice's surfaces were
+      sentences and are now `RETENTION` and `MCP SERVERS`; if a new one takes more than
+      about twenty-seven characters it has stopped being a label.
+- [ ] With commands running in two panes, watch History's header while one of them
+      finishes. The counts **change without the line reflowing** — `3 blocks · 2
+      running` becoming `4 blocks · 1 running` moves no character sideways.
+- [ ] Look at the five facts in History's right column under **both chromes**. The keys
+      sit in one column, the numbers start on one edge, and the amber on `Failures` and
+      `Truncated` is **visible against the panel** rather than the same grey as the
+      three facts above it.
+- [ ] Open a Plan with more than nine steps. The **step numbers are right-aligned in one
+      column** and every description starts on the same edge, including step 10.
+- [ ] Zoom the terminal font up several times (`⌘=`) and go back to the Plan. The raw
+      plan under *As the agent wrote it* **stays the size it was**. It used to be sized
+      by the terminal's own preference, so zooming a pane resized an agent's prose in a
+      chrome panel.
+- [ ] Trigger the other rendering of that text: a Thread whose plan is a paragraph rather
+      than a list. The plan appears in the list column **in the same face and the same
+      slab** as the detail column's copy. It used to be a bare `<pre>`, which the webview
+      draws in its own default fixed font at its own default fixed size.
+- [ ] Settings → Agents → *What this project already tells agents*. The filenames all
+      start on **the same edge as the `INSTRUCTIONS IN FORCE` label** above them, and
+      their descriptions start on one edge too, including the row that says `Copilot
+      instructions`.
+- [ ] Change the terminal font to the widest face in the picker and look at that list
+      again. The filenames are drawn in it — they are machine text — and **no row's
+      description has moved**.
+
+## 10m. Settings, which is the largest surface and the last one restyled
+
+Spec 20.10.6 is the last slice of the design pass. `settings.chrome.dom.test.tsx` reads
+the rail, the framed lists and the choice rows back through the shipped stylesheet, and
+`design/columns.test.ts` measures the eleven fixed widths this panel reserves — but jsdom
+performs no layout, so everything below is a question a screen answers and nothing else.
+
+- [ ] Open Settings under **Paper** and walk the rail with the arrow keys or the mouse.
+      The current section is marked by a **teal edge on its left and a heavier label**,
+      and the row it marks does not sink into the rail. It used to be filled with
+      `--raised`, which under Paper is darker than the card the rail sits on.
+- [ ] Walk it again under **Graphite** and confirm nothing moves sideways as the
+      selection travels: the 2px mark is reserved on every item, so the labels stay on
+      one edge.
+- [ ] Look at any framed list — the keybinding editor, the shells, the macOS rows. There
+      is a rule **between** rows and **none under the last one**, and the frame's corner
+      is the same one the permission card in the inspector uses rather than a button's.
+- [ ] Settings → Shell integration → *Aliases and functions*, on a machine with a lot of
+      aliases. That list and the audit log under Tervin Rules have **no rules between
+      their rows** — they are read as a block — while every other list in the dialog has
+      them. Judge whether the distinction reads as deliberate.
+- [ ] Settings → Tervin Rules → *Audit log*, on a machine set to a **12-hour clock**.
+      Every timestamp fits its column and none of them paints across the actor beside it.
+      This is the case the column was too narrow for; if a locale produces something
+      longer still, it ellipsises and the whole stamp is in the row's tooltip.
+- [ ] Same list, with a Thread from an ACP agent in it: the actor column holds
+      `claude-code-acp` whole.
+- [ ] Appearance → the palette grid. Every card's colour strip is **one size with one
+      corner**, and each chip has a faint edge against the well — including a palette
+      whose `ansi black` is the well itself, where the edge is the only thing drawing it.
+      Compare with the sixteen-slot strip in the palette editor: the two are the same
+      chip.
+- [ ] Appearance → *Terminal font*. The specimen is a slab of the **well** — dark under
+      both chromes — and its corner is the well's rather than a button's; the ligature
+      preview four fields down is **chrome** material, because it previews Tervin's own
+      monospaced text rather than the terminal's.
+- [ ] Terminal profiles, on a profile with a palette and a font set. The detail line
+      under the row starts **under the profile's name**, clear of the radio button. This
+      is the one indent in the panel that is a number rather than a sum: a native radio's
+      box is drawn by the platform and nothing in the stylesheet can read its width.
+- [ ] Look at any checkbox or radio in this dialog closely, under both chromes. The
+      element rule for `input` gives every field a 1px border, a `--bg` fill, a 5px
+      corner and 10/12 of padding, and checkboxes and radios are not excluded from it.
+      **Whether the shipped WebKit applies any of that to a native checkbox has never
+      been checked**, and it was not changed here — a fix would either be a no-op or
+      would move every checkbox in the product, and nothing available in this repository
+      can tell which. Record what you see.
+- [ ] Settings → macOS, and Settings → About. The section's own heading is **larger than
+      the group names under it**. It used to be smaller, which read as the groups being
+      the headings and the section being a caption.
+
+## 10n. A profile with nothing in it, which is the state no test starts from
+
+Spec 20.13. `components/empty.dom.test.tsx` enumerates every empty state in the product,
+mounts twelve of the surfaces with nothing in them, and reads the offered chord back out
+of the rendered key cap — so what is left below is what a *fresh profile* looks like end
+to end, which nothing in this repository can assemble.
+
+Start from a profile Tervin has never opened: move `~/Library/Application Support/tervin`
+aside, keep it, and put it back afterwards. This is the only way to reach first run and
+the empty product at the same time.
+
+- [ ] Press **Skip setup** on the first screen. What is behind it is a terminal with a
+      shell at a prompt, and the keyboard hint bar under it names a next action. Nothing
+      else on screen is blank or unlabelled.
+- [ ] Close that pane with ⌘W. The window says **"No panes open. ⌘T opens a shell."** and
+      the chord in it is the one your keymap actually holds — rebind New pane in
+      Settings → Keyboard, close every pane again, and confirm the sentence moved with
+      it.
+- [ ] Walk ⌘1 to ⌘5 on the empty profile. Every one of the five surfaces says what would
+      appear on it and how to make it appear, and **no two of them are the same sentence
+      about the same thing**. History is the one worth looking at twice: its list and its
+      summary are both empty, and only the list offers a way in.
+- [ ] ⌘R, ⌘J and ⇧⌘H on the empty profile — command history, the directory picker, paste
+      history. Each says what fills it and offers **Esc**, which is the way back to the
+      pane rather than a way to open one. Judge whether that reads as useful or as a
+      shrug; it is the one route in the set where reasonable people could disagree.
+- [ ] ⇧⌘O for Connections, on this machine. **Shells** and **SSH hosts** have rows; to
+      see what they say when they do not, rename `~/.ssh/config` aside for a moment. The
+      SSH group should say what a `Host` stanza looks like and point at **Rescan** — and
+      the group heading above it should *not* also report that the list is empty.
+- [ ] Settings → Tervin Rules → *Audit log* on the fresh profile. It says what writes an
+      entry, not just that there are none.
+- [ ] Open the Notebooks panel on a project with no `.tervin/`. It names **New notebook**
+      below it, and that button is there. Then Workflows, on the same project: it names
+      the directory and offers no control at all, because Tervin does not write
+      `.tervin/`. Judge whether the difference between those two reads as deliberate — it
+      is, and it is the one place in the product where two empty states side by side
+      answer the same question differently on purpose.
+- [ ] Under **Paper**, look at any `.empty-row` — the Settings lists, the Connections
+      groups. The sentence sits at the row inset rather than in 26px of air, and it is
+      the same grey as the full-surface empty states. Two greys here would read as two
+      different kinds of statement.
+
+## 10o. The whole document without a mouse
+
+Spec 20.12's fifth acceptance criterion is *"every workflow in `docs/MANUAL-TEST.md`
+completes without a mouse"*, and this section is the record of what was checked, by what
+means, and what is still open.
+
+**What was done, stated plainly: a static reachability walk, not a run.** Nobody drove
+the app. What was walked is this document's 669 boxes against `ui/src/lib/keymap.ts`,
+`ACTION_STATUS` and the components each box names — every step that names a pointer verb
+(*click*, *double-click*, *right-click*, *drag*, *hover*) was traced to the control it
+means and that control was checked for a keyboard route. That is evidence about routes.
+It is not evidence that the routes work in the shipped WebView, and the boxes below are
+the part only a person at a keyboard can close.
+
+`components/accessibility.dom.test.tsx` covers the half that is mechanical: every control
+in the four zones and in all eighteen overlays answers to a name, the approval sheet's
+tab order reaches its decisions and Tab does not walk out of it into the terminal, and
+`design/contrast.test.ts` measures every text colour the chrome draws. None of that is
+repeated here.
+
+**One control in the product has no keyboard route at all**, and it is written down
+rather than quietly left in the walk:
+
+- **Renaming a tab is double-click only.** `App.tsx` holds the rename in `TabStrip`'s own
+  React state — deliberately, so an abandoned rename leaves nothing behind — and
+  `renameTab` has exactly one call site, reached by `onDoubleClick`. There is no chord in
+  the bindings table, no `ACTION_STATUS` entry and no command-palette route. §1's box
+  ("Double-click that tab, type `deploy`…") therefore cannot be completed from the
+  keyboard. Closing it means either a bindable action, which needs the rename lifted
+  somewhere a global handler can reach, or a palette command; both are a change to the
+  keymap, which is a different concern from this pass and is named here so it is not
+  rediscovered.
+
+Everything else that reads as pointer-only has a route, and these are the ones worth
+confirming by hand because the route is not the obvious one:
+
+- [ ] **Close a background tab without the mouse.** §1 says to hover a tab and press its
+      `✕`. ⌘⇧W closes the *active* tab, so the keyboard route is to reach the tab first —
+      ⌃Tab, or ⌘1…⌘9 — and then close it. Confirm both halves, and that the workspace
+      lands where you expect afterwards.
+- [ ] **Reorder tabs without dragging.** §1 says to drag the first tab past the second.
+      ⌘⌥← and ⌘⌥→ move the selected tab and keep the selection on it, so three presses
+      move one tab three places. Confirm the drag and the chord end in the same order.
+- [ ] **Select a range of Block output lines from the keyboard.** §2 says to click a line
+      number and then shift-click one three below. The gutter is a real `<button>` with
+      `aria-label="Line 42"` and `aria-pressed`, so it is Tab-reachable — and the range
+      half depends on the shipped WebView reporting `shiftKey` on a keyboard-generated
+      click. Tab to a line number, press Return, Tab down three, press **⇧Return**. If
+      the range does not take, the annotation range is pointer-only and this box is the
+      place that says so.
+- [ ] **The pane's context menu.** §1 says to right-click inside a pane, as does §10c.
+      `TerminalPane` binds `onContextMenu` and nothing else; macOS keyboards have no menu
+      key, so on this platform the menu itself is pointer-only. What matters is whether
+      anything is *only* in it: walk every entry and confirm each has a chord or a
+      control elsewhere — Copy and Paste do, Clear does, Select all does. If one does
+      not, name it here.
+- [ ] **Option-click a path in output.** §1 asks for Option-click on
+      `see src/main.rs:42:8`. There is no keyboard equivalent for picking a path out of
+      the grid. Confirm the same file is reachable another way — ⌘P-style file search,
+      or the Review surface — so the *workflow* completes even though the gesture does
+      not.
+- [ ] **Walk the whole of §1 to §10 on the keyboard alone**, with the mouse physically
+      unplugged rather than merely unused. That is the criterion as written, and it is the
+      only way to find the step nobody thought to look at: an overlay that opens with
+      focus nowhere, a list that scrolls but does not move its selection, a dialog whose
+      Escape is swallowed. Record what you find here, box by box, rather than in a
+      session that ends.
+- [ ] **Tab through each of the eighteen overlays with VoiceOver on.** The automated
+      sweep proves every control has a *name*; it cannot hear the order they are read in,
+      and it cannot tell you whether the first Tab after opening lands somewhere useful.
+
+## 10p. The two colours the measurement says are not readable
+
+`design/contrast.test.ts` measures every colour `base.css` draws text in, against every
+surface either chrome paints, at the size the stylesheet draws it. Sixteen pairs fall
+below the 4.5:1 that WCAG 1.4.3 requires — no rung on Tervin's type scale reaches the
+large-text allowance, so 4.5 is the bar everywhere — and this pass **reported them rather
+than re-picking a chrome colour**, for the reasons written at the top of that file's last
+block. Two are worth a person's eye before anybody decides.
+
+- [ ] **The waiting chip under Paper.** Put an agent into `waiting_for_permission` and
+      switch to the Paper chrome. `.chip-waiting` draws `--tervin-amber` (`#B98A3A`) on
+      the top bar, which measures **2.56:1** against the raised surface — below AA and
+      below AA *large*. Under Graphite the same rule measures 8.29. Look at it in daylight
+      and on a laptop screen, not on a calibrated display, and judge whether the one
+      control in the product whose job is to be noticed is noticeable. The same token
+      draws `.chip-amber` and `.tone-amber`, so whatever is decided moves those too.
+- [ ] **Timestamps and key caps, under both chromes.** `--tervin-dim` measures 2.63–2.98:1
+      on every surface either chrome paints, and `kbd` and `.nav-badge` draw it at 10.5px,
+      the floor. It is the only colour that fails under Graphite as well as Paper, so this
+      is a third grey chosen to recede rather than a light-chrome problem. Read a
+      timestamp in the status rail and a key cap in the hint bar at arm's length under
+      each chrome before deciding whether the grey moves or the rule bends.
+- [ ] **The section label at 10.5px on the raised surface.** `.label` is `--tervin-muted`
+      at the type floor, and under Paper it measures **4.58:1** — it clears AA by eight
+      hundredths, which is about two 8-bit steps of lightness. It is the narrowest pair in
+      the product that passes. Open Settings under Paper, where the rail is the raised
+      surface and every group is named by one of these, and confirm the labels read as
+      headings rather than as grey noise.
+
+## 10q. Density at 720, 1440 and 2560, recorded per surface
+
+Spec 20.14 is a verification slice: 720 is the `minWidth` in `tauri.conf.json`, 1440 is
+what the window opens at and roughly a 13" laptop, 2560 is a 27" display. It is worth
+doing at all because spec 20.6 was the first pass in a face this repository actually
+bundles — every threshold in the app was set against `system-ui`, which was never
+installed, so none of them had been checked against what draws.
+
+*Largely automated, in two lanes that answer different questions.*
+`ui/src/app.density.dom.test.tsx` mounts every surface at all three widths under both
+chromes with a busy workspace behind it — an agent waiting, one running, a dirty
+repository, a background task — and asserts what is declared: that nothing inside zone 2
+asks for a box wider than the window, that each surface still draws its own content at
+720 and offers the button that brings its collapsed column back, that no surface caps its
+own width at 2560, and that every dialog's width is written `min(Npx, Xvw)`. The last
+four sections of `ui/src/design/columns.test.ts` do the arithmetic the DOM lane cannot:
+they measure the top bar, the status rail and the key hint budget in IBM Plex Sans
+against 720, and derive the terminal well's column count from the tokens.
+
+**Three things were found and changed**, all in the top bar and the status rail, and each
+is a box below because a jsdom tree cannot show a pixel:
+
+1. The identity button was `flex: 0 0 auto` through `.btn` while carrying a `minWidth: 0`
+   that could therefore never fire — a `.btn` refuses to shrink, so the `minWidth` had
+   nothing to act on. Its project name sat at its 170px cap and its branch at its 130
+   whatever the window was, and the bar's rigid content measured **895.80px into the
+   626px** a 720px window leaves it. It is `flex: 0 1 auto` now, and with the two spans
+   elided the bar's floor measures **595.80px**.
+2. The waiting chip shortens to `3 waiting` below `NARROW`, and the `Search` button —
+   whose `onClick` is the identity button's own `setPalette(true)` — is absent there.
+3. The status rail's slots were bare `<span>`s in a fixed 26px row: they shrink to their
+   longest word and then **wrap**, and an ordinary running workspace measures past a
+   720px rail. Every slot truncates now, carries its whole value in a `title`, and the
+   rail contains its own overflow.
+
+**One failure is named and not fixed.** With nothing beside it a 720px window leaves the
+well **82 columns**, which is why 720 is the minimum. At 720 the file explorer takes it
+to **58** at the 180px floor its own clamp permits and **41** at the 320px it defaults
+to; a vertical tab strip takes it to **61**; the two together, **37**. Nothing
+collapses. `inspectorMinWidth` already counts both when it decides whether zone 4 fits,
+so the arithmetic exists — what does not exist is a force-collapse for the two controls
+themselves, because each would need the preference-preserving machinery
+`inspectorForceClosed` has and that is a feature rather than a measurement. The numbers
+are asserted in `design/columns.test.ts` in the direction they fail, so building the
+collapse turns that file red.
+
+Do these at each of the three widths unless a box says otherwise. Drag the window rather
+than reopening it: the initial read and the `resize` listener are two mechanisms.
+
+- [ ] **The top bar, with an agent waiting.** Put a Thread into
+      `waiting_for_permission` in a project with uncommitted changes, and drag to 720.
+      The identity elides its project and branch to an ellipsis; the chip reads
+      `1 waiting`; the `Search` button is gone; the nav's five labels, the agent profile
+      and **Settings** are all still on screen and none of them is clipped at the right
+      edge. Widen back past 860: the chip says the sentence again and `Search` returns.
+- [ ] **The identity's tooltip still has the whole path.** At 720 hover it: the project
+      root, the branch and the changed-file count are all there. An ellipsis is only fair
+      where the value is reachable.
+- [ ] **The status rail is exactly one line at 720.** With that same workspace, and a
+      Thread that has reported a model, count the slots: shell and directory, the branch,
+      the agent counts, a background task, the disclosure level, the mode, the model, the
+      Thread's state, and the cost. Each ellipsizes; **none wraps**, and no text is drawn
+      above or below the rail's own band. This is the box the change exists for — before
+      it, the overflow was painted over the terminal.
+- [ ] **Every rail slot has a tooltip.** Hover each one at 720 and confirm the full value
+      appears. `waiting for approval · observed` and a model id are the two that get cut
+      first.
+- [ ] **The key hint bar names at least one binding at 720** and says how many it left
+      out. It clips rather than wrapping, so if you ever see a hint cut mid-word the
+      per-hint estimate has gone the wrong way.
+- [ ] **Each surface, at 720.** Terminal, Plan, Agents, Review, History in turn. Each one
+      shows its own content and, where its supporting column has collapsed, a button
+      named for the column — Steps, Threads, Repository, History. Press it: the column
+      arrives whole, and `Back` returns you. Plan with no proposed plan is the one that
+      draws a single column at every width, because there is nothing to put beside the
+      sentence saying so.
+- [ ] **Review at 720 docks its tree above the diff** rather than beside it, which is
+      20.10.4's `--review-dock-h`. A 236px tree inside a 720px window is the two-column
+      compromise the rule exists to refuse.
+- [ ] **The whole walk again under the other chrome.** The automated lane proves the
+      markup is identical at all three widths; what it cannot prove is that a Paper
+      surface at 720 is still legible when everything on it is elided.
+- [ ] **2560, on every surface.** Nothing is centred in a column with bands of empty
+      background beside it. The diff, the Thread timeline and the Block list all take the
+      width. This is the *sparse* half of the criterion and it is the half no test can
+      answer: an event row 2100px wide is a different complaint from an empty band, and
+      only an eye can say which one is on screen.
+- [ ] **2560, with the inspector open.** Zone 4 stays 330px and the terminal takes the
+      rest — about 260 columns. A column that grew with the window would be spending a
+      27" display on a permission card.
+- [ ] **2560, an overlay.** Settings, the palette and the keyboard reference all stay at
+      their capped widths and centre. That is deliberate and is not sparseness: a 2560px
+      dialog is a line of text nobody can track back to the next line.
+- [ ] **The named failure, seen once.** At 720 on the Terminal surface, switch the file
+      explorer on in Settings → Appearance and run `git log --oneline -20`. Lines wrap.
+      Repeat with **Tab bar position: left**. Neither collapses and neither says why —
+      this is the recorded gap above, and the box exists so that whoever builds the
+      collapse knows what it looks like first.
 
 ## 11. Before distributing
 

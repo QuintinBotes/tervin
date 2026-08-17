@@ -139,34 +139,26 @@ export function KeyReference() {
 
   return (
     <div
+      className="overlay-scrim"
       role="dialog"
       aria-modal="true"
       aria-label="Keyboard reference"
       data-testid="key-reference"
       onClick={() => s.setReference(false)}
       style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb, var(--tervin-bg) 70%, transparent)",
         display: "grid",
         placeItems: "center",
         padding: "var(--sp-6)",
         // Above the palette, which is what opens it: 200 there, and a sheet drawn
-        // under the surface that launched it would be invisible.
+        // under the surface that launched it would be invisible. `.overlay-scrim`
+        // sets 100 as the floor; an inline value is how a dialog rises above another.
         zIndex: 210,
       }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="col"
-        style={{
-          width: "min(720px, 96vw)",
-          height: "min(660px, 88vh)",
-          background: "var(--tervin-panel)",
-          border: "1px solid var(--tervin-line)",
-          borderRadius: "var(--radius-lg)",
-          overflow: "hidden",
-        }}
+        className="overlay-surface col"
+        style={{ width: "min(720px, 96vw)", height: "min(660px, 88vh)" }}
       >
         <div
           className="row"
@@ -256,7 +248,7 @@ export function KeyReference() {
                           alignItems: "flex-start",
                         }}
                       >
-                        <div className="col grow" style={{ gap: 2, minWidth: 0 }}>
+                        <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
                           <span
                             style={{
                               // Dimmed rather than hidden. The row is still the answer

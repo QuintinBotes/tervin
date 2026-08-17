@@ -136,6 +136,7 @@ export function ApprovalSheet() {
   return (
     <div
       ref={dialogRef}
+      className="overlay-scrim"
       role="dialog"
       aria-modal="true"
       // What is being asked and why, read on arrival rather than found by walking the
@@ -149,24 +150,23 @@ export function ApprovalSheet() {
       // order, so Tab still walks the real controls.
       tabIndex={-1}
       onKeyDown={containTab}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb, var(--tervin-bg) 72%, transparent)",
-        display: "grid",
-        placeItems: "center",
-        padding: "var(--sp-6)",
-        zIndex: 100,
-      }}
+      style={{ display: "grid", placeItems: "center", padding: "var(--sp-6)", zIndex: 100 }}
     >
       <div
-        className="col"
+        className="overlay-surface col"
         style={{
           width: "min(620px, 100%)",
-          background: "var(--tervin-raised)",
-          border: `1px solid var(--tervin-${tone === "muted" ? "line" : tone})`,
-          borderRadius: "var(--radius-lg)",
+          // The one overlay in the product that moves its edge, and only its edge: the
+          // risk level is what a reader has to take in before the command, so the card
+          // is outlined in the state colour rather than carrying a badge for it. `.chip`
+          // and `.dot` below say the same thing in a word, per the state-word rule —
+          // this is reinforcement, not the only place the level is written.
+          borderColor: tone === "muted" ? undefined : `var(--tervin-${tone})`,
           maxHeight: "80vh",
+          // Overrides `.overlay-surface`'s `hidden`: this sheet has no inner scroll
+          // container, so the card itself is what scrolls when a request carries a long
+          // command and every reason behind it. `border-radius` still clips a scroll
+          // box, so the corner is unaffected.
           overflow: "auto",
         }}
       >
@@ -179,7 +179,7 @@ export function ApprovalSheet() {
           }}
         >
           <span className={`dot dot-${tone}`} />
-          <strong id="approval-heading" style={{ fontSize: "var(--text-title)" }}>
+          <strong id="approval-heading" className="title">
             {request.interceptable ? "Approval required" : "Action observed"}
           </strong>
           <div className="grow" />
@@ -204,11 +204,32 @@ export function ApprovalSheet() {
             style={{ width: "100%", marginTop: "var(--sp-1)", resize: "vertical" }}
           />
 
-          <div className="row meta" style={{ gap: "var(--sp-4)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
-            <span title="Working directory">{request.cwd}</span>
-            <span title="Host">{request.host}</span>
-            <span title="Who requested this">{request.actor}</span>
-          </div>
+          {/*
+            Where it will run, and who asked. A `.fact-list` — spec 20.9's two-column
+            definition row at the one pinned key width — rather than the three bare
+            spans this was, which carried their labels only in a `title`.
+
+            A tooltip is not a label. `docs/INDICATION.md` §5 already records that
+            nobody has checked whether the shipped webview opens one at all, and these
+            three strings are the ones that decide whether an approval is about *this*
+            machine and *this* directory. A path with no word in front of it is a path
+            somebody reads as the project they are in, which is exactly the mistake a
+            gate exists to prevent.
+          */}
+          <dl className="fact-list" style={{ marginTop: "var(--sp-3)" }}>
+            <div>
+              <dt>Working directory</dt>
+              <dd className="mono selectable">{request.cwd}</dd>
+            </div>
+            <div>
+              <dt>Host</dt>
+              <dd className="mono selectable">{request.host}</dd>
+            </div>
+            <div>
+              <dt>Requested by</dt>
+              <dd className="selectable">{request.actor}</dd>
+            </div>
+          </dl>
 
           {/* Why it is being asked about. */}
           <Section title="Why you are being asked">
@@ -291,7 +312,11 @@ export function ApprovalSheet() {
           )}
         </div>
 
-        {/* Decisions. */}
+        {/* Decisions, at spec 20.9's dialog-footer rung: 30px and radius 6, the only
+            place in the product either applies. `.btn-lg` on the decisions and not on
+            "Answer in the inspector" below, which is deliberately not one — it is the
+            control that says nothing has been decided, and sizing it with the answers
+            would put it in the row of things that end this question. */}
         <div
           className="row"
           style={{
@@ -302,7 +327,7 @@ export function ApprovalSheet() {
           }}
         >
           <button
-            className="btn btn-danger"
+            className="btn btn-lg btn-danger"
             disabled={busy}
             onClick={() => void resolve({ outcome: "deny", reason: "Denied by the user." })}
           >
@@ -359,7 +384,7 @@ export function ApprovalSheet() {
 
           {edited !== null && edited !== request.action ? (
             <button
-              className="btn btn-primary"
+              className="btn btn-lg btn-primary"
               disabled={busy}
               title="The edited command is re-checked against Tervin Rules before it runs"
               onClick={() => void resolve({ outcome: "edit_and_run", command: edited })}
@@ -370,7 +395,7 @@ export function ApprovalSheet() {
             <>
               {request.available_scopes.some((sc) => sc.scope === "task") && (
                 <button
-                  className="btn"
+                  className="btn btn-lg"
                   disabled={busy}
                   onClick={() => {
                     const scope = request.available_scopes.find((sc) => sc.scope === "task");
@@ -381,7 +406,7 @@ export function ApprovalSheet() {
                 </button>
               )}
               <button
-                className="btn"
+                className="btn btn-lg"
                 data-testid="approval-approve-workspace"
                 disabled={busy}
                 title="Applies to this exact action only, not to similar ones"
@@ -390,7 +415,7 @@ export function ApprovalSheet() {
                 Approve for this workspace
               </button>
               <button
-                className="btn btn-primary"
+                className="btn btn-lg btn-primary"
                 disabled={busy}
                 onClick={() => void resolve({ outcome: "approve", scope: { scope: "once" } })}
               >

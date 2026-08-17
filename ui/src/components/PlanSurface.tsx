@@ -22,6 +22,7 @@ import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { threadStatus } from "../lib/threadstate";
 import { TwoColumn } from "../App";
+import { Shortcut } from "./Shortcut";
 
 interface Step {
   /** Index in the plan as the agent stated it. */
@@ -30,6 +31,61 @@ interface Step {
   touches: string[];
   skipped: boolean;
 }
+
+/**
+ * The step ordinal's column: a floor rather than a fixed width, and in the interface
+ * face rather than the terminal's.
+ *
+ * It was `width: 18` on a `.mono` span, which is two things spec 20.10.3 refuses in one
+ * declaration. `.mono` is `--font-mono` — the *terminal's* face, which a user picks in
+ * Settings — so no measurement of a bundled file says whether the number fits; and a
+ * fixed width with no `overflow` rule does not clip, it paints the overflow across
+ * whatever is beside it. Three digits in the widest face the picker offers is over 24px,
+ * so a plan with a hundred steps drew its ordinal into the row's own left border.
+ *
+ * A floor cannot clip, which is why this is `minWidth` and not `width`: a four-digit
+ * ordinal widens its row instead of overrunning it. What the number buys is alignment —
+ * every ordinal Tervin can draw for a plan a person would review fits inside it, so the
+ * descriptions all start on one edge. `design/columns.test.ts` measures three digits at
+ * `--text-meta` in the bundled Plex Sans against it.
+ */
+const STEP_COLUMN = 22;
+
+/**
+ * The plan exactly as the agent wrote it, at the one treatment this surface gives it.
+ *
+ * Drawn twice — in the list when the parser recognised no steps, and in the detail
+ * column beside a step it did — and the two had drifted into two different things. The
+ * detail one was a slab at `--radius-control`, which is a *button's* corner on a block
+ * of text: the rung-by-proximity mistake spec 20.10.3 corrected on `.permission-card`,
+ * and the product's other four quoted blocks (`MarkdownView`, `SavedCommands`, the
+ * Notebook) are all at `--radius-md`, the inner-card rung. The list one wore no class at
+ * all, so it inherited nothing: a bare `<pre>` matches the `monospace` generic exactly,
+ * which makes a WebView fall back to *its* default fixed font at *its* default fixed
+ * size rather than to anything in this design system. It was the only `<pre>` in the
+ * product without `.mono` on it, and the one string in this surface drawn in a face
+ * nobody chose.
+ *
+ * `--text-body` and not `--font-mono-size`. The detail block read the latter, which is
+ * the terminal's own size — `⌘=` moves it between 9 and 32 — so zooming a terminal pane
+ * resized an agent's prose in a chrome panel. That coupling is right for captured output
+ * (`BlocksPanel`) and for a command echoed back to you (`TerminalPane`); a plan is
+ * neither. It is the same defect spec 20.10.4 took off the diff's sign column.
+ *
+ * Colour stays at the call site: in the list this is the plan itself and in the detail
+ * column it is a reference beside the step, and a rule cannot carry a value that changes
+ * with the role.
+ */
+const RAW_PLAN: React.CSSProperties = {
+  margin: 0,
+  padding: "var(--sp-4)",
+  background: "var(--tervin-bg)",
+  border: "1px solid var(--tervin-line)",
+  borderRadius: "var(--radius-md)",
+  fontSize: "var(--text-body)",
+  whiteSpace: "pre-wrap",
+  wordBreak: "break-word",
+};
 
 export function PlanSurface({ narrow }: { narrow: boolean }) {
   const s = useWorkspace();
@@ -82,9 +138,10 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
   if (!thread) {
     return (
       <div className="empty">
-        No Thread selected. Start one on the Agents surface; when the agent proposes
-        a plan it appears here, with every step and the files it expects to touch,
-        before anything is written.
+        No Thread selected.{" "}
+        <Shortcut action="surface.agents" otherwise="The surface switcher above" /> opens
+        Agents, where a Thread starts; when the agent proposes a plan it appears here,
+        with every step and the files it expects to touch, before anything is written.
       </div>
     );
   }
@@ -102,8 +159,10 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
             This runtime supports plan mode, but a plan only appears if the Thread
             was <strong>started</strong> in it: an agent proposes one by calling
             `ExitPlanMode`, and it only does that when planning was the mode it
-            began with. Switching mode now will not produce one. Start a new Thread
-            with <strong>Start mode: Plan</strong> in the composer.
+            began with. Switching mode now will not produce one.{" "}
+            <Shortcut action="thread.new" otherwise="New Thread on the Agents surface" />{" "}
+            starts one; set <strong>Start mode: Plan</strong> in the composer before
+            sending it.
           </>
         ) : (
           <>
@@ -253,10 +312,9 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                   This plan is not written as a list, so there are no steps to
                   reorder. It is shown as the agent wrote it.
                 </span>
-                <pre
-                  className="selectable"
-                  style={{ whiteSpace: "pre-wrap", margin: 0, textWrap: "pretty" }}
-                >
+                {/* No colour override: here the raw text is the plan rather than a
+                    reference beside one, so it reads at the body ink. */}
+                <pre className="mono selectable" style={RAW_PLAN}>
                   {proposed.rawText}
                 </pre>
               </div>
@@ -282,16 +340,21 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                 }}
               >
                 <span
-                  className="mono dim tabular"
-                  style={{ width: 18, flex: "0 0 18px", textAlign: "right" }}
+                  className="meta dim tabular"
+                  style={{ minWidth: STEP_COLUMN, flex: "none", textAlign: "right" }}
                 >
                   {i + 1}
                 </span>
+                {/* The row is `flex-start`, so the marker is nudged onto the middle of
+                    the description's first line rather than its own: a 12.5px line box
+                    at the body's 1.45 is 18.1px, and a 6px dot centres 6.05px down. */}
                 <span
                   className={`dot ${step.skipped ? "dot-muted" : "dot-teal"}`}
-                  style={{ marginTop: 5 }}
+                  style={{ marginTop: "var(--sp-2)" }}
                 />
-                <span className="col grow" style={{ gap: 3 }}>
+                {/* --sp-1 rather than the scale's bottom rung: what is stacked here is a
+                    line of text over a row of 20px chips, not a label over its value. */}
+                <span className="col grow" style={{ gap: "var(--sp-1)" }}>
                   <span
                     style={{
                       fontSize: "var(--text-control)",
@@ -337,7 +400,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
             style={{
               flex: "none",
               padding: "var(--sp-4) var(--sp-6)",
-              borderTop: "1px solid var(--tervin-raised)",
+              borderTop: "1px solid var(--tervin-line)",
               gap: "var(--sp-2)",
               flexWrap: "wrap",
             }}
@@ -418,19 +481,11 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                     <div className="label" style={{ marginBottom: "var(--sp-2)" }}>
                       As the agent wrote it
                     </div>
+                    {/* Secondary here: the step beside it is what is being read, and
+                        this is the sentence it was parsed out of. */}
                     <pre
                       className="mono selectable"
-                      style={{
-                        margin: 0,
-                        padding: "var(--sp-4)",
-                        background: "var(--tervin-bg)",
-                        border: "1px solid var(--tervin-line)",
-                        borderRadius: "var(--radius-control)",
-                        fontSize: "var(--font-mono-size)",
-                        whiteSpace: "pre-wrap",
-                        wordBreak: "break-word",
-                        color: "var(--tervin-ink-2)",
-                      }}
+                      style={{ ...RAW_PLAN, color: "var(--tervin-ink-2)" }}
                     >
                       {proposed.rawText}
                     </pre>

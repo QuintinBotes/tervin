@@ -1,0 +1,338 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Every overlay, mounted, under both chromes.
+ *
+ * `design/overlays.test.ts` reads the sources and the stylesheet as text: it says no
+ * dialog *writes* a card of its own. That is the guard against the next one being
+ * written, and it is not the claim spec 20.10.1 exits on. This file is the other half —
+ * the dialogs are mounted, the shipped `base.css` is in the document, and the card is
+ * found by walking the scrim rather than by matching a string, so a dialog that wears
+ * `.overlay-surface` and then loses to something else in the cascade fails here.
+ *
+ * Two things are asserted per overlay and they fail differently. First, the card the
+ * scrim wraps reaches `.overlay-surface` for its fill, edge, corner and shadow — which
+ * is a claim about the cascade rather than about the class attribute, because an inline
+ * `background` beats a stylesheet rule and would show up here as the literal winning.
+ * Second, the markup under Paper is character-for-character the markup under Graphite,
+ * which is Paper Chrome's one rule: *a component never branches on theme, only tokens
+ * do.* Settings is the exception and it is covered rather than skipped — its Appearance
+ * section is the one surface whose subject is the chrome, so `components.dom.test.tsx`
+ * owns that comparison with the two excisions written out, and this file asserts the
+ * card and leaves the body to it.
+ *
+ * **What this cannot say.** jsdom lays nothing out and resolves no `var()`. So the
+ * computed values below are the unexpanded declarations — `var(--tervin-overlay)`, not
+ * a colour — and "the card lifts off the page under Paper" is a screenshot's job that
+ * spec 22 owns. What is proved is which declaration wins for each of the four
+ * properties, on every dialog the product opens, which is precisely the thing thirteen
+ * inline copies had made unknowable.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import * as api from "../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
+import { CHROMES, applyChrome } from "../design/themes";
+import { ApprovalSheet } from "./ApprovalSheet";
+import { CommandHistory } from "./CommandHistory";
+import { CommandPalette } from "./CommandPalette";
+import { DirectoryJump } from "./DirectoryJump";
+import { KeyReference } from "./KeyReference";
+import { PasteHistory } from "./PasteHistory";
+import { SavedCommands } from "./SavedCommands";
+import { SearchOverlay } from "./SearchOverlay";
+import { SettingsPanel } from "./SettingsPanel";
+import { UniversalSearch } from "./UniversalSearch";
+
+/**
+ * The shipped stylesheet, found from the working directory.
+ *
+ * The same two candidates `accessibility.dom.test.tsx` tries, and for the same reason:
+ * jsdom rewrites `import.meta.url`, and vitest's root is `ui/` while the command is
+ * normally run from the repository root.
+ */
+function baseCss(): string {
+  for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`base.css was not found from ${process.cwd()}`);
+}
+
+function thread(): ThreadView {
+  return {
+    id: "thr_overlay",
+    profileId: "profile_1",
+    runtimeId: "claude-code",
+    title: "Run the pending migration",
+    state: "waiting_for_permission",
+    events: [],
+    capabilities: { tier: "enhanced_cli" } as unknown as api.Capabilities,
+    permissions: null,
+    info: null,
+    paneId: null,
+  };
+}
+
+function request(): api.ApprovalRequest {
+  return {
+    id: "req-overlay",
+    action: "sqlx migrate run --database-url $DATABASE_URL",
+    kind: "command",
+    cwd: "/Users/dev/proj",
+    host: "local",
+    thread_id: "thr_overlay",
+    actor: "claude",
+    risk: {
+      level: "high",
+      categories: ["database_write"],
+      reasons: ["Alters a schema in a production database"],
+      side_effects: ["The schema is migrated forward"],
+      matched_rule: null,
+      enforceable: true,
+    },
+    reason: "Writes to a database named by an environment variable.",
+    interceptable: true,
+    created_at: "2026-01-01T00:00:00Z",
+    available_scopes: [{ scope: "once" }, { scope: "workspace" }],
+  };
+}
+
+/**
+ * Store state that puts every overlay here on screen at once.
+ *
+ * Deterministic in every field a rendering can reach — no `Date.now()`, no random id —
+ * because the second half of this file compares two renderings character by character.
+ */
+function seed(): void {
+  useWorkspace.setState({
+    surface: "terminal",
+    appearance: DEFAULT_APPEARANCE,
+    systemAppearance: null,
+    threads: { thr_overlay: thread() },
+    activeThreadId: "thr_overlay",
+    pendingApprovals: [request()],
+    deferredApprovalId: null,
+    inspectorOpen: false,
+    inspectorForceClosed: false,
+    inspectorPin: null,
+    paletteOpen: true,
+    settingsOpen: true,
+    tabs: [],
+    panes: {},
+    activeTabId: null,
+    blocks: [],
+    agents: null,
+    notices: [],
+    tasks: [],
+    environment: undefined,
+  });
+}
+
+beforeAll(() => {
+  // jsdom implements neither, and several of these keep a selected row in view.
+  // Stubbed rather than guarded in the components: both exist in every real browser and
+  // in the WebView Tervin ships, so a guard would be defensive code for a condition
+  // that cannot occur in production.
+  Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollTo = () => {};
+
+  const sheet = document.createElement("style");
+  sheet.textContent = baseCss();
+  document.head.append(sheet);
+});
+
+beforeEach(() => {
+  seed();
+  // The four vocabulary reads Universal Search fires on mount and the list Saved
+  // Commands loads. Stubbed because there is no Tauri host behind `invoke` here, not
+  // because the surface under test is being stood in for: every component below is the
+  // shipped module. Each already survives a rejection — that is asserted elsewhere —
+  // and an unhandled one here would be noise in a run about card geometry.
+  vi.spyOn(api, "blockBranchesAll").mockResolvedValue([]);
+  vi.spyOn(api, "blockAgentsAll").mockResolvedValue([]);
+  vi.spyOn(api, "blockHostsAll").mockResolvedValue([]);
+  vi.spyOn(api, "blockTagsAll").mockResolvedValue([]);
+  vi.spyOn(api, "savedCommands").mockResolvedValue([]);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  // The chrome is written on the document root, which outlives a `cleanup()`. Left
+  // behind, one test's chrome would decide what the next one renders into.
+  document.documentElement.removeAttribute("style");
+});
+
+/**
+ * Every dialog that opens over the scrim, as the element that draws it.
+ *
+ * `SearchOverlay` is in the list and has no scrim of its own: it is a find bar pinned
+ * inside a pane, so it *is* the card. It belongs here because it reads the same rule,
+ * and the walk below handles it by treating an element that is itself an
+ * `.overlay-surface` as its own card.
+ */
+const OVERLAYS: Array<[name: string, element: React.ReactNode]> = [
+  ["command palette", <CommandPalette key="p" onNewPane={() => {}} />],
+  ["approval sheet", <ApprovalSheet key="a" />],
+  ["settings", <SettingsPanel key="s" />],
+  ["saved commands", <SavedCommands key="v" />],
+  ["command history", <CommandHistory key="h" />],
+  ["directory jump", <DirectoryJump key="d" />],
+  ["paste history", <PasteHistory key="t" />],
+  ["universal search", <UniversalSearch key="u" />],
+  ["keyboard reference", <KeyReference key="k" />],
+  ["find in pane", <SearchOverlay key="f" paneId={null} />],
+];
+
+/** Mount one overlay with a chrome applied, exactly as `App` applies it. */
+function mount(element: React.ReactNode, chromeId: string) {
+  applyChrome(CHROMES.find((c) => c.id === chromeId)!);
+  useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, chromeId } });
+  return render(<>{element}</>);
+}
+
+/** The card a dialog draws: the box inside its scrim, or the box itself if it has none. */
+function card(container: HTMLElement): HTMLElement {
+  const scrim = container.querySelector(".overlay-scrim");
+  if (scrim === null) {
+    const own = container.querySelector(".overlay-surface");
+    if (own === null) throw new Error("the overlay drew neither a scrim nor a surface");
+    return own as HTMLElement;
+  }
+  const inner = scrim.firstElementChild;
+  if (inner === null) throw new Error("the overlay's scrim wrapped nothing");
+  return inner as HTMLElement;
+}
+
+/**
+ * The four properties `.overlay-surface` owns, as the cascade resolves them.
+ *
+ * Read back through `getComputedStyle` rather than off the class attribute, because
+ * the failure being guarded is not "the class went missing" — it is a card that wears
+ * the class and then beats it inline, which is what an ordinary-looking
+ * `style={{ background: "var(--tervin-panel)" }}` does. jsdom expands no `var()`, so
+ * these come back as the declarations themselves; the assertion is about which
+ * declaration won, which is the part a stylesheet audit cannot see.
+ *
+ * Read as shorthands and never as longhands, which is the same jsdom mechanic seen from
+ * the other side: a shorthand whose value contains `var()` cannot be split into its
+ * parts, so jsdom keeps it whole and leaves `border-top-left-radius` at its initial
+ * value. Asking for a longhand here would return `0` for a card with a perfectly good
+ * corner — a green test that measured nothing.
+ *
+ * **The border is deliberately not in this set, and the reason is a limit rather than a
+ * choice.** `border: 1px solid var(--tervin-line)` is a shorthand jsdom *does* try to
+ * expand, and the `var()` in the colour position makes every part of it invalid, so the
+ * declaration is dropped entirely — the element comes back at `medium none
+ * rgba(0,0,0,0)` whether the rule reached it or not. The edge is therefore asserted
+ * against the stylesheet in `design/overlays.test.ts`, and a card writing its own border
+ * inline is caught by that file's scan of the style objects, which sees the text rather
+ * than a parse of it. Written here rather than left as an absence in a list of four.
+ */
+function material(el: HTMLElement): Record<string, string> {
+  const style = getComputedStyle(el);
+  return {
+    background: style.getPropertyValue("background"),
+    radius: style.getPropertyValue("border-radius"),
+    shadow: style.getPropertyValue("box-shadow"),
+  };
+}
+
+describe("the card every dialog opens on", () => {
+  for (const chrome of CHROMES) {
+    for (const [name, element] of OVERLAYS) {
+      it(`draws_the_${name.replace(/ /g, "_")}_on_the_shared_surface_under_${chrome.id}`, () => {
+        const { container } = mount(element, chrome.id);
+        const box = card(container);
+
+        expect(
+          box.classList.contains("overlay-surface"),
+          `The ${name}'s card does not wear .overlay-surface, so its fill, edge, corner ` +
+            `and shadow are its own. Thirteen dialogs were written that way and the ` +
+            `shadow was on none of them.`,
+        ).toBe(true);
+
+        // The cascade, not the attribute. An inline copy of any of the four would show
+        // up here as a literal where a token belongs.
+        expect(material(box)).toEqual({
+          background: "var(--tervin-overlay)",
+          radius: "var(--radius-lg)",
+          shadow: "var(--shadow-overlay)",
+        });
+      });
+    }
+  }
+
+  it("keeps_the_approval_sheets_edge_the_only_thing_a_card_recolours", () => {
+    // The one permitted deviation, asserted as a deviation rather than excluded from
+    // the sweep. The risk level is what a reader takes in before the command, so the
+    // sheet outlines itself in the state colour — the *colour* of the pinned 1px edge,
+    // never its width, its corner or its shadow, all of which the assertions above
+    // have already held it to. The level is written in a word beside it either way.
+    const { container } = mount(<ApprovalSheet />, "graphite");
+    const box = card(container);
+    expect(box.style.borderColor).toBe("var(--tervin-amber)");
+    expect(box.style.background).toBe("");
+    expect(box.style.borderRadius).toBe("");
+    expect(box.style.boxShadow).toBe("");
+  });
+
+  it("scrolls_the_approval_sheet_at_the_card_because_it_has_no_inner_container", () => {
+    // `.overlay-surface` is `overflow: hidden`, which is right for every other dialog:
+    // each has an inner `.grow` that scrolls, and hiding at the card is what makes the
+    // 10px corner cut the list inside it. The sheet has no such child — a long command
+    // with every reason behind it grows the card — so it overrides to `auto` and the
+    // corner still clips, because a border radius clips a scroll box too. Written down
+    // because the override looks like drift and is the opposite of it.
+    const { container } = mount(<ApprovalSheet />, "graphite");
+    expect(card(container).style.overflow).toBe("auto");
+  });
+});
+
+describe("no overlay branches on which chrome is in force", () => {
+  for (const [name, element] of OVERLAYS) {
+    // Settings is the one surface whose *subject* is the chrome — the picker's pressed
+    // state and the terminal-palette previews both move with it, on purpose — so its
+    // body comparison lives in `components.dom.test.tsx`, which excises exactly those
+    // two regions and then asserts both are genuinely there and genuinely
+    // chrome-dependent. Comparing it here as well would either duplicate that argument
+    // or fail on it, and the card is already covered above.
+    if (name === "settings") continue;
+
+    it(`renders_the_${name.replace(/ /g, "_")}_identically_under_paper_and_graphite`, () => {
+      const graphite = mount(element, "graphite").container.innerHTML;
+      cleanup();
+      seed();
+      const paper = mount(element, "paper").container.innerHTML;
+
+      expect(
+        paper,
+        `The ${name} rendered differently under the two chromes. Paper Chrome's one ` +
+          `rule is that a component never branches on theme — only tokens do — because ` +
+          `a branch is what makes a screenshot under one chrome stop describing the ` +
+          `other.`,
+      ).toBe(graphite);
+    });
+  }
+});
+
+describe("a dialog's heading", () => {
+  for (const chrome of CHROMES) {
+    it(`sets_the_approval_sheets_heading_in_the_title_role_under_${chrome.id}`, () => {
+      // The role rather than a size: `.title` is 16px at 600 with -0.01em, and the
+      // three confirmations that used to write `fontSize: var(--text-subsection)` on a
+      // `<strong>` were drawing 14px at the user agent's 700 — a weight this product
+      // bundles no file for. Every dialog heading is now this one role.
+      const { container } = mount(<ApprovalSheet />, chrome.id);
+      const heading = container.querySelector("#approval-heading") as HTMLElement;
+      expect(heading.tagName).toBe("STRONG");
+      expect(heading.classList.contains("title")).toBe(true);
+      expect(heading.style.fontSize).toBe("");
+      expect(getComputedStyle(heading).getPropertyValue("font-weight")).toBe("600");
+    });
+  }
+});

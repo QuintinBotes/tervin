@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * What `applyTheme` actually writes, run against a real element.
+ * What `applyChrome` actually writes, run against a real element.
  *
  * The static audit in `tokens.test.ts` proves a name is defined somewhere. It cannot
  * prove the value is usable, and for a selection fill the two are different claims:
@@ -10,19 +10,21 @@
  * That was the state these overlays shipped in — the name was undefined, so the
  * declaration was dropped and only a 2px teal left border marked the selection.
  *
- * Every theme is checked rather than the default, because the derivation is what
- * varies: a theme that pins its own surfaces and one that leaves them to `color-mix`
- * reach the same tokens by different routes.
+ * Both chromes are checked rather than the default. Two is a small enough number that
+ * "the light one was never run" is an easy thing to leave behind, and Paper moves every
+ * one of these relationships in the opposite direction from Graphite: a raised surface
+ * gets *darker* rather than lighter, so a rule that happened to hold by arithmetic under
+ * one of them could fail under the other.
  */
 
 import { describe, expect, it } from "vitest";
-import { THEMES, applyTheme } from "./themes";
+import { CHROMES, applyChrome } from "./themes";
 
 describe("a selected row in an overlay list", () => {
-  for (const t of THEMES) {
-    it(`is filled with a colour distinct from the overlay behind it in ${t.name}`, () => {
+  for (const c of CHROMES) {
+    it(`is filled with a colour distinct from the overlay behind it in ${c.name}`, () => {
       const root = document.createElement("div");
-      applyTheme(t, root);
+      applyChrome(c, root);
 
       const fill = root.style.getPropertyValue("--tervin-hover");
       const behind = root.style.getPropertyValue("--tervin-panel");
@@ -31,7 +33,7 @@ describe("a selected row in an overlay list", () => {
       // `--tervin-panel` and the selected row with `--tervin-hover`. Equal values
       // would not be a broken token; they would be an invisible selection, which is
       // the defect this token was added to close.
-      expect(fill, "no theme may leave the selected row unfilled").not.toBe("");
+      expect(fill, "no chrome may leave the selected row unfilled").not.toBe("");
       expect(fill, "the selected row would vanish into the overlay body").not.toBe(behind);
     });
   }
@@ -40,11 +42,26 @@ describe("a selected row in an overlay list", () => {
     // `.segment[aria-selected="true"]` and `.btn:hover` are both `--tervin-raised`.
     // A selection fill of its own would make an overlay row the one selected thing
     // in the product that looks different from the rest.
-    const root = document.createElement("div");
-    applyTheme(THEMES[0]!, root);
+    for (const c of CHROMES) {
+      const root = document.createElement("div");
+      applyChrome(c, root);
 
-    expect(root.style.getPropertyValue("--tervin-hover")).toBe(
-      root.style.getPropertyValue("--tervin-raised"),
-    );
+      expect(root.style.getPropertyValue("--tervin-hover")).toBe(
+        root.style.getPropertyValue("--tervin-raised"),
+      );
+    }
+  });
+
+  it("answers a program's light or dark from the chrome and not from the well", () => {
+    // `colorScheme` and `data-appearance` are about the *window*: they decide what a
+    // native scrollbar and a `prefers-color-scheme` rule do, and both of those live in
+    // the chrome. The well's own light or dark is a different question with a different
+    // answer under Paper, and `wellIsDark` is what carries it — see `chrome.test.ts`.
+    for (const c of CHROMES) {
+      const root = document.createElement("div");
+      applyChrome(c, root);
+      expect(root.dataset.appearance).toBe(c.appearance);
+      expect(root.style.colorScheme).toBe(c.appearance);
+    }
   });
 });

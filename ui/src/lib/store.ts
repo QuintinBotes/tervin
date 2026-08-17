@@ -10,14 +10,20 @@
 import { create } from "zustand";
 import * as api from "./api";
 import {
-  DEFAULT_LIGHT_THEME_ID,
-  DEFAULT_THEME_ID,
-  findTheme,
-  registerCustomThemes,
-  themeExists,
+  DEFAULT_CHROME_ID,
+  DEFAULT_PALETTE_ID,
+  GRAPHITE_CHROME_ID,
+  PAPER_CHROME_ID,
+  RENAMED_PALETTES,
+  findChrome,
+  findPalette,
+  paletteExists,
+  registerCustomPalettes,
+  resolvePalette,
+  wellIsDark,
 } from "../design/themes";
-import type { Theme } from "../design/themes";
-import { themeFromImportedPalette, type ImportedPalette } from "../design/theme-file";
+import type { TerminalPalette } from "../design/themes";
+import { paletteFromImportedPalette, type ImportedPalette } from "../design/theme-file";
 import {
   closePane as closePaneNode,
   detachPane as detachPaneNode,
@@ -573,11 +579,15 @@ const CLIPBOARD_HOSTS_KEY = "clipboardAllowedHosts";
 const REMOTE_HOSTS_KEY = "remoteIntegrationHosts";
 
 /**
- * Settings key holding themes the user authored or imported, as a JSON array.
+ * Settings key holding palettes the user authored or imported, as a JSON array.
  *
  * Kept out of the `appearance` record on purpose. That record is a small set of
  * scalars rewritten whole on every font-size nudge; a list of full colour tables
- * rewritten with it would make a slider drag rewrite every theme the user owns.
+ * rewritten with it would make a slider drag rewrite every palette the user owns.
+ *
+ * Still spelled `customThemes` after spec 20.4 split the type. The row is a user's data
+ * and the split is not a reason to make them lose it — `registerCustomPalettes` brings a
+ * stored fused theme forward and says what it dropped.
  */
 const CUSTOM_THEMES_KEY = "customThemes";
 
@@ -795,6 +805,14 @@ export interface CompletionSubject {
 
 /** Typography and terminal behaviour, persisted to the workspace database. */
 export interface Appearance {
+  /**
+   * The terminal palette: the sixteen ANSI colours, the foreground and the cursor.
+   *
+   * Still called `themeId` because it is a persisted row and the ids in it are the ones
+   * it always held — the field names a `TerminalPalette` now, and no stored workspace
+   * has to be migrated for that to be true. Nothing here decides the chrome; that is
+   * `chromeId`, and the two never move together.
+   */
   themeId: string;
   fontFamily: string;
   fontSize: number;
@@ -951,10 +969,17 @@ export interface Appearance {
    * wearing the clothes of an observation.
    */
   themeSync: boolean;
-  /** The theme sync applies while the system is set to light. */
-  lightThemeId: string;
-  /** The theme sync applies while the system is set to dark. */
-  darkThemeId: string;
+  /**
+   * The chrome in force when sync is off, or when the system could not be read.
+   *
+   * There is no light/dark *pair* any more, and its absence is the point of spec 20.4
+   * rather than a simplification on the way past. The pair existed because a theme
+   * carried the terminal's sixteen colours as well as the chrome, so following the
+   * system meant repainting the prompt: a user whose room got dark watched powerlevel10k
+   * change colour. Chrome and palette are separate now, there is exactly one light
+   * chrome and one dark one, and sync moves the chrome alone.
+   */
+  chromeId: string;
 }
 
 /**
@@ -970,9 +995,9 @@ export interface Appearance {
 export type SystemAppearance = "light" | "dark" | "unreadable";
 
 /**
- * The theme actually in force: the user's, or the one the system chose for them.
+ * The chrome actually in force: the user's, or the one the system chose for them.
  *
- * A function of the record rather than a field on it, because `themeId` has to survive
+ * A function of the record rather than a field on it, because `chromeId` has to survive
  * sync being switched on and off. Storing the resolved id would overwrite the user's
  * choice the first time the OS was observed, and turning sync back off would restore
  * whatever the system happened to be set to that morning.
@@ -980,52 +1005,33 @@ export type SystemAppearance = "light" | "dark" | "unreadable";
  * An unobserved system — not asked yet, or unreadable — resolves to the manual choice.
  * That is what makes the toggle inert rather than wrong on a host that cannot answer.
  */
-export function activeThemeId(
+export function activeChromeId(
   appearance: Appearance,
   system: SystemAppearance | null,
 ): string {
-  if (!appearance.themeSync) return appearance.themeId;
-  if (system === "light") return appearance.lightThemeId;
-  if (system === "dark") return appearance.darkThemeId;
-  return appearance.themeId;
-}
-
-/**
- * The patch that puts `id` on screen.
- *
- * The inverse of {@link activeThemeId}, written directly beneath it so the two cannot
- * drift: whichever field that function reads is the field this one writes. Writing
- * `themeId` unconditionally is the mistake this exists to stop — with sync on, that
- * field is the one the workspace goes back to when sync is switched off, so a control
- * saying "apply" would store a choice nothing reads and leave the screen unchanged.
- *
- * Only the one field moves. The other half of the pair is the theme for the appearance
- * the system is *not* on, and nothing about applying a theme now says what should be
- * shown after the OS flips.
- */
-export function applyThemePatch(
-  appearance: Appearance,
-  system: SystemAppearance | null,
-  id: string,
-): Partial<Appearance> {
-  if (!appearance.themeSync) return { themeId: id };
-  if (system === "light") return { lightThemeId: id };
-  if (system === "dark") return { darkThemeId: id };
-  return { themeId: id };
+  if (!appearance.themeSync) return appearance.chromeId;
+  if (system === "light") return PAPER_CHROME_ID;
+  if (system === "dark") return GRAPHITE_CHROME_ID;
+  return appearance.chromeId;
 }
 
 /**
  * How one pane is drawn: the workspace's appearance, with a profile's overrides on top.
  *
  * A function over both records rather than fields copied onto the pane at launch, so a
- * pane with no overrides follows every workspace change — including the theme moving
- * under "follow the system" — while a pane that overrode the theme keeps its own.
+ * pane with no overrides follows every workspace change — including the chrome moving
+ * under "follow the system" — while a pane that overrode the palette keeps its own.
  *
- * The unknown-theme rule is the honest half. A profile can name a theme that is not
- * installed here: written on another machine, or the custom theme it named was deleted.
- * Falling through to `findTheme` would paint that pane in `tervin-dark`, which is a
- * third answer nobody chose; falling back to the workspace theme leaves the pane
- * looking like every other pane, which is the recoverable end of a missing theme.
+ * **The chrome is not overridable and that is deliberate.** A terminal profile can name
+ * a palette, because the sixteen colours are the profile's whole subject; it cannot name
+ * a chrome, because the chrome is the furniture around every pane at once and a single
+ * pane cannot repaint the window it is in.
+ *
+ * The unknown-palette rule is the honest half. A profile can name a palette that is not
+ * installed here: written on another machine, or the custom one it named was deleted.
+ * Falling through to `findPalette` would paint that pane in `tervin-dark`, which is a
+ * third answer nobody chose; falling back to the workspace palette leaves the pane
+ * looking like every other pane, which is the recoverable end of a missing palette.
  * Settings names the missing id beside the profile rather than leaving it to be
  * noticed.
  */
@@ -1033,10 +1039,14 @@ export function paneAppearance(
   appearance: Appearance,
   system: SystemAppearance | null,
   pane: Pick<Pane, "themeId" | "fontFamily" | "fontSize"> | undefined,
-): { themeId: string; fontFamily: string; fontSize: number } {
-  const workspace = activeThemeId(appearance, system);
+): { paletteId: string; chromeId: string; fontFamily: string; fontSize: number } {
   return {
-    themeId: pane?.themeId && themeExists(pane.themeId) ? pane.themeId : workspace,
+    // The pane field is still called `themeId`: it is a stored row, on a pane and on a
+    // terminal profile's `theme_id` column, and the ids in it did not change. Renaming
+    // the column would be a migration in Rust for a word.
+    paletteId:
+      pane?.themeId && paletteExists(pane.themeId) ? pane.themeId : appearance.themeId,
+    chromeId: activeChromeId(appearance, system),
     fontFamily: pane?.fontFamily || appearance.fontFamily,
     fontSize: pane?.fontSize ?? appearance.fontSize,
   };
@@ -1071,7 +1081,7 @@ export function clampPaneDim(value: number): number {
 }
 
 export const DEFAULT_APPEARANCE: Appearance = {
-  themeId: DEFAULT_THEME_ID,
+  themeId: DEFAULT_PALETTE_ID,
   // A Nerd Font first: powerlevel10k and starship prompts draw glyphs that only
   // exist in patched fonts, and falling back silently makes a prompt look broken.
   fontFamily:
@@ -1101,9 +1111,55 @@ export const DEFAULT_APPEARANCE: Appearance = {
   restoreSession: true,
   inactivePaneDim: 0,
   themeSync: false,
-  lightThemeId: DEFAULT_LIGHT_THEME_ID,
-  darkThemeId: DEFAULT_THEME_ID,
+  chromeId: DEFAULT_CHROME_ID,
 };
+
+/**
+ * The appearance record as this build understands it, from whatever was stored.
+ *
+ * Two jobs, and both are about a row written by a build that is not this one.
+ *
+ * The unknown fields go. A record from before spec 20.4 holds `lightThemeId` and
+ * `darkThemeId`, which named whole themes; there are no whole themes, so keeping them
+ * would re-persist two keys nothing reads and leave the next reader wondering which of
+ * three fields decides the theme.
+ *
+ * The chrome is carried forward rather than defaulted. Before the split, the workspace's
+ * light or dark came from whichever fused theme was in force, and `TerminalPalette`'s
+ * `drawnFor` is that same flag under a name that is true of a palette — so a user who
+ * was on Tervin Light opens in Paper and one who was on Nocturne opens in Graphite,
+ * which is what they had. Defaulting instead would put every light-theme user into a
+ * dark workspace on upgrade with nothing said.
+ *
+ * **`RENAMED_PALETTES` is consulted here and nowhere else on this path, because without
+ * it that sentence was false for one of the four light themes.** Spec 20.4 renamed
+ * `paper` to `parchment`, so a stored `paper` does not resolve, so `findPalette` handed
+ * back the default — `tervin-dark` — and its `drawnFor` sent every Paper user into
+ * Graphite on upgrade: exactly the failure the paragraph above says this code exists to
+ * prevent, and the palette notice says nothing about the chrome. Reconstructing the
+ * brightness is not the same act as resolving the palette, and only the second is a
+ * choice the user made: the palette still reports `matched: false` and still says so.
+ *
+ * An id that names nothing and is not a known rename is left to the default chrome,
+ * because there is genuinely no evidence about it — a custom palette deleted on another
+ * machine could have been either. That user is told their stored palette is gone, which
+ * is the fact they can act on.
+ */
+export function appearanceFromStored(stored: unknown): Appearance {
+  if (typeof stored !== "object" || stored === null) return DEFAULT_APPEARANCE;
+  const rest: Record<string, unknown> = { ...(stored as Record<string, unknown>) };
+  delete rest.lightThemeId;
+  delete rest.darkThemeId;
+
+  const appearance = { ...DEFAULT_APPEARANCE, ...(rest as Partial<Appearance>) };
+  if (typeof rest.chromeId === "string") return appearance;
+  const drawnFor = RENAMED_PALETTES[appearance.themeId] ?? appearance.themeId;
+  return {
+    ...appearance,
+    chromeId:
+      findPalette(drawnFor).drawnFor === "light" ? PAPER_CHROME_ID : GRAPHITE_CHROME_ID,
+  };
+}
 
 /**
  * Clear the bell marker on the named panes.
@@ -1614,22 +1670,25 @@ interface WorkspaceState {
    * How much Tervin explains, as spec 19.4 defines it.
    *
    * Held beside `appearance` rather than inside it, and stored under its own settings
-   * row for the same reason `customThemes` is: the appearance record is rewritten whole
+   * row for the same reason `customPalettes` is: the appearance record is rewritten whole
    * on every font-size nudge, and this moves once during onboarding and then rarely.
    * {@link DEFAULT_DISCLOSURE} until `loadAppearance` has read the row, so a component
    * mounted before startup finishes draws the default rather than nothing.
    */
   disclosure: DisclosureLevel;
   /**
-   * Themes the user authored or imported, as the picker sees them.
+   * Palettes the user authored or imported, as the picker sees them.
    *
    * The registry in `design/themes.ts` is the copy that *resolves* an id, because the
    * two callers that colour a running terminal are both outside React. This is the same
    * list held where a component can re-render on it, kept in step by every writer going
-   * through `saveCustomTheme` and `deleteCustomTheme`. Two copies of one list is a cost;
-   * the alternative is a theme picker that does not repaint when a theme is saved.
+   * through `saveCustomPalette` and `deleteCustomPalette`. Two copies of one list is a
+   * cost; the alternative is a picker that does not repaint when a palette is saved.
+   *
+   * There is no equivalent for chromes. Two ship, neither is authorable, and a stored
+   * third would be a product decision arriving through a settings row.
    */
-  customThemes: Theme[];
+  customPalettes: TerminalPalette[];
   /**
    * The terminal profiles in force, as `terminals.toml` says they are.
    *
@@ -2273,44 +2332,44 @@ interface WorkspaceActions {
    * Named for what it does rather than for what it causes: the same call arrives at
    * startup, from `tauri://theme-changed`, and from a host that could not answer, and
    * only one of those is a change. Whether anything happens is decided here, by
-   * comparing the theme in force before and after — so an observation that repeats the
+   * comparing the chrome in force before and after — so an observation that repeats the
    * last one costs nothing, and with sync off nothing is applied at all.
    */
   observeSystemAppearance: (system: SystemAppearance) => void;
   /**
-   * Store a theme the user wrote, replacing any earlier one with the same id.
+   * Store a palette the user wrote, replacing any earlier one with the same id.
    *
    * Returns the sentence saying why it was refused, or null. Refused rather than
-   * silently dropped because the registry turns down a theme that takes a built-in id —
-   * and a saved theme that never appears in the picker, with nothing said, is the
+   * silently dropped because the registry turns down a palette that takes a built-in id
+   * — and a saved palette that never appears in the picker, with nothing said, is the
    * failure the registration result exists to prevent.
    *
-   * Applying is the caller's decision, not this one's: saving a theme you are not using
-   * should not change what is on screen.
+   * Applying is the caller's decision, not this one's: saving a palette you are not
+   * using should not change what is on screen.
    */
-  saveCustomTheme: (theme: Theme) => string | null;
+  saveCustomPalette: (palette: TerminalPalette) => string | null;
   /**
-   * Register a palette read from another terminal as a theme, and do not apply it.
+   * Register a palette read from another terminal, and do not apply it.
    *
-   * Offered, never adopted. The palette arrives from a file on this machine that the
-   * user has not been asked about yet, so importing it silently would be a workspace
+   * Offered, never adopted. The colours arrive from a file on this machine that the
+   * user has not been asked about yet, so importing them silently would be a workspace
    * that changed colour because another application is installed. It goes into the
    * picker with its source named, and `appearance.themeId` is untouched until somebody
    * chooses it.
    *
    * Returns the sentence saying why it was refused, or null — the same contract as
-   * `saveCustomTheme`, which is what does the storing.
+   * `saveCustomPalette`, which is what does the storing.
    */
   importPalette: (palette: ImportedPalette) => string | null;
   /**
-   * Forget a theme the user wrote.
+   * Forget a palette the user wrote.
    *
-   * A workspace still on that theme moves back to the default here, out loud. It would
-   * otherwise resolve to the default anyway — `findTheme` falls back — but the picker
-   * would go on showing nothing selected and the stored id would name a theme that no
+   * A workspace still on that palette moves back to the default here, out loud. It would
+   * otherwise resolve to the default anyway — `findPalette` falls back — but the picker
+   * would go on showing nothing selected and the stored id would name a palette that no
    * longer exists.
    */
-  deleteCustomTheme: (id: string) => void;
+  deleteCustomPalette: (id: string) => void;
   /**
    * Bind an action to a chord, or to nothing.
    *
@@ -2893,19 +2952,20 @@ async function writeSystemClipboard(text: string): Promise<boolean> {
 }
 
 /**
- * Tell the backend whether the current theme is dark, so programs in a pane can be
- * answered and, if they asked, told when it changes.
+ * Tell the backend whether a program drawing in the well should assume a dark
+ * background, so a pane can be answered and, if it asked, told when that changes.
  *
- * Read from the theme's declared `appearance` rather than measured from its background:
- * the theme's author already decided, and inferring it from a colour would disagree with
- * them on the borderline ones.
+ * Measured off the *well* rather than read off the chrome's declared appearance, which
+ * is the split doing real work: under Paper the chrome is light and the well is still
+ * `#141514`, and a TUI told "light" would draw dark text into a black rectangle. This is
+ * a question about the terminal, and the terminal is the well.
  *
  * Best-effort. A program that never asked is unaffected, and one that did will ask again.
  */
-function reportColorScheme(themeId: string): void {
-  // `findTheme` falls back to the default rather than returning nothing, so an unknown
+function reportColorScheme(chromeId: string): void {
+  // `findChrome` falls back to the default rather than returning nothing, so an unknown
   // id still produces an honest answer instead of silence.
-  void api.colorSchemeSet(findTheme(themeId).appearance === "dark").catch(() => {});
+  void api.colorSchemeSet(wellIsDark(findChrome(chromeId))).catch(() => {});
 }
 
 /**
@@ -3175,7 +3235,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   appearance: DEFAULT_APPEARANCE,
   disclosure: DEFAULT_DISCLOSURE,
-  customThemes: [],
+  customPalettes: [],
   terminalProfiles: null,
   defaultTerminalLaunch: null,
   layouts: null,
@@ -3428,7 +3488,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     }
 
     for (const palette of selection.palettes) {
-      // Through the same setter a hand-written theme goes through, so an import is
+      // Through the same setter a hand-written palette goes through, so an import is
       // validated, capped and registered by machinery that already exists. It is
       // registered and not applied: `themeId` is untouched, and the picker is where a
       // choice makes it real.
@@ -3439,7 +3499,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         detail: palette.path,
         outcome: problem
           ? { state: "failed", reason: problem }
-          : await confirm(CUSTOM_THEMES_KEY, JSON.stringify(get().customThemes)),
+          : await confirm(CUSTOM_THEMES_KEY, JSON.stringify(get().customPalettes)),
       });
     }
 
@@ -4210,89 +4270,76 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // Persisted best-effort: a settings write must never block the UI, and a
     // failure to save a font size is not worth an error dialog.
     void api.settingsSet(APPEARANCE_KEY, JSON.stringify(appearance)).catch(() => {});
-    // The theme in force, which is not always `themeId`: turning sync on, or editing
-    // either half of the light/dark pair, changes what is on screen without touching
-    // the manual choice. Reporting `themeId` here would answer a program's DEC 2031
-    // query with the theme the user would go back to rather than the one they can see.
-    reportColorScheme(activeThemeId(appearance, get().systemAppearance));
+    // The chrome in force, which is not always `chromeId`: turning sync on changes what
+    // is on screen without touching the manual choice. Reporting `chromeId` here would
+    // answer a program's DEC 2031 query with the chrome the user would go back to
+    // rather than the one they can see.
+    reportColorScheme(activeChromeId(appearance, get().systemAppearance));
   },
 
   observeSystemAppearance: (system) => {
     const { appearance, systemAppearance } = get();
-    const before = activeThemeId(appearance, systemAppearance);
+    const before = activeChromeId(appearance, systemAppearance);
     set({ systemAppearance: system });
 
-    const after = activeThemeId(appearance, system);
-    // Nothing is persisted and nothing is reported when the theme did not move. The OS
+    const after = activeChromeId(appearance, system);
+    // Nothing is persisted and nothing is reported when the chrome did not move. The OS
     // is observed at startup and on every appearance notification, and most of those
     // say what the last one said; a report per observation would be a settings write
     // and a redraw in every subscribed program for no change at all.
     if (after !== before) reportColorScheme(after);
   },
 
-  saveCustomTheme: (theme) => {
+  saveCustomPalette: (palette) => {
     // Appended after the others with any earlier version of itself removed, so editing a
-    // theme keeps its place in the picker rather than moving it to the end.
-    const next = get().customThemes.map((t) => (t.id === theme.id ? theme : t));
-    if (!next.some((t) => t.id === theme.id)) next.push(theme);
+    // palette keeps its place in the picker rather than moving it to the end.
+    const next = get().customPalettes.map((p) => (p.id === palette.id ? palette : p));
+    if (!next.some((p) => p.id === palette.id)) next.push(palette);
 
-    const { registered, rejected } = registerCustomThemes(next);
-    set({ customThemes: registered });
+    const { registered, rejected } = registerCustomPalettes(next);
+    set({ customPalettes: registered });
     if (rejected.length > 0) {
       // Nothing is persisted: the registry now holds what it held before, and the stored
       // list already says that, so the two stay in agreement.
       return rejected[0]!;
     }
     // Best-effort for the same reason as appearance: a settings write must not block the
-    // UI, and the theme is already in force in the registry either way.
+    // UI, and the palette is already in force in the registry either way.
     void api.settingsSet(CUSTOM_THEMES_KEY, JSON.stringify(registered)).catch(() => {});
 
-    // An edit to the theme *already* on screen changes what a program subscribed to DEC
-    // 2031 should have been told, and no other path reports it: the colour scheme is
-    // otherwise re-reported by `setAppearance`, which a save that changes no id never
-    // calls. Flipping a custom theme's own light/dark tag while it is in force is the
-    // case — a TUI left on the old answer draws dark text on a light background.
-    if (theme.id === activeThemeId(get().appearance, get().systemAppearance)) {
-      reportColorScheme(theme.id);
-    }
+    // Nothing is reported to a program here, and the absence is the split's doing. A
+    // saved edit used to be able to flip the light/dark answer a DEC 2031 subscriber had
+    // been given, because a theme carried its own background. A palette cannot: the well
+    // is the chrome's under both themes, so no edit to these sixteen colours changes
+    // what a program should assume about the background it is drawing on.
     return null;
   },
 
-  importPalette: (palette) => {
-    // The shipped default for the appearance the workspace is *currently* showing, not
-    // the theme in force. The surfaces have to be a set that was designed together and
-    // measured for contrast; a custom theme in force may itself be an imported palette
-    // sitting on borrowed chrome, and building the next one on it would compound.
-    const showing = findTheme(activeThemeId(get().appearance, get().systemAppearance));
-    const base = findTheme(
-      showing.appearance === "light" ? DEFAULT_LIGHT_THEME_ID : DEFAULT_THEME_ID,
-    );
+  importPalette: (imported) => {
+    // The shipped default rather than whatever is in force. The foreground and the
+    // cursor have to come from a palette that was measured against the well; one in
+    // force may itself be an imported palette wearing borrowed text colours, and
+    // building the next one on it would compound.
+    const base = findPalette(DEFAULT_PALETTE_ID);
 
-    const built = themeFromImportedPalette(palette, base);
+    const built = paletteFromImportedPalette(imported, base);
     if ("problem" in built) return built.problem;
-    // Through `saveCustomTheme`, so an imported theme is stored, capped, validated and
-    // persisted by exactly the machinery a hand-written one is. Nothing here applies it.
-    return get().saveCustomTheme(built.theme);
+    // Through `saveCustomPalette`, so an imported palette is stored, capped, validated
+    // and persisted by exactly the machinery a hand-written one is. Nothing applies it.
+    return get().saveCustomPalette(built.palette);
   },
 
-  deleteCustomTheme: (id) => {
-    const { registered } = registerCustomThemes(get().customThemes.filter((t) => t.id !== id));
-    set({ customThemes: registered });
+  deleteCustomPalette: (id) => {
+    const { registered } = registerCustomPalettes(
+      get().customPalettes.filter((p) => p.id !== id),
+    );
+    set({ customPalettes: registered });
     void api.settingsSet(CUSTOM_THEMES_KEY, JSON.stringify(registered)).catch(() => {});
 
-    // Every field that can name a theme, not only the manual one. A theme deleted while
-    // it was the light half of a sync pair used to leave that half pointing at nothing:
-    // `findTheme` would paint the default and the picker would show a name with no
-    // theme behind it, which is exactly the "stored id, theme deleted" case the
-    // registry's fallback was made reportable for.
-    const a = get().appearance;
-    const patch: Partial<Appearance> = {};
-    if (a.themeId === id) patch.themeId = DEFAULT_THEME_ID;
-    if (a.darkThemeId === id) patch.darkThemeId = DEFAULT_THEME_ID;
-    if (a.lightThemeId === id) patch.lightThemeId = DEFAULT_LIGHT_THEME_ID;
-    // One write for the whole decision: two `setAppearance` calls would persist twice
-    // and report the colour scheme twice for a single deletion.
-    if (Object.keys(patch).length > 0) get().setAppearance(patch);
+    // One field can name a palette now rather than three. The light/dark pair is gone —
+    // sync moves the chrome, and there are only ever two of those — so a deleted palette
+    // has exactly one place left to be pointed at from.
+    if (get().appearance.themeId === id) get().setAppearance({ themeId: DEFAULT_PALETTE_ID });
   },
 
   setDisclosure: (disclosure) => {
@@ -4362,25 +4409,24 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
     try {
       // Before the appearance record, not after, and the order is load-bearing. The
-      // stored `themeId` can name a custom theme, and `reportColorScheme` below
-      // resolves it immediately — with the registry still empty that call would answer
-      // a program's DEC 2031 query with the default theme's light/dark rather than the
-      // one actually on screen.
+      // stored `themeId` can name a custom palette, and the picker resolves it the
+      // moment the record lands — with the registry still empty a workspace would show
+      // the default palette's name against the user's own id for one paint.
       const themes = await api.settingsGet(CUSTOM_THEMES_KEY);
       if (themes) {
         const parsedThemes: unknown = JSON.parse(themes);
-        // Checked entry by entry inside `registerCustomThemes`, for the reason the host
-        // list below is checked that way: this value can be edited by hand or written
-        // by an older build, and a half-formed theme reaching `applyTheme` would write
-        // nonsense into the CSS custom properties the whole workspace is drawn from.
+        // Checked entry by entry inside `registerCustomPalettes`, for the reason the
+        // host list below is checked that way: this value can be edited by hand or
+        // written by an older build, and a half-formed palette reaching xterm.js would
+        // colour a terminal out of values nobody validated.
         if (Array.isArray(parsedThemes)) {
-          const { registered, rejected } = registerCustomThemes(parsedThemes);
+          const { registered, rejected, migrated } = registerCustomPalettes(parsedThemes);
           // The picker's copy, set from what the registry actually kept rather than from
-          // what was stored: a theme that was refused must not appear in a list whose
+          // what was stored: a palette that was refused must not appear in a list whose
           // whole purpose is to show what can be applied.
-          set({ customThemes: registered });
+          set({ customPalettes: registered });
           if (rejected.length > 0) {
-            // Said out loud rather than counted silently. A theme that vanishes from
+            // Said out loud rather than counted silently. A palette that vanishes from
             // the picker after an import, with nothing anywhere saying why, is the
             // failure the registration result exists to prevent. One sentence rather
             // than one per entry: a corrupt file can hold hundreds, and the rail is a
@@ -4388,8 +4434,38 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
             const more =
               rejected.length > 1 ? ` ${rejected.length - 1} more were also refused.` : "";
             get().pushNotice(
-              `${registered.length} custom theme${registered.length === 1 ? "" : "s"} loaded. Refused: ${rejected[0]}.${more}`,
+              `${registered.length} custom palette${registered.length === 1 ? "" : "s"} loaded. Refused: ${rejected[0]}.${more}`,
             );
+          }
+          if (migrated.length > 0) {
+            // The other half of the same rule, and the one spec 20.4 added: these
+            // *were* loaded, and something was left behind on the way in. Silence here
+            // would be a user opening Settings to find the terminal background they set
+            // is not there and nothing anywhere saying where it went.
+            const more =
+              migrated.length > 1 ? ` ${migrated.length - 1} more were also brought forward.` : "";
+            get().pushNotice(`${migrated[0]}${more}`);
+
+            // And the migration is written back, which is what makes the sentence above
+            // an event rather than a fixture. Without this the fused entry stayed on
+            // disk and was brought forward again on the next launch, and the next: the
+            // user was told their chrome colours had been dropped every time they opened
+            // the app, forever, with no action available that would stop it. A notice
+            // that cannot be resolved teaches people to ignore the rail it appears on.
+            //
+            // Only when nothing was refused. `registered` is the list *minus* the
+            // entries that failed to validate, so persisting it alongside a rejection
+            // would delete a palette the user can still repair by hand — and the
+            // rejection notice, which does have an action behind it, would go quiet
+            // while the file it names sat there broken. That user keeps both notices
+            // until the broken entry is dealt with, which is the honest order to fix
+            // them in.
+            if (rejected.length === 0) {
+              // Best-effort and unawaited, as everywhere else this list is written: the
+              // registry is already correct in memory, and a slow settings write must
+              // not hold up the first paint.
+              void api.settingsSet(CUSTOM_THEMES_KEY, JSON.stringify(registered)).catch(() => {});
+            }
           }
         }
       }
@@ -4401,13 +4477,26 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // some profiles and not others is worse than one that was never offered.
       const raw = await api.settingsGet(APPEARANCE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as Partial<Appearance>;
-        const appearance = { ...DEFAULT_APPEARANCE, ...parsed };
+        const appearance = appearanceFromStored(JSON.parse(raw));
         set({ appearance });
         // Told at startup as well as on change: a program that asks before the first
-        // theme change would otherwise be answered with the default rather than the
-        // real theme.
-        reportColorScheme(activeThemeId(appearance, get().systemAppearance));
+        // chrome change would otherwise be answered with the default rather than the
+        // well it is actually drawing on.
+        reportColorScheme(activeChromeId(appearance, get().systemAppearance));
+
+        // A stored palette id that resolves to nothing, said out loud. `findPalette`
+        // paints the default, which is the right thing for a workspace that still has
+        // to render — and doing it silently is not, because the picker then shows
+        // nothing selected against colours nobody chose. Two ways in: a custom palette
+        // deleted while another machine's sync had it, and `paper`, which spec 20.4
+        // renamed `parchment` because that word now names a chrome.
+        if (!resolvePalette(appearance.themeId).matched) {
+          get().pushNotice(
+            `The stored terminal palette ${JSON.stringify(appearance.themeId)} is not ` +
+              `installed here, so panes are drawn in ${findPalette(DEFAULT_PALETTE_ID).name}. ` +
+              `Choose one in Settings → Appearance to replace it.`,
+          );
+        }
       }
 
       // Refused rather than coerced, and said out loud when it is: a row holding

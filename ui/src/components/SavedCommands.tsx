@@ -163,9 +163,10 @@ export function SavedCommands() {
               <>Nothing saved matches “{query}”.</>
             ) : (
               <>
-                Nothing saved yet. A saved command is a command with the parts that change
-                named — <code>{"deploy {{env:staging}}"}</code> — so you fill in the one
-                thing rather than retyping the line.
+                Nothing saved yet. <strong>Save a command</strong> below writes one: a
+                command with the parts that change named —{" "}
+                <code>{"deploy {{env:staging}}"}</code> — so you fill in the one thing
+                rather than retyping the line.
               </>
             )}
           </div>
@@ -263,31 +264,17 @@ function Overlay({
 }) {
   return (
     <div
+      className="overlay-scrim"
       role="dialog"
       aria-modal="true"
       aria-label={label}
       onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb, var(--tervin-bg) 70%, transparent)",
-        display: "grid",
-        placeItems: "start center",
-        paddingTop: "12vh",
-        zIndex: 160,
-      }}
+      style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="col"
-        style={{
-          width: "min(700px, 94vw)",
-          maxHeight: "72vh",
-          background: "var(--tervin-panel)",
-          border: "1px solid var(--tervin-line)",
-          borderRadius: "var(--radius-lg)",
-          overflow: "hidden",
-        }}
+        className="overlay-surface col"
+        style={{ width: "min(700px, 94vw)", maxHeight: "72vh" }}
       >
         {children}
       </div>

@@ -1,33 +1,38 @@
 /**
  * @vitest-environment jsdom
  *
- * A running terminal takes the theme sync chose, not the one in the picker.
+ * A running terminal follows the chrome sync chose, and keeps its own palette.
  *
  * The half of "follow the system" that is easiest to leave behind. The chrome is drawn
  * from CSS custom properties and follows the moment `App.tsx` re-runs; a pane is drawn
- * by xterm from a palette pushed into it, so a pane still reading `appearance.themeId`
- * would keep the manual colours while everything around it went light — and it would
- * look like a rendering bug rather than like the missing line it is.
+ * by xterm from an object pushed into it, so a pane that was never told would keep the
+ * old well while everything around it went light — and it would look like a rendering
+ * bug rather than like the missing line it is.
  *
- * Asserted off a real `Terminal`, opened, through the background colour xterm's DOM
- * renderer writes onto the viewport. Not the store, not the props: the pixels' own
- * source. `terminal-currentline.dom.test.tsx` sets the same stage for the same reason.
+ * Since spec 20.4 that is the *whole* of what the system setting moves. The sixteen
+ * colours and the foreground belong to the palette, which the OS has no business in:
+ * a user whose room gets dark must not watch powerlevel10k change colour. So both
+ * claims are here — the well follows, the palette does not.
  *
- * One line these do *not* pin, said rather than left to be discovered: the palette the
+ * Asserted off a real `Terminal`, opened: the well through the background colour xterm's
+ * DOM renderer writes onto the viewport, and the palette through the colour object the
+ * `Terminal` is actually holding. Not the store, not the props.
+ * `terminal-currentline.dom.test.tsx` sets the same stage for the same reason.
+ *
+ * One line these do *not* pin, said rather than left to be discovered: the colours the
  * `Terminal` constructor is handed. React runs the mount effect and the appearance
  * effect in one commit, so the constructor's theme is overwritten before anything
- * paints and reverting it to the manual theme leaves both tests green. It is written
- * correctly anyway — a terminal built with the wrong colours and corrected a
- * microtask later is right by accident — but the evidence below is about the applied
- * palette, not about that argument.
+ * paints and reverting it would leave both tests green. It is written correctly anyway
+ * — a terminal built with the wrong colours and corrected a microtask later is right by
+ * accident — but the evidence below is about the applied object, not that argument.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import { TerminalPane, paneObservability } from "./TerminalPane";
-import { findTheme } from "../design/themes";
+import { TerminalPane, paneObservability, paneRenderedColours } from "./TerminalPane";
+import { GRAPHITE_CHROME_ID, PAPER_CHROME_ID, findChrome, findPalette } from "../design/themes";
 
 const PANE = "pane_themesync";
 
@@ -83,8 +88,7 @@ beforeEach(() => {
       ...DEFAULT_APPEARANCE,
       themeSync: true,
       themeId: "ember",
-      lightThemeId: "paper",
-      darkThemeId: "tervin-dark",
+      chromeId: PAPER_CHROME_ID,
     },
     systemAppearance: "dark",
     panes: {
@@ -113,16 +117,22 @@ function rgb(hex: string): string {
 }
 
 describe("a pane under a theme that follows the system", () => {
-  it("is_painted_with_the_half_the_system_is_on_rather_than_the_manual_theme", async () => {
+  it("takes_its_well_from_the_chrome_the_system_is_on_rather_than_the_stored_one", async () => {
     const view = render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
     await waitFor(() => expect(paneObservability(PANE)).toEqual({ kind: "observed" }));
 
     const viewport = view.container.querySelector(".xterm-viewport") as HTMLElement;
-    // `tervin-dark`, the dark half — not `ember`, which is what the picker is on. A
-    // pane whose appearance came from `appearance.themeId` would sit in ember's colours
-    // inside a workspace drawn in the system's, which reads as a rendering fault.
-    expect(viewport.style.backgroundColor).toBe(rgb(findTheme("tervin-dark").surface.terminalBg));
-    expect(viewport.style.backgroundColor).not.toBe(rgb(findTheme("ember").surface.terminalBg));
+    // Graphite's well, because the system is dark — not Paper's, which is what the
+    // record holds for when sync is off. A pane whose well came from `chromeId` would
+    // sit a shade apart from the workspace around it, which reads as a rendering fault.
+    expect(viewport.style.backgroundColor).toBe(
+      rgb(findChrome(GRAPHITE_CHROME_ID).tokens.well),
+    );
+    expect(viewport.style.backgroundColor).not.toBe(
+      rgb(findChrome(PAPER_CHROME_ID).tokens.well),
+    );
+    // And the palette is the picker's, untouched by any of that.
+    expect(paneRenderedColours(PANE)!.foreground).toBe(findPalette("ember").foreground);
   });
 
   it("repaints_in_place_when_the_system_changes_under_it", async () => {
@@ -135,8 +145,13 @@ describe("a pane under a theme that follows the system", () => {
     act(() => useWorkspace.getState().observeSystemAppearance("light"));
 
     await waitFor(() =>
-      expect(viewport.style.backgroundColor).toBe(rgb(findTheme("paper").surface.terminalBg)),
+      expect(viewport.style.backgroundColor).toBe(rgb(findChrome(PAPER_CHROME_ID).tokens.well)),
     );
+    // The prompt did not move with it. This is the failure the split exists to prevent:
+    // fifteen palettes exist because a prompt framework draws itself out of the sixteen,
+    // and an OS setting repainting those would recolour a user's prompt at sunset.
+    expect(paneRenderedColours(PANE)!.foreground).toBe(findPalette("ember").foreground);
+    expect(paneRenderedColours(PANE)!.magenta).toBe(findPalette("ember").ansi.magenta);
     // In place: the same element, so the session underneath it was not restarted. A
     // remount here would kill the shell, which is the reason appearance is applied to a
     // live terminal rather than by rebuilding one.

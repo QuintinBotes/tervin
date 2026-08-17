@@ -1,0 +1,1356 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * What Tervin looks like with nothing in it.
+ *
+ * Spec 20.13, and Paper Chrome's rule for the state every one of these surfaces is in on
+ * the first launch: *an empty state describes the next action in one sentence and offers
+ * the shortcut that performs it.* The model is the palette's own — "No matches. ⌘⏎ runs
+ * it in the focused pane." — and what makes it a rule rather than a preference is that
+ * the alternative is a dead end. "Nothing here." tells a reader the software is working
+ * and gives them nowhere to go.
+ *
+ * `base.css` has carried the first half of that rule as a comment since the class was
+ * written ("an empty state says what would appear and how to make it appear"), and the
+ * call sites answered the first clause and skipped the second. So the enforcement is
+ * here, over every site at once, because a rule that lives in a comment above a CSS rule
+ * is a rule nothing checks.
+ *
+ * ## The three routes, and why the third one exists
+ *
+ * "The shortcut that performs it" is not always a chord, and pretending otherwise would
+ * be the honesty rule failing in the direction that costs most — an empty state naming a
+ * key that does nothing is worse than one naming no key at all. So a `list` entry
+ * carries exactly one of:
+ *
+ * - **`chord`** — an action id. `Shortcut` prints the user's own binding for it, and the
+ *   id must be one `ACTION_STATUS` says is dispatched. Three ids in that table are
+ *   `where: "none"`; an empty state offering one of them is a defect this file fails on.
+ * - **`control`** — the label of a button that is on screen beside the sentence. Weaker
+ *   to read and stronger to test: the DOM half finds the button by its accessible name,
+ *   so a renamed or removed control turns this file red.
+ * - **`path`** — neither exists, and the sentence names a file, a directory or the event
+ *   that fills the list instead. This is not a loophole; it is the honest answer where
+ *   Tervin refuses to write the thing that would fill the list. `.tervin/` is read and
+ *   never written, so a button here that created a workflow would be a capability the
+ *   product declines to have, and the audit log is written by the rules engine, so a
+ *   control in Settings that added to it would be offering to forge a record. Every one
+ *   of these carries `because`, and the eight of them are pinned by name, so a ninth is
+ *   a decision somebody makes in this file rather than a sentence that quietly stops
+ *   offering anything.
+ *
+ * A fifth kind, `derived`, exists for exactly one site and is the rule one level up: the
+ * History surface draws its list and a summary of that list side by side, both empty on
+ * a fresh profile, and two key caps on one screen for one action is "one action" broken
+ * at the level of the screen rather than the element.
+ *
+ * ## What the two halves each prove
+ *
+ * **The scan is the enumeration.** It finds every `.empty` and `.empty-row` element in
+ * every non-test source under `ui/src`, matches each against `SITES`, and fails on an
+ * unrecorded site or a stale entry. That is the "every list-rendering surface" half of
+ * the exit criterion: `SURFACES` then accounts for all thirty-five components and
+ * `App.tsx`, each either owning sites here or carrying the reason it renders no list
+ * that can be empty. Both lists are checked against the files on disk, so a component
+ * added later cannot slip past either.
+ *
+ * **The DOM half proves the routes are real.** A `<Shortcut>` in the source is a claim;
+ * mounting the surface with nothing in it and reading `keysFor` back out of the rendered
+ * key cap is the check. All thirteen `chord` routes are mounted, across the eleven
+ * surfaces that carry one.
+ * Four of the ten `control` ones are — Save a command, New notebook and Rescan twice —
+ * and the other six are not, because they live inside the Settings dialog or a notebook
+ * a mount would have to author first. Those six are covered by the source scan only:
+ * `names_no_control_that_the_surface_does_not_draw` proves a button or a label with that
+ * text exists *somewhere in the product*, which is weaker than proving it is on screen
+ * beside the sentence, and that gap is real rather than papered over.
+ *
+ * **What neither half can say.** Whether the sentence is *good*. A route can be present,
+ * dispatched, and still name the wrong action for the surface it is on; no test written
+ * in this repository can tell. What these can say is that no empty state is silent, that
+ * none of them offers a key that does nothing, and that none of them points at a control
+ * that is not there.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
+import * as api from "../lib/api";
+import { ACTION_STATUS, keymapFor } from "../lib/keymap";
+import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
+import { installBrowserGaps, mountApp, resetWorkspace } from "../app.harness";
+import { AgentDeck } from "./AgentDeck";
+import { BlocksPanel } from "./BlocksPanel";
+import { CommandHistory } from "./CommandHistory";
+import { ConnectionsPanel } from "./ConnectionsPanel";
+import { ContextInspector } from "./ContextInspector";
+import { DirectoryJump } from "./DirectoryJump";
+import { FileExplorer } from "./FileExplorer";
+import { HistorySurface } from "./HistorySurface";
+import { Notebook } from "./Notebook";
+import { PasteHistory } from "./PasteHistory";
+import { PlanSurface } from "./PlanSurface";
+import { PromptHistory } from "./PromptHistory";
+import { SavedCommands } from "./SavedCommands";
+import { ThreadPanel } from "./ThreadPanel";
+
+// ------------------------------------------------------------------ the source scan
+
+/** `ui/src`, found from either working directory vitest may be started in. */
+function uiSrc(): string {
+  for (const candidate of ["ui/src", "src"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(resolve(path, "App.tsx"))) return path;
+  }
+  throw new Error(`ui/src was not found from ${process.cwd()}`);
+}
+
+/** Every shipped `.tsx` under `ui/src`, relative, sorted. Tests are not shipped. */
+function shippedSources(): string[] {
+  const root = uiSrc();
+  const out: string[] = [];
+  const walk = (dir: string, prefix: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    )) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(resolve(dir, entry.name), rel);
+      else if (entry.name.endsWith(".tsx") && !entry.name.includes(".test.")) out.push(rel);
+    }
+  };
+  walk(root, "");
+  return out;
+}
+
+function read(rel: string): string {
+  return readFileSync(resolve(uiSrc(), rel), "utf8");
+}
+
+/**
+ * One `.empty` or `.empty-row` element, from its opening tag to its matching close.
+ *
+ * Depth-counted rather than matched with a regular expression, because two of these
+ * blocks contain a nested `<div>` and every one of them contains a `{…}` expression that
+ * a lazy match would end on. `<div` and `</div>` are the only tokens counted: no empty
+ * state in this product is written with a self-closing `<div/>`, and one appearing would
+ * make the depth never return to zero, which fails loudly rather than silently.
+ */
+function emptyBlocks(source: string): { line: number; block: string }[] {
+  const open = /<div\s+className="empty(?:-row)?[^"]*"/g;
+  const out: { line: number; block: string }[] = [];
+  for (let m = open.exec(source); m !== null; m = open.exec(source)) {
+    let depth = 0;
+    let j = m.index;
+    while (j < source.length) {
+      if (source.startsWith("<div", j)) {
+        depth += 1;
+        j += 4;
+      } else if (source.startsWith("</div>", j)) {
+        depth -= 1;
+        j += 6;
+        if (depth === 0) break;
+      } else {
+        j += 1;
+      }
+    }
+    out.push({
+      line: source.slice(0, m.index).split("\n").length,
+      block: source.slice(m.index, j),
+    });
+  }
+  return out;
+}
+
+/**
+ * The prose a reader would see, near enough to match a recorded fragment against.
+ *
+ * Comments go first and both kinds of them, because several of these blocks explain in a
+ * comment why the sentence beside them says what it says — a scan that read comments
+ * would match a site against its own justification. `{" "}` is JSX's explicit space and
+ * becomes one; every other brace expression is left in place, so a recorded fragment has
+ * to be literal text the call site wrote rather than a value it interpolates.
+ */
+function plain(block: string): string {
+  return block
+    .replace(/\{\/\*[\s\S]*?\*\/\}/g, " ")
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/\/\/[^\n]*/g, " ")
+    .replace(/\{" "\}/g, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Every `<Shortcut action="…">` in a block, in source order. */
+function shortcutsIn(block: string): string[] {
+  return [...block.matchAll(/<Shortcut\s+action="([^"]+)"/g)].map((m) => m[1]!);
+}
+
+/** Every balanced `{…}` region removed, handlers and all. */
+function stripBraces(source: string): string {
+  let out = "";
+  let depth = 0;
+  for (const ch of source) {
+    if (ch === "{") depth += 1;
+    else if (ch === "}") depth = Math.max(0, depth - 1);
+    else if (depth === 0) out += ch;
+  }
+  return out;
+}
+
+/** Every `<strong>…</strong>` in a block: the way a call site names a control. */
+function controlsIn(block: string): string[] {
+  return [...block.replace(/\s+/g, " ").matchAll(/<strong>([^<]+)<\/strong>/g)].map((m) =>
+    m[1]!.trim(),
+  );
+}
+
+// ------------------------------------------------------------------- the inventory
+
+/**
+ * What kind of nothing this is.
+ *
+ * The distinction is the whole reason the rule is enforceable. An empty *list* can be
+ * filled, so it owes the reader a route. A query that matched nothing, a read still in
+ * flight and a source that refused are three different facts about the world, and none
+ * of them is answered by offering a chord — "⌘T opens a shell" under a failed database
+ * read would be advice about the wrong problem.
+ */
+type Kind =
+  /** The list is empty and can be filled. Owes exactly one route. */
+  | "list"
+  /** A query returned nothing. Owes what is searched, so a miss is readable. */
+  | "no-match"
+  /** Nothing has been typed yet. Owes what typing will search. */
+  | "prompt"
+  /** A read that has not answered. Owes nothing but the fact that it is running. */
+  | "pending"
+  /** The source refused, or the capability is absent. Owes a reason, per the honesty rule. */
+  | "unavailable"
+  /**
+   * A summary of a list that is drawn beside it, on the same screen, at the same time.
+   *
+   * One site, and it earns the kind rather than bending `list` to fit. The History
+   * surface draws its Blocks in the left column and counts them in the right, so on an
+   * empty History both empty states are on screen at once — and two key caps for one
+   * action is the "one action" rule broken at the level above the one it is usually
+   * broken at. The list owns the route; the summary says what it will hold and points
+   * at the column that offers the way in.
+   */
+  | "derived";
+
+type Route =
+  /** An id in `DEFAULT_BINDINGS`, printed through `Shortcut` as the user's own chord. */
+  | { chord: string }
+  /** A button on screen beside the sentence, named in `<strong>`. */
+  | { control: string }
+  /** Neither exists. `because` says why, and the sentence names a path instead. */
+  | { path: string };
+
+interface Site {
+  /** Relative to `ui/src`. */
+  file: string;
+  /**
+   * A fragment of the sentence, unique in its file: the key, and the record of what the
+   * sentence says. Null where the whole sentence arrives from elsewhere at runtime, in
+   * which case `because` says where from.
+   */
+  says: string | null;
+  kind: Kind;
+  /**
+   * One per branch. Two entries here means the element draws one of two sentences, and
+   * the DOM half is what asserts a reader sees one route rather than two.
+   */
+  routes?: Route[];
+  /** Required on `path` routes and on a null `says`. */
+  because?: string;
+}
+
+/**
+ * Every `.empty` and `.empty-row` in the product, in file order.
+ *
+ * Grouped by the surface it belongs to rather than sorted, because the question a reader
+ * brings here is "what does this surface say when it is empty", and the answer for a
+ * surface is often three sentences that have to be read together — one for the read that
+ * has not come back, one for the read that failed, and one for the list that is genuinely
+ * empty. Splitting those apart is how a surface ends up apologising in one state and
+ * teaching in another.
+ */
+const SITES: Site[] = [
+  {
+    file: "App.tsx",
+    says: "No panes open.",
+    kind: "list",
+    routes: [{ chord: "pane.new" }],
+  },
+
+  {
+    file: "components/AgentDeck.tsx",
+    says: "No agent Threads yet.",
+    kind: "list",
+    routes: [{ chord: "thread.new" }],
+  },
+
+  {
+    file: "components/BlocksPanel.tsx",
+    says: "No Blocks yet.",
+    kind: "list",
+    routes: [{ chord: "pane.new" }],
+  },
+
+  {
+    file: "components/CommandHistory.tsx",
+    says: "Commands appear here as you run them",
+    kind: "list",
+    // Deliberately the way back rather than ⌘T. The chord resolves from inside an
+    // overlay — `Keymap.resolve` falls back to the `global` bindings — so offering it
+    // would open a shell behind a picker that is still covering the screen.
+    routes: [{ chord: "overlay.close" }],
+  },
+
+  {
+    file: "components/CommandPalette.tsx",
+    says: "The palette covers actions and the chords they are bound to",
+    kind: "no-match",
+  },
+
+  {
+    file: "components/CompletionMenu.tsx",
+    says: null,
+    kind: "unavailable",
+    because:
+      "`EmptyReason` in the same file, which is five branches: no readable command line, " +
+      "an empty prompt, a shell still answering, a driver that failed, and a shell that " +
+      "answered with nothing. Each carries its own reason, which is what this kind owes.",
+  },
+
+  {
+    file: "components/ConnectionsPanel.tsx",
+    says: "Looking for shells, hosts, sessions and devices",
+    kind: "pending",
+  },
+  {
+    file: "components/ConnectionsPanel.tsx",
+    says: "None yet.",
+    kind: "list",
+    routes: [{ control: "name" }],
+  },
+  {
+    file: "components/ConnectionsPanel.tsx",
+    says: "No shell was found on this machine.",
+    kind: "list",
+    routes: [{ control: "Rescan" }],
+  },
+  {
+    file: "components/ConnectionsPanel.tsx",
+    says: "No hosts in ~/.ssh/config.",
+    kind: "list",
+    routes: [{ control: "Rescan" }],
+  },
+  {
+    file: "components/ConnectionsPanel.tsx",
+    says: "An arrangement is the tabs and panes you are in",
+    kind: "list",
+    // Two branches, and the second one is the reason this is written twice: the control
+    // it names is not drawn when nothing open can be reopened, so the sentence asks the
+    // same question the row below it asks.
+    routes: [{ control: "Save this arrangement" }, { path: "no arrangement to save" }],
+    because:
+      "With no restartable pane open there is no Save control on screen to name, so the " +
+      "sentence says what an arrangement is and why there is none rather than pointing " +
+      "at a button that is not there.",
+  },
+
+  {
+    file: "components/ContextInspector.tsx",
+    says: "No Thread in focus, so there is no activity to show.",
+    kind: "list",
+    routes: [{ chord: "surface.agents" }],
+  },
+
+  {
+    file: "components/DirectoryJump.tsx",
+    says: "Directories appear here as you cd into them.",
+    kind: "list",
+    routes: [{ chord: "overlay.close" }],
+  },
+
+  {
+    file: "components/FileExplorer.tsx",
+    says: "Nothing here.",
+    kind: "list",
+    routes: [{ chord: "pane.new" }],
+  },
+
+  {
+    file: "components/GitPanel.tsx",
+    says: "This project is not a git repository.",
+    kind: "unavailable",
+  },
+
+  {
+    file: "components/HistorySurface.tsx",
+    says: "Nothing to summarise yet.",
+    kind: "derived",
+  },
+
+  {
+    file: "components/KeyReference.tsx",
+    says: "This lists Tervin's own bindings",
+    kind: "no-match",
+  },
+
+  {
+    file: "components/MarkdownView.tsx",
+    says: null,
+    kind: "unavailable",
+    because:
+      "The refusal is the host's own sentence about a file it would not read, passed " +
+      "through verbatim rather than restated here.",
+  },
+  {
+    file: "components/MarkdownView.tsx",
+    says: "This file is empty.",
+    kind: "unavailable",
+    // Not a list. A markdown file with no blocks in it is a fact about a file on disk,
+    // and Tervin has no editor to offer: the viewer reads and never writes.
+  },
+
+  {
+    file: "components/Notebook.tsx",
+    says: "Reading this project's notebooks",
+    kind: "pending",
+  },
+  {
+    file: "components/Notebook.tsx",
+    says: "This project has no notebooks.",
+    kind: "list",
+    routes: [{ control: "New notebook" }],
+  },
+  {
+    file: "components/Notebook.tsx",
+    says: "This notebook is empty.",
+    kind: "list",
+    routes: [{ control: "Edit" }],
+  },
+
+  {
+    file: "components/PasteHistory.tsx",
+    says: "Paste history is switched off in Settings",
+    kind: "list",
+    routes: [{ chord: "settings.open" }, { chord: "overlay.close" }],
+  },
+
+  {
+    file: "components/PathComplete.tsx",
+    says: "Could not complete paths:",
+    kind: "unavailable",
+  },
+  {
+    file: "components/PathComplete.tsx",
+    says: "Type to search the project's files.",
+    kind: "prompt",
+  },
+
+  {
+    file: "components/PlanSurface.tsx",
+    says: "No Thread selected.",
+    kind: "list",
+    routes: [{ chord: "surface.agents" }],
+  },
+  {
+    file: "components/PlanSurface.tsx",
+    says: "This Thread has not proposed a plan.",
+    kind: "list",
+    // Only the supported arm offers a route. The other arm is a runtime that reports no
+    // plans at all, and a chord there would be an offer to try again at something that
+    // cannot work — `unavailable` with the runtime's own reason is what it draws.
+    routes: [{ chord: "thread.new" }],
+  },
+
+  {
+    file: "components/ProjectInstructions.tsx",
+    says: "Could not read the project:",
+    kind: "unavailable",
+  },
+  {
+    file: "components/ProjectInstructions.tsx",
+    says: "Looking for instruction files",
+    kind: "pending",
+  },
+  {
+    file: "components/ProjectInstructions.tsx",
+    says: "No instruction files here.",
+    kind: "list",
+    routes: [{ path: "AGENTS.md at the project root" }],
+    because:
+      "An instruction file is committed by whoever wrote it and read by the agents, not " +
+      "by Tervin — this panel lists what is there and writes none of it, so the sentence " +
+      "names the file most agents read instead of offering a control that would.",
+  },
+
+  {
+    file: "components/PromptHistory.tsx",
+    says: "No agent prompts recorded yet.",
+    kind: "list",
+    routes: [{ chord: "thread.new" }],
+  },
+
+  {
+    file: "components/ReviewPanel.tsx",
+    says: null,
+    kind: "list",
+    routes: [{ path: "the worktree chooser above" }],
+    because:
+      "`emptyStateFor` in the same file, which is three sentences chosen by what is on " +
+      "disk. There is no control to name and deliberately no chord: the thing that fills " +
+      "Review is editing files, and Tervin never commits on your behalf — which is what " +
+      "all three of them end by saying.",
+  },
+  {
+    file: "components/ReviewPanel.tsx",
+    says: "Select a file to see its diff.",
+    kind: "prompt",
+  },
+  {
+    file: "components/ReviewPanel.tsx",
+    says: "is a binary file.",
+    kind: "unavailable",
+  },
+
+  {
+    file: "components/SavedCommands.tsx",
+    says: "Nothing saved yet.",
+    kind: "list",
+    routes: [{ control: "Save a command" }],
+  },
+
+  {
+    file: "components/SettingsPanel.tsx",
+    says: "Nothing answered yet.",
+    kind: "list",
+    routes: [{ path: "the offer in the pane" }],
+    because:
+      "The list is answers to a question Tervin asks in a pane when it sees a remote " +
+      "shell. Nothing in Settings can produce one, and a control that pretended to would " +
+      "be offering to fake the observation the whole feature rests on.",
+  },
+  {
+    file: "components/SettingsPanel.tsx",
+    says: "No host is allowed without asking.",
+    kind: "list",
+    routes: [{ control: "Always allow" }],
+  },
+  {
+    file: "components/SettingsPanel.tsx",
+    says: "Tervin could not read the audit log",
+    kind: "unavailable",
+  },
+  {
+    file: "components/SettingsPanel.tsx",
+    says: "Nothing recorded yet.",
+    kind: "list",
+    routes: [{ path: "the rules engine's own writes" }],
+    because:
+      "An append-only log written by the rules engine when an agent asks to run " +
+      "something. It is not a list anything in this dialog adds to, and it must not " +
+      "read as one: the sentence says what writes an entry.",
+  },
+
+  {
+    file: "components/ThreadPanel.tsx",
+    says: "Start a Thread by describing a task in the composer below",
+    kind: "list",
+    routes: [{ chord: "composer.send" }],
+  },
+
+  {
+    file: "components/Triggers.tsx",
+    says: "Your triggers could not be read:",
+    kind: "unavailable",
+  },
+  {
+    file: "components/Triggers.tsx",
+    says: "Reading your triggers",
+    kind: "pending",
+  },
+  {
+    file: "components/Triggers.tsx",
+    says: "You have no triggers.",
+    kind: "list",
+    routes: [{ control: "Add a trigger" }],
+  },
+  {
+    file: "components/Triggers.tsx",
+    says: "This project has no committed triggers.",
+    kind: "list",
+    routes: [{ control: "Open the project directory" }],
+  },
+
+  {
+    file: "components/UniversalSearch.tsx",
+    says: "Type to search what the open panes are holding",
+    kind: "prompt",
+  },
+  {
+    file: "components/UniversalSearch.tsx",
+    says: "Blocks, prompts, files and commits were not searched.",
+    kind: "unavailable",
+  },
+  {
+    file: "components/UniversalSearch.tsx",
+    says: null,
+    kind: "unavailable",
+    because:
+      "The host's own sentence about a source that stood itself down, drawn verbatim. " +
+      "`SearchReport.unavailable` is required to carry the reason, which is why this " +
+      "file restates none of them.",
+  },
+  {
+    file: "components/UniversalSearch.tsx",
+    says: "and this build could not draw",
+    kind: "unavailable",
+  },
+  {
+    file: "components/UniversalSearch.tsx",
+    says: null,
+    kind: "no-match",
+    because:
+      "`SECTIONS[source].empty(query)` in the same file: one sentence per source, each " +
+      "naming what that source searches so a miss says which. The sixth is written for a " +
+      "source this build does not know, so a newer host cannot draw an empty box.",
+  },
+
+  {
+    file: "components/Workflows.tsx",
+    says: "Reading this project's workflows",
+    kind: "pending",
+  },
+  {
+    file: "components/Workflows.tsx",
+    says: "This project has no workflows.",
+    kind: "list",
+    routes: [{ path: ".tervin/workflows/" }],
+    because:
+      "Tervin reads `.tervin/` and never writes it, so there is no control here that " +
+      "would create a workflow and there must not be one. The sentence names the " +
+      "directory and the format, which is what a reader can act on.",
+  },
+
+  {
+    file: "components/WorkspaceDirectory.tsx",
+    says: "Reading this project's .tervin/ directory",
+    kind: "pending",
+  },
+  {
+    file: "components/WorkspaceDirectory.tsx",
+    says: "This project has no .tervin/ directory.",
+    kind: "list",
+    routes: [{ path: ".tervin/" }],
+    because: "The same refusal as Workflows: this panel reads that directory and never writes it.",
+  },
+  {
+    file: "components/WorkspaceDirectory.tsx",
+    says: "and nothing in it yet.",
+    kind: "list",
+    routes: [{ path: ".tervin/" }],
+    because:
+      "The same refusal again, one level in. The sentence names which of the four kinds " +
+      "of file is written by a control — notebooks — and that control is on another panel.",
+  },
+];
+
+/**
+ * Every component, and what it draws when there is nothing to draw.
+ *
+ * The exit criterion says "every list-rendering surface", which is only checkable if the
+ * set of surfaces is enumerated rather than sampled. So this covers all of them, and the
+ * ones with nothing to say carry the reason — because "renders no list" is a claim, and
+ * three of these were true only until somebody added a list.
+ */
+const SURFACES: Record<string, { lists: boolean; because?: string }> = {
+  "App.tsx": { lists: true },
+  "components/AgentDeck.tsx": { lists: true },
+  "components/ApprovalSheet.tsx": {
+    lists: false,
+    because:
+      "Drawn only for a request that exists. Its three lists — reasons, categories, side " +
+      "effects — are parts of that request, and each is already guarded by its own length.",
+  },
+  "components/BlocksPanel.tsx": { lists: true },
+  "components/CommandHistory.tsx": { lists: true },
+  "components/CommandPalette.tsx": { lists: true },
+  "components/CompletionMenu.tsx": { lists: true },
+  "components/ConnectionsPanel.tsx": { lists: true },
+  "components/ContextInspector.tsx": { lists: true },
+  "components/DirectoryJump.tsx": { lists: true },
+  "components/FileExplorer.tsx": { lists: true },
+  "components/GitPanel.tsx": { lists: true },
+  "components/HistorySurface.tsx": { lists: true },
+  "components/KeyReference.tsx": { lists: true },
+  "components/Mark.tsx": { lists: false, because: "The wordmark: one inline SVG and no data." },
+  "components/MarkdownView.tsx": { lists: true },
+  "components/Notebook.tsx": { lists: true },
+  "components/Onboarding.tsx": {
+    lists: false,
+    because:
+      "Every list it draws is something the survey found, and each is drawn only when it " +
+      "found something — a machine with no SSH config gets no SSH section rather than an " +
+      "empty one. `AppliedSummary` looks like the exception and is not: it reports what " +
+      "an action did, and it already says so when the answer is nothing.",
+  },
+  "components/PaneTree.tsx": {
+    lists: false,
+    because:
+      "A split node always has two children and a leaf has none to list. The workspace " +
+      "with no panes in it is `App.tsx`'s empty state, one level up, because that is " +
+      "where the tree is absent rather than empty.",
+  },
+  "components/PasteHistory.tsx": { lists: true },
+  "components/PathComplete.tsx": { lists: true },
+  "components/PlanSurface.tsx": { lists: true },
+  "components/ProjectInstructions.tsx": { lists: true },
+  "components/PromptHistory.tsx": { lists: true },
+  "components/RemoteIntegration.tsx": {
+    lists: false,
+    because: "One `<select>` over a constant of four shells, and a sheet about one host.",
+  },
+  "components/ReviewPanel.tsx": { lists: true },
+  "components/SavedCommands.tsx": { lists: true },
+  "components/SearchOverlay.tsx": {
+    lists: false,
+    because:
+      "Find-in-terminal renders no rows: the matches are highlighted in the pane by " +
+      "xterm, and the overlay carries a query field and a two-word readout of whether " +
+      "the query matched. A sentence in a 62-pixel status column is not an empty state.",
+  },
+  "components/SettingsPanel.tsx": { lists: true },
+  "components/Shortcut.tsx": {
+    lists: false,
+    because: "One key cap. It is what the empty states in this table are drawn with.",
+  },
+  "components/TerminalPane.tsx": {
+    lists: false,
+    because:
+      "The well. Scrollback lives inside xterm and never becomes React state, so there " +
+      "is no list here to be empty — a pane with no output is a shell at a prompt, which " +
+      "is not an empty state but the normal one.",
+  },
+  "components/ThemeEditor.tsx": {
+    lists: false,
+    because: "Sixteen fixed ANSI slots and two chromes. Neither can be empty.",
+  },
+  "components/ThreadPanel.tsx": { lists: true },
+  "components/Triggers.tsx": { lists: true },
+  "components/UniversalSearch.tsx": { lists: true },
+  "components/Workflows.tsx": { lists: true },
+  "components/WorkspaceDirectory.tsx": { lists: true },
+};
+
+describe("every empty state in the product is enumerated", () => {
+  it("records_every_site_and_records_no_site_that_is_gone", () => {
+    const found: string[] = [];
+    const unmatched: string[] = [];
+    const used = new Set<number>();
+
+    for (const file of shippedSources()) {
+      const source = read(file);
+      for (const { line, block } of emptyBlocks(source)) {
+        found.push(`${file}:${line}`);
+        const text = plain(block);
+        const index = SITES.findIndex(
+          (site, i) =>
+            !used.has(i) &&
+            site.file === file &&
+            (site.says === null ? text.replace(/\{[^}]*\}/g, "").trim() === "" : text.includes(site.says)),
+        );
+        if (index === -1) unmatched.push(`${file}:${line} — ${text.slice(0, 120)}`);
+        else used.add(index);
+      }
+    }
+
+    expect(
+      unmatched,
+      "an empty state with no entry in SITES. Add one, with the kind and the route.",
+    ).toEqual([]);
+    const stale = SITES.filter((_, i) => !used.has(i)).map((s) => `${s.file} — ${s.says}`);
+    expect(stale, "an entry in SITES matching no element. Delete it with the sentence.").toEqual([]);
+    // A floor rather than an equality, so adding an empty state does not fail here as
+    // well as above — but low enough that a scan silently finding nothing fails loudly.
+    expect(found.length).toBeGreaterThanOrEqual(50);
+  });
+
+  it("accounts_for_every_component_and_not_for_a_component_that_is_gone", () => {
+    const onDisk = shippedSources().filter((f) => f === "App.tsx" || f.startsWith("components/"));
+    expect(Object.keys(SURFACES).sort()).toEqual(onDisk.sort());
+
+    // The two halves have to agree: a file that owns sites is a file that renders lists,
+    // and a file that renders lists has to own at least one site. Without this a
+    // component could be marked `lists: false` and keep drawing an unrecorded empty box.
+    const withSites = new Set(SITES.map((s) => s.file));
+    for (const [file, surface] of Object.entries(SURFACES)) {
+      expect(surface.lists, `${file}: marked as rendering lists`).toBe(withSites.has(file));
+      if (!surface.lists) expect(surface.because, `${file}: no reason given`).toBeTruthy();
+    }
+  });
+});
+
+describe("the two rungs the stylesheet gives an empty state", () => {
+  /** The shipped stylesheet, found from either working directory vitest may run in. */
+  function baseCss(): string {
+    for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
+      const path = resolve(process.cwd(), candidate);
+      if (existsSync(path)) return readFileSync(path, "utf8");
+    }
+    throw new Error(`base.css was not found from ${process.cwd()}`);
+  }
+
+  /** The declarations of one rule, by property. */
+  function ruleOf(css: string, selector: string): Record<string, string> {
+    const at = css.indexOf(`\n${selector} {`);
+    expect(at, `base.css declares no ${selector} rule`).toBeGreaterThan(-1);
+    const body = css.slice(at + selector.length + 4, css.indexOf("}", at));
+    return Object.fromEntries(
+      body
+        .split(";")
+        .map((d) => d.split(":").map((x) => x.trim()))
+        .filter((pair) => pair.length === 2 && pair[0])
+        .map((pair) => [pair[0]!, pair[1]!]),
+    );
+  }
+
+  it("gives_a_surface_and_a_list_two_insets_and_one_ink", () => {
+    // Two rungs because an empty state has two homes: what a surface draws instead of
+    // its rows, and what one list draws while the groups around it still have some. The
+    // ink is shared deliberately — an empty state is the same *kind* of sentence in both
+    // places, and two greys for it would read as two different things being said.
+    const css = baseCss();
+    const surface = ruleOf(css, ".empty");
+    const row = ruleOf(css, ".empty-row");
+
+    expect(surface.padding).toBe("var(--sp-9)");
+    expect(row.padding).toBe("var(--sp-2) var(--sp-6)");
+    expect(row.color).toBe(surface.color);
+    expect(surface.color).toBe("var(--tervin-muted)");
+    // A measure on both, because these are paragraphs rather than labels and a sentence
+    // running the width of a 2560px workspace is unreadable at either rung.
+    expect(surface["max-width"]).toBe("62ch");
+    expect(row["max-width"]).toBe("62ch");
+  });
+
+  it("uses_both_rungs_rather_than_declaring_one_nothing_wears", () => {
+    // The failure spec 20 has hit twice: a rung defined, argued for, and read by nothing
+    // — `--h-24` sat through four surfaces being built against it. A class is invisible
+    // to `tokens.test.ts`, which tracks custom properties, so the check is here.
+    const files = shippedSources();
+    const wearing = (name: string) =>
+      files.filter((f) => new RegExp(`className="${name}[" ]`).test(read(f)));
+    expect(wearing("empty").length, ".empty is declared and worn by nothing").toBeGreaterThan(10);
+    expect(wearing("empty-row").length, ".empty-row is declared and worn by nothing").toBeGreaterThan(
+      4,
+    );
+  });
+});
+
+describe("an empty state names one action and the route to it", () => {
+  const sites = SITES.map((site) => {
+    const source = read(site.file);
+    const block = emptyBlocks(source).find((b) =>
+      site.says === null
+        ? plain(b.block).replace(/\{[^}]*\}/g, "").trim() === ""
+        : plain(b.block).includes(site.says),
+    );
+    return { site, block: block?.block ?? "", line: block?.line ?? 0 };
+  });
+
+  it("gives_every_empty_list_exactly_one_route_per_branch", () => {
+    for (const { site, block, line } of sites) {
+      if (site.kind !== "list") continue;
+      const where = `${site.file}:${line}`;
+      expect(site.routes, `${where}: a list with no route`).toBeTruthy();
+      expect(site.routes!.length, `${where}: a list with no route`).toBeGreaterThan(0);
+
+      const chords = site.routes!.flatMap((r) => ("chord" in r ? [r.chord] : []));
+      const controls = site.routes!.flatMap((r) => ("control" in r ? [r.control] : []));
+      const paths = site.routes!.flatMap((r) => ("path" in r ? [r.path] : []));
+
+      // Every recorded chord is written at the site, and every chord written at the site
+      // is recorded. One direction alone lets a second offer arrive unrecorded.
+      expect(shortcutsIn(block).sort(), `${where}: chords`).toEqual([...chords].sort());
+      for (const control of controls) {
+        expect(controlsIn(block), `${where}: names the control "${control}"`).toContain(control);
+      }
+      if (paths.length > 0) {
+        expect(site.because, `${where}: a path route with no reason`).toBeTruthy();
+      }
+    }
+  });
+
+  it("never_offers_a_key_that_nothing_dispatches", () => {
+    // The honesty rule at the smallest scale it operates at. Three ids in `ACTION_STATUS`
+    // are `where: "none"` — they are in the bindings table, they are rebindable in
+    // Settings, and pressing them does nothing at all. A key cap for one of those in an
+    // empty state is a dead end wearing the costume of a way out.
+    const offered = SITES.flatMap((s) => s.routes ?? []).flatMap((r) =>
+      "chord" in r ? [r.chord] : [],
+    );
+    // Thirteen routes across eleven surfaces — two of the surfaces draw one of two
+    // sentences depending on state. A floor rather than an equality, so adding a route
+    // does not fail here; low enough that the list emptying out does.
+    expect(offered.length, "no empty state offers a chord at all").toBeGreaterThanOrEqual(13);
+    for (const id of offered) {
+      const status = ACTION_STATUS[id];
+      expect(status, `${id} is offered by an empty state and is not a known action`).toBeTruthy();
+      expect(status!.where, `${id} is offered by an empty state and nothing dispatches it`).not.toBe(
+        "none",
+      );
+    }
+  });
+
+  it("says_something_rather_than_apologising", () => {
+    // The rule this slice exists for, and it is a claim about *shape* rather than about
+    // length. "Nothing here." is one statement: it reports the absence and stops, which
+    // is the apology form. An empty state is two — what is absent, and what to do about
+    // it — and the second one is what six of these sites did not have. Counted on the
+    // literal prose with interpolations removed, so a value supplied at runtime cannot
+    // stand in for a sentence somebody wrote. The palette's own model is exactly two
+    // ("No matches. ⌘⏎ runs it in the focused pane."), and so is the shortest one that
+    // ships: "No panes open. ⌘T opens a shell."
+    for (const { site, block, line } of sites) {
+      if (site.says === null) continue;
+      const text = plain(block);
+      if (site.kind === "list" || site.kind === "derived") {
+        // A sentence boundary is punctuation followed by space, which is why `AGENTS.md`
+        // and `.tervin/workflows/` do not count as two: the split needs the space.
+        const statements = text.split(/(?<=[.!?])\s+/).filter((s) => s.trim().length > 2);
+        expect(
+          statements.length,
+          `${site.file}:${line} — "${text}" reports the absence and offers nothing`,
+        ).toBeGreaterThanOrEqual(2);
+      } else {
+        // The other four kinds owe something different and mostly unmeasurable — a
+        // reason, or what was searched — and one of them is honestly one statement:
+        // "This file is empty." is the whole truth about a markdown file with no blocks
+        // in it, and there is no editor here to offer. So this is a floor against a
+        // blank, not a claim about shape.
+        expect(text.length, `${site.file}:${line} — "${text}" says nothing`).toBeGreaterThan(15);
+      }
+    }
+  });
+
+  it("keeps_the_route_of_last_resort_rare_and_argued", () => {
+    // `path` is the honest answer where Tervin refuses to write the thing that would fill
+    // the list, and it is also the easiest route to reach for when writing a sentence is
+    // hard. Pinned at eight so a ninth is a decision made here rather than a drift.
+    const paths = SITES.filter((s) => (s.routes ?? []).some((r) => "path" in r));
+    expect(paths.map((s) => `${s.file} — ${s.says ?? "(computed)"}`)).toEqual([
+      "components/ConnectionsPanel.tsx — An arrangement is the tabs and panes you are in",
+      "components/ProjectInstructions.tsx — No instruction files here.",
+      "components/ReviewPanel.tsx — (computed)",
+      "components/SettingsPanel.tsx — Nothing answered yet.",
+      "components/SettingsPanel.tsx — Nothing recorded yet.",
+      "components/Workflows.tsx — This project has no workflows.",
+      "components/WorkspaceDirectory.tsx — This project has no .tervin/ directory.",
+      "components/WorkspaceDirectory.tsx — and nothing in it yet.",
+    ]);
+    for (const site of paths) expect(site.because, `${site.file}: no reason`).toBeTruthy();
+  });
+
+  it("requires_a_reason_wherever_the_sentence_comes_from_somewhere_else", () => {
+    // A block with no literal text in it is a block whose sentence this file cannot read.
+    // The reason is what a later reader has instead — without it, an empty state could be
+    // emptied of its prose and this scan would go on passing.
+    for (const site of SITES) {
+      if (site.says !== null) continue;
+      expect(site.because, `${site.file}: a computed sentence with no note`).toBeTruthy();
+    }
+  });
+});
+
+// ---------------------------------------------------------------- the mounted half
+
+/** The chord a stock keymap prints for an action, which is what a key cap must hold. */
+function chordFor(action: string): string {
+  const chord = keymapFor({}).keysFor(action);
+  if (!chord) throw new Error(`${action} is unbound in the default keymap`);
+  return chord;
+}
+
+/**
+ * The empty state a surface drew, and the single key cap in it.
+ *
+ * Two assertions in one helper because they are one claim: a reader sees one route. A
+ * `.empty` holding two key caps is a menu, and a `.empty` holding none has gone back to
+ * being an apology — neither is visible from the source scan, which reads branches it
+ * cannot know are exclusive.
+ */
+function routeOf(container: HTMLElement): { text: string; caps: string[] } {
+  const nodes = [...container.querySelectorAll(".empty, .empty-row")];
+  expect(nodes.length, "no empty state was drawn").toBeGreaterThan(0);
+  const node = nodes[0] as HTMLElement;
+  return {
+    text: node.textContent ?? "",
+    caps: [...node.querySelectorAll("kbd")].map((k) => k.textContent ?? ""),
+  };
+}
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollTo = () => {};
+  installBrowserGaps();
+});
+
+beforeEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  useWorkspace.setState({
+    blocks: [],
+    runningBlocks: {},
+    finishedBlocks: {},
+    threads: {},
+    activeThreadId: null,
+    tasks: [],
+    tabs: [],
+    panes: {},
+    activeTabId: null,
+    appearance: DEFAULT_APPEARANCE,
+    agents: null,
+    notices: [],
+    dismissedNotices: [],
+    pendingApprovals: [],
+    gitStatus: null,
+    connections: null,
+    layouts: null,
+    keybindings: {},
+    inspectorPin: null,
+  });
+});
+
+afterEach(cleanup);
+
+describe("a surface with nothing in it offers the chord that fills it", () => {
+  it("the_deck_offers_the_chord_that_starts_a_thread", () => {
+    const { container } = render(<AgentDeck />);
+    const { text, caps } = routeOf(container);
+    expect(text).toContain("No agent Threads yet");
+    expect(caps).toEqual([chordFor("thread.new")]);
+  });
+
+  it("the_thread_timeline_offers_the_chord_that_sends_a_prompt", () => {
+    const { container } = render(<ThreadPanel />);
+    const { text, caps } = routeOf(container);
+    expect(text).toContain("Start a Thread by describing a task");
+    expect(caps).toEqual([chordFor("composer.send")]);
+  });
+
+  it("the_plan_surface_offers_the_chord_that_reaches_agents", () => {
+    const { container } = render(<PlanSurface narrow={false} />);
+    const { text, caps } = routeOf(container);
+    expect(text).toContain("No Thread selected");
+    expect(caps).toEqual([chordFor("surface.agents")]);
+  });
+
+  it("the_plan_surface_offers_a_new_thread_when_the_runtime_can_plan_and_this_one_did_not", () => {
+    // The distinction the second empty state exists for. A runtime that supports plan
+    // mode and a Thread that was not started in it is the one case where doing something
+    // else would produce a plan; a runtime that reports none is `unavailable` and gets no
+    // offer at all, which the source scan records and this proves is not a chord.
+    useWorkspace.setState({
+      activeThreadId: "thr_plan",
+      threads: {
+        thr_plan: {
+          id: "thr_plan",
+          profileId: "p1",
+          runtimeId: "claude-code",
+          title: "look at the parser",
+          state: "executing",
+          events: [],
+          capabilities: {
+            plan_mode: { level: "supported" },
+          } as unknown as api.Capabilities,
+          permissions: null,
+          paneId: null,
+          info: null,
+        } as unknown as ThreadView,
+      },
+    });
+    const { container } = render(<PlanSurface narrow={false} />);
+    const { text, caps } = routeOf(container);
+    expect(text).toContain("has not proposed a plan");
+    expect(caps).toEqual([chordFor("thread.new")]);
+  });
+
+  it("the_blocks_panel_offers_the_chord_that_opens_a_shell", () => {
+    const { container } = render(<BlocksPanel />);
+    const { text, caps } = routeOf(container);
+    expect(text).toContain("No Blocks yet");
+    expect(caps).toEqual([chordFor("pane.new")]);
+  });
+
+  it("the_history_surface_puts_one_route_on_the_screen_and_not_one_per_column", async () => {
+    // The rule at the level above a single element. Both of History's columns are empty
+    // on a fresh profile and both draw an empty state; the list owns the route and the
+    // summary beside it says what it will hold. Before this, both said "⌘T opens a
+    // shell" — the same offer twice, six inches apart, which reads as two things to do.
+    vi.spyOn(api, "blockTagsAll").mockResolvedValue([]);
+    vi.spyOn(api, "blockHostsAll").mockResolvedValue([]);
+    const { container } = render(<HistorySurface narrow={false} />);
+    await waitFor(() => expect(container.querySelector(".empty")).toBeTruthy());
+
+    const caps = [...container.querySelectorAll(".empty kbd, .empty-row kbd")].map(
+      (k) => k.textContent,
+    );
+    expect(caps, "History put more than one way in on one screen").toEqual([chordFor("pane.new")]);
+
+    const list = container.querySelector(".empty") as HTMLElement;
+    expect(list.textContent).toContain("No Blocks yet");
+    const summary = container.querySelector('[data-testid="history-summary-empty"]') as HTMLElement;
+    expect(summary, "the summary column drew nothing").toBeTruthy();
+    expect(summary.textContent).toContain("Nothing to summarise yet");
+    expect(summary.querySelector("kbd")).toBeNull();
+  });
+
+  it("the_file_explorer_offers_the_chord_that_opens_a_shell", async () => {
+    vi.spyOn(api, "fsListDir").mockResolvedValue([]);
+    const { container } = render(<FileExplorer />);
+    await waitFor(() => expect(container.querySelector(".empty")).toBeTruthy());
+    const { text, caps } = routeOf(container);
+    expect(text).toContain("Nothing here");
+    expect(caps).toEqual([chordFor("pane.new")]);
+  });
+
+  it("the_inspector_offers_the_chord_that_reaches_agents_when_no_thread_is_in_focus", () => {
+    const { container } = render(<ContextInspector />);
+    const node = container.querySelector('[data-testid="inspector-activity-empty"]') as HTMLElement;
+    expect(node, "the inspector drew no empty activity state").toBeTruthy();
+    expect(node.textContent).toContain("No Thread in focus");
+    expect([...node.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual([
+      chordFor("surface.agents"),
+    ]);
+  });
+
+  it("the_command_history_offers_the_way_back_to_the_pane", async () => {
+    vi.spyOn(api, "commandHistory").mockResolvedValue([]);
+    const { container } = render(<CommandHistory />);
+    await waitFor(() => expect(container.querySelector(".empty")).toBeTruthy());
+    const { text, caps } = routeOf(container);
+    expect(text).toContain("Commands appear here as you run them");
+    expect(caps).toEqual([chordFor("overlay.close")]);
+  });
+
+  it("the_directory_picker_offers_the_way_back_to_the_pane", async () => {
+    vi.spyOn(api, "recentDirectories").mockResolvedValue([]);
+    const { container } = render(<DirectoryJump />);
+    await waitFor(() => expect(container.querySelector(".empty")).toBeTruthy());
+    const { text, caps } = routeOf(container);
+    expect(text).toContain("Directories appear here as you cd into them");
+    expect(caps).toEqual([chordFor("overlay.close")]);
+  });
+
+  it("the_paste_picker_offers_settings_when_it_is_switched_off_and_the_pane_when_it_is_on", () => {
+    useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, pasteHistory: false } });
+    const off = render(<PasteHistory />);
+    expect(routeOf(off.container).caps).toEqual([chordFor("settings.open")]);
+    expect(routeOf(off.container).text).toContain("switched off in Settings");
+    cleanup();
+
+    useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, pasteHistory: true } });
+    const on = render(<PasteHistory />);
+    expect(routeOf(on.container).caps).toEqual([chordFor("overlay.close")]);
+    expect(routeOf(on.container).text).toContain("What you copy or paste inside Tervin");
+  });
+
+  it("the_prompt_history_offers_the_chord_that_starts_a_thread", async () => {
+    vi.spyOn(api, "promptsSearch").mockResolvedValue([]);
+    vi.spyOn(api, "historyRetention").mockRejectedValue(new Error("no host"));
+    const { container } = render(<PromptHistory />);
+    await waitFor(() => expect(container.querySelector(".empty")).toBeTruthy());
+    const { text, caps } = routeOf(container);
+    expect(text).toContain("No agent prompts recorded yet");
+    expect(caps).toEqual([chordFor("thread.new")]);
+  });
+});
+
+describe("a surface with no chord names a control that is on screen", () => {
+  /** The accessible names of every button drawn, which is what a sentence may name. */
+  function buttons(container: HTMLElement): string[] {
+    return [...container.querySelectorAll("button")].map((b) => (b.textContent ?? "").trim());
+  }
+
+  it("the_saved_commands_picker_names_the_button_that_writes_one", async () => {
+    vi.spyOn(api, "savedCommands").mockResolvedValue([]);
+    const { container } = render(<SavedCommands />);
+    await waitFor(() => expect(container.querySelector(".empty")).toBeTruthy());
+    expect(routeOf(container).text).toContain("Save a command");
+    expect(buttons(container)).toContain("Save a command");
+  });
+
+  it("the_notebooks_panel_names_the_button_that_writes_one", async () => {
+    vi.spyOn(api, "notebooks").mockResolvedValue({
+      present: true,
+      notebooks: [],
+      problems: [],
+      truncated: false,
+      project_root: "/proj",
+    } as unknown as api.NotebookList);
+    const { container } = render(<Notebook />);
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="notebooks-empty"]')).toBeTruthy(),
+    );
+    expect(container.querySelector('[data-testid="notebooks-empty"]')!.textContent).toContain(
+      "New notebook",
+    );
+    expect(buttons(container)).toContain("New notebook");
+  });
+
+  it("the_connections_panel_says_what_an_empty_shell_list_and_an_empty_ssh_list_mean", async () => {
+    // Two lists that used to draw a heading over a band with nothing under it. A machine
+    // with no shell on it is the state where the panel has the most to say and said the
+    // least, and the two are separately reachable — this seeds both at once because they
+    // are both consequences of one scan coming back with nothing.
+    vi.spyOn(api, "connectionProfiles").mockResolvedValue({
+      profiles: [],
+      unreadable: [],
+    } as unknown as api.SavedConnections);
+    vi.spyOn(api, "sshKeyStatus").mockResolvedValue([]);
+    useWorkspace.setState({
+      connections: {
+        shells: [],
+        ssh_hosts: [],
+        ssh_warnings: [],
+        multiplexers: [],
+        serial: [],
+        wsl: [],
+      } as unknown as api.Connections,
+      layouts: { configurations: [], unreadable: [] },
+    });
+    const { container } = render(<ConnectionsPanel />);
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="connections-shells-empty"]')).toBeTruthy(),
+    );
+    const shells = container.querySelector('[data-testid="connections-shells-empty"]')!;
+    const ssh = container.querySelector('[data-testid="connections-ssh-empty"]')!;
+    expect(shells.textContent).toContain("Rescan");
+    expect(ssh.textContent).toContain("~/.ssh/config");
+    expect(ssh.textContent).toContain("Rescan");
+    expect(buttons(container)).toContain("Rescan");
+
+    // And the group heading no longer reports the same absence the row below it reports.
+    // Two sentences for one fact is how one of them comes to be the stale one — the hint
+    // says what the group *is*, in both states, and the row says what to do about it
+    // being empty. Both halves asserted, because deleting the branch and deleting the
+    // hint look identical from the negative assertion alone.
+    expect(container.textContent).toContain("Read from ~/.ssh/config");
+    expect(container.textContent).not.toContain("No hosts found in ~/.ssh/config");
+  });
+
+  it("names_no_control_that_the_surface_does_not_draw", () => {
+    // The claim that makes a `control` route worth more than prose: every label recorded
+    // in SITES is a button somebody can press. The five surfaces above are mounted, which
+    // is the stronger check; this covers the other five, which live inside the Settings
+    // dialog and a notebook and are exercised by their own suites.
+    //
+    // `<button>` and `<label>` and nothing else, and that is not pedantry — the first
+    // draft searched for the label between any two angle brackets, and a mutation
+    // renaming the Save a command *button* passed it, because a `<span className="label">`
+    // two hundred lines away carries the same words as the overlay's heading. A sentence
+    // that says "Save a command below" is pointing at a control, and a heading is not
+    // one. `<label>` is in because one of the ten controls is a checkbox — "Ticking
+    // Always allow on a request adds one here" — and a tick is a control that is pressed
+    // by its label rather than by a button.
+    const labels = new Set<string>();
+    for (const file of Object.keys(SURFACES)) {
+      const source = read(file);
+      for (const tag of ["button", "label"] as const)
+      for (let at = source.indexOf(`<${tag}`); at !== -1; at = source.indexOf(`<${tag}`, at + 1)) {
+        let depth = 0;
+        let j = at;
+        while (j < source.length) {
+          if (source.startsWith(`<${tag}`, j)) {
+            depth += 1;
+            j += tag.length + 1;
+          } else if (source.startsWith(`</${tag}>`, j)) {
+            depth -= 1;
+            j += tag.length + 3;
+            if (depth === 0) break;
+          } else {
+            j += 1;
+          }
+        }
+        // Braces first and balanced, because a handler is `onClick={(e) => {…}}` and
+        // both the arrow and the nested body defeat a lazy match: stripping tags first
+        // would end the opening tag on the `>` inside the arrow and leave half the
+        // attributes standing in for the label.
+        labels.add(
+          stripBraces(source.slice(at, j))
+            .replace(/<[^>]*>/g, " ")
+            .replace(/\s+/g, " ")
+            .trim(),
+        );
+      }
+    }
+
+    const controls = SITES.flatMap((s) => s.routes ?? []).flatMap((r) =>
+      "control" in r ? [r.control] : [],
+    );
+    expect(controls.length).toBeGreaterThanOrEqual(8);
+    for (const label of controls) {
+      // Exact, or the label followed by the rest of a phrase — "Always allow from
+      // {host}" is the checkbox a sentence calls "Always allow". Deliberately not a
+      // substring match anywhere in the string: "name" is a real control label and
+      // would match half the interface.
+      const drawn = [...labels].some((l) => l === label || l.startsWith(`${label} `));
+      expect(drawn, `no button or label draws the control "${label}"`).toBe(true);
+    }
+  });
+});
+
+describe("skipping first run lands somewhere legible", () => {
+  it("dismissing_onboarding_lands_on_a_pane_and_not_on_a_blank_workspace", async () => {
+    // Spec 19 owns the guided path; this is the other one. A user who presses Skip setup
+    // on a fresh profile has answered nothing, and what is behind the scrim is the whole
+    // of the product's reply. The workspace opens its first pane before the flow is
+    // raised — deliberately, so first run is never the thing racing a shell — so what
+    // Skip lands on is a terminal, which is the surface this product is for.
+    resetWorkspace();
+    useWorkspace.setState({ onboardingStep: 1 });
+    const view = await mountApp();
+
+    await act(async () => {
+      fireEvent.click(view.getByTestId("onboarding-skip"));
+    });
+
+    expect(useWorkspace.getState().onboardingStep).toBeNull();
+    expect(view.queryByTestId("onboarding-skip")).toBeNull();
+
+    // A pane, and the well drawn around it. Asserted as both, because the store holding
+    // a tab and the workspace drawing one are different claims and it is the second one
+    // that decides whether anybody is looking at anything.
+    expect(useWorkspace.getState().tabs.length).toBe(1);
+    expect(view.container.querySelector("[data-pane]"), "no well was drawn").toBeTruthy();
+    // And the keyboard hint bar, which is what a terminal with a fresh prompt in it has
+    // to say. Without it the landing is a blinking cursor and no route at all.
+    expect(view.container.textContent).toContain("Split right");
+  });
+
+  it("a_workspace_with_no_pane_left_says_how_to_open_one", async () => {
+    // The other landing, and the one that would otherwise be a blank rectangle: the last
+    // pane closed, or a first pane that never opened. Reached here by emptying the store
+    // rather than by killing a PTY, which is stated rather than glossed — what is proven
+    // is that `App` draws the sentence for that state and that the sentence carries the
+    // user's own chord, not that a failed spawn arrives at it.
+    resetWorkspace();
+    const view = await mountApp();
+    await act(async () => {
+      useWorkspace.setState({ tabs: [], activeTabId: null, panes: {} });
+    });
+
+    const empty = view.container.querySelector(".empty") as HTMLElement;
+    expect(empty, "a workspace with no pane in it drew nothing at all").toBeTruthy();
+    expect(empty.textContent).toContain("No panes open");
+    expect([...empty.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual([
+      chordFor("pane.new"),
+    ]);
+  });
+});

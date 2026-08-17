@@ -36,6 +36,24 @@ const MCP_LABEL: Record<api.McpConfigKind, string> = {
   gemini_settings: "Gemini CLI",
 };
 
+/**
+ * The column the file kind is drawn in, so the descriptions beside them line up.
+ *
+ * It was `minWidth: "11rem"` — the one measurement in this product derived from the
+ * user agent's default font size rather than from a scale, which is 176px on a webview
+ * nobody has changed and something else on one somebody has. A floor rather than a
+ * width, because these labels are drawn in `--font-mono`, the *terminal's* face: a
+ * fixed column measured against a face the user picks in Settings is a column no
+ * measurement settles, and a floor cannot clip whatever the face turns out to be.
+ *
+ * What 168 buys is the alignment. Every label in `KIND_LABEL` and `MCP_LABEL` fits it
+ * in a monospaced face up to 0.646em, which is above the range the picker's eight faces
+ * sit in — so the second column starts on one edge down the list instead of stepping
+ * right on the row that happens to say "Copilot instructions".
+ * `design/columns.test.ts` measures both tables and states the ceiling.
+ */
+const KIND_COLUMN = 168;
+
 /** The runtimes worth offering, with the local model standing in for the family. */
 const RUNTIMES: { id: string; label: string }[] = [
   { id: "claude-code", label: "Claude Code" },
@@ -82,10 +100,10 @@ export function ProjectInstructions() {
   }, [data, runtime]);
 
   if (error) {
-    return <div className="empty">Could not read the project: {error}</div>;
+    return <div className="empty-row">Could not read the project: {error}</div>;
   }
   if (!data) {
-    return <div className="empty">Looking for instruction files…</div>;
+    return <div className="empty-row">Looking for instruction files…</div>;
   }
 
   const { discovered, adoptable } = data;
@@ -100,8 +118,11 @@ export function ProjectInstructions() {
 
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <span className="meta">Reading as</span>
+        {/* No `className` at all: this wore `input input-sm`, and `base.css` defines
+            neither — the control has always been drawn by the `input, textarea, select`
+            element rule, at the form size every other control in this dialog uses. A
+            class naming a size the stylesheet does not have is a size nobody chose. */}
         <select
-          className="input input-sm"
           value={runtime}
           onChange={(e) => setRuntime(e.target.value)}
           aria-label="Runtime to report readership for"
@@ -118,25 +139,34 @@ export function ProjectInstructions() {
       </div>
 
       {discovered.files.length === 0 ? (
-        <div className="empty">
+        // `.empty-row` rather than `.empty`: this list is one `Field` inside the
+        // Settings dialog, and the surface rung's 26px inset would set it apart from
+        // the forty fields around it.
+        <div className="empty-row" data-testid="instructions-empty">
           No instruction files here.{" "}
           {discovered.truncated
-            ? "The nested search was capped, so there may be some deeper in the tree."
-            : "An AGENTS.md at the project root is read by most agents, including Claude Code and Codex."}
+            ? "The nested search was capped, so there may be some deeper in the tree — an AGENTS.md at the project root is what most agents read."
+            : "An AGENTS.md you commit at the project root is read by most agents, including Claude Code and Codex; Tervin lists what is there and writes none of it."}
         </div>
       ) : (
-        <div className="col" style={{ gap: 0 }}>
+        <div className="col">
           {paired.map(({ file, readership }) => (
+            /* The inset is the panel padding, not a rung of its own. These rows sit
+               under a `.panel-header`, whose label starts at `--sp-6`; at `--sp-2` they
+               began seven pixels left of the word naming them, which is the same
+               misalignment spec 20.10.2 took off the Block row and 20.10.4 off the file
+               explorer. Vertical stays at `--sp-1`: this is a dense list inside a
+               settings field rather than a `.list-row`. */
             <div
               key={file.path}
               className="row"
               style={{
                 gap: "var(--sp-2)",
-                padding: "var(--sp-1) var(--sp-2)",
+                padding: "var(--sp-1) var(--sp-6)",
                 alignItems: "baseline",
               }}
             >
-              <span className="mono" style={{ minWidth: "11rem" }}>
+              <span className="mono" style={{ minWidth: KIND_COLUMN }}>
                 {KIND_LABEL[file.kind]}
               </span>
               <span className="meta truncate" style={{ flex: 1, minWidth: 0 }}>
@@ -149,7 +179,7 @@ export function ProjectInstructions() {
             </div>
           ))}
           {discovered.truncated && (
-            <div className="meta" style={{ padding: "var(--sp-1) var(--sp-2)" }}>
+            <div className="meta" style={{ padding: "var(--sp-1) var(--sp-6)" }}>
               The nested search was capped, so there may be more than this.
             </div>
           )}
@@ -157,20 +187,25 @@ export function ProjectInstructions() {
       )}
 
       {discovered.mcp.length > 0 && (
-        <div className="col" style={{ gap: 0 }}>
+        <div className="col">
+          {/* "MCP servers configured elsewhere" was the label, and spec 20.6's `.label`
+              is 10.5px uppercase mono — 228px of tracked caps for a heading. The
+              qualification moved into the explanation beside it, which is what a panel
+              header's second half is for; no fact was dropped to shorten it. */}
           <div className="panel-header">
-            <span className="label">MCP servers configured elsewhere</span>
+            <span className="label">MCP servers</span>
             <span className="meta truncate">
-              Names only. Tervin does not read a server's command or environment.
+              Configured in other tools' files. Names only — Tervin does not read a
+              server's command or environment.
             </span>
           </div>
           {discovered.mcp.map((cfg) => (
             <div
               key={cfg.path}
               className="row"
-              style={{ gap: "var(--sp-2)", padding: "var(--sp-1) var(--sp-2)" }}
+              style={{ gap: "var(--sp-2)", padding: "var(--sp-1) var(--sp-6)" }}
             >
-              <span className="mono" style={{ minWidth: "11rem" }}>
+              <span className="mono" style={{ minWidth: KIND_COLUMN }}>
                 {MCP_LABEL[cfg.kind]}
               </span>
               <span className="meta truncate" style={{ flex: 1, minWidth: 0 }}>
@@ -201,8 +236,10 @@ export function ProjectInstructions() {
             <div
               key={c.name}
               className="row"
-              style={{ gap: "var(--sp-2)", padding: "0 var(--sp-2)" }}
+              style={{ gap: "var(--sp-2)", padding: "0 var(--sp-6)" }}
             >
+              {/* No floor here: a server's name is the user's own string, so a column
+                  measured against Tervin's vocabulary would say nothing about it. */}
               <span className="mono">{c.name}</span>
               <span className="meta truncate" style={{ flex: 1, minWidth: 0 }}>
                 from {c.source}

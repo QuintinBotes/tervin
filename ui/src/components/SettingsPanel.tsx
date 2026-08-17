@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import {
   MAX_INACTIVE_PANE_DIM,
-  activeThemeId,
+  activeChromeId,
   describeError,
   describeHost,
   remoteIntegrationKey,
@@ -40,9 +40,10 @@ import {
   resetRendererFallback,
   type RendererMode,
 } from "../lib/renderer";
-import { THEMES, findTheme, themeExists } from "../design/themes";
-import type { Theme } from "../design/themes";
-import { ThemeEditor } from "./ThemeEditor";
+import { CHROMES, PALETTES, findChrome, findPalette, paletteExists } from "../design/themes";
+import type { TerminalPalette } from "../design/themes";
+import { weakestPair } from "../design/contrast";
+import { PaletteEditor } from "./ThemeEditor";
 import {
   ACTION_STATUS,
   DEFAULT_BINDINGS,
@@ -90,6 +91,150 @@ const SECTIONS: [Section, string][] = [
   ["about", "About"],
 ];
 
+/* ------------------------------------------------------------------ columns
+ *
+ * Every fixed width this panel reserves, named so it can be measured.
+ *
+ * These were nine bare numbers in JSX — `width: 150` at five call sites, `width: 90` at
+ * four, and an audit row of four more — and none of them had ever been measured against
+ * a typeface. `design/columns.test.ts` measures them all now, and two were wrong: a
+ * runtime id and a locale's own timestamp both painted across the column beside them,
+ * because a `<span>` with a `width` and no `overflow` does not clip and does not
+ * ellipsise. It just draws over its neighbour.
+ *
+ * A column holding a string Tervin chooses is measured against the whole vocabulary. A
+ * column holding a string the *user* chose — a profile name, an ACP agent they
+ * registered, an alias — cannot be made safe by any width, so it truncates and carries
+ * the whole value in a `title`, which is the answer 20.10.3 gave the Deck's runtime
+ * column.
+ */
+
+/**
+ * The section rail.
+ *
+ * A ceiling check rather than a derivation: 178 is what this rail has always been, and
+ * the label's box inside it is 152 — the rail less its own `--sp-2` inset on each side,
+ * the item's `--sp-2` on each side, and the 2px selection edge. "Terminal profiles" is
+ * 91.32px of that at `--text-secondary`, which is deliberate slack: a rail sized to its
+ * longest string moves the whole dialog's content column every time a section is
+ * renamed.
+ */
+const NAV_COLUMN = 178;
+
+/**
+ * The name column in a list row: a terminal profile, an agent profile, a discovered
+ * runtime, a runtime with unclassified messages, an alias. Five lists, one column, so
+ * the rows of all five start their second column on the same edge.
+ *
+ * Sized for the vocabulary Tervin ships — the widest is "Gemini CLI (own UI)" at
+ * 117.77px — and every call site truncates anyway, because four of the five hold a
+ * string somebody else wrote.
+ */
+const NAME_COLUMN = 150;
+
+/** The leading label on a settings row: "Tabs", "File explorer", "Use". */
+const ROW_LABEL_COLUMN = 90;
+
+/**
+ * Where a line written *about* a row starts, when the row is led by a native radio.
+ *
+ * The two rows led by a `.dot` use `--field-detail-indent`, which is a sum of the terms
+ * that produce it — and writing it as a sum found that both had been eight pixels out.
+ * These two cannot be: a radio's box is the user agent's, drawn by the platform, and no
+ * declaration in the stylesheet and no constant here can read its width. So this is the
+ * one indent in the panel that is a number rather than an argument, and it is written
+ * down as such rather than left looking like the others.
+ */
+const RADIO_DETAIL_INDENT = 22;
+
+/** The shell's name, and the two supervisor words that line up under it. */
+const SHELL_COLUMN = 96;
+
+/** An action's name in the keybinding editor, beside the chord it is bound to. */
+const ACTION_COLUMN = 190;
+
+/** A policy rule's name, beside the reason it gives. */
+const RULE_COLUMN = 170;
+
+/**
+ * The audit log's four columns.
+ *
+ * Two were too narrow and both had been measured against nothing.
+ *
+ * The timestamp is `toLocaleString()`, so its width is the *reader's* locale rather than
+ * anything this file decides: 132 held the 24-hour form and not the 12-hour one, which
+ * is what a US machine draws — 136.99px, painting the seconds across the actor beside
+ * it. 140 holds both forms Tervin can measure, and the column truncates for the locales
+ * it cannot.
+ *
+ * The actor is a runtime id, and `claude-code-acp` — an id this product ships — is
+ * 87.55px in an 80px column. It is also whatever id a user gave an ACP agent they
+ * registered, so the width is a floor under the shipped vocabulary and the ellipsis is
+ * what handles the rest.
+ */
+const AUDIT_TIME_COLUMN = 140;
+const AUDIT_ACTOR_COLUMN = 92;
+const AUDIT_PHASE_COLUMN = 68;
+const AUDIT_DECISION_COLUMN = 62;
+
+/**
+ * One option in a row of alternatives, where exactly one is current.
+ *
+ * Nine rows in this panel choose between two and four fixed labels — the chrome, the
+ * disclosure level, tab position, what `+` does, which side the explorer takes, the
+ * composer's bindings, the renderer, and how a program's clipboard write is answered —
+ * and all nine wrote the same six-line inline style. Seven of the nine carried no
+ * `aria-pressed` at all, so the current option was a border colour and nothing a screen
+ * reader could reach.
+ *
+ * **Deliberately a component here and not a rule in the stylesheet.** A
+ * `.btn[aria-pressed="true"]` rule would be shorter and would be wrong: ten `.btn` in
+ * the product carry `aria-pressed`, and two of them — the inspector's pin and the
+ * status rail's inspector toggle — are toggles whose *label* changes between states
+ * ("Pin"/"Unpin", "show inspector"/"hide inspector"). Spec 20.9's rule is that a state
+ * reads as a word; giving those two an accent outline as well would be a second mark
+ * for a state the label already carries. A choice among fixed labels has no such word,
+ * which is why it is the one that gets the outline. The eight sites outside this file
+ * that draw the same pair are recorded in `design/components.test.ts`.
+ *
+ * The outline is spec 20.8's accent discipline entry "a 1px control outline", and the
+ * label takes the same colour so the mark is not carried by one edge alone. The eight
+ * call sites in seven other files that write the same pair by hand are enumerated in
+ * `design/components.test.ts`, beside this one, so the next sweep finds them.
+ */
+function Choice({
+  chosen,
+  onClick,
+  title,
+  testId,
+  disabled,
+  children,
+}: {
+  chosen: boolean;
+  onClick: () => void;
+  title?: string;
+  testId?: string;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      className="btn"
+      aria-pressed={chosen}
+      data-testid={testId}
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+      style={{
+        borderColor: chosen ? "var(--tervin-accent)" : undefined,
+        color: chosen ? "var(--tervin-accent)" : undefined,
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function SettingsPanel() {
   const s = useWorkspace();
   const [section, setSection] = useState<Section>("appearance");
@@ -104,56 +249,41 @@ export function SettingsPanel() {
   return (
     <div
       ref={dialogRef}
+      className="overlay-scrim"
       role="dialog"
       aria-modal="true"
       aria-label="Settings"
       data-testid="settings-dialog"
       tabIndex={-1}
       onClick={() => s.setSettings(false)}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb, var(--tervin-bg) 70%, transparent)",
-        display: "grid",
-        placeItems: "center",
-        padding: "var(--sp-6)",
-        zIndex: 150,
-      }}
+      style={{ display: "grid", placeItems: "center", padding: "var(--sp-6)", zIndex: 150 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="row"
-        style={{
-          width: "min(940px, 96vw)",
-          height: "min(660px, 88vh)",
-          background: "var(--tervin-panel)",
-          border: "1px solid var(--tervin-line)",
-          borderRadius: "var(--radius-lg)",
-          overflow: "hidden",
-          alignItems: "stretch",
-        }}
+        className="overlay-surface row"
+        style={{ width: "min(940px, 96vw)", height: "min(660px, 88vh)", alignItems: "stretch" }}
       >
         <nav
-          className="col"
+          className="col nav-col"
           style={{
-            width: 178,
+            width: NAV_COLUMN,
             borderRight: "1px solid var(--tervin-line)",
             padding: "var(--sp-2)",
             flex: "none",
-            gap: 1,
           }}
         >
           {SECTIONS.map(([id, label]) => (
             <button
               key={id}
-              className="btn btn-ghost"
+              className="nav-item"
+              // Both, and neither is redundant — the same pair the top bar's navigation
+              // carries. `aria-selected` is what the accent edge means, and it is the
+              // only half a screen reader has: before this the current section was a
+              // background colour and nothing else, so the rail announced nine
+              // identical buttons.
+              aria-selected={section === id}
               data-testid={`settings-nav-${id}`}
               onClick={() => setSection(id)}
-              style={{
-                justifyContent: "flex-start",
-                background: section === id ? "var(--tervin-raised)" : "transparent",
-                color: section === id ? "var(--tervin-ink)" : "var(--tervin-muted)",
-              }}
             >
               {label}
             </button>
@@ -189,11 +319,18 @@ export function SettingsPanel() {
 }
 
 /**
- * Follow the operating system's light/dark setting.
+ * The chrome: Paper or Graphite, chosen or followed from the operating system.
  *
- * Three states, and the third is why this is a component rather than another `Toggle`
- * in the list below. Tervin either has observed the system setting, has not asked yet,
- * or asked and could not be answered — and only the first two are a switch. A host that
+ * **Two, and the list is not going to grow.** Before spec 20.4 this control chose
+ * between fifteen full themes twice over — one for when the system was light and one for
+ * when it was dark — because a theme carried the terminal's sixteen colours as well as
+ * the workspace's furniture. It does not any more, so following the system moves the
+ * furniture and leaves the prompt alone, and a pair of pickers has nothing left to
+ * express: there is one light chrome and one dark one.
+ *
+ * Three states for the switch, and the third is why this is a component rather than
+ * another `Toggle`. Tervin either has observed the system setting, has not asked yet, or
+ * asked and could not be answered — and only the first two are a switch. A host that
  * cannot report its appearance gets a sentence saying so, because a toggle that would
  * never move is the silent dead end this product rejects by name.
  *
@@ -201,79 +338,91 @@ export function SettingsPanel() {
  * promise about something the user cannot see Tervin seeing, and naming what was
  * observed is what makes it checkable rather than trusted.
  */
-function SystemThemeSync({ choices }: { choices: Theme[] }) {
+function ChromeChoice() {
   const s = useWorkspace();
   const a = s.appearance;
   const system = s.systemAppearance;
-
-  if (system === "unreadable") {
-    return (
-      <div data-testid="theme-sync-unavailable">
-        <Field
-          label="Follow the system light/dark setting · not available"
-          hint="This machine did not answer when Tervin asked which way round it is set — the window theme is a macOS 10.14 feature, and a host that cannot report it cannot be followed. The theme stays the one you chose below."
-        >
-          {null}
-        </Field>
-      </div>
-    );
-  }
+  const inForce = activeChromeId(a, s.systemAppearance);
+  const followable = system !== "unreadable";
 
   return (
     <Field
-      label="Follow the system light/dark setting"
-      hint="Switches between the two themes below when the operating system changes appearance. A program that asked to be told — anything that set DEC mode 2031 — is sent the change as well, so a TUI restyles itself instead of drawing dark text on a light background."
+      label="Chrome"
+      hint="Two: the same layout and the same type with a different token set. The terminal well is the darkest surface on screen under both, so the colours a program prints do not move when this does — those are the palette below."
     >
-      <Toggle
-        checked={a.themeSync}
-        onChange={(themeSync) => s.setAppearance({ themeSync })}
-        label="Follow the system"
-        testId="theme-sync"
-        // What was actually observed, named. `null` is startup and nothing else: the
-        // system is read once before the first paint, so this settles immediately.
-        hint={
-          system === null
-            ? "the system setting has not been read yet"
-            : `the system is currently ${system}`
-        }
-      />
+      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        {CHROMES.map((c) => (
+          <Choice
+            key={c.id}
+            testId={`chrome-${c.id}`}
+            chosen={inForce === c.id}
+            title={c.note}
+            // Disabled while sync is on, with the reason in the sentence under the row
+            // rather than in a tooltip: a control that silently does nothing is the
+            // instant reject, and this one has a real reason it cannot act.
+            disabled={a.themeSync && followable}
+            onClick={() => s.setAppearance({ chromeId: c.id })}
+          >
+            {/* Both halves of the chrome at once: its furniture and the well inside it.
+                Read off the chrome object rather than written as two literals, so a
+                token change moves the chip with it — and so this can show the chrome
+                you are *not* in, which is the whole reason the chip exists.
 
-      {a.themeSync && (
-        <div className="row" style={{ gap: "var(--sp-4)", flexWrap: "wrap" }}>
-          <label className="row" style={{ gap: "var(--sp-2)" }}>
-            <span className="meta">Light</span>
-            <select
-              data-testid="theme-sync-light"
-              aria-label="Theme while the system is light"
-              value={a.lightThemeId}
-              onChange={(e) => s.setAppearance({ lightThemeId: e.target.value })}
-            >
-              {choices.map((t) => (
-                // The theme's own light/dark tag is in the label rather than the list
-                // being filtered by it. Pairing two dark themes is a legitimate thing
-                // to want — a dimmer one at night — and a filter would make that
-                // impossible while a tag only makes it visible.
-                <option key={t.id} value={t.id}>
-                  {t.name} · {t.appearance}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="row" style={{ gap: "var(--sp-2)" }}>
-            <span className="meta">Dark</span>
-            <select
-              data-testid="theme-sync-dark"
-              aria-label="Theme while the system is dark"
-              value={a.darkThemeId}
-              onChange={(e) => s.setAppearance({ darkThemeId: e.target.value })}
-            >
-              {choices.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} · {t.appearance}
-                </option>
-              ))}
-            </select>
-          </label>
+                **The one colour in this panel that is not a `var()`, and it is the
+                sanctioned one.** Everything else Tervin draws reads a token off the
+                running document; a document carries one chrome's tokens, so the chrome
+                you are not in has no token to read and this control's whole job is to
+                draw it. The two stops are still not a hardcode — they come off the
+                `ChromeTheme` object, so the chip moves when the chrome does.
+                `design/components.test.ts` asserts this is the only such site in
+                `ui/src/components`, and `design/accent.test.ts` asserts the gradient's
+                stops stay coincident so it is a division rather than a blend.
+
+                `.theme-swatch` owns the geometry. Spec 20.9 pins it so a second picker
+                cannot arrive at a different size. */}
+            <span
+              aria-hidden
+              className="theme-swatch"
+              style={{
+                background: `linear-gradient(135deg, ${c.tokens.bg} 0 55%, ${c.tokens.well} 55% 100%)`,
+              }}
+            />
+            {c.name}
+          </Choice>
+        ))}
+      </div>
+
+      {followable ? (
+        <>
+          <Toggle
+            checked={a.themeSync}
+            onChange={(themeSync) => s.setAppearance({ themeSync })}
+            label="Follow the system light/dark setting"
+            testId="theme-sync"
+            // What was actually observed, named. `null` is startup and nothing else: the
+            // system is read once before the first paint, so this settles immediately.
+            hint={
+              system === null
+                ? "the system setting has not been read yet"
+                : `the system is currently ${system}`
+            }
+          />
+          {a.themeSync && (
+            <div className="meta" data-testid="chrome-followed">
+              Paper while the system is light, Graphite while it is dark, so the two
+              buttons above are not yours to press while this is on. A program that asked
+              to be told — anything that set DEC mode 2031 — is not sent anything by this,
+              because the well stays dark either way and that is the only thing a program
+              drawing in it can see.
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="meta" data-testid="theme-sync-unavailable">
+          Following the system is not available here. This machine did not answer when
+          Tervin asked which way round it is set — the window theme is a macOS 10.14
+          feature, and a host that cannot report it cannot be followed. The chrome stays
+          the one chosen above.
         </div>
       )}
     </Field>
@@ -283,23 +432,26 @@ function SystemThemeSync({ choices }: { choices: Theme[] }) {
 function AppearanceSection() {
   const s = useWorkspace();
   const a = s.appearance;
-  /** The theme the editor opened on, and whether it is one the user already saved. */
-  const [editor, setEditor] = useState<{ base: Theme; editing: boolean } | null>(null);
+  /** The palette the editor opened on, and whether it is one the user already saved. */
+  const [editor, setEditor] = useState<{ base: TerminalPalette; editing: boolean } | null>(
+    null,
+  );
 
-  // The theme actually on screen, which is the manual one only while sync is off. The
-  // editor opens on it for the reason stated beside the Edit button: you cannot judge
-  // colours against a background you are not looking at.
-  const applied = findTheme(activeThemeId(a, s.systemAppearance));
-  const appliedIsCustom = s.customThemes.some((t) => t.id === applied.id);
-  /** Every theme that can be put on either half of the sync pair. */
-  const choices = [...THEMES, ...s.customThemes];
+  // The palette on screen. There is one, not two — sync moves the chrome now, so this
+  // does not depend on what the operating system is doing.
+  const applied = findPalette(a.themeId);
+  const appliedIsCustom = s.customPalettes.some((p) => p.id === applied.id);
+  /** Every palette that can be applied. */
+  const choices = [...PALETTES, ...s.customPalettes];
+  // The well every swatch below is drawn on, which is the one the workspace is showing.
+  const chrome = findChrome(activeChromeId(a, s.systemAppearance));
 
   // In place of the section rather than over it. Settings is already a dialog holding
   // the keyboard, and a second overlay inside the first would need its own answer to
   // what Escape closes.
   if (editor) {
     return (
-      <ThemeEditor
+      <PaletteEditor
         base={editor.base}
         editing={editor.editing}
         onClose={() => setEditor(null)}
@@ -323,24 +475,15 @@ function AppearanceSection() {
       >
         <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
           {DISCLOSURE_LEVELS.map((level) => (
-            <button
+            <Choice
               key={level}
-              className="btn"
-              data-testid={`disclosure-${level}`}
-              // Pressed as well as coloured. The rows below this one mark their choice
-              // with a border alone, which is a fact only available to someone who can
-              // see the border; this row is the one a screen-reader user is most likely
-              // to be looking for, since it is what decides how much they are read.
-              aria-pressed={s.disclosure === level}
+              testId={`disclosure-${level}`}
+              chosen={s.disclosure === level}
               title={DISCLOSURE_NOTES[level]}
               onClick={() => s.setDisclosure(level)}
-              style={{
-                borderColor: s.disclosure === level ? "var(--tervin-accent)" : undefined,
-                color: s.disclosure === level ? "var(--tervin-accent)" : undefined,
-              }}
             >
               {DISCLOSURE_NAMES[level]}
-            </button>
+            </Choice>
           ))}
         </div>
         {/* The chosen level's own sentence, under the row rather than only in a
@@ -385,7 +528,7 @@ function AppearanceSection() {
       >
         <div>
           <button
-            className="btn btn-sm"
+            className="btn"
             data-testid="run-onboarding-again"
             onClick={() => {
               s.beginOnboarding();
@@ -397,61 +540,89 @@ function AppearanceSection() {
         </div>
       </Field>
 
-      <SystemThemeSync choices={choices} />
+      <ChromeChoice />
 
       <Field
-        label="Theme"
-        hint={
-          a.themeSync
-            ? `${THEMES.length} themes ship, plus any you write. Sync is on, so the theme in use comes from the pair above — this is the one that applies when sync is off.`
-            : `${THEMES.length} themes ship, plus any you write. Each carries a full 16-colour terminal palette, so prompt frameworks like powerlevel10k and starship render correctly.`
-        }
+        label="Terminal palette"
+        hint={`${PALETTES.length} palettes ship, plus any you write. Each is a full 16-colour terminal palette, so prompt frameworks like powerlevel10k and starship render correctly. The chrome above does not change them and they do not change the chrome.`}
       >
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(196px, 1fr))", gap: "var(--sp-2)" }}>
-          {choices.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => s.setAppearance({ themeId: t.id })}
-              className="col"
-              title={t.note}
-              style={{
-                border: `1px solid ${a.themeId === t.id ? "var(--tervin-accent)" : "var(--tervin-line)"}`,
-                borderRadius: "var(--radius-md)",
-                overflow: "hidden",
-                textAlign: "left",
-              }}
-            >
-              {/* A real preview: the theme's own surfaces and ANSI colours. */}
-              <div style={{ background: t.surface.terminalBg, padding: "var(--sp-2)" }}>
-                <div className="row" style={{ gap: 3, marginBottom: 6 }}>
-                  {[t.ansi.red, t.ansi.green, t.ansi.yellow, t.ansi.blue, t.ansi.magenta, t.ansi.cyan].map(
-                    (c) => (
-                      <span key={c} style={{ width: 10, height: 10, borderRadius: 2, background: c }} />
-                    ),
-                  )}
+          {choices.map((p) => {
+            // Measured here rather than described. Four of the fifteen were drawn for a
+            // light page, and on the well their hues read low — a fact the preview shows
+            // and this number sizes: those four land under 1.5:1 and the other eleven
+            // over 2.7:1, so the ordering separates them without a threshold. It is the
+            // weakest pair under the chrome in force, which is the one the swatch above
+            // it is drawn on, and it excludes `ansi black` — a fill that measures near
+            // 1:1 in every palette and so ranked all fifteen cards identically while it
+            // was in.
+            const weakest = weakestPair(p, chrome);
+            return (
+              <button
+                key={p.id}
+                onClick={() => s.setAppearance({ themeId: p.id })}
+                className="col"
+                title={p.note}
+                // The applied palette, as state rather than as a border colour. Fifteen
+                // cards that differ only in one edge's hue is exactly the case where
+                // the eye is the only reader; every other choice in this panel now says
+                // which one is current, and this is the largest of them.
+                aria-pressed={a.themeId === p.id}
+                style={{
+                  border: `1px solid ${a.themeId === p.id ? "var(--tervin-accent)" : "var(--tervin-line)"}`,
+                  borderRadius: "var(--radius-md)",
+                  overflow: "hidden",
+                  textAlign: "left",
+                }}
+              >
+                {/* A real preview, on the real well. The background is the chrome's
+                    under both themes, so what this shows is what the terminal will
+                    look like rather than what the palette wishes it looked like. */}
+                <div style={{ background: chrome.tokens.well, padding: "var(--sp-2)" }}>
+                  <div className="row" style={{ gap: "var(--sp-1)", marginBottom: "var(--sp-2)" }}>
+                    {[p.ansi.red, p.ansi.green, p.ansi.yellow, p.ansi.blue, p.ansi.magenta, p.ansi.cyan].map(
+                      (c) => (
+                        <span key={c} className="ansi-swatch" style={{ background: c }} />
+                      ),
+                    )}
+                  </div>
+                  <div
+                    className="mono"
+                    // A literal rather than a --text-* rung, and clear of the 10.5px
+                    // floor either way: this is a miniature of the terminal, sized so
+                    // the prompt fits the swatch. Pointing it at a rung would couple
+                    // the sample's size to a chrome role it has nothing to do with.
+                    style={{ color: p.foreground, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden" }}
+                  >
+                    <span style={{ color: p.ansi.brightCyan }}>~/proj</span>{" "}
+                    <span style={{ color: p.ansi.brightGreen }}>main</span>{" "}
+                    <span style={{ color: p.cursor }}>❯</span> cargo test
+                  </div>
                 </div>
-                <div
-                  className="mono"
-                  // A literal rather than a --text-* rung, and clear of the 10.5px
-                  // floor either way: this is a miniature of the terminal, sized so
-                  // the prompt fits the swatch. Pointing it at a rung would couple
-                  // the sample's size to a chrome role it has nothing to do with.
-                  style={{ color: t.surface.terminalFg, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden" }}
-                >
-                  <span style={{ color: t.ansi.brightCyan }}>~/proj</span>{" "}
-                  <span style={{ color: t.ansi.brightGreen }}>main</span>{" "}
-                  <span style={{ color: t.surface.accent }}>❯</span> cargo test
+                <div className="row" style={{ padding: "var(--sp-1) var(--sp-2)" }}>
+                  {/* Truncated, because a palette the user wrote is named by the user
+                      and this card is 196px wide. Without it a long name pushed the
+                      measurement beside it out of the card, which is the one thing in
+                      the footer worth reading. */}
+                  <span className="truncate" style={{ fontSize: "var(--text-meta)" }}>
+                    {p.name}
+                  </span>
+                  <div className="grow" />
+                  {/* The measurement, not a verdict, and in the position the light/dark
+                      tag used to hold. A palette has no light or dark of its own any
+                      more — it is always drawn on a dark well — so the honest thing to
+                      put here is the number that says how it fares there. */}
+                  <span
+                    className="meta tabular"
+                    data-testid={`palette-weakest-${p.id}`}
+                    style={{ fontSize: "var(--text-chip)" }}
+                  >
+                    weakest {weakest.ratio.toFixed(1)}:1
+                  </span>
                 </div>
-              </div>
-              <div className="row" style={{ padding: "var(--sp-1) var(--sp-2)", background: t.surface.panel }}>
-                <span style={{ color: t.surface.ink, fontSize: "var(--text-meta)" }}>{t.name}</span>
-                <div className="grow" />
-                <span style={{ color: t.surface.muted, fontSize: "var(--text-chip)" }}>
-                  {t.appearance}
-                </span>
-              </div>
-            </button>
-          ))}
+              </button>
+            );
+          })}
         </div>
         <div className="row" style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
           <button
@@ -459,11 +630,11 @@ function AppearanceSection() {
             data-testid="theme-new"
             onClick={() => setEditor({ base: applied, editing: false })}
           >
-            New theme
+            New palette
           </button>
-          {/* Edits the theme in use, and only that one. The editor previews on a panel
-              rather than on the workspace, so editing a theme you cannot see beside it
-              would be judging colours against the wrong background. Apply a theme to
+          {/* Edits the palette in use, and only that one. The editor previews on a panel
+              rather than on the workspace, so editing a palette you cannot see beside it
+              would be judging colours against the wrong background. Apply a palette to
               edit it. */}
           {appliedIsCustom && (
             <button
@@ -476,10 +647,10 @@ function AppearanceSection() {
           )}
           <span className="meta">
             {appliedIsCustom
-              ? "Starts from the applied theme. Import a theme file from inside the editor."
-              : `Starts from the applied theme. Import a theme file from inside the editor. ${
-                  s.customThemes.length > 0
-                    ? "To change a theme you wrote, apply it first."
+              ? "Starts from the applied palette. Import a palette file from inside the editor."
+              : `Starts from the applied palette. Import a palette file from inside the editor. ${
+                  s.customPalettes.length > 0
+                    ? "To change a palette you wrote, apply it first."
                     : ""
                 }`}
           </span>
@@ -493,6 +664,13 @@ function AppearanceSection() {
         <input
           value={a.fontFamily}
           data-testid="terminal-font-input"
+          // `Field` draws its label as a `<div class="title">`, not a `<label for>`, so
+          // nothing associates the words above with the control below them. Four
+          // controls in this panel were announced as "edit text", "slider", "slider"
+          // and "combobox" with no name at all. Each now carries the visible word plus
+          // the noun it belongs to, which is WCAG 2.5.3 satisfied and a rotor entry a
+          // person can act on.
+          aria-label="Terminal font"
           onChange={(e) => s.setAppearance({ fontFamily: e.target.value })}
           style={{ width: "100%" }}
           spellCheck={false}
@@ -524,9 +702,23 @@ function AppearanceSection() {
           style={{
             marginTop: "var(--sp-2)",
             padding: "var(--sp-2)",
-            border: "1px solid var(--tervin-line)",
-            borderRadius: "var(--radius-sm)",
-            background: "var(--tervin-terminal-bg)",
+            // A specimen of the well sitting inside a chrome panel, so it takes the
+            // well's edge and the well's ink rather than the panel's. Without the
+            // colour it inherited the chrome's, which under Paper is near-black on the
+            // near-black well: a font preview nobody could read, in the one control
+            // whose whole job is to show what the face looks like in the terminal.
+            //
+            // And the well's corner with them. `--radius-sm` is `--radius-control`,
+            // which is a button's; a slab of well material takes the rung the well
+            // itself is drawn at, which is what `.command-echo` already does with the
+            // same three declarations. This is not that component — it has to carry the
+            // user's own face, size, line height and a pinned ligature setting, which
+            // is four overrides on a rule that pins all four — but it is the same
+            // material and the corner does not depend on the type.
+            border: "1px solid var(--tervin-well-line)",
+            borderRadius: "var(--radius-panel)",
+            background: "var(--tervin-well)",
+            color: "var(--tervin-well-ink)",
             fontFamily: a.fontFamily,
             fontSize: a.fontSize,
             lineHeight: a.lineHeight,
@@ -536,7 +728,15 @@ function AppearanceSection() {
             fontVariantLigatures: "none",
           }}
         >
-          {"0Oo1lI |=> != >= <= --> ~/proj       日本語 🚀"}
+          {/* The specimen carried a rocket emoji as well, and it is gone. This is
+              chrome — a div in Settings, not the terminal grid — so `docs/DESIGN.md`'s
+              reject applies to it like anywhere else. It also tested a claim the
+              sentence below never makes: the four private-use glyphs are what answer
+              "is this a Nerd Font", and a colour emoji answers a different question
+              about a face nobody picks a terminal font for. Removed rather than
+              relabelled, because the honest version of "your font has no colour
+              emoji" is a sentence Tervin has no reason to say. */}
+          {"0Oo1lI |=> != >= <= --> ~/proj       日本語"}
         </div>
         <div className="meta" style={{ marginTop: "var(--sp-1)" }}>
           If the four glyphs after the arrows show as boxes, the selected font is
@@ -551,6 +751,7 @@ function AppearanceSection() {
             min={9}
             max={24}
             value={a.fontSize}
+            aria-label="Terminal font size"
             onChange={(e) => s.setAppearance({ fontSize: Number(e.target.value) })}
           />
         </Field>
@@ -561,12 +762,14 @@ function AppearanceSection() {
             max={2}
             step={0.05}
             value={a.lineHeight}
+            aria-label="Terminal line height"
             onChange={(e) => s.setAppearance({ lineHeight: Number(e.target.value) })}
           />
         </Field>
         <Field label="Cursor">
           <select
             value={a.cursorStyle}
+            aria-label="Cursor style"
             onChange={(e) => s.setAppearance({ cursorStyle: e.target.value as typeof a.cursorStyle })}
           >
             <option value="block">Block</option>
@@ -677,8 +880,13 @@ function AppearanceSection() {
           data-testid="interface-ligature-preview"
           style={{
             padding: "var(--sp-2)",
+            // Chrome material, and deliberately not the well's — this previews Tervin's
+            // own monospaced text, which is drawn on panels: a Block, a diff, a command
+            // line in the Deck. Its neighbour three fields up is the terminal's face and
+            // is drawn on the well for the same reason. The corner is the inner-card
+            // rung, which is what this is inside the field it sits in.
             border: "1px solid var(--tervin-line)",
-            borderRadius: "var(--radius-sm)",
+            borderRadius: "var(--radius-md)",
             // Restates what `.mono` already inherits, rather than relying on it:
             // the preview three fields up pins the same property *off*, and two
             // `.mono` boxes disagreeing is only readable if both say which way
@@ -776,52 +984,43 @@ function AppearanceSection() {
         hint="Where the tab strip and the file explorer live. A vertical tab strip is the only arrangement that stays readable with twenty tabs open, which is why all four sides are offered rather than just top and bottom."
       >
         <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-          <span className="meta" style={{ width: 90 }}>Tabs</span>
+          <span className="meta" style={{ width: ROW_LABEL_COLUMN }}>Tabs</span>
           {(["top", "bottom", "left", "right"] as const).map((pos) => (
-            <button
+            <Choice
               key={pos}
-              className="btn"
+              chosen={a.tabBarPosition === pos}
               onClick={() => s.setAppearance({ tabBarPosition: pos })}
-              style={{
-                borderColor: a.tabBarPosition === pos ? "var(--tervin-accent)" : undefined,
-                color: a.tabBarPosition === pos ? "var(--tervin-accent)" : undefined,
-              }}
             >
               {pos}
-            </button>
+            </Choice>
           ))}
         </div>
 
         <div className="row" style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
-          <span className="meta" style={{ width: 90 }}>The + button</span>
+          <span className="meta" style={{ width: ROW_LABEL_COLUMN }}>The + button</span>
           {(
             [
               ["tab", "New tab"],
               ["pane", "New pane"],
             ] as const
           ).map(([action, label]) => (
-            <button
+            <Choice
               key={action}
-              className="btn"
+              chosen={a.newButtonAction === action}
               onClick={() => s.setAppearance({ newButtonAction: action })}
               title={
                 action === "tab"
                   ? "A new tab, with a shell in it"
                   : "Split the focused pane instead of opening a tab"
               }
-              style={{
-                borderColor:
-                  a.newButtonAction === action ? "var(--tervin-accent)" : undefined,
-                color: a.newButtonAction === action ? "var(--tervin-accent)" : undefined,
-              }}
             >
               {label}
-            </button>
+            </Choice>
           ))}
         </div>
 
         <div className="row" style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
-          <span className="meta" style={{ width: 90 }}>File explorer</span>
+          <span className="meta" style={{ width: ROW_LABEL_COLUMN }}>File explorer</span>
           <Toggle
             checked={a.explorerVisible}
             onChange={(explorerVisible) => s.setAppearance({ explorerVisible })}
@@ -829,17 +1028,13 @@ function AppearanceSection() {
           />
           {a.explorerVisible &&
             (["left", "right"] as const).map((side) => (
-              <button
+              <Choice
                 key={side}
-                className="btn"
+                chosen={a.explorerSide === side}
                 onClick={() => s.setAppearance({ explorerSide: side })}
-                style={{
-                  borderColor: a.explorerSide === side ? "var(--tervin-accent)" : undefined,
-                  color: a.explorerSide === side ? "var(--tervin-accent)" : undefined,
-                }}
               >
                 {side}
-              </button>
+              </Choice>
             ))}
         </div>
         <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
@@ -863,19 +1058,14 @@ function AppearanceSection() {
               ["vim", "Vim", "Normal and insert modes, with the motions and operators that carry the weight."],
             ] as const
           ).map(([mode, label, hint]) => (
-            <button
+            <Choice
               key={mode}
-              className="btn"
               title={hint}
+              chosen={a.composerMode === mode}
               onClick={() => s.setAppearance({ composerMode: mode })}
-              style={{
-                borderColor:
-                  a.composerMode === mode ? "var(--tervin-accent)" : undefined,
-                color: a.composerMode === mode ? "var(--tervin-accent)" : undefined,
-              }}
             >
               {label}
-            </button>
+            </Choice>
           ))}
         </div>
         <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
@@ -946,7 +1136,7 @@ function RendererField() {
             gap: "var(--sp-2)",
             padding: "var(--sp-2)",
             border: "1px solid var(--tervin-line)",
-            borderRadius: "var(--radius-sm)",
+            borderRadius: "var(--radius-md)",
           }}
         >
           <span style={{ textWrap: "pretty" }}>
@@ -984,7 +1174,7 @@ function RendererField() {
       )}
 
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        <span className="meta" style={{ width: 90 }}>
+        <span className="meta" style={{ width: ROW_LABEL_COLUMN }}>
           Use
         </span>
         {(
@@ -995,11 +1185,11 @@ function RendererField() {
             ["dom", "DOM", "xterm's built-in renderer. The slowest and the one with no GPU in the path."],
           ] as const
         ).map(([mode, label, hint]) => (
-          <button
+          <Choice
             key={label}
-            className="btn"
             title={hint}
-            data-testid={`renderer-pin-${mode ?? "auto"}`}
+            testId={`renderer-pin-${mode ?? "auto"}`}
+            chosen={pinned === mode}
             onClick={() => {
               forceRenderer(mode);
               setPinned(mode);
@@ -1012,13 +1202,9 @@ function RendererField() {
                   : "Renderer choice returned to automatic, and any record of an earlier step down has been cleared.",
               );
             }}
-            style={{
-              borderColor: pinned === mode ? "var(--tervin-accent)" : undefined,
-              color: pinned === mode ? "var(--tervin-accent)" : undefined,
-            }}
           >
             {label}
-          </button>
+          </Choice>
         ))}
       </div>
     </Field>
@@ -1437,7 +1623,7 @@ function KeysSection() {
 
       {KEY_CONTEXTS.map(([context, label, hint]) => (
         <Field key={context} label={label} hint={hint}>
-          <div style={{ border: "1px solid var(--tervin-line)", borderRadius: "var(--radius-sm)" }}>
+          <div className="field-list">
             {DEFAULT_BINDINGS.filter((b) => b.when === context).map((binding) => {
               const override = s.keybindings[binding.id];
               const keys = override === undefined ? binding.keys : override;
@@ -1455,14 +1641,13 @@ function KeysSection() {
                   className="row"
                   style={{
                     padding: "var(--sp-2)",
-                    borderBottom: "1px solid var(--tervin-line)",
                     gap: "var(--sp-2)",
                     alignItems: "flex-start",
                   }}
                 >
-                  <div className="col grow" style={{ gap: 2, minWidth: 0 }}>
+                  <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
                     <div className="row" style={{ gap: "var(--sp-2)" }}>
-                      <span style={{ width: 190, flex: "none" }}>{binding.label}</span>
+                      <span style={{ width: ACTION_COLUMN, flex: "none" }}>{binding.label}</span>
                       {keys === null ? (
                         <span className="meta" data-testid={`keybinding-chord-${binding.id}`}>
                           Not bound
@@ -1609,7 +1794,7 @@ function KeysSection() {
           label="Changes to actions that are gone"
           hint="These name actions this version of Tervin does not have. They were kept rather than discarded on upgrade, because a chord you chose disappearing without a word is a decision made for you. None of them binds anything now; removing one changes only what is stored."
         >
-          <div style={{ border: "1px solid var(--tervin-line)", borderRadius: "var(--radius-sm)" }}>
+          <div className="field-list">
             {orphans.map((id) => {
               const keys = s.keybindings[id];
               return (
@@ -1619,7 +1804,6 @@ function KeysSection() {
                   data-testid={`keybinding-orphan-${id}`}
                   style={{
                     padding: "var(--sp-2)",
-                    borderBottom: "1px solid var(--tervin-line)",
                     gap: "var(--sp-2)",
                     alignItems: "center",
                   }}
@@ -1754,93 +1938,103 @@ function ShellSection() {
         label="Shell integration"
         hint="Optional. Tervin works without it, but with it every command becomes a Block carrying its exact text, exit status, duration, and working directory. Tervin appends one fenced line and backs the file up first — except for nushell, which loads whole files from its own autoload directory, so nothing you own is edited at all."
       >
-        {(env?.integration ?? []).map((status) => (
-          <div
-            key={status.shell}
-            className="row"
-            style={{
-              padding: "var(--sp-2)",
-              borderBottom: "1px solid var(--tervin-line)",
-              gap: "var(--sp-2)",
-            }}
-          >
-            <span className={`dot ${status.installed ? "dot-green" : "dot-muted"}`} />
-            <span style={{ width: 96 }}>{status.shell}</span>
-            <code
-              className="mono meta truncate grow selectable"
-              // For nushell the proposed string is a destination, not a line, so
-              // the tooltip has to say which — a path shown where a line belongs
-              // reads as a line the user is about to have added to a file.
-              title={
-                status.mechanism === "vendor_autoload"
-                  ? `Tervin writes this file. Nothing you own is edited: ${status.proposed_line}`
-                  : status.proposed_line
-              }
-            >
-              {status.installed ? status.rc_path : status.proposed_line}
-            </code>
-            {/* Both buttons say what they are doing while they are doing it. Each
-                writes to a file the user owns and then re-reads the whole environment,
-                which is a subprocess and two round trips — long enough that a button
-                that only went dim read as a click that had not registered, and long
-                enough for a second click at a half-written rc file. */}
-            {status.installed ? (
-              <button
-                className="btn"
-                data-testid={`shell-remove-${status.shell}`}
-                disabled={busy === status.shell}
-                onClick={() => {
-                  setBusy(status.shell);
-                  void api
-                    .shellIntegrationUninstall(status.shell)
-                    .then(() => s.refreshEnvironment())
-                    .catch((e) => s.pushNotice(describeError(e)))
-                    .finally(() => setBusy(null));
+        {/* One list, not a run of rows: the completion row below reads down the same two
+            columns as the shells above it — a dot, a name, a sentence — and is the same
+            table's last row rather than a paragraph after it.
+
+            Drawn only once the environment has been read. A framed list with nothing in
+            it is a 2px box, which on first paint would be a frame around an absence
+            rather than an empty state saying what would go in it. */}
+        {env && (
+          <div className="field-list">
+            {(env?.integration ?? []).map((status) => (
+              <div
+                key={status.shell}
+                className="row"
+                style={{
+                  padding: "var(--sp-2)",
+                  gap: "var(--sp-2)",
                 }}
               >
-                {busy === status.shell ? "Removing…" : "Remove"}
-              </button>
-            ) : (
-              <button
-                className="btn btn-primary"
-                data-testid={`shell-install-${status.shell}`}
-                disabled={busy === status.shell}
-                onClick={() => void install(status.shell)}
+                <span className={`dot ${status.installed ? "dot-green" : "dot-muted"}`} />
+                <span style={{ width: SHELL_COLUMN }}>{status.shell}</span>
+                <code
+                  className="mono meta truncate grow selectable"
+                  // For nushell the proposed string is a destination, not a line, so
+                  // the tooltip has to say which — a path shown where a line belongs
+                  // reads as a line the user is about to have added to a file.
+                  title={
+                    status.mechanism === "vendor_autoload"
+                      ? `Tervin writes this file. Nothing you own is edited: ${status.proposed_line}`
+                      : status.proposed_line
+                  }
+                >
+                  {status.installed ? status.rc_path : status.proposed_line}
+                </code>
+                {/* Both buttons say what they are doing while they are doing it. Each
+                    writes to a file the user owns and then re-reads the whole environment,
+                    which is a subprocess and two round trips — long enough that a button
+                    that only went dim read as a click that had not registered, and long
+                    enough for a second click at a half-written rc file. */}
+                {status.installed ? (
+                  <button
+                    className="btn"
+                    data-testid={`shell-remove-${status.shell}`}
+                    disabled={busy === status.shell}
+                    onClick={() => {
+                      setBusy(status.shell);
+                      void api
+                        .shellIntegrationUninstall(status.shell)
+                        .then(() => s.refreshEnvironment())
+                        .catch((e) => s.pushNotice(describeError(e)))
+                        .finally(() => setBusy(null));
+                    }}
+                  >
+                    {busy === status.shell ? "Removing…" : "Remove"}
+                  </button>
+                ) : (
+                  <button
+                    className="btn btn-primary"
+                    data-testid={`shell-install-${status.shell}`}
+                    disabled={busy === status.shell}
+                    onClick={() => void install(status.shell)}
+                  >
+                    {busy === status.shell ? "Installing…" : "Install"}
+                  </button>
+                )}
+              </div>
+            ))}
+            {/* The completion degradation, stated once and stated here.
+
+                A shell Tervin has no driver for is a standing fact about this machine, so it
+                belongs on a surface rather than in a message that appears while typing: the
+                backend records the same sentence in the notice rail, de-duplicated, and this
+                is the version a user who never opens the completion menu can still read.
+                There is no control, because there is nothing to do — the row is the whole
+                statement, and the reason ends by naming what still completes.
+
+                Only the shortfall is drawn. zsh, bash and fish render no row at all: saying
+                "supported" because a driver exists would be a capability claimed from
+                configuration, and whether a shell has anything registered is only known
+                after one has been asked.
+
+                `21-new-surfaces.md` 21.8 builds Bridge as a Settings tab and puts capability
+                degradations in it. That slice should MOVE this row rather than add its own —
+                two places stating the same degradation is how one of them goes stale — and
+                the fact it needs is already here: `environment().completion`. */}
+            {env?.completion && (
+              <div
+                className="row"
+                data-testid="completion-support"
+                style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
               >
-                {busy === status.shell ? "Installing…" : "Install"}
-              </button>
+                <span className="dot dot-muted" />
+                <span style={{ width: SHELL_COLUMN, flex: "none" }}>Completion</span>
+                <span className="meta grow selectable">
+                  {env.completion.shell} — {env.completion.reason}
+                </span>
+              </div>
             )}
-          </div>
-        ))}
-        {/* The completion degradation, stated once and stated here.
-
-            A shell Tervin has no driver for is a standing fact about this machine, so it
-            belongs on a surface rather than in a message that appears while typing: the
-            backend records the same sentence in the notice rail, de-duplicated, and this
-            is the version a user who never opens the completion menu can still read.
-            There is no control, because there is nothing to do — the row is the whole
-            statement, and the reason ends by naming what still completes.
-
-            Only the shortfall is drawn. zsh, bash and fish render no row at all: saying
-            "supported" because a driver exists would be a capability claimed from
-            configuration, and whether a shell has anything registered is only known
-            after one has been asked.
-
-            `21-new-surfaces.md` 21.8 builds Bridge as a Settings tab and puts capability
-            degradations in it. That slice should MOVE this row rather than add its own —
-            two places stating the same degradation is how one of them goes stale — and
-            the fact it needs is already here: `environment().completion`. */}
-        {env?.completion && (
-          <div
-            className="row"
-            data-testid="completion-support"
-            style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
-          >
-            <span className="dot dot-muted" />
-            <span style={{ width: 96, flex: "none" }}>Completion</span>
-            <span className="meta grow selectable">
-              {env.completion.shell} — {env.completion.reason}
-            </span>
           </div>
         )}
       </Field>
@@ -1864,31 +2058,36 @@ function ShellSection() {
         label="Pane supervisor"
         hint="Which process owns the pseudo-terminals behind your panes. This window owns them unless a daemon is already listening when Tervin starts; Tervin never starts one itself. A daemon keeps panes running past a window that crashes or reloads, and the next window takes them back: what the daemon still held is replayed above a line saying the session is live, and a pane it could not hand back carries the old line saying nothing above it is running. Each pane says which of the two it is, so a restore where some came back and some did not is not one claim about all of them. If a daemon stops while Tervin is open, each pane it held says the connection went and offers to look for the session again; Tervin does not report those panes as exited, because nothing observed them exit. `tervin daemon status` lists what one is holding."
       >
+        {/* A list of one, and framed like the rest: this row draws the same dot and the
+            same name column as the shell rows one field up, deliberately, and a frame on
+            one of the two would put their columns a pixel and an inset apart. */}
         {env?.supervisor && (
-          <div
-            className="row"
-            data-testid="pane-supervisor"
-            style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
-          >
-            <span
-              className={`dot ${
-                env.supervisor.kind === "daemon" && !env.supervisor.lost
-                  ? "dot-green"
+          <div className="field-list">
+            <div
+              className="row"
+              data-testid="pane-supervisor"
+              style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
+            >
+              <span
+                className={`dot ${
+                  env.supervisor.kind === "daemon" && !env.supervisor.lost
+                    ? "dot-green"
+                    : env.supervisor.lost
+                      ? "dot-amber"
+                      : "dot-muted"
+                }`}
+              />
+              <span style={{ width: SHELL_COLUMN, flex: "none" }}>
+                {env.supervisor.kind === "daemon" ? "Daemon" : "This window"}
+              </span>
+              <span className="meta grow selectable">
+                {env.supervisor.kind !== "daemon"
+                  ? env.supervisor.reason
                   : env.supervisor.lost
-                    ? "dot-amber"
-                    : "dot-muted"
-              }`}
-            />
-            <span style={{ width: 96, flex: "none" }}>
-              {env.supervisor.kind === "daemon" ? "Daemon" : "This window"}
-            </span>
-            <span className="meta grow selectable">
-              {env.supervisor.kind !== "daemon"
-                ? env.supervisor.reason
-                : env.supervisor.lost
-                  ? `${env.supervisor.socket} — unreachable: ${env.supervisor.lost}`
-                  : env.supervisor.socket}
-            </span>
+                    ? `${env.supervisor.socket} — unreachable: ${env.supervisor.lost}`
+                    : env.supervisor.socket}
+              </span>
+            </div>
           </div>
         )}
       </Field>
@@ -1932,10 +2131,17 @@ function ShellSection() {
               Your shell reported no aliases.
             </div>
           )}
-        <div style={{ maxHeight: 220, overflow: "auto", border: "1px solid var(--tervin-line)", borderRadius: "var(--radius-sm)" }}>
+        <div className="field-log" style={{ maxHeight: 220 }}>
           {Object.entries(env?.aliases.aliases ?? {}).map(([name, expansion]) => (
-            <div key={name} className="row" style={{ padding: "2px var(--sp-2)", gap: "var(--sp-2)" }}>
-              <code className="mono" style={{ width: 150, flex: "none", fontSize: "var(--text-meta)" }}>
+            <div key={name} className="row" style={{ gap: "var(--sp-2)" }}>
+              {/* Truncated, because an alias is named by the user: a 40-character name
+                  used to draw straight across the expansion beside it, which is the
+                  column this table exists to show. */}
+              <code
+                className="mono truncate"
+                title={name}
+                style={{ width: NAME_COLUMN, flex: "none", fontSize: "var(--text-meta)" }}
+              >
                 {name}
               </code>
               <code className="mono meta truncate grow selectable">{expansion}</code>
@@ -2007,16 +2213,12 @@ function RemoteHostsField() {
       label="Destinations you have answered about"
       hint="When a pane's prompt goes somewhere Tervin's hook does not reach — an ssh session, a container shell, a second shell started at the prompt — the pane offers to fix that and shows the exact text first. The answer is remembered per destination so the question is asked once. Nothing here was contacted to build this list: it is what you answered, not what those machines report. A second shell records only a refusal, because loading the hook into one writes nothing to undo."
     >
-      <div
-        style={{
-          border: "1px solid var(--tervin-line)",
-          borderRadius: "var(--radius-sm)",
-        }}
-      >
+      <div className="field-list">
         {s.remoteIntegrationHosts.length === 0 ? (
-          <div className="empty">
+          <div className="empty-row" data-testid="remote-answers-empty">
             Nothing answered yet. The offer appears in the pane, once bytes have come back
-            from inside a command with no prompt marks attached.
+            from inside a command with no prompt marks attached, and answering it once
+            records the host here.
           </div>
         ) : (
           s.remoteIntegrationHosts.map((answer) => {
@@ -2073,19 +2275,26 @@ function RemoteHostsField() {
                     </span>
                     {plan ? (
                       <>
+                        {/* `.command-echo`: the product's named slab for a command shown
+                            back to the reader, drawn in the well's material so it looks
+                            the same under either chrome. This one had painted
+                            `--tervin-bg` — the *page* colour — inside a dialog card that
+                            is a step lighter than the page under Graphite and a step
+                            darker under Paper, so the script sank into the sheet under
+                            one chrome and floated on it under the other.
+
+                            `white-space: pre` overrides the component's `pre-wrap`, and
+                            only here: this is a shell script, and a wrapped line of one
+                            reads as two commands. The box scrolls sideways instead,
+                            which is why it also keeps its own bound. */}
                         <pre
-                          className="mono selectable"
+                          className="command-echo selectable"
                           data-testid="remote-uninstall-script"
                           style={{
                             margin: 0,
-                            padding: "var(--sp-2)",
                             maxHeight: 200,
                             overflow: "auto",
-                            background: "var(--tervin-bg)",
-                            border: "1px solid var(--tervin-line)",
-                            borderRadius: "var(--radius-sm)",
                             whiteSpace: "pre",
-                            fontSize: "var(--text-meta)",
                           }}
                         >
                           {plan.uninstall_script}
@@ -2256,7 +2465,7 @@ function TerminalProfilesSection() {
   const profiles = config?.profiles ?? [];
   const [draft, setDraft] = useState<ProfileDraft | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const choices = [...THEMES, ...s.customThemes];
+  const choices = [...PALETTES, ...s.customPalettes];
   /** Set when the read below came back with nothing, so "loading" cannot be shown for ever. */
   const [unreadable, setUnreadable] = useState(false);
   const asked = useRef(false);
@@ -2331,80 +2540,87 @@ function TerminalProfilesSection() {
         )}
 
         {config !== null && (
-          <label
-            className="row"
-            style={{ gap: "var(--sp-2)", padding: "var(--sp-2)", borderBottom: "1px solid var(--tervin-line)" }}
-          >
-            <input
-              type="radio"
-              name="default-terminal-profile"
-              data-testid="terminal-default-none"
-              checked={!config.default_profile}
-              onChange={() => void write(profiles, null)}
-            />
-            <span className="meta">
-              No default — new panes open your login shell.
-            </span>
-          </label>
-        )}
-
-        {profiles.map((p) => (
-          <div
-            key={p.id}
-            data-testid={`terminal-profile-${p.id}`}
-            style={{ padding: "var(--sp-2)", borderBottom: "1px solid var(--tervin-line)" }}
-          >
-            <div className="row" style={{ gap: "var(--sp-2)" }}>
+          <div className="field-list">
+            <label
+              className="row"
+              style={{ gap: "var(--sp-2)", padding: "var(--sp-2)" }}
+            >
               <input
                 type="radio"
                 name="default-terminal-profile"
-                aria-label={`Use ${p.name} for new panes`}
-                checked={config?.default_profile === p.id}
-                onChange={() => void write(profiles, p.id)}
+                data-testid="terminal-default-none"
+                checked={!config.default_profile}
+                onChange={() => void write(profiles, null)}
               />
-              <span style={{ width: 150 }} className="truncate">{p.name}</span>
-              <code className="mono meta truncate grow">{describeProfile(p)}</code>
-              <button
-                className="btn btn-xs"
-                data-testid={`terminal-profile-open-${p.id}`}
-                onClick={() => {
-                  // Settings closes, because the pane it just opened is behind it.
-                  void s.launchTerminalProfile(p.id);
-                  s.setSettings(false);
-                }}
+              <span className="meta">
+                No default — new panes open your login shell.
+              </span>
+            </label>
+
+            {profiles.map((p) => (
+              <div
+                key={p.id}
+                data-testid={`terminal-profile-${p.id}`}
+                style={{ padding: "var(--sp-2)" }}
               >
-                Open
-              </button>
-              <button className="btn btn-xs" onClick={() => setDraft(draftOf(p))}>
-                Edit
-              </button>
-              <button className="btn btn-xs" onClick={() => void remove(p.id)}>
-                Delete
-              </button>
-            </div>
-            {(p.theme_id || p.font_family || p.font_size) && (
-              <div className="meta" style={{ paddingLeft: 22, marginTop: 2 }}>
-                {[
-                  p.theme_id ? `theme ${p.theme_id}` : null,
-                  p.font_family,
-                  p.font_size ? `${p.font_size}px` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+                <div className="row" style={{ gap: "var(--sp-2)" }}>
+                  <input
+                    type="radio"
+                    name="default-terminal-profile"
+                    aria-label={`Use ${p.name} for new panes`}
+                    checked={config?.default_profile === p.id}
+                    onChange={() => void write(profiles, p.id)}
+                  />
+                  <span style={{ width: NAME_COLUMN }} className="truncate">{p.name}</span>
+                  <code className="mono meta truncate grow">{describeProfile(p)}</code>
+                  <button
+                    className="btn btn-xs"
+                    data-testid={`terminal-profile-open-${p.id}`}
+                    onClick={() => {
+                      // Settings closes, because the pane it just opened is behind it.
+                      void s.launchTerminalProfile(p.id);
+                      s.setSettings(false);
+                    }}
+                  >
+                    Open
+                  </button>
+                  <button className="btn btn-xs" onClick={() => setDraft(draftOf(p))}>
+                    Edit
+                  </button>
+                  <button className="btn btn-xs" onClick={() => void remove(p.id)}>
+                    Delete
+                  </button>
+                </div>
+                {/* The one indent in this panel that is not a sum, and the reason is that
+                    nothing here can compute it: this row is led by a native radio, whose box
+                    the user agent draws. `--field-detail-indent` is the derived form and it
+                    is used on the two rows led by a `.dot`, where the terms exist. A tester
+                    answers this one — `docs/MANUAL-TEST.md` §10m. */}
+                {(p.theme_id || p.font_family || p.font_size) && (
+                  <div className="meta" style={{ paddingLeft: RADIO_DETAIL_INDENT, marginTop: "var(--sp-0)" }}>
+                    {[
+                      p.theme_id ? `theme ${p.theme_id}` : null,
+                      p.font_family,
+                      p.font_size ? `${p.font_size}px` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                )}
+                {/* A theme this machine does not have — written elsewhere, or deleted since.
+                    Said rather than silently substituted: the pane will look like every
+                    other pane, and without this the profile would appear to be doing
+                    something it is not. */}
+                {p.theme_id && !paletteExists(p.theme_id) && (
+                  <div className="meta" style={{ paddingLeft: RADIO_DETAIL_INDENT, marginTop: "var(--sp-0)" }}>
+                    Palette <code className="mono">{p.theme_id}</code> is not installed here,
+                    so panes from this profile use the workspace palette.
+                  </div>
+                )}
               </div>
-            )}
-            {/* A theme this machine does not have — written elsewhere, or deleted since.
-                Said rather than silently substituted: the pane will look like every
-                other pane, and without this the profile would appear to be doing
-                something it is not. */}
-            {p.theme_id && !themeExists(p.theme_id) && (
-              <div className="meta" style={{ paddingLeft: 22, marginTop: 2 }}>
-                Theme <code className="mono">{p.theme_id}</code> is not installed here, so
-                panes from this profile use the workspace theme.
-              </div>
-            )}
+            ))}
           </div>
-        ))}
+        )}
 
         <div className="row" style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
           <button
@@ -2431,7 +2647,7 @@ function TerminalProfilesSection() {
           hint="Leave the program empty to use your login shell. Arguments need a program to pass them to — Tervin gives the login shell its own, so they would reach nothing."
         >
           <div className="col" style={{ gap: "var(--sp-3)", maxWidth: "68ch" }}>
-            <label className="col" style={{ gap: 2 }}>
+            <label className="col" style={{ gap: "var(--sp-0)" }}>
               <span className="meta">Name</span>
               <input
                 value={draft.name}
@@ -2440,7 +2656,7 @@ function TerminalProfilesSection() {
                 spellCheck={false}
               />
             </label>
-            <label className="col" style={{ gap: 2 }}>
+            <label className="col" style={{ gap: "var(--sp-0)" }}>
               <span className="meta">Program</span>
               <input
                 value={draft.program}
@@ -2451,7 +2667,7 @@ function TerminalProfilesSection() {
                 className="mono"
               />
             </label>
-            <label className="col" style={{ gap: 2 }}>
+            <label className="col" style={{ gap: "var(--sp-0)" }}>
               <span className="meta">Arguments · one per line, so quoting never comes into it</span>
               <textarea
                 value={draft.args}
@@ -2462,7 +2678,7 @@ function TerminalProfilesSection() {
                 className="mono"
               />
             </label>
-            <label className="col" style={{ gap: 2 }}>
+            <label className="col" style={{ gap: "var(--sp-0)" }}>
               <span className="meta">Directory · where the pane starts, unless it was opened from somewhere</span>
               <input
                 value={draft.cwd}
@@ -2473,7 +2689,7 @@ function TerminalProfilesSection() {
                 className="mono"
               />
             </label>
-            <label className="col" style={{ gap: 2 }}>
+            <label className="col" style={{ gap: "var(--sp-0)" }}>
               <span className="meta">
                 Environment · NAME=value per line, added to what Tervin inherited. Nothing here
                 removes a variable, and an empty value sets an empty one.
@@ -2488,22 +2704,27 @@ function TerminalProfilesSection() {
               />
             </label>
             <div className="row" style={{ gap: "var(--sp-4)", flexWrap: "wrap", alignItems: "flex-end" }}>
-              <label className="col" style={{ gap: 2 }}>
-                <span className="meta">Terminal theme</span>
+              <label className="col" style={{ gap: "var(--sp-0)" }}>
+                <span className="meta">Terminal palette</span>
                 <select
                   value={draft.themeId}
                   data-testid="terminal-profile-theme"
                   onChange={(e) => setDraft({ ...draft, themeId: e.target.value })}
                 >
-                  <option value="">Workspace theme</option>
-                  {choices.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} · {t.appearance}
+                  <option value="">Workspace palette</option>
+                  {choices.map((p) => (
+                    // The background each was drawn for, in the label rather than the
+                    // list being filtered by it. A palette inked for a light page is a
+                    // legitimate thing to want on the well — quiet output is somebody's
+                    // preference — and a filter would make that impossible while a tag
+                    // only makes it visible.
+                    <option key={p.id} value={p.id}>
+                      {p.name} · drawn for {p.drawnFor}
                     </option>
                   ))}
                 </select>
               </label>
-              <label className="col" style={{ gap: 2 }}>
+              <label className="col" style={{ gap: "var(--sp-0)" }}>
                 <span className="meta">Font</span>
                 <input
                   value={draft.fontFamily}
@@ -2513,7 +2734,7 @@ function TerminalProfilesSection() {
                   spellCheck={false}
                 />
               </label>
-              <label className="col" style={{ gap: 2 }}>
+              <label className="col" style={{ gap: "var(--sp-0)" }}>
                 <span className="meta">Size</span>
                 <input
                   type="number"
@@ -2571,36 +2792,45 @@ function AgentsSection() {
         label="Agent profiles"
         hint="One profile per install or account. Shell aliases cannot be used here: Tervin launches agents as direct child processes, so their environment is set explicitly. A profile fully determines which account runs — an ambient CLAUDE_CONFIG_DIR is cleared, never inherited."
       >
-        {(agents?.profiles ?? []).map((p) => (
-          <div
-            key={p.id}
-            className="row"
-            style={{ padding: "var(--sp-2)", borderBottom: "1px solid var(--tervin-line)", gap: "var(--sp-2)" }}
-          >
-            <input
-              type="radio"
-              name="default-profile"
-              checked={agents?.default_profile === p.id}
-              onChange={() =>
-                void api
-                  .agentsSaveProfiles(agents?.profiles ?? [], p.id)
-                  .then(() => s.refreshAgents())
-                  .catch((e) => s.pushNotice(describeError(e)))
-              }
-              title="Use as the default"
-            />
-            <span style={{ width: 150 }}>{p.name}</span>
-            <code className="mono meta truncate grow">
-              {[
-                ...Object.entries(p.env).map(([k, v]) => `${k}=${v}`),
-                // Named, never valued. There is no value to print: it is read from
-                // the environment at launch and is not written to agents.toml.
-                ...(p.secrets_from_env ?? []).map((k) => `${k}=<from environment>`),
-              ].join(" ") || p.binary}
-            </code>
-            {p.sensitive && <span className="chip tone-amber">shared account</span>}
+        {(agents?.profiles ?? []).length > 0 && (
+          <div className="field-list">
+            {agents!.profiles.map((p) => (
+              <div
+                key={p.id}
+                className="row"
+                style={{ padding: "var(--sp-2)", gap: "var(--sp-2)" }}
+              >
+                <input
+                  type="radio"
+                  name="default-profile"
+                  checked={agents?.default_profile === p.id}
+                  onChange={() =>
+                    void api
+                      .agentsSaveProfiles(agents?.profiles ?? [], p.id)
+                      .then(() => s.refreshAgents())
+                      .catch((e) => s.pushNotice(describeError(e)))
+                  }
+                  title="Use as the default"
+                />
+                {/* Truncated with the whole name in a `title`, because a profile is
+                    named by whoever wrote `agents.toml`: no width is safe, and without
+                    this a long name drew across the environment beside it. */}
+                <span className="truncate" title={p.name} style={{ width: NAME_COLUMN, flex: "none" }}>
+                  {p.name}
+                </span>
+                <code className="mono meta truncate grow">
+                  {[
+                    ...Object.entries(p.env).map(([k, v]) => `${k}=${v}`),
+                    // Named, never valued. There is no value to print: it is read from
+                    // the environment at launch and is not written to agents.toml.
+                    ...(p.secrets_from_env ?? []).map((k) => `${k}=<from environment>`),
+                  ].join(" ") || p.binary}
+                </code>
+                {p.sensitive && <span className="chip tone-amber">shared account</span>}
+              </div>
+            ))}
           </div>
-        ))}
+        )}
         {(agents?.profiles ?? []).some((p) => (p.secrets_from_env ?? []).length > 0) && (
           <div className="meta" style={{ marginTop: "var(--sp-2)" }}>
             A variable shown as <code className="mono">&lt;from environment&gt;</code> is read
@@ -2630,30 +2860,34 @@ function AgentsSection() {
           label="Found on this machine"
           hint="Tervin read these from your shell aliases and config directories. Nothing is adopted automatically — adopting a profile decides which account an agent runs as."
         >
-          {discovery!.import_candidates.map((c) => (
-            <div
-              key={c.profile.id}
-              className="row"
-              style={{ padding: "var(--sp-2)", borderBottom: "1px solid var(--tervin-line)", gap: "var(--sp-2)" }}
-            >
-              <span style={{ width: 150 }}>{c.profile.name}</span>
-              <span className="meta truncate grow">{c.source}</span>
-              <button
-                className="btn btn-primary"
-                onClick={() =>
-                  void api
-                    .agentsSaveProfiles(
-                      [...(agents?.profiles ?? []), c.profile],
-                      agents?.default_profile ?? null,
-                    )
-                    .then(() => s.refreshAgents())
-                    .catch((e) => s.pushNotice(describeError(e)))
-                }
+          <div className="field-list">
+            {discovery!.import_candidates.map((c) => (
+              <div
+                key={c.profile.id}
+                className="row"
+                style={{ padding: "var(--sp-2)", gap: "var(--sp-2)" }}
               >
-                Add profile
-              </button>
-            </div>
-          ))}
+                <span className="truncate" title={c.profile.name} style={{ width: NAME_COLUMN, flex: "none" }}>
+                  {c.profile.name}
+                </span>
+                <span className="meta truncate grow">{c.source}</span>
+                <button
+                  className="btn btn-primary"
+                  onClick={() =>
+                    void api
+                      .agentsSaveProfiles(
+                        [...(agents?.profiles ?? []), c.profile],
+                        agents?.default_profile ?? null,
+                      )
+                      .then(() => s.refreshAgents())
+                      .catch((e) => s.pushNotice(describeError(e)))
+                  }
+                >
+                  Add profile
+                </button>
+              </div>
+            ))}
+          </div>
         </Field>
       )}
 
@@ -2669,29 +2903,46 @@ function AgentsSection() {
             Looking for installed agents…
           </div>
         )}
-        {(discovery?.discovered ?? []).map((d) => (
-          <div key={d.runtime_id} style={{ padding: "var(--sp-2)", borderBottom: "1px solid var(--tervin-line)" }}>
-            <div className="row" style={{ gap: "var(--sp-2)" }}>
-              <span className={`dot ${d.available ? "dot-green" : "dot-muted"}`} />
-              <span style={{ width: 150 }}>{d.display_name}</span>
-              <span className="meta tabular">{d.version ?? ""}</span>
-              <div className="grow" />
-              {/* The one capability worth calling out in a list: whether a "Deny"
-                  here actually stops anything. */}
-              {d.capabilities.native_permission_bridge.level === "supported" && (
-                <span className="chip tone-green" title="This runtime asks Tervin before acting, so Tervin Rules decide.">
-                  Tervin gates
-                </span>
-              )}
-              <span className="chip">{tierLabel(d.capabilities.tier)}</span>
-            </div>
-            {d.notes.map((note) => (
-              <div key={note} className="meta" style={{ paddingLeft: 22, marginTop: 2 }}>
-                {note}
+        {(discovery?.discovered ?? []).length > 0 && (
+          <div className="field-list">
+            {discovery!.discovered.map((d) => (
+              <div key={d.runtime_id} style={{ padding: "var(--sp-2)" }}>
+                <div className="row" style={{ gap: "var(--sp-2)" }}>
+                  <span className={`dot ${d.available ? "dot-green" : "dot-muted"}`} />
+                  {/* Truncated as well, though the shipped vocabulary fits: the list
+                      also holds an ACP agent registered from the form below, whose
+                      display name is whatever the user typed. */}
+                  <span
+                    className="truncate"
+                    title={d.display_name}
+                    style={{ width: NAME_COLUMN, flex: "none" }}
+                  >
+                    {d.display_name}
+                  </span>
+                  <span className="meta tabular">{d.version ?? ""}</span>
+                  <div className="grow" />
+                  {/* The one capability worth calling out in a list: whether a "Deny"
+                      here actually stops anything. */}
+                  {d.capabilities.native_permission_bridge.level === "supported" && (
+                    <span className="chip tone-green" title="This runtime asks Tervin before acting, so Tervin Rules decide.">
+                      Tervin gates
+                    </span>
+                  )}
+                  <span className="chip">{tierLabel(d.capabilities.tier)}</span>
+                </div>
+                {d.notes.map((note) => (
+                  <div
+                    key={note}
+                    className="meta"
+                    style={{ paddingLeft: "var(--field-detail-indent)", marginTop: "var(--sp-0)" }}
+                  >
+                    {note}
+                  </div>
+                ))}
               </div>
             ))}
           </div>
-        ))}
+        )}
       </Field>
 
       <UnclassifiedRuntimes />
@@ -2740,9 +2991,11 @@ function UnclassifiedRuntimes() {
       label="Messages Tervin could not classify"
       hint="Anything a runtime sent that no adapter could model is kept rather than dropped, and counted here. A number that grows usually means that runtime changed its output format — the stored message is the evidence, and it is what Tervin saw, not what it made of it."
     >
-      {rows.map((row) => (
-        <UnclassifiedRow key={row.runtime_id} row={row} />
-      ))}
+      <div className="field-list">
+        {rows.map((row) => (
+          <UnclassifiedRow key={row.runtime_id} row={row} />
+        ))}
+      </div>
     </Field>
   );
 }
@@ -2776,11 +3029,13 @@ function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
       className="col"
       data-testid="unclassified-runtime"
       data-runtime-id={row.runtime_id}
-      style={{ padding: "var(--sp-2)", borderBottom: "1px solid var(--tervin-line)", gap: "var(--sp-1)" }}
+      style={{ padding: "var(--sp-2)", gap: "var(--sp-1)" }}
     >
       <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
         <span className="dot dot-muted" />
-        <span style={{ width: 150, flex: "none" }}>{row.runtime_name}</span>
+        <span className="truncate" title={row.runtime_name} style={{ width: NAME_COLUMN, flex: "none" }}>
+          {row.runtime_name}
+        </span>
         <span className="meta tabular" style={{ flex: "none" }}>
           {row.count === 1 ? "1 message" : `${row.count} messages`}
         </span>
@@ -2804,7 +3059,7 @@ function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
       </div>
 
       {shown && (
-        <div className="col" style={{ gap: "var(--sp-1)", paddingLeft: 22 }}>
+        <div className="col" style={{ gap: "var(--sp-1)", paddingLeft: "var(--field-detail-indent)" }}>
           {/* Stated above the text rather than beside it. The field exists so an export
               can say what it stripped, and a payload shown without the mark is claiming
               to be the runtime's message verbatim. */}
@@ -2822,23 +3077,23 @@ function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
               body with it, or retention has already removed it.
             </div>
           )}
+          {/* `.command-echo`, the same slab the uninstall script takes: machine text
+              shown back verbatim, drawn in the well's material so it reads the same
+              under either chrome. It had painted `--tervin-bg` — the page colour —
+              inside a dialog card, which is a step lighter than the page under Graphite
+              and a step darker under Paper.
+
+              The component already wraps rather than clips (`pre-wrap` and
+              `overflow-wrap: anywhere`), which is what this needs: one long line of
+              JSON must not push the panel sideways. The bound is what is left at the
+              call site, because it is about this box rather than about the material. */}
           {typeof body === "string" && (
             <pre
-              className="mono selectable"
+              className="command-echo selectable"
               data-testid="unclassified-raw"
               style={{
                 margin: 0,
-                padding: "var(--sp-3)",
-                background: "var(--tervin-bg)",
-                border: "1px solid var(--tervin-line)",
-                borderRadius: "var(--radius-md)",
-                fontSize: "var(--text-meta)",
                 lineHeight: 1.5,
-                // Wrapped rather than clipped, and bounded: this is a message nobody
-                // designed for reading, and one long line of JSON must neither push the
-                // panel sideways nor take the whole section over.
-                whiteSpace: "pre-wrap",
-                wordBreak: "break-word",
                 maxHeight: 240,
                 overflow: "auto",
               }}
@@ -2902,7 +3157,7 @@ function AddLocalModel() {
     >
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <input
-          style={{ width: 150 }}
+          style={{ width: NAME_COLUMN }}
           placeholder="Name"
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -2995,7 +3250,7 @@ function AddAcpAgent() {
     >
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <input
-          style={{ width: 150 }}
+          style={{ width: NAME_COLUMN }}
           data-testid="add-acp-name"
           placeholder="Name"
           value={name}
@@ -3077,18 +3332,13 @@ function RulesSection() {
               ["deny", "Deny, and say so"],
             ] as const
           ).map(([value, label]) => (
-            <button
+            <Choice
               key={value}
-              className="btn"
+              chosen={s.appearance.clipboardWrites === value}
               onClick={() => s.setAppearance({ clipboardWrites: value })}
-              style={{
-                borderColor:
-                  s.appearance.clipboardWrites === value ? "var(--tervin-accent)" : undefined,
-                color: s.appearance.clipboardWrites === value ? "var(--tervin-accent)" : undefined,
-              }}
             >
               {label}
-            </button>
+            </Choice>
           ))}
         </div>
 
@@ -3096,16 +3346,11 @@ function RulesSection() {
             permanent grant with no way back, which is the dead-end control DESIGN.md
             rejects — so the list is here whether or not it has anything in it, and says
             what it would hold. */}
-        <div
-          style={{
-            border: "1px solid var(--tervin-line)",
-            borderRadius: "var(--radius-sm)",
-            marginTop: "var(--sp-2)",
-          }}
-        >
+        <div className="field-list" style={{ marginTop: "var(--sp-2)" }}>
           {s.clipboardAllowedHosts.length === 0 ? (
-            <div className="empty">
-              No host is allowed without asking. Ticking “Always allow” on a request adds one here.
+            <div className="empty-row" data-testid="clipboard-hosts-empty">
+              No host is allowed without asking. Ticking <strong>Always allow</strong> on a
+              request adds one here.
             </div>
           ) : (
             s.clipboardAllowedHosts.map((host) => (
@@ -3137,38 +3382,60 @@ function RulesSection() {
             {unread.rules}
           </div>
         )}
-        {rules.map((r) => (
-          <div key={r.id} className="row" style={{ padding: "var(--sp-2)", borderBottom: "1px solid var(--tervin-line)", gap: "var(--sp-2)" }}>
-            <span className={`chip tone-${r.effect === "deny" ? "red" : r.effect === "allow" ? "green" : "amber"}`}>
-              {r.effect.replace(/_/g, " ")}
-            </span>
-            <span style={{ width: 170 }}>{r.name}</span>
-            <span className="meta truncate grow">{r.reason}</span>
+        {rules.length > 0 && (
+          <div className="field-list">
+            {rules.map((r) => (
+              <div key={r.id} className="row" style={{ padding: "var(--sp-2)", gap: "var(--sp-2)" }}>
+                <span className={`chip tone-${r.effect === "deny" ? "red" : r.effect === "allow" ? "green" : "amber"}`}>
+                  {r.effect.replace(/_/g, " ")}
+                </span>
+                <span className="truncate" title={r.name} style={{ width: RULE_COLUMN, flex: "none" }}>
+                  {r.name}
+                </span>
+                <span className="meta truncate grow">{r.reason}</span>
+              </div>
+            ))}
           </div>
-        ))}
+        )}
       </Field>
 
       <Field label="Audit log" hint="Append-only. Records what was requested, what was decided, by whom, and what ran.">
-        <div style={{ maxHeight: 260, overflow: "auto", border: "1px solid var(--tervin-line)", borderRadius: "var(--radius-sm)" }}>
+        <div className="field-log" style={{ maxHeight: 260 }}>
           {unread.audit ? (
             // Deliberately not the empty state. "Nothing recorded yet" is a claim about
             // an append-only log, and a read that failed is no evidence for it.
-            <div className="empty tone-amber" data-testid="audit-unread">
+            <div className="empty-row tone-amber" data-testid="audit-unread">
               Tervin could not read the audit log, so this shows none of it. Entries are
               written by the rules engine and are not lost by a failed read. {unread.audit}
             </div>
           ) : audit.length === 0 ? (
-            <div className="empty">Nothing recorded yet.</div>
+            <div className="empty-row" data-testid="audit-empty">
+              Nothing recorded yet. An entry is written when a Thread asks to run
+              something and when a rule decides about it, so this fills up the first time
+              an agent reaches for the shell.
+            </div>
           ) : (
             audit.map((r) => (
-              <div key={r.id} className="row meta" style={{ padding: "2px var(--sp-2)", gap: "var(--sp-2)" }}>
-                <span className="tabular" style={{ width: 132, flex: "none" }}>
+              <div key={r.id} className="row meta" style={{ gap: "var(--sp-2)" }}>
+                {/* Truncated with the whole stamp in a `title`. `toLocaleString` is the
+                    reader's locale, and no width settles every one of them — the column
+                    is sized for the two forms this repository can measure, 24-hour and
+                    12-hour, and the ellipsis answers the rest. */}
+                <span
+                  className="tabular truncate"
+                  title={new Date(r.ts).toLocaleString()}
+                  style={{ width: AUDIT_TIME_COLUMN, flex: "none" }}
+                >
                   {new Date(r.ts).toLocaleString()}
                 </span>
-                <span style={{ width: 80, flex: "none" }}>{r.actor}</span>
-                <span style={{ width: 68, flex: "none" }}>{r.phase}</span>
+                {/* The actor is a runtime id, which is `claude-code-acp` for one Tervin
+                    ships and whatever a user typed for an agent they registered. */}
+                <span className="truncate" title={r.actor} style={{ width: AUDIT_ACTOR_COLUMN, flex: "none" }}>
+                  {r.actor}
+                </span>
+                <span style={{ width: AUDIT_PHASE_COLUMN, flex: "none" }}>{r.phase}</span>
                 <span
-                  style={{ width: 62, flex: "none" }}
+                  style={{ width: AUDIT_DECISION_COLUMN, flex: "none" }}
                   className={r.decision === "denied" ? "tone-red" : r.decision === "allowed" ? "tone-green" : ""}
                 >
                   {r.decision ?? ""}
@@ -3295,8 +3562,13 @@ function MacosSection({ onOpenAppearance }: { onOpenAppearance: () => void }) {
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
       <div>
-        <div style={{ fontSize: "var(--text-heading)", fontWeight: 600 }}>macOS</div>
-        <div className="meta" style={{ maxWidth: "68ch", marginTop: 2 }}>
+        {/* The section rung, 18/600, and it is the one thing on this screen that names
+            where you are twice — the rail says it too. It is 18 rather than the 14 it
+            was because the `Field` labels underneath it are `.title` at 16, and a
+            section named smaller than the groups inside it is an inversion rather than
+            a hierarchy. `.section-title` in base.css carries the argument. */}
+        <div className="section-title">macOS</div>
+        <div className="meta" style={{ maxWidth: "68ch", marginTop: "var(--sp-0)" }}>
           What Tervin does natively on this machine, and what it does not. Every row carries
           the level it has earned, and a control appears beside one only once the thing
           behind it exists — so an absence is written out rather than drawn as a toggle that
@@ -3312,7 +3584,7 @@ function MacosSection({ onOpenAppearance }: { onOpenAppearance: () => void }) {
 
       {status.groups.map((group) => (
         <Field key={group.title} label={group.title}>
-          <div style={{ border: "1px solid var(--tervin-line)", borderRadius: "var(--radius-sm)" }}>
+          <div className="field-list">
             {group.rows.map((row) => (
               <MacosCapabilityRow
                 key={row.id}
@@ -3367,11 +3639,7 @@ function MacosCapabilityRow({
     <div
       data-testid={`macos-row-${row.id}`}
       className="col"
-      style={{
-        gap: 2,
-        padding: "var(--sp-2)",
-        borderBottom: "1px solid var(--tervin-line)",
-      }}
+      style={{ gap: "var(--sp-0)", padding: "var(--sp-2)" }}
     >
       <div className="row" style={{ gap: "var(--sp-2)" }}>
         <span style={{ fontWeight: 600 }}>{row.label}</span>
@@ -3459,7 +3727,7 @@ function AboutSection() {
   return (
     <div className="col" style={{ gap: "var(--sp-4)" }}>
       <div>
-        <div style={{ fontSize: "var(--text-heading)", fontWeight: 600 }}>Tervin</div>
+        <div className="section-title">Tervin</div>
         <div className="meta">The agent-native terminal workspace.</div>
       </div>
       {/* The same claim onboarding closes on, at the same strength, because two screens
@@ -3468,7 +3736,7 @@ function AboutSection() {
           enumerates every outbound call in the Rust crates and asserts a real turn's body
           is exactly the prompt and its attachments. */}
       <Field label="Local-first" hint="Tervin sends nothing you did not attach: a turn carries the prompt you typed and what you chose to put with it.">
-        <div className="meta col" style={{ gap: 2 }}>
+        <div className="meta col" style={{ gap: "var(--sp-0)" }}>
           <span>Workspace database, Blocks, events, and audit log are stored locally.</span>
           <span>No telemetry. No cloud sync. No account.</span>
           {/* The exceptions, named rather than implied. Three, and the Rust test above
@@ -3519,8 +3787,12 @@ function Field({
   return (
     <div className="col" style={{ gap: "var(--sp-2)" }}>
       <div>
-        <div style={{ fontWeight: 600, fontSize: "var(--text-title)" }}>{label}</div>
-        {hint && <div className="meta" style={{ maxWidth: "68ch", marginTop: 2 }}>{hint}</div>}
+        <div className="title">{label}</div>
+        {hint && (
+          <div className="meta" style={{ maxWidth: "68ch", marginTop: "var(--sp-0)" }}>
+            {hint}
+          </div>
+        )}
       </div>
       {children}
     </div>

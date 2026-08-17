@@ -1,25 +1,30 @@
 /**
- * Contrast measurement for themes.
+ * Contrast measurement for chromes and palettes.
  *
  * WCAG 2.1 relative luminance and contrast ratio, implemented from the definitions
- * in the standard rather than approximated. Two reasons this lives in the tree at
+ * in the standard rather than approximated. Three reasons this lives in the tree at
  * all rather than in a designer's notes:
  *
- * 1. A theme's `note` is a claim about legibility. `tervin-contrast` says it "meets
- *    WCAG AAA for body text", and until this module existed nothing in the repository
- *    could check that. A claim nobody can check is the shape of claim the honesty
- *    rule exists to stop.
- * 2. A user-authored theme is the most likely place legibility breaks, and the
+ * 1. A palette's `note` is a claim about legibility. `tervin-contrast` used to say it
+ *    "meets WCAG AAA for body text", and until this module existed nothing in the
+ *    repository could check that. A claim nobody can check is the shape of claim the
+ *    honesty rule exists to stop.
+ * 2. A user-authored palette is the most likely place legibility breaks, and the
  *    interface has to be able to say by how much.
+ * 3. Since spec 20.4 the background a palette is drawn on belongs to the chrome, so
+ *    every palette has two measurements rather than one and neither is the palette
+ *    author's to decide. Four of the fifteen shipped palettes were drawn for a light
+ *    page and read low on the well; that is a fact this module produces on demand
+ *    instead of a footnote somebody has to remember.
  *
- * Everything here returns a *measurement*, never a verdict. `themeContrast` hands
+ * Everything here returns a *measurement*, never a verdict. `paletteContrast` hands
  * back named pairs with their ratios; `wcagLevel` names the band a ratio falls in.
  * Nothing returns a boolean, because "fails contrast" is a decision about a specific
  * use of a colour — 14px body text and a 24px heading have different thresholds —
  * and the caller is the one that knows which it is drawing.
  */
 
-import type { Theme } from "./themes";
+import type { ChromeTheme, TerminalPalette } from "./themes";
 
 /** `#RGB` or `#RRGGBB`. Anything else is not a colour this module can measure. */
 const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -108,6 +113,42 @@ export const WCAG = {
   aaa: 7,
 } as const;
 
+/**
+ * The two sizes WCAG 2.1 calls "large scale", in CSS pixels.
+ *
+ * 1.4.3 is written in points against a 96dpi reference, where 1pt is 4/3 of a CSS
+ * pixel: 18pt is 24px exactly, and 14pt is 18.666…px. The bold threshold is the lower
+ * of the two and only applies at a weight the standard describes as bold, which the
+ * CSS-side definition puts at 700.
+ */
+const LARGE_SCALE_PX = 24;
+const LARGE_SCALE_BOLD_PX = 14 * (4 / 3);
+const BOLD = 700;
+
+/**
+ * The ratio a piece of text has to reach at the size it is actually drawn.
+ *
+ * The module docblock says a caller is the one that knows which size it is drawing,
+ * because "14px body text and a 24px heading have different thresholds". That sentence
+ * was true and unusable: nothing here turned a size into a threshold, so a caller who
+ * knew the size still had nothing to compare against. This is the missing half.
+ *
+ * It returns AA rather than AAA because AA is the level 1.4.3 makes a floor and 1.4.6
+ * makes an enhancement — a measurement that reported everything below 7:1 as a problem
+ * would fire on both chromes' secondary text, which is the always-on warning
+ * `docs/DESIGN.md` refuses.
+ *
+ * Worth knowing before reading a table of results: **no rung on Tervin's type scale is
+ * large scale.** The top of the scale is the 18px section title, which is under 24 and
+ * under 18.67 even at 600 — and 600 is not bold. So every text colour in the chrome is
+ * held to 4.5:1 whatever rung it lands on, and `contrast.test.ts` derives that from
+ * `base.css` rather than taking it on faith here.
+ */
+export function requiredRatio(px: number, weight: number = 400): number {
+  const large = px >= LARGE_SCALE_PX || (weight >= BOLD && px >= LARGE_SCALE_BOLD_PX);
+  return large ? WCAG.aaLarge : WCAG.aa;
+}
+
 /** The band a measured ratio falls in. A name, deliberately not a pass/fail. */
 export type WcagLevel = "AAA" | "AA" | "AA large" | "below AA large";
 
@@ -129,7 +170,7 @@ export interface ContrastPair {
   ratio: number;
 }
 
-/** The ANSI slots measured against the terminal background, in palette order. */
+/** The ANSI slots measured against the well, in palette order. */
 const ANSI_ORDER = [
   "black",
   "red",
@@ -149,79 +190,108 @@ const ANSI_ORDER = [
   "brightWhite",
 ] as const;
 
-/**
- * Every pair in a theme whose legibility matters, measured.
- *
- * The three chrome pairs come first because they are the ones that decide whether
- * the workspace itself can be read; the sixteen ANSI pairs follow because a palette
- * entry a program picks for its own output is the theme author's promise that the
- * output will be visible.
- *
- * Deliberately not exhaustive. `line` on `panel` is a divider, not text, and
- * measuring it against a text threshold would produce a number that means nothing.
- * `ansi.black` on the terminal background is included even though it is close to
- * invisible in every dark theme — that is true of every terminal ever shipped, and
- * hiding the measurement would be the dishonest half.
- */
-export function themeContrast(t: Theme): ContrastPair[] {
-  const { chrome, background, palette } = contrastGroups(t);
-  return [...chrome, background, ...palette];
+function pair(name: string, foreground: string, background: string): ContrastPair {
+  return { name, foreground, background, ratio: contrastRatio(foreground, background) };
 }
 
 /**
- * The same measurements, split the three ways a reader judges them.
+ * The chrome's own text, measured. Two pairs, and no palette is involved in either.
  *
- * Not a presentation detail. A single ranked list makes every theme look broken: run it
- * over the fifteen that ship and each one reports pairs under AA, because a terminal
- * palette's dim and bright slots sit under 4.5:1 against the background in every
- * palette anyone has ever shipped — Solarized, Nord and the rest included. A warning
- * that fires on all fifteen is one nobody reads by the sixteenth.
+ * This is the half of the old `themeContrast` that survived the split intact, and it
+ * moved rather than being deleted: `ink` is primary text and `muted` is secondary
+ * information, and whether the workspace can be read is now a property of the chrome
+ * alone. There are exactly two chromes, so there are exactly four numbers here and
+ * `contrast.test.ts` pins all four.
+ *
+ * Deliberately not exhaustive. `line` on `panel` is a divider, not text, and measuring
+ * it against a text threshold would produce a number that means nothing.
+ */
+export function chromeContrast(c: ChromeTheme): ContrastPair[] {
+  return [
+    pair("ink on panel", c.tokens.ink, c.tokens.panel),
+    pair("muted on panel", c.tokens.muted, c.tokens.panel),
+  ];
+}
+
+/**
+ * Every pair in a palette whose legibility matters, measured against one chrome's well.
+ *
+ * **Two arguments, and that is the change.** Before the split a palette carried its own
+ * background and there was one number per slot; now a palette is drawn on `#141514`
+ * under Paper and `#0E0F0E` under Graphite, so every slot has two measurements and the
+ * weaker one is the one that decides whether a user can read their output. Paper's well
+ * is the lighter of the two, so for a light-on-dark palette Paper is always the harder
+ * case — but that is an observation about today's two values rather than a rule, which
+ * is why nothing here assumes it.
+ *
+ * `ansi.black` is included even though it is close to invisible against either well —
+ * that is true of every terminal ever shipped, and hiding the measurement would be the
+ * dishonest half.
+ */
+export function paletteContrast(p: TerminalPalette, c: ChromeTheme): ContrastPair[] {
+  const { text, background, palette } = contrastGroups(p, c);
+  return [text, background, ...palette];
+}
+
+/**
+ * The measurements, split the three ways a reader judges them.
+ *
+ * Not a presentation detail. A single ranked list makes every palette look broken: run
+ * it over the fifteen that ship and each one reports pairs under AA, because a terminal
+ * palette's dim and bright slots sit under 4.5:1 against the background in every palette
+ * anyone has ever shipped — Solarized, Nord and the rest included. A warning that fires
+ * on all fifteen is one nobody reads by the sixteenth.
  *
  * So the groups carry different expectations, and the interface states them separately:
  *
- * - `chrome` is text Tervin itself draws. AA is the plain expectation here and a pair
- *   under it is a legibility bug in the theme.
+ * - `text` is the palette's own foreground, which is what the well is *read* through.
+ *   AA is the plain expectation and anything under it is a legibility bug in the
+ *   palette rather than a quiet slot.
  * - `palette` is the fifteen slots a *program* picks. Under AA is ordinary; under AA
  *   large is where `ls` output stops being readable.
  * - `background` is `ansi black`, which is a fill and not a text colour: `setab 0`
- *   paints a block with it. It measures near 1:1 in every dark theme ever shipped, so
- *   ranking it with the rest would put a warning on almost every theme in existence.
- *   Kept and reported rather than dropped — what matters about it is whether it is
- *   *identical* to the terminal background, which would make a filled block invisible.
+ *   paints a block with it. It measures near 1:1 against any dark well, so ranking it
+ *   with the rest would put a warning on almost every palette in existence. Kept and
+ *   reported rather than dropped — what matters about it is whether it is *identical*
+ *   to the well, which would make a filled block invisible.
  */
-export function contrastGroups(t: Theme): {
-  chrome: ContrastPair[];
+export function contrastGroups(
+  p: TerminalPalette,
+  c: ChromeTheme,
+): {
+  text: ContrastPair;
   palette: ContrastPair[];
   background: ContrastPair;
 } {
-  const s = t.surface;
-  const pair = (name: string, foreground: string, background: string): ContrastPair => ({
-    name,
-    foreground,
-    background,
-    ratio: contrastRatio(foreground, background),
-  });
+  const well = c.tokens.well;
   const slot = (name: (typeof ANSI_ORDER)[number]) =>
-    pair(`ansi ${name} on terminal background`, t.ansi[name], s.terminalBg);
+    pair(`ansi ${name} on the well`, p.ansi[name], well);
 
   return {
-    chrome: [
-      pair("ink on panel", s.ink, s.panel),
-      pair("ink on terminal background", s.terminalFg, s.terminalBg),
-      pair("muted on panel", s.muted, s.panel),
-    ],
+    text: pair("foreground on the well", p.foreground, well),
     background: slot("black"),
     palette: ANSI_ORDER.filter((name) => name !== "black").map(slot),
   };
 }
 
 /**
- * The worst pair in a theme, which is the one a legibility warning should name.
+ * The worst pair a palette has under one chrome, which is the one a warning should name.
  *
- * Chrome and ANSI are ranked together on purpose: a theme whose `muted` is fine but
- * whose `ansi.blue` disappears is still a theme somebody cannot read `ls` output in.
+ * The foreground and the fifteen slots are ranked together on purpose: a palette whose
+ * foreground is fine but whose `ansi.blue` disappears is still a palette somebody cannot
+ * read `ls` output in.
+ *
+ * `background` is the one measurement left out, for the reason `contrastGroups` states
+ * about it: `ansi black` is a fill, it lands between 1.0 and 1.3 against either well in
+ * every palette that has ever shipped, and it is therefore the minimum of *every*
+ * palette's pairs. Ranking it here made this function a constant dressed as a
+ * measurement — the picker printed `weakest 1.1:1` for `tervin-contrast`, whose weakest
+ * readable slot is nearly 6:1, and `weakest 1.5:1` for `sandstone`, which genuinely
+ * cannot be read on the well. A number used to compare palettes has to move with the
+ * thing it claims to compare, and this one moved the wrong way.
  */
-export function weakestPair(t: Theme): ContrastPair {
-  const pairs = themeContrast(t);
-  return pairs.reduce((worst, p) => (p.ratio < worst.ratio ? p : worst), pairs[0]!);
+export function weakestPair(p: TerminalPalette, c: ChromeTheme): ContrastPair {
+  const { text, palette } = contrastGroups(p, c);
+  const ranked = [text, ...palette];
+  return ranked.reduce((worst, x) => (x.ratio < worst.ratio ? x : worst), ranked[0]!);
 }

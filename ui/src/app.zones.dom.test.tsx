@@ -43,6 +43,8 @@ import * as api from "./lib/api";
 import { serialisePane } from "./components/TerminalPane";
 import { formatChord, type BindingOverrides } from "./lib/keymap";
 import { useWorkspace, type Pane } from "./lib/store";
+import { relativeLuminance } from "./design/contrast";
+import { applyChrome, CHROMES } from "./design/themes";
 
 /** The four sides the tab row can be on, as `Appearance` names them. */
 type TabBarPosition = "top" | "bottom" | "left" | "right";
@@ -133,6 +135,43 @@ function chrome(el: Element): string[] {
   }
   collect((el as HTMLElement).style);
   return found;
+}
+
+/**
+ * The furniture a chrome paints, as hex, resolved through `applyChrome` itself.
+ *
+ * A detached element rather than a copy of the token table: `applyChrome` takes the
+ * root to write onto, so handing it a `<div>` gives the real property-name → colour
+ * mapping for one chrome without touching the document the test is mounted in. A
+ * hand-written table here would be a second copy of the thing under test, and it would
+ * agree with a mistake.
+ *
+ * `well` is in the set and every measurement below says so, because the well is a
+ * surface the chrome paints and leaving it out would let the rail be measured against a
+ * shorter list than the eye uses.
+ */
+function furniture(chromeIndex: number): Record<string, string> {
+  const probe = document.createElement("div");
+  applyChrome(CHROMES[chromeIndex]!, probe);
+  const out: Record<string, string> = {};
+  for (const property of [
+    "--tervin-bg",
+    "--tervin-panel",
+    "--tervin-raised",
+    "--tervin-overlay",
+    "--tervin-block-hover",
+    "--tervin-well",
+  ]) {
+    out[property] = probe.style.getPropertyValue(property);
+  }
+  return out;
+}
+
+/** The `--tervin-…` name a declaration reads, or null for a literal. */
+function tokenOf(declaration: string | undefined): string | null {
+  if (!declaration) return null;
+  const match = /var\((--[\w-]+)\)/.exec(declaration);
+  return match ? match[1]! : null;
 }
 
 /** Numbered lines, so the buffer's contents say where in the stream they came from. */
@@ -235,6 +274,120 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+describe("zone 1 and zone 5, and the asymmetry between them", () => {
+  /**
+   * Every token a fill is allowed to name, and therefore every token a *rule* is not.
+   *
+   * Under Graphite a fill token in a border position looks like a slightly dark line
+   * and passes review. Under Paper it is one or two levels off the page and the border
+   * is simply not there — which is how the top bar's bottom rule, the status rail's
+   * top rule and the outline on three of the bar's own buttons all came to be drawn in
+   * `panel2`. The list is the fills; the assertion is that no edge names one.
+   */
+  const FILL_TOKENS = [
+    "--tervin-bg",
+    "--tervin-panel",
+    "--tervin-raised",
+    "--tervin-overlay",
+    "--tervin-hover",
+    "--tervin-block-hover",
+    "--tervin-well",
+    "--tervin-well-raised",
+  ];
+
+  it("paints_a_fill_on_the_status_rail_and_none_on_the_top_bar", async () => {
+    await mountApp();
+    const { bar, rail } = zones();
+
+    // The bar sits on the page. `body` paints `--tervin-bg` and nothing in between
+    // paints anything, which is what makes the bar and the surface area below it one
+    // continuous field with a line across it rather than two stacked slabs.
+    expect(
+      chrome(bar).filter((d) => d.startsWith("background")),
+      `The top bar has a fill. It is not a ceiling: a filled band at the top and a ` +
+        `filled band at the bottom turn the window into a slab with a hole in it, and ` +
+        `the hole is the terminal, which is the one surface Paper Chrome is built around.`,
+    ).toEqual([]);
+
+    // The rail has one, and it is the only zone that does.
+    expect(chrome(rail).filter((d) => d.startsWith("background"))).toEqual([
+      "background: var(--tervin-raised)",
+    ]);
+  });
+
+  it("rules_both_zones_on_the_edge_that_faces_the_surface_area_and_in_the_divider_token", async () => {
+    await mountApp();
+    const { bar, rail } = zones();
+
+    // One edge each, and they face each other. A bar ruled on both edges is a box.
+    expect(chrome(bar).filter((d) => d.startsWith("border"))).toEqual([
+      "border-bottom: 1px solid var(--tervin-line)",
+    ]);
+    expect(chrome(rail).filter((d) => d.startsWith("border"))).toEqual([
+      "border-top: 1px solid var(--tervin-line)",
+    ]);
+  });
+
+  it("never_draws_an_edge_anywhere_in_the_top_bar_in_a_token_meant_for_a_fill", async () => {
+    await mountApp();
+    const { bar } = zones();
+
+    const offenders: string[] = [];
+    for (const el of [bar, ...Array.from(bar.querySelectorAll("*"))]) {
+      for (const declaration of chrome(el)) {
+        if (!declaration.startsWith("border")) continue;
+        const token = tokenOf(declaration);
+        if (token && FILL_TOKENS.includes(token)) {
+          offenders.push(`${el.tagName.toLowerCase()}.${el.className} ${declaration}`);
+        }
+      }
+    }
+    expect(
+      offenders,
+      `A control in the top bar outlines itself in a fill token. \`.btn\` already ` +
+        `borders \`--tervin-line\`, so an override to a fill is a control asking to have ` +
+        `no outline without saying so.`,
+    ).toEqual([]);
+  });
+
+  it("never_makes_the_floor_the_brightest_surface_either_chrome_paints", async () => {
+    await mountApp();
+    const { rail } = zones();
+    // Whatever the rail actually names, measured — rather than the token this expects
+    // it to name, which is pinned at the end so that a rail moved to some other fill is
+    // measured on its merits before it is compared with the answer.
+    const railToken = tokenOf(chrome(rail).find((d) => d.startsWith("background")));
+    expect(railToken, "the status rail declares no fill").not.toBeNull();
+
+    for (const [index, theme] of CHROMES.entries()) {
+      const surfaces = furniture(index);
+      const brightest = Object.entries(surfaces).sort(
+        (a, b) => relativeLuminance(b[1]) - relativeLuminance(a[1]),
+      )[0]!;
+      // A floor is not the brightest thing in a room. The rail was `--tervin-panel`
+      // until spec 20.8, which is the brightest surface under both chromes — and under
+      // Paper that is `#F8F6F1` against a `#F2EFE8` page, so the zone whose whole job
+      // is to read as the floor was the one band lighter than everything around it.
+      expect(
+        { chrome: theme.name, brightest: brightest[0] },
+        `The status rail is painted the brightest surface \`${theme.name}\` writes.`,
+      ).not.toEqual({ chrome: theme.name, brightest: railToken });
+
+      // And it is still separated from the page, in whichever direction that chrome
+      // moves — down under Paper, up under Graphite. Equal to `--tervin-bg` would be a
+      // rail with a line above it and nothing under the line.
+      expect({ chrome: theme.name, same: surfaces[railToken!] === surfaces["--tervin-bg"] }).toEqual(
+        { chrome: theme.name, same: false },
+      );
+    }
+
+    // And the token itself, because two chromes both happening to satisfy the two
+    // measurements above is not the same as the rail being painted `panel2`, which is
+    // what Paper Chrome names and what a third chrome would have to honour.
+    expect(railToken).toBe("--tervin-raised");
+  });
 });
 
 describe("zone 2, the surface area", () => {
@@ -405,9 +558,12 @@ describe("zone 3, the terminal canvas", () => {
     if (!well || !box) throw new Error("no pane is on screen");
 
     // A bounded region rather than a patch of the same colour as the chrome: an edge
-    // and a corner, at the panel radius.
+    // and a corner, at the panel radius. The edge is the *well's* since spec 20.5 —
+    // `--tervin-line` here was a chrome colour on the well's own boundary, which under
+    // Paper drew a light hairline around a dark slab. What the ordering that token now
+    // carries is worth is `well.dom.test.tsx`'s subject; this is the geometry.
     expect(declared(well, "border-radius")).toBe("8px");
-    expect(well.style.border).toBe("1px solid var(--tervin-line)");
+    expect(well.style.border).toBe("1px solid var(--tervin-well-line)");
 
     // The focused pane's hairline is an outline on this box at `outline-offset: -1`,
     // which lands on the well's own border. An outline follows `border-radius`, so a

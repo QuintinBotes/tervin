@@ -22,6 +22,10 @@
  * reading — the one thing a terminal must never do. Colour and opacity are free to
  * change because neither reflows anything.
  *
+ * Spec 20.11 made that the whole product's rule rather than this panel's, so the
+ * constraint is now enforced from outside as well as observed here: `design/motion.test.ts`
+ * fails on a transition naming a layout property wherever it is written.
+ *
  * ## Answering a permission request from here
  *
  * The permission card runs `resolveApproval`, the store's one decision path, which is
@@ -40,16 +44,7 @@ import {
   type ThreadView,
 } from "../lib/store";
 import { borderForKind, threadStatus, tierRung, type ThreadStatus } from "../lib/threadstate";
-
-/**
- * The gutter between the two cards, in pixels.
- *
- * Paper Chrome's number, and deliberately not on the 4px spacing scale: it is a seam
- * between two independent regions rather than spacing inside one, and it reads as the
- * same kind of measurement as `--surface-pad`. Spec 20 verifies it against the
- * reference build.
- */
-const CARD_GAP = 12;
+import { Shortcut } from "./Shortcut";
 
 /**
  * How many timeline rows the activity card draws.
@@ -68,6 +63,21 @@ const ACTIVITY_ROWS = 40;
  * activity log without the card becoming a list of files with a timeline above it.
  */
 const FOOTER_FILES = 12;
+
+/**
+ * How wide the one-character change marker is drawn, in pixels.
+ *
+ * A fixed column so the paths beside it start on one edge, which is the whole reason
+ * the marker is not simply prefixed to the string. It has no `overflow` rule, so a
+ * marker wider than the column paints into the gap after it rather than truncating —
+ * and the eight characters `markerFor` can return are drawn in `.meta`, which is the
+ * interface sans and not the terminal's face, so the column cannot move when somebody
+ * changes their font. `design/columns.test.ts` measures the widest of the eight out of
+ * the bundled `woff2` against this number, for the reason it measures the other four:
+ * a column set by eye against a face the repository did not bundle is a number nobody
+ * has ever checked.
+ */
+const MARKER_COLUMN = 10;
 
 export function ContextInspector() {
   const s = useWorkspace();
@@ -91,7 +101,15 @@ export function ContextInspector() {
         // activity log from pushing the thread card off the top of the panel.
         minHeight: 0,
         overflow: "hidden",
-        gap: CARD_GAP,
+        // The gutter between the two cards. This was a named constant holding a bare
+        // 12, argued as "Paper Chrome's number, deliberately not on the 4px spacing
+        // scale" and calling itself a seam. Both halves stopped being true: the scale
+        // is 2/4/6/8/10/12/13/16/20/26 and has been since spec 20.7 moved 11 to 12, so
+        // the number is a rung and reads one; and "seam" in Paper Chrome's vocabulary
+        // is the teal line in the mark, which is the last entry in the accent
+        // discipline's list of places teal may appear and has nothing to do with a
+        // gutter. A constant is what a value gets when no token holds it, and one does.
+        gap: "var(--sp-5)",
       }}
     >
       <ThreadCard thread={thread} request={request} />
@@ -179,7 +197,16 @@ function ThreadCard({
         <button
           className="btn btn-xs"
           data-testid="inspector-close"
-          title="Hide the inspector"
+          // Named for a rotor rather than for a glance. Spec 20.12 expected to find a
+          // bare `×` here, as the v3 build draws it; what shipped is the word, which is
+          // already the harder half. What the word alone does not say is *which* thing
+          // closes — a screen reader listing the workspace's controls hears "Close" from
+          // this button and "Close <tab name>" from every tab in the strip above, so the
+          // one that is not about a tab is the one that sounds ambiguous. The label
+          // opens with the visible word, which is WCAG 2.5.3's requirement and also what
+          // lets "click Close" mean the same thing to both kinds of user.
+          aria-label="Close the inspector"
+          title="Close the inspector"
           onClick={() => s.setInspectorOpen(false)}
         >
           Close
@@ -259,13 +286,17 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
   return (
     <div
       data-testid="inspector-permission"
-      className="col"
-      style={{
-        border: `1px solid var(--tervin-${tone === "muted" ? "line" : tone})`,
-        borderRadius: "var(--radius-sm)",
-        padding: "var(--sp-2)",
-        gap: "var(--sp-2)",
-      }}
+      className="permission-card"
+      // The colour of the edge and nothing else about it: `.permission-card` owns the
+      // corner, the inset and the border's width, which is what stops a second one
+      // arriving two pixels thicker. The pixel that moved is the corner — from the
+      // control rung, which is a button's, to the inner-card rung this has always been.
+      //
+      // The `low` arm names `--tervin-line` rather than leaving the colour off, and
+      // that is the difference from the approval sheet, which is an `.overlay-surface`
+      // and lets the stylesheet's own edge stand. There is no risk-free permission
+      // card: low is a level, not an absence of one, so every level is written here.
+      style={{ borderColor: `var(--tervin-${tone === "muted" ? "line" : tone})` }}
     >
       <div className="row" style={{ gap: "var(--sp-2)" }}>
         {/* A plain `.chip` is already muted, and `base.css` defines no `chip-muted` —
@@ -287,10 +318,19 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
         )}
       </div>
 
-      <code
-        className="mono selectable"
-        style={{ fontSize: "var(--text-meta)", wordBreak: "break-word" }}
-      >
+      {/*
+        The command echo: spec 20.9's named slab, drawn on the well's material inside
+        chrome so a command quoted here reads the same as the command in the pane, under
+        either chrome.
+
+        `{request.action}` and nothing else. The string is the runtime's, unexpanded —
+        `sqlx migrate run --database-url $DATABASE_URL` shows the variable and never its
+        contents, and there is no code path here that could find the contents even if
+        somebody wanted them. That is the rule this component exists to hold: the
+        tempting change is to resolve the variable so the reader sees what will really
+        run, and it puts a credential in a screenshot.
+      */}
+      <code className="command-echo selectable" data-testid="inspector-command">
         {request.action}
       </code>
       <div className="meta selectable" style={{ textWrap: "pretty" }}>
@@ -362,10 +402,20 @@ function ActivityCard({ thread }: { thread: ThreadView | null }) {
 
       <div style={{ flex: "1 1 auto", overflow: "auto", minHeight: 0 }}>
         {events.length === 0 ? (
-          <div className="meta" style={{ textWrap: "pretty" }}>
-            {thread
-              ? "Nothing has happened on this Thread yet."
-              : "No Thread in focus, so there is no activity to show."}
+          // `.empty-row` rather than `.empty`: this is one list inside a 330px column
+          // that has a header above it and the changed files below it, so the
+          // surface-level 26px inset would push both of them out of view to say that
+          // one of the three is empty.
+          <div className="empty-row" data-testid="inspector-activity-empty">
+            {thread ? (
+              "Nothing has happened on this Thread yet. Every file it reads, command it runs and permission it asks for is drawn here as it happens."
+            ) : (
+              <>
+                No Thread in focus, so there is no activity to show.{" "}
+                <Shortcut action="surface.agents" otherwise="The surface switcher above" />{" "}
+                opens Agents, where a Thread starts.
+              </>
+            )}
           </div>
         ) : (
           events.map((event) => <ActivityRow key={event.id} event={event} />)
@@ -381,12 +431,13 @@ function ActivityRow({ event }: { event: api.TervinEvent }) {
   return (
     <div
       data-testid="inspector-activity-row"
+      className="event-row"
       data-event-kind={event.payload.type}
-      style={{
-        borderLeft: `2px solid ${borderForKind(event.payload.type)}`,
-        padding: "2px var(--sp-2)",
-        marginBottom: 2,
-      }}
+      // The Thread timeline's row, in a 330px column. It used to write its own
+      // geometry two pixels tighter than the timeline's, which was drift rather than
+      // density: nothing anywhere argued for the difference, and the two are one rule
+      // now. Only the marker's colour is this row's, because it is the event's kind.
+      style={{ borderLeftColor: borderForKind(event.payload.type) }}
     >
       <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
         <span className="meta tabular" style={{ flex: "none" }}>
@@ -427,7 +478,7 @@ function ChangedFiles({ gitStatus }: { gitStatus: api.RepoStatus | null }) {
       style={{
         marginTop: "auto",
         flex: "none",
-        gap: 2,
+        gap: "var(--sp-0)",
         paddingTop: "var(--sp-2)",
         borderTop: "1px solid var(--tervin-line)",
       }}
@@ -448,17 +499,19 @@ function ChangedFiles({ gitStatus }: { gitStatus: api.RepoStatus | null }) {
             // corrected for; it crosses to Review with nothing selected instead, and
             // Review lists the files inside it.
             const directory = file.path.endsWith("/");
+            // `.file-link` is the product's one sanctioned use of teal as *text*, and it
+            // is sanctioned here because these rows leave the surface: every other line
+            // in this panel describes the Thread on screen, and one of these crosses to
+            // Review with the file selected. The exception is written down at the rule in
+            // `base.css` and in `docs/COMPONENTS.md`, because an exception nobody can find
+            // is one everybody copies. Zero padding is part of the pin — the 2px between
+            // rows is the column's own `gap`, so a second list of these cannot arrive with
+            // a different rhythm.
             return (
             <button
               key={file.path}
-              className="row"
+              className="file-link"
               data-testid="inspector-changed-file"
-              style={{
-                width: "100%",
-                gap: "var(--sp-2)",
-                textAlign: "left",
-                padding: "1px 0",
-              }}
               title={
                 directory
                   ? `Everything untracked under ${file.path}, in Review`
@@ -469,13 +522,16 @@ function ChangedFiles({ gitStatus }: { gitStatus: api.RepoStatus | null }) {
                 s.setSurface("review");
               }}
             >
-              <span className="meta" style={{ width: 10, flex: "none" }}>
+              <span className="meta" style={{ width: MARKER_COLUMN, flex: "none" }}>
                 {markerFor(file)}
               </span>
-              {/* Truncated at the end and titled with the whole path, which is what
-                  the Review tree does with the same strings — two renderings of one
-                  list that clipped differently would be harder to match up by eye than
-                  either is to read. */}
+              {/* Truncated at the end and titled with the whole path.
+                  Review's tree draws the same strings and stopped clipping this way in
+                  spec 20.10.4: its column is 236 and this one is 330, which is argued
+                  at `--inspector-w` as the width a path row needs to tell two files in
+                  the same directory apart — so end-clipping here usually clips nothing,
+                  and at 236 it took the file name off every row. `.path-label` is what
+                  the narrower column wears; the note at `--review-tree-w` has the rest. */}
               <span className="mono truncate grow" style={{ fontSize: "var(--text-meta)" }}>
                 {file.path}
               </span>

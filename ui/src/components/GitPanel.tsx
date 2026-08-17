@@ -9,6 +9,7 @@
 import { useEffect } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
+import { MARKER_COLUMN, markerFor, PathLabel } from "./ReviewPanel";
 
 export function GitPanel() {
   const s = useWorkspace();
@@ -32,9 +33,17 @@ export function GitPanel() {
 
   return (
     <div className="col" style={{ minHeight: 0 }}>
-      <div style={{ padding: "var(--sp-3)", borderBottom: "1px solid var(--tervin-line)" }}>
+      {/* The panel inset, so the branch, the group headers and the paths under them all
+          start on the same edge as the `Repository` label in the header above. */}
+      <div style={{ padding: "var(--sp-4) var(--sp-6)", borderBottom: "1px solid var(--tervin-line)" }}>
         <div className="row" style={{ gap: "var(--sp-2)" }}>
-          <strong>{git.detached ? "detached HEAD" : (git.branch ?? "no branch")}</strong>
+          {/* A branch is a name the user chose, drawn in the face names are drawn in.
+              It was a `<strong>`, which is the user agent's `bolder` against a 400 body
+              and computes to 700 — a weight no bundled file provides, so it was being
+              synthesised. 600 is the top of this product's scale. */}
+          <span className="mono truncate" style={{ fontWeight: 600 }}>
+            {git.detached ? "detached HEAD" : (git.branch ?? "no branch")}
+          </span>
           {git.upstream && <span className="meta">→ {git.upstream}</span>}
           <div className="grow" />
           {git.ahead > 0 && <span className="chip tabular">↑{git.ahead}</span>}
@@ -73,7 +82,7 @@ export function GitPanel() {
             <div
               className="row meta"
               style={{
-                padding: "var(--sp-2) var(--sp-3)",
+                padding: "var(--sp-2) var(--sp-6)",
                 background: "var(--tervin-bg)",
                 gap: "var(--sp-2)",
               }}
@@ -81,9 +90,11 @@ export function GitPanel() {
               <span className="grow">
                 {label} · {files.length}
               </span>
+              {/* The inline rung: these sit in a band that is one line of text tall,
+                  which is what `.btn-xs` is for and what the shell rung would burst. */}
               {label === "Unstaged" && (
                 <button
-                  className="btn btn-ghost"
+                  className="btn btn-xs btn-ghost"
                   onClick={() =>
                     void api
                       .gitStage(files.map((f) => f.path))
@@ -96,7 +107,7 @@ export function GitPanel() {
               )}
               {label === "Staged" && (
                 <button
-                  className="btn btn-ghost"
+                  className="btn btn-xs btn-ghost"
                   onClick={() =>
                     void api
                       .gitUnstage(files.map((f) => f.path))
@@ -108,25 +119,41 @@ export function GitPanel() {
                 </button>
               )}
             </div>
-            {files.map((f) => (
-              <div
-                key={`${label}-${f.path}`}
-                className="row"
-                style={{ padding: "var(--sp-1) var(--sp-3)", gap: "var(--sp-2)" }}
-              >
-                <span className="meta" style={{ width: 12, flex: "none" }}>
-                  {(f.worktree_change ?? f.index_change ?? "modified")[0]?.toUpperCase()}
-                </span>
-                <span className="mono truncate grow selectable" style={{ fontSize: "var(--text-meta)" }}>
-                  {f.original_path ? `${f.original_path} → ${f.path}` : f.path}
-                </span>
-              </div>
-            ))}
+            {files.map((f) => {
+              const kind = f.worktree_change ?? f.index_change ?? "modified";
+              return (
+                <div
+                  key={`${label}-${f.path}`}
+                  className="row"
+                  style={{ padding: "var(--sp-1) var(--sp-6)", gap: "var(--sp-2)" }}
+                  title={f.original_path ? `${f.original_path} → ${f.path}` : f.path}
+                >
+                  {/* The change marker, at the width and in the vocabulary the Review
+                      tree and the inspector both use. This column derived its own letter
+                      by uppercasing the first character of the kind, which drew `U` for
+                      both `untracked` and `unmerged` — a file nobody has added and a
+                      file with conflict markers in it, on the same surface. */}
+                  <span className="meta tabular" style={{ width: MARKER_COLUMN, flex: "none" }} title={kind}>
+                    {markerFor(kind)}
+                  </span>
+                  {f.original_path ? (
+                    // A rename is two paths and one statement, so it is not split: the
+                    // arrow is what carries the meaning and a name kept whole on either
+                    // side of it would be two labels rather than one sentence.
+                    <span className="mono truncate grow" style={{ fontSize: "var(--text-meta)" }}>
+                      {f.original_path} → {f.path}
+                    </span>
+                  ) : (
+                    <PathLabel path={f.path} className="selectable" />
+                  )}
+                </div>
+              );
+            })}
           </div>
         ),
       )}
 
-      <div className="meta" style={{ padding: "var(--sp-3)" }}>
+      <div className="meta" style={{ padding: "var(--sp-4) var(--sp-6)" }}>
         Tervin never commits on your behalf. Use the terminal to commit, and the
         Review tab to inspect exactly what changed first.
       </div>

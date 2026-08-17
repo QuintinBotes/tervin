@@ -21,6 +21,7 @@ import type * as api from "../lib/api";
 import { useKeymap, useWorkspace } from "../lib/store";
 import { deckGroup, threadStatus, type DeckGroup, type Tone } from "../lib/threadstate";
 import { placementNote } from "../lib/placement";
+import { Shortcut } from "./Shortcut";
 import { abbreviatePath } from "./ThreadPanel";
 
 /**
@@ -85,18 +86,60 @@ const TASK_TONE: Record<api.TaskState, Tone> = {
 const TASK_TICK_MS = 1000;
 
 /**
+ * The Deck's columns, in pixels, and the gap between them.
+ *
+ * Every row here is the same four columns — marker, identity, runtime, state — so that
+ * the states line up in one edge a reader can run their eye down, which is the question
+ * the Deck exists to answer. The widths were written inline at the call sites and had
+ * never been measured against a typeface at all: for the whole life of the product
+ * `--font-ui` named a face the repository did not bundle, so they were chosen against
+ * whatever `system-ui` resolved to. Spec 20.6 measured the Thread timeline's two
+ * columns for the first time under the IBM Plex Sans that is now actually bundled and
+ * found one of them five pixels short; `design/columns.test.ts` measures these the same
+ * way, from the advances in the shipped `woff2`.
+ *
+ * `TITLE_COLUMN` and `RUNTIME_COLUMN` both hold strings Tervin does not choose — a
+ * profile is named by the user and an ACP runtime id is whatever the agent was
+ * registered as — so neither can be made wide enough by measurement, and both truncate.
+ * The measurement is what says the built-in vocabulary fits *without* truncating, so
+ * the ellipsis is the exception rather than the normal reading.
+ *
+ * `ROW_GAP` is `--sp-2` copied into TypeScript, for the reason `ThreadPanel`'s copy of
+ * the same number exists: the row sets its gap in CSS and the width below is
+ * arithmetic. Both copies are checked against `base.css` rather than trusted.
+ */
+const TITLE_COLUMN = 150;
+const RUNTIME_COLUMN = 118;
+const ROW_GAP = 6;
+
+/**
+ * The state column's floor, in pixels.
+ *
+ * A `min-width` and not a width: a Thread that also has to say `· observed` takes the
+ * extra from the summary beside it, where left fixed it would overrun the next column
+ * — and it is the half of the row a reader cannot infer from anything else on it.
+ */
+const STATE_COLUMN = 132;
+
+/**
  * How wide a task's title is drawn, in pixels.
  *
- * 276 = the Thread rows' title column (150) plus the gap (`--sp-2`, 8) plus their
- * runtime column (118). A task has no runtime, so it takes both and the state column
- * below still lines up with the state column above it — one edge down the Deck rather
- * than two that nearly agree.
+ * The Thread rows' title column plus the gap plus their runtime column. A task has no
+ * runtime, so it takes both and the state column below still lines up with the state
+ * column above it — one edge down the Deck rather than two that nearly agree.
+ *
+ * A sum, and it was a literal 276 with a comment giving that derivation. The comment
+ * said the gap was 8, which it was when the number was written; spec 20.7 moved the
+ * spacing scale and `--sp-2` became 6, so the task rows' state edge has sat two pixels
+ * right of the Thread rows' ever since — the same defect as the timeline's copied
+ * indent, invisible in a diff for the same reason. A derived value follows the thing it
+ * is derived from.
  *
  * The width is spent on the title rather than saved because a title is a sentence with
  * an absolute path in it, and the half that identifies it — the project's own name — is
  * at the end, which is the half an ellipsis eats first.
  */
-const TASK_TITLE_WIDTH = 276;
+const TASK_TITLE_WIDTH = TITLE_COLUMN + ROW_GAP + RUNTIME_COLUMN;
 
 /**
  * How long a running task has been going.
@@ -198,7 +241,7 @@ function BackgroundGroup({ tasks }: { tasks: api.Task[] }) {
             </span>
             <span
               className={`meta tone-${tone}`}
-              style={{ minWidth: 132, flex: "none" }}
+              style={{ minWidth: STATE_COLUMN, flex: "none" }}
               data-testid="deck-task-state"
             >
               {task.state}
@@ -283,8 +326,10 @@ export function AgentDeck() {
   // said "no Threads yet" and nothing else would be hiding the one thing happening.
   const emptyThreads = threads.length === 0 && (
     <div className="empty">
-      No agent Threads yet. When several are running, this shows each one's purpose,
-      state, current action, and whether it needs you.
+      No agent Threads yet.{" "}
+      <Shortcut action="thread.new" otherwise="New Thread above" /> starts one. When
+      several are running, this shows each one's purpose, state, current action, and
+      whether it needs you.
     </div>
   );
 
@@ -349,7 +394,7 @@ export function AgentDeck() {
                 }}
               >
                 <span className={`dot dot-${status.tone}`} />
-                <span className="col truncate" style={{ width: 150, flex: "none", gap: 0 }}>
+                <span className="col truncate" style={{ width: TITLE_COLUMN, flex: "none" }}>
                   <span className="truncate" title={t.title}>
                     {t.title}
                   </span>
@@ -378,17 +423,24 @@ export function AgentDeck() {
                     </span>
                   )}
                 </span>
-                <span className="meta" style={{ width: 118, flex: "none" }}>
+                {/* Truncated, and it was not. A profile is named by whoever created it
+                    and a runtime id can be an ACP agent somebody registered, so neither
+                    string is Tervin's to bound: this column held a name of any length
+                    with no `overflow` rule, which does not clip — it paints the tail of
+                    the name across the state beside it, and the state is the column the
+                    Deck is read down. The whole name is in the `title` where the
+                    ellipsis takes it, which is what the two columns either side of this
+                    one already do. */}
+                <span
+                  className="meta truncate"
+                  style={{ width: RUNTIME_COLUMN, flex: "none" }}
+                  title={profile?.name ?? t.runtimeId}
+                >
                   {profile?.name ?? t.runtimeId}
                 </span>
-                {/* `minWidth` rather than the fixed 132 this column used to have: the
-                    rows still line up on it, and a Thread that also has to say
-                    `· observed` takes the extra width from the summary beside it. Left
-                    fixed, the marker would overrun the next column — and it is the half
-                    of this a reader cannot infer from anything else on the row. */}
                 <span
                   className={`meta tone-${status.tone}`}
-                  style={{ minWidth: 132, flex: "none" }}
+                  style={{ minWidth: STATE_COLUMN, flex: "none" }}
                   data-testid="deck-thread-state"
                   title={status.note ?? undefined}
                 >

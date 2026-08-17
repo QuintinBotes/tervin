@@ -23,6 +23,15 @@
  * Thread. One kept from an earlier run is on disk and in no registry, so it is named as
  * a leftover rather than offered — the confinement is the registry and not the shape of
  * the path, and this surface does not get to argue with it.
+ *
+ * ## Where the changed-file list sits
+ *
+ * Beside the diff, in a `--review-tree-w` column, with the attribution at its foot —
+ * the arrangement the design brief and the reference build both draw. It used to be a
+ * 180px band above the diff, which spent the axis the diff is read down to show seven
+ * rows of the axis it could have spared. Below `NARROW` the surface has one column for
+ * everything, and there the list docks above the diff at `--review-dock-h` instead;
+ * both numbers and the argument for which axis each is spent on are at the tokens.
  */
 
 import { useEffect, useState } from "react";
@@ -39,7 +48,7 @@ import { describeError, useWorkspace } from "../lib/store";
  */
 const LISTED_LEFTOVERS = 6;
 
-export function ReviewPanel() {
+export function ReviewPanel({ narrow = false }: { narrow?: boolean }) {
   const s = useWorkspace();
   const [mode, setMode] = useState<api.DiffMode>("working_tree");
   /**
@@ -161,15 +170,11 @@ export function ReviewPanel() {
     // and a flex item with no width sizes to its content — which left the right-hand
     // half of the surface empty.
     <div className="col" style={{ height: "100%", minHeight: 0, width: "100%", minWidth: 0 }}>
-      <div
-        className="row"
-        style={{
-          padding: "var(--sp-2)",
-          borderBottom: "1px solid var(--tervin-line)",
-          flex: "none",
-          gap: "var(--sp-2)",
-        }}
-      >
+      {/* The surface's own header, at the one height every panel header in the product
+          is: the Repository column beside it is a `.panel-header` too, and the two used
+          to meet at 38px by arithmetic — 6px of padding around a 26px button — rather
+          than by decision. */}
+      <div className="panel-header">
         <select value={mode} onChange={(e) => setMode(e.target.value as api.DiffMode)} aria-label="Diff scope">
           <option value="working_tree">All uncommitted</option>
           <option value="unstaged">Unstaged</option>
@@ -189,6 +194,10 @@ export function ReviewPanel() {
               s.setReviewFile(null);
             }}
             aria-label="Working tree"
+            // `review-tree` is this picker and not the changed-file column, which is
+            // `review-files` and wears `.review-tree`. Two names one letter apart, kept
+            // because both are what their thing is called: a *working* tree is a
+            // checkout, and the tree in the layout is a list of files.
             data-testid="review-tree"
             title="Which checkout to review: the project's, or the one a Thread is editing"
           >
@@ -235,48 +244,59 @@ export function ReviewPanel() {
           {emptyStateFor(chosen, readable)}
         </div>
       ) : (
-        <>
-          {/* Changed-file tree. */}
-          <div style={{ flex: "none", maxHeight: 180, overflow: "auto", borderBottom: "1px solid var(--tervin-line)" }}>
-            {diffs.map((d) => (
-              <button
-                key={d.path}
-                className="row"
-                onClick={() => s.setReviewFile(d.path)}
-                style={{
-                  width: "100%",
-                  padding: "var(--sp-1) var(--sp-3)",
-                  gap: "var(--sp-2)",
-                  textAlign: "left",
-                  background: d.path === selected ? "var(--tervin-raised)" : "transparent",
-                }}
-              >
-                <span className="meta" style={{ width: 12, flex: "none" }} title={d.kind}>
-                  {markerFor(d.kind)}
-                </span>
-                <span className="mono truncate grow" style={{ fontSize: "var(--text-meta)" }}>
-                  {d.path}
-                </span>
-                {d.binary ? (
-                  <span className="meta">binary</span>
-                ) : (
-                  <span className="meta tabular">
-                    <span className="tone-green">+{d.added_lines}</span>{" "}
-                    <span className="tone-red">−{d.removed_lines}</span>
+        // A row when the tree stands beside the diff, a column when it docks above it.
+        // `.row-stretch` rather than `.row`, because a column of files and a column of
+        // hunks both want the whole height rather than to be centred in it.
+        <div className={narrow ? "col grow" : "row-stretch grow"} style={{ minHeight: 0 }}>
+          <div className={narrow ? "review-dock" : "review-tree"} data-testid="review-files">
+            <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+              {diffs.map((d) => (
+                <button
+                  key={d.path}
+                  className="list-row"
+                  aria-selected={d.path === selected}
+                  onClick={() => s.setReviewFile(d.path)}
+                  title={d.path}
+                  style={{
+                    // `.list-row`'s own 12 is the gap between a control and its label;
+                    // this row is three fields of one string and reads as one thing.
+                    gap: "var(--sp-2)",
+                  }}
+                >
+                  <span
+                    className="meta tabular"
+                    style={{ width: MARKER_COLUMN, flex: "none" }}
+                    title={d.kind}
+                  >
+                    {markerFor(d.kind)}
                   </span>
-                )}
-              </button>
-            ))}
+                  <PathLabel path={d.path} />
+                  {d.binary ? (
+                    <span className="meta" style={{ flex: "none" }}>
+                      binary
+                    </span>
+                  ) : (
+                    <span className="meta tabular" style={{ flex: "none" }}>
+                      <span className="tone-green">+{d.added_lines}</span>{" "}
+                      <span className="tone-red">−{d.removed_lines}</span>
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+
+            {/* At the foot of the list rather than between the list and the diff: the
+                claim is about the file that is selected above it, and a band across the
+                whole surface read as a claim about the diff under it. */}
+            {active && attribution && (
+              <Attribution
+                mode={mode}
+                claim={attribution.find((a) => a.path === active.path) ?? null}
+              />
+            )}
           </div>
 
-          {active && attribution && (
-            <Attribution
-              mode={mode}
-              claim={attribution.find((a) => a.path === active.path) ?? null}
-            />
-          )}
-
-          <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+          <div className="grow" style={{ overflow: "auto", minHeight: 0, minWidth: 0 }}>
             {!active ? (
               <div className="empty">Select a file to see its diff.</div>
             ) : active.binary ? (
@@ -299,7 +319,7 @@ export function ReviewPanel() {
               ))
             )}
           </div>
-        </>
+        </div>
       )}
     </div>
   );
@@ -421,8 +441,11 @@ function Attribution({ mode, claim }: { mode: api.DiffMode; claim: api.PathAttri
         // The tightest rung on the scale: these two or three lines are one statement
         // about one file, and a gap that reads as separation would make them three.
         gap: "var(--sp-1)",
-        padding: "var(--sp-1) var(--sp-3)",
-        borderBottom: "1px solid var(--tervin-line)",
+        // The panel inset, so the first word sits under the paths above it rather than
+        // five pixels inside them.
+        padding: "var(--sp-3) var(--sp-6)",
+        // At the foot of the tree, so the rule is above it.
+        borderTop: "1px solid var(--tervin-line)",
       }}
     >
       {claim ? (
@@ -562,15 +585,79 @@ function HunkView({
 }
 
 /**
- * The unified gutter width, in pixels.
+ * The unified gutter width and its right padding, in pixels.
  *
- * Four digits plus the 6px right padding at the current mono size — enough for a file
- * of up to 9999 lines, which covers all but a handful of files in a normal repository,
- * and a wider number overflows rather than shifting the column. It is written down
- * because it is a measurement of the font: spec 20.7 changes the mono face and this is
- * the number that has to be re-measured, not re-chosen.
+ * A line number is drawn at `--text-meta`'s 11.5px in whatever mono face the appearance
+ * setting resolves — not at `--font-mono-size`, which is what the paragraph here used
+ * to say and what made "four digits" a guess rather than a measurement. Re-measured in
+ * `design/columns.test.ts` against IBM Plex Mono, the one mono face this repository
+ * ships: five digits and the padding come to 40.5px, so a file of up to 99,999 lines
+ * numbers cleanly and the sixth digit is where a number starts overflowing rather than
+ * shifting the column.
+ *
+ * The face is the user's, so that is a bound taken on a representative rather than a
+ * proof about the one on their machine. What makes it a reasonable bound is that a
+ * monospaced face has a single advance, and the ones a terminal user picks sit near
+ * 0.6em; the test says both halves of that out loud rather than implying the number
+ * covers a face nobody here has.
  */
 const GUTTER = 44;
+const GUTTER_PADDING = 6;
+
+/**
+ * The sign column: `+`, `−`, `\` or a space, between the numbers and the code.
+ *
+ * A fixed column drawn in the same mono face as the gutters beside it. It used to be
+ * 12px of whatever `--font-mono-size` resolves to, which is a terminal preference: a
+ * `⌘=` in the terminal moves that between 9 and 32, so the code grew and the frame
+ * around it did not, and at anything past about 19px the sign painted into the first
+ * character of the line. The signs are furniture rather than code — the same reasoning
+ * that puts the line numbers at `--text-meta` — so they are drawn at the meta rung with
+ * the gutters and measured with them in `design/columns.test.ts`.
+ *
+ * 10 rather than 12: four glyphs at one advance is one advance plus room to sit off the
+ * code, and the measurement is what sets it.
+ */
+const SIGN_COLUMN = 10;
+
+/**
+ * The one-character change marker at the head of a changed-file row.
+ *
+ * The same column the inspector's changed-file footer reserves, at the same width and
+ * for the same reason — the paths beside it start on one edge, and a marker wider than
+ * its column paints into the gap after it rather than truncating. Drawn in `.meta`, the
+ * interface sans, so the terminal's font cannot move it; `design/columns.test.ts`
+ * measures the widest of the eight `markerFor` can return against this number and holds
+ * the two surfaces at one width, because the inspector's rows cross to this list.
+ */
+export const MARKER_COLUMN = 10;
+
+/**
+ * A path with its directory allowed to give way and its name not.
+ *
+ * The geometry and the argument are `.path-label` in the stylesheet. What is decided
+ * here is where the cut falls: the last `/`, with the separator kept on the directory
+ * so the two halves rejoin without one. A path with no separator is all name, which is
+ * a file at the root of the project and is drawn exactly as it reads.
+ *
+ * No `title` of its own — the row that holds one of these carries the whole path in
+ * its own, and a nested tooltip is a second answer to a question already answered.
+ */
+export function PathLabel({ path, className }: { path: string; className?: string }) {
+  const cut = path.lastIndexOf("/");
+  const dir = cut < 0 ? "" : path.slice(0, cut + 1);
+  const name = cut < 0 ? path : path.slice(cut + 1);
+
+  return (
+    <span
+      className={`path-label mono grow${className ? ` ${className}` : ""}`}
+      style={{ fontSize: "var(--text-meta)" }}
+    >
+      {dir && <span className="path-dir truncate">{dir}</span>}
+      <span className="path-name truncate">{name}</span>
+    </span>
+  );
+}
 
 function Unified({ hunk }: { hunk: api.Hunk }) {
   return (
@@ -587,17 +674,17 @@ function Unified({ hunk }: { hunk: api.Hunk }) {
         >
           <span
             className="meta tabular"
-            style={{ width: GUTTER, flex: "none", textAlign: "right", paddingRight: 6 }}
+            style={{ width: GUTTER, flex: "none", textAlign: "right", paddingRight: GUTTER_PADDING }}
           >
             {line.old_lineno ?? ""}
           </span>
           <span
             className="meta tabular"
-            style={{ width: GUTTER, flex: "none", textAlign: "right", paddingRight: 6 }}
+            style={{ width: GUTTER, flex: "none", textAlign: "right", paddingRight: GUTTER_PADDING }}
           >
             {line.new_lineno ?? ""}
           </span>
-          <span style={{ width: 12, flex: "none", color: "var(--tervin-muted)" }}>
+          <span className="meta" style={{ width: SIGN_COLUMN, flex: "none" }}>
             {signFor(line.kind)}
           </span>
           <span style={{ overflowX: "auto" }}>{line.content}</span>
@@ -606,6 +693,23 @@ function Unified({ hunk }: { hunk: api.Hunk }) {
     </div>
   );
 }
+
+/**
+ * The line-number column in side-by-side, which is the unified gutter again.
+ *
+ * It was `marginRight: 8` with no width, so a 999 and a 1000 started their code at
+ * different offsets and every pane's first character wandered as the hunk went past a
+ * power of ten. The two renderings are the same parsed data and the file's opening
+ * paragraph says a link resolves identically in both, so the number sits in the same
+ * column at the same width in both — `inline-block` because these are inline in a
+ * `white-space: pre` cell rather than flex children.
+ */
+const SIDE_GUTTER = {
+  display: "inline-block",
+  width: GUTTER,
+  textAlign: "right",
+  paddingRight: GUTTER_PADDING,
+} as const;
 
 /**
  * Side-by-side, derived from the same hunk.
@@ -651,7 +755,9 @@ function SideBySide({ hunk }: { hunk: api.Hunk }) {
               padding: "0 var(--sp-1)",
             }}
           >
-            <span className="meta tabular" style={{ marginRight: 8 }}>{row.left?.old_lineno ?? ""}</span>
+            <span className="meta tabular" style={SIDE_GUTTER}>
+              {row.left?.old_lineno ?? ""}
+            </span>
             {row.left?.content ?? ""}
           </div>
           <div
@@ -662,7 +768,9 @@ function SideBySide({ hunk }: { hunk: api.Hunk }) {
               padding: "0 var(--sp-1)",
             }}
           >
-            <span className="meta tabular" style={{ marginRight: 8 }}>{row.right?.new_lineno ?? ""}</span>
+            <span className="meta tabular" style={SIDE_GUTTER}>
+              {row.right?.new_lineno ?? ""}
+            </span>
             {row.right?.content ?? ""}
           </div>
         </div>
@@ -687,7 +795,20 @@ function signFor(kind: api.DiffLineKind): string {
   return kind === "added" ? "+" : kind === "removed" ? "−" : kind === "no_newline" ? "\\" : " ";
 }
 
-function markerFor(kind: api.ChangeKind): string {
+/**
+ * One letter for what happened to a file, in the vocabulary the whole product uses.
+ *
+ * Exported because `GitPanel` draws the same eight kinds two columns away and derived
+ * its letter by uppercasing the first character of the kind, which collapsed
+ * `untracked` and `unmerged` onto one `U` — a file nobody has added and a file with
+ * conflict markers in it, reported by the same mark on the same surface.
+ *
+ * `?` and `!` are git's own for the first of those and not for the second: porcelain
+ * writes `??` for untracked and `UU` for unmerged. `U` is not available here because it
+ * is the letter this list already has to keep apart, so the unmerged case takes the
+ * mark that reads as "stop", and the row's `title` carries the word.
+ */
+export function markerFor(kind: api.ChangeKind): string {
   const map: Record<string, string> = {
     added: "A",
     modified: "M",

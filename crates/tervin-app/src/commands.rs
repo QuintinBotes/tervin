@@ -8264,26 +8264,53 @@ fn write_theme_file(dir: &Path, theme: &str) -> Result<PathBuf> {
 
 /// Whether a JSON document is shaped like a theme.
 ///
-/// The four names and the two tables, and nothing about which colours are in them. What
-/// a theme must carry is stated once, in `describeThemeProblem` in
-/// `ui/src/design/themes.ts`; stating it again here would be two lists that drift, with
-/// this one quietly refusing a theme the editor would have accepted the day a token is
-/// added. This decides whether the file is a theme at all, which is a question the UI
-/// cannot ask on its behalf — see [`read_theme_file`] for why it is asked here.
+/// Three names and one table, and nothing about which colours are in them. What a theme
+/// must carry is stated once, in `describePaletteProblem` in `ui/src/design/themes.ts`;
+/// stating it again here would be two lists that drift, with this one quietly refusing a
+/// theme the editor would have accepted the day a token is added. This decides whether
+/// the file is a theme at all, which is a question the UI cannot ask on its behalf — see
+/// [`read_theme_file`] for why it is asked here.
+///
+/// **The list is deliberately shorter than the format, because the drift this docblock
+/// warns about is one this function already had.** It required `appearance` and
+/// `surface` until spec 20.4 renamed the first to `drawnFor` and deleted the second, at
+/// which point every file the editor exported was refused on the way back in: export
+/// wrote it, import called it "JSON, but not a theme". So the named fields are only the
+/// part that has been true of a theme document in *both* formats — a fused pre-20.4
+/// theme and a post-20.4 palette each carry these three strings and this table, and
+/// `readPaletteFile` accepts both. A version-specific field in this list is a round trip
+/// that breaks on the next rename, silently, in the direction nothing tested.
+///
+/// What replaces the two fields dropped from the list is not a weaker check but a
+/// different kind of one: a theme document is **flat**. It is names and colour tables,
+/// so every value in it is a string or a table of strings, in both formats and in any
+/// later one that is still a list of colours. That is a rule about shape rather than
+/// about vocabulary, which is why it can be checked here without a field list to drift —
+/// and it is the rule that refuses the file the `nested` case in
+/// `a_file_that_is_not_a_theme_is_refused_rather_than_returned` is built from, where the
+/// keys are right and a nested object is smuggled under one of them.
+///
+/// This is a boundary check and not a validator. It is here to keep the command from
+/// being a general "read any file" primitive, so it has to refuse an ssh key and an
+/// `.env`; deciding whether a theme is *applicable* is `describePaletteProblem`'s, which
+/// runs on the text this hands back.
 fn looks_like_a_theme(document: &serde_json::Value) -> bool {
     let Some(object) = document.as_object() else {
         return false;
     };
-    let named = ["id", "name", "appearance", "note"]
+    let named = ["id", "name", "note"]
         .iter()
         .all(|key| object.get(*key).is_some_and(|value| value.is_string()));
-    let tabled = ["surface", "ansi"].iter().all(|key| {
-        object
-            .get(*key)
-            .and_then(|value| value.as_object())
-            .is_some_and(|table| !table.is_empty() && table.values().all(|v| v.is_string()))
+    let tabled = object
+        .get("ansi")
+        .and_then(|value| value.as_object())
+        .is_some_and(|table| !table.is_empty() && table.values().all(|v| v.is_string()));
+    let flat = object.values().all(|value| match value {
+        serde_json::Value::String(_) => true,
+        serde_json::Value::Object(table) => table.values().all(|v| v.is_string()),
+        _ => false,
     });
-    named && tabled
+    named && tabled && flat
 }
 
 /// Read a theme file the user picked, and return it only if it is one.
@@ -8340,8 +8367,8 @@ fn read_theme_file(path: &Path) -> Result<String> {
         return Err(CommandError::new(
             "not_a_theme",
             format!(
-                "{} is JSON, but not a theme: a theme carries id, name, appearance, note, \
-                 and the surface and ansi colour tables.",
+                "{} is JSON, but not a theme: a theme carries id, name and note, and the \
+                 ansi colour table.",
                 path.display()
             ),
         ));
@@ -11299,19 +11326,100 @@ mod tests {
     // come back, and a stubbed filesystem would assert the two functions agree with
     // each other rather than with the machine.
 
-    /// A theme document of the shape the editor writes, with `id` substituted.
+    /// A palette document of the shape the editor writes, with `id` substituted.
+    ///
+    /// Hand-built, and so not evidence about the real format — this said `appearance`
+    /// and `surface` for as long as [`looks_like_a_theme`] did, which is why the two
+    /// agreed with each other for a whole release while agreeing with the exporter
+    /// neither. [`the_palette_this_build_exports_is_one_the_import_gate_accepts`] is the
+    /// test that reads real exported bytes; this one is for the cases that need an id
+    /// substituted into a document and do not care what else is in it.
     fn theme_document(id: &str) -> String {
+        format!(
+            r##"{{
+  "id": "{id}",
+  "name": "Test",
+  "note": "For a test.",
+  "drawnFor": "dark",
+  "foreground": "#E5E8E5",
+  "cursor": "#68AEA5",
+  "ansi": {{ "black": "#141514", "red": "#D77D79" }}
+}}
+"##
+        )
+    }
+
+    /// A fused theme document, as written before spec 20.4 split chrome from palette.
+    ///
+    /// Still a file on somebody's disk, and `bringForwardStoredTheme` in
+    /// `ui/src/design/themes.ts` still reads one — so the gate has to let it through, or
+    /// the migration path the UI carefully implements is one no file can reach.
+    fn fused_theme_document(id: &str) -> String {
         format!(
             r##"{{
   "id": "{id}",
   "name": "Test",
   "appearance": "dark",
   "note": "For a test.",
-  "surface": {{ "bg": "#141514", "ink": "#E5E8E5" }},
+  "surface": {{ "bg": "#141514", "ink": "#E5E8E5", "terminalFg": "#E5E8E5", "cursor": "#68AEA5" }},
   "ansi": {{ "black": "#141514", "red": "#D77D79" }}
 }}
 "##
         )
+    }
+
+    /// The committed bytes of a real export, written by `paletteFileText`.
+    ///
+    /// The same arrangement as `the_readership_table_matches_the_committed_fixture` in
+    /// `agent-runtime`: a file two languages both pin, because the thing being asserted
+    /// is that they agree and neither can run the other. `theme-file.test.ts` regenerates
+    /// it under `TERVIN_WRITE_PALETTE_FIXTURE=1`.
+    fn exported_palette_fixture() -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../ui/src/design/exported-palette.fixture.json");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| {
+            panic!(
+                "could not read {}: {e}. It is written by theme-file.test.ts under \
+                 TERVIN_WRITE_PALETTE_FIXTURE=1",
+                path.display()
+            )
+        })
+    }
+
+    #[test]
+    fn the_palette_this_build_exports_is_one_the_import_gate_accepts() {
+        // The bug this is written against: spec 20.4 dropped `appearance` and `surface`
+        // from the exporter and left `looks_like_a_theme` requiring both, so Export to
+        // file wrote a file that Import from file then refused as "JSON, but not a
+        // theme". Export succeeded, import failed, and there was no way to get a palette
+        // back off disk. Neither suite could see it — the TypeScript tests read the file
+        // back through `readPaletteFile` without crossing this gate, and the Rust test
+        // here built its own document by hand in the shape the gate happened to want.
+        //
+        // Real bytes from the real writer, through the real disk, both ways.
+        let dir = tempfile::TempDir::new().unwrap();
+        let themes = scratch(&dir).join("themes");
+        let exported = exported_palette_fixture();
+
+        let written = write_theme_file(&themes, &exported).expect("the export should succeed");
+        let read = read_theme_file(&written).expect(
+            "a palette this build wrote was refused by its own import gate: \
+             looks_like_a_theme and ui/src/design/theme-file.ts disagree about the format",
+        );
+        assert_eq!(read, exported, "the palette changed on the way through");
+    }
+
+    #[test]
+    fn a_palette_written_before_the_chrome_split_still_gets_through_the_gate() {
+        // The other direction, and the reason the gate names no version-specific field.
+        // The UI brings a fused theme forward and tells the user what was dropped; that
+        // code is unreachable if the file cannot be read in the first place.
+        let dir = tempfile::TempDir::new().unwrap();
+        let themes = scratch(&dir).join("themes");
+
+        let written = write_theme_file(&themes, &fused_theme_document("midnight-fused"))
+            .expect("the export should succeed");
+        read_theme_file(&written).expect("a pre-20.4 theme file was refused");
     }
 
     #[test]

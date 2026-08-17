@@ -340,11 +340,16 @@ function ListView({
     return (
       <>
         {said}
-        <div className="empty">
-          This project has no workflows. One is a YAML file in{" "}
-          <code>.tervin/workflows/</code> committed to the repository — Warp's own workflow
-          format is read as written, and a <code>steps:</code> list is Tervin's addition for
-          a sequence that stops at the first step which does not succeed.
+        {/* No control and no chord, and that is the honest answer rather than a missing
+            one: Tervin reads `.tervin/` and never writes it, so there is no button here
+            that would create a workflow. What a reader can act on is the path and the
+            format, which is what the sentence names. */}
+        <div className="empty" data-testid="workflows-empty">
+          This project has no workflows. One is a YAML file you commit to{" "}
+          <code>.tervin/workflows/</code>; Tervin reads that directory and never writes
+          it. Warp's own workflow format is read as written, and a <code>steps:</code>{" "}
+          list is Tervin's addition for a sequence that stops at the first step which does
+          not succeed.
         </div>
       </>
     );
@@ -419,7 +424,7 @@ function ListView({
             key={problem.path}
             data-testid="workflows-problem"
             className="col"
-            style={{ gap: 2, padding: "var(--sp-2) var(--sp-4)" }}
+            style={{ gap: "var(--sp-0)", padding: "var(--sp-2) var(--sp-4)" }}
           >
             <span className="truncate">{problem.path}</span>
             {/* The parser's own message, line and column included. Whoever committed the
@@ -482,7 +487,7 @@ function Row({
           : undefined
       }
       style={{
-        gap: 2,
+        gap: "var(--sp-0)",
         padding: "var(--sp-2) var(--sp-4)",
         cursor: enabled ? "pointer" : "default",
       }}
@@ -572,7 +577,7 @@ function FillForm({
   return (
     <>
       <div className="col grow" style={{ padding: "var(--sp-3)", gap: "var(--sp-3)", overflow: "auto" }}>
-        <div className="col" style={{ gap: 2 }}>
+        <div className="col" style={{ gap: "var(--sp-0)" }}>
           <span>{workflow.name}</span>
           {workflow.description && <span className="meta">{workflow.description}</span>}
         </div>
@@ -655,7 +660,7 @@ function PlanView({
   return (
     <>
       <div className="col grow" style={{ padding: "var(--sp-3)", gap: "var(--sp-3)", overflow: "auto" }}>
-        <div className="col" style={{ gap: 2 }}>
+        <div className="col" style={{ gap: "var(--sp-0)" }}>
           <span>{plan.name}</span>
           <span className="meta">
             {plan.format === "warp"
@@ -670,7 +675,7 @@ function PlanView({
               key={`${i}-${step.command}`}
               data-testid="workflow-plan-step"
               className="col"
-              style={{ gap: 2 }}
+              style={{ gap: "var(--sp-0)" }}
             >
               <span className="meta">
                 {i + 1}
@@ -777,7 +782,7 @@ function RunView({
             const record = run.done.find((d) => d.index === i);
             const current = !over && i === run.at;
             return (
-              <div key={`${i}-${step.command}`} data-testid="workflow-run-step" className="col" style={{ gap: 2 }}>
+              <div key={`${i}-${step.command}`} data-testid="workflow-run-step" className="col" style={{ gap: "var(--sp-0)" }}>
                 <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
                   <span className="meta">
                     {i + 1}
@@ -859,31 +864,17 @@ function Overlay({
 }) {
   return (
     <div
+      className="overlay-scrim"
       role="dialog"
       aria-modal="true"
       aria-label={label}
       onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb, var(--tervin-bg) 70%, transparent)",
-        display: "grid",
-        placeItems: "start center",
-        paddingTop: "12vh",
-        zIndex: 160,
-      }}
+      style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="col"
-        style={{
-          width: "min(760px, 94vw)",
-          maxHeight: "72vh",
-          background: "var(--tervin-panel)",
-          border: "1px solid var(--tervin-line)",
-          borderRadius: "var(--radius-lg)",
-          overflow: "hidden",
-        }}
+        className="overlay-surface col"
+        style={{ width: "min(760px, 94vw)", maxHeight: "72vh" }}
       >
         {children}
       </div>

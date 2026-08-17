@@ -240,6 +240,7 @@ export function RemoteIntegration({ paneId, onSubmit }: Props) {
   return (
     <div
       ref={dialogRef}
+      className="overlay-scrim"
       role="dialog"
       aria-modal="true"
       aria-label={
@@ -251,26 +252,11 @@ export function RemoteIntegration({ paneId, onSubmit }: Props) {
       // Focusable so the sheet itself holds the keyboard; never in the tab order, so
       // Tab still walks the real controls.
       tabIndex={-1}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb, var(--tervin-bg) 72%, transparent)",
-        display: "grid",
-        placeItems: "center",
-        padding: "var(--sp-6)",
-        zIndex: 100,
-      }}
+      style={{ display: "grid", placeItems: "center", padding: "var(--sp-6)", zIndex: 100 }}
     >
       <div
-        className="col"
-        style={{
-          width: "min(680px, 100%)",
-          maxHeight: "84vh",
-          background: "var(--tervin-raised)",
-          border: "1px solid var(--tervin-line)",
-          borderRadius: "var(--radius-lg)",
-          overflow: "hidden",
-        }}
+        className="overlay-surface col"
+        style={{ width: "min(680px, 100%)", maxHeight: "84vh" }}
       >
         <div
           className="row"
@@ -281,7 +267,7 @@ export function RemoteIntegration({ paneId, onSubmit }: Props) {
             gap: "var(--sp-2)",
           }}
         >
-          <strong style={{ fontSize: "var(--text-title)" }}>
+          <strong className="title">
             {local
               ? `Load Tervin's shell hook into this ${mine.target}?`
               : `Install Tervin's shell hook on ${mine.target}?`}
@@ -359,7 +345,7 @@ export function RemoteIntegration({ paneId, onSubmit }: Props) {
 
           {plan && (
             <>
-              <div className="col" style={{ gap: 2 }}>
+              <div className="col" style={{ gap: "var(--sp-0)" }}>
                 <span className="meta">
                   {local ? "Where the hook already is" : `What it writes on ${mine.target}`}
                 </span>

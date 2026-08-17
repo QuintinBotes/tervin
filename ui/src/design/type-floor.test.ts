@@ -82,7 +82,7 @@ const TERMINAL_TEXT = new Set([
   // The subscription that resolves it, and the parameter it arrives on. Neither is a
   // size: one is a selector and one is a type annotation.
   "components/TerminalPane.tsx — const fontSize = useWorkspace(",
-  "components/TerminalPane.tsx — pane: { themeId: string; fontFamily: string; fontSize: number },",
+  "components/TerminalPane.tsx — pane: { paletteId: string; chromeId: string; fontFamily: string; fontSize: number },",
   // The field on the Appearance record and its default. `fontSize: number;` is a
   // type annotation rather than a size, and is listed for the same reason as the
   // rest: this scan reads the shape, not the meaning, so the exemption has to say
@@ -93,7 +93,7 @@ const TERMINAL_TEXT = new Set([
   // pane. Both are the terminal's size taking a second route, and the range a profile
   // may ask for is the one the slider offers — `FONT_SIZE_RANGE` in
   // `session-manager`, which is what refuses anything outside it.
-  "lib/store.ts — ): { themeId: string; fontFamily: string; fontSize: number } {",
+  "lib/store.ts — ): { paletteId: string; chromeId: string; fontFamily: string; fontSize: number } {",
   "lib/store.ts — fontSize: pane?.fontSize ?? appearance.fontSize,",
   "lib/store.ts — ...(profile.font_size ? { fontSize: profile.font_size } : {}),",
   // The profile editor in Settings. Every one of these is the *string* a form holds

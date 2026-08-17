@@ -343,9 +343,15 @@ export function Onboarding() {
 
         <div className="col grow" style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-6)", gap: "var(--sp-4)" }}>
           <div>
-            <div style={{ fontSize: "var(--text-heading)", fontWeight: 600 }}>{TITLES[step]}</div>
+            {/* The section rung. It was the same 14/600 pair Settings drew its two
+                section headings at, and it moves with them: spec 20.10.6 owns that
+                decision and `design/overlays.test.ts` records that this call site was
+                waiting on it. There is no `Field` under a step, so this was never the
+                inversion Settings had — it is the same role, and a role written twice
+                is a role that drifts. */}
+            <div className="section-title">{TITLES[step]}</div>
             {step === 1 && (
-              <div className="meta" style={{ maxWidth: "68ch", marginTop: 2 }}>
+              <div className="meta" style={{ maxWidth: "68ch", marginTop: "var(--sp-0)" }}>
                 Tervin brings your setup across. This takes about a minute.
               </div>
             )}
@@ -389,7 +395,7 @@ export function Onboarding() {
           </span>
           {step > 1 && (
             <button
-              className="btn btn-sm"
+              className="btn"
               data-testid="onboarding-back"
               onClick={() => s.setOnboardingStep((step - 1) as OnboardingStep)}
             >
@@ -404,7 +410,7 @@ export function Onboarding() {
           {step === 2 && s.onboardingApplied === null && offers.length > 0 ? (
             <button
               ref={forward}
-              className="btn btn-sm btn-primary"
+              className="btn btn-primary"
               data-testid="onboarding-apply"
               // The one control in the flow that writes, and it says so. Disabled only
               // while its own writes are in flight, with the label saying which —
@@ -433,7 +439,7 @@ export function Onboarding() {
           ) : step < ONBOARDING_STEPS ? (
             <button
               ref={forward}
-              className="btn btn-sm btn-primary"
+              className="btn btn-primary"
               data-testid="onboarding-next"
               // Live while the survey runs. What is behind it is a step, not a result,
               // and disabling the only way forward because a probe is slow would make
@@ -445,7 +451,7 @@ export function Onboarding() {
           ) : (
             <button
               ref={forward}
-              className="btn btn-sm btn-primary"
+              className="btn btn-primary"
               data-testid="onboarding-done"
               onClick={() => s.completeOnboarding()}
             >
@@ -554,7 +560,7 @@ function StepTwo({
           nothing is claimed — this is not the same as a machine with nothing on it.
         </div>
         <div>
-          <button className="btn btn-sm" data-testid="onboarding-survey-retry" onClick={onRetry}>
+          <button className="btn" data-testid="onboarding-survey-retry" onClick={onRetry}>
             Look again
           </button>
         </div>
@@ -597,7 +603,7 @@ function AppliedSummary({ items }: { items: api.AppliedItem[] }) {
         What was changed, and where. Everything else Tervin found is still where it was.
       </div>
       {items.map((item) => (
-        <div key={item.id} className="col" data-testid={`onboarding-applied-${item.id}`} style={{ gap: 2 }}>
+        <div key={item.id} className="col" data-testid={`onboarding-applied-${item.id}`} style={{ gap: "var(--sp-0)" }}>
           <div className="row" style={{ gap: "var(--sp-3)" }}>
             <span>{item.label}</span>
             {item.detail && (
@@ -640,7 +646,7 @@ function Choice({
   const accepted = !declined.has(offer.id);
 
   return (
-    <div className="col" style={{ gap: 2 }}>
+    <div className="col" style={{ gap: "var(--sp-0)" }}>
       <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
         <input
           type="checkbox"
@@ -968,7 +974,7 @@ function Palette({
   const { colors, notes } = palette.outcome;
   return (
     <Choice offer={offer} declined={declined} onToggle={onToggle}>
-      <div className="row" style={{ gap: 2 }} data-testid={`onboarding-palette-${palette.source}`}>
+      <div className="row" style={{ gap: "var(--sp-0)" }} data-testid={`onboarding-palette-${palette.source}`}>
         {colors.map((color, i) => (
           <span
             key={`${color}-${i}`}
@@ -1120,7 +1126,7 @@ function List({
   items: { key: string; primary: string; secondary?: string; notes?: string[] }[];
 }) {
   return (
-    <div className="col" style={{ gap: 2 }}>
+    <div className="col" style={{ gap: "var(--sp-0)" }}>
       {items.map((item) => (
         <div key={item.key} className="col" style={{ gap: 1 }}>
           <div className="row" style={{ gap: "var(--sp-3)" }}>

@@ -300,6 +300,14 @@ const PRESENT = presentCharacters();
  * acceptable here. "It looked fine" is not a reason; the whole point of the file is
  * that a fallback looks fine right up until the face beside it changes. A character
  * that turns out to be written only in comments says that instead, and is done.
+ *
+ * One class of character can never be added, and this list is not where that is
+ * decided. Two emoji were once listed here — a pin and a rocket — with notes saying
+ * each was a design decision somebody else would have to make. Spec 20.2 made it: both
+ * are gone and `emoji.test.ts` refuses the class outright, by presentation rather than
+ * by the pictographic property, so ✓ ✕ ❯ ▾ ▸ above keep passing. This file still owns
+ * every other non-ASCII character, including the text-presentation pictographs that
+ * rule deliberately lets through.
  */
 const INVENTORY: Record<string, { bundled: boolean; note: string }> = {
   // ---- punctuation and typography, all present in both bundled faces
@@ -311,6 +319,7 @@ const INVENTORY: Record<string, { bundled: boolean; note: string }> = {
   "”": { bundled: true, note: "Closing quote, the same seven." },
   "…": { bundled: true, note: "Ellipsis for truncation and for in-progress labels." },
   "−": { bundled: true, note: "Minus sign, not a hyphen, on removed-line counts in ReviewPanel so it aligns with the plus beside it." },
+  "§": { bundled: true, note: "Section sign. Written once and drawn never — a citation of COMPETITIVE-SPEC.md in a comment in ThreadPanel.tsx. Listed because the scan does not read comments out, and because it is bundled either way." },
   "↑": { bundled: true, note: "Ahead-of-upstream count and a keyboard hint. One of only two arrows Plex has." },
   "↓": { bundled: true, note: "Behind-upstream count and a keyboard hint." },
 
@@ -343,10 +352,6 @@ const INVENTORY: Record<string, { bundled: boolean; note: string }> = {
   "": { bundled: false, note: "U+F015, Nerd Font home. Private use, same purpose." },
   "": { bundled: false, note: "U+F09B, Nerd Font git. Private use, same purpose." },
   "": { bundled: false, note: "U+F126, Nerd Font branch. Private use, same purpose." },
-  "🚀": { bundled: false, note: "Specimen, testing colour-emoji fallback in the user's font. docs/DESIGN.md rejects emoji in the interface; a specimen of the user's own font is the one place the rule does not obviously bite, and it is recorded here rather than settled quietly." },
-
-  // ---- the one that is not a font question at all
-  "📌": { bundled: false, note: "Pin marker on the working-directory button in ThreadPanel. This is decoration, and docs/DESIGN.md lists emoji as an instant reject, so it should not be here at all. Recorded rather than removed: replacing it is a design decision about how a pinned state reads, not a font fix." },
 };
 
 /* ---------------------------------------------------------------- the CSS */

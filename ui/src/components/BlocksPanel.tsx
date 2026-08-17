@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import * as api from "../lib/api";
 import { describeError, noteClipboardText, useWorkspace, type RunningBlock } from "../lib/store";
+import { Shortcut } from "./Shortcut";
 import { writeToPane } from "./TerminalPane";
 
 /**
@@ -262,9 +263,11 @@ export function BlocksPanel({ failuresOnly = false }: Props) {
           // sentence under a Running group would be a contradiction on one screen.
           running.length === 0 && (
             <div className="empty">
-              No Blocks yet. A Block is created for each command you run, once shell
-              integration is installed — Settings → Shell integration shows the one
-              line it adds and why.
+              No Blocks yet.{" "}
+              <Shortcut action="pane.new" otherwise="New pane in the command palette" />{" "}
+              opens a shell, and a Block is created for each command you run in it. That
+              needs shell integration — Settings → Shell integration shows the one line
+              it adds and why.
             </div>
           )
         ) : (
@@ -304,10 +307,7 @@ function RunningRow({ running }: { running: RunningBlock }) {
 
   return (
     <div className="block-row">
-      <div
-        className="row"
-        style={{ padding: "9px 18px 11px 15px", gap: 9, alignItems: "baseline" }}
-      >
+      <div className="row block-line">
         <span
           className="dot dot-teal"
           title="running"
@@ -360,15 +360,11 @@ function BlockRow({
   return (
     <div className={`block-row${expanded ? " block-row-open" : ""}`}>
       <div
-        className="row"
-        // 9px 18px 11px 15px, per the design system. A Block is not a card: no
-        // border, no background at rest — the hover state is the only affordance.
-        style={{
-          padding: "9px 18px 11px 15px",
-          gap: 9,
-          cursor: "pointer",
-          alignItems: "baseline",
-        }}
+        className="row block-line"
+        // A Block is not a card: no border, no background at rest — the hover state is
+        // the only affordance. The inset is `.block-line` in `base.css`, which is also
+        // what puts the dot below on the same left edge as the panel header's label.
+        style={{ cursor: "pointer" }}
         onClick={onToggle}
         role="button"
         tabIndex={0}
@@ -405,7 +401,25 @@ function BlockRow({
           </span>
         )}
         {block.error_count > 0 && (
-          <span className="chip tone-red tabular">{block.error_count} errors</span>
+          <span className="chip tone-red tabular" data-testid="block-errors">
+            {countOf(block.error_count, "error")}
+          </span>
+        )}
+        {/* The other half of the same parse. It crossed the IPC boundary into `api.ts`
+            and was drawn nowhere until `docs/INDICATION.md`'s re-run found it, so a build
+            that ended with no errors and twelve warnings rendered identically to a clean
+            one.
+
+            Its own chip rather than folded into the errors one: they are different news
+            and a row that said "12 problems" would be Tervin summarising a severity the
+            compiler was explicit about. Amber and never red, per the state palette —
+            warnings are not a failure and the exit code beside this already says which
+            it was. Drawn only above zero, for the errors chip's reason: "0 warnings" on
+            every row is a column rather than an answer. */}
+        {block.warning_count > 0 && (
+          <span className="chip tone-amber tabular" data-testid="block-warnings">
+            {countOf(block.warning_count, "warning")}
+          </span>
         )}
         {/* Where it ran, when that was not this machine. `local` is deliberately not
             drawn: OSC 7 names the local host too, so every Block on a laptop that has
@@ -466,9 +480,13 @@ function BlockRow({
       </div>
 
       {/* Guided mode's one sentence, drawn per `DESIGN.md`'s Block entry: a muted line
-          behind a 2px `--tervin-line` border. The border sits in the gutter at 18px and the
-          text lands at 26px, exactly under the command it is about — the same left edge
-          the note below uses, so a row carrying both reads as one column rather than two.
+          behind a 2px `--tervin-line` border. `.block-explain` is that rule, and it
+          existed here in `base.css` the whole time while this call site drew a fifth
+          bespoke geometry beside it — so the class the comment referred to was one
+          nothing rendered. Its border sits in the gutter and its text lands on the
+          command's own left edge, which the old hand-carried 18/26 pair missed by six
+          pixels; the note below shares that edge, so a row carrying both reads as one
+          column rather than two.
 
           `--text-secondary` is the 12px rung the design names, and it is the right rung
           rather than merely the right number: this is prose about a command, not mono
@@ -478,17 +496,7 @@ function BlockRow({
           nothing to say — those are the same absence on purpose, and most rows are the
           second one. `docs/INDICATION.md` section 8 records why. */}
       {explanation !== null && (
-        <div
-          data-testid="block-explanation"
-          className="tone-muted"
-          style={{
-            margin: "0 18px 9px 18px",
-            paddingLeft: 6,
-            borderLeft: "2px solid var(--tervin-line)",
-            fontSize: "var(--text-secondary)",
-            textWrap: "pretty",
-          }}
-        >
+        <div data-testid="block-explanation" className="block-explain">
           {explanation}
         </div>
       )}
@@ -499,21 +507,25 @@ function BlockRow({
           the row is open only because the field below then holds the same words. */}
       {!expanded && block.note !== null && block.note !== "" && (
         <div
-          className="truncate tone-ink2"
+          className="block-detail truncate tone-ink2"
           title={block.note}
-          style={{
-            // Aligned under the command rather than under the status dot: the note is
-            // about the command, and a second column edge would read as a new group.
-            padding: "0 18px 9px 26px",
-            fontSize: "var(--text-control)",
-          }}
+          // Aligned under the command rather than under the status dot: the note is
+          // about the command, and a second column edge would read as a new group.
+          // `.block-detail` derives that edge from the row's inset, the dot and the gap
+          // instead of restating the sum, which is what put this six pixels left of the
+          // command it claims to sit under.
+          style={{ fontSize: "var(--text-control)" }}
         >
           {block.note}
         </div>
       )}
 
       {expanded && (
-        <div style={{ padding: "0 var(--sp-3) var(--sp-3)" }}>
+        // The row's own inset, not a narrower one. This is the rest of the same row
+        // rather than a nested panel, so its left edge is the row's — it was 8px while
+        // the row was at 17, which read as the body of an open Block being indented
+        // *outwards* from the command it belongs to.
+        <div style={{ padding: "0 var(--sp-6) var(--sp-4)" }}>
           <div className="row meta" style={{ gap: "var(--sp-3)", flexWrap: "wrap" }}>
             <span className="tabular">{new Date(block.started_at).toLocaleString()}</span>
             <span className="truncate" title={block.cwd}>{block.cwd}</span>
@@ -1032,7 +1044,10 @@ function AnnotationLine({
         // Indented to the text column when it is drawn under its lines, so it reads as
         // being about them rather than as a new group starting at the gutter.
         marginLeft: indent ? GUTTER_WIDTH : 0,
-        padding: "2px 0 3px var(--sp-3)",
+        // `--sp-0` above and below, where it was 2 above and 3 below. The asymmetry
+        // carried no argument and this line sits on a baseline, so the extra pixel was
+        // doing nothing a reader could name.
+        padding: "var(--sp-0) 0 var(--sp-0) var(--sp-3)",
         borderLeft: "2px solid var(--tervin-accent)",
         fontSize: "var(--text-secondary)",
         color: "var(--tervin-ink-2)",
@@ -1073,6 +1088,17 @@ function AnnotationLine({
       </button>
     </div>
   );
+}
+
+/**
+ * A count and a noun that agrees with it — `1 error`, `2 errors`.
+ *
+ * Shared by the two diagnostic chips rather than written twice. The errors chip
+ * interpolated the count straight into `errors` and so read "1 errors"; the warnings
+ * chip added beside it could only copy that or disagree with its neighbour on one row.
+ */
+function countOf(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
 
 export function toneForStatus(status: api.BlockStatus): string {

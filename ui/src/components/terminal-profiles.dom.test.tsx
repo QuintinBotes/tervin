@@ -7,21 +7,23 @@
  * the profile says runs is what `pty_spawn` is actually asked for — program, arguments
  * and environment — asserted at the IPC boundary rather than at the store, because a
  * pane that holds the right record and sends the wrong request looks correct in every
- * other test in the tree. The second is that a profile's theme reaches that pane and
+ * other test in the tree. The second is that a profile's palette reaches that pane and
  * stops there: a per-pane appearance that leaked into its neighbours would be worse
  * than one that did not work.
  *
- * The palette is read off a real `Terminal`, opened, through the background colour
- * xterm's DOM renderer writes onto the viewport — the pixels' own source, as
- * `terminal-themesync.dom.test.tsx` does for the sync half of the same field.
+ * Since spec 20.4 a profile's `theme_id` names a **palette** and the background is not
+ * the evidence any more: the well is chrome-owned, so two panes on different palettes
+ * paint the same viewport. So what is read here is the colour object the live `Terminal`
+ * was handed — its foreground and its sixteen slots — and the well is asserted
+ * separately as the thing a profile deliberately cannot move.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
-import { TerminalPane, paneObservability } from "./TerminalPane";
-import { findTheme } from "../design/themes";
+import { TerminalPane, paneObservability, paneRenderedColours } from "./TerminalPane";
+import { DEFAULT_CHROME_ID, findChrome, findPalette } from "../design/themes";
 
 /** The profile under test: everything a profile can change about what runs. */
 const WORK: api.TerminalProfile = {
@@ -31,7 +33,7 @@ const WORK: api.TerminalProfile = {
   args: ["-l"],
   cwd: "~/work",
   env: { EDITOR: "nvim" },
-  theme_id: "paper",
+  theme_id: "parchment",
   font_family: null,
   font_size: null,
 };
@@ -197,15 +199,27 @@ describe("a profile's theme", () => {
     const viewportOf = (view: ReturnType<typeof render>) =>
       (view.container.querySelector(".xterm-viewport") as HTMLElement).style.backgroundColor;
 
-    expect(viewportOf(profiled)).toBe(rgb(findTheme("paper").surface.terminalBg));
+    expect(paneRenderedColours(withProfile)!.foreground).toBe(
+      findPalette("parchment").foreground,
+    );
+    expect(paneRenderedColours(withProfile)!.magenta).toBe(findPalette("parchment").ansi.magenta);
     // The claim that makes the first one mean something: the override is this pane's,
-    // not the workspace's. Set globally it would repaint every pane on screen.
-    expect(viewportOf(plain)).toBe(rgb(findTheme("tervin-dark").surface.terminalBg));
+    // not the workspace's. Set globally it would recolour every pane on screen.
+    expect(paneRenderedColours("pane_plain")!.foreground).toBe(
+      findPalette("tervin-dark").foreground,
+    );
+
+    // And the half a profile deliberately cannot reach. The well is the chrome's under
+    // both themes, so two panes on different palettes are the same rectangle — which is
+    // what stops a profile putting a light patch in the middle of the workspace.
+    const well = rgb(findChrome(DEFAULT_CHROME_ID).tokens.well);
+    expect(viewportOf(profiled)).toBe(well);
+    expect(viewportOf(plain)).toBe(well);
   });
 
-  it("falls_back_to_the_workspace_theme_when_the_profile_names_one_that_is_not_installed", async () => {
-    // A profile written on another machine, or whose custom theme was deleted.
-    // `findTheme` would answer the default here, which is a third theme nobody chose;
+  it("falls_back_to_the_workspace_palette_when_the_profile_names_one_that_is_not_installed", async () => {
+    // A profile written on another machine, or whose custom palette was deleted.
+    // `findPalette` would answer the default here, which is a third palette nobody chose;
     // the workspace's own is the answer that leaves the pane looking like its
     // neighbours. Settings names the missing id beside the profile.
     useWorkspace.setState({
@@ -221,13 +235,12 @@ describe("a profile's theme", () => {
     });
 
     const paneId = onlyPaneId();
-    const view = render(<TerminalPane paneId={paneId} active onFocus={() => {}} />);
+    render(<TerminalPane paneId={paneId} active onFocus={() => {}} />);
     await waitFor(() => expect(paneObservability(paneId)).toEqual({ kind: "observed" }));
 
-    const viewport = view.container.querySelector(".xterm-viewport") as HTMLElement;
-    expect(viewport.style.backgroundColor).toBe(rgb(findTheme("ember").surface.terminalBg));
-    expect(viewport.style.backgroundColor).not.toBe(
-      rgb(findTheme(DEFAULT_APPEARANCE.themeId).surface.terminalBg),
+    expect(paneRenderedColours(paneId)!.foreground).toBe(findPalette("ember").foreground);
+    expect(paneRenderedColours(paneId)!.foreground).not.toBe(
+      findPalette(DEFAULT_APPEARANCE.themeId).foreground,
     );
   });
 });

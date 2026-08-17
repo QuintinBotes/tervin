@@ -54,7 +54,7 @@ beforeEach(() => {
 
   useWorkspace.setState({
     appearance: DEFAULT_APPEARANCE,
-    customThemes: [],
+    customPalettes: [],
     notices: [],
     terminalProfiles: { path: "/config/terminals.toml", default_profile: null, profiles: [WORK] },
     defaultTerminalLaunch: null,
@@ -91,7 +91,7 @@ describe("the terminal profiles section", () => {
       target: { value: "PAGER=less -R\nEDITOR=nvim" },
     });
     fireEvent.change(view.getByTestId("terminal-profile-theme"), {
-      target: { value: "paper" },
+      target: { value: "parchment" },
     });
     fireEvent.change(view.getByTestId("terminal-profile-size"), {
       target: { value: "15" },
@@ -116,7 +116,8 @@ describe("the terminal profiles section", () => {
     // `less -R` has a space in it, and the split is on the *first* `=` for the same
     // reason: a value is whatever follows, verbatim.
     expect(added.env).toEqual({ PAGER: "less -R", EDITOR: "nvim" });
-    expect(added.theme_id).toBe("paper");
+    // `parchment`, which was `paper` until spec 20.4 gave that word to a chrome.
+    expect(added.theme_id).toBe("parchment");
     expect(added.font_size).toBe(15);
     // Adding a profile is not choosing one. A save that promoted the last thing edited
     // would change what every new pane opens without being asked.
@@ -164,7 +165,7 @@ describe("the terminal profiles section", () => {
     const view = openSection();
     const row = view.getByTestId("terminal-profile-work");
     expect(row.textContent).toContain("solarised-from-a-colleague");
-    expect(row.textContent).toContain("use the workspace theme");
+    expect(row.textContent).toContain("use the workspace palette");
   });
 
   it("shows_the_hosts_refusal_as_written_rather_than_swallowing_it", async () => {

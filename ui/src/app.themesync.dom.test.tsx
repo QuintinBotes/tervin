@@ -23,8 +23,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
-import { activeThemeId, useWorkspace } from "./lib/store";
-import { findTheme } from "./design/themes";
+import { activeChromeId, useWorkspace } from "./lib/store";
+import { GRAPHITE_CHROME_ID, PAPER_CHROME_ID, findChrome } from "./design/themes";
 
 /** Every handler the app registered, by event name. */
 let listeners: Map<string, (payload: unknown) => void>;
@@ -64,39 +64,39 @@ function systemChangesTo(theme: string) {
   act(() => handler(theme));
 }
 
-/** The theme the workspace is painted with right now. */
+/** The chrome the workspace is painted with right now. */
 function inForce(): string {
   const s = useWorkspace.getState();
-  return activeThemeId(s.appearance, s.systemAppearance);
+  return activeChromeId(s.appearance, s.systemAppearance);
 }
 
 describe("the system appearance reaching the app", () => {
-  it("a_theme_changed_event_moves_the_workspace_onto_the_matching_half", async () => {
+  it("a_theme_changed_event_moves_the_workspace_onto_the_matching_chrome", async () => {
     await mountApp();
     act(() => {
-      useWorkspace.getState().setAppearance({
-        themeSync: true,
-        lightThemeId: "paper",
-        darkThemeId: "tervin-dark",
-      });
+      useWorkspace.getState().setAppearance({ themeSync: true, themeId: "ember" });
       useWorkspace.getState().observeSystemAppearance("dark");
     });
-    expect(inForce()).toBe("tervin-dark");
+    expect(inForce()).toBe(GRAPHITE_CHROME_ID);
 
     systemChangesTo("light");
 
     expect(useWorkspace.getState().systemAppearance).toBe("light");
-    expect(inForce()).toBe("paper");
+    expect(inForce()).toBe(PAPER_CHROME_ID);
 
     // And the chrome is actually repainted, not merely the store updated. These are the
     // custom properties the whole interface is drawn from, read off the real root
-    // element — `data-appearance` is what a light theme flips, and the panel colour is
-    // Paper's own rather than the default's.
+    // element — `data-appearance` is what a light chrome flips, and the panel colour is
+    // Paper's own rather than Graphite's.
     const root = document.documentElement;
     expect(root.dataset.appearance).toBe("light");
     expect(root.style.getPropertyValue("--tervin-panel")).toBe(
-      findTheme("paper").surface.panel,
+      findChrome(PAPER_CHROME_ID).tokens.panel,
     );
+    // The terminal palette did not move with it, which is the whole of spec 20.4: the
+    // sixteen colours a prompt draws itself out of are not the operating system's to
+    // change.
+    expect(useWorkspace.getState().appearance.themeId).toBe("ember");
   });
 
   it("a_payload_neither_branch_recognises_leaves_the_last_observation_standing", async () => {

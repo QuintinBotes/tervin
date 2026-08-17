@@ -146,7 +146,27 @@ function PaneLeaf({
         minWidth: 0,
         minHeight: 0,
         // The focused pane is marked by a hairline, not a glow or a shadow.
-        outline: active ? "1px solid var(--tervin-accent)" : "none",
+        //
+        // It is deliberately not the focus ring, and it deliberately did not move with
+        // it: `base.css`'s `:focus-visible` is 2px at `+2` and this stays 1px at `-1`.
+        // A focus ring says which control a press acts on and is drawn outside the box
+        // so it cannot be mistaken for the box's own edge. This says which of two or
+        // four panes the keystrokes are going to, it is drawn *on* the well's border
+        // pixel, and `[data-pane]` is given the well's radius in `base.css` precisely so
+        // it follows the corner rather than cutting across it. Two pixels outside the
+        // box would leave that corner and land in the divider between panes.
+        //
+        // The well's accent rather than the chrome's, because `outline-offset: -1` puts
+        // this ring on the well's own border pixel — the dark side of the edge is what
+        // it is read against under both chromes, and Paper's chrome accent is a dark
+        // teal that all but disappears there. See `base.css`'s `[data-pane]` rule for
+        // why the ring follows the well's corner at all.
+        //
+        // The trade, stated rather than hidden: a remote label or an exit notice takes
+        // one `--h-20` rung off the top or bottom of this box, and there the ring
+        // crosses chrome, not the well, and reads weaker under Paper. The well is the
+        // rest of the pane in every case, which is the side of the trade worth having.
+        outline: active ? "1px solid var(--tervin-well-accent)" : "none",
         outlineOffset: -1,
         position: "relative",
       }}
@@ -154,14 +174,13 @@ function PaneLeaf({
     >
       {remote && (
         <div
-          className="row"
-          style={{
-            flex: "none",
-            height: 18,
-            padding: "0 var(--sp-3)",
-            background: "var(--tervin-raised)",
-            borderBottom: "1px solid var(--tervin-line)",
-          }}
+          className="row pane-bar"
+          // Height, inset and fill are `.pane-bar` in `base.css`, shared with the exit
+          // notice below — the two bars framing one pane used to draw two different
+          // greys. The edge stays here, because it is the half that differs: this bar
+          // is above the well and rules along its bottom, that one is below it and
+          // rules along its top.
+          style={{ borderBottom: "1px solid var(--tervin-line)" }}
         >
           {/* A remote pane is labelled: a destructive command here is not the
               same action as the same command locally. */}
@@ -171,14 +190,9 @@ function PaneLeaf({
       <TerminalPane paneId={paneId} active={active} onFocus={() => onFocus(paneId)} />
       {exited && (
         <div
-          className="row"
+          className="row pane-bar"
           data-testid="pane-exited"
-          style={{
-            flex: "none",
-            padding: "var(--sp-1) var(--sp-3)",
-            borderTop: "1px solid var(--tervin-line)",
-            background: "var(--tervin-panel)",
-          }}
+          style={{ borderTop: "1px solid var(--tervin-line)" }}
         >
           <span className="dot dot-muted" />
           <span className="meta">
@@ -207,7 +221,7 @@ function PaneLeaf({
             inset: 0,
             // The terminal's background rather than the chrome's, so a light theme
             // fades a pane out toward its own paper instead of tinting it.
-            background: "var(--tervin-terminal-bg)",
+            background: "var(--tervin-well)",
             opacity: active ? 0 : dim,
             // Load-bearing. Clicking an inactive pane is how it becomes the active one,
             // and a layer that took the click would leave every dimmed pane

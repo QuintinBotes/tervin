@@ -26,6 +26,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PASTE_HISTORY_CAP, clear, entries, summarise } from "../lib/pasteboard";
 import { useWorkspace } from "../lib/store";
+import { Shortcut } from "./Shortcut";
 import { pasteIntoPane } from "./TerminalPane";
 
 export function PasteHistory() {
@@ -92,31 +93,17 @@ export function PasteHistory() {
 
   return (
     <div
+      className="overlay-scrim"
       role="dialog"
       aria-modal="true"
       aria-label="Paste history"
       onClick={close}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb, var(--tervin-bg) 70%, transparent)",
-        display: "grid",
-        placeItems: "start center",
-        paddingTop: "12vh",
-        zIndex: 160,
-      }}
+      style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="col"
-        style={{
-          width: "min(760px, 94vw)",
-          maxHeight: "72vh",
-          background: "var(--tervin-panel)",
-          border: "1px solid var(--tervin-line)",
-          borderRadius: "var(--radius-lg)",
-          overflow: "hidden",
-        }}
+        className="overlay-surface col"
+        style={{ width: "min(760px, 94vw)", maxHeight: "72vh" }}
       >
         <input
           ref={inputRef}
@@ -157,11 +144,23 @@ export function PasteHistory() {
         <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
           {hits.length === 0 ? (
             <div className="empty" data-testid="paste-history-empty">
-              {!keeping
-                ? "Paste history is switched off in Settings, so nothing is being kept."
-                : query
-                  ? `Nothing you copied or pasted here matches “${query}”.`
-                  : "What you copy or paste inside Tervin appears here. Anything copied in another application does not: Tervin cannot read the system clipboard, and does not watch it."}
+              {!keeping ? (
+                <>
+                  Paste history is switched off in Settings, so nothing is being kept.{" "}
+                  <Shortcut action="settings.open" otherwise="Settings in the top bar" />{" "}
+                  opens the setting that switches it back on.
+                </>
+              ) : query ? (
+                `Nothing you copied or pasted here matches “${query}”.`
+              ) : (
+                <>
+                  What you copy or paste inside Tervin appears here. Anything copied in
+                  another application does not: Tervin cannot read the system clipboard,
+                  and does not watch it.{" "}
+                  <Shortcut action="overlay.close" otherwise="Close below" /> returns to
+                  the pane.
+                </>
+              )}
             </div>
           ) : (
             hits.map((text, i) => {

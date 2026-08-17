@@ -321,6 +321,24 @@ describe("the rail's task slot", () => {
 
     expect(railTasks()).toBe(`Index /Users/dev/proj · ${(812).toLocaleString()} files`);
   });
+
+  it("holds_the_counting_slot_still_while_the_number_in_it_climbs", async () => {
+    // The one number in the status rail that changes while it is being read: an index
+    // walk redraws this several times a second. Proportional figures are different
+    // widths, so without tabular the phrase shifts sideways on every tick and the
+    // slots beside it move with it — which reads as the rail being unstable rather
+    // than as a count going up. docs/DESIGN.md asks for tabular figures on any number
+    // that updates in place, and this slot was the one that did not have them.
+    await mountApp();
+    act(() =>
+      useWorkspace.setState({
+        tasks: [task({ title: "Index /Users/dev/proj", progress: { done: 11, unit: "files" } })],
+      }),
+    );
+
+    const slot = document.querySelector('[data-testid="rail-tasks"]')!;
+    expect(slot.className.split(/\s+/)).toContain("tabular");
+  });
 });
 
 describe("where the workspace gets its tasks from", () => {

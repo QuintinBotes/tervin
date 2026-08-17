@@ -142,7 +142,10 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
           <ViewSwitch view={view} onChange={setView} />
           <div className="panel-header">
             <span className="label">Commands</span>
-            <span className="meta truncate grow">
+            {/* Tabular because both numbers move while this header is on screen: a
+                command finishing takes one off `running` and puts one on the count
+                beside it, and proportional figures reflow the whole line to do it. */}
+            <span className="meta tabular truncate grow">
               {/* The running count is named separately rather than added in. A Block is
                   written when it finishes, so a running command is in neither the query
                   nor the number it produced — folding it into one total would make the
@@ -283,14 +286,26 @@ function HistoryDetail() {
 
       <div className="grow" style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-6)" }}>
         {total === 0 ? (
-          <div className="empty">
-            No commands captured yet. Blocks need shell integration, which Tervin
-            injects per pane — open a terminal, run something, and it appears here with
-            its output, exit code, duration, and the directory it ran in.
+          // No route here, deliberately, and it is the one empty state in the product
+          // written that way on purpose. This column summarises the list in the column
+          // beside it, and on an empty History both are drawn at once — so an offer here
+          // would put two key caps on one screen for one action, which is the rule this
+          // slice enforces broken at the level above the one it is usually broken at.
+          // The list owns the route; this says what the summary will hold.
+          <div className="empty" data-testid="history-summary-empty">
+            Nothing to summarise yet. Once commands have run this counts them, the
+            failures among them, how much output was kept, and the five slowest. They
+            appear in the list beside this, which says how to get the first one.
           </div>
         ) : (
           <>
-            <div className="col" style={{ gap: "var(--sp-2)" }}>
+            {/* Five key/value pairs, which is what `.fact-list` is: spec 20.9 found the
+                shape drawn at three widths in the reference build and pinned one. This
+                was a sixth — bare spans in a 130px column — and the width was the
+                smaller half of it. `<dt>`/`<dd>` is the markup that tells a screen
+                reader the number belongs to the word beside it, and the column test in
+                `design/` measures every key this product draws against the one width. */}
+            <dl className="fact-list">
               <Stat label="Blocks" value={String(total)} />
               <Stat
                 label="Failures"
@@ -307,7 +322,7 @@ function HistoryDetail() {
                   hint="Output exceeded the inline limit and spilled to disk. Expanding a row fetches the whole thing."
                 />
               )}
-            </div>
+            </dl>
 
             {slowest.length > 0 && (
               <div style={{ marginTop: "var(--sp-6)" }}>
@@ -318,7 +333,7 @@ function HistoryDetail() {
                   <div
                     key={block.id}
                     className="row"
-                    style={{ gap: "var(--sp-2)", padding: "3px 0" }}
+                    style={{ gap: "var(--sp-2)", padding: "var(--sp-0) 0" }}
                   >
                     <span className={`dot dot-${toneForStatus(block.status)}`} />
                     <span className="mono meta truncate grow" title={block.command}>
@@ -333,7 +348,14 @@ function HistoryDetail() {
             )}
 
             <div className="meta" style={{ marginTop: "var(--sp-6)", textWrap: "pretty" }}>
-              {/* The reason this surface exists at all. */}
+              {/* The reason this surface exists at all.
+
+                  The `<em>` is drawn as a synthetic oblique: `fonts.css` bundles Plex
+                  Sans upright only, and spec 20.10.5 kept it that way rather than
+                  adding a fourth file to first paint for three words across the whole
+                  product. The stress is load-bearing here — both, not either — so the
+                  alternative was dropping the mark, not swapping it. The font test in
+                  `design/` holds the record and fails if an italic is ever bundled. */}
               Search runs over command text <em>and</em> output. A shell's history holds
               only what you typed, so the flag that fixed a build six months ago is
               findable here and nowhere else.
@@ -421,8 +443,14 @@ function PromptsAbout() {
           model-specific, and would bury what you wrote under a model's thinking about it.
         </p>
         <div className="meta" style={{ marginTop: "var(--sp-6)" }}>
+          {/* "The two histories are kept differently" was the string here, and spec
+              20.6 is what made it wrong: `.label` became 10.5px uppercase mono, and a
+              thirty-eight character sentence in tracked caps is 271px of text that has
+              to be spelled out rather than recognised. The difference it announced is
+              in the two lines under it — never deleted against expires — so the label
+              names the subject and the sentences carry the fact. */}
           <div className="label" style={{ marginBottom: "var(--sp-2)" }}>
-            The two histories are kept differently
+            Retention
           </div>
           <div>
             <strong>Commands</strong> are never deleted. A command and its output are
@@ -439,6 +467,19 @@ function PromptsAbout() {
   );
 }
 
+/**
+ * One row of the fact list: a key, and a number that changes under it.
+ *
+ * The tone goes on a `<span>` inside the `<dd>` rather than on the `<dd>` itself, and
+ * that is not a preference — `.fact-list dd` sets a colour and outranks `.tone-amber`
+ * (a class and a type against a class alone), so an amber written on the element would
+ * be the one thing on this panel that says a number is worth looking at, silently
+ * losing to the rule that makes the list a list.
+ *
+ * `hint` stays a `title` because it is a second sentence about a fact whose label is
+ * already on screen — the case `.fact-list`'s own note distinguishes from a tooltip
+ * that is the *only* copy of a label.
+ */
 function Stat({
   label,
   value,
@@ -451,11 +492,11 @@ function Stat({
   hint?: string;
 }) {
   return (
-    <div className="row" style={{ gap: "var(--sp-2)" }} title={hint}>
-      <span className="meta" style={{ width: 130, flex: "none" }}>
-        {label}
-      </span>
-      <span className={`tabular ${tone ? `tone-${tone}` : ""}`}>{value}</span>
+    <div title={hint}>
+      <dt>{label}</dt>
+      <dd>
+        <span className={`tabular ${tone ? `tone-${tone}` : ""}`}>{value}</span>
+      </dd>
     </div>
   );
 }

@@ -261,15 +261,16 @@ describe("the font files this repository bundles", () => {
     ).toEqual([...rendered].sort());
   });
 
-  it("bundles one weight of the meta face, because its one reader asks for one", () => {
+  it("bundles one weight of the meta face, because both its readers ask for one", () => {
     const mono = FACES.filter((face) => face.family === "IBM Plex Mono");
     expect(mono.map((face) => face.weight)).toEqual([400]);
 
-    // `.tag` is the whole readership of `--font-meta`, and it sets no weight, so it
-    // inherits the body's 400. Half of that claim is checked here; the other half —
-    // that no ancestor bolds it — was read at the four call sites in
-    // ProjectInstructions and cannot be checked statically. If a bold meta element
-    // ever appears it will render in the 400 file.
+    // `.tag` and `.label` are the whole readership of `--font-meta` — the second
+    // arrived with spec 20.6, which put the section-label role on the chrome's mono
+    // face — and neither sets a weight, so both inherit the body's 400. Half of that
+    // claim is checked here; the other half, that no ancestor bolds them, was read at
+    // the call sites and cannot be checked statically. If a bold meta element ever
+    // appears it will render in the 400 file.
     //
     // `kbd` used to be the second reader and is not any more: no bundled face has a
     // modifier symbol, so a key cap on this token rendered in two typefaces at once.
@@ -282,6 +283,11 @@ describe("the font files this repository bundles", () => {
     expect(tag![2]).toContain("var(--font-meta)");
     expect(tag![2]).not.toContain("font-weight");
 
+    const label = /(^|\n)\.label\s*\{([^}]*)\}/.exec(chrome);
+    expect(label, ".label has no rule in base.css").not.toBeNull();
+    expect(label![2]).toContain("var(--font-meta)");
+    expect(label![2]).not.toContain("font-weight");
+
     const kbd = /(^|\n)kbd\s*\{([^}]*)\}/.exec(chrome);
     expect(kbd, "kbd has no rule in base.css").not.toBeNull();
     expect(kbd![2]).toContain("var(--font-keycap)");
@@ -293,6 +299,16 @@ describe("the font files this repository bundles", () => {
     // entry and HistorySurface has two `<em>`; all three get the WebView's oblique.
     // If an italic face is ever bundled, this fails and whoever bundled it decides
     // whether `font-synthesis` should still be left alone.
+    //
+    // Spec 20.10.5 restyled the surface holding two of the three and kept them, which
+    // is the decision this comment used to leave open. The symmetric argument would
+    // have bundled one — spec 20.6 refused Plex Sans 500 for having no call site and
+    // bundled 700 because eleven `<strong>` drew it, and italic has three — but three
+    // words in the whole product do not buy a fourth file at first paint, and
+    // `font-display` makes a late-arriving face a reflow rather than a repaint. Both
+    // marks are load-bearing where they are ("command text *and* output", "what you
+    // *asked*"), so the alternative on the table was dropping the stress, not moving
+    // it to a weight: `<strong>` already means something else in that same paragraph.
     expect(FACES.every((face) => face.style === "normal")).toBe(true);
     // Declarations only — the comment above the faces explains the choice by name.
     expect(FONTS_CSS.replace(/\/\*[\s\S]*?\*\//g, "")).not.toContain("font-synthesis");

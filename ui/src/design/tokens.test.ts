@@ -17,6 +17,22 @@
  * What it cannot check is whether a resolved value is the *right* value. No headless
  * browser is wired up in this project, so nothing here verifies that an overlay's
  * corner is 8px rather than 40px. That remains a screenshot's job.
+ *
+ * Re-run as spec 20.3's baseline, after the thirteen specs of interface work that sit
+ * between the repair and the design pass. Nothing new is undefined and both lists
+ * below are unchanged, so every corner and every size the design pass is about to be
+ * judged on is one somebody chose rather than one a dropped declaration left at zero.
+ * That is the whole of what a green run here says — the names resolve. Whether they
+ * resolve to the Paper Chrome values is `token-values.test.ts`.
+ *
+ * Both lists below are assertions rather than reports on purpose, and spec 20 walked
+ * into both of them: 20.6 deleted `--text-page` and 20.11 deleted `--motion-slow` —
+ * and `--motion-base` with it — all of which were in the unread set, so each deletion
+ * took this file red until the line reasoning about the token was deleted alongside
+ * it. That is the mechanism doing its job rather than a test to loosen when it fires.
+ * Three of the four names that have left this list since the repair left it by being
+ * deleted, which is the outcome the list is for: an unread token is not a bug, and it
+ * is also not free, and asserting the set is what forces somebody to say which.
  */
 
 import { describe, expect, it } from "vitest";
@@ -44,7 +60,7 @@ const CSS_DEFINITION = /^\s*(--[A-Za-z0-9_-]+)\s*:/gm;
 
 /**
  * A custom property written from TypeScript, either through `setProperty` directly
- * or through the one-word `set` helper `applyTheme` uses for its twenty tokens.
+ * or through the one-word `set` helper `applyChrome` uses for its chrome tokens.
  */
 const TS_DEFINITION = /(?:setProperty|\bset)\(\s*["'](--[A-Za-z0-9_-]+)["']/g;
 
@@ -255,7 +271,7 @@ describe("the design tokens the interface reads", () => {
       `These names are read but never defined. CSS drops the whole declaration when a ` +
         `var() is unresolved, so each one is a control silently rendering without the ` +
         `radius, colour or size it asked for. Define it in design/base.css, or in ` +
-        `applyTheme if it is a colour.`,
+        `applyChrome if it is a chrome colour.`,
     ).toEqual([]);
   });
 
@@ -266,22 +282,32 @@ describe("the design tokens the interface reads", () => {
     // an expansion names nothing — proved by pointing the sheet's border at a token
     // that does not exist and watching that test, not this one, go red.
     //
-    // `--tervin-muted` is here and is not reachable: the expression takes the "line"
+    // `--tervin-muted` is here and is not reachable: the expression takes the other
     // arm precisely when `tone` is `"muted"`. The resolver reads branches and not
     // conditions, so it over-collects, which costs a defined token and no accuracy
     // anywhere it matters.
     //
-    // The inspector's permission card is the same four names from the same expression,
-    // and that is the point rather than a duplication to remove: it is the second
-    // rendering of one request, so it borders itself from the same risk level with the
-    // same tokens. Two lists that could drift would be two answers to "what does a
-    // critical request look like".
+    // The inspector's permission card is four names and the sheet is three, which is
+    // the one asymmetry in this list and it is spec 20.10.1's. The card draws its own
+    // border, so its low-risk arm has to name `--tervin-line`; the sheet is an
+    // `.overlay-surface` now and moves only `borderColor`, so its low-risk arm is
+    // `undefined` and the stylesheet's own `1px solid var(--tervin-line)` stands. Both
+    // still border themselves from the same risk level with the same state colours,
+    // which is what stops the two renderings of one request from becoming two answers
+    // to "what does a critical request look like".
+    //
+    // Spec 20.10.3 moved the card's expression from `border` to `borderColor` when the
+    // card became `.permission-card`, and this list did not move: the resolver reads
+    // the `var()` and not the property it sits in, and the expression itself is
+    // unchanged. That is the intended outcome rather than a coincidence — the card
+    // still names all four levels including `low`, because a permission card always has
+    // a risk level and `low` is one of them, so the asymmetry above is still exactly
+    // the one difference between the two renderings.
     expect(
       interpolated.sort(),
       `The names an interpolated custom property can expand to changed.`,
     ).toEqual([
       "components/ApprovalSheet.tsx: --tervin-amber",
-      "components/ApprovalSheet.tsx: --tervin-line",
       "components/ApprovalSheet.tsx: --tervin-muted",
       "components/ApprovalSheet.tsx: --tervin-red",
       "components/ContextInspector.tsx: --tervin-amber",
@@ -306,17 +332,14 @@ describe("the design tokens the interface reads", () => {
         `wrong — no declaration is dropped by this — but every unread token needs a ` +
         `reason to stay. Add the name here with its line, or delete the token.`,
     ).toEqual([
-      // The 24px control rung. 22, 26 and 28 are each read by base.css; 24 is the
-      // one gap, kept so the height scale is defined whole rather than grown a rung
-      // at a time. Spec 22 records it as belonging to the surfaces specs 20 and 21
-      // build — which is that spec's claim about work not done yet, not an
-      // observation, and nothing here can confirm it.
-      "--h-24",
-      // 180ms and 220ms. Every transition in the product today is `--motion-fast`,
-      // so neither of these has ever timed anything. Same reasoning as `--h-24`:
-      // the scale is complete, its upper rungs are undrawn.
-      "--motion-base",
-      "--motion-slow",
+      // `--h-24` used to sit here as "the one gap in the height scale, kept so the
+      // scale is defined whole rather than grown a rung at a time". Spec 20.9 pinned
+      // the button rungs by role instead of by size — 22 inline, 26 shell, 30 dialog
+      // footer — and deleted 24 and 28 with the reasoning written beside the survivors
+      // in `base.css`. The line this list wanted was never going to arrive: 24's home
+      // in Paper Chrome is the inline rung, and the inline rung here is 22 because the
+      // two 26px bands it sits in cannot clear a 24 and a 1px rule together.
+      //
       // 12px. Spec 22 names this the macOS notification's corner, deliberately
       // foreign to Tervin's own radius scale (4 / 5 / 6 / 8 / 10) because a native
       // surface has to match the system it sits on rather than this product. That
@@ -324,25 +347,66 @@ describe("the design tokens the interface reads", () => {
       // separation is the point of the token.
       "--radius-system",
       //
-      // The three below are a different category from everything above. They are not
-      // future surfaces — they are a second channel. `applyTheme` writes all four
-      // terminal colours as custom properties, but only `--tervin-terminal-bg` is
-      // read back through CSS (SettingsPanel.tsx:196, TerminalPane.tsx:663,685).
-      // The cursor, selection and foreground reach xterm.js through `toXtermTheme`,
-      // which reads `Theme.surface` directly and never touches the DOM. So these
-      // three are live values with a working consumer and no CSS reader at all.
+      // Spec 20 made that call, and it went the other way for the three tokens that
+      // used to sit here. `--tervin-cursor`, `--tervin-selection` and
+      // `--tervin-terminal-fg` are gone rather than unread: after 20.4 the cursor and
+      // the foreground belong to the `TerminalPalette` and the selection to the
+      // `ChromeTheme`, all three reach xterm.js through `toXtermTheme`, and none of
+      // them was ever a colour a stylesheet could want. `applyChrome` no longer writes
+      // a custom property nothing reads on that side of the split.
       //
-      // The honest statement is that `applyTheme` writes custom properties no
-      // stylesheet reads. Deleting the three writes would change nothing visible
-      // today; keeping them means a stylesheet that wants the cursor colour can have
-      // it without importing the theme module. That is a spec 20 call, not this
-      // slice's, and either way this list must not read as "pending surface work".
-      "--tervin-cursor",
-      "--tervin-selection",
-      "--tervin-terminal-fg",
-      // 27px, the top of the type scale. `--text-section` came off this list when
-      // the document viewer began drawing an `# H1` at 18px; nothing renders at 27.
-      "--text-page",
+      // The three below are the other half of the same slice, and what they are waiting
+      // for is no longer a slice that has not run. Paper Chrome pins an amber *block* —
+      // the fill, the outline and the ink of a pending approval or a plan awaiting a
+      // decision, `DESIGN.md`'s colour table and the sentence under it — and nothing in
+      // the product renders one.
+      //
+      // **This entry used to say the surface was spec 20.10's, and that has stopped
+      // being true.** All six of 20.10's sub-slices have landed — the approval sheet
+      // and the plan surface among them — and none of them built the block. The nearest
+      // thing that shipped is the event row's 2px amber left border in `COMPONENTS.md`,
+      // which is a line and not a fill, an outline and an ink. So the three are kept
+      // here with the honest reason rather than the convenient one: they are defined,
+      // they are measured by `chrome.test.ts` under both chromes, and no surface reads
+      // them. A forward-reference to a slice that has already run is worse than no
+      // reason at all, because it reads as scheduled work and nothing will schedule it.
+      //
+      // They are not deleted here, and that is a scope judgement rather than a defence.
+      // `DESIGN.md` pins all three in its colour table with the block they belong to, so
+      // removing them is a change to the design system and not to this list — and
+      // `ChromeTheme` owning Paper Chrome's whole token set is what keeps the two
+      // chromes one decision. Whoever next opens this: either draw the block or take it
+      // out of `DESIGN.md` and out of `applyChrome` together. Leaving it here a third
+      // time is the thing to refuse.
+      //
+      // `--tervin-accent-ink` was the fourth, "text drawn on the accent, which arrives
+      // with the primary button restyle in the same spec". It arrived: spec 20.9 pinned
+      // the button's fill recipes and `.btn-primary` reads it. Its value is equal to
+      // `--tervin-bg` under both chromes today, so the switch moved no pixel — which is
+      // the argument for it rather than against, since the two are equal by coincidence
+      // and a chrome that lightened its page would otherwise take every filled button's
+      // label with it.
+      "--tervin-amber-bg",
+      "--tervin-amber-ink",
+      "--tervin-amber-line",
+      //
+      // `--text-page` used to sit here: 27px, the top of the type scale, with the
+      // line saying `--text-section` had come off this list when the document viewer
+      // began drawing an `# H1` at 18px and that nothing rendered at 27. Spec 20.6
+      // deleted it rather than keep the reason. Paper Chrome has no role above the
+      // 16px surface title, so the rung was not waiting for a call site the way
+      // `--h-24` is — it was a size the system had stopped having. `--text-label`
+      // went the same way in the same slice and never reached this list, because
+      // `.label` was reading it right up until it moved to the 10.5px rung.
+      //
+      // `--motion-base` (180ms) and `--motion-slow` (220ms) used to sit here with the
+      // line "the scale is complete, its upper rungs are undrawn". Spec 20.11 deleted
+      // both, and the reasoning that replaced them is the opposite one: the product has
+      // one duration, 120ms, and 180 is a *bound* on it rather than a rung above it —
+      // `design/motion.test.ts` enforces the bound over every declaration, which is a
+      // thing a token cannot do. 220 fails that bound outright. The one 180ms in the
+      // product, `bell-pulse`, is a literal on purpose because it mirrors a constant in
+      // `TerminalPane.tsx`, so it was never a reader either name was waiting for.
     ]);
   });
 

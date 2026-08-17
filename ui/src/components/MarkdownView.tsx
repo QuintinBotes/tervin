@@ -372,7 +372,7 @@ function Block({ block, onFollow }: { block: MdBlock; onFollow: (target: MdTarge
 
     case "code":
       return (
-        <div className="col" style={{ gap: 2 }}>
+        <div className="col" style={{ gap: "var(--sp-0)" }}>
           <pre className="mono" style={CODE_BLOCK} data-testid="markdown-code">
             {block.text}
           </pre>

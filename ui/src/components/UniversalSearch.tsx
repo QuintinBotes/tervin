@@ -709,31 +709,17 @@ export function UniversalSearch() {
 
   return (
     <div
+      className="overlay-scrim"
       role="dialog"
       aria-modal="true"
       aria-label="Search everywhere"
       onClick={close}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb, var(--tervin-bg) 70%, transparent)",
-        display: "grid",
-        placeItems: "start center",
-        paddingTop: "12vh",
-        zIndex: 160,
-      }}
+      style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="col"
-        style={{
-          width: "min(760px, 94vw)",
-          maxHeight: "72vh",
-          background: "var(--tervin-panel)",
-          border: "1px solid var(--tervin-line)",
-          borderRadius: "var(--radius-lg)",
-          overflow: "hidden",
-        }}
+        className="overlay-surface col"
+        style={{ width: "min(760px, 94vw)", maxHeight: "72vh" }}
       >
         <input
           ref={inputRef}
@@ -765,6 +751,8 @@ export function UniversalSearch() {
             borderBottom: "1px solid var(--tervin-line)",
             borderRadius: 0,
             padding: "var(--sp-3) var(--sp-4)",
+            // The size of a surface title, not the `.title` role: the palette's search
+            // line takes the same decision one overlay over, for the same reason.
             fontSize: "var(--text-title)",
             background: "transparent",
           }}

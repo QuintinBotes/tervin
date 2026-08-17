@@ -180,6 +180,13 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
     >
       <div
         ref={panelRef}
+        // Focusable so the panel can hold the keyboard — the arrows and Return are
+        // answered here, not on the rows, which are drawn rather than focused. It writes
+        // no `outline: none` of its own any more: `base.css`'s `[tabindex="-1"]` rule
+        // owns that decision for every focus holder in the product, so this panel and
+        // the approval sheet's scrim now answer it the same way. The mark for where the
+        // keyboard is inside the panel is the selected row's fill and its accent edge,
+        // which is on the row Return would act on rather than around all of them.
         tabIndex={-1}
         onKeyDown={onKeyDown}
         onMouseDown={(e) => e.stopPropagation()}
@@ -194,7 +201,6 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
           bottom: "14vh",
           width: "min(680px, 94vw)",
           maxHeight: "56vh",
-          outline: "none",
         }}
       >
         <div

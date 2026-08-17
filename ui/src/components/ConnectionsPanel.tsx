@@ -265,8 +265,9 @@ export function ConnectionsPanel() {
           />
         ))}
         {saved && saved.profiles.length === 0 && !naming && (
-          <div className="meta" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
-            None yet. Use “name” on any connection below.
+          <div className="empty-row" data-testid="connections-saved-empty">
+            None yet. <strong>name</strong> on any connection below saves it here under a
+            name of your own.
           </div>
         )}
       </Group>
@@ -288,15 +289,27 @@ export function ConnectionsPanel() {
             disabled={busy}
           />
         ))}
+        {/* A machine with no shell on it is not a state anybody expects to see, which is
+            exactly why the band under this heading was empty rather than explained: the
+            scan returning nothing looks identical to the scan not having run. Rescan is
+            the control, and it is at the foot of this panel. */}
+        {c.shells.length === 0 && (
+          <div className="empty-row" data-testid="connections-shells-empty">
+            No shell was found on this machine. <strong>Rescan</strong> below looks again;
+            if it still finds none, Tervin has nothing to open a pane with and the panes
+            it does open will be failing for the same reason.
+          </div>
+        )}
       </Group>
 
       <Group
         label="SSH hosts"
-        hint={
-          c.ssh_hosts.length > 0
-            ? "Read from ~/.ssh/config. Tervin launches your own ssh, so jump hosts and agent forwarding work as configured."
-            : "No hosts found in ~/.ssh/config."
-        }
+        // One sentence in both states now. The empty branch used to read "No hosts found
+        // in ~/.ssh/config" — a heading reporting a list's emptiness, above a band with
+        // nothing in it, which left the group saying the same thing twice once the list
+        // learned to say it itself. The hint is what the group is; the row below is what
+        // to do about it being empty.
+        hint="Read from ~/.ssh/config. Tervin launches your own ssh, so jump hosts and agent forwarding work as configured."
       >
         {c.ssh_warnings.map((warning) => (
           <div key={warning} className="meta tone-amber" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
@@ -342,6 +355,17 @@ export function ConnectionsPanel() {
             disabled={busy}
           />
         ))}
+        {/* No chord and no button, and that is the honest answer rather than a missing
+            one: a host is a stanza somebody writes in a file Tervin never edits. So the
+            sentence names the file and the shape of an entry, which is what a reader can
+            act on, and Rescan at the foot of the panel picks it up. */}
+        {c.ssh_hosts.length === 0 && (
+          <div className="empty-row" data-testid="connections-ssh-empty">
+            No hosts in ~/.ssh/config. A <code>Host name</code> stanza with a{" "}
+            <code>HostName</code> under it appears here; Tervin reads that file and never
+            writes it, so add one there and <strong>Rescan</strong> below.
+          </div>
+        )}
       </Group>
 
       {c.multiplexers.length > 0 && (
@@ -412,7 +436,7 @@ export function ConnectionsPanel() {
           Secrets are never shown. Tervin records which identity file a host names,
           never its contents.
         </span>
-        <button className="btn btn-sm" onClick={() => void s.refreshConnections()}>
+        <button className="btn" onClick={() => void s.refreshConnections()}>
           Rescan
         </button>
       </div>
@@ -498,8 +522,19 @@ function LaunchConfigurations() {
       ))}
 
       {layouts && layouts.configurations.length === 0 && !naming && (
-        <div className="meta" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
-          None yet. Save the arrangement you are in and it will open the same way next time.
+        <div className="empty-row" data-testid="connections-layouts-empty">
+          {/* The control this names is the one below, and it is not always there — the
+              row under this draws a sentence instead when nothing open can be reopened.
+              An empty state pointing at a button that is not on screen is the dead end
+              this rule exists to remove, so it asks the same question the row does. */}
+          {draft.panes.length === 0 ? (
+            "None yet. An arrangement is the tabs and panes you are in, saved under a name, and nothing open here can be reopened."
+          ) : (
+            <>
+              None yet. <strong>Save this arrangement</strong> below records the tabs and
+              panes you are in, and it opens the same way next time.
+            </>
+          )}
         </div>
       )}
 
@@ -518,7 +553,7 @@ function LaunchConfigurations() {
               <span className="meta grow">
                 {describeArrangement(draft.tabs.length, draft.panes.length)} can be saved.
               </span>
-              <button className="btn btn-sm" onClick={() => setNaming({ name: "", commands: {} })}>
+              <button className="btn" onClick={() => setNaming({ name: "", commands: {} })}>
                 Save this arrangement
               </button>
             </>
@@ -554,7 +589,7 @@ function ArrangementRow({
   const missing = unavailableProfiles(config, profileIds);
 
   return (
-    <div className="list-row col" style={{ alignItems: "stretch", gap: 2 }}>
+    <div className="list-row col" style={{ alignItems: "stretch", gap: "var(--sp-0)" }}>
       <div className="row">
         <span className="truncate grow" style={{ fontSize: "var(--text-control)" }}>
           {config.name}
@@ -625,16 +660,16 @@ function ArrangementEditor({
           }}
           style={{ flex: 1, minWidth: 0 }}
         />
-        <button className="btn btn-sm btn-primary" onClick={onSave}>
+        <button className="btn btn-primary" onClick={onSave}>
           Save
         </button>
-        <button className="btn btn-sm" onClick={onCancel}>
+        <button className="btn" onClick={onCancel}>
           Cancel
         </button>
       </div>
 
       {panes.map((pane) => (
-        <div key={pane.id} className="col" style={{ gap: 2 }}>
+        <div key={pane.id} className="col" style={{ gap: "var(--sp-0)" }}>
           <span className="meta truncate">
             {pane.title}
             {pane.cwd && ` · ${pane.cwd}`}
@@ -761,7 +796,7 @@ function Row({
       onFocus={onHover}
       onClick={onOpen}
       disabled={disabled}
-      style={{ alignItems: "stretch", gap: 2 }}
+      style={{ alignItems: "stretch", gap: "var(--sp-0)" }}
       // The command that will run, so nothing is a surprise.
       title={preview ? `Runs: ${preview}` : undefined}
     >
@@ -837,10 +872,10 @@ function NameEditor({
           }}
           style={{ flex: 1, minWidth: 0 }}
         />
-        <button className="btn btn-sm btn-primary" onClick={onSave}>
+        <button className="btn btn-primary" onClick={onSave}>
           Save
         </button>
-        <button className="btn btn-sm" onClick={onCancel}>
+        <button className="btn" onClick={onCancel}>
           Cancel
         </button>
       </div>

@@ -1,27 +1,44 @@
 /**
- * Tervin themes.
+ * Tervin's colour, in two halves that used to be one.
  *
- * A theme carries two things that must stay consistent with each other:
+ * Until spec 20.4 a `Theme` fused the workspace chrome and the terminal's own sixteen
+ * colours into a single object, and fifteen of them shipped. That made the terminal
+ * background a property of the theme, which is what Paper Chrome forbids: **the well is
+ * the darkest surface on screen**, and a palette must not be able to break that.
  *
- * 1. **Surface tokens** — the workspace chrome. These follow the brand system:
- *    graphite and off-white dominate, teal marks focus and intentional action,
- *    and green/amber/red are semantic state colours only. No gradients, no glow.
+ * So there are now two types and they are chosen independently.
  *
- * 2. **A full 16-colour ANSI palette** — what the terminal actually renders with.
- *    This is not decoration. Prompt frameworks such as oh-my-zsh, powerlevel10k,
- *    starship, and spaceship draw themselves out of the ANSI palette, so a theme
- *    that only styled the chrome would leave every prompt looking wrong. Both
- *    halves ship together for that reason.
+ * 1. **{@link ChromeTheme} — exactly two.** Paper and Graphite: the same layout and the
+ *    same type with a different token set. Everything the workspace draws itself with
+ *    lives here, including the well's own background and outline, and every value is
+ *    pinned rather than derived so that nothing about the chrome is a colour nobody
+ *    chose. A component never branches on which chrome is active — only tokens do.
  *
- * Fifteen themes, deliberately capped. Beyond that the list stops being a choice
- * and becomes a scrolling problem, and each one is a surface Tervin has to keep
- * legible at every contrast level.
+ * 2. **{@link TerminalPalette} — fifteen, and more can be added.** The sixteen ANSI
+ *    colours plus the foreground and the cursor. This is not decoration: prompt
+ *    frameworks such as oh-my-zsh, powerlevel10k, starship and spaceship draw
+ *    themselves out of the ANSI palette, so **the palette is the user's prompt**. That
+ *    is why the split keeps fifteen of these rather than collapsing to two — deleting
+ *    palettes to satisfy a sentence about chrome would break every prompt in exchange
+ *    for nothing.
  *
- * Fifteen is what *ships*. A theme a user authors or imports goes into the registry
- * at the foot of this file, which `findTheme` consults before it falls back.
+ * **A palette carries no background at all.** Not an optional one, not a defaulted one:
+ * the field is gone, and `chrome.test.ts` asserts that no palette has grown
+ * one back. The well is `ChromeTheme.tokens.well`, `#141514` under Paper and `#0E0F0E`
+ * under Graphite, and it is the darkest thing either chrome writes.
+ *
+ * The consequence an implementer meets first, and it is correct: **the selection colour
+ * follows the chrome, not the palette.** Since the well is always dark, a selection
+ * tinted from the palette would be tinted for a background the palette no longer owns.
+ *
+ * The ids are unchanged from the fused themes, so a workspace, a terminal profile or a
+ * pane that stored one still resolves — with one exception. The `paper` palette was
+ * renamed `parchment`, because "Paper" now names a chrome and one settings panel cannot
+ * hold two incompatible meanings of the word. A stored `paper` does not resolve, which
+ * `resolvePalette`'s `matched: false` is what reports rather than swallows.
  */
 
-import { isHexColor } from "./contrast";
+import { isHexColor, relativeLuminance } from "./contrast";
 
 /** The 16 standard ANSI colours a terminal renders text with. */
 export interface AnsiPalette {
@@ -43,78 +60,162 @@ export interface AnsiPalette {
   brightWhite: string;
 }
 
-/** Workspace chrome colours. Names match the brand tokens in the spec. */
-export interface SurfaceTokens {
+/**
+ * The workspace chrome, as design names.
+ *
+ * These are Paper Chrome's names, not the CSS property names — `applyChrome` maps one
+ * onto the other in a single place and the mapping is written out there. The two sets
+ * disagree in three places for a reason worth stating once: `panel2`, `line2` and `acc`
+ * are what the brief calls `raised`, `hairline` and `accent`, and 167 call sites in this
+ * repository already read the second set. Renaming a CSS property is a legitimate change
+ * and it is not this one, so the design names stop at the edge of this module.
+ *
+ * Every value is a hex colour with no derivation behind it. Fourteen of the fifteen
+ * fused themes mixed their secondary tokens out of four anchors, which kept each theme a
+ * short list; with exactly two chromes that trade is gone, and pinning them buys
+ * something the mix could not — every colour the chrome writes can be *measured*, which
+ * is what lets a test assert the well is the darkest of them.
+ */
+export interface ChromeTokens {
   /** Main app background. */
   bg: string;
-  /** Panels and terminal surfaces. */
+  /** Panels and surfaces. */
   panel: string;
-  /** Raised surfaces: popovers, the palette, approval sheets. */
-  raised: string;
-  /** Dividers and subtle boundaries. */
+  /** Raised surfaces: popovers, hovered controls, a selected row. */
+  panel2: string;
+  /** Dividers between regions. */
   line: string;
+  /** Borders inside lists and panels, as opposed to between regions. */
+  line2: string;
   /** Primary text. */
   ink: string;
+  /** Secondary body text, between `ink` and `muted`. */
+  ink2: string;
   /** Secondary information. */
   muted: string;
+  /** Timestamps, keyboard hints, placeholder text. */
+  dim: string;
   /** Focus, primary action, and the brand seam. */
-  accent: string;
+  acc: string;
+  /** Hover state on the accent. */
+  accHi: string;
+  /** Text drawn *on* the accent, which is the opposite of `ink`. */
+  accInk: string;
+  /** Overlay surface: palette, modals, menus. */
+  overlay: string;
+  /** Block row hover background. One step from the panel. */
+  blockHover: string;
+  /** The fill of an amber block: a pending approval, a plan awaiting a decision. */
+  amBg: string;
+  /** The outline of an amber block. */
+  amLine: string;
+  /** Text inside an amber block. */
+  amInk: string;
+  /** Warning, plan mode, pending review — the state colour itself. */
+  amDot: string;
   /** Passing command or test state. */
-  green: string;
-  /** Warning, plan mode, pending review. */
-  amber: string;
+  grn: string;
   /** Failure and destructive-action warnings. */
   red: string;
-  /** Terminal background. Usually equal to `panel`. */
-  terminalBg: string;
-  /** Terminal foreground. */
-  terminalFg: string;
-  /** Cursor colour. */
-  cursor: string;
-  /** Selection background. Must keep text readable underneath. */
-  selection: string;
-
-  /*
-   * The tokens below are optional. The design system names all of them, but only
-   * the default theme pins exact values — for the other fourteen they are derived
-   * from the four anchors above via `color-mix`, which keeps each theme a short,
-   * reviewable list instead of fourteen near-identical blocks that drift apart.
+  /**
+   * The terminal well. The darkest surface either chrome writes, by decree.
+   *
+   * Chrome-owned rather than palette-owned so that no palette, shipped or authored, can
+   * put a light rectangle in the middle of the workspace.
    */
-
-  /** Terminal output and secondary body text. Between `ink` and `muted`. */
-  ink2?: string;
-  /** Timestamps, keyboard hints, placeholder text. */
-  dim?: string;
-  /** Hover state on the accent. */
-  accentHi?: string;
-  /** Overlay surface: palette, modals, menus. */
-  overlay?: string;
-  /** Borders inside lists and panels, as opposed to between regions. */
-  hairline?: string;
-  /** Block row hover background. One step above the panel. */
-  blockHover?: string;
+  well: string;
+  /**
+   * The well's outline.
+   *
+   * Equal to `well` under Paper, and that is deliberate rather than a copy error: against
+   * light chrome a dark slab needs no outline, because the value gap already draws the
+   * edge and a lighter rim around a dark rectangle reads as a bevel. Under Graphite the
+   * well sits one step below `panel`, so it gets a line.
+   */
+  wellLine: string;
+  /**
+   * The well's interior: a bar Tervin draws *on* the well, one step up from it.
+   *
+   * The sticky command header, the broadcast and secure-input marks, the scrollback
+   * strip. Before spec 20.5 each of those mixed its fill out of `well` and `ink`, which
+   * lifts under Graphite and *darkens* under Paper — the chrome's ink is near-black
+   * there — so under the light chrome the well's own furniture sank into it.
+   */
+  wellRaised: string;
+  /** An edge inside the well: the hairline under a bar, the border of a control on one. */
+  wellHairline: string;
+  /** Text on the well drawn by Tervin rather than by the program: a command, a title. */
+  wellInk: string;
+  /** Secondary text on the well: a count, a label, a hint. */
+  wellInk2: string;
+  /** The accent inside the well: a focused pane's hairline, the vi cursor, a live mark. */
+  wellAcc: string;
+  /** The state colour inside the well: an unechoed read, a session that has stopped. */
+  wellAmber: string;
+  /**
+   * Selection inside the well.
+   *
+   * Translucent rather than opaque, and the one value here that is not a hex colour: it
+   * is handed to xterm.js, which composites it over whatever the cell already holds, so
+   * text stays readable under a selection without the palette having to know about it.
+   * It is not written as a custom property — nothing in any stylesheet reads it.
+   */
+  selection: string;
 }
 
-export interface Theme {
+/**
+ * One of exactly two chrome themes.
+ *
+ * `appearance` is the chrome's, and after the split it is the only appearance in the
+ * product: a palette has no light or dark of its own because it is always drawn on a
+ * dark well.
+ */
+export interface ChromeTheme {
   id: string;
   name: string;
-  /** Drives `prefers-color-scheme` behaviour and the terminal's own assumptions. */
+  /** Drives `prefers-color-scheme` and the window's own light/dark. */
   appearance: "dark" | "light";
-  /** One line on what this theme is for. */
+  /** One line on what this chrome is for. */
   note: string;
-  surface: SurfaceTokens;
+  tokens: ChromeTokens;
+}
+
+/**
+ * A terminal palette: what programs draw with, and nothing else.
+ *
+ * No background. See the module docblock — the field is gone rather than optional, and a
+ * test asserts it stays gone.
+ */
+export interface TerminalPalette {
+  id: string;
+  name: string;
+  /** One line on what this palette is for. Shown in the picker. */
+  note: string;
+  /**
+   * The background these hues were chosen against.
+   *
+   * A statement about the palette, not about the chrome — which is why it is not called
+   * `appearance` any more. Four of the fifteen were drawn for a light page, and on
+   * Tervin's dark well their sixteen hues read low. Keeping the fact in the type is what
+   * lets the picker say so at the point of choice rather than leaving it to be
+   * discovered in a terminal that has gone quiet.
+   */
+  drawnFor: "dark" | "light";
+  /** Default text colour in the well. */
+  foreground: string;
+  /** Cursor colour. */
+  cursor: string;
   ansi: AnsiPalette;
 }
 
 /**
- * The Tervin palette from the brand system, used as the default theme's base.
+ * The Tervin palette from the brand system.
  * Kept as named constants so the brand values appear exactly once.
  */
 export const BRAND = {
   graphite950: "#141514",
   graphite900: "#1B1D1C",
   graphite800: "#232624",
-  line: "#323634",
   ink: "#E5E8E5",
   /** Terminal output and secondary body text. */
   ink2: "#AEB5B1",
@@ -132,51 +233,164 @@ export const BRAND = {
   red: "#D77D79",
 } as const;
 
+/** Paper: the light chrome. */
+export const PAPER_CHROME_ID = "paper";
+/** Graphite: the dark chrome, and the one a new workspace starts on. */
+export const GRAPHITE_CHROME_ID = "graphite";
+
 /**
- * Build a theme with less repetition. Surface and ANSI values are still explicit
- * per theme — a derived palette looks synthetic, and terminal colours in
- * particular need hand-picking to stay distinguishable.
+ * What the inside of the well is drawn with, under both chromes.
+ *
+ * Paper Chrome's one idea has a second half that is easy to miss: the well is the
+ * darkest surface *and* it does not move with the chrome, so a screenshot of output is
+ * the same artefact under Paper as under Graphite. Everything Tervin draws inside the
+ * well — a strip, its hairline, its text — is part of that artefact, so it is graphite
+ * under a light chrome too. The values are the ones the design brief pins for well
+ * content, and they are not invented: they are `tervin-dark`'s, which is what the brief
+ * was written against.
+ *
+ * Spread into both chromes rather than written twice, because two copies of a value
+ * that must not differ is a drift waiting to happen; and held in `ChromeTokens` rather
+ * than in `base.css` even though no chrome varies it, because `chrome.test.ts` measures
+ * everything `applyChrome` writes against the well. A well-interior colour defined
+ * outside that set could go darker than the well with nothing to catch it.
+ *
+ * `wellAcc` and `wellAmber` are the same two constants `searchPane` hands to xterm.js
+ * for its match decorations, for the same stated reason: a highlight tinted for light
+ * chrome is a dark mark on a dark background.
  */
-function theme(
+const WELL_INTERIOR = {
+  wellRaised: BRAND.graphite900,
+  wellHairline: BRAND.graphite800,
+  wellInk: BRAND.ink,
+  wellInk2: BRAND.ink2,
+  wellAcc: BRAND.teal,
+  wellAmber: BRAND.amber,
+} as const;
+
+export const CHROMES: ChromeTheme[] = [
+  {
+    id: GRAPHITE_CHROME_ID,
+    name: "Graphite",
+    appearance: "dark",
+    note: "Warm graphite furniture around a near-black well.",
+    tokens: {
+      bg: BRAND.graphite950,
+      panel: BRAND.graphite900,
+      panel2: BRAND.overlay,
+      line: BRAND.graphite800,
+      line2: BRAND.graphite800,
+      ink: BRAND.ink,
+      ink2: BRAND.ink2,
+      muted: BRAND.muted,
+      dim: BRAND.dim,
+      acc: BRAND.teal,
+      accHi: BRAND.tealBright,
+      // The app background rather than white: text on the accent is a *hole* in the
+      // accent, and under a dark chrome the hole is the colour the chrome sits on.
+      accInk: BRAND.graphite950,
+      overlay: BRAND.overlay,
+      blockHover: BRAND.blockHover,
+      amBg: "#221F17",
+      amLine: "#4A4030",
+      amInk: "#E0C48F",
+      amDot: BRAND.amber,
+      grn: BRAND.green,
+      red: BRAND.red,
+      // One step below `bg`, which is itself one step below `panel`. The whole ordering
+      // exists so that the well reads as a recess rather than as another panel.
+      well: "#0E0F0E",
+      wellLine: BRAND.graphite900,
+      ...WELL_INTERIOR,
+      selection: "rgba(104,174,165,0.25)",
+    },
+  },
+  {
+    id: PAPER_CHROME_ID,
+    name: "Paper",
+    appearance: "light",
+    note: "Warm off-white furniture around the same dark well.",
+    tokens: {
+      bg: "#F2EFE8",
+      panel: "#F8F6F1",
+      panel2: "#EDE9E0",
+      line: "#DCD6C9",
+      line2: "#E6E1D6",
+      ink: "#1B1D1C",
+      // The value the fused themes' `color-mix(ink 68%, muted)` produced, written out.
+      ink2: "#313634",
+      muted: "#5F6B66",
+      dim: "#8A928E",
+      acc: "#2F6F67",
+      // The accent 76% of the way to black, which is the direction hover moves under a
+      // light chrome — the same relationship the fused light themes derived.
+      accHi: "#24544E",
+      accInk: "#F2EFE8",
+      // Between `panel` and `panel2`, as `color-mix(panel 70%, panel2)` gave.
+      overlay: "#F5F2EC",
+      // A hovered row darkens under both chromes. Under Paper that means a step *down*
+      // in value, which is the same move Graphite makes and looks like the same
+      // gesture even though the arithmetic runs the other way.
+      blockHover: "#F4F1EB",
+      amBg: "#F7EEDC",
+      amLine: "#E4CD9E",
+      amInk: "#6B4E14",
+      amDot: "#B98A3A",
+      grn: "#3F7A3A",
+      red: "#A4504C",
+      well: BRAND.graphite950,
+      // Equal to `well` on purpose. See `ChromeTokens.wellLine`.
+      wellLine: BRAND.graphite950,
+      // The same interior as Graphite, which is the point of it. See `WELL_INTERIOR`.
+      ...WELL_INTERIOR,
+      selection: "rgba(47,111,103,0.22)",
+    },
+  },
+];
+
+/**
+ * Build a palette with less repetition. Every colour is still explicit per palette — a
+ * derived palette looks synthetic, and terminal colours in particular need hand-picking
+ * to stay distinguishable from each other.
+ */
+function palette(
   id: string,
   name: string,
-  appearance: "dark" | "light",
+  drawnFor: "dark" | "light",
   note: string,
-  surface: SurfaceTokens,
+  foreground: string,
+  cursor: string,
   ansi: AnsiPalette,
-): Theme {
-  return { id, name, appearance, note, surface, ansi };
+): TerminalPalette {
+  return { id, name, drawnFor, note, foreground, cursor, ansi };
 }
 
-export const THEMES: Theme[] = [
-  theme(
+/*
+ * The four palettes marked `drawnFor: "light"` carry a deviation from spec 20.4 worth
+ * knowing about before reading them.
+ *
+ * The spec says their ANSI colours are untouched and only the background they no longer
+ * own goes. Their sixteen hues are indeed untouched. Their **foreground and cursor are
+ * not**: those were `#1B1D1C`-and-similar, chosen against a white page, and on the well
+ * they measure about 1.1:1 — black text on black. Leaving them would have shipped four
+ * picker entries that turn the terminal off. The spec protects the sixteen hues because
+ * those are the user's prompt; the foreground is not a prompt colour, it is the default
+ * the well is read through, and it has to be legible against the background it is
+ * actually drawn on. So each of the four gets a light neutral from its own hue family.
+ *
+ * What that does *not* fix, and what is reported rather than hidden: their sixteen hues
+ * are dark-on-light hues and read low against the well. `contrast.test.ts` carries the
+ * measured floor for every palette under both chromes, the picker prints the weakest
+ * slot beside the name, and each of the four says so in its own note.
+ */
+export const PALETTES: TerminalPalette[] = [
+  palette(
     "tervin-dark",
     "Tervin Dark",
     "dark",
-    "The default. Warm graphite, restrained teal focus.",
-    {
-      bg: BRAND.graphite950,
-      panel: BRAND.graphite900,
-      raised: BRAND.graphite800,
-      line: BRAND.line,
-      ink: BRAND.ink,
-      muted: BRAND.muted,
-      accent: BRAND.teal,
-      green: BRAND.green,
-      amber: BRAND.amber,
-      red: BRAND.red,
-      terminalBg: BRAND.graphite900,
-      terminalFg: BRAND.ink,
-      cursor: BRAND.teal,
-      selection: "#2F4B47",
-      // Exact values from the design system, not derived.
-      ink2: BRAND.ink2,
-      dim: BRAND.dim,
-      accentHi: BRAND.tealBright,
-      overlay: BRAND.overlay,
-      hairline: BRAND.graphite900,
-      blockHover: BRAND.blockHover,
-    },
+    "The default. Teal, green, amber and red on graphite.",
+    BRAND.ink,
+    BRAND.teal,
     {
       black: "#232624",
       red: "#D77D79",
@@ -197,33 +411,13 @@ export const THEMES: Theme[] = [
     },
   ),
 
-  theme(
+  palette(
     "tervin-light",
     "Tervin Light",
     "light",
-    "The brand palette inverted for bright rooms.",
-    {
-      bg: "#F7F8F7",
-      panel: "#FFFFFF",
-      raised: "#EFF1EF",
-      line: "#D8DCD9",
-      ink: "#1B1D1C",
-      muted: "#5F6764",
-      accent: "#3D8880",
-      green: "#4B8A45",
-      amber: "#996716",
-      red: "#B04B47",
-      terminalBg: "#FFFFFF",
-      terminalFg: "#1B1D1C",
-      cursor: "#3D8880",
-      selection: "#CFE3E0",
-      ink2: "#3C4441",
-      dim: "#8B928F",
-      accentHi: "#2C6F67",
-      overlay: "#FFFFFF",
-      hairline: "#E4E7E5",
-      blockHover: "#F1F3F1",
-    },
+    "The brand hues inked for a light page. On the well they read low.",
+    "#E6EAE8",
+    "#6FB3AA",
     {
       black: "#1B1D1C",
       red: "#B04B47",
@@ -244,31 +438,16 @@ export const THEMES: Theme[] = [
     },
   ),
 
-  theme(
+  palette(
     "tervin-contrast",
     "Tervin High Contrast",
     "dark",
-    // Was "Meets WCAG AAA for body text", which read as a claim about the whole
-    // theme. Measured, the chrome clears AAA with room to spare but the dimmest ANSI
-    // grey lands at 6.5 — AA, not AAA — so the note now names the two colours the
-    // claim is actually about. See `contrast.test.ts`.
-    "Maximum legibility. Primary and secondary text meet WCAG AAA.",
-    {
-      bg: "#000000",
-      panel: "#0A0B0A",
-      raised: "#161816",
-      line: "#4A514D",
-      ink: "#FFFFFF",
-      muted: "#B9C0BC",
-      accent: "#7FD9CE",
-      green: "#8FE585",
-      amber: "#F2C87A",
-      red: "#FF9B96",
-      terminalBg: "#000000",
-      terminalFg: "#FFFFFF",
-      cursor: "#7FD9CE",
-      selection: "#31544F",
-    },
+    // Was "Maximum legibility. Primary and secondary text meet WCAG AAA", which was a
+    // claim about the chrome — and the chrome is no longer this object's to make claims
+    // about. What is left is a claim about the sixteen, and `contrast.test.ts` holds it.
+    "The widest separation between slots of the fifteen.",
+    "#FFFFFF",
+    "#7FD9CE",
     {
       black: "#1A1C1A",
       red: "#FF9B96",
@@ -289,27 +468,13 @@ export const THEMES: Theme[] = [
     },
   ),
 
-  theme(
+  palette(
     "graphite-mono",
     "Graphite Mono",
     "dark",
     "Near-monochrome. Colour reserved entirely for state.",
-    {
-      bg: "#121312",
-      panel: "#191A19",
-      raised: "#212322",
-      line: "#303331",
-      ink: "#E3E5E3",
-      muted: "#8B908D",
-      accent: "#B9BFBB",
-      green: "#8FB98A",
-      amber: "#C7A874",
-      red: "#C88580",
-      terminalBg: "#191A19",
-      terminalFg: "#E3E5E3",
-      cursor: "#E3E5E3",
-      selection: "#33403D",
-    },
+    "#E3E5E3",
+    "#E3E5E3",
     {
       black: "#212322",
       red: "#C88580",
@@ -330,27 +495,13 @@ export const THEMES: Theme[] = [
     },
   ),
 
-  theme(
+  palette(
     "slate",
     "Slate",
     "dark",
-    "Cool neutral grey with a steady blue accent.",
-    {
-      bg: "#101317",
-      panel: "#161A20",
-      raised: "#1E242B",
-      line: "#2C333C",
-      ink: "#DDE3EA",
-      muted: "#8894A2",
-      accent: "#6FA8C7",
-      green: "#7FB77E",
-      amber: "#CDA96B",
-      red: "#CE7F7F",
-      terminalBg: "#161A20",
-      terminalFg: "#DDE3EA",
-      cursor: "#6FA8C7",
-      selection: "#2B4152",
-    },
+    "Cool neutral greys with a steady blue.",
+    "#DDE3EA",
+    "#6FA8C7",
     {
       black: "#1E242B",
       red: "#CE7F7F",
@@ -371,27 +522,13 @@ export const THEMES: Theme[] = [
     },
   ),
 
-  theme(
+  palette(
     "ember",
     "Ember",
     "dark",
-    "Warm brown-black with a copper accent.",
-    {
-      bg: "#16120F",
-      panel: "#1D1916",
-      raised: "#26211D",
-      line: "#37302A",
-      ink: "#E9E1D8",
-      muted: "#9A8F84",
-      accent: "#C98F5E",
-      green: "#9BB472",
-      amber: "#D9AE6A",
-      red: "#CE7E6E",
-      terminalBg: "#1D1916",
-      terminalFg: "#E9E1D8",
-      cursor: "#C98F5E",
-      selection: "#4A3A2B",
-    },
+    "Warm copper and clay.",
+    "#E9E1D8",
+    "#C98F5E",
     {
       black: "#26211D",
       red: "#CE7E6E",
@@ -412,27 +549,13 @@ export const THEMES: Theme[] = [
     },
   ),
 
-  theme(
+  palette(
     "moss",
     "Moss",
     "dark",
-    "Deep green-grey, easy for long sessions.",
-    {
-      bg: "#101410",
-      panel: "#161B16",
-      raised: "#1E241E",
-      line: "#2D352D",
-      ink: "#DEE5DD",
-      muted: "#8A968A",
-      accent: "#79B58E",
-      green: "#8CC189",
-      amber: "#CFAE72",
-      red: "#CC8380",
-      terminalBg: "#161B16",
-      terminalFg: "#DEE5DD",
-      cursor: "#79B58E",
-      selection: "#2F4636",
-    },
+    "Deep green, easy for long sessions.",
+    "#DEE5DD",
+    "#79B58E",
     {
       black: "#1E241E",
       red: "#CC8380",
@@ -453,27 +576,13 @@ export const THEMES: Theme[] = [
     },
   ),
 
-  theme(
+  palette(
     "ink-blue",
     "Ink Blue",
     "dark",
-    "Navy surfaces with a cool cyan seam.",
-    {
-      bg: "#0D1219",
-      panel: "#121824",
-      raised: "#1A2130",
-      line: "#27303F",
-      ink: "#D8E1EC",
-      muted: "#7F8DA0",
-      accent: "#5FB3C4",
-      green: "#79B98C",
-      amber: "#CBA96E",
-      red: "#CC7F84",
-      terminalBg: "#121824",
-      terminalFg: "#D8E1EC",
-      cursor: "#5FB3C4",
-      selection: "#26445A",
-    },
+    "Navy and a cool cyan.",
+    "#D8E1EC",
+    "#5FB3C4",
     {
       black: "#1A2130",
       red: "#CC7F84",
@@ -494,27 +603,15 @@ export const THEMES: Theme[] = [
     },
   ),
 
-  theme(
-    "paper",
-    "Paper",
+  palette(
+    // Renamed from `paper`: that word names a chrome now, and a picker holding "Paper"
+    // beside a chrome called Paper would be two incompatible meanings in one panel.
+    "parchment",
+    "Parchment",
     "light",
-    "Warm off-white, low glare.",
-    {
-      bg: "#F6F4EF",
-      panel: "#FDFCF8",
-      raised: "#EEEBE3",
-      line: "#DAD5C9",
-      ink: "#232019",
-      muted: "#67614F",
-      accent: "#3F7F76",
-      green: "#4B7F3E",
-      amber: "#8C6415",
-      red: "#A94B42",
-      terminalBg: "#FDFCF8",
-      terminalFg: "#232019",
-      cursor: "#3F7F76",
-      selection: "#D9E5E1",
-    },
+    "Warm ink colours drawn for an off-white page. On the well they read low.",
+    "#EDE7DA",
+    "#6FAFA4",
     {
       black: "#232019",
       red: "#A94B42",
@@ -535,27 +632,13 @@ export const THEMES: Theme[] = [
     },
   ),
 
-  theme(
+  palette(
     "porcelain",
     "Porcelain",
     "light",
-    "Cool, crisp light theme for high ambient light.",
-    {
-      bg: "#F4F6F8",
-      panel: "#FFFFFF",
-      raised: "#E9EDF1",
-      line: "#D3DAE1",
-      ink: "#141A20",
-      muted: "#5A646E",
-      accent: "#2F7A94",
-      green: "#437F49",
-      amber: "#8A6412",
-      red: "#AB4A4F",
-      terminalBg: "#FFFFFF",
-      terminalFg: "#141A20",
-      cursor: "#2F7A94",
-      selection: "#CFE2EA",
-    },
+    "Cool ink colours drawn for a white page. On the well they read low.",
+    "#E4EAEF",
+    "#62A6BE",
     {
       black: "#141A20",
       red: "#AB4A4F",
@@ -576,27 +659,13 @@ export const THEMES: Theme[] = [
     },
   ),
 
-  theme(
+  palette(
     "nocturne",
     "Nocturne",
     "dark",
-    "Very dark, low-luminance. Built for night work.",
-    {
-      bg: "#08090A",
-      panel: "#0D0F10",
-      raised: "#14171A",
-      line: "#22272B",
-      ink: "#C8CFD4",
-      muted: "#727C83",
-      accent: "#4E9A96",
-      green: "#6FA26C",
-      amber: "#B4915C",
-      red: "#B26C6C",
-      terminalBg: "#0D0F10",
-      terminalFg: "#C8CFD4",
-      cursor: "#4E9A96",
-      selection: "#22403E",
-    },
+    "Low luminance throughout, built for night work.",
+    "#C8CFD4",
+    "#4E9A96",
     {
       black: "#14171A",
       red: "#B26C6C",
@@ -617,27 +686,13 @@ export const THEMES: Theme[] = [
     },
   ),
 
-  theme(
+  palette(
     "sandstone",
     "Sandstone",
     "light",
-    "Muted sand tones. Warmer than Paper, still low contrast fatigue.",
-    {
-      bg: "#F2EEE7",
-      panel: "#FAF7F2",
-      raised: "#E8E2D8",
-      line: "#D3CABB",
-      ink: "#2A251E",
-      muted: "#6B6252",
-      accent: "#457C6F",
-      green: "#4F7C3C",
-      amber: "#8A6113",
-      red: "#A54B41",
-      terminalBg: "#FAF7F2",
-      terminalFg: "#2A251E",
-      cursor: "#457C6F",
-      selection: "#DCE6E0",
-    },
+    "Warm sand ink colours drawn for a light page. On the well they read low.",
+    "#EAE3D7",
+    "#74AC9E",
     {
       black: "#2A251E",
       red: "#A54B41",
@@ -658,27 +713,13 @@ export const THEMES: Theme[] = [
     },
   ),
 
-  theme(
+  palette(
     "carbon",
     "Carbon",
     "dark",
-    "Flat neutral dark with sharp separation between panes.",
-    {
-      bg: "#0F0F10",
-      panel: "#151517",
-      raised: "#1D1D20",
-      line: "#2B2B2F",
-      ink: "#DEDEE1",
-      muted: "#88888F",
-      accent: "#6BA8B8",
-      green: "#82B87C",
-      amber: "#CBA96A",
-      red: "#CB8080",
-      terminalBg: "#151517",
-      terminalFg: "#DEDEE1",
-      cursor: "#6BA8B8",
-      selection: "#2E4149",
-    },
+    "Flat neutral dark with sharp separation between slots.",
+    "#DEDEE1",
+    "#6BA8B8",
     {
       black: "#1D1D20",
       red: "#CB8080",
@@ -699,27 +740,13 @@ export const THEMES: Theme[] = [
     },
   ),
 
-  theme(
+  palette(
     "solar-dim",
     "Solar Dim",
     "dark",
-    "Muted amber-on-dark, easy on tired eyes.",
-    {
-      bg: "#14130F",
-      panel: "#1A1914",
-      raised: "#23211B",
-      line: "#333026",
-      ink: "#E4DFD1",
-      muted: "#948F7E",
-      accent: "#B8A263",
-      green: "#93B172",
-      amber: "#D2B36B",
-      red: "#C58275",
-      terminalBg: "#1A1914",
-      terminalFg: "#E4DFD1",
-      cursor: "#B8A263",
-      selection: "#41402F",
-    },
+    "Muted amber, easy on tired eyes.",
+    "#E4DFD1",
+    "#B8A263",
     {
       black: "#23211B",
       red: "#C58275",
@@ -740,27 +767,13 @@ export const THEMES: Theme[] = [
     },
   ),
 
-  theme(
+  palette(
     "monochrome",
     "Monochrome",
     "dark",
     "No hue at all. State is shown by weight and marker, not colour.",
-    {
-      bg: "#0E0E0E",
-      panel: "#141414",
-      raised: "#1C1C1C",
-      line: "#2E2E2E",
-      ink: "#E6E6E6",
-      muted: "#8A8A8A",
-      accent: "#C4C4C4",
-      green: "#B4B4B4",
-      amber: "#D0D0D0",
-      red: "#F0F0F0",
-      terminalBg: "#141414",
-      terminalFg: "#E6E6E6",
-      cursor: "#E6E6E6",
-      selection: "#3A3A3A",
-    },
+    "#E6E6E6",
+    "#E6E6E6",
     {
       black: "#1C1C1C",
       red: "#9E9E9E",
@@ -782,66 +795,76 @@ export const THEMES: Theme[] = [
   ),
 ];
 
-/** The theme applied on first run. */
-export const DEFAULT_THEME_ID = "tervin-dark";
+/** The palette applied on first run. */
+export const DEFAULT_PALETTE_ID = "tervin-dark";
 
 /**
- * The light half of the pair "follow the system light/dark setting" starts on.
+ * The chrome a workspace starts on, and the one "follow the system" resolves dark to.
  *
- * `tervin-light` rather than `paper` or `porcelain`, because it is the same theme as
- * the default with its surfaces inverted — someone who turns sync on and walks into a
- * lit room should recognise the workspace, not arrive in a different product. It is
- * also the light theme 05.2 measured highest for chrome text, which matters more here
- * than in the picker: this one is applied without anybody looking at it first.
+ * Graphite rather than Paper because it is the chrome every screenshot, every doc and
+ * every reviewer of this product has ever seen, and a first launch that arrives in the
+ * other one would be a change nobody asked for dressed as a default.
  */
-export const DEFAULT_LIGHT_THEME_ID = "tervin-light";
+export const DEFAULT_CHROME_ID = GRAPHITE_CHROME_ID;
 
 /*
  * ---------------------------------------------------------------- the registry
  *
- * `THEMES` is what ships. Themes a user authors or imports live here instead, in
- * module state rather than in React state, because the two callers that decide what
- * a running terminal is coloured with are both outside a component: `applyAppearance`
- * in TerminalPane and `reportColorScheme` in the store. A hook would leave those two
+ * `PALETTES` is what ships. Palettes a user authors or imports live here instead, in
+ * module state rather than in React state, because the two callers that decide what a
+ * running terminal is coloured with are both outside a component: `applyAppearance` in
+ * TerminalPane and `reportColorScheme` in the store. A hook would leave those two
  * resolving an id against the fifteen alone.
  *
- * The registry is replaced wholesale rather than appended to. The persisted list is
- * the whole truth about what the user has, so loading it twice must not produce
- * thirty themes.
+ * The registry is replaced wholesale rather than appended to. The persisted list is the
+ * whole truth about what the user has, so loading it twice must not produce thirty.
+ *
+ * There is no registry for chromes. Two is the number, `CHROMES` is the list, and a
+ * third would be a product decision rather than a stored row.
  */
 
-/** Themes registered at runtime. Replaced by `registerCustomThemes`, never mutated. */
-let customThemes: Theme[] = [];
+/** Palettes registered at runtime. Replaced by `registerCustomPalettes`, never mutated. */
+let customPalettes: TerminalPalette[] = [];
 
 /**
- * How many custom themes the registry will hold.
+ * How many custom palettes the registry will hold.
  *
  * The shipped list is capped at fifteen for a reason stated at the top of this file,
  * and this cap exists for a different one: the stored list is JSON in the workspace
- * database, editable by hand, and `findTheme` scans the registry on every theme
- * resolution — including once per pane whenever appearance changes. Sixty-four is
- * far more than anyone will author and still a bound, so a corrupt or generated file
- * cannot put an unbounded array in front of that scan.
+ * database, editable by hand, and `findPalette` scans the registry on every resolution —
+ * including once per pane whenever appearance changes. Sixty-four is far more than
+ * anyone will author and still a bound, so a corrupt or generated file cannot put an
+ * unbounded array in front of that scan.
  */
-export const MAX_CUSTOM_THEMES = 64;
+export const MAX_CUSTOM_PALETTES = 64;
 
-/** What `registerCustomThemes` accepted, and why it turned anything down. */
-export interface ThemeRegistration {
-  /** The themes now in the registry, in the order given. */
-  registered: Theme[];
+/** What `registerCustomPalettes` accepted, why it turned anything down, and what it changed. */
+export interface PaletteRegistration {
+  /** The palettes now in the registry, in the order given. */
+  registered: TerminalPalette[];
   /** One sentence per entry that was not registered, saying which and why. */
   rejected: string[];
+  /**
+   * One sentence per entry that was registered only after something was dropped.
+   *
+   * Separate from `rejected` because the entry *is* in the picker. A theme written
+   * before the chrome and the palette were separate still carries chrome colours, and
+   * the honest handling is to keep the sixteen and say what went — dropping it would
+   * lose a palette somebody wrote, and taking it silently would leave them looking for
+   * a background setting that no longer exists.
+   */
+  migrated: string[];
 }
 
 /*
- * The three lists below are what validation walks, and each is built from a map keyed
- * by the interface rather than written out as an array. The difference is the whole
- * point: an array would go stale the day someone adds a token, and the validator would
- * carry on passing themes with an unchecked colour in them. As a map, a new field in
- * `SurfaceTokens` or `AnsiPalette` is a compile error here until it is listed.
+ * The two lists below are what validation walks, and each is built from a map keyed by
+ * the interface rather than written out as an array. The difference is the whole point:
+ * an array would go stale the day someone adds a colour, and the validator would carry
+ * on passing palettes with an unchecked value in them. As a map, a new field in
+ * `TerminalPalette` or `AnsiPalette` is a compile error here until it is listed.
  *
- * Exported because the theme editor renders one field per entry. Deriving the form from
- * the same three lists validation walks is what stops the editor offering a colour
+ * Exported because the palette editor renders one field per entry. Deriving the form
+ * from the same lists validation walks is what stops the editor offering a colour
  * nothing checks, or checking one it never offered.
  */
 
@@ -849,38 +872,16 @@ type RequiredKeys<T> = {
   [K in keyof T]-?: object extends Pick<T, K> ? never : K;
 }[keyof T];
 
-type OptionalKeys<T> = {
-  [K in keyof T]-?: object extends Pick<T, K> ? K : never;
-}[keyof T];
-
 function keysOf<K extends string>(map: Record<K, true>): K[] {
   return Object.keys(map) as K[];
 }
 
-export const SURFACE_REQUIRED = keysOf<RequiredKeys<SurfaceTokens>>({
-  bg: true,
-  panel: true,
-  raised: true,
-  line: true,
-  ink: true,
-  muted: true,
-  accent: true,
-  green: true,
-  amber: true,
-  red: true,
-  terminalBg: true,
-  terminalFg: true,
+/** The palette's own two colours: what the well's text and cursor are drawn with. */
+export const PALETTE_REQUIRED = keysOf<
+  RequiredKeys<Omit<TerminalPalette, "id" | "name" | "note" | "drawnFor" | "ansi">>
+>({
+  foreground: true,
   cursor: true,
-  selection: true,
-});
-
-export const SURFACE_OPTIONAL = keysOf<OptionalKeys<SurfaceTokens>>({
-  ink2: true,
-  dim: true,
-  accentHi: true,
-  overlay: true,
-  hairline: true,
-  blockHover: true,
 });
 
 export const ANSI_REQUIRED = keysOf<RequiredKeys<AnsiPalette>>({
@@ -902,6 +903,39 @@ export const ANSI_REQUIRED = keysOf<RequiredKeys<AnsiPalette>>({
   brightWhite: true,
 });
 
+/** Every colour a `ChromeTheme` pins, so a test can measure the whole set. */
+export const CHROME_REQUIRED = keysOf<RequiredKeys<ChromeTokens>>({
+  bg: true,
+  panel: true,
+  panel2: true,
+  line: true,
+  line2: true,
+  ink: true,
+  ink2: true,
+  muted: true,
+  dim: true,
+  acc: true,
+  accHi: true,
+  accInk: true,
+  overlay: true,
+  blockHover: true,
+  amBg: true,
+  amLine: true,
+  amInk: true,
+  amDot: true,
+  grn: true,
+  red: true,
+  well: true,
+  wellLine: true,
+  wellRaised: true,
+  wellHairline: true,
+  wellInk: true,
+  wellInk2: true,
+  wellAcc: true,
+  wellAmber: true,
+  selection: true,
+});
+
 /**
  * The sixteen ANSI colours in the order every terminal indexes them.
  *
@@ -909,9 +943,10 @@ export const ANSI_REQUIRED = keysOf<RequiredKeys<AnsiPalette>>({
  * to be in this order today. The difference matters because *this* order crosses a
  * process boundary: `session_manager::palette` reads another terminal's configuration
  * and hands back sixteen colours as a list, and nothing but the index says which is
- * which. Reordering the map above is a harmless edit; reordering it while an index was
- * quietly relying on it would recolour every imported palette. A test asserts the two
- * lists hold the same sixteen names, so a field added to `AnsiPalette` cannot pass
+ * which. That crate is untouched by the chrome/palette split — it only ever spoke about
+ * the sixteen. Reordering the map above is a harmless edit; reordering it while an index
+ * was quietly relying on it would recolour every imported palette. A test asserts the
+ * two lists hold the same sixteen names, so a field added to `AnsiPalette` cannot pass
  * validation while being absent from an import.
  */
 export const ANSI_ORDER = [
@@ -938,207 +973,295 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 /**
- * Why `value` is not a theme, or null if it is one.
+ * A stored entry brought forward from before the chrome and the palette were separate.
+ *
+ * Returns the entry to validate and the sentence to report, or `null` when there was
+ * nothing to bring forward. The shape it recognises is the fused `Theme`: a `surface`
+ * object holding fourteen chrome colours, of which exactly two — `terminalFg` and
+ * `cursor` — were ever the palette's business.
+ *
+ * Nothing is guessed. A fused theme that is missing those two fails validation
+ * afterwards like any other malformed entry, and says which field it was.
+ */
+export function bringForwardStoredTheme(
+  value: unknown,
+): { value: unknown; note: string } | null {
+  if (!isRecord(value) || !isRecord(value.surface)) return null;
+  const { surface, appearance, ...rest } = value;
+  const id = typeof value.id === "string" ? JSON.stringify(value.id) : "a stored theme";
+  return {
+    value: {
+      ...rest,
+      foreground: value.foreground ?? surface.terminalFg,
+      cursor: value.cursor ?? surface.cursor,
+      drawnFor: value.drawnFor ?? (appearance === "light" ? "light" : "dark"),
+    },
+    note:
+      `${id} was written before the chrome and the palette were separate. Its sixteen ` +
+      `colours, its foreground and its cursor were kept; its chrome colours were ` +
+      `dropped, because the chrome is now Paper or Graphite and the terminal ` +
+      `background belongs to it.`,
+  };
+}
+
+/**
+ * Why `value` is not a palette, or null if it is one.
  *
  * A sentence rather than a boolean, and checked field by field rather than cast,
- * because the thing being validated arrives from a file a user can edit. A cast
- * would let `ink: 42` through to `applyTheme`, which would write `--tervin-ink: 42`
- * onto the document root and produce a workspace with invisible text and nothing
- * anywhere saying why. Every colour is required to be a hex value for the same
- * reason `contrast.ts` refuses to guess: a registered theme must be measurable.
+ * because the thing being validated arrives from a file a user can edit. A cast would
+ * let `foreground: 42` through to xterm.js, which would render a terminal with
+ * invisible text and nothing anywhere saying why. Every colour is required to be a hex
+ * value for the same reason `contrast.ts` refuses to guess: a registered palette must
+ * be measurable.
  */
-export function describeThemeProblem(value: unknown): string | null {
+export function describePaletteProblem(value: unknown): string | null {
   if (!isRecord(value)) return "not an object";
   if (typeof value.id !== "string" || value.id.trim() === "") return "no id";
   const id = JSON.stringify(value.id);
   if (typeof value.name !== "string" || value.name.trim() === "") {
-    return `theme ${id} has no name`;
-  }
-  if (value.appearance !== "dark" && value.appearance !== "light") {
-    return `theme ${id} is neither "dark" nor "light"`;
+    return `palette ${id} has no name`;
   }
   // A note is required because the type requires it, and because every surface that
-  // lists a theme prints one. An empty note would render as a blank second line.
+  // lists a palette prints one. An empty note would render as a blank second line.
   if (typeof value.note !== "string" || value.note.trim() === "") {
-    return `theme ${id} has no note`;
+    return `palette ${id} has no note`;
   }
-  if (!isRecord(value.surface)) return `theme ${id} has no surface colours`;
-  if (!isRecord(value.ansi)) return `theme ${id} has no ANSI palette`;
+  if (value.drawnFor !== "dark" && value.drawnFor !== "light") {
+    return `palette ${id} does not say whether it was drawn for a dark or a light background`;
+  }
+  if (!isRecord(value.ansi)) return `palette ${id} has no ANSI colours`;
 
-  for (const key of SURFACE_REQUIRED) {
-    const c = value.surface[key];
+  for (const key of PALETTE_REQUIRED) {
+    const c = value[key];
     if (typeof c !== "string" || !isHexColor(c)) {
-      return `theme ${id}: surface.${key} is not a hex colour`;
-    }
-  }
-  for (const key of SURFACE_OPTIONAL) {
-    const c = value.surface[key];
-    if (c !== undefined && (typeof c !== "string" || !isHexColor(c))) {
-      return `theme ${id}: surface.${key} is not a hex colour`;
+      return `palette ${id}: ${key} is not a hex colour`;
     }
   }
   for (const key of ANSI_REQUIRED) {
     const c = value.ansi[key];
     if (typeof c !== "string" || !isHexColor(c)) {
-      return `theme ${id}: ansi.${key} is not a hex colour`;
+      return `palette ${id}: ansi.${key} is not a hex colour`;
     }
   }
   return null;
 }
 
 /**
- * Replace the custom theme registry, keeping only entries that are whole themes.
+ * Replace the custom palette registry, keeping only entries that are whole palettes.
  *
- * Returns what it kept and a sentence for each thing it did not, so the caller can
- * say so. A theme silently missing from the picker after an import is the failure
- * this shape exists to prevent.
+ * Returns what it kept, a sentence for each thing it did not, and a sentence for each
+ * thing it changed on the way in, so the caller can say all three. A palette silently
+ * missing from the picker after an import is the failure this shape exists to prevent,
+ * and after the split a *silently altered* one is the second.
  */
-export function registerCustomThemes(list: readonly unknown[]): ThemeRegistration {
-  const registered: Theme[] = [];
+export function registerCustomPalettes(list: readonly unknown[]): PaletteRegistration {
+  const registered: TerminalPalette[] = [];
   const rejected: string[] = [];
+  const migrated: string[] = [];
 
   for (const entry of list) {
-    if (registered.length >= MAX_CUSTOM_THEMES) {
-      rejected.push(`more than ${MAX_CUSTOM_THEMES} custom themes; the rest were not loaded`);
+    if (registered.length >= MAX_CUSTOM_PALETTES) {
+      rejected.push(`more than ${MAX_CUSTOM_PALETTES} custom palettes; the rest were not loaded`);
       break;
     }
-    const problem = describeThemeProblem(entry);
+    const forward = bringForwardStoredTheme(entry);
+    const candidate = forward ? forward.value : entry;
+    const problem = describePaletteProblem(candidate);
     if (problem !== null) {
       rejected.push(problem);
       continue;
     }
-    const t = entry as Theme;
-    // A shipped id cannot be taken over. Otherwise a stored theme could shadow
+    const p = candidate as TerminalPalette;
+    // A shipped id cannot be taken over. Otherwise a stored palette could shadow
     // `tervin-dark` and there would be no way back to the default from the picker.
-    if (THEMES.some((s) => s.id === t.id)) {
-      rejected.push(`theme ${JSON.stringify(t.id)} uses the id of a built-in theme`);
+    if (PALETTES.some((s) => s.id === p.id)) {
+      rejected.push(`palette ${JSON.stringify(p.id)} uses the id of a built-in palette`);
       continue;
     }
-    if (registered.some((r) => r.id === t.id)) {
-      rejected.push(`theme ${JSON.stringify(t.id)} is listed twice`);
+    if (registered.some((r) => r.id === p.id)) {
+      rejected.push(`palette ${JSON.stringify(p.id)} is listed twice`);
       continue;
     }
-    registered.push(t);
+    if (forward) migrated.push(forward.note);
+    registered.push(p);
   }
 
-  customThemes = registered;
-  return { registered, rejected };
+  customPalettes = registered;
+  return { registered, rejected, migrated };
 }
 
-/** Every theme that can be applied: the fifteen that ship, then the registered ones. */
-export function allThemes(): Theme[] {
-  return [...THEMES, ...customThemes];
-}
-
-/**
- * Whether anything defines this id.
- *
- * The question `findTheme` cannot answer. A terminal profile or a light/dark pair
- * stores a theme *by name*, and the theme it names can be deleted afterwards — so a
- * caller holding a stored id needs to know whether it still resolves before it acts
- * as though it does.
- */
-export function themeExists(id: string): boolean {
-  return THEMES.some((t) => t.id === id) || customThemes.some((t) => t.id === id);
+/** Every palette that can be applied: the fifteen that ship, then the registered ones. */
+export function allPalettes(): TerminalPalette[] {
+  return [...PALETTES, ...customPalettes];
 }
 
 /**
- * Resolve an id, saying whether it was actually found.
+ * Whether anything defines this palette id.
  *
- * The pair `findTheme` folds away. Applying the default to an unknown id is the
- * right behaviour — a workspace that cannot resolve its theme still has to render —
- * but doing it invisibly is not, because the id came from somewhere and that
- * somewhere is now wrong. A caller that can report it uses this; one that only has
- * to paint uses `findTheme`.
+ * The question `findPalette` cannot answer. A terminal profile or a stored pane holds a
+ * palette *by name*, and the palette it names can be deleted afterwards — so a caller
+ * holding a stored id needs to know whether it still resolves before it acts as though
+ * it does.
  */
-export function resolveTheme(id: string): { theme: Theme; matched: boolean } {
-  const found = THEMES.find((t) => t.id === id) ?? customThemes.find((t) => t.id === id);
-  return found ? { theme: found, matched: true } : { theme: THEMES[0]!, matched: false };
-}
-
-/** Resolve an id to a theme, falling back to the default. See `resolveTheme`. */
-export function findTheme(id: string): Theme {
-  return resolveTheme(id).theme;
+export function paletteExists(id: string): boolean {
+  return PALETTES.some((p) => p.id === id) || customPalettes.some((p) => p.id === id);
 }
 
 /**
- * Apply a theme by writing CSS custom properties onto the document root.
+ * Palette ids spec 20.4 renamed, and what they are called now.
  *
- * Done as variables rather than by swapping a stylesheet so a theme change is a
- * single style recalculation with no reflow and no flash — which is also what
- * makes live preview in the settings pane feel instant.
+ * One entry, and it deliberately does *not* feed `resolvePalette`. A stored `paper` is a
+ * palette this build does not have, and the product's answer to that is to say so and
+ * let the user choose again rather than to quietly hand them a different palette — which
+ * is the whole reason `matched: false` exists.
+ *
+ * What the table is for is the other kind of question: not "which palette is this" but
+ * "what was this drawn for". `paper` was a light theme, and that fact is still true and
+ * still useful after the id stopped resolving — `appearanceFromStored` needs it to work
+ * out which chrome a pre-split workspace was living in. A caller reconstructing state
+ * the user never chose may use it; a caller resolving a choice the user *did* make may
+ * not.
  */
-export function applyTheme(t: Theme, root: HTMLElement = document.documentElement): void {
-  const s = t.surface;
+export const RENAMED_PALETTES: Readonly<Record<string, string>> = {
+  paper: "parchment",
+};
+
+/**
+ * Resolve a palette id, saying whether it was actually found.
+ *
+ * The pair `findPalette` folds away. Applying the default to an unknown id is the right
+ * behaviour — a workspace that cannot resolve its palette still has to render — but
+ * doing it invisibly is not, because the id came from somewhere and that somewhere is
+ * now wrong. A caller that can report it uses this; one that only has to paint uses
+ * `findPalette`. A workspace that stored `paper` before the rename lands here.
+ */
+export function resolvePalette(id: string): { palette: TerminalPalette; matched: boolean } {
+  const found = PALETTES.find((p) => p.id === id) ?? customPalettes.find((p) => p.id === id);
+  return found ? { palette: found, matched: true } : { palette: PALETTES[0]!, matched: false };
+}
+
+/** Resolve an id to a palette, falling back to the default. See `resolvePalette`. */
+export function findPalette(id: string): TerminalPalette {
+  return resolvePalette(id).palette;
+}
+
+/** Resolve a chrome id, falling back to the default. There are two; there is no registry. */
+export function findChrome(id: string): ChromeTheme {
+  return CHROMES.find((c) => c.id === id) ?? CHROMES[0]!;
+}
+
+/**
+ * Apply a chrome by writing CSS custom properties onto the document root.
+ *
+ * Done as variables rather than by swapping a stylesheet so a chrome change is a single
+ * style recalculation with no reflow and no flash — which is also what makes the live
+ * preview in Settings feel instant, and what makes "switching Paper to Graphite changes
+ * nothing but custom properties" a testable claim rather than a convention.
+ *
+ * **The design name on the left, the property name on the right.** Three of them differ
+ * and the mapping lives here and nowhere else:
+ *
+ * | Paper Chrome | CSS property           | why they differ                      |
+ * |--------------|------------------------|--------------------------------------|
+ * | `panel2`     | `--tervin-raised`      | 167 call sites already read `raised` |
+ * | `line2`      | `--tervin-hairline`    | likewise                             |
+ * | `acc`        | `--tervin-accent`      | likewise                             |
+ * | `amDot`      | `--tervin-amber`       | the state colour, under its old name |
+ *
+ * `--tervin-hover` has no token of its own: the selected row in an overlay list is the
+ * raised surface, so it tracks `panel2` rather than being a fourth near-identical value
+ * somebody would have to keep in step.
+ *
+ * The `well*` family below writes the same abbreviations out in full — `wellAcc` is
+ * `--tervin-well-accent`, `wellInk2` is `--tervin-well-ink-2` — so a property name says
+ * which side of the well's edge it belongs on without anyone having to remember.
+ */
+export function applyChrome(c: ChromeTheme, root: HTMLElement = document.documentElement): void {
+  const t = c.tokens;
   const set = (k: string, v: string) => root.style.setProperty(k, v);
 
-  set("--tervin-bg", s.bg);
-  set("--tervin-panel", s.panel);
-  set("--tervin-raised", s.raised);
-  set("--tervin-line", s.line);
-  set("--tervin-ink", s.ink);
-  set("--tervin-muted", s.muted);
-  set("--tervin-accent", s.accent);
-  set("--tervin-green", s.green);
-  set("--tervin-amber", s.amber);
-  set("--tervin-red", s.red);
-  // Derived where a theme did not pin them. `color-mix` keeps the relationship
-  // between tokens intact across light and dark themes, which a fixed offset
-  // would not.
-  set("--tervin-ink-2", s.ink2 ?? `color-mix(in srgb, ${s.ink} 68%, ${s.muted})`);
-  set("--tervin-dim", s.dim ?? `color-mix(in srgb, ${s.muted} 64%, ${s.panel})`);
-  set(
-    "--tervin-accent-hi",
-    s.accentHi ??
-      `color-mix(in srgb, ${s.accent} 76%, ${t.appearance === "dark" ? "white" : "black"})`,
-  );
-  set("--tervin-overlay", s.overlay ?? `color-mix(in srgb, ${s.panel} 70%, ${s.raised})`);
-  set("--tervin-hairline", s.hairline ?? s.panel);
-  set(
-    "--tervin-block-hover",
-    s.blockHover ?? `color-mix(in srgb, ${s.panel} 92%, ${s.ink})`,
-  );
-  // The selected row in an overlay list. Command History, Saved Commands and
-  // Directory Jump all sit on `panel`, so the fill has to be a step above that or
-  // the selection reads as its 2px left border alone. `raised` is already what a
-  // hovered button and a selected segment use, so a selected row now matches every
-  // other selected control instead of being a fill of its own.
-  set("--tervin-hover", s.raised);
+  set("--tervin-bg", t.bg);
+  set("--tervin-panel", t.panel);
+  set("--tervin-raised", t.panel2);
+  set("--tervin-line", t.line);
+  set("--tervin-hairline", t.line2);
+  set("--tervin-ink", t.ink);
+  set("--tervin-ink-2", t.ink2);
+  set("--tervin-muted", t.muted);
+  set("--tervin-dim", t.dim);
+  set("--tervin-accent", t.acc);
+  set("--tervin-accent-hi", t.accHi);
+  set("--tervin-accent-ink", t.accInk);
+  set("--tervin-overlay", t.overlay);
+  set("--tervin-block-hover", t.blockHover);
+  set("--tervin-hover", t.panel2);
+  set("--tervin-amber-bg", t.amBg);
+  set("--tervin-amber-line", t.amLine);
+  set("--tervin-amber-ink", t.amInk);
+  set("--tervin-amber", t.amDot);
+  set("--tervin-green", t.grn);
+  set("--tervin-red", t.red);
+  set("--tervin-well", t.well);
+  set("--tervin-well-line", t.wellLine);
+  set("--tervin-well-raised", t.wellRaised);
+  set("--tervin-well-hairline", t.wellHairline);
+  set("--tervin-well-ink", t.wellInk);
+  set("--tervin-well-ink-2", t.wellInk2);
+  set("--tervin-well-accent", t.wellAcc);
+  set("--tervin-well-amber", t.wellAmber);
 
-  set("--tervin-terminal-bg", s.terminalBg);
-  set("--tervin-terminal-fg", s.terminalFg);
-  set("--tervin-cursor", s.cursor);
-  set("--tervin-selection", s.selection);
-
-  root.dataset.appearance = t.appearance;
-  root.style.colorScheme = t.appearance;
+  root.dataset.appearance = c.appearance;
+  root.style.colorScheme = c.appearance;
 }
 
-/** Convert a theme's ANSI palette into the shape xterm.js expects. */
-export function toXtermTheme(t: Theme): Record<string, string> {
+/**
+ * Whether a program drawing in the well should assume a dark background.
+ *
+ * Measured off the well rather than read off the chrome's `appearance`, and the
+ * difference is the whole point of the split: under Paper the *chrome* is light and the
+ * well is still `#141514`, so a TUI told "light" would draw dark text into a black
+ * rectangle. This is what answers a DEC mode 2031 query.
+ */
+export function wellIsDark(c: ChromeTheme): boolean {
+  // 0.5 is the midpoint of the relative-luminance range, which is where "is this
+  // background dark" stops having a better answer than the obvious one.
+  return relativeLuminance(c.tokens.well) < 0.5;
+}
+
+/**
+ * The xterm.js theme for one palette drawn inside one chrome's well.
+ *
+ * Both arguments are needed and neither is optional, which is the split made
+ * unavoidable at the call site: the sixteen colours and the foreground are the
+ * palette's, and the background, the cursor's own contrast colour and the selection are
+ * the chrome's. A caller that had only the palette would have to invent a background,
+ * which is exactly what this change exists to stop.
+ */
+export function toXtermTheme(p: TerminalPalette, c: ChromeTheme): Record<string, string> {
   return {
-    background: t.surface.terminalBg,
-    foreground: t.surface.terminalFg,
-    cursor: t.surface.cursor,
-    cursorAccent: t.surface.terminalBg,
-    selectionBackground: t.surface.selection,
+    background: c.tokens.well,
+    foreground: p.foreground,
+    cursor: p.cursor,
+    // What the cursor punches through to, so it is the well and not the palette's.
+    cursorAccent: c.tokens.well,
+    selectionBackground: c.tokens.selection,
     // xterm computes selection foreground itself when omitted, which keeps text
-    // readable across themes better than a fixed value would.
-    black: t.ansi.black,
-    red: t.ansi.red,
-    green: t.ansi.green,
-    yellow: t.ansi.yellow,
-    blue: t.ansi.blue,
-    magenta: t.ansi.magenta,
-    cyan: t.ansi.cyan,
-    white: t.ansi.white,
-    brightBlack: t.ansi.brightBlack,
-    brightRed: t.ansi.brightRed,
-    brightGreen: t.ansi.brightGreen,
-    brightYellow: t.ansi.brightYellow,
-    brightBlue: t.ansi.brightBlue,
-    brightMagenta: t.ansi.brightMagenta,
-    brightCyan: t.ansi.brightCyan,
-    brightWhite: t.ansi.brightWhite,
+    // readable across palettes better than a fixed value would.
+    black: p.ansi.black,
+    red: p.ansi.red,
+    green: p.ansi.green,
+    yellow: p.ansi.yellow,
+    blue: p.ansi.blue,
+    magenta: p.ansi.magenta,
+    cyan: p.ansi.cyan,
+    white: p.ansi.white,
+    brightBlack: p.ansi.brightBlack,
+    brightRed: p.ansi.brightRed,
+    brightGreen: p.ansi.brightGreen,
+    brightYellow: p.ansi.brightYellow,
+    brightBlue: p.ansi.brightBlue,
+    brightMagenta: p.ansi.brightMagenta,
+    brightCyan: p.ansi.brightCyan,
+    brightWhite: p.ansi.brightWhite,
   };
 }

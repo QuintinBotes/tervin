@@ -1,170 +1,139 @@
 /**
- * The theme editor.
+ * The palette editor.
  *
- * Spec 05.5 asks for the non-gimmick half of Warp's theme generator: take a theme,
- * change the sixteen ANSI colours and the surface tokens, save it, export it as a file.
- * The picker in Settings already draws each theme in its own colours, so this is that
- * preview made editable.
+ * Spec 05.5 asks for the non-gimmick half of Warp's theme generator: take a palette,
+ * change the sixteen ANSI colours, save it, export it as a file. The picker in Settings
+ * already draws each palette on the well, so this is that preview made editable.
+ *
+ * Spec 20.4 took the chrome away from it, and the subtraction is the point rather than a
+ * loss. There are exactly two chromes and neither is authorable, so a form that offered
+ * fourteen surface colours would have been offering to author a third — and the well the
+ * palette is drawn on is the chrome's under both. What is left is what a palette actually
+ * is: the sixteen slots a program picks from, the foreground the well is read through,
+ * and the cursor.
  *
  * Three decisions worth knowing before reading the code.
  *
- * **It starts from a copy of a real theme, never from nothing.** A blank form would
- * demand twenty hex values before it could render anything at all, and the first draft
- * of a theme is almost always "this one, but the background is darker".
+ * **It starts from a copy of a real palette, never from nothing.** A blank form would
+ * demand eighteen hex values before it could render anything at all, and the first draft
+ * of a palette is almost always "this one, but the blue is darker".
  *
- * **The preview is scoped.** `applyTheme` takes an element, so the draft is written as
- * custom properties onto one panel rather than onto the document root. Painting the
- * whole workspace on every keystroke would make the editor unreadable at exactly the
- * moment the colours are wrong, and would leave the workspace in a half-finished theme
- * if the editor were closed.
+ * **The preview is scoped.** The draft is drawn on one panel rather than on the
+ * workspace. Painting every pane on each keystroke would make the editor unreadable at
+ * exactly the moment the colours are wrong, and would leave the terminal in a
+ * half-finished palette if the editor were closed.
  *
  * **Contrast is reported, never enforced.** The spec is explicit — "a theme failing
- * contrast is flagged, not blocked" — and it is right: a low-contrast theme is a
+ * contrast is flagged, not blocked" — and it is right: a low-contrast palette is a
  * legitimate thing to author, and a Save button that refuses to save is the silent dead
  * end DESIGN.md rejects. Every measurement is shown, every control stays live, and what
  * counts as worth flagging is argued in `ContrastReport` rather than assumed.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import * as api from "../lib/api";
-import { applyThemePatch, describeError, useWorkspace } from "../lib/store";
+import { activeChromeId, describeError, useWorkspace } from "../lib/store";
 import {
   ANSI_REQUIRED,
-  SURFACE_OPTIONAL,
-  SURFACE_REQUIRED,
-  applyTheme,
-  findTheme,
+  CHROMES,
+  PALETTE_REQUIRED,
+  findChrome,
+  findPalette,
 } from "../design/themes";
-import type { Theme } from "../design/themes";
+import type { ChromeTheme, TerminalPalette } from "../design/themes";
 import {
   draftFrom,
   isThemeId,
-  readThemeFile,
-  themeFileText,
-  themeFromDraft,
+  paletteFileText,
+  paletteFromDraft,
+  readPaletteFile,
   themeIdFromName,
-  type ThemeDraft,
+  type PaletteDraft,
 } from "../design/theme-file";
 import { WCAG, contrastGroups, wcagLevel, type ContrastPair } from "../design/contrast";
 
 /**
- * What each surface token is for, in the words the design system uses.
+ * What each of the palette's own two colours is for.
  *
- * A field called `raised` with no gloss is a colour nobody can choose deliberately. The
- * map is keyed by the token so a new one is a compile error here rather than a row that
- * quietly renders with no explanation.
+ * The map is keyed by the field so a new one is a compile error here rather than a row
+ * that quietly renders with no explanation. The sixteen ANSI slots need no gloss: their
+ * names *are* the gloss, because a program asks for "slot 4" and every terminal on earth
+ * calls that blue.
  */
-const SURFACE_ROLES: Record<string, string> = {
-  bg: "Application background",
-  panel: "Panels and the terminal surface",
-  raised: "Popovers, the palette, hovered controls",
-  line: "Dividers between regions",
-  ink: "Primary text",
-  muted: "Secondary text",
-  accent: "Focus, primary action, the brand seam",
-  green: "A command or test that passed",
-  amber: "Warning, plan mode, pending review",
-  red: "Failure, and destructive actions",
-  terminalBg: "Terminal background",
-  terminalFg: "Terminal foreground",
+const PALETTE_ROLES: Record<string, string> = {
+  foreground: "Default text in the well",
   cursor: "Cursor",
-  selection: "Selection background",
-  ink2: "Terminal output and secondary body text",
-  dim: "Timestamps, key hints, placeholders",
-  accentHi: "Accent on hover",
-  overlay: "Overlay surfaces",
-  hairline: "Borders inside lists",
-  blockHover: "Block row hover",
 };
 
-export interface ThemeEditorProps {
-  /** The theme the draft is copied from. */
-  base: Theme;
+export interface PaletteEditorProps {
+  /** The palette the draft is copied from. */
+  base: TerminalPalette;
   /**
-   * True when `base` is a theme the user already saved, which fixes its id and offers
-   * to delete it. A new theme is a copy of whatever was applied, under a new id.
+   * True when `base` is a palette the user already saved, which fixes its id and offers
+   * to delete it. A new palette is a copy of whatever was applied, under a new id.
    */
   editing: boolean;
   onClose: () => void;
 }
 
-export function ThemeEditor({ base, editing, onClose }: ThemeEditorProps) {
+export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
   const s = useWorkspace();
-  const [draft, setDraft] = useState<ThemeDraft>(() =>
+  const [draft, setDraft] = useState<PaletteDraft>(() =>
     editing
       ? draftFrom(base)
-      : draftFrom(base, suggestId(base, s.customThemes), `${base.name} copy`),
+      : draftFrom(base, suggestId(base, s.customPalettes), `${base.name} copy`),
   );
-  /** The one message line: what was refused, or where a file went. */
+  /** The one message line: what was refused, what was carried forward, or where a file went. */
   const [message, setMessage] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const previewRef = useRef<HTMLDivElement | null>(null);
 
-  const built = useMemo(() => themeFromDraft(draft), [draft]);
-  const theme = "theme" in built ? built.theme : null;
+  const built = useMemo(() => paletteFromDraft(draft), [draft]);
+  const palette = "palette" in built ? built.palette : null;
+  // The chrome the workspace is actually in. The preview needs a well and there are only
+  // two; showing the one on screen means the colours are judged against the background
+  // they will be read on rather than against a background chosen for the editor.
+  const chrome = findChrome(activeChromeId(s.appearance, s.systemAppearance));
 
-  // The preview, written onto one element rather than the document root. Re-run on the
-  // built theme rather than on the draft: a keystroke that leaves a colour half-typed
-  // must leave the last whole theme on screen instead of blanking the panel.
-  useEffect(() => {
-    const element = previewRef.current;
-    if (element && theme) applyTheme(theme, element);
-  }, [theme]);
-
-  const set = (patch: Partial<ThemeDraft>) => {
+  const set = (patch: Partial<PaletteDraft>) => {
     setMessage(null);
     setDraft((d) => ({ ...d, ...patch }));
   };
-  const setColour = (group: "surface" | "ansi", key: string, value: string) => {
+  const setColour = (group: "text" | "ansi", key: string, value: string) => {
     setMessage(null);
     setDraft((d) => ({ ...d, [group]: { ...d[group], [key]: value } }));
   };
 
   const save = () => {
-    if (!theme) {
-      setMessage("problem" in built ? built.problem : "This is not a theme yet.");
+    if (!palette) {
+      setMessage("problem" in built ? built.problem : "This is not a palette yet.");
       return;
     }
-    const refusal = s.saveCustomTheme(theme);
+    const refusal = s.saveCustomPalette(palette);
     if (refusal !== null) {
       setMessage(refusal);
       return;
     }
-    // A new theme is applied, which is what the button says. An edit is not: that theme
-    // is already wherever the user put it, and moving it would be a second change nobody
-    // asked for. Nothing here forces a repaint either — the registry write above is what
-    // App and every open pane resolve their theme through, so an edit to the theme on
-    // screen shows the moment it is saved.
+    // A new palette is applied, which is what the button says. An edit is not: that
+    // palette is already wherever the user put it, and moving it would be a second
+    // change nobody asked for. Nothing here forces a repaint either — the registry write
+    // above is what every open pane resolves its palette through, so an edit to the one
+    // on screen shows the moment it is saved.
     //
-    // `applyThemePatch` rather than `{ themeId: … }` because with sync on the theme in
-    // force is a half of the light/dark pair. Writing `themeId` there stores a choice
-    // nothing is reading and leaves the screen exactly as it was, under a button whose
-    // own label promised otherwise.
-    if (!editing) {
-      s.setAppearance(applyThemePatch(s.appearance, s.systemAppearance, theme.id));
-    }
+    // One field, and only since 20.4. Applying used to have to choose between three,
+    // because with sync on the palette in force was half of a light/dark pair; sync
+    // moves the chrome now and the palette is a single choice again.
+    if (!editing) s.setAppearance({ themeId: palette.id });
     onClose();
   };
 
-  // Which half of the pair "Save and apply" is about to write, or null when it writes the
-  // manual choice. Said before the press rather than discovered after it: under sync,
-  // applying a theme replaces one of two, and which one depends on what the OS is doing
-  // at that moment.
-  const applyingWhileSystemIs =
-    !editing &&
-    s.appearance.themeSync &&
-    (s.systemAppearance === "light" || s.systemAppearance === "dark")
-      ? s.systemAppearance
-      : null;
-
   const exportToFile = () => {
-    if (!theme) {
-      setMessage("problem" in built ? built.problem : "This is not a theme yet.");
+    if (!palette) {
+      setMessage("problem" in built ? built.problem : "This is not a palette yet.");
       return;
     }
     void api
-      .themeExport(themeFileText(theme))
+      .themeExport(paletteFileText(palette))
       // The path the host resolved, not one composed here: the config directory differs
       // by platform, and a path in a sentence is a path that is wrong somewhere.
       .then((path) => setMessage(`Written to ${path}`))
@@ -181,13 +150,19 @@ export function ThemeEditor({ base, editing, onClose }: ThemeEditorProps) {
         });
         // Null is the dialog being dismissed, which is not an error and gets no message.
         if (typeof picked !== "string") return;
-        const read = readThemeFile(await api.themeImport(picked));
+        const read = readPaletteFile(await api.themeImport(picked));
         if ("problem" in read) {
           setMessage(read.problem);
           return;
         }
-        setDraft(draftFrom(read.theme));
-        setMessage(`Loaded ${read.theme.name} from ${picked}. Nothing is saved until you save it.`);
+        setDraft(draftFrom(read.palette));
+        setMessage(
+          // `carried` is present only for a file written before the split, and then it
+          // is the more important half of the sentence: something in that file is not
+          // in the form, and the person who wrote it is the one who will look for it.
+          `${read.carried ? `${read.carried} ` : ""}Loaded ${read.palette.name} from ` +
+            `${picked}. Nothing is saved until you save it.`,
+        );
       } catch (e) {
         setMessage(describeError(e));
       }
@@ -197,32 +172,25 @@ export function ThemeEditor({ base, editing, onClose }: ThemeEditorProps) {
   return (
     <div className="col" data-testid="theme-editor" style={{ gap: "var(--sp-5)" }}>
       <div className="row" style={{ alignItems: "flex-start" }}>
-        <div className="col" style={{ gap: 2 }}>
-          <div style={{ fontWeight: 600, fontSize: "var(--text-title)" }}>
-            {editing ? `Editing ${base.name}` : `New theme from ${base.name}`}
+        <div className="col" style={{ gap: "var(--sp-0)" }}>
+          <div className="title">
+            {editing ? `Editing ${base.name}` : `New palette from ${base.name}`}
           </div>
           <div className="meta" style={{ maxWidth: "68ch" }}>
-            Every colour is a hex value. The sixteen terminal colours are what programs
-            draw themselves with, so a prompt framework follows this palette rather than
-            the chrome above it.
+            Every colour is a hex value. These are what programs draw themselves with, so
+            a prompt framework follows this palette. The background behind them is the
+            chrome's — Paper and Graphite both put the same dark well under it, and a
+            palette cannot change that.
           </div>
         </div>
         <div className="grow" />
-        <div className="col" style={{ gap: "var(--sp-1)", alignItems: "flex-end" }}>
-          <div className="row" style={{ gap: "var(--sp-2)" }}>
-            <button className="btn" data-testid="theme-cancel" onClick={onClose}>
-              Cancel
-            </button>
-            <button className="btn btn-primary" data-testid="theme-save" onClick={save}>
-              {editing ? "Save changes" : "Save and apply"}
-            </button>
-          </div>
-          {applyingWhileSystemIs !== null && (
-            <span className="meta" data-testid="theme-apply-target">
-              Sync is on, so this becomes the theme used while the system is{" "}
-              {applyingWhileSystemIs}.
-            </span>
-          )}
+        <div className="row" style={{ gap: "var(--sp-2)" }}>
+          <button className="btn" data-testid="theme-cancel" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" data-testid="theme-save" onClick={save}>
+            {editing ? "Save changes" : "Save and apply"}
+          </button>
         </div>
       </div>
 
@@ -230,10 +198,16 @@ export function ThemeEditor({ base, editing, onClose }: ThemeEditorProps) {
         <div
           data-testid="theme-message"
           className="meta"
+          // An inner card inside the Settings dialog, so `--radius-md` and not the
+          // control rung it was written at. The fill stays `--tervin-raised`: this is
+          // the one thing on the surface that has to be noticed, and Paper Chrome's
+          // `panel2` is a step off the card under both chromes — darker under Paper,
+          // lighter under Graphite — which is the only fill in the token set that reads
+          // as *a different surface* rather than as more of the same one.
           style={{
             padding: "var(--sp-3)",
             border: "1px solid var(--tervin-line)",
-            borderRadius: "var(--radius-sm)",
+            borderRadius: "var(--radius-md)",
             background: "var(--tervin-raised)",
             color: "var(--tervin-ink)",
             wordBreak: "break-word",
@@ -253,8 +227,8 @@ export function ThemeEditor({ base, editing, onClose }: ThemeEditorProps) {
             onChange={(e) => {
               const name = e.target.value;
               // The id follows the name only while it is still the suggestion, and only
-              // for a theme that has never been saved. Once either is true, typing in
-              // the name field must not rename the file the theme was exported to.
+              // for a palette that has never been saved. Once either is true, typing in
+              // the name field must not rename the file the palette was exported to.
               const following = !editing && draft.id === themeIdFromName(draft.name);
               set(following ? { name, id: themeIdFromName(name) } : { name });
             }}
@@ -277,16 +251,20 @@ export function ThemeEditor({ base, editing, onClose }: ThemeEditorProps) {
           </span>
         </label>
         <label className="col" style={{ gap: "var(--sp-1)" }}>
-          <span className="label">Appearance</span>
+          <span className="label">Drawn for</span>
           <select
-            value={draft.appearance}
+            value={draft.drawnFor}
             data-testid="theme-appearance"
-            onChange={(e) => set({ appearance: e.target.value as "dark" | "light" })}
+            onChange={(e) => set({ drawnFor: e.target.value as "dark" | "light" })}
           >
-            <option value="dark">Dark</option>
-            <option value="light">Light</option>
+            <option value="dark">A dark background</option>
+            <option value="light">A light background</option>
           </select>
-          <span className="meta">Answers a program asking which it is running under.</span>
+          <span className="meta">
+            Says what these hues were chosen against. The well is dark under both
+            chromes, so a palette drawn for a light page reads low here — the
+            measurements below are what say by how much.
+          </span>
         </label>
       </div>
 
@@ -298,12 +276,12 @@ export function ThemeEditor({ base, editing, onClose }: ThemeEditorProps) {
           onChange={(e) => set({ note: e.target.value })}
           style={{ width: "100%" }}
         />
-        <span className="meta">One line on what this theme is for. Shown in the picker.</span>
+        <span className="meta">One line on what this palette is for. Shown in the picker.</span>
       </label>
 
-      <Preview draft={draft} theme={theme} previewRef={previewRef} />
+      <Preview draft={draft} palette={palette} chrome={chrome} />
 
-      <ContrastReport theme={theme} />
+      <ContrastReport palette={palette} />
 
       <ColourGroup
         title="Terminal palette"
@@ -315,22 +293,12 @@ export function ThemeEditor({ base, editing, onClose }: ThemeEditorProps) {
       />
 
       <ColourGroup
-        title="Surfaces"
-        hint="The workspace chrome."
-        keys={SURFACE_REQUIRED}
-        values={draft.surface}
-        labels={SURFACE_ROLES}
-        onChange={(key, value) => setColour("surface", key, value)}
-      />
-
-      <ColourGroup
-        title="Surfaces · derived unless set"
-        hint="Left empty, each of these is mixed from the colours above, which is how the fourteen shipped themes stay a short list. Set one to pin it."
-        keys={SURFACE_OPTIONAL}
-        values={draft.surface}
-        labels={SURFACE_ROLES}
-        optional
-        onChange={(key, value) => setColour("surface", key, value)}
+        title="Text and cursor"
+        hint="What the well is read through when a program names no colour at all."
+        keys={PALETTE_REQUIRED}
+        values={draft.text}
+        labels={PALETTE_ROLES}
+        onChange={(key, value) => setColour("text", key, value)}
       />
 
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
@@ -347,7 +315,7 @@ export function ThemeEditor({ base, editing, onClose }: ThemeEditorProps) {
               className="btn btn-danger"
               data-testid="theme-delete-confirm"
               onClick={() => {
-                s.deleteCustomTheme(draft.id);
+                s.deleteCustomPalette(draft.id);
                 onClose();
               }}
             >
@@ -359,7 +327,7 @@ export function ThemeEditor({ base, editing, onClose }: ThemeEditorProps) {
               data-testid="theme-delete"
               onClick={() => setConfirmingDelete(true)}
             >
-              Delete theme
+              Delete palette
             </button>
           ))}
       </div>
@@ -373,47 +341,48 @@ export function ThemeEditor({ base, editing, onClose }: ThemeEditorProps) {
  * `-copy`, then `-copy-2`, because the registry refuses a duplicate id and refusing on
  * Save something the editor could have avoided at Open is a worse first minute.
  */
-function suggestId(base: Theme, existing: readonly Theme[]): string {
-  const taken = (id: string) => existing.some((t) => t.id === id) || findTheme(id).id === id;
-  const stem = themeIdFromName(base.name) || "theme";
+function suggestId(base: TerminalPalette, existing: readonly TerminalPalette[]): string {
+  const taken = (id: string) =>
+    existing.some((p) => p.id === id) || findPalette(id).id === id;
+  const stem = themeIdFromName(base.name) || "palette";
   let candidate = `${stem}-copy`;
   for (let n = 2; taken(candidate) && n < 100; n += 1) candidate = `${stem}-copy-${n}`;
-  return isThemeId(candidate) ? candidate : "theme-copy";
+  return isThemeId(candidate) ? candidate : "palette-copy";
 }
 
 /**
- * The draft rendered in its own colours.
+ * The draft rendered on the well it will actually be drawn on.
  *
  * A miniature of the real thing rather than a row of swatches: the terminal line proves
- * the palette against a background, and the panel strip proves ink and muted against the
- * chrome. Both are what the picker already shows for the fifteen shipped themes.
+ * the palette against the background a program will see. The background is the chrome's
+ * and comes from the chrome object rather than from a token, because this element is not
+ * the workspace and must show the well even while sitting inside a light panel.
  */
 function Preview({
   draft,
-  theme,
-  previewRef,
+  palette,
+  chrome,
 }: {
-  draft: ThemeDraft;
-  theme: Theme | null;
-  previewRef: React.RefObject<HTMLDivElement | null>;
+  draft: PaletteDraft;
+  palette: TerminalPalette | null;
+  chrome: ChromeTheme;
 }) {
   return (
     <div className="col" style={{ gap: "var(--sp-2)" }}>
-      <div className="label">Preview</div>
+      <div className="label">Preview · {chrome.name}</div>
       <div
-        ref={previewRef}
         data-testid="theme-preview"
         style={{
-          border: "1px solid var(--tervin-line)",
+          border: "1px solid var(--tervin-well-line)",
           borderRadius: "var(--radius-md)",
           overflow: "hidden",
         }}
       >
-        <div style={{ background: draft.surface.terminalBg, padding: "var(--sp-4)" }}>
+        <div style={{ background: chrome.tokens.well, padding: "var(--sp-4)" }}>
           <div
             className="mono"
             style={{
-              color: draft.surface.terminalFg,
+              color: draft.text.foreground,
               fontSize: "var(--text-secondary)",
               whiteSpace: "nowrap",
               overflow: "hidden",
@@ -421,53 +390,36 @@ function Preview({
           >
             <span style={{ color: draft.ansi.brightCyan }}>~/proj</span>{" "}
             <span style={{ color: draft.ansi.brightGreen }}>main</span>{" "}
-            <span style={{ color: draft.surface.accent }}>❯</span> cargo test
+            <span style={{ color: draft.text.cursor }}>❯</span> cargo test
           </div>
           <div
             className="mono"
-            style={{ fontSize: "var(--text-secondary)", marginTop: 4, whiteSpace: "nowrap" }}
+            style={{ fontSize: "var(--text-secondary)", marginTop: "var(--sp-1)", whiteSpace: "nowrap" }}
           >
             <span style={{ color: draft.ansi.green }}>23 passed</span>{" "}
             <span style={{ color: draft.ansi.red }}>1 failed</span>{" "}
             <span style={{ color: draft.ansi.yellow }}>2 skipped</span>{" "}
             <span style={{ color: draft.ansi.brightBlack }}># 4.10s</span>
           </div>
-          <div className="row" style={{ gap: 3, marginTop: "var(--sp-3)" }}>
+          {/* `.ansi-swatch` owns the size, the corner and the edge, so the picker's
+              strip in Settings and this one cannot come to differ again — they had, at
+              10 and 14 square with only one of the two carrying a border. The edge is
+              the well's, because this strip is drawn on the well. */}
+          <div className="row" style={{ gap: "var(--sp-1)", marginTop: "var(--sp-3)" }}>
             {ANSI_REQUIRED.map((slot) => (
               <span
                 key={slot}
                 title={slot}
-                style={{
-                  width: 14,
-                  height: 14,
-                  borderRadius: 2,
-                  background: draft.ansi[slot],
-                  border: "1px solid var(--tervin-line)",
-                }}
+                className="ansi-swatch"
+                style={{ background: draft.ansi[slot] }}
               />
             ))}
           </div>
         </div>
-        <div
-          className="row"
-          style={{
-            padding: "var(--sp-2) var(--sp-4)",
-            background: draft.surface.panel,
-            borderTop: `1px solid ${draft.surface.line}`,
-          }}
-        >
-          <span style={{ color: draft.surface.ink, fontSize: "var(--text-meta)" }}>
-            {draft.name || "Unnamed"}
-          </span>
-          <div className="grow" />
-          <span style={{ color: draft.surface.muted, fontSize: "var(--text-chip)" }}>
-            {draft.appearance}
-          </span>
-        </div>
       </div>
-      {theme === null && (
+      {palette === null && (
         <div className="meta" data-testid="theme-preview-stale">
-          One colour is not a hex value yet, so this is the last whole theme.
+          One colour is not a hex value yet, so this is the last whole palette.
         </div>
       )}
     </div>
@@ -480,26 +432,30 @@ function formatRatio(ratio: number): string {
 }
 
 /**
- * What the theme measures, and what about it is actually wrong.
+ * What the palette measures, under both chromes, and what about it is actually wrong.
  *
- * A flag, never a gate: the spec says so, and it is right — a low-contrast theme is a
+ * A flag, never a gate: the spec says so, and it is right — a low-contrast palette is a
  * legitimate thing to author, and a Save that refuses would be the dead end DESIGN.md
- * rejects. What takes care is deciding *what to flag*. Ranking all nineteen pairs
+ * rejects. What takes care is deciding *what to flag*. Ranking all seventeen pairs
  * together and warning under WCAG AA puts a warning on every one of the fifteen shipped
- * themes, because a terminal palette's bright and dim slots sit under 4.5:1 in every
+ * palettes, because a terminal palette's bright and dim slots sit under 4.5:1 in every
  * palette ever shipped. A warning that is always on is not a warning.
  *
  * So three things are flagged, and everything else is reported as a measurement:
  *
- * 1. Chrome text under AA. This is Tervin's own interface, and there is no reading of
- *    4.5:1 under which that is fine.
- * 2. A palette slot under AA *large*, which is where a program's output stops being
- *    readable rather than merely being quiet.
- * 3. `ansi black` exactly equal to the terminal background, which makes a block filled
- *    with `setab 0` paint nothing at all.
+ * 1. The foreground under AA. That is the colour the well is read through, and there is
+ *    no reading of 4.5:1 under which that is fine.
+ * 2. A slot under AA *large*, which is where a program's output stops being readable
+ *    rather than merely being quiet.
+ * 3. `ansi black` exactly equal to the well, which makes a block filled with `setab 0`
+ *    paint nothing at all.
+ *
+ * Every number is taken against **both** wells and the weaker is the one shown. A
+ * palette is not chosen per chrome, so a measurement against the chrome that happens to
+ * be on would be a number that changes when the room gets dark.
  */
-function ContrastReport({ theme }: { theme: Theme | null }) {
-  if (theme === null) {
+function ContrastReport({ palette }: { palette: TerminalPalette | null }) {
+  if (palette === null) {
     return (
       <div className="meta" data-testid="theme-contrast-unmeasurable">
         Contrast cannot be measured until every colour is a hex value.
@@ -507,57 +463,84 @@ function ContrastReport({ theme }: { theme: Theme | null }) {
     );
   }
 
-  const { chrome, palette, background } = contrastGroups(theme);
-  const weakestSlot = palette.reduce((worst, p) => (p.ratio < worst.ratio ? p : worst), palette[0]!);
-  const underAa = palette.filter((p) => p.ratio < WCAG.aa);
+  // The chrome each number came from, kept beside the number: "1.9:1" with no well named
+  // is a measurement nobody can reproduce.
+  const measured = CHROMES.map((c) => ({ chrome: c, groups: contrastGroups(palette, c) }));
+  const worstOf = (pick: (g: (typeof measured)[number]["groups"]) => ContrastPair) =>
+    measured.reduce(
+      (worst, m) => (pick(m.groups).ratio < pick(worst.groups).ratio ? m : worst),
+      measured[0]!,
+    );
+
+  const textWorst = worstOf((g) => g.text);
+  const text = textWorst.groups.text;
+  const slotsWorst = measured.reduce((worst, m) => {
+    const low = (x: typeof m) => Math.min(...x.groups.palette.map((p) => p.ratio));
+    return low(m) < low(worst) ? m : worst;
+  }, measured[0]!);
+  const slots = slotsWorst.groups.palette;
+  const weakestSlot = slots.reduce((worst, p) => (p.ratio < worst.ratio ? p : worst), slots[0]!);
+  const underAa = slots.filter((p) => p.ratio < WCAG.aa);
+  const background = slotsWorst.groups.background;
 
   // Each carries the threshold it missed rather than one sentence for both groups: a
-  // palette slot printed beside "WCAG AA is 4.5:1" would be reporting the wrong number
-  // as the reason it was flagged.
+  // slot printed beside "WCAG AA is 4.5:1" would be reporting the wrong number as the
+  // reason it was flagged.
   const flagged: { pair: ContrastPair; because: string }[] = [
-    ...chrome
-      .filter((p) => p.ratio < WCAG.aa)
-      .map((pair) => ({ pair, because: `Tervin's own text, where WCAG AA is ${WCAG.aa}:1` })),
-    ...palette.filter((p) => p.ratio < WCAG.aaLarge).map((pair) => ({
-      pair,
-      because: `a program's own output, unreadable under ${WCAG.aaLarge}:1`,
-    })),
+    ...(text.ratio < WCAG.aa
+      ? [
+          {
+            pair: text,
+            because: `what the well is read through, where WCAG AA is ${WCAG.aa}:1`,
+          },
+        ]
+      : []),
+    ...slots
+      .filter((p) => p.ratio < WCAG.aaLarge)
+      .map((pair) => ({
+        pair,
+        because: `a program's own output, unreadable under ${WCAG.aaLarge}:1`,
+      })),
   ];
-  const blackIsTheBackground =
-    theme.ansi.black.toLowerCase() === theme.surface.terminalBg.toLowerCase();
+  const blackIsTheWell = CHROMES.some(
+    (c) => palette.ansi.black.toLowerCase() === c.tokens.well.toLowerCase(),
+  );
 
   return (
     <div className="col" style={{ gap: "var(--sp-2)" }} data-testid="theme-contrast">
       <div className="label">Contrast</div>
 
-      {(flagged.length > 0 || blackIsTheBackground) && (
+      {(flagged.length > 0 || blackIsTheWell) && (
         <div
           data-testid="theme-contrast-warning"
           className="col"
+          // The inner-card rung, beside the message box above at the same one. The
+          // border stays amber and stays one pixel: spec 20.8's rule is that a state
+          // colour is an edge and never a field, and this box can be the whole height
+          // of the report.
           style={{
             gap: "var(--sp-1)",
             padding: "var(--sp-3)",
             border: "1px solid var(--tervin-amber)",
-            borderRadius: "var(--radius-sm)",
+            borderRadius: "var(--radius-md)",
           }}
         >
           <div style={{ fontSize: "var(--text-secondary)" }}>
-            This is a warning, not a block — the theme saves either way.
+            This is a warning, not a block — the palette saves either way.
           </div>
           <ul
             className="col"
-            style={{ gap: 2, margin: 0, paddingLeft: "var(--sp-6)", fontSize: "var(--text-meta)" }}
+            style={{ gap: "var(--sp-0)", margin: 0, paddingLeft: "var(--sp-6)", fontSize: "var(--text-meta)" }}
           >
             {flagged.map(({ pair, because }) => (
               <li key={pair.name}>
-                {pair.name} · {formatRatio(pair.ratio)} · {wcagLevel(pair.ratio)} ·{" "}
-                {because}
+                {pair.name} · {formatRatio(pair.ratio)} · {wcagLevel(pair.ratio)} · {because}
               </li>
             ))}
-            {blackIsTheBackground && (
+            {blackIsTheWell && (
               <li>
-                ansi black is exactly the terminal background, so a program filling a
-                block with it paints nothing
+                ansi black is exactly the well, so a program filling a block with it
+                paints nothing
               </li>
             )}
           </ul>
@@ -566,21 +549,20 @@ function ContrastReport({ theme }: { theme: Theme | null }) {
 
       {/* Always shown, whether or not anything is flagged: the numbers are the point,
           and a report that only appears when something is wrong teaches nobody what
-          their theme measures. */}
+          their palette measures. */}
       <ul
         className="col"
         data-testid="theme-contrast-measured"
-        style={{ gap: 2, margin: 0, paddingLeft: "var(--sp-6)", fontSize: "var(--text-meta)" }}
+        style={{ gap: "var(--sp-0)", margin: 0, paddingLeft: "var(--sp-6)", fontSize: "var(--text-meta)" }}
       >
-        {chrome.map((p) => (
-          <li key={p.name}>
-            {p.name} · {formatRatio(p.ratio)} · {wcagLevel(p.ratio)}
-          </li>
-        ))}
         <li>
-          {palette.length} palette slots · weakest {weakestSlot.name.replace(/ on .*/, "")} at{" "}
-          {formatRatio(weakestSlot.ratio)} · {underAa.length} below WCAG AA, which is
-          ordinary for the bright and dim slots
+          {text.name} · {formatRatio(text.ratio)} · {wcagLevel(text.ratio)} · measured on
+          the {textWorst.chrome.name} well, the weaker of the two
+        </li>
+        <li>
+          {slots.length} palette slots on the {slotsWorst.chrome.name} well · weakest{" "}
+          {weakestSlot.name.replace(/ on .*/, "")} at {formatRatio(weakestSlot.ratio)} ·{" "}
+          {underAa.length} below WCAG AA, which is ordinary for the bright and dim slots
         </li>
         <li>
           ansi black · {formatRatio(background.ratio)} · a fill rather than a text colour,
@@ -598,7 +580,6 @@ function ColourGroup({
   keys,
   values,
   labels,
-  optional = false,
   onChange,
 }: {
   title: string;
@@ -606,14 +587,13 @@ function ColourGroup({
   keys: readonly string[];
   values: Record<string, string>;
   labels: Record<string, string> | null;
-  optional?: boolean;
   onChange: (key: string, value: string) => void;
 }) {
   return (
     <div className="col" style={{ gap: "var(--sp-2)" }}>
       <div>
-        <div style={{ fontWeight: 600, fontSize: "var(--text-title)" }}>{title}</div>
-        <div className="meta" style={{ maxWidth: "68ch", marginTop: 2 }}>
+        <div className="title">{title}</div>
+        <div className="meta" style={{ maxWidth: "68ch", marginTop: "var(--sp-0)" }}>
           {hint}
         </div>
       </div>
@@ -629,24 +609,34 @@ function ColourGroup({
           return (
             <div className="row" key={key} style={{ gap: "var(--sp-2)" }}>
               {/* The native picker only understands `#rrggbb`, so it is fed the value
-                  only when it is one — otherwise it would silently show black for `#8c`
-                  and for an empty optional token, which reads as a colour that was
-                  chosen. The text field beside it is the one that holds what was typed. */}
+                  only when it is one — otherwise it would silently show black for `#8c`,
+                  which reads as a colour that was chosen. The text field beside it is the
+                  one that holds what was typed. The two literals here are the native
+                  control's own format and its fallback, not design colours. */}
               <input
                 type="color"
                 aria-label={`${key} swatch`}
                 value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#000000"}
                 onChange={(e) => onChange(key, e.target.value)}
-                style={{ width: 28, height: 28, padding: 0, flex: "none" }}
+                // Square at the shell rung. It was 28, which was a rung until spec 20.9
+                // pinned the set at 20/22/26/30 and found 28 read by one native colour
+                // well and nothing else. A native control does not have to match — the
+                // macOS notification deliberately does not — but this one sits in a row
+                // of Tervin's own fields, so it takes Tervin's height.
+                style={{ width: "var(--h-26)", height: "var(--h-26)", padding: 0, flex: "none" }}
               />
-              <label className="col grow" style={{ gap: 0, minWidth: 0 }}>
+              {/* No cancelling gap here, and the word is deliberately not written as a
+                  declaration: `design/geometry.test.ts` scans this file as text. `.col`
+                  declares none, so a zero one cancels something that was never there —
+                  this was the last of seven, handed to spec 20.10.6 by name. */}
+              <label className="col grow" style={{ minWidth: 0 }}>
                 <span className="label">{key}</span>
                 <input
                   value={value}
                   data-testid={`theme-colour-${key}`}
                   aria-label={key}
                   spellCheck={false}
-                  placeholder={optional ? "derived" : "#rrggbb"}
+                  placeholder="#rrggbb"
                   onChange={(e) => onChange(key, e.target.value)}
                   style={{ fontFamily: "var(--font-mono)", width: "100%" }}
                 />

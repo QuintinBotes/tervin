@@ -616,23 +616,38 @@ bytes and a parse per frame.
 **Panes are a tree, not a list.** The moment someone splits one half of an existing
 split, the second thing anyone does in a terminal, a list cannot express it.
 
-**The theme registry is module state, and its load order is load-bearing.** Fifteen
-themes ship in `ui/src/design/themes.ts`; a user can register more, and the two are
-resolved by one function. That function is called from the store's colour-scheme
-reporting and from `TerminalPane`, neither of which is inside a component, so the
-registry is a module-level list rather than React state. The price is that registration
-has an order and the order matters: custom themes are registered *before* the stored
-appearance record is read, because reporting DEC 2031 resolves the stored id the moment
-the record lands, and a theme not yet registered would answer a program's query with
-the default's light/dark for a whole startup.
+**Chrome and palette are two types, and the well belongs to the chrome.** Spec 20.4
+split what used to be one `Theme`. A `ChromeTheme` is the workspace furniture and there
+are exactly two, Paper and Graphite; a `TerminalPalette` is the sixteen ANSI colours,
+the foreground and the cursor, and fifteen ship. A palette carries **no background at
+all** — the terminal well is `ChromeTheme.tokens.well` and is the darkest colour either
+chrome writes, which is what stops a palette putting a light rectangle in the middle of
+the workspace. The two are chosen independently and "follow the system light/dark
+setting" moves the chrome alone, because the palette is what a prompt framework draws
+itself out of and a user whose room gets dark must not watch powerlevel10k change
+colour. A component never branches on which chrome is active; only tokens do, and
+`app.chromeswitch.dom.test.tsx` walks the mounted workspace under both to hold it.
 
-A registered theme is validated field by field rather than cast, because it comes from
-a file a person can edit — a cast would let `ink: 42` reach `applyTheme`, which writes
-it onto the document root and produces a workspace with invisible text and nothing
-anywhere saying why. Every colour is required to be a hex value so that every theme in
-the picker is *measurable* by `design/contrast.ts`, and a custom theme may not take a
-shipped theme's id: that would shadow `tervin-dark` with no way back to it from inside
-a theme you cannot read.
+**The palette registry is module state, and its load order is load-bearing.** A user can
+register palettes beyond the fifteen, and the two lists are resolved by one function.
+That function is called from `TerminalPane` and from the store, neither of which is
+inside a component, so the registry is a module-level list rather than React state. The
+price is that registration has an order and the order matters: custom palettes are
+registered *before* the stored appearance record is read, because a record written
+before the split names no chrome and the migration derives one from the palette it was
+showing — an unregistered palette would put a light-theme user into a dark workspace on
+upgrade with nothing said.
+
+A registered palette is validated field by field rather than cast, because it comes from
+a file a person can edit — a cast would let `foreground: 42` reach xterm.js and produce
+a terminal with invisible text and nothing anywhere saying why. Every colour is required
+to be a hex value so that every palette in the picker is *measurable* by
+`design/contrast.ts`, and a custom palette may not take a shipped one's id: that would
+shadow `tervin-dark` with no way back to it from inside a palette you cannot read. A
+stored entry that is still a *fused* theme is brought forward rather than refused — its
+sixteen colours, foreground and cursor are kept, its chrome colours are dropped, and the
+drop is reported, because a background that vanishes silently is a setting somebody
+spends an afternoon looking for.
 
 **Renderer fallback survives a GPU crash.** A marker is written before WebGL is
 created and cleared only after a frame is painted. A surviving marker on next launch

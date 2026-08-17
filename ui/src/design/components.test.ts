@@ -1,0 +1,791 @@
+/**
+ * The component vocabulary, pinned.
+ *
+ * `docs/COMPONENTS.md` prints the table; this reads the same numbers out of the
+ * stylesheet and out of every shipped source file, so the document and the product
+ * cannot disagree without something going red. Spec 20.9's argument for the file is
+ * that an unnamed component is an unpinned one — the reference build ships five button
+ * heights across two radii because each of them was correct at the call site that added
+ * it, and no single call site is where that becomes visible.
+ *
+ * The exit criterion this file owns is a grep: `height: 2[0-9]` over the components
+ * must find no control height outside the pinned set. A grep is a thing somebody has to
+ * remember to run, so it is an assertion here instead, widened in the two directions
+ * that matter — it covers 30 as well as 20–29, and it covers `App.tsx` and the
+ * stylesheet as well as `components/`, because a fifth rung has no reason to prefer one
+ * of those files.
+ *
+ * **What this cannot say.** Nothing here renders. jsdom performs no layout and does not
+ * resolve `var()`, so "the dialog's decisions are 30 device-independent pixels tall" is
+ * a screenshot's claim and spec 22 owns it. These are claims about which declaration a
+ * component reaches for and what the stylesheet gives that declaration.
+ *
+ * Node rather than jsdom, for the reason `geometry.test.ts` gives at the same import:
+ * under the jsdom transform `new URL("./", import.meta.url)` misresolves and this file
+ * cannot find the stylesheet it exists to read.
+ */
+
+import { describe, expect, it } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const DESIGN = new URL("./", import.meta.url).pathname;
+const SRC = join(DESIGN, "..");
+const BASE_CSS = readFileSync(join(DESIGN, "base.css"), "utf8");
+
+/** Every shipped source file under `ui/src`, tests excluded. */
+function walk(dir: string, out: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) walk(path, out);
+    else if (/\.tsx?$/.test(entry.name) && !entry.name.includes(".test.")) out.push(path);
+  }
+  return out;
+}
+
+const SOURCES = walk(SRC).map((path) => ({
+  name: path.slice(SRC.length + 1),
+  text: readFileSync(path, "utf8"),
+}));
+
+/** `file:line` for an index into a file's text, so a failure names where to look. */
+function at(name: string, text: string, index: number): string {
+  return `${name}:${text.slice(0, index).split("\n").length}`;
+}
+
+/**
+ * The stylesheet with its comments blanked, preserving offsets and line numbers.
+ *
+ * Blanked rather than stripped for the reason `motion.test.ts` gives: the prose in this
+ * sheet names the declarations it is explaining the absence of — the palette row's note
+ * says "no `border-left`" and the button's says `.btn-sm` — so a scan that read comments
+ * would fail the file against its own documentation, and one that deleted them would
+ * report the wrong line.
+ */
+const CSS = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+
+/** Every top-level rule in the sheet, as selector → body. Nested at-rules included. */
+function rules(): Array<{ selector: string; body: string }> {
+  const out: Array<{ selector: string; body: string }> = [];
+  for (const [, selector, body] of CSS.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+    out.push({ selector: selector!.trim(), body: body! });
+  }
+  return out;
+}
+
+/** The body of the one rule whose selector is exactly `selector`. */
+function rule(selector: string): string {
+  const found = rules().filter((r) => r.selector === selector);
+  expect(found, `base.css has no rule for \`${selector}\``).toHaveLength(1);
+  return found[0]!.body;
+}
+
+/** The value of `property` inside a rule body, whitespace collapsed. */
+function declaration(body: string, property: string): string | null {
+  const match = new RegExp(`(?<![-A-Za-z])${property}\\s*:([^;]*)`).exec(body);
+  return match ? match[1]!.trim().replace(/\s+/g, " ") : null;
+}
+
+/** Every `var(--name)` a rule body reads. */
+function tokensIn(body: string): string[] {
+  return [...body.matchAll(/var\(\s*(--[A-Za-z0-9_-]+)/g)].map((m) => m[1]!);
+}
+
+/**
+ * The opening tag containing `index`, as source.
+ *
+ * Brace depth rather than the first `>`, because a JSX attribute holds arbitrary
+ * expressions: `onClick={() => s.setPalette(false)}` contains both a `>` and a `}` that
+ * would end the tag early under a naive scan. The same reader `geometry.test.ts` carries,
+ * and deliberately a second copy rather than an import from a test file — the two ask
+ * different questions of it and neither should be able to break the other by refining it.
+ */
+function openingTag(text: string, index: number): string {
+  const start = text.lastIndexOf("<", index);
+  let depth = 0;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (c === "{") depth++;
+    else if (c === "}") depth--;
+    else if (c === ">" && depth === 0) return text.slice(start, i + 1);
+  }
+  return text.slice(start);
+}
+
+/* ------------------------------------------------------------ the height set */
+
+describe("the control heights, which is the set with no fifth member", () => {
+  it("defines_four_rungs_and_the_stylesheet_names_no_others", () => {
+    const defined = [...CSS.matchAll(/(--h-\d+)\s*:\s*([^;]+);/g)].map(
+      ([, name, value]) => `${name}: ${value!.trim()}`,
+    );
+    // Roles, not sizes. 20 is the state chip, 22 an inline control, 26 the shell rung
+    // and the default, 30 a dialog's decisions. Paper Chrome's own three are 24 / 26 /
+    // 30; the inline rung is 22 here because its home is a 26px band with a 1px rule
+    // along one edge — the status rail and the keyboard hint bar — and a 24 inside one
+    // leaves a single pixel between the control's border and that rule.
+    expect(defined.sort()).toEqual([
+      "--h-20: 20px",
+      "--h-22: 22px",
+      "--h-26: 26px",
+      "--h-30: 30px",
+    ]);
+  });
+
+  it("is_read_rather_than_written_at_every_height_in_its_range", () => {
+    // The exit criterion as an assertion. `(?<![-A-Za-z])` is what keeps `max-height`,
+    // `min-height` and `lineHeight` out: only the property itself, in CSS or in a style
+    // object, and only where the value is a bare number rather than a rung.
+    const literals: string[] = [];
+    const scan = (name: string, text: string) => {
+      for (const m of text.matchAll(/(?<![-A-Za-z])height\s*:\s*"?(\d+)/g)) {
+        const px = Number(m[1]);
+        if (px >= 20 && px <= 30) literals.push(`${at(name, text, m.index)} height: ${px}`);
+      }
+    };
+    scan("design/base.css", CSS);
+    for (const source of SOURCES) if (source.name !== "main.tsx") scan(source.name, source.text);
+
+    expect(
+      literals,
+      `A control height was written as a number instead of read from a rung. The set is ` +
+        `--h-20 / --h-22 / --h-26 / --h-30 and docs/COMPONENTS.md says what each is for. ` +
+        `A fifth height is how a system acquires five button heights: every one of them ` +
+        `is correct at the call site that adds it.`,
+    ).toEqual([]);
+  });
+
+  it("holds_the_fatal_overlays_two_buttons_at_the_shell_rung_it_cannot_read", () => {
+    // `main.tsx`'s failure overlay is deliberately plain DOM with inline styles, because
+    // it exists for the case where the stylesheet, the theme or React is the thing that
+    // failed. A custom property with no stylesheet behind it resolves to nothing, so the
+    // two controls there would collapse to their content at the moment they are the only
+    // ones on screen — the file is exempt from the scan above for that reason and not
+    // because two buttons went unnoticed.
+    //
+    // Exempt from the mechanism, not from the number: this compares the literals against
+    // the rung, which is the mirror `bell-pulse.test.ts` keeps between a keyframe and a
+    // constant in `TerminalPane`.
+    const main = SOURCES.find((s) => s.name === "main.tsx")!;
+    const rung = /--h-26:\s*(\d+)px/.exec(CSS)![1];
+    const heights = [...main.text.matchAll(/height:(\d+)px/g)].map((m) => m[1]);
+    expect(heights, `main.tsx draws two controls and both are the shell rung`).toEqual([
+      rung,
+      rung,
+    ]);
+  });
+
+  it("counts_the_files_it_walked_so_a_broken_walk_cannot_pass_silently", () => {
+    // Without this a path mistake makes the scan above walk nothing and report success.
+    expect(SOURCES.length).toBeGreaterThan(40);
+    expect(CSS.length).toBeGreaterThan(10_000);
+  });
+});
+
+/* ---------------------------------------------------------------- the button */
+
+describe("the button, pinned by role", () => {
+  it("gives_each_of_the_three_rungs_its_own_height_and_the_dialog_rung_its_own_corner", () => {
+    expect(declaration(rule(".btn"), "height")).toBe("var(--h-26)");
+    expect(declaration(rule(".btn"), "border-radius")).toBe("var(--radius-control)");
+    expect(declaration(rule(".btn-xs"), "height")).toBe("var(--h-22)");
+    expect(declaration(rule(".btn-lg"), "height")).toBe("var(--h-30)");
+    // Radius 5 below 30 and 6 at 30, which is Paper Chrome's pair and applies in exactly
+    // one place. `.btn-xs` states no radius of its own, so it takes `.btn`'s 5.
+    expect(declaration(rule(".btn-lg"), "border-radius")).toBe("var(--radius-md)");
+    expect(declaration(rule(".btn-xs"), "border-radius")).toBeNull();
+  });
+
+  it("has_no_size_modifier_that_returns_the_default_to_the_shell_rung", () => {
+    // `.btn-sm` existed because `.btn` was 28, a rung Paper Chrome names for nothing, and
+    // twenty-one call sites wrote the modifier to get back to 26. The default is 26 now,
+    // so the modifier is a class that would change nothing — which is worse than a wrong
+    // default, because it looks like it is doing something.
+    const uses = SOURCES.flatMap((s) =>
+      [...s.text.matchAll(/btn-sm/g)].map((m) => at(s.name, s.text, m.index)),
+    );
+    expect(uses).toEqual([]);
+    expect(CSS).not.toMatch(/\.btn-sm\s*[,{]/);
+  });
+
+  it("draws_the_label_on_a_filled_button_out_of_the_chromes_own_ink_for_that_fill", () => {
+    // `--tervin-bg` is the same value under both chromes today, which is why this moves
+    // no pixel and is still worth asserting: the two are equal by coincidence, and a
+    // chrome that lightened its page by a step would take this label with it.
+    expect(declaration(rule(".btn-primary"), "color")).toBe("var(--tervin-accent-ink)");
+    expect(declaration(rule(".btn-primary"), "background")).toBe("var(--tervin-accent)");
+    // Outlined, never filled: filled red reads as a state rather than as a choice.
+    expect(declaration(rule(".btn-danger"), "background")).toBeNull();
+    expect(declaration(rule(".btn-danger"), "border-color")).toBe("var(--tervin-red)");
+  });
+
+  it("puts_the_dialog_rung_only_on_the_controls_that_end_a_question", () => {
+    // An enumeration rather than a rule, because "is this control a decision" is not a
+    // thing a scan can answer. Spec 20.10 restyles the other dialogs and will add to this
+    // list; the point is that it is added to deliberately. `.btn-ghost` and `.btn-lg` on
+    // one control would be the tell that it is not: the ghost recipe is for a control
+    // that must not read as an answer.
+    // `className="…"` rather than the bare word: the prose in `ApprovalSheet` explains
+    // which controls take the rung and which deliberately does not, and a scan that read
+    // comments would count the explanation as a sixth control.
+    const uses = SOURCES.flatMap((s) =>
+      [...s.text.matchAll(/className="[^"]*btn-lg/g)].map((m) => ({
+        where: at(s.name, s.text, m.index),
+        tag: openingTag(s.text, m.index),
+      })),
+    );
+    expect(uses.map((u) => u.where.split(":")[0])).toEqual([
+      "components/ApprovalSheet.tsx",
+      "components/ApprovalSheet.tsx",
+      "components/ApprovalSheet.tsx",
+      "components/ApprovalSheet.tsx",
+      "components/ApprovalSheet.tsx",
+    ]);
+    expect(uses.filter((u) => u.tag.includes("btn-ghost")).map((u) => u.where)).toEqual([]);
+  });
+});
+
+/* ----------------------------------------------------------------- the chips */
+
+describe("the two chips, which are two controls", () => {
+  it("keeps_the_state_chip_and_the_waiting_chip_a_rung_apart_in_every_dimension", () => {
+    const state = rule(".chip");
+    const waiting = rule(".chip-waiting");
+    expect(declaration(state, "height")).toBe("var(--h-20)");
+    expect(declaration(state, "border-radius")).toBe("var(--radius-chip)");
+    expect(declaration(state, "font-size")).toBe("var(--text-chip)");
+    expect(declaration(waiting, "height")).toBe("var(--h-26)");
+    expect(declaration(waiting, "border-radius")).toBe("var(--radius-control)");
+    expect(declaration(waiting, "font-size")).toBe("var(--text-secondary)");
+  });
+
+  it("never_lets_the_waiting_chip_be_worn_as_a_modifier_of_the_state_chip", () => {
+    // Six pixels of height and one pixel of corner is the difference between a label you
+    // glance past and a button you are meant to press. A class string carrying both would
+    // be a control that is neither.
+    // The class attribute alone. `data-testid="waiting-chip"` is a handle for a test to
+    // find the control by, not a second class on it.
+    const both = SOURCES.flatMap((s) =>
+      [...s.text.matchAll(/className="([^"]*chip-waiting[^"]*)"/g)]
+        .filter((m) => /(^|\s)chip(\s|$)/.test(m[1]!))
+        .map((m) => at(s.name, s.text, m.index)),
+    );
+    expect(both).toEqual([]);
+  });
+
+  it("builds_the_waiting_chip_in_amber_with_no_variant_in_any_other_colour", () => {
+    // It exists only while something is waiting, so a green or red form of it would
+    // describe a state it is never in.
+    expect(declaration(rule(".chip-waiting"), "border")).toBe("1px solid var(--tervin-amber)");
+    expect(declaration(rule(".chip-waiting"), "color")).toBe("var(--tervin-amber)");
+    expect(CSS).not.toMatch(/\.chip-waiting-/);
+  });
+});
+
+/* ------------------------------------------------------------------ the rows */
+
+describe("the row geometries, of which there are three on purpose", () => {
+  it("gives_the_palette_row_none_of_the_three_marks_a_list_row_carries", () => {
+    const list = rule(".list-row");
+    const palette = rule(".palette-row");
+    // What a list row is: a hairline under it, and a 2px left border reserved on every
+    // row so the selected one does not shift its content sideways.
+    expect(declaration(list, "border-bottom")).toBe("1px solid var(--tervin-hairline)");
+    expect(declaration(list, "border-left")).toBe("2px solid transparent");
+    expect(declaration(list, "padding")).toBe("var(--sp-5) var(--sp-6)");
+    // What the palette's is not. Written out rather than derived with three overrides,
+    // because an implementer building one shared Row primitive would find every
+    // declaration cancelled — so this is a decision recorded, not a discovery waiting.
+    expect(declaration(palette, "border-bottom")).toBeNull();
+    expect(declaration(palette, "border-left")).toBeNull();
+    expect(declaration(palette, "border")).toBe("none");
+    expect(declaration(palette, "padding")).toBe("var(--sp-3) var(--surface-pad)");
+    // 8 and 14. The second is `--surface-pad` rather than a spacing rung, which is the
+    // token that already holds 14 in this product.
+    expect(CSS).toMatch(/--sp-3:\s*8px/);
+    expect(CSS).toMatch(/--surface-pad:\s*14px/);
+  });
+
+  it("marks_the_palette_selection_with_a_fill_and_nothing_else", () => {
+    const selected = rule('.palette-row[aria-selected="true"]');
+    expect(declaration(selected, "background")).toBe("var(--tervin-panel)");
+    expect(declaration(selected, "border-left-color")).toBeNull();
+    // One declaration for hover and selection, because in this control they are one
+    // state: `onMouseEnter` moves the index, so a hovered row *is* the row Return runs.
+    expect(CSS).not.toMatch(/\.palette-row:hover/);
+    const palette = SOURCES.find((s) => s.name === "components/CommandPalette.tsx")!;
+    expect(palette.text).toMatch(/className="palette-row"/);
+    expect(palette.text).not.toMatch(/className="list-row/);
+  });
+});
+
+/* -------------------------------------------------- the eight nobody named */
+
+describe("the fact list", () => {
+  it("holds_its_key_column_at_one_width_in_both_declarations_that_set_it", () => {
+    const key = rule(".fact-list dt");
+    // Both, because a flex basis alone loses to content and a width alone loses to
+    // `flex-shrink`. 118 is the reference build's narrowest of three, and
+    // `design/columns.test.ts` measures every key this product draws against it.
+    expect(declaration(key, "flex")).toBe("0 0 118px");
+    expect(declaration(key, "width")).toBe("118px");
+  });
+
+  it("is_a_definition_list_rather_than_a_row_with_a_label_in_a_tooltip", () => {
+    // The three facts in the approval sheet were bare spans whose labels lived only in a
+    // `title`. `docs/INDICATION.md` §5 records that nobody has checked whether the
+    // shipped webview opens a tooltip at all; a tooltip that is the only copy of a label
+    // is that bet with the approval's "where will this run" riding on it.
+    const sheet = SOURCES.find((s) => s.name === "components/ApprovalSheet.tsx")!;
+    expect(sheet.text).toMatch(/<dl className="fact-list"/);
+    expect(sheet.text).toMatch(/<dt>Working directory<\/dt>/);
+    expect(sheet.text).not.toMatch(/title="Working directory"/);
+  });
+});
+
+describe("the command echo", () => {
+  it("is_drawn_in_the_wells_material_and_never_in_the_chromes", () => {
+    const echo = rule(".command-echo");
+    const chrome = tokensIn(echo).filter(
+      (name) => name.startsWith("--tervin-") && !name.startsWith("--tervin-well"),
+    );
+    expect(
+      chrome,
+      `The command echo reads a chrome colour. A command quoted inside a card is terminal ` +
+        `text, so it is drawn on the material terminal text is drawn on — under Paper the ` +
+        `chrome's ink is near-black and its panels near-white, either of which on the well ` +
+        `is a slab nobody can read.`,
+    ).toEqual([]);
+    expect(declaration(echo, "background")).toBe("var(--tervin-well)");
+    expect(declaration(echo, "border")).toBe("1px solid var(--tervin-well-line)");
+    expect(declaration(echo, "border-radius")).toBe("var(--radius-panel)");
+  });
+
+  it("is_not_the_block_and_not_the_well", () => {
+    // The Block is a unit of scrollback with a prompt glyph, a state border and a meta
+    // line; the well is a live surface a program draws into. This is a quotation of one
+    // line, and spec 20.9 asks for exactly one way to show a command inside chrome.
+    expect(declaration(rule(".command-echo"), "border-left")).toBeNull();
+
+    // Three call sites, and the two added by spec 20.10.6 are why the component was
+    // worth naming. Both were `<pre>` slabs painting `--tervin-bg` — the *page* colour —
+    // inside a dialog card: under Graphite the card is a step lighter than the page and
+    // under Paper a step darker, so the same slab sank into the sheet under one chrome
+    // and floated on it under the other. Both hold machine text quoted back verbatim,
+    // which is what this component is, and each keeps only its own bound and its own
+    // wrapping at the call site.
+    // Counted per file rather than listed by file, which is a distinction a mutation
+    // found: dropping the class from *one* of Settings' two slabs left the file still on
+    // a list of names, so the assertion passed against a call site that had gone back to
+    // painting the page colour.
+    const users = SOURCES.flatMap((s) =>
+      [...s.text.matchAll(/className="command-echo/g)].map(() => s.name),
+    );
+    expect(users.sort()).toEqual([
+      "components/ContextInspector.tsx",
+      "components/SettingsPanel.tsx",
+      "components/SettingsPanel.tsx",
+    ]);
+  });
+});
+
+describe("teal as text", () => {
+  it("is_declared_in_one_component_rule_and_one_utility_and_nowhere_else", () => {
+    // Spec 20.8's accent discipline is a list of lines and fills. A rule that colours
+    // *text* with the accent and does not also draw a border in it is outside that list,
+    // so each one has to be here with the argument for it.
+    const asText = rules()
+      .filter((r) => declaration(r.body, "color") === "var(--tervin-accent)")
+      .filter((r) => !/border[a-z-]*color\s*:\s*var\(--tervin-accent\)/.test(r.body))
+      .map((r) => r.selector);
+    expect(
+      asText.sort(),
+      `A rule paints text in the accent. The product sanctions exactly one component for ` +
+        `that — the changed-file link, which is the only row that leaves the surface it is ` +
+        `drawn on — plus the anchor default and the tone utility. An exception nobody can ` +
+        `find is an exception everybody copies; see docs/COMPONENTS.md.`,
+    ).toEqual([".file-link", ".tone-teal", "a"]);
+  });
+
+  it("accounts_for_every_place_the_tone_utility_is_worn", () => {
+    const uses = SOURCES.flatMap((s) =>
+      [...s.text.matchAll(/tone-teal/g)].map((m) => at(s.name, s.text, m.index)),
+    );
+    // One, and it is a selection marker rather than a sentence: the ✓ against the agent
+    // profile in force. Same role as `.dot-teal` one class up, drawn as a glyph because
+    // it sits in a list where the other rows have nothing in that column.
+    expect(uses.map((u) => u.split(":")[0])).toEqual(["App.tsx"]);
+  });
+
+  it("gives_the_link_no_chrome_of_its_own", () => {
+    const link = rule(".file-link");
+    expect(declaration(link, "padding")).toBe("0");
+    expect(declaration(link, "border")).toBe("none");
+    expect(declaration(link, "background")).toBe("transparent");
+    expect(declaration(link, "color")).toBe("var(--tervin-accent)");
+    // Not underlined: a second horizontal line per row, twelve rows deep in a 330px
+    // column, stops it being scannable.
+    expect(declaration(link, "text-decoration")).toBeNull();
+    expect(declaration(rule(".file-link:hover"), "color")).toBe("var(--tervin-accent-hi)");
+  });
+});
+
+describe("the chrome swatch, the nav badge and the tab label", () => {
+  it("sizes_the_swatch_from_the_shell_rung_and_leaves_only_its_two_colours_at_the_call_site", () => {
+    const swatch = rule(".theme-swatch");
+    expect(declaration(swatch, "width")).toBe("var(--h-26)");
+    expect(declaration(swatch, "height")).toBe("var(--h-26)");
+    expect(declaration(swatch, "border-radius")).toBe("var(--radius-chip)");
+    // The gradient cannot live in the stylesheet: a running document carries one chrome's
+    // tokens and this control's job is to draw the other one. So the rule owns the
+    // geometry and the call site owns the two stops, read off the `ChromeTheme` object.
+    expect(declaration(swatch, "background")).toBeNull();
+    const settings = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
+    expect(settings.text).toMatch(/className="theme-swatch"/);
+    expect(settings.text).toMatch(/linear-gradient\(135deg, \$\{c\.tokens\.bg\}/);
+  });
+
+  it("draws_the_nav_badge_as_a_bare_count_with_no_border_and_no_fill", () => {
+    const badge = rule(".nav-badge");
+    expect(declaration(badge, "font-size")).toBe("var(--text-tag)");
+    expect(declaration(badge, "color")).toBe("var(--tervin-dim)");
+    expect(declaration(badge, "border")).toBeNull();
+    expect(declaration(badge, "background")).toBeNull();
+    // Tabular figures, because 1 and 2 must not move the label beside them as the count
+    // changes — the badge sits inside the button, before nothing and after the label.
+    expect(declaration(badge, "font-variant-numeric")).toBe("tabular-nums");
+    const app = SOURCES.find((s) => s.name === "App.tsx")!;
+    const badgeTag = openingTag(app.text, app.text.indexOf('className="nav-badge"'));
+    expect(badgeTag).not.toMatch(/chip/);
+  });
+
+  it("leaves_the_tab_label_with_no_chrome_on_any_of_the_four_sides_the_strip_can_sit_on", () => {
+    // Pinned as a component precisely because Paper Chrome's list has no tab entry, and
+    // without a claim saying so the next person builds a button. Styled inline rather
+    // than as a class, which is honest: there is no shared treatment to name, only the
+    // absence of one, so the absence is what is asserted.
+    const app = SOURCES.find((s) => s.name === "App.tsx")!;
+    const tag = openingTag(app.text, app.text.indexOf('role="tab"'));
+    expect(tag).toMatch(/background: "transparent"/);
+    expect(tag).toMatch(/fontFamily: "var\(--font-mono\)"/);
+    expect(tag).not.toMatch(/border(?!Bottom-)[A-Z]?[a-zA-Z]*:/);
+    expect(tag).not.toMatch(/borderRadius/);
+    // Selection is weight and colour, and it costs no layout: a monospaced face draws
+    // 600 on the same advance as 400, so the selected tab is exactly as wide as it was.
+    expect(tag).toMatch(/fontWeight: selected \? 600 : 400/);
+  });
+});
+
+/* ------------------------------------------------------- what spec 20.10.6 added */
+
+describe("the field's list, which is the frame a Settings row list sits in", () => {
+  it("owns_the_hairline_so_the_last_row_cannot_carry_one", () => {
+    const list = rule(".field-list");
+    // `--radius-sm` is `--radius-control` — a button's corner — and all six framed lists
+    // in Settings wrote it. This is a card of rows inside a dialog's `--radius-lg` card,
+    // which is the inner-card rung: the same correction 20.10.3 made on
+    // `.permission-card` and 20.10.5 made on the plan's raw slab.
+    expect(declaration(list, "border-radius")).toBe("var(--radius-md)");
+    expect(declaration(list, "border")).toBe("1px solid var(--tervin-line)");
+    expect(declaration(list, "overflow")).toBe("hidden");
+
+    // The half no call site can express. Thirteen lists drew this pattern and seven of
+    // them wrote the rule on each row, which leaves the last row of each with a hairline
+    // under it and nothing beneath — a line separating a row from the *field below*.
+    const ruled = rule(".field-list > *:not(:last-child)");
+    expect(declaration(ruled, "border-bottom")).toBe("1px solid var(--tervin-line)");
+
+    // And no call site writes it back. The scan is over `borderBottom` in the four files
+    // the Settings dialog is built from, because those are the ones that had it.
+    const dialog = SOURCES.filter((s) =>
+      /components\/(SettingsPanel|ThemeEditor|Triggers|ProjectInstructions)\.tsx/.test(s.name),
+    );
+    expect(dialog.length, "the Settings sources were not found").toBe(4);
+    const written = dialog.flatMap((s) =>
+      [...s.text.matchAll(/borderBottom:/g)].map((m) => at(s.name, s.text, m.index!)),
+    );
+    expect(
+      written,
+      `A row inside the Settings dialog writes its own hairline. \`.field-list\` owns it, ` +
+        `and the reason is the last row: a rule written per row cannot say "not the last".`,
+    ).toEqual([]);
+  });
+
+  it("keeps_a_second_frame_for_the_two_lists_that_are_read_as_a_block", () => {
+    // The alias table and the audit log. Both scroll, both are two columns read across
+    // and hundreds of rows read down, and nothing selects a row of either — so a rule
+    // every 21px is a grey field with text in it. `.palette-row`'s argument one
+    // component over: rules between rows fight the walk down them.
+    const log = rule(".field-log");
+    expect(declaration(log, "border-radius")).toBe("var(--radius-md)");
+    expect(declaration(log, "overflow")).toBe("auto");
+    expect(
+      rules().some((r) => r.selector.startsWith(".field-log") && /border-bottom/.test(r.body)),
+      "the log frame started ruling its rows, which is the other component",
+    ).toBe(false);
+    // It owns the inset instead, which is what both call sites wrote identically.
+    expect(declaration(rule(".field-log > .row"), "padding")).toBe("var(--sp-0) var(--sp-2)");
+
+    const settings = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
+    const users = [...settings.text.matchAll(/className="field-log"/g)];
+    expect(users.length, "the two dense lists are no longer the only ones").toBe(2);
+  });
+});
+
+describe("where a line written about a settings row starts", () => {
+  it("is_declared_as_the_sum_of_the_terms_that_produce_it", () => {
+    // The same claim `terminal-surfaces.test.ts` makes about `--block-detail-indent`,
+    // and it caught the same defect: both call sites wrote a literal 22 against a real
+    // edge of 14, so a runtime's note and a stored message's body sat eight pixels right
+    // of the name they belong to. A row here carries its inset on itself and the detail
+    // line is a sibling inside that padding box, so the terms are the status dot and the
+    // gap after it — read from the rules that declare them rather than from this file.
+    const root = rule(":root");
+    /** A length, with `var()` substituted and a `calc()` of additions summed. */
+    const px = (value: string): number => {
+      const expanded = value.replace(/var\((--[a-z0-9-]+)\)/g, (_, name: string) =>
+        declaration(root, name)!,
+      );
+      const terms = [...expanded.matchAll(/([\d.]+)px/g)].map((m) => Number(m[1]));
+      expect(terms.length, `${value} is not a length this reader understands`).toBeGreaterThan(0);
+      expect(expanded, `${value} subtracts, and this reader only adds`).not.toMatch(/[-*/]\s*\d/);
+      return terms.reduce((a, b) => a + b, 0);
+    };
+    const dot = px(declaration(rule(".dot"), "width")!);
+    const gap = px(declaration(rule(".row"), "gap")!);
+
+    expect(
+      px(declaration(root, "--field-detail-indent")!),
+      `--field-detail-indent must equal the status dot (${dot}) plus the gap after it ` +
+        `(${gap}). A copied number is a claim with a date on it that nobody writes down.`,
+    ).toBe(dot + gap);
+    // A `calc()` rather than the number it evaluates to, which is the half that keeps
+    // the sum true when one of the terms moves.
+    expect(declaration(root, "--field-detail-indent")).toMatch(/^calc\(/);
+
+    // Both readers take the token. The two rows led by a native radio deliberately do
+    // not — a radio's box is the user agent's and no declaration here can read it — and
+    // that is the one indent in the panel written as a number.
+    const settings = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
+    expect(
+      [...settings.text.matchAll(/paddingLeft: "var\(--field-detail-indent\)"/g)].length,
+    ).toBe(2);
+    expect(
+      [...settings.text.matchAll(/paddingLeft: (\d+)/g)].map((m) => m[1]),
+      "a settings detail line is indented by a bare number again",
+    ).toEqual([]);
+  });
+});
+
+describe("the stacked navigation, which is the second one in the product", () => {
+  it("moves_the_mark_to_the_leading_edge_and_changes_nothing_else", () => {
+    const stacked = rule(".nav-col > .nav-item");
+    // The bottom border is switched off rather than left at zero width, so the box stays
+    // exactly `--h-26` under `box-sizing: border-box`, and the 2px is reserved on every
+    // item for `.nav-item`'s own reason: a mark that appears from nothing shifts the
+    // label as the selection walks the rail.
+    expect(declaration(stacked, "border-bottom")).toBe("none");
+    expect(declaration(stacked, "border-left")).toBe("2px solid transparent");
+    expect(declaration(rule('.nav-col > .nav-item[aria-selected="true"]'), "border-left-color"))
+      .toBe("var(--tervin-accent)");
+
+    // No fill. The rail used to mark its current section with an inline
+    // `--tervin-raised`, which is Paper Chrome's `panel2` and under Paper is *darker*
+    // than the dialog card it sits on — so the current section sank while every other
+    // selected row in the product lifts.
+    expect(declaration(stacked, "background")).toBeNull();
+    const settings = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
+    const railTag = openingTag(settings.text, settings.text.indexOf('className="nav-item"'));
+    expect(railTag).not.toMatch(/style=/);
+    expect(railTag).toMatch(/aria-selected=/);
+  });
+});
+
+describe("the ANSI swatch, which two previews draw", () => {
+  it("is_one_size_with_one_corner_and_takes_the_wells_edge_rather_than_the_chromes", () => {
+    const swatch = rule(".ansi-swatch");
+    expect(declaration(swatch, "width")).toBe("12px");
+    expect(declaration(swatch, "height")).toBe("12px");
+    // 2 was never a rung — the radius scale starts at 4 — and spec 20.7's exit grep
+    // names both call sites as the product's only 2px corners.
+    expect(declaration(swatch, "border-radius")).toBe("var(--radius-chip)");
+    // The half that was a defect rather than drift: both strips are drawn *on the well*,
+    // and the editor's bordered its chips in `--tervin-line`, which under Paper is a
+    // near-white line ruled around every slot on a near-black background.
+    expect(declaration(swatch, "border")).toBe("1px solid var(--tervin-well-line)");
+
+    const users = SOURCES.filter((s) => /className="ansi-swatch/.test(s.text)).map((s) => s.name);
+    expect(users.sort()).toEqual([
+      "components/SettingsPanel.tsx",
+      "components/ThemeEditor.tsx",
+    ]);
+  });
+});
+
+describe("the two mono previews in Settings, which are one face on two materials", () => {
+  it("draws_the_terminal_specimen_on_the_well_and_the_interface_one_on_the_chrome", () => {
+    const settings = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
+    const block = (testId: string) => {
+      const at = settings.text.indexOf(`data-testid="${testId}"`);
+      expect(at, `${testId} is no longer drawn`).toBeGreaterThan(0);
+      return openingTag(settings.text, at);
+    };
+
+    // The terminal font specimen is a piece of the well sitting inside a chrome panel,
+    // so it takes the well's edge, the well's ink — and the well's corner. `--radius-sm`
+    // is `--radius-control`, a button's; `.command-echo` puts the same three
+    // declarations at `--radius-panel`, which is what the well itself is drawn at.
+    const specimen = block("terminal-font-preview");
+    expect(specimen).toMatch(/background: "var\(--tervin-well\)"/);
+    expect(specimen).toMatch(/border: "1px solid var\(--tervin-well-line\)"/);
+    expect(specimen).toMatch(/borderRadius: "var\(--radius-panel\)"/);
+
+    // Its neighbour previews Tervin's *own* monospaced text — a Block, a diff, a command
+    // line in the Deck — which is drawn on panels and not in the well. So it is chrome
+    // material at the inner-card rung, and the difference between the two is a claim
+    // about what each is showing rather than drift.
+    const ligatures = block("interface-ligature-preview");
+    expect(ligatures).toMatch(/border: "1px solid var\(--tervin-line\)"/);
+    expect(ligatures).toMatch(/borderRadius: "var\(--radius-md\)"/);
+    expect(ligatures).not.toMatch(/tervin-well/);
+  });
+});
+
+describe("the section title, which is the fourth type role", () => {
+  it("is_a_rule_rather_than_two_inline_declarations_and_sits_above_the_surface_title", () => {
+    const section = rule(".section-title");
+    expect(declaration(section, "font-size")).toBe("var(--text-section)");
+    expect(declaration(section, "font-weight")).toBe("600");
+    // No tracking, unlike `.title`: at 18 the size is already doing the work -0.01em
+    // does at 16, and a second adjustment would be a value nobody could see chosen.
+    expect(declaration(section, "letter-spacing")).toBeNull();
+
+    // Three call sites, and the alias they used to read is gone with them.
+    const users = SOURCES.filter((s) => /className="section-title"/.test(s.text)).map(
+      (s) => s.name,
+    );
+    expect(users.sort()).toEqual(["components/Onboarding.tsx", "components/SettingsPanel.tsx"]);
+    for (const source of SOURCES) {
+      expect(source.text, `${source.name} reads the deleted heading alias`).not.toMatch(
+        /--text-heading/,
+      );
+    }
+  });
+});
+
+describe("the one colour a component writes that is not a token", () => {
+  it("is_the_chrome_swatch_and_the_native_colour_inputs_own_fallback", () => {
+    // Spec 20.4's grep, as an assertion. A component that writes a colour literal is a
+    // component whose colour cannot move when a chrome does — so each one has to be here
+    // with the reason it is not a token.
+    //
+    // The chrome swatch is not in this list and is the exception the exit criterion
+    // names, because it writes no literal at all: its two stops are read off the
+    // `ChromeTheme` object, which is what lets it draw the chrome the running document
+    // has no tokens for. That is asserted three describes up.
+    // Over `components/` only, which is the scope spec 20.4's grep had: `design/` is
+    // where the colours legitimately live — `themes.ts` declares both chromes and the
+    // fifteen palettes, `contrast.ts` carries the two wells it measures against.
+    const literals = SOURCES.filter((s) => s.name.startsWith("components/")).flatMap((s) =>
+      [...s.text.matchAll(/#[0-9a-fA-F]{3,8}\b/g)].map((m) => ({
+        where: at(s.name, s.text, m.index!),
+        text: m[0],
+      })),
+    );
+    expect(
+      literals.map((l) => `${l.where.split(":")[0]} ${l.text}`),
+      `A component writes a colour literal. Every colour in this product comes from a ` +
+        `chrome or from a palette; a literal is one that cannot move when either does.`,
+      // The native `<input type="color">` only understands `#rrggbb` and has to be given
+      // something when the field holds a half-typed value. It is the control's own
+      // format and its own fallback rather than a design colour, and it is annotated at
+      // the call site.
+    ).toEqual(["components/ThemeEditor.tsx #000000"]);
+  });
+});
+
+describe("two things this pass found and did not build, recorded so they are not lost", () => {
+  it("records_that_the_switch_component_in_the_stylesheet_has_no_renderer", () => {
+    // `.toggle` is Paper Chrome's switch: a 17px track, a knob, `aria-checked`. Spec
+    // 20.8 enumerated its accent fill, 20.9 measured it against the height rungs, 20.11
+    // took the transition off its knob, and 20.12a covered its focus — and nothing in
+    // `ui/src` renders it. Every switch in the product is a native `<input
+    // type="checkbox">`: thirteen in Settings, five in Triggers, and one each in the
+    // status rail, Onboarding, a Thread's composer and a notebook.
+    //
+    // Not built here. Turning a checkbox into a `role="switch"` button changes the
+    // accessible control as well as the drawing, in six files, and Settings is only the
+    // largest of them — which makes it somebody's slice rather than a detail of this
+    // one. Recorded rather than deleted because three slices have deliberately shaped
+    // this rule and it is the component the brief names.
+    expect(rule(".toggle")).toMatch(/aria-checked|width|height/);
+    const rendered = SOURCES.filter((s) => /className="toggle"/.test(s.text));
+    expect(
+      rendered.map((s) => s.name),
+      `\`.toggle\` has a renderer now. That is the change this note was waiting for — ` +
+        `delete the note, and check that the other five files went with it.`,
+    ).toEqual([]);
+    const checkboxes = SOURCES.flatMap((s) =>
+      [...s.text.matchAll(/type="checkbox"/g)].map((m) => at(s.name, s.text, m.index!)),
+    );
+    expect(checkboxes.length, "the native checkboxes this would replace").toBeGreaterThan(10);
+  });
+
+  it("records_the_eight_call_sites_that_draw_a_pressed_control_inline", () => {
+    // The pair `Choice` replaced inside Settings — an accent border and an accent label
+    // on a `.btn` that is one of several — is written inline at eight more call sites in
+    // seven other files. A `.btn[aria-pressed="true"]` rule would collapse all nine and
+    // would be wrong: two of the ten `.btn` in the product carrying `aria-pressed` are
+    // toggles whose *label* changes between states, and spec 20.9's rule is that a state
+    // reads as a word. Giving those an outline as well is a second mark for a state the
+    // label already carries.
+    //
+    // So the distinction is real and the sweep is not this slice's: those seven files
+    // belong to zones 1, 4 and 5 and to three other surfaces. The list is here so the
+    // next pass finds it rather than rediscovering it.
+    // Read as whole opening tags rather than as two greps, because the claim is about a
+    // control that carries *both* — the accent pair on its own is a selected card or a
+    // matched row, and `aria-pressed` on its own is one of the two label-carrying
+    // toggles this note exists to distinguish.
+    const inline = SOURCES.flatMap((s) =>
+      [...s.text.matchAll(/aria-pressed=/g)]
+        .map((m) => ({ where: at(s.name, s.text, m.index!), tag: openingTag(s.text, m.index!) }))
+        .filter(({ tag }) => /borderColor:[^,}]*var\(--tervin-accent\)/.test(tag))
+        .map(({ where }) => where),
+    );
+    expect(
+      inline.map((i) => i.split(":")[0]).sort(),
+      `The set of call sites drawing a pressed control inline changed. Nine of Settings' ` +
+        `own rows used to be on this list and are \`Choice\` now, which is the one entry ` +
+        `here that is a component rather than a copy — a new name beside it is a surface ` +
+        `that reached for the pattern instead.`,
+    ).toEqual([
+      "App.tsx",
+      "components/CommandHistory.tsx",
+      "components/HistorySurface.tsx",
+      "components/HistorySurface.tsx",
+      "components/Onboarding.tsx",
+      "components/PromptHistory.tsx",
+      "components/SearchOverlay.tsx",
+      // `Choice`, the component the other eight are copies of.
+      "components/SettingsPanel.tsx",
+      "components/UniversalSearch.tsx",
+    ]);
+
+    // And the two that carry `aria-pressed` and deliberately draw no outline, named so
+    // the distinction is on the record rather than inferred from an absence.
+    const wordy = SOURCES.flatMap((s) =>
+      [...s.text.matchAll(/aria-pressed=/g)]
+        .map((m) => ({ where: at(s.name, s.text, m.index!), tag: openingTag(s.text, m.index!) }))
+        .filter(({ tag }) => /className="btn/.test(tag))
+        .filter(({ tag }) => !/borderColor:[^,}]*var\(--tervin-accent\)/.test(tag))
+        .map(({ where }) => where.split(":")[0]),
+    );
+    expect(
+      wordy.sort(),
+      `A pressed \`.btn\` draws no accent outline. Two do, on purpose — their label is ` +
+        `the state ("Pin"/"Unpin", "show inspector"/"hide inspector") — and a third is a ` +
+        `control that says what it is doing twice or not at all.`,
+    ).toEqual(["App.tsx", "components/ContextInspector.tsx"]);
+  });
+});

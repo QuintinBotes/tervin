@@ -22,6 +22,11 @@
  *     retention setting say they were not read, rather than drawing an empty state: a
  *     claim about a gate, a claim about an append-only record and a control that
  *     vanishes, none of which a failed read is evidence for.
+ *  5. §6 — a Block whose output carried compiler warnings says so. `warning_count` was
+ *     parsed, stored and returned by `blocks_query` beside `error_count`, and only the
+ *     errors were ever drawn: a build that ended 0 with twelve warnings in it rendered
+ *     identically to a clean one. Added by 20.1's re-run of the sweep against thirteen
+ *     specs of newer code.
  *
  * §5's other row — the pane menu's dim Copy item — is in `terminal-select.dom.test.tsx`,
  * beside the rest of that menu's coverage and the real xterm buffer it needs.
@@ -31,6 +36,8 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
@@ -39,6 +46,7 @@ import { ApprovalSheet } from "./ApprovalSheet";
 import { ContextInspector } from "./ContextInspector";
 import { SettingsPanel } from "./SettingsPanel";
 import { PromptHistory } from "./PromptHistory";
+import { BlocksPanel } from "./BlocksPanel";
 import { runAction } from "../App";
 
 const THREAD = "thr_ind";
@@ -110,6 +118,35 @@ function pendingRequest(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRe
   };
 }
 
+/** One finished command in the shape `blocks_query` returns. */
+function block(over: Partial<api.BlockSummary> = {}): api.BlockSummary {
+  return {
+    id: "blk_ind",
+    pane_id: "pane_ind",
+    thread_id: null,
+    command: "cargo build",
+    cwd: "/tmp/project",
+    host: "local",
+    project: "project",
+    started_at: "2026-08-15T09:41:00Z",
+    duration_ms: 4200,
+    exit_code: 0,
+    status: "succeeded",
+    bookmarked: false,
+    tags: [],
+    note: null,
+    output_total: 2048,
+    output_truncated: false,
+    git_branch: "v1",
+    error_count: 0,
+    warning_count: 0,
+    tests: null,
+    ports: [],
+    preview: "Finished dev [unoptimized + debuginfo] target(s)",
+    ...over,
+  };
+}
+
 /**
  * A promise a test resolves by hand.
  *
@@ -150,6 +187,10 @@ beforeEach(() => {
     stagedAttachments: [],
     queuedPrompts: {},
     settingsOpen: true,
+    // Blocks are a SQLite query and the running set is the live registry; both are
+    // cleared here so a Block left by an earlier test cannot be read as this one's.
+    blocks: [],
+    runningBlocks: {},
   });
 });
 
@@ -525,5 +566,161 @@ describe("agent history retention", () => {
     await waitFor(() => expect(view.getByRole("button", { name: "30d" })).not.toBeNull());
     expect(view.queryByTestId("history-retention-unread")).toBeNull();
     expect(view.getByRole("button", { name: "30d" }).getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+describe("what a finished command said about itself", () => {
+  it("a_block_whose_output_carried_warnings_says_so_rather_than_looking_clean", () => {
+    // `block-engine` counts errors and warnings out of the same parse, stores both, and
+    // `blocks_query` returns both. The row drew the errors and had never drawn the
+    // warnings — so this Block, which exited 0 with twelve compiler warnings in it, was
+    // pixel-for-pixel a clean one.
+    useWorkspace.setState({
+      blocks: [
+        block({
+          id: "blk_warned",
+          command: "cargo build",
+          exit_code: 0,
+          status: "succeeded",
+          error_count: 0,
+          warning_count: 12,
+        }),
+      ],
+    });
+
+    const view = render(<BlocksPanel />);
+
+    // The count, not a word standing in for it: "23 passed, 1 failed", never "Almost
+    // there!". Twelve is a different fact from one and the row says which.
+    expect(view.getByTestId("block-warnings").textContent).toBe("12 warnings");
+    // Amber and never red. The exit code beside this already says the command
+    // succeeded, and a red chip on a Block that worked is the interface contradicting
+    // the shell.
+    expect(view.getByTestId("block-warnings").className).toContain("tone-amber");
+    expect(view.queryByTestId("block-errors")).toBeNull();
+  });
+
+  it("errors_and_warnings_are_two_chips_rather_than_one_total", () => {
+    // Folding them together would be Tervin summarising a severity the compiler was
+    // explicit about, and "14 problems" is the one thing neither number means.
+    useWorkspace.setState({
+      blocks: [
+        block({
+          id: "blk_both",
+          command: "cargo test",
+          exit_code: 101,
+          status: "failed",
+          error_count: 2,
+          warning_count: 12,
+        }),
+      ],
+    });
+
+    const view = render(<BlocksPanel />);
+
+    expect(view.getByTestId("block-errors").textContent).toBe("2 errors");
+    expect(view.getByTestId("block-warnings").textContent).toBe("12 warnings");
+  });
+
+  it("a_block_with_no_diagnostics_draws_neither_chip", () => {
+    // "0 warnings" on every row is a column rather than an answer, and it would claim
+    // that a parse Tervin ran over regex-matched output is exhaustive.
+    useWorkspace.setState({
+      blocks: [block({ id: "blk_clean", error_count: 0, warning_count: 0 })],
+    });
+
+    const view = render(<BlocksPanel />);
+
+    expect(view.queryByTestId("block-warnings")).toBeNull();
+    expect(view.queryByTestId("block-errors")).toBeNull();
+  });
+
+  it("a_block_with_a_single_warning_does_not_say_1_warnings", () => {
+    // The copy rule, and the reason a change about warnings touched the errors chip:
+    // that chip read "1 errors", and a new chip beside it could only copy that or
+    // disagree with its neighbour on one row.
+    useWorkspace.setState({
+      blocks: [
+        block({ id: "blk_one", error_count: 1, warning_count: 1, status: "failed" }),
+      ],
+    });
+
+    const view = render(<BlocksPanel />);
+
+    expect(view.getByTestId("block-warnings").textContent).toBe("1 warning");
+    expect(view.getByTestId("block-errors").textContent).toBe("1 error");
+  });
+});
+
+/**
+ * §5 claims to list *every* disabled control, so the count is asserted rather than
+ * written down.
+ *
+ * The document says of this number and the store-action count that they are "kept
+ * current rather than left as a snapshot, because §2 and §5 each claim to list *all* of
+ * what they count and a table that has quietly stopped being complete is worse than one
+ * that says so". That was a promise with nothing behind it, and it broke: spec 20.4 added
+ * two `disabled={…}` sites to `SettingsPanel.tsx` — the chrome pair and the `Choice`
+ * primitive they go through — and the table went on saying 37 and "All 37 are below"
+ * while the tree held 39. Neither new control was silent, so nothing looked wrong; the
+ * inventory had simply stopped being one.
+ *
+ * The grep is the document's own, from §1, run against the tree rather than paraphrased.
+ */
+describe("the disabled-control inventory", () => {
+  // Walked up from the working directory rather than taken from `import.meta.url`: this
+  // file runs in jsdom, where the module url is the dev server's
+  // `http://…/src/components/` and its pathname is not a path on disk. The walk is
+  // because the suite is run from both the repository root and `ui/`, and a fixed number
+  // of `..` is right for one of those and silently wrong for the other.
+  const REPO = (() => {
+    let dir = process.cwd();
+    for (let up = 0; up < 6; up += 1) {
+      if (existsSync(join(dir, "docs", "INDICATION.md"))) return dir;
+      dir = dirname(dir);
+    }
+    throw new Error(`no repository root above ${process.cwd()}`);
+  })();
+  const COMPONENTS = join(REPO, "ui", "src", "components");
+  const INDICATION = join(REPO, "docs", "INDICATION.md");
+
+  /** Every `disabled={…}` site the document's §1 grep would return, `file:line`. */
+  function disabledSites(): string[] {
+    const sites: string[] = [];
+    for (const name of readdirSync(COMPONENTS).sort()) {
+      if (!name.endsWith(".tsx") || name.includes(".test.")) continue;
+      const lines = readFileSync(join(COMPONENTS, name), "utf8").split("\n");
+      lines.forEach((line, i) => {
+        if (line.includes("disabled={")) sites.push(`${name}:${i + 1}`);
+      });
+    }
+    return sites;
+  }
+
+  it("has_a_row_in_the_document_for_every_disabled_control_in_the_tree", () => {
+    const doc = readFileSync(INDICATION, "utf8");
+    const sites = disabledSites();
+
+    // Every place the number is printed: the summary in §1, §5's own restatement, and
+    // §5's "All N are below", which is the sentence that actually claims completeness.
+    const stated = [...doc.matchAll(/(\d+) `disabled=\{…\}` expressions/g)].map((m) =>
+      Number(m[1]),
+    );
+    const all = [...doc.matchAll(/All (\d+) are below/g)].map((m) => Number(m[1]));
+
+    // Each pattern is required to match, for the reason `design-doc.test.ts` gives about
+    // its own: a reword that puts the claim out of reach would otherwise pass silently,
+    // and a scan that reads nothing and reports nothing is the failure being fixed.
+    expect(stated.length, "§1 and §5 no longer print a `disabled={…}` count").toBeGreaterThan(1);
+    expect(all, "§5 no longer claims to list all of them").toHaveLength(1);
+
+    const printed = [...stated, ...all];
+    expect(
+      printed,
+      `docs/INDICATION.md §5 claims to list every disabled control. The tree has ` +
+        `${sites.length}:\n  ${sites.join("\n  ")}\nUpdate the counts and add a row ` +
+        `saying how the new one says it is dim, or the table is an inventory that has ` +
+        `stopped inventorying.`,
+    ).toEqual(printed.map(() => sites.length));
   });
 });

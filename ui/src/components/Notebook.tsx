@@ -491,10 +491,10 @@ function ListView({
     <>
       <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
         {list.notebooks.length === 0 && list.problems.length === 0 && (
-          <div className="empty">
-            This project has no notebooks. One is a markdown file in{" "}
-            <code>.tervin/notebooks/</code> committed to the repository: prose, and command
-            cells that run one at a time.
+          <div className="empty" data-testid="notebooks-empty">
+            This project has no notebooks. <strong>New notebook</strong> below writes one:
+            a markdown file in <code>.tervin/notebooks/</code>, committed to the
+            repository, holding prose and command cells that run one at a time.
           </div>
         )}
 
@@ -512,7 +512,7 @@ function ListView({
                 onOpen(notebook.path);
               }
             }}
-            style={{ gap: 2, padding: "var(--sp-2) var(--sp-4)", cursor: "pointer" }}
+            style={{ gap: "var(--sp-0)", padding: "var(--sp-2) var(--sp-4)", cursor: "pointer" }}
           >
             <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
               <span className="truncate" style={{ minWidth: "12rem" }} title={notebook.name}>
@@ -540,7 +540,7 @@ function ListView({
             key={problem.path}
             data-testid="notebook-problem"
             className="col"
-            style={{ gap: 2, padding: "var(--sp-2) var(--sp-4)" }}
+            style={{ gap: "var(--sp-0)", padding: "var(--sp-2) var(--sp-4)" }}
           >
             <span className="truncate">{problem.path}</span>
             <span className="meta selectable" style={{ textWrap: "pretty" }}>
@@ -680,8 +680,9 @@ function ReadView({
         )}
 
         {open.segments.length === 0 && (
-          <div className="empty">
-            This notebook is empty. Edit it to add prose and command cells.
+          <div className="empty" data-testid="notebook-empty">
+            This notebook is empty. <strong>Edit</strong> below adds prose and command
+            cells; a cell is one command, run one at a time.
           </div>
         )}
 
@@ -883,7 +884,7 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
       <div
         className="col"
         data-testid="notebook-run-unresolved"
-        style={{ gap: 2, textWrap: "pretty" }}
+        style={{ gap: "var(--sp-0)", textWrap: "pretty" }}
       >
         <span className="meta">
           Recorded here: {evidence.status ?? "ran"}
@@ -906,7 +907,7 @@ function Evidence({ evidence }: { evidence: api.NotebookRunEvidence }) {
   }
 
   return (
-    <div className="col" data-testid="notebook-run-block" style={{ gap: 2 }}>
+    <div className="col" data-testid="notebook-run-block" style={{ gap: "var(--sp-0)" }}>
       <span className="meta">
         {evidence.status}
         {evidence.exit_code === null ? "" : ` · exit ${evidence.exit_code}`} ·{" "}

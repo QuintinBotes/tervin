@@ -983,14 +983,12 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
 
   return (
     <div
+      className="overlay-scrim"
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
       onClick={() => s.setPalette(false)}
       style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb, var(--tervin-bg) 60%, transparent)",
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-start",
@@ -1000,15 +998,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="col"
-        style={{
-          width: "min(680px, 92vw)",
-          background: "var(--tervin-raised)",
-          border: "1px solid var(--tervin-line)",
-          borderRadius: "var(--radius-lg)",
-          overflow: "hidden",
-          maxHeight: "70vh",
-        }}
+        className="overlay-surface col"
+        style={{ width: "min(680px, 92vw)", maxHeight: "70vh" }}
       >
         <input
           ref={inputRef}
@@ -1040,6 +1031,9 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
             borderBottom: "1px solid var(--tervin-line)",
             borderRadius: 0,
             padding: "var(--sp-3) var(--sp-4)",
+            // The surface title's size and not the `.title` role, which also carries 600:
+            // this line holds what the user is typing, and a query set in semibold is
+            // the interface claiming somebody else's text as its own heading.
             fontSize: "var(--text-title)",
             background: "transparent",
           }}
@@ -1069,21 +1063,20 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
             </div>
           ) : (
             results.map((entry, i) => (
+              // `.palette-row`, which is spec 20.9's fourth row geometry and not
+              // `.list-row` with overrides: 8/14 padding, no hairline under it, no 2px
+              // accent border, and its selection is the fill alone. The reasoning is at
+              // the rule in `base.css`; the part that belongs here is that hover and
+              // selection are one state in this control, because `onMouseEnter` moves
+              // the index — a hovered row *is* the row Return runs, so it must not be
+              // possible for the two to look different.
               <button
                 key={entry.id}
                 data-testid="palette-result"
+                aria-selected={i === index}
                 onMouseEnter={() => setIndex(i)}
                 onClick={runSelected}
-                className="row"
-                style={{
-                  width: "100%",
-                  padding: "var(--sp-2) var(--sp-4)",
-                  gap: "var(--sp-2)",
-                  background: i === index ? "var(--tervin-panel)" : "transparent",
-                  borderLeft:
-                    i === index ? "2px solid var(--tervin-accent)" : "2px solid transparent",
-                  textAlign: "left",
-                }}
+                className="palette-row"
               >
                 <span className="meta" style={{ width: CATEGORY_COLUMN, flex: "none" }}>
                   {entry.category}

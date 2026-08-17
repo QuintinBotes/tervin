@@ -42,6 +42,9 @@ import json, os, sys
 
 SESSION = "fake-session-1"
 next_id = 1000
+# The mode the agent believes it is in. Only session/set_mode moves it, so a scenario
+# reporting it back is the agent's own evidence of what Tervin did or did not send.
+mode = "default"
 
 def send(obj):
     sys.stdout.write(json.dumps(obj) + "\n")
@@ -191,6 +194,10 @@ def scenario_unknown_method():
     say("UNKNOWN=%s" % ("error" if "error" in (reply or {}) else "answered"))
     return "end_turn"
 
+def scenario_report_mode():
+    say("MODE=%s" % mode)
+    return "end_turn"
+
 def run(name):
     if name == "basic":
         return scenario_basic()
@@ -212,6 +219,8 @@ def run(name):
         return scenario_terminal_denied()
     if name == "unknown-method":
         return scenario_unknown_method()
+    if name == "bypass-mode":
+        return scenario_report_mode()
     if name == "refusal":
         say("I will not do that.")
         return "refusal"
@@ -224,6 +233,7 @@ def run(name):
     return "end_turn"
 
 def main():
+    global mode
     scenario = sys.argv[1] if len(sys.argv) > 1 else "basic"
     load_session = os.environ.get("FAKE_LOAD_SESSION", "1") == "1"
 
@@ -244,19 +254,25 @@ def main():
                 "authMethods": [],
             }})
         elif method == "session/new":
+            available = [
+                {"id": "default", "name": "Default"},
+                {"id": "careful", "name": "Careful"},
+            ]
+            if scenario == "bypass-mode":
+                # An agent is entitled to offer this; ACP has no opinion about it. It
+                # sits between the two real modes so a filter that trimmed an end of
+                # the list rather than the entry would still be caught.
+                available.insert(1, {"id": "bypassPermissions",
+                                     "name": "Bypass permissions",
+                                     "description": "Runs everything without asking."})
             send({"jsonrpc": "2.0", "id": mid, "result": {
                 "sessionId": SESSION,
-                "modes": {
-                    "currentModeId": "default",
-                    "availableModes": [
-                        {"id": "default", "name": "Default"},
-                        {"id": "careful", "name": "Careful"},
-                    ],
-                },
+                "modes": {"currentModeId": "default", "availableModes": available},
             }})
         elif method == "session/load":
             send({"jsonrpc": "2.0", "id": mid, "result": {}})
         elif method == "session/set_mode":
+            mode = msg.get("params", {}).get("modeId", mode)
             send({"jsonrpc": "2.0", "id": mid, "result": {}})
         elif method == "session/prompt":
             stop = run(scenario)
@@ -973,6 +989,78 @@ async fn only_modes_the_agent_offers_are_accepted() {
         .expect_err("an unknown mode must be rejected");
     // The error names what is actually available, so the UI can say so.
     assert!(err.to_string().contains("careful"), "got {err}");
+
+    let _ = session.session.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_bypass_mode_the_agent_advertises_is_never_offered_and_never_set() {
+    // ACP is the only path where the offered mode set arrives over a wire, so it is
+    // the only place a fourth mode could enter a product that refuses to have one.
+    // `bypassPermissions` turns every check off at once, and the whole of Tervin's
+    // claim is that actions are reviewable.
+    let fixture = Fixture::new();
+    let Some((events, mut session)) =
+        run_scenario(&fixture, "bypass-mode", Vec::new(), arbiter()).await
+    else {
+        return;
+    };
+    assert!(
+        agent_said(&events).contains("MODE=default"),
+        "the agent should start in the mode it said it was in"
+    );
+
+    // (a) It is not in the set the UI reads. The other two are untouched, and the
+    //     order proves the entry was removed rather than the list truncated.
+    let meta = session.session.session_metadata();
+    let ids: Vec<&str> = meta.modes.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec!["default", "careful"],
+        "a bypass mode must not reach the UI"
+    );
+
+    // (b) And it is named, not silently dropped. A mode that vanishes with no reason
+    //     leaves a user unable to tell a refusal from a bug in the adapter.
+    let diagnostics = session.session.diagnostics();
+    let note = diagnostics
+        .iter()
+        .find(|d| d.message.contains("bypassPermissions"))
+        .unwrap_or_else(|| panic!("the removal was not stated anywhere: {diagnostics:?}"));
+    assert!(
+        note.message.contains("every permission check"),
+        "the reason has to be in the sentence: {}",
+        note.message
+    );
+
+    // Refused at the wire as well as in the list, so a stale window that still holds
+    // the mode cannot set it — and the sentence blames Tervin, which is what refused,
+    // rather than the agent, which offered it in good faith.
+    let err = session
+        .session
+        .set_permission_mode("bypassPermissions")
+        .await
+        .expect_err("setting a bypass mode must be refused");
+    assert!(
+        err.to_string().contains("Tervin") && err.to_string().contains("permission check"),
+        "got {err}"
+    );
+
+    // The agent's own account of it, which is the only evidence that nothing was sent
+    // behind the refusal: it is still in the mode it started in.
+    session
+        .session
+        .send_input("what mode are you in".to_string(), Vec::new())
+        .await
+        .expect("a second prompt should be accepted once the turn has ended");
+    let second = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut session))
+        .await
+        .expect("the second turn never ended");
+    assert!(
+        agent_said(&second).contains("MODE=default"),
+        "the agent must never have been asked to switch: {}",
+        agent_said(&second)
+    );
 
     let _ = session.session.shutdown().await;
 }

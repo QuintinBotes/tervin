@@ -75,31 +75,17 @@ export function WorkspaceDirectory() {
 
   return (
     <div
+      className="overlay-scrim"
       role="dialog"
       aria-modal="true"
       aria-label="Project directory"
       onClick={close}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb, var(--tervin-bg) 70%, transparent)",
-        display: "grid",
-        placeItems: "start center",
-        paddingTop: "12vh",
-        zIndex: 160,
-      }}
+      style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="col"
-        style={{
-          width: "min(760px, 94vw)",
-          maxHeight: "72vh",
-          background: "var(--tervin-panel)",
-          border: "1px solid var(--tervin-line)",
-          borderRadius: "var(--radius-lg)",
-          overflow: "hidden",
-        }}
+        className="overlay-surface col"
+        style={{ width: "min(760px, 94vw)", maxHeight: "72vh" }}
       >
         <div className="panel-header">
           <span className="label">Project directory</span>
@@ -121,8 +107,15 @@ export function WorkspaceDirectory() {
               configurations that everyone working on the repository gets.
             </div>
           ) : dir.entries.length === 0 && dir.problems.length === 0 ? (
-            <div className="empty">
-              This project has a .tervin/ directory and nothing in it yet.
+            // The one empty state in this panel with something to point at. `.tervin/`
+            // exists and holds nothing, so the sentence names what goes in it and where
+            // each kind is written from — which is the difference between a directory
+            // nobody has filled and one Tervin cannot read.
+            <div className="empty" data-testid="workspace-dir-empty">
+              This project has a .tervin/ directory and nothing in it yet. Workflows and
+              triggers are files you commit to it; notebooks are written by{" "}
+              <strong>New notebook</strong> on the Notebooks panel. Tervin reads this
+              directory and never writes it.
             </div>
           ) : (
             <>
@@ -142,7 +135,7 @@ export function WorkspaceDirectory() {
                   key={problem.id}
                   data-testid="workspace-dir-trigger-problem"
                   className="col"
-                  style={{ gap: 2, padding: "var(--sp-2) var(--sp-6)" }}
+                  style={{ gap: "var(--sp-0)", padding: "var(--sp-2) var(--sp-6)" }}
                 >
                   <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
                     <span className="truncate" style={{ minWidth: "12rem" }}>
@@ -188,7 +181,7 @@ function Entry({ entry, enabled }: { entry: api.WorkspaceEntry; enabled: boolean
     <div
       data-testid="workspace-dir-entry"
       className="col"
-      style={{ gap: 2, padding: "var(--sp-2) var(--sp-6)" }}
+      style={{ gap: "var(--sp-0)", padding: "var(--sp-2) var(--sp-6)" }}
     >
       <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
         <span className="truncate" style={{ minWidth: "12rem" }} title={entry.name}>
@@ -254,7 +247,7 @@ function TriggerRow({
     <div
       data-testid="workspace-dir-trigger"
       className="col"
-      style={{ gap: 2, paddingLeft: "var(--sp-2)" }}
+      style={{ gap: "var(--sp-0)", paddingLeft: "var(--sp-2)" }}
     >
       <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
         <span className="meta truncate" style={{ minWidth: "8rem", maxWidth: "8rem" }}>
@@ -436,7 +429,7 @@ function Problem({ problem }: { problem: api.WorkspaceProblem }) {
     <div
       data-testid="workspace-dir-problem"
       className="col"
-      style={{ gap: 2, padding: "var(--sp-2) var(--sp-6)" }}
+      style={{ gap: "var(--sp-0)", padding: "var(--sp-2) var(--sp-6)" }}
     >
       <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
         <span className="truncate" style={{ minWidth: "12rem" }} title={problem.path}>

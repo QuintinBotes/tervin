@@ -22,7 +22,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { THEMES } from "../design/themes";
+import { PALETTES } from "../design/themes";
 
 const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
 
@@ -258,7 +258,7 @@ describe("what the documentation says ships", () => {
       for (const [, count] of plain.matchAll(/\b(?:all|the)\s+([\w]+)\s+themes\b/gi)) {
         const value = WORDS.get(count!.toLowerCase()) ?? Number(count);
         if (Number.isNaN(value)) continue;
-        if (value !== THEMES.length) stated.push(`${file}: "${count} themes"`);
+        if (value !== PALETTES.length) stated.push(`${file}: "${count} themes"`);
       }
     }
 

@@ -30,6 +30,7 @@ import { useCallback, useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { isMarkdownPath } from "./MarkdownView";
+import { Shortcut } from "./Shortcut";
 import { writeToPane } from "./TerminalPane";
 
 interface Node {
@@ -143,13 +144,20 @@ export function FileExplorer() {
 
       <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
         {loading.has(ROOT) && rows.length === 0 ? (
-          <div className="meta" style={{ padding: "var(--sp-4) var(--sp-6)" }}>
+          <div className="meta" style={{ padding: "var(--sp-5) var(--sp-6)" }}>
             Reading…
           </div>
         ) : rows.length === 0 ? (
           <div className="empty">
-            Nothing here.
-            {!showHidden && " This directory may contain only dot-files."}
+            Nothing here.{" "}
+            {!showHidden && (
+              <>
+                This directory may hold only dot-files, and <strong>Dotfiles</strong>{" "}
+                above lists them.{" "}
+              </>
+            )}
+            <Shortcut action="pane.new" otherwise="New pane in the command palette" />{" "}
+            opens a shell to put something in it.
           </div>
         ) : (
           rows.map(({ entry, depth }) => (
@@ -171,11 +179,18 @@ export function FileExplorer() {
               style={{
                 // Indent by depth, with the disclosure column reserved so names line up
                 // whether or not a row has one.
-                paddingLeft: 8 + depth * 13,
+                //
+                // The root row starts at the panel inset less the 2px `.list-row`
+                // reserves on its left for the selection marker — a border sits outside
+                // the padding box, so the subtraction is what puts a top-level name
+                // under the `Files` label in the header rather than two pixels right of
+                // it. Same arithmetic as `.block-line`, and each level in is one more
+                // panel inset.
+                paddingLeft: `calc(var(--sp-6) - 2px + ${depth} * var(--sp-6))`,
                 cursor: "pointer",
-                gap: 5,
-                background:
-                  selected === entry.path ? "var(--tervin-block-hover)" : undefined,
+                // `.list-row`'s own 12 is the gap between a control and its label; a
+                // disclosure triangle and the name it opens are one thing.
+                gap: "var(--sp-2)",
               }}
             >
               <span
@@ -236,7 +251,8 @@ export function FileExplorer() {
         className="meta"
         style={{
           flex: "none",
-          padding: "var(--sp-2) var(--sp-3)",
+          // The panel inset, so the sentence starts under the names above it.
+          padding: "var(--sp-3) var(--sp-6)",
           borderTop: "1px solid var(--tervin-line)",
           textWrap: "pretty",
         }}

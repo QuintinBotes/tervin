@@ -133,13 +133,13 @@ export function Triggers() {
 
   if (unavailable) {
     return (
-      <div className="empty" data-testid="trigger-unavailable">
+      <div className="empty-row" data-testid="trigger-unavailable">
         Your triggers could not be read: {unavailable}
       </div>
     );
   }
   if (!set) {
-    return <div className="empty">Reading your triggers…</div>;
+    return <div className="empty-row">Reading your triggers…</div>;
   }
 
   // Bound once the answer is in hand, so the handlers below read the caps rather than
@@ -269,16 +269,16 @@ export function Triggers() {
           </div>
         )}
 
-        <div
-          style={{
-            border: "1px solid var(--tervin-line)",
-            borderRadius: "var(--radius-sm)",
-          }}
-        >
+        {/* `.field-list`, the same frame every other list in the Settings dialog takes:
+            this section renders inside that panel, and spec 20.10.6 swept the other
+            twelve. The rule owns the hairline between rows, so the last trigger no
+            longer carries one under it with nothing beneath. */}
+        <div className="field-list">
           {draft.length === 0 ? (
-            <div className="empty">
-              You have no triggers. Adding one below writes a pattern and nothing else:
-              nothing runs and nothing is sent until an action asks for it.
+            <div className="empty-row" data-testid="triggers-own-empty">
+              You have no triggers. <strong>Add a trigger</strong> below writes a pattern
+              and nothing else: nothing runs and nothing is sent until an action asks for
+              it.
             </div>
           ) : (
             draft.map((trigger) => (
@@ -367,11 +367,7 @@ function TriggerRow({
     <div
       className="col"
       data-testid={`trigger-row-${trigger.id}`}
-      style={{
-        gap: 2,
-        padding: "var(--sp-2)",
-        borderBottom: "1px solid var(--tervin-line)",
-      }}
+      style={{ gap: "var(--sp-0)", padding: "var(--sp-2)" }}
     >
       <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
         <input
@@ -495,7 +491,7 @@ function TriggerEditor({
       label={`Editing “${trigger.name}”`}
       hint="Nothing here is in force until the set is saved."
     >
-      <label className="col" style={{ gap: 2 }}>
+      <label className="col" style={{ gap: "var(--sp-0)" }}>
         <span className="meta">Name</span>
         <input
           value={trigger.name}
@@ -505,7 +501,7 @@ function TriggerEditor({
         />
       </label>
 
-      <label className="col" style={{ gap: 2 }}>
+      <label className="col" style={{ gap: "var(--sp-0)" }}>
         <span className="meta">
           Pattern — matched against one line at a time with escape sequences already off,
           so <code className="mono">^</code> and <code className="mono">$</code> are the
@@ -531,7 +527,7 @@ function TriggerEditor({
         </div>
       )}
 
-      <label className="col" style={{ gap: 2 }}>
+      <label className="col" style={{ gap: "var(--sp-0)" }}>
         <span className="meta">
           Sample output — paste what a pane printed. Nothing is attached to anything: the
           pattern is compiled and this text is scanned by the engine a pane runs, with no
@@ -558,7 +554,7 @@ function TriggerEditor({
           by accident.
         </span>
 
-        <div className="col" style={{ gap: 2 }}>
+        <div className="col" style={{ gap: "var(--sp-0)" }}>
           <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
             <input
               type="checkbox"
@@ -576,7 +572,7 @@ function TriggerEditor({
           </span>
         </div>
 
-        <div className="col" style={{ gap: 2 }}>
+        <div className="col" style={{ gap: "var(--sp-0)" }}>
           <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
             <input
               type="checkbox"
@@ -599,7 +595,7 @@ function TriggerEditor({
           )}
         </div>
 
-        <div className="col" style={{ gap: 2 }}>
+        <div className="col" style={{ gap: "var(--sp-0)" }}>
           <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
             <input
               type="checkbox"
@@ -631,7 +627,7 @@ function TriggerEditor({
           )}
         </div>
 
-        <div className="col" style={{ gap: 2 }}>
+        <div className="col" style={{ gap: "var(--sp-0)" }}>
           <label className="row" style={{ gap: "var(--sp-2)", cursor: "pointer" }}>
             <input
               type="checkbox"
@@ -687,7 +683,7 @@ function TriggerEditor({
         </div>
 
         {kept.length > 0 && (
-          <div className="col" style={{ gap: 2 }} data-testid="trigger-actions-not-offered">
+          <div className="col" style={{ gap: "var(--sp-0)" }} data-testid="trigger-actions-not-offered">
             <span className="meta">
               This trigger also asks to {kept.map((a) => ACTION_LABEL[a.action]).join(" and ")}.
             </span>
@@ -722,7 +718,7 @@ function TestResult({ probe, sample }: { probe: api.TriggerTest | null; sample: 
     );
   }
   return (
-    <div className="col" data-testid="trigger-test-result" style={{ gap: 2 }}>
+    <div className="col" data-testid="trigger-test-result" style={{ gap: "var(--sp-0)" }}>
       <div className="meta">
         {probe.matches.length} matching line{probe.matches.length === 1 ? "" : "s"}. The
         numbers are the ones a Block numbers, counting from the first line of output.
@@ -786,9 +782,14 @@ function ProjectTriggers({
       label="This project's own triggers"
       hint="Committed to the repository in .tervin/triggers.toml and read from it. Tervin does not write .tervin/, so they are listed here and changed there. They match this project's output already, because matching runs nothing; what waits for the answer about that directory is the command a trigger runs and the Thread it starts."
     >
-      <div style={{ border: "1px solid var(--tervin-line)", borderRadius: "var(--radius-sm)" }}>
+      <div className="field-list">
         {triggers.length === 0 ? (
-          <div className="empty">This project has no committed triggers.</div>
+          <div className="empty-row" data-testid="triggers-project-empty">
+            This project has no committed triggers. They are a{" "}
+            <code>.tervin/triggers.toml</code> in the repository, which Tervin reads and
+            never writes — <strong>Open the project directory</strong> below shows where
+            it goes.
+          </div>
         ) : (
           triggers.map((trigger) => (
             <ProjectTriggerRow
@@ -826,7 +827,7 @@ function ProjectTriggerRow({
     <div
       className="col"
       data-testid={`trigger-project-row-${trigger.id}`}
-      style={{ gap: 2, padding: "var(--sp-2)", borderBottom: "1px solid var(--tervin-line)" }}
+      style={{ gap: "var(--sp-0)", padding: "var(--sp-2)" }}
     >
       <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
         <span className="truncate" style={{ minWidth: "9rem", maxWidth: "9rem" }}>
@@ -1056,7 +1057,7 @@ function Field({
   return (
     <div className="col" style={{ gap: "var(--sp-2)" }}>
       <div>
-        <div style={{ fontWeight: 600, fontSize: "var(--text-title)" }}>{label}</div>
+        <div className="title">{label}</div>
         {hint && (
           <div className="meta" style={{ maxWidth: "68ch", marginTop: 2 }}>
             {hint}

@@ -1,33 +1,35 @@
 /**
  * @vitest-environment jsdom
  *
- * The control that turns "follow the system light/dark setting" on, and the sentence
- * that replaces it where it would not work.
+ * The chrome picker, the control that hands it to the operating system, and the sentence
+ * that replaces that control where it would not work.
  *
  * `store.themesync.test.ts` owns the decision — what happens when the system is
  * observed to change. What only a rendered panel can show is the half this repository
- * calls out by name: a control must not be there unless it does something, and an
- * absence must be stated rather than left as a gap. So the two cases are asserted
- * separately, and the second one is the reason `systemAppearance` has three values
- * instead of a boolean.
+ * calls out by name: a control must not be there unless it does something, a control
+ * that cannot act must say why, and an absence must be stated rather than left as a gap.
  *
- * Only the settings write is stubbed. The store, the theme registry and the resolution
- * of the light/dark pair are all live, so pressing the switch here does what pressing
- * it does.
+ * **Spec 20.4 turned two selects into two buttons.** The pair of theme pickers existed
+ * because following the system swapped a whole theme; there is one light chrome and one
+ * dark one now, so the choice sync makes is not configurable and what is left to offer
+ * is the manual choice between the two.
+ *
+ * Only the settings write is stubbed. The store, the registry and the chrome resolution
+ * are all live, so pressing a control here does what pressing it does.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, activeThemeId, useWorkspace } from "../lib/store";
+import { DEFAULT_APPEARANCE, activeChromeId, useWorkspace } from "../lib/store";
 import { SettingsPanel } from "./SettingsPanel";
-import { registerCustomThemes } from "../design/themes";
+import { GRAPHITE_CHROME_ID, PAPER_CHROME_ID, registerCustomPalettes } from "../design/themes";
 
 beforeEach(() => {
-  registerCustomThemes([]);
+  registerCustomPalettes([]);
   useWorkspace.setState({
     appearance: { ...DEFAULT_APPEARANCE },
-    customThemes: [],
+    customPalettes: [],
     systemAppearance: "dark",
   });
   vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
@@ -36,45 +38,54 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-/** The theme the workspace is painted with, as the panel resolves it. */
+/** The chrome the workspace is painted with, as the panel resolves it. */
 function inForce(): string {
   const s = useWorkspace.getState();
-  return activeThemeId(s.appearance, s.systemAppearance);
+  return activeChromeId(s.appearance, s.systemAppearance);
 }
 
-describe("following the system light/dark setting", () => {
-  it("the_pair_is_only_offered_once_sync_is_on", () => {
+describe("choosing the chrome", () => {
+  it("pressing_a_chrome_repaints_the_workspace_rather_than_filing_a_preference", () => {
     // Appearance is the section Settings opens on, so no navigation.
     const view = render(<SettingsPanel />);
+    expect(inForce()).toBe(GRAPHITE_CHROME_ID);
 
-    // Off by default, and with it off there is no pair to configure: two selects sitting
-    // above the theme grid doing nothing would be three controls for one decision.
-    expect(view.queryByTestId("theme-sync-light")).toBeNull();
-    expect(view.queryByTestId("theme-sync-dark")).toBeNull();
+    fireEvent.click(view.getByTestId(`chrome-${PAPER_CHROME_ID}`));
 
-    fireEvent.click(view.getByTestId("theme-sync"));
-
-    expect(useWorkspace.getState().appearance.themeSync).toBe(true);
-    expect(view.getByTestId("theme-sync-light")).toBeTruthy();
-    expect(view.getByTestId("theme-sync-dark")).toBeTruthy();
+    expect(useWorkspace.getState().appearance.chromeId).toBe(PAPER_CHROME_ID);
+    expect(inForce()).toBe(PAPER_CHROME_ID);
+    // And the palette is untouched, which is the whole of what the split bought: the
+    // furniture moved and the sixteen colours a prompt draws itself out of did not.
+    expect(useWorkspace.getState().appearance.themeId).toBe(DEFAULT_APPEARANCE.themeId);
   });
 
-  it("choosing_the_half_the_system_is_currently_on_repaints_the_workspace", () => {
+  it("exactly_two_chromes_are_offered_and_neither_is_a_theme_picker", () => {
+    const view = render(<SettingsPanel />);
+
+    expect(view.getByTestId(`chrome-${PAPER_CHROME_ID}`)).toBeTruthy();
+    expect(view.getByTestId(`chrome-${GRAPHITE_CHROME_ID}`)).toBeTruthy();
+    // The pair of selects the fused theme needed. Their absence is the point: two
+    // dropdowns naming whole themes would be offering a choice the product no longer has.
+    expect(view.queryByTestId("theme-sync-light")).toBeNull();
+    expect(view.queryByTestId("theme-sync-dark")).toBeNull();
+  });
+
+  it("the_two_buttons_stop_being_pressable_while_the_system_is_deciding_and_say_why", () => {
     useWorkspace.setState({
       appearance: { ...DEFAULT_APPEARANCE, themeSync: true },
       systemAppearance: "light",
     });
     const view = render(<SettingsPanel />);
 
-    fireEvent.change(view.getByTestId("theme-sync-light"), { target: { value: "paper" } });
-
-    expect(useWorkspace.getState().appearance.lightThemeId).toBe("paper");
-    // The claim: the select is not a preference filed away for later. The system is
-    // light, so this is the theme on screen the moment it is chosen.
-    expect(inForce()).toBe("paper");
-    // And the manual choice is untouched, which is what makes switching sync off a way
-    // back rather than a second guess.
-    expect(useWorkspace.getState().appearance.themeId).toBe(DEFAULT_APPEARANCE.themeId);
+    // Disabled, because with sync on they cannot act — and said out loud in the same
+    // breath, because a silently disabled control is an instant reject in this product.
+    expect((view.getByTestId(`chrome-${GRAPHITE_CHROME_ID}`) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(view.getByTestId("chrome-followed").textContent).toContain(
+      "not yours to press while this is on",
+    );
+    expect(inForce()).toBe(PAPER_CHROME_ID);
   });
 
   it("what_the_system_was_observed_to_be_is_named_beside_the_switch", () => {
@@ -97,32 +108,34 @@ describe("following the system light/dark setting", () => {
     const view = render(<SettingsPanel />);
 
     const row = view.getByTestId("theme-sync-unavailable");
-    expect(row.textContent).toContain("Follow the system light/dark setting · not available");
+    expect(row.textContent).toContain("not available");
     // The reason, not just the verdict.
     expect(row.textContent).toContain("did not answer");
     // What happens instead, so the row is an answer rather than a dead end.
-    expect(row.textContent).toContain("The theme stays the one you chose");
+    expect(row.textContent).toContain("The chrome stays the one chosen above");
 
     // Nothing to press. A switch that could be flipped but would never move anything is
     // the control-that-does-nothing this product refuses; a greyed one is the silent
     // disabled control DESIGN.md refuses.
-    expect(row.querySelector("input")).toBeNull();
     expect(view.queryByTestId("theme-sync")).toBeNull();
-    expect(view.queryByTestId("theme-sync-light")).toBeNull();
+    // The chrome buttons stay live, which is what makes the sentence true: a machine
+    // that cannot be followed is one where the manual choice is the only choice.
+    expect((view.getByTestId(`chrome-${PAPER_CHROME_ID}`) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
   });
 
-  it("the_theme_grid_says_what_it_still_decides_while_sync_is_on", () => {
+  it("the_palette_grid_does_not_claim_the_chrome_decides_it", () => {
     useWorkspace.setState({
       appearance: { ...DEFAULT_APPEARANCE, themeSync: true },
       systemAppearance: "dark",
     });
     const view = render(<SettingsPanel />);
 
-    // The grid keeps working and keeps writing `themeId`, so it is not disabled — but a
-    // picker whose selection is not what is on screen has to say so, or it reads as a
-    // theme that failed to apply.
-    expect(view.container.textContent).toContain(
-      "Sync is on, so the theme in use comes from the pair above",
-    );
+    // The sentence that used to be here — "sync is on, so the theme in use comes from
+    // the pair above" — described a picker whose selection was not what was on screen.
+    // It is gone because the situation is: the palette is one choice, always in force.
+    expect(view.container.textContent).not.toContain("comes from the pair above");
+    expect(view.container.textContent).toContain("The chrome above does not change them");
   });
 });

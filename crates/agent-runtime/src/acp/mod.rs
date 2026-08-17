@@ -38,7 +38,7 @@ pub mod protocol;
 use crate::runtime::{
     AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
     LaunchConfig, LaunchedSession, McpServerState, PermissionArbiter, PermissionState, Result,
-    RuntimeDiagnostic, RuntimeError, SessionMetadata,
+    RuntimeDiagnostic, RuntimeError, SessionMetadata, SessionMode,
 };
 use async_trait::async_trait;
 use normalize::Normalizer;
@@ -731,11 +731,15 @@ impl Shared {
 }
 
 /// Record the modes an agent reported, so the UI offers real options.
+///
+/// This is the only path in the product where the set of offered modes arrives over
+/// a wire: every other adapter's list is written down in Rust. So it is where a
+/// bypass-equivalent mode would enter, and where it is taken back out.
 fn record_modes(shared: &Arc<Shared>, result: &Value) {
     let Some(modes) = result.get("modes") else {
         return;
     };
-    let available: Vec<AgentMode> = modes
+    let reported: Vec<AgentMode> = modes
         .get("availableModes")
         .and_then(Value::as_array)
         .map(|list| {
@@ -758,9 +762,32 @@ fn record_modes(shared: &Arc<Shared>, result: &Value) {
         })
         .unwrap_or_default();
 
+    // Removed rather than accepted because it arrived over the wire, and named rather
+    // than dropped: a mode that vanishes with no explanation is the silent kind of
+    // wrongness the honesty rule exists to prevent, and the user is entitled to know
+    // that their agent offers something Tervin declined to put in front of them.
+    let (refused, available): (Vec<AgentMode>, Vec<AgentMode>) = reported
+        .into_iter()
+        .partition(|m| SessionMode::names_a_bypass(&m.id) || SessionMode::names_a_bypass(&m.name));
+    for mode in &refused {
+        shared.note(
+            Severity::Warning,
+            format!(
+                "This agent offers a `{}` mode, which Tervin does not present: it turns \
+                 every permission check off at once, and a one-click way to stop \
+                 reviewing actions cannot be reconciled with telling you they are \
+                 reviewable. Its other modes are unaffected.",
+                mode.id
+            ),
+        );
+    }
+
     if !available.is_empty() {
         *shared.available_modes.lock() = available;
     }
+    // The mode the agent says it is *already* in is recorded whatever it is. Refusing
+    // to offer a mode and refusing to report the agent's own state are different
+    // things, and the second one would hide the very fact that matters most.
     if let Some(current) = modes.get("currentModeId").and_then(Value::as_str) {
         shared.normalizer.lock().mode = Some(current.to_string());
     }
@@ -1031,6 +1058,21 @@ impl AgentSession for AcpSession {
         let session_id = self.conn.shared.session_id()?;
         let known = self.conn.shared.available_modes.lock().clone();
 
+        // Checked before the unknown-mode branch below, because the two are different
+        // facts and the wrong one is a lie: the agent may well offer this mode, and
+        // `record_modes` took it out. Saying "this agent offers: default, careful"
+        // here would blame the agent for Tervin's own decision. Tervin is named as the
+        // party refusing for the same reason.
+        if SessionMode::names_a_bypass(mode) {
+            return Err(RuntimeError::Unsupported {
+                runtime: "Tervin".to_string(),
+                feature: format!(
+                    "mode `{mode}`, which turns every permission check off at once. \
+                     Set one of this agent's other modes instead"
+                ),
+            });
+        }
+
         // Modes are agent-specific. Rejecting an unknown one here beats sending it
         // and reporting a success the agent never granted.
         if !known.is_empty() && !known.iter().any(|m| m.id == mode) {
@@ -1069,12 +1111,13 @@ impl AgentSession for AcpSession {
             .then(|| n.session_id.clone())
             .flatten();
         meta.permission_mode = n.mode.clone();
-        // The agent's own modes, so the UI never offers one it would reject.
+        // The agent's own modes, so the UI never offers one it would reject — minus
+        // any Tervin refuses to present, which `record_modes` has already removed.
         meta.modes = shared
             .available_modes
             .lock()
             .iter()
-            .map(|m| crate::runtime::SessionMode {
+            .map(|m| SessionMode {
                 id: m.id.clone(),
                 name: if m.name.is_empty() {
                     m.id.clone()

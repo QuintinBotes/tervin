@@ -21,7 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import * as api from "./lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
-  activeThemeId,
+  activeChromeId,
   activeThreadCount,
   approvalSheetOpen,
   defaultPaneFields,
@@ -47,7 +47,7 @@ import {
   type TabClose,
   type ThreadView,
 } from "./lib/store";
-import { applyTheme, findTheme } from "./design/themes";
+import { applyChrome, findChrome } from "./design/themes";
 import { disclosureRailLabel, disclosureRailTitle } from "./lib/disclosure";
 import { threadStatus } from "./lib/threadstate";
 import { listPanes, serialise as serialisePaneTree } from "./lib/panes";
@@ -102,6 +102,7 @@ import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
 import { WorkspaceDirectory } from "./components/WorkspaceDirectory";
 import { Onboarding } from "./components/Onboarding";
+import { Shortcut } from "./components/Shortcut";
 import { Notebook } from "./components/Notebook";
 import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
@@ -322,18 +323,16 @@ export default function App() {
 
   // Theme as CSS variables: one style recalculation, no reflow, no flash.
   //
-  // The *effective* theme, which is not always the one in the picker: with sync on it
-  // is whichever half of the light/dark pair the observed system calls for.
+  // The *effective* chrome, which is not always the one in the picker: with sync on it
+  // is Paper or Graphite according to the observed system.
   //
-  // `customThemes` is the third input and the one that is easy to leave out. An id is
-  // resolved against a registry the theme editor replaces, so saving an edit to the
-  // theme already on screen changes the colours without changing the id — and an effect
-  // keyed on the id alone would never re-run, leaving Save looking like it did nothing.
-  // The list is replaced wholesale on every save, never mutated, so its identity is a
-  // sound trigger; it moves on a save, a delete and the startup load, and at no other
-  // time.
+  // The custom-palette registry is deliberately *not* an input here any more. Before
+  // spec 20.4 it was, because a saved edit could change the colours the workspace itself
+  // was drawn in without changing any id; a palette cannot do that. Everything this
+  // effect writes comes from one of two module constants, so the only things that can
+  // move it are the record and the observed system.
   useEffect(() => {
-    applyTheme(findTheme(activeThemeId(s.appearance, s.systemAppearance)));
+    applyChrome(findChrome(activeChromeId(s.appearance, s.systemAppearance)));
     const root = document.documentElement;
     root.style.setProperty("--font-mono", s.appearance.fontFamily);
     root.style.setProperty("--font-mono-size", `${s.appearance.fontSize}px`);
@@ -342,7 +341,7 @@ export default function App() {
       "--mono-ligatures",
       s.appearance.ligatures ? "common-ligatures" : "none",
     );
-  }, [s.appearance, s.systemAppearance, s.customThemes]);
+  }, [s.appearance, s.systemAppearance]);
 
   // Recomputed on render because the terminal font size, the explorer and the tab strip
   // all move it, and all three are controls the user reaches without touching the window.
@@ -725,7 +724,7 @@ export default function App() {
 
   return (
     <div className="col" style={{ height: "100%", background: "var(--tervin-bg)" }}>
-      <TopBar keymap={keymap} waitingCount={waiting.length} />
+      <TopBar keymap={keymap} waitingCount={waiting.length} narrow={narrow} />
       {/* Above zone 2 rather than inside it, and that is a decision rather than where it
           happened to be. A notice is an interruption, not a zone: it is full-bleed for the
           same reason the status rail is, it is absent whenever there is nothing to say, and
@@ -890,9 +889,7 @@ function TabCloseDialog({ pending }: { pending: TabClose }) {
           }}
         >
           <span className="dot dot-amber" />
-          <strong style={{ fontSize: "var(--text-subsection)" }}>
-            Close “{pending.title}”?
-          </strong>
+          <strong className="title">Close “{pending.title}”?</strong>
         </div>
 
         <div style={{ padding: "var(--sp-7)", overflow: "auto" }}>
@@ -1002,7 +999,6 @@ function TabCloseDialog({ pending }: { pending: TabClose }) {
  */
 function TerminalSurface({ visible }: { visible: boolean }) {
   const s = useWorkspace();
-  const newPaneChord = useKeymap().keysFor("pane.new");
   const { tabBarPosition, explorerVisible, explorerSide } = s.appearance;
   const tabsVertical = tabBarPosition === "left" || tabBarPosition === "right";
   const activeTab = s.tabs.find((t) => t.id === s.activeTabId);
@@ -1038,14 +1034,13 @@ function TerminalSurface({ visible }: { visible: boolean }) {
           {/* The chord is the useful half of this sentence, so it is read from the
               binding rather than written here. Unbound, the sentence says where the
               action still is instead of naming a key that does nothing: the palette
-              is reachable from the top bar whatever its own chord is. */}
-          {newPaneChord ? (
-            <>
-              No panes open. <kbd>{newPaneChord}</kbd> opens a shell.
-            </>
-          ) : (
-            "No panes open. New pane has no chord; the command palette still has it."
-          )}
+              is reachable from the top bar whatever its own chord is. This used to
+              be that branch written out by hand, one of a kind in the product;
+              `Shortcut` is the same decision made in one place for the eleven empty
+              states spec 20.13 puts a route on. */}
+          No panes open.{" "}
+          <Shortcut action="pane.new" otherwise="New pane in the command palette" /> opens
+          a shell.
         </div>
       )}
       {s.tabs.map((tab) => {
@@ -1173,7 +1168,10 @@ function ReviewSurface({ narrow }: { narrow: boolean }) {
           </div>
         </div>
       }
-      right={<ReviewPanel />}
+      // Review's own inner column follows the surface's rule at the surface's own
+      // threshold: below it there is one column for everything, and the changed-file
+      // tree docks above the diff instead of standing beside it.
+      right={<ReviewPanel narrow={narrow} />}
     />
   );
 }
@@ -1196,32 +1194,18 @@ function ConnectionsOverlay() {
   return (
     <div
       ref={ref}
+      className="overlay-scrim"
       role="dialog"
       aria-modal="true"
       aria-label="Connections"
       tabIndex={-1}
       onClick={() => s.setConnections(false)}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb, var(--tervin-bg) 70%, transparent)",
-        display: "grid",
-        placeItems: "center",
-        padding: "var(--sp-6)",
-        zIndex: 150,
-      }}
+      style={{ display: "grid", placeItems: "center", padding: "var(--sp-6)", zIndex: 150 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="col"
-        style={{
-          width: "min(760px, 96vw)",
-          height: "min(600px, 88vh)",
-          background: "var(--tervin-panel)",
-          border: "1px solid var(--tervin-line)",
-          borderRadius: "var(--radius-lg)",
-          overflow: "hidden",
-        }}
+        className="overlay-surface col"
+        style={{ width: "min(760px, 96vw)", height: "min(600px, 88vh)" }}
       >
         <div className="grow" style={{ minHeight: 0, overflow: "auto" }}>
           <ConnectionsPanel />
@@ -1302,10 +1286,10 @@ export function TwoColumn({
           style={{
             padding: "var(--sp-2) var(--sp-6)",
             flex: "none",
-            borderBottom: "1px solid var(--tervin-raised)",
+            borderBottom: "1px solid var(--tervin-line)",
           }}
         >
-          <button className="btn btn-sm" onClick={() => setShowLeft((v) => !v)}>
+          <button className="btn" onClick={() => setShowLeft((v) => !v)}>
             {showLeft ? "Back" : listLabel}
           </button>
         </div>
@@ -1468,7 +1452,18 @@ function badgeFor(
   return null;
 }
 
-function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number }) {
+function TopBar({
+  keymap,
+  waitingCount,
+  narrow,
+}: {
+  keymap: Keymap;
+  waitingCount: number;
+  // The same `NARROW` the two-column surfaces collapse at, passed down rather than
+  // re-read from `window.innerWidth` here: a second listener would be a second answer,
+  // and the two could disagree for a frame on every drag of the window's edge.
+  narrow: boolean;
+}) {
   const s = useWorkspace();
   // In the store rather than in this component, because ⇧⌘P opens it and `runAction`
   // has only the store to reach.
@@ -1504,7 +1499,10 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
 
   return (
     <header
-      className="row"
+      // `.zone-bar` is the paint and only the paint: a rule along the bottom edge and,
+      // deliberately, no fill. The argument for the asymmetry with the status rail is
+      // written beside the two rules in base.css, where a tidy would have to delete it.
+      className="row zone-bar"
       data-tauri-drag-region
       // A `<header>` here is the banner landmark, and naming it is what puts it in
       // VoiceOver's rotor as something other than "banner". The three landmarks in the
@@ -1517,7 +1515,6 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
         flex: "none",
         // Room for the traffic lights under an overlay title bar.
         padding: "0 10px 0 84px",
-        borderBottom: "1px solid var(--tervin-raised)",
         gap: "var(--sp-3)",
       }}
     >
@@ -1530,7 +1527,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
           Workspace: it was this button's click before, and a button that now opens
           the palette would have taken the only route to it away. */}
       <button
-        className="btn btn-sm"
+        className="btn"
         data-testid="identity"
         onClick={() => s.setPalette(true)}
         title={[
@@ -1548,7 +1545,22 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
         ]
           .filter(Boolean)
           .join("\n")}
-        style={{ borderColor: "var(--tervin-raised)", minWidth: 0 }}
+        // The border was overridden to `--tervin-raised` — a fill token, one level off
+        // the page under Paper — which quietly deleted the outline on the widest control
+        // in the bar. `.btn`'s own `--tervin-line` is the outline this and every other
+        // shell button is meant to have.
+        //
+        // `flex` beside the `minWidth`, and without it the `minWidth` did nothing.
+        // `.btn` is `flex: 0 0 auto`, so this button never shrank whatever its minimum
+        // was, and the two `.truncate` spans inside it could never fire: the project sat
+        // at its 170px cap and the branch at its 130 whatever the window was. Spec 20.14
+        // measured the bar's rigid content at 895.80px into the 626px a 720px window
+        // leaves it, which is drawn past the window's right edge because nothing here
+        // wraps. Everything else in this bar is rigid on purpose — `.nav-item` and
+        // `.chip-waiting` are both `flex: 0 0 auto` and both say why — so this is the
+        // one control that can give way. `0 1 auto` rather than `1 1 auto`: it gives way
+        // under pressure and does not grow into space the bar would rather leave empty.
+        style={{ minWidth: 0, flex: "0 1 auto" }}
       >
         <Mark size={16} />
         <span className="truncate" style={{ maxWidth: 170 }}>
@@ -1579,7 +1591,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
       {/* Surface navigation: labels, and a 2px accent underline under the active
           one. Every entry here is a surface that exists — the list is `SURFACES`,
           which is what the switcher and the palette both read. */}
-      <nav className="row" aria-label="Surfaces" style={{ gap: 2, marginLeft: "var(--sp-2)" }}>
+      <nav className="row" aria-label="Surfaces" style={{ gap: "var(--sp-0)", marginLeft: "var(--sp-2)" }}>
         {SURFACES.map((surface) => {
           // The badge and what it counts, derived as one pair rather than as three
           // conditional spans. Drawn as a bare count — all three the same colour, with
@@ -1603,12 +1615,13 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
               onClick={() => s.setSurface(surface.id)}
             >
               {surface.label}
+              {/* `.nav-badge` and not a chip: spec 20.9 pins this as a bare count,
+                  because a chip around one digit is a control-shaped thing that cannot
+                  be pressed inside a button that can. The three utilities and the
+                  inline size it used to carry are one rule now, so a second badge
+                  cannot arrive at a different size. */}
               {badge && (
-                <span
-                  className="mono dim tabular"
-                  style={{ fontSize: "var(--text-tag)" }}
-                  title={badge.title}
-                >
+                <span className="nav-badge" title={badge.title}>
                   {badge.count}
                 </span>
               )}
@@ -1645,7 +1658,16 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
 
       {/* Rendered only while something is actually waiting: a chip that is present
           and empty teaches the eye to stop reading it. No dot inside it — the whole
-          control is amber, and a second amber mark in it would be decoration. */}
+          control is amber, and a second amber mark in it would be decoration.
+
+          The sentence shortens below `NARROW` and the count does not. `.chip-waiting`
+          is `flex: 0 0 auto` with `white-space: nowrap`, which is right — eliding the
+          product's most consequential number to "3 agents waiting o…" would be worse
+          than any layout — so the whole 149px is rigid, and at 720 it is what takes the
+          bar past the window. What shortens is the part that is said twice: the live
+          region beside this and the tooltip on it both carry the sentence whole, and
+          `waitingPhrase` is still the one derivation for both. `3 waiting` is the same
+          number in 72px. */}
       {waitingCount > 0 && (
         <button
           className="chip-waiting"
@@ -1653,18 +1675,17 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
           onClick={() => s.setSurface("agents")}
           title="An agent has stopped and is waiting for you"
         >
-          {waitingPhrase(waitingCount)}
+          {narrow ? `${waitingCount} waiting` : waitingPhrase(waitingCount)}
         </button>
       )}
 
       {/* Agent profile: how multiple accounts and installs are switched. */}
       <div style={{ position: "relative" }} onClick={(e) => e.stopPropagation()}>
         <button
-          className="btn btn-sm"
+          className="btn"
           data-testid="agent-profile-button"
           onClick={() => setProfileOpen(!profileOpen)}
           title={withChord(keymap, "Agent profile", "agent.profile")}
-          style={{ borderColor: "var(--tervin-raised)" }}
         >
           <span className={`dot ${profile?.sensitive ? "dot-amber" : "dot-teal"}`} />
           <span className="truncate" style={{ maxWidth: 130 }}>
@@ -1699,7 +1720,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
               className="row"
               style={{
                 padding: "var(--sp-2) var(--sp-6)",
-                borderBottom: "1px solid var(--tervin-raised)",
+                borderBottom: "1px solid var(--tervin-line)",
               }}
             >
               <span className="label grow">Agent profile</span>
@@ -1716,7 +1737,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
                 }}
               >
                 <span className={`dot ${p.sensitive ? "dot-amber" : "dot-teal"}`} />
-                <span className="col grow" style={{ gap: 2 }}>
+                <span className="col grow" style={{ gap: "var(--sp-0)" }}>
                   <span className="truncate" style={{ fontSize: "var(--text-control)" }}>
                     {p.name}
                   </span>
@@ -1745,10 +1766,20 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
         )}
       </div>
 
-      <button className="btn btn-sm" onClick={() => s.setPalette(true)}>
-        Search
-        {paletteChord && <kbd>{paletteChord}</kbd>}
-      </button>
+      {/* Gone below `NARROW`, and it is the one control in this bar that can go without
+          taking a route with it: its `onClick` is the identity button's `onClick`, the
+          same `setPalette(true)`, so the palette is still one press away at the other
+          end of the bar and still on the chord this cap names. Collapsing a second route
+          is what spec_file.md asks for at small widths — "collapse rather than shrinking
+          controls into unusable layouts" — and it is the only item here that is a second
+          route to anything: the nav is five surfaces, the chip is a count, the profile
+          button is which account is running, Settings is a dialog nothing else opens. */}
+      {!narrow && (
+        <button className="btn" onClick={() => s.setPalette(true)}>
+          Search
+          {paletteChord && <kbd>{paletteChord}</kbd>}
+        </button>
+      )}
 
       {/* Settings, out of the overflow menu it used to hide in and into the bar.
           It is not one of the nav labels: Settings is a dialog over whatever
@@ -1759,13 +1790,17 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
           palette itself, and a menu holding one thing is a second click for
           nothing. */}
       <button
-        className="btn btn-sm"
+        className="btn"
         data-testid="settings-button"
         aria-pressed={s.settingsOpen}
         onClick={() => s.setSettings(true)}
         title={withChord(keymap, "Settings", "settings.open")}
+        // The sanctioned 1px accent outline, and `undefined` rather than a second token
+        // for the other half: the button falls back to `.btn`'s own border, which is
+        // what makes "open" a change of colour on one edge rather than two controls
+        // that happen to look similar.
         style={{
-          borderColor: s.settingsOpen ? "var(--tervin-accent)" : "var(--tervin-raised)",
+          borderColor: s.settingsOpen ? "var(--tervin-accent)" : undefined,
           color: s.settingsOpen ? "var(--tervin-accent)" : undefined,
         }}
       >
@@ -1816,7 +1851,17 @@ function dropIndex(from: number, target: number, before: boolean): number {
   return from < insertAt ? insertAt - 1 : insertAt;
 }
 
-/** The insertion line: 2px on the leading or trailing edge, along the strip's own axis. */
+/**
+ * The insertion line: 2px on the leading or trailing edge, along the strip's own axis.
+ *
+ * The only `box-shadow` any component writes, and deliberately not the product's one
+ * shadow. `--shadow-overlay` is *elevation* — the thing that says a surface is floating
+ * above the app — and Paper Chrome allows it on overlays and nowhere else. This is an
+ * inset 2px rule in the accent, which is a line drawn with the shadow property rather
+ * than an elevation: the same 2px accent edge `.nav-item` and `.list-row` draw with a
+ * border, on the one control where a border cannot be used. See the note at the call
+ * site for why. `design/geometry.test.ts` allows this one and fails on a second.
+ */
 function insertionLine(before: boolean, vertical: boolean): string {
   const offset = before ? "2px" : "-2px";
   return vertical
@@ -1895,7 +1940,10 @@ function TabStrip() {
               minHeight: 0,
               overflow: "auto",
               padding: "var(--sp-2) 0",
-              gap: 1,
+              // The bottom rung. It was a bare 1, which is a hairline's width used as a
+              // gap — the one value on this axis that reads as a rule somebody forgot
+              // to colour rather than as space between two tabs.
+              gap: "var(--sp-0)",
             }
           : {
               height: "var(--tabstrip-h)",
@@ -1977,16 +2025,21 @@ function TabStrip() {
                 style={{
                   flex: 1,
                   minWidth: 0,
-                  background: "var(--tervin-bg)",
+                  // The accent border, which is the whole of the field's chrome. The
+                  // fill and the ink are the element rule's in `base.css` and were
+                  // repeated here; the corner was a `2` on no scale this product has,
+                  // and dropping it lets the field take `--radius-control` like every
+                  // other input.
                   border: "1px solid var(--tervin-accent)",
-                  borderRadius: 2,
-                  color: "var(--tervin-ink)",
                   // The face comes from `.mono`, which carries the ligature setting
                   // too. Only the size is set here: a form control inherits neither
                   // from the strip around it.
                   fontSize: "var(--text-meta)",
-                  padding: "0 3px",
-                  height: "calc(var(--tabstrip-h) - 8px)",
+                  // The inline rung, in a 29px strip. It was `calc(--tabstrip-h - 8px)`
+                  // — 21, a height derived from the strip rather than chosen, and one
+                  // pixel off the rung the rest of the product's small controls sit on.
+                  padding: "0 var(--sp-1)",
+                  height: "var(--h-22)",
                 }}
               />
             </div>
@@ -2075,8 +2128,12 @@ function TabStrip() {
             className="row"
             style={{
               height: "var(--tabstrip-h)",
+              // 11px horizontally is `.btn`'s own inset rather than a spacing rung, and
+              // that is what it should be: a tab is a control in a row of controls, and
+              // it lines up with the buttons in the bar above it. The gap between the
+              // state dot and the label is a rung, and it was a 7 sitting between two.
               padding: vertical ? "0 var(--sp-3)" : "0 11px",
-              gap: 7,
+              gap: "var(--sp-2)",
               flex: "none",
               background: "transparent",
               // Selection is weight and colour, and nothing else — no fill, no
@@ -2396,7 +2453,10 @@ function KeyHintBar({ keymap }: { keymap: Keymap }) {
         height: "var(--keyhint-h)",
         flex: "none",
         padding: "0 var(--sp-6)",
-        borderTop: "1px solid var(--tervin-raised)",
+        // A rule, and therefore `--line`. This band sits directly on the status rail,
+        // so its top edge and the rail's are two hairlines a few pixels apart: they
+        // have to be the same colour or the pair reads as a mistake.
+        borderTop: "1px solid var(--tervin-line)",
         gap: "var(--sp-6)",
         fontSize: "var(--text-meta)",
         color: "var(--tervin-muted)",
@@ -2538,6 +2598,25 @@ function formatTokens(n: number): string {
 }
 
 /**
+ * The branch slot's tooltip, which the slot did not have until it could be truncated.
+ *
+ * Spec 20.14 gave every rail slot `.truncate`, and an ellipsis is only honest where the
+ * whole value is reachable — `main ↑2 · rebase` cut to `main ↑2 …` would otherwise drop
+ * the one word that says a rebase is half-finished. Sentences rather than the glyphs the
+ * slot draws: `↑` and `↓` are a convention this tooltip is the only explanation of.
+ */
+function gitRailTitle(git: api.RepoStatus): string {
+  return [
+    git.detached ? "Detached HEAD." : `On branch ${git.branch ?? "no branch"}.`,
+    git.ahead > 0 ? `${git.ahead} ahead of the upstream.` : null,
+    git.behind > 0 ? `${git.behind} behind it.` : null,
+    git.operation_in_progress ? `A ${git.operation_in_progress} is in progress.` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/**
  * Money, to the cent.
  *
  * A non-zero cost that would round to `$0.00` is written `<$0.01` instead. Printing
@@ -2663,7 +2742,11 @@ export function StatusRail() {
 
   return (
     <footer
-      className="row"
+      // `.zone-rail` is the fill and the rule along the top edge — the only zone with a
+      // fill of its own, which is what makes it read as a floor. It is the half of the
+      // asymmetry `.zone-bar` is the other half of, and both are in base.css together
+      // so neither can be made to match the other without the argument being read.
+      className="row zone-rail"
       // The third landmark, named for what it says rather than for where it sits. Not a
       // live region: every slot in this line changes on its own schedule — a task's
       // elapsed seconds, a token count, a branch — and a rail that announced each one
@@ -2674,18 +2757,33 @@ export function StatusRail() {
         height: "var(--statusrail-h)",
         flex: "none",
         padding: "0 var(--sp-6)",
-        // The only zone with a fill of its own, which is what makes it read as a floor
-        // rather than as more surface. `--tervin-panel` rather than Paper Chrome's
-        // `--panel2`: this theme system has no such token, every user theme would have
-        // to grow one, and inventing it here would settle a token question spec 20 owns.
-        background: "var(--tervin-panel)",
-        borderTop: "1px solid var(--tervin-raised)",
         gap: "var(--sp-7)",
         fontSize: "var(--text-meta)",
         color: "var(--tervin-muted)",
+        // One line at every width the window config permits, which this rail was not.
+        // A bare `<span>` in a flex row shrinks to its longest *word* and then wraps,
+        // and this box has a fixed 26px height — so at 720 a workspace with one agent
+        // running measured 710px of slots into 694px of rail and the overflow was
+        // painted above and below the footer, over the terminal. Every slot is
+        // `.truncate` now, which is what makes the shrink an ellipsis rather than a
+        // second line, and every slot carries its whole value in a `title`. The one
+        // control here is `.btn`, which is `flex: 0 0 auto`: text gives way and the
+        // toggle does not. `overflow` is the guarantee rather than the mechanism — with
+        // the slots truncating there is nothing left to clip, and a slot added later
+        // without `.truncate` is contained instead of drawn over the well.
+        overflow: "hidden",
+        whiteSpace: "nowrap",
       }}
     >
-      <span className="truncate" data-testid="rail-shell" title={pane?.cwd}>
+      {/* The whole path, not the shortened one, and never nothing: `shortenPath` elides
+          the middle and `.truncate` elides the end, so this slot is the one place the
+          directory can be read in full. A pane with no directory of its own falls back
+          to the project root, which is what the slot is already drawing. */}
+      <span
+        className="truncate"
+        data-testid="rail-shell"
+        title={pane?.cwd ?? s.environment?.project_root ?? "No directory"}
+      >
         {s.environment?.shell ?? "shell"} ·{" "}
         {shortenPath(pane?.cwd ?? s.environment?.project_root ?? "")}
       </span>
@@ -2698,7 +2796,7 @@ export function StatusRail() {
           matching the strip in the pane; a spawn in flight is not a fault. */}
       {pane?.remote && (
         <span
-          className={connection === "disconnected" ? "tone-amber" : undefined}
+          className={`truncate${connection === "disconnected" ? " tone-amber" : ""}`}
           data-testid="rail-host"
           title={
             connection === "disconnected"
@@ -2726,7 +2824,7 @@ export function StatusRail() {
           sentence names a command that can be a hundred characters long. */}
       {pane?.noBlocksReason && (
         <span
-          className="tone-amber"
+          className="truncate tone-amber"
           data-testid="rail-no-blocks"
           title={pane.noBlocksReason}
         >
@@ -2741,7 +2839,7 @@ export function StatusRail() {
           "no Blocks" is: it is not an error, it is a state worth noticing. */}
       {s.broadcast && (
         <span
-          className="tone-amber"
+          className="truncate tone-amber"
           data-testid="rail-broadcast"
           title={`Keystrokes in the ${s.broadcast.paneIds.length} panes of ${
             broadcastTab ? `“${broadcastTab}”` : "that tab"
@@ -2757,7 +2855,11 @@ export function StatusRail() {
           exists to remove. What is here is what the identity does not say: whether this
           branch is ahead or behind, and whether a rebase or a merge is mid-flight. */}
       {s.gitStatus && (
-        <span className="tabular" data-testid="rail-git">
+        <span
+          className="truncate tabular"
+          data-testid="rail-git"
+          title={gitRailTitle(s.gitStatus)}
+        >
           {s.gitStatus.branch ?? "detached"}
           {s.gitStatus.ahead > 0 && ` ↑${s.gitStatus.ahead}`}
           {s.gitStatus.behind > 0 && ` ↓${s.gitStatus.behind}`}
@@ -2772,7 +2874,7 @@ export function StatusRail() {
           nobody is looking at is exactly the one worth counting. */}
       {agents && (
         <span
-          className="tabular"
+          className="truncate tabular"
           data-testid="rail-agents"
           // The surface by name rather than by chord: a chord written into a sentence
           // keeps its shape after the binding moves, and this one is not read from the
@@ -2788,7 +2890,11 @@ export function StatusRail() {
           rail is one line and an index task names an absolute path. */}
       {taskPhrase && (
         <span
-          className="truncate"
+          // `tabular` because the number in this phrase is the one number in the rail
+          // that counts upward while somebody is reading it: an index walk redraws
+          // `812 files` a few times a second, and proportional figures make the whole
+          // slot twitch sideways on every tick. The other counters here already had it.
+          className="truncate tabular"
           data-testid="rail-tasks"
           title={[
             ...tasks.map((t) => t.title),
@@ -2814,6 +2920,7 @@ export function StatusRail() {
           onboarding asked about, and the rail must use the same word or it is a second
           vocabulary for one setting. */}
       <span
+        className="truncate"
         data-testid="rail-disclosure"
         title={disclosureRailTitle(s.disclosure)}
       >
@@ -2821,12 +2928,16 @@ export function StatusRail() {
       </span>
 
       {mode ? (
-        <span data-testid="rail-mode" title={mode.description ?? undefined}>
+        // The description where the session gave one, and the mode's own name where it
+        // did not: a runtime may list a mode with no description at all, and a truncated
+        // word with no tooltip is a state nobody can read.
+        <span className="truncate" data-testid="rail-mode" title={mode.description ?? mode.name}>
           {mode.name.toLowerCase()}
         </span>
       ) : (
         modeId && (
           <span
+            className="truncate"
             data-testid="rail-mode"
             title="The mode this session reports being in. It listed no description for it."
           >
@@ -2836,16 +2947,31 @@ export function StatusRail() {
       )}
 
       {meta?.model && (
-        <span className="tabular" data-testid="rail-model">
+        <span
+          className="truncate tabular"
+          data-testid="rail-model"
+          // The one slot whose whole value is a name nobody here chooses: a runtime
+          // reports whatever string it reports. Truncating it without a tooltip would
+          // leave `claude-sonnet-4-5` readable as `claude-sonn…` and nowhere else.
+          title={`The model this session reports using: ${meta.model}`}
+        >
           {meta.model}
         </span>
       )}
 
       {status && (
         <span
-          className={`tone-${status.tone}`}
+          className={`truncate tone-${status.tone}`}
           data-testid="rail-thread-state"
-          title={status.note ?? undefined}
+          // The note where there is one, and the phrase itself where there is not.
+          // `waiting for approval · observed` is the longest thing this line says, so it
+          // is the slot the ellipsis reaches first, and `threadStatus` writes a note for
+          // some states and not others — leaving the rest with no tooltip would make the
+          // most consequential word in the rail the one with nowhere to read it whole.
+          title={
+            status.note ??
+            `${status.label}${!status.enforceable ? " · observed" : ""}`
+          }
         >
           {status.label}
           {!status.enforceable && " · observed"}
@@ -2857,12 +2983,21 @@ export function StatusRail() {
           there is no `$0.00` anywhere in this component. */}
       {cost && (
         <span
-          className="tabular"
+          className="truncate tabular"
           data-testid="rail-cost"
+          // The breakdown where the runtime gave one, and the figures themselves where
+          // it gave only a total. `12.4k tok · $0.42` is the first thing the rail cuts
+          // after the Thread's state, and `formatTokens` has already rounded, so without
+          // this there was nowhere to read what was actually reported.
           title={
             cost.breakdown.length > 0
               ? `Reported by this session:\n${cost.breakdown.join("\n")}`
-              : undefined
+              : [
+                  cost.tokens !== null ? `${cost.tokens.toLocaleString()} tokens` : null,
+                  cost.usd !== null ? formatUsd(cost.usd) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
           }
         >
           {[
@@ -3088,7 +3223,7 @@ function Notices() {
         flex: "none",
         // No hairline across the window while there is nothing above it. The rail has no
         // height when it is empty, and a border is the one thing that would still draw.
-        borderBottom: empty ? undefined : "1px solid var(--tervin-raised)",
+        borderBottom: empty ? undefined : "1px solid var(--tervin-line)",
         maxHeight: NOTICE_RAIL_MAX_HEIGHT,
         overflowY: "auto",
       }}

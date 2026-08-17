@@ -172,7 +172,24 @@ Breaking one of these looks harmless and is not.
 
 ## Interface rules
 
-Full system in [docs/DESIGN.md](docs/DESIGN.md). The instant rejects:
+The design system is **Paper Chrome**: the terminal well is always the darkest surface
+on screen, and chrome is furniture around it. Two chrome themes ship — Paper (light)
+and Graphite (dark) — and a component never branches on which is on; only tokens do.
+
+Full system in [docs/DESIGN.md](docs/DESIGN.md), which is the authority. Much of it is
+machine-checked: `ui/src/design/design-doc.test.ts` reads the scales, the rungs, the
+chrome heights, the fixed surface dimensions, the materials and every hex in the colour
+table back out of `base.css`, `themes.ts`, `keymap.ts` and `App.tsx`, and fails when
+either side moves. **Not all of it, and the document says which parts** — read
+"What that does not cover" there before treating a number as settled. The contrast
+ratios, the glyph advances and the Layout section's pixel widths are checked elsewhere
+or, in a few cases, by nobody: those are written as approximations because they are
+argument rather than specification. Correcting code to match an unchecked number is how
+an illustration becomes a spec with nothing failing.
+**Do not build to `docs/reference/`**: the one mockup in there is the superseded v2
+build, dark-first with the well painted the same colour as the panel, and it loads two
+typefaces the app does not bundle. The v3 build the design pass was written against is
+not in this repository. The instant rejects:
 
 > Gradients · Glassmorphism · Purple-blue AI styling · Glowing orbs · **Emoji** · Big
 > rounded cards · Icons in coloured circles · Chat bubbles · Dashboard card clutter ·
@@ -194,7 +211,8 @@ to replace a decision that is wrong.
 ## Further reading
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — the crate graph and the decisions that were hard to get right
-- [docs/DESIGN.md](docs/DESIGN.md) — tokens, geometry, and what the interface may not do
+- [docs/DESIGN.md](docs/DESIGN.md) — Paper Chrome: the two chromes' tokens, the scales, the geometry, and what the interface may not do
+- [docs/COMPONENTS.md](docs/COMPONENTS.md) — every component and its pinned geometry, including the ones the design brief never names
 - [docs/AGENTS.md](docs/AGENTS.md) — using agents: runtimes, permission status, MCP, handoff
 - [docs/COMPETITIVE-SPEC.md](docs/COMPETITIVE-SPEC.md) — what Tervin lacks against each terminal, and what it should refuse to build
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — measured throughput for the hot paths

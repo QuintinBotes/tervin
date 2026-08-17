@@ -1,0 +1,26 @@
+{
+  "id": "tervin-dark",
+  "name": "Tervin Dark",
+  "note": "The default. Teal, green, amber and red on graphite.",
+  "drawnFor": "dark",
+  "foreground": "#E5E8E5",
+  "cursor": "#68AEA5",
+  "ansi": {
+    "black": "#232624",
+    "red": "#D77D79",
+    "green": "#85BC7E",
+    "yellow": "#D5AB68",
+    "blue": "#7FA6C4",
+    "magenta": "#B195C0",
+    "cyan": "#68AEA5",
+    "white": "#C9CFCB",
+    "brightBlack": "#6B736F",
+    "brightRed": "#E89A96",
+    "brightGreen": "#A2D29B",
+    "brightYellow": "#E6C48A",
+    "brightBlue": "#9DBFD8",
+    "brightMagenta": "#C9B0D4",
+    "brightCyan": "#8CC9C1",
+    "brightWhite": "#E5E8E5"
+  }
+}

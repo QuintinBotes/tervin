@@ -1005,13 +1005,13 @@ describe("when the checklist is applied", () => {
     press(container, "onboarding-apply");
     await settle(6);
 
-    const themes = useWorkspace.getState().customThemes;
-    expect(themes.map((t) => t.id)).toEqual(["imported-ghostty"]);
-    // Offered, never adopted: the theme is in the picker and the workspace still looks
-    // exactly as it did. The sixteen colours are the user's; the chrome around them is
-    // not, and the imported theme's own note says so.
+    const palettes = useWorkspace.getState().customPalettes;
+    expect(palettes.map((p) => p.id)).toEqual(["imported-ghostty"]);
+    // Offered, never adopted: the palette is in the picker and the workspace still looks
+    // exactly as it did. The sixteen colours are the user's; the foreground and cursor
+    // around them are not, and the imported palette's own note says so.
     expect(useWorkspace.getState().appearance.themeId).toBe(before);
-    expect(themes[0]!.note).toContain("only the palette");
+    expect(palettes[0]!.note).toContain("only the sixteen came across");
     expect(onboarding(container)!.textContent).toContain("Ghostty palette");
   });
 });

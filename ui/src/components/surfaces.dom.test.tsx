@@ -175,7 +175,14 @@ describe("the Thread's working directory", () => {
       environment: { project_root: "/Users/dev/Projects/tervin" } as unknown as api.ShellEnvironment,
     });
     const { getByRole, getByText } = render(<ThreadPanel />);
-    expect(getByRole("button", { name: /other/ }).title).toContain("Pinned");
+    const button = getByRole("button", { name: /other/ });
+    expect(button.title).toContain("Pinned");
+    // On the face of the control and not only in its `title`. A browser is not
+    // obliged to open a tooltip, and this state used to be carried by a pin emoji —
+    // which docs/DESIGN.md rejects, and which said nothing at all to anyone reading
+    // the button by name. The state is a word for the same reason every other state
+    // in the product is one.
+    expect(button.textContent).toContain("pinned");
     // And a way back, or pinning would be a one-way door.
     expect(getByText("unpin")).toBeTruthy();
   });

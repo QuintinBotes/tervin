@@ -300,6 +300,34 @@ impl SessionMode {
         self.description = Some(description.into());
         self
     }
+
+    /// Whether this is a mode Tervin refuses to offer, whoever reported it.
+    ///
+    /// A bypass-equivalent mode turns every permission check off at once, and a
+    /// product that tells you your actions are reviewable cannot also hand you one
+    /// click that stops reviewing them. `README.md` states the refusal and
+    /// `COMPETITIVE-SPEC.md` §5 lists it under what Tervin will not build; the
+    /// Claude adapter enforces it by simply not listing one. This lives beside the
+    /// type rather than in an adapter because it is the product's rule, not one
+    /// adapter's — an agent that reports its modes over a wire gets the same answer.
+    ///
+    /// The name is checked as well as the id: an agent chooses both, and a mode
+    /// named "Bypass permissions" makes the offer the product declines regardless of
+    /// what its id happens to be.
+    pub fn is_bypass(&self) -> bool {
+        Self::names_a_bypass(&self.id) || Self::names_a_bypass(&self.name)
+    }
+
+    /// The word test behind [`Self::is_bypass`], for callers holding loose strings.
+    ///
+    /// A case-insensitive prefix rather than an exact match on `bypassPermissions`,
+    /// because `bypass-permissions`, `bypass_all` and plain `bypass` are the same
+    /// offer under different spellings. `parseDisclosure` in `ui/src/lib/disclosure.ts`
+    /// applies this same test to a stored disclosure level, so the two sides of the
+    /// IPC boundary agree on what the word means.
+    pub fn names_a_bypass(text: &str) -> bool {
+        text.trim().to_ascii_lowercase().starts_with("bypass")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -563,5 +591,40 @@ mod tests {
         let config = LaunchConfig::new(tervin_core::ThreadId::new(), "/tmp");
         assert!(config.binary.is_none());
         assert!(config.extra_args.is_empty());
+    }
+
+    #[test]
+    fn a_bypass_mode_is_recognised_however_an_agent_spells_it() {
+        // The spellings are not hypothetical: `bypassPermissions` is Claude Code's,
+        // and an ACP agent naming the same thing is under no obligation to match it.
+        for spelling in [
+            "bypassPermissions",
+            "bypass-permissions",
+            "bypass_all",
+            "BYPASS",
+            " bypass ",
+        ] {
+            assert!(
+                SessionMode::new(spelling, "Whatever").is_bypass(),
+                "`{spelling}` offers to turn every check off and must not be offered"
+            );
+        }
+
+        // The display name is the half the user actually reads, so it counts too.
+        assert!(SessionMode::new("yolo", "Bypass permissions").is_bypass());
+
+        // And a mode that merely mentions bypassing something is a different claim:
+        // the prefix is the test, so the ordinary modes survive it.
+        for kept in [
+            "plan",
+            "auto",
+            "acceptEdits",
+            "manual",
+            "default",
+            "careful",
+        ] {
+            assert!(!SessionMode::new(kept, kept).is_bypass(), "{kept}");
+        }
+        assert!(!SessionMode::new("hooks", "Skip the bypass warning").is_bypass());
     }
 }
