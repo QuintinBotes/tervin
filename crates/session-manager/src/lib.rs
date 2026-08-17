@@ -323,25 +323,23 @@ const KNOWN_SHELLS: &[(&str, &str, &[&str], IntegrationLevel, &str)] = &[
     ),
 ];
 
-/// Common install locations, searched in addition to `PATH`.
-///
-/// Homebrew and MacPorts shells are frequently absent from a GUI app's inherited
-/// `PATH`, because that `PATH` comes from `launchd` rather than from a login
-/// shell.
-const EXTRA_SHELL_DIRS: &[&str] = &[
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    "/opt/local/bin",
-    "/usr/bin",
-    "/bin",
-    "/run/current-system/sw/bin",
-];
-
 /// Discover the shells installed on this machine.
 ///
 /// `/etc/shells` is consulted first because it is the system's own answer to this
 /// question, then known names are probed directly.
 pub fn discover_shells() -> Vec<ShellProfile> {
+    discover_shells_in(
+        std::fs::read_to_string("/etc/shells").ok().as_deref(),
+        &tervin_core::binaries::search_dirs(),
+    )
+}
+
+/// [`discover_shells`] over the system list and the directories given.
+///
+/// The split is what lets a test put a real shell somewhere this process's `PATH` does
+/// not reach — which is the case that matters, since a bundle opened from Finder
+/// inherits launchd's four entries and nothing else.
+fn discover_shells_in(etc_shells: Option<&str>, dirs: &[PathBuf]) -> Vec<ShellProfile> {
     let mut found: Vec<ShellProfile> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
 
@@ -374,7 +372,7 @@ pub fn discover_shells() -> Vec<ShellProfile> {
     };
 
     // The system's own list.
-    if let Ok(text) = std::fs::read_to_string("/etc/shells") {
+    if let Some(text) = etc_shells {
         for line in text.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -384,16 +382,12 @@ pub fn discover_shells() -> Vec<ShellProfile> {
         }
     }
 
-    // Then PATH and the usual install locations.
-    let path_dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default();
-
-    for dir in path_dirs
-        .iter()
-        .cloned()
-        .chain(EXTRA_SHELL_DIRS.iter().map(PathBuf::from))
-    {
+    // Then every directory Tervin searches — the PATH this process inherited and the
+    // one a login shell builds, from `tervin_core::binaries`. What this replaces is the
+    // inherited PATH plus six directories named here: this crate's own second PATH
+    // implementation, which made Homebrew work and left `~/.nix-profile/bin` and a
+    // version manager's shims invisible, with nothing saying a shell had been skipped.
+    for dir in dirs {
         for (known, ..) in KNOWN_SHELLS {
             add(dir.join(known), &mut found, &mut seen);
         }
@@ -1011,8 +1005,50 @@ mod tests {
     }
 
     #[test]
+    fn a_shell_outside_the_inherited_path_is_still_discovered() {
+        // The launchd case, driven with a real file rather than described. A `.app`
+        // opened from Finder gets `/usr/bin:/bin:/usr/sbin:/sbin`, so a shell installed
+        // by Homebrew, Nix or a version manager is reachable only through the PATH the
+        // login shell builds — and this crate used to search the inherited one plus six
+        // hardcoded directories, which covered Homebrew and missed the rest silently.
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let fish = dir.path().join("fish");
+        std::fs::write(&fish, "#!/bin/sh\n").expect("write the shell");
+        std::fs::set_permissions(&fish, std::fs::Permissions::from_mode(0o755))
+            .expect("make it executable");
+
+        let found = discover_shells_in(None, &[dir.path().to_path_buf()]);
+
+        assert!(
+            found
+                .iter()
+                .any(|s| s.program == fish.display().to_string()),
+            "a shell in a directory only the login PATH names was not discovered: {:?}",
+            found.iter().map(|s| &s.program).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn shell_discovery_searches_what_every_other_lookup_searches() {
+        // Not a restatement of `search_dirs`: the claim is that this crate has no
+        // directory list of its own left. The bug it records is one Tervin has already
+        // shipped — a report that finds a binary while a launch cannot, and its mirror,
+        // a launch that would work while discovery says there is nothing to launch.
+        let dirs = tervin_core::binaries::search_dirs();
+        let etc_shells = std::fs::read_to_string("/etc/shells").ok();
+        let from_the_shared_list = discover_shells_in(etc_shells.as_deref(), &dirs);
+
+        let programs =
+            |shells: Vec<ShellProfile>| shells.into_iter().map(|s| s.program).collect::<Vec<_>>();
+        assert_eq!(programs(discover_shells()), programs(from_the_shared_list));
+    }
+
+    #[test]
     fn no_duplicate_shells_from_overlapping_sources() {
-        // /etc/shells, PATH, and the extra directories overlap heavily.
+        // /etc/shells and the two search paths overlap heavily: `/bin/zsh` is in the
+        // system list and in `/bin`, and both PATHs usually name `/usr/bin`.
         let shells = discover_shells();
         let mut paths: Vec<&str> = shells.iter().map(|s| s.program.as_str()).collect();
         let before = paths.len();

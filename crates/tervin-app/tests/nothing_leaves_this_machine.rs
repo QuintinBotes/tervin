@@ -533,6 +533,79 @@ fn every_outbound_network_call_site_is_named_and_justified() {
     }
 }
 
+/// The document says what this list says, and the count in it is this list's length.
+///
+/// `SECURITY.md`'s enumeration was the half of this claim nothing read. The Rust list
+/// above is where the sweep's evidence lives, and the table is where a person deciding
+/// whether to run Tervin actually reads it — so a fourth call site would fail the sweep
+/// while the document's "Three" quietly became false, and a renamed module would leave
+/// the table pointing at a path that no longer exists. `docs.security.test.ts` deferred
+/// this section to "its own test in crates/tervin-app/tests", and until now there was no
+/// such test: a claim of coverage that did not hold, which is the failure those document
+/// tests exist to catch, one level up.
+///
+/// What is held is the shape rather than the wording. The two columns are prose, written
+/// for a reader and not lifted from the Rust, and holding them to each other character by
+/// character would only mean nobody could edit either.
+#[test]
+fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() {
+    let security = fs::read_to_string(workspace_root().join("SECURITY.md"))
+        .expect("SECURITY.md is not where this test looks for it");
+
+    let heading = "### Every place Tervin's own process reaches the network";
+    let start = security
+        .find(heading)
+        .unwrap_or_else(|| panic!("SECURITY.md no longer has a section headed {heading:?}"));
+    // To the next `## `-level heading: an empty haystack would satisfy everything below.
+    let section = match security[start + heading.len()..].find("\n## ") {
+        Some(end) => &security[start..start + heading.len() + end],
+        None => &security[start..],
+    };
+
+    // The count is spelled, because English does not use digits for these. Three sites,
+    // and the sentence that says so is the one a reader takes away.
+    const NUMERAL: [&str; 8] = [
+        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven",
+    ];
+    let stated = NUMERAL[OUTBOUND.len()];
+    assert!(
+        section.contains(&format!("{stated}, as of this writing")),
+        "SECURITY.md does not say there are {stated} places Tervin reaches the network, \
+         and OUTBOUND declares {}. The number in the document is what a reader takes \
+         away, and it is the one part of this section they cannot check.",
+        OUTBOUND.len()
+    );
+
+    // One row per site, found by the path it names. A row is what carries the two
+    // columns this whole file is about; a site with no row is a call this document does
+    // not admit to.
+    for site in OUTBOUND {
+        // The document writes `agent-runtime/src/local/mod.rs` where OUTBOUND writes the
+        // workspace-relative path, because the prose is inside a table about crates.
+        let named = site.path.trim_start_matches("crates/");
+        assert!(
+            section.contains(named),
+            "SECURITY.md's enumeration has no row for `{named}`. The list in this file is \
+             the evidence and the table is where anyone reads it; a site in one and not \
+             the other is the claim without the reason, or the reason without the claim."
+        );
+    }
+
+    // And no row for a path that is not a site any more. A stale row is worse than a
+    // missing one: it reads as an audited call and points at a file nobody can open.
+    let rows: Vec<&str> = section
+        .lines()
+        .filter(|line| line.starts_with("| `") && line.contains(".rs"))
+        .collect();
+    assert_eq!(
+        rows.len(),
+        OUTBOUND.len(),
+        "SECURITY.md's table has {} rows against {} declared call sites: {rows:#?}",
+        rows.len(),
+        OUTBOUND.len()
+    );
+}
+
 // ----------------------------------------------------------- what is on the wire
 
 /// A real OpenAI-compatible endpoint that keeps every byte it was sent.

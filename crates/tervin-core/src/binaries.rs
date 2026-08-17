@@ -19,8 +19,9 @@
 //! `std::env::var_os("PATH")` alone, so on the same Finder-launched bundle a
 //! Homebrew `tmux` or `zellij` was invisible and the multiplexer list was silently
 //! empty, and `picocom` fell back to `screen` for the same reason. Shell discovery
-//! escaped only by carrying a hardcoded list of directories, which is the fix this
-//! module exists to replace.
+//! escaped that migration by carrying a hardcoded list of directories, which is the
+//! workaround this module exists to replace; it reads [`search_dirs`] now, because a
+//! caller that enumerates needs the same two search paths a caller that resolves gets.
 //!
 //! `tervin-core` is the crate every other one already depends on, so putting it here
 //! is what makes "one resolution" true rather than aspirational. It is also why this
@@ -148,6 +149,44 @@ pub fn resolve_in(binary: &str, search_path: &OsStr) -> Option<PathBuf> {
         .filter(|dir| !dir.as_os_str().is_empty())
         .map(|dir| dir.join(binary))
         .find(|candidate| is_executable_file(candidate))
+}
+
+/// Every directory Tervin will look in, in the order [`locate`] tries them.
+///
+/// For the one caller that enumerates rather than resolves. Shell discovery asks a
+/// different question from every other lookup here — not "where is `fish`" but "which
+/// of the shells I know about are on this machine", and a machine can have two installs
+/// of the same one with `$SHELL` naming the second. [`locate`] answers with the first
+/// match and would hide it.
+///
+/// Sharing the list is what keeps that from being a second PATH implementation.
+/// Discovery used to walk `std::env::var_os("PATH")` plus six hardcoded directories —
+/// `/opt/homebrew/bin`, `/usr/local/bin` and their neighbours — which is the workaround
+/// this module exists to remove: a shell reachable only through the login PATH and
+/// outside those six, in `~/.nix-profile/bin` or an `asdf` shim directory, was missing
+/// from the list with nothing said.
+pub fn search_dirs() -> Vec<PathBuf> {
+    search_dirs_over(
+        std::env::var_os("PATH").as_deref(),
+        login_search_path().as_deref().ok(),
+    )
+}
+
+/// [`search_dirs`] over search paths given rather than discovered.
+fn search_dirs_over(inherited: Option<&OsStr>, login: Option<&OsStr>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for path in [inherited, login].into_iter().flatten() {
+        for dir in std::env::split_paths(path) {
+            // Same two exclusions `resolve_in` applies, for the same reasons: an empty
+            // entry is the working directory to a shell and not to Tervin, and a
+            // duplicate would report one install twice.
+            if dir.as_os_str().is_empty() || dirs.contains(&dir) {
+                continue;
+            }
+            dirs.push(dir);
+        }
+    }
+    dirs
 }
 
 /// A file that can actually be run.
@@ -474,6 +513,36 @@ mod tests {
     /// A search path that deliberately contains nothing interesting.
     fn bare_path() -> OsString {
         OsString::from("/usr/bin:/bin:/usr/sbin:/sbin")
+    }
+
+    #[test]
+    fn a_directory_only_the_login_shell_names_is_still_one_tervin_searches() {
+        let dirs = search_dirs_over(
+            Some(&bare_path()),
+            Some(OsStr::new("/opt/homebrew/bin:/usr/bin:")),
+        );
+
+        // The whole point of the second path: a caller that enumerates gets the
+        // directories launchd's PATH does not reach, or shell discovery goes back to
+        // finding only what a bundle opened from Finder happens to inherit.
+        assert!(
+            dirs.contains(&PathBuf::from("/opt/homebrew/bin")),
+            "{dirs:?}"
+        );
+        // Order is the order lookups try, so the inherited PATH comes first.
+        assert_eq!(dirs.first(), Some(&PathBuf::from("/usr/bin")));
+        // `/usr/bin` is in both paths and appears once: a duplicate here would report
+        // one install of a shell twice.
+        assert_eq!(
+            dirs.iter()
+                .filter(|d| *d == &PathBuf::from("/usr/bin"))
+                .count(),
+            1,
+            "{dirs:?}"
+        );
+        // The empty trailing entry is the working directory to a shell and nothing to
+        // Tervin, the same exclusion `resolve_in` makes.
+        assert!(!dirs.iter().any(|d| d.as_os_str().is_empty()), "{dirs:?}");
     }
 
     #[test]

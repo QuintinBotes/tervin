@@ -203,6 +203,46 @@ mod macos_capabilities {
         );
     }
 
+    /// The mockup's macOS tab, which this section answers switch for switch.
+    const SWITCHES_IN_THE_MOCKUP: usize = 19;
+
+    #[test]
+    fn the_section_answers_every_switch_the_mockup_drew_and_names_each_difference() {
+        // Written because the count was prose and nothing else. `macos.rs` and
+        // `ARCHITECTURE.md` both say twenty against nineteen and both name the two
+        // reasons; a row quietly added or dropped would leave three documents stating a
+        // number none of them could still derive, and a reviewer counting by hand got
+        // nineteen — the security group has four rows and reads like three, because
+        // `touch_id_row()` is a call rather than a literal.
+        //
+        // The number is deliberately not `assert!(>= 19)`. A floor would pass while the
+        // section grew a row that answers nothing in the mockup, which is the fake
+        // feature parity this table exists instead of.
+        let status = macos_status(Some("dark"));
+        let rows = rows(&status);
+        assert_eq!(
+            rows.len(),
+            SWITCHES_IN_THE_MOCKUP + 1,
+            "the section is {} rows against the mockup's {SWITCHES_IN_THE_MOCKUP}. The \
+             one extra is the Shortcuts/URL-scheme split; a second extra needs its own \
+             sentence in the module header and in ARCHITECTURE.md before it lands, and a \
+             missing one is a designed switch this build stopped answering: {:?}",
+            rows.len(),
+            rows.iter().map(|r| r.id).collect::<Vec<_>>()
+        );
+
+        // The two differences, held to the rows that are them rather than to the
+        // sentence describing them: one mockup switch became two, and one was renamed to
+        // what it actually does. Both are named in `macos.rs`'s header — a third
+        // difference arriving unnamed is what this catches.
+        for id in ["shortcuts", "url_scheme", "hold_sleep"] {
+            assert!(
+                rows.iter().any(|r| r.id == id),
+                "row `{id}` is gone, and the count above is only true with it"
+            );
+        }
+    }
+
     #[test]
     fn the_dock_progress_row_names_the_total_it_does_not_have() {
         // Slice 18.2a shipped the badge beside this row and deliberately not the bar.
