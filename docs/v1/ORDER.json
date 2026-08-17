@@ -123,5 +123,10 @@
     "n": 25,
     "file": "13-security-sweep.md",
     "name": "security-sweep"
+  },
+  {
+    "n": 26,
+    "file": "25-install-routes.md",
+    "name": "install-routes"
   }
 ]
