@@ -221,22 +221,21 @@ impl ShellCompletions {
 ///
 /// Two fields rather than one sentence because the two halves are wanted separately.
 /// The completion menu is answering a question just asked and shows the reason alone;
-/// the surface that lists this beside the shells whose integration is installed wants
-/// the shell in a column of its own. A single string would have to be taken apart again
-/// by whichever of them needed the halves.
+/// the surface that states this wants the shell in a column of its own. A single string
+/// would have to be taken apart again by whichever of them needed the halves.
 ///
-/// **Where this is said, and where it moves to.** [`Self::notice`] is recorded in
-/// `AppState::startup_notices`, which de-duplicates by exact string, so twenty
-/// keystrokes against an undrivable shell leave one line rather than twenty — that is
-/// 03.6's "said once", and it is a property of the recording rather than of a flag
-/// anyone has to remember to set. The pair is also drawn as a row in Settings → Shell
-/// integration, reached by `commands::environment`, so a nushell user who never presses
-/// ⌘E is still told. `21-new-surfaces.md` §21.8 builds Bridge as a Settings tab and says
-/// a capability degradation belongs there; that slice should **move** this row rather
-/// than add a second one, since two surfaces stating the same degradation is how one of
-/// them goes stale. 03.6's exit criterion named a Bridge panel that did not exist and
-/// still does not; §21.8 is explicit that the three specs waiting on it are satisfied by
-/// the tab, and sixteen specs separate the two.
+/// **Where this is said, and it is said in exactly two places.** [`Self::notice`] is
+/// recorded in `AppState::startup_notices`, which de-duplicates by exact string, so
+/// twenty keystrokes against an undrivable shell leave one line rather than twenty —
+/// that is 03.6's "said once", and it is a property of the recording rather than of a
+/// flag anyone has to remember to set. The pair is also drawn as a row in
+/// Settings → **Bridge**, reached by `commands::environment`, so a nushell user who
+/// never presses ⌘E is still told. That row was in Settings → Shell integration until
+/// `21-new-surfaces.md` §21.8 built Bridge as a Settings tab, and it **moved** rather
+/// than gaining a twin: `settings.bridge.dom.test.tsx` renders both sections and counts
+/// the sentence, because two surfaces stating one degradation is how one of them goes
+/// stale. 03.6's exit criterion named a Bridge *panel*, which was never built and will
+/// not be; the tab is what satisfies it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct UndrivableShell {
     /// The shell as the user would name it: `nushell`, `PowerShell`.

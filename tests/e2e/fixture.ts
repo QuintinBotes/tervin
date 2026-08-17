@@ -310,9 +310,9 @@ export function buildFixture(profileHome: string): {
   //
   // The second row is first run, and it is here for the same reason the first one is:
   // every scenario in this lane launches into a profile that has never been used, and
-  // that is precisely the profile Tervin opens its three-step setup flow over. Without
-  // this the whole suite would start behind an overlay holding the keyboard, and the
-  // screenshot baselines would be of step 1. `openOnboardingIfUnseen` in
+  // that is precisely the profile Tervin opens its setup dialog over. Without this the
+  // whole suite would start behind an overlay holding the keyboard, and the screenshot
+  // baselines would be of first run's four rows. `openOnboardingIfUnseen` in
   // `ui/src/lib/store.ts` opens the flow only when this row is *absent*, so writing any
   // value settles it; `skipped` is the honest one, because that is what a profile that
   // never saw the flow did with it.

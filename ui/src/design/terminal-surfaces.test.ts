@@ -53,7 +53,11 @@ const SOURCES = [
  */
 const TAB_STRIP = (() => {
   const app = SOURCES.find((s) => s.name === "App.tsx")!.text;
-  const start = app.indexOf("function TabStrip()");
+  // The declaration rather than the call, and without its parameter list: `TabStrip`
+  // took an optional `trailing` entry when the Debug surface needed a log tab in this
+  // row, so a finder written against `function TabStrip()` was matching a signature
+  // rather than a function.
+  const start = app.indexOf("export function TabStrip(");
   if (start === -1) throw new Error("TabStrip is gone or renamed in App.tsx");
   // Its successor in the file, which is where the function ends. Named rather than
   // brace-matched: a mis-matched brace would silently shorten the scanned region.

@@ -308,6 +308,19 @@ const SURFACES: { id: Surface; label: string; present: string; collapses: string
     collapses: "Threads",
   },
   { id: "review", label: "Review", present: "Side by side", collapses: "Repository" },
+  // Debug is the one surface with no column to collapse — the log is stacked over the
+  // dock at every width — and it is found by the sentence its own empty log draws rather
+  // than by the word "Log" on the tab: the tab row is `TabStrip`, which the Terminal
+  // surface draws too.
+  { id: "debug", label: "Debug", present: "No log lines yet.", collapses: null },
+  {
+    id: "tasks",
+    label: "Tasks",
+    // The step column, which is the one that stays: "Background work" is a heading in the
+    // list column and that column is gone at this width by design.
+    present: "Choose a sequence to see the exact command lines it would submit",
+    collapses: "Tasks",
+  },
   { id: "history", label: "History", present: "About these results", collapses: "History" },
 ];
 
@@ -422,8 +435,13 @@ describe("the shell, at the narrowest window", () => {
     // rigid and pushed Settings past the window's right edge. The arithmetic is in
     // `design/columns.test.ts`; what is checked here is that the two collapses that
     // arithmetic assumes actually happen.
+    //
+    // The chip is not one of them any more. It shortened to `1 waiting` while seven
+    // surface labels did not fit either; the nav collapses instead, which is worth
+    // 274.92px against the 77.76px the sentence costs, and the chip says the whole
+    // thing at every width.
     expect(document.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
-      "1 waiting",
+      "1 agent waiting on you",
     );
     expect(
       [...document.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Search")),
@@ -434,7 +452,24 @@ describe("the shell, at the narrowest window", () => {
     expect(document.querySelector('[data-testid="identity"]')).not.toBeNull();
   });
 
-  it("says the whole sentence to a screen reader even where the chip says the count", async () => {
+  it("collapses the surface nav to one button naming where you are, and not to nothing", async () => {
+    await open("review", 720, GRAPHITE_CHROME_ID);
+
+    // Seven labels do not fit at 720. What replaces them still answers the question the
+    // nav exists for — which surface is this — and it opens the palette, whose Surface
+    // rows are built from the same `SURFACES` list, so no surface becomes unreachable.
+    const collapsed = document.querySelector('[data-testid="surface-collapsed"]');
+    expect(collapsed, "the nav did not collapse at 720").not.toBeNull();
+    expect(collapsed!.textContent).toBe("Review");
+    expect(document.querySelectorAll(".nav-item").length).toBe(0);
+
+    await act(async () => {
+      collapsed!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(useWorkspace.getState().paletteOpen).toBe(true);
+  });
+
+  it("says the whole sentence to a screen reader as well as in the chip", async () => {
     // The half that must not collapse. The chip is drawn; the live region is announced,
     // and it is the only channel a screen reader has for an agent stopping to ask.
     await open("terminal", 720, GRAPHITE_CHROME_ID);
@@ -443,16 +478,15 @@ describe("the shell, at the narrowest window", () => {
     ).toBe("1 agent waiting on you");
   });
 
-  it("restores the bar's full sentence and its second route as the window widens", async () => {
+  it("restores the seven surface labels and the bar's second route as the window widens", async () => {
     await open("terminal", 720, GRAPHITE_CHROME_ID);
     await act(async () => {
       setWindowWidth(1440);
       window.dispatchEvent(new Event("resize"));
     });
 
-    expect(document.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
-      "1 agent waiting on you",
-    );
+    expect(document.querySelectorAll(".nav-item").length).toBe(7);
+    expect(document.querySelector('[data-testid="surface-collapsed"]')).toBeNull();
     expect(
       [...document.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Search")),
       "the Search button did not come back",

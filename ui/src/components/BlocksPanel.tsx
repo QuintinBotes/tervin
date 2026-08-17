@@ -51,6 +51,21 @@ const ANNOTATABLE_LINES = 2000;
 const GUTTER_WIDTH = 40;
 
 /**
+ * Width of the host column on a Block row, in pixels.
+ *
+ * Two of the names in it are Tervin's own — `local`, which the builder records when OSC 7
+ * never said otherwise, and `unknown`, which `hostLabel` draws for a Block whose host was
+ * never reported — and `unknown` is the wider at 48.3px of the bundled mono at
+ * `--text-meta`. Everything else is a machine name somebody else's network chose, which no
+ * width can bound, so 72 leaves three characters of headroom past the longer of the two and
+ * holds the ten-character names people actually give machines (`staging-02`); anything
+ * longer truncates with the whole name in its `title`, which is the same answer the Deck's
+ * runtime column gives to a string Tervin does not choose. `design/columns.test.ts`
+ * measures the two names against this number in the face that draws them.
+ */
+const HOST_COLUMN = 72;
+
+/**
  * Commands whose Guided sentence is remembered, at most.
  *
  * The classifier is a split and a table of rules over one line of text with no process,
@@ -103,14 +118,38 @@ function explanationFor(command: string, cwd: string): Promise<string | null> {
 }
 
 /**
- * Whether a Block was recorded on this machine.
+ * Whether a Block can be explained against this machine.
  *
- * `local` and the empty string both mean here: OSC 7 names the local host too, and a
- * Block captured before the shell reported one carries neither. Shared with the row's
- * host chip so the two questions cannot drift into different answers.
+ * `local` and the empty string are both answered yes, and that is a statement about what
+ * can safely be *asked* rather than about where the command ran: `command_inspect`
+ * expands this machine's alias table, so the question is whether reading the command that
+ * way could mislead. A Block with no host recorded is one this shell never saw named, and
+ * the ordinary reason for that is a pane that ran here before OSC 7 said anything.
+ *
+ * `hostLabel` deliberately splits the two apart, because what is drawn is a different
+ * question — see the note there.
  */
 function recordedHere(host: string): boolean {
   return host === "" || host === "local";
+}
+
+/**
+ * What a Block's host is called in the column that draws it.
+ *
+ * The empty string is `unknown` and never `local`. `recordedHere` above folds the two
+ * together and is right to, but a *label* is a claim: a Block written before OSC 7 said
+ * anything might have run on the far side of an `ssh` that never loaded the hook, and
+ * writing `local` on it would be Tervin naming a machine nothing observed.
+ *
+ * Unknown is a label and not a filter value, which is the honest shape of it: `all_hosts`
+ * in `block-engine` excludes the empty string, so there is no option to select and no
+ * sentinel invented to make one. The filter's own `title` in `HistorySurface` says so.
+ *
+ * Not `describeHost` from the store: that one turns `local` into "this machine" for a
+ * sentence, and a column of machine names is not a sentence.
+ */
+function hostLabel(host: string): string {
+  return host === "" ? "unknown" : host;
 }
 
 /**
@@ -169,6 +208,16 @@ interface Props {
    * toggle even before the query returns.
    */
   failuresOnly?: boolean;
+  /**
+   * Whether each row names the machine it was recorded on.
+   *
+   * Off unless the caller knows the host vocabulary, and raised by History at the same
+   * threshold that puts the host filter on screen: below two machines every row carries
+   * the same name, and a column whose every cell reads `local` is a column rather than an
+   * answer — which is the argument the host chip this replaced made for drawing nothing at
+   * all. The column and the control that acts on it appear together.
+   */
+  hostColumn?: boolean;
 }
 
 /**
@@ -179,7 +228,7 @@ interface Props {
  * and each re-triggered the other. Whoever mounts this owns the query; the panel
  * renders whatever is in the store.
  */
-export function BlocksPanel({ failuresOnly = false }: Props) {
+export function BlocksPanel({ failuresOnly = false, hostColumn = false }: Props) {
   const s = useWorkspace();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [fullOutput, setFullOutput] = useState<Record<string, string>>({});
@@ -278,6 +327,7 @@ export function BlocksPanel({ failuresOnly = false }: Props) {
               expanded={expanded === block.id}
               output={fullOutput[block.id]}
               outputError={outputError[block.id]}
+              hostColumn={hostColumn}
               onToggle={() => void expand(block)}
             />
           ))
@@ -345,12 +395,14 @@ function BlockRow({
   expanded,
   output,
   outputError,
+  hostColumn,
   onToggle,
 }: {
   block: api.BlockSummary;
   expanded: boolean;
   output: string | undefined;
   outputError: string | undefined;
+  hostColumn: boolean;
   onToggle: () => void;
 }) {
   const s = useWorkspace();
@@ -421,15 +473,6 @@ function BlockRow({
             {countOf(block.warning_count, "warning")}
           </span>
         )}
-        {/* Where it ran, when that was not this machine. `local` is deliberately not
-            drawn: OSC 7 names the local host too, so every Block on a laptop that has
-            never connected anywhere would carry a chip saying nothing. A name here
-            means the shell that reported it was somewhere else. */}
-        {!recordedHere(block.host) && (
-          <span className="chip" title={`Recorded on ${block.host}, not this machine`}>
-            {block.host}
-          </span>
-        )}
         {/* Who ran it. In a mixed list this is the difference between "I did that" and
             "an agent did that", which changes how a failure is read. */}
         {block.thread_id !== null && (
@@ -440,6 +483,32 @@ function BlockRow({
         {block.ports.length > 0 && (
           <span className="chip tabular" title="Ports mentioned in output">
             :{block.ports[0]}
+          </span>
+        )}
+        {/* Where it ran, as a column rather than the chip this was.
+
+            A chip appeared only when the host was not this machine, so `local` and a
+            Block whose host was never reported drew the same nothing — and History, whose
+            whole description is *every command, every host*, could not tell them apart.
+            One fixed slot for the answer means two rows that ran the same command on two
+            machines differ where a reader is already looking, and a hostname of any
+            length truncates instead of pushing the timings off the row.
+
+            The unreported case is drawn quieter than a real name and says in its `title`
+            that nothing was observed, because `unknown` in the same ink as `beta` reads
+            as a machine somebody actually called that. */}
+        {hostColumn && (
+          <span
+            className={`mono meta truncate${block.host === "" ? " dim" : ""}`}
+            data-testid="block-host"
+            style={{ width: HOST_COLUMN, flex: "none" }}
+            title={
+              block.host === ""
+                ? "No host was recorded for this Block. Tervin does not know which machine it ran on, and does not assume this one."
+                : `Recorded on ${block.host}`
+            }
+          >
+            {hostLabel(block.host)}
           </span>
         )}
         <span

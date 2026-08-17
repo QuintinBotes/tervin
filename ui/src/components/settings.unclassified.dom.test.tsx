@@ -12,7 +12,8 @@
  * The honesty half is the second test and it is the one that constrains the design: a
  * runtime with nothing unclassified draws no row, because "0 unclassified" would claim
  * Tervin has looked at everything that runtime sends and it only knows that about one
- * that has sent something. Same argument as the completion row two sections up.
+ * that has sent something. Same argument as the completion row, which since spec 21.8 is
+ * a field or two up the same tab.
  *
  * Two commands are stood in for, in the shapes `crates/tervin-app/src/commands.rs`
  * defines — a jsdom process has no Tauri host, so the IPC boundary is the one thing
@@ -58,10 +59,17 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-/** Settings, open on the Agents section, with the mount fetch flushed. */
-async function agentsSection() {
+/**
+ * Settings, open on Bridge, with the mount fetch flushed.
+ *
+ * Bridge and not Agents since spec 21.8: the count is a fact about the wire rather than
+ * about which agent to run, and it moved there rather than being drawn in both.
+ * `settings.bridge.dom.test.tsx` is what asserts the move — that it is in Bridge and
+ * gone from Agents — so what these keep asserting is what the field itself does.
+ */
+async function bridgeSection() {
   const view = render(<SettingsPanel />);
-  fireEvent.click(view.getByTestId("settings-nav-agents"));
+  fireEvent.click(view.getByTestId("settings-nav-bridge"));
   await act(async () => {});
   return view;
 }
@@ -82,7 +90,7 @@ describe("what each runtime sent that Tervin could not read", () => {
       }),
     ]);
 
-    const view = await agentsSection();
+    const view = await bridgeSection();
     const rows = view.getAllByTestId("unclassified-runtime");
     expect(rows).toHaveLength(2);
 
@@ -104,7 +112,7 @@ describe("what each runtime sent that Tervin could not read", () => {
     // A row per installed runtime reading "0" would be a capability claimed from
     // configuration: Tervin knows it modelled everything *this* runtime sent, not that
     // it models everything the runtime can send.
-    const view = await agentsSection();
+    const view = await bridgeSection();
 
     await waitFor(() => expect(api.agentsUnclassified).toHaveBeenCalled());
     expect(view.queryAllByTestId("unclassified-runtime")).toEqual([]);
@@ -120,7 +128,7 @@ describe("what each runtime sent that Tervin could not read", () => {
     vi.mocked(api.agentsUnclassified).mockResolvedValue([row()]);
     vi.mocked(api.eventRawPayload).mockResolvedValue(body);
 
-    const view = await agentsSection();
+    const view = await bridgeSection();
     expect(api.eventRawPayload).not.toHaveBeenCalled();
 
     fireEvent.click(view.getByRole("button", { name: "Show message" }));
@@ -143,7 +151,7 @@ describe("what each runtime sent that Tervin could not read", () => {
     vi.mocked(api.agentsUnclassified).mockResolvedValue([row({ raw_redacted: true })]);
     vi.mocked(api.eventRawPayload).mockResolvedValue('{"token":"[redacted]"}');
 
-    const view = await agentsSection();
+    const view = await bridgeSection();
     fireEvent.click(view.getByRole("button", { name: "Show message" }));
 
     const mark = await view.findByTestId("unclassified-redacted");
@@ -163,7 +171,7 @@ describe("what each runtime sent that Tervin could not read", () => {
       row({ raw_pointer: null, raw_redacted: null }),
     ]);
 
-    const view = await agentsSection();
+    const view = await bridgeSection();
     const entry = view.getByTestId("unclassified-runtime");
 
     expect(entry.textContent).toContain("No message body was kept");
@@ -180,7 +188,7 @@ describe("what each runtime sent that Tervin could not read", () => {
       message: "database is locked",
     });
 
-    const view = await agentsSection();
+    const view = await bridgeSection();
 
     await waitFor(() => expect(api.agentsUnclassified).toHaveBeenCalled());
     expect(view.getByTestId("unclassified-runtime").textContent).toContain("7 messages");

@@ -814,19 +814,26 @@ describe("BlocksPanel", () => {
     expect(container.textContent).not.toContain("ok-command");
   });
 
-  it("names the machine a row ran on, and only when it was not this one", () => {
-    // History can filter by host, so a mixed list has to say which rows are which.
-    // `local` is left off deliberately: OSC 7 names this machine too, and a chip on
-    // every Block saying `local` would carry no information at all.
+  it("names the machine a row ran on, once its caller has two machines to tell apart", () => {
+    // This was a chip drawn only when the host was not this machine, which meant `local`
+    // and a Block whose host was never reported drew the same nothing. It is a column
+    // now, and the caller raises it: History does so at the same count that puts the host
+    // filter on screen, because below two machines every row carries the same name.
     useWorkspace.setState({
       blocks: [
         block({ command: "cargo test", host: "local" }),
         block({ command: "systemctl status tervin", host: "build-server-07" }),
       ],
     });
-    const { container } = render(<BlocksPanel />);
-    expect(container.textContent).toContain("build-server-07");
-    expect(container.textContent).not.toContain("local");
+
+    const off = render(<BlocksPanel />);
+    expect(off.container.textContent).not.toContain("build-server-07");
+
+    const on = render(<BlocksPanel hostColumn />);
+    expect(on.container.textContent).toContain("build-server-07");
+    // Both names, which is the difference from the chip: a mixed list is read down one
+    // column rather than by noticing which rows lack a marker.
+    expect(on.container.textContent).toContain("local");
   });
 
   it("survives a preview containing control characters", () => {

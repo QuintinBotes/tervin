@@ -136,7 +136,7 @@ function repo(branch: string, changed: number): api.RepoStatus {
 }
 
 /** Every surface the bar switches between. */
-const SURFACES: Surface[] = ["terminal", "plan", "agents", "review", "history"];
+const SURFACES: Surface[] = ["terminal", "plan", "agents", "review", "debug", "tasks", "history"];
 
 beforeAll(() => {
   installBrowserGaps();

@@ -399,7 +399,7 @@ const TYPE_FLOOR_PX = 10.5;
  * How little rendered text makes a walk of the window worth nothing.
  *
  * Twelve. The workspace draws far more than that before a pane has been touched — the
- * project, the branch, five surface names, the rail's slots — and each overlay adds its
+ * project, the branch, seven surface names, the rail's slots — and each overlay adds its
  * own rows on top. The bound is not a measurement of any of those; it is the line under
  * which "nothing renders below the floor" has stopped being a finding about the interface
  * and become a finding about a walk that found nothing, which is the way a sweep like

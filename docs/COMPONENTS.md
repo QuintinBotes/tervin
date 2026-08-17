@@ -300,6 +300,14 @@ always been. Not underlined — a second horizontal line per row at this density
 column being scannable. The status marker beside the path stays `--muted`: it reports
 what changed, and it is not part of the link.
 
+**The diagnostics dock wears it for the same reason and for a second one.** A dock row's
+path crosses to Review, so it is the same kind of row — and there the colour carries
+weight the inspector's does not: a path Tervin has *observed on disk* is drawn as a link
+and one it has not is drawn as plain text in the same row, so the colour is what says
+which of the two this is. The teal covers the file name; the directory before it stays
+`--dim`, because it is `.path-label` inside the link and the affordance belongs to the
+name that identifies the row.
+
 ### Path label — `.path-label`
 
 A path drawn as two spans: the directory, `--dim`, and the file name, inheriting. Both
@@ -308,9 +316,10 @@ but the directory's shrink factor is `999` against the name's `1`, and shrink is
 distributed in proportion to factor times basis, so the directory absorbs effectively
 all of it and the name only starts to give once the directory has gone.
 
-Worn by Review's changed-file tree and by the repository panel beside it, which are the
-two lists drawn in columns narrower than the paths in them. Until spec 20.10.4 both
-clipped at the end, which throws away the half a reader is looking for:
+Worn by Review's changed-file tree, by the repository panel beside it, and by the
+diagnostics dock spec 21.3 added — the lists drawn in columns narrower than the paths in
+them. Until spec 20.10.4 the first two clipped at the end, which throws away the half a
+reader is looking for:
 `ui/src/components/ReviewPanel.tsx` in a 236px tree became
 `ui/src/components/Rev…` — the directory, drawn again on every row, and never the name
 that tells one row from the next.

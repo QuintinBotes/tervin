@@ -26,6 +26,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { leaf } from "../lib/panes";
+import { describeLastRun, originKey } from "../lib/runrecord";
 import { TerminalPane, paneObservability, serialisePane } from "./TerminalPane";
 import { Workflows } from "./Workflows";
 
@@ -412,6 +413,45 @@ describe("running a committed workflow", () => {
     expect(written).toEqual([`\x1b[200~${shown}\x1b[201~\r`]);
   });
 
+  it("a_run_started_from_the_overlay_is_filed_against_the_file_it_came_from", async () => {
+    // The Tasks surface draws "Never run from Tervin" from an absent row, and
+    // `runrecord.ts` justifies that as the narrow claim. It is only narrow if every route
+    // that runs a committed file files one — and this panel is the *only* route for a
+    // workflow with a hole in it, because the Tasks surface sends those here to be filled.
+    // So a run that finished here and left no row would make that sentence false about a
+    // file this build had just run.
+    const stored: { key: string; value: string }[] = [];
+    vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
+      stored.push({ key, value });
+    });
+    const list = listing();
+    const { getByTestId, findAllByTestId, getByText } = await open(list);
+
+    fireEvent.click(getByText("Cut a release"));
+    await findAllByTestId("workflow-plan-step");
+    fireEvent.click(getByTestId("workflow-run"));
+    await settle();
+    for (const command of [
+      "cargo fmt --check",
+      "cargo test --workspace",
+      "cargo build --release",
+    ]) {
+      finishBlock(command);
+      await settle();
+    }
+
+    const key = originKey({ root: list.project_root, path: RELEASE.path });
+    const record = useWorkspace.getState().workflowRuns[key];
+    expect(record, "the overlay ran a committed file and filed nothing").toBeTruthy();
+    expect(record!.outcome).toEqual({ kind: "completed" });
+    expect(record!.steps).toBe(3);
+    // The sentence the Tasks surface would draw for this file, which is the whole point
+    // of the row: asserting the table alone would not catch a record filed under a key
+    // no reader looks up.
+    expect(describeLastRun(record!)).toContain("Succeeded");
+    expect(stored.some((s) => s.key === "workflowRuns")).toBe(true);
+  });
+
   it("a_multi_line_step_is_refused_where_the_pane_would_run_it_as_two_commands", async () => {
     // The other half, and the reason the test above turns the mode on. Nothing has
     // written `CSI ? 2004 h` in this pane — a `docker exec … sh`, an old `ssh`, a system
@@ -486,6 +526,10 @@ describe("running a committed workflow", () => {
         phase: "running",
         done: [],
         outcome: null,
+        // No file behind it and no end yet, which is what a run in flight looks like.
+        origin: null,
+        startedAt: Date.now(),
+        endedAt: null,
       },
     });
     const { getByTestId, findAllByTestId, getByText } = await open();

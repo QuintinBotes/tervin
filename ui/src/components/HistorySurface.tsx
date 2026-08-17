@@ -23,6 +23,12 @@
  * remote Block that set has one entry — so the control would offer a choice between
  * "everything" and "everything". It appears at two, which is the first point at which
  * selecting a host changes what the list shows.
+ *
+ * The host *column* on each row is raised at the same count and for the same reason: two
+ * machines is where a name beside a command starts telling two rows apart. A Block whose
+ * host was never reported is drawn `unknown` there and is in no option in the control,
+ * because `all_hosts` in `block-engine` excludes it — it is a label, not a filter value,
+ * and inventing a sentinel to select would be offering a machine nobody can identify.
  */
 
 import { useEffect, useState } from "react";
@@ -213,7 +219,7 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
               <select
                 value={host ?? ""}
                 aria-label="Host"
-                title="Only commands recorded on one machine. A Block's host is what OSC 7 last reported in its pane."
+                title="Only commands recorded on one machine. A Block's host is what OSC 7 last reported in its pane; a Block that never had one is listed as unknown in the column and cannot be selected here."
                 onChange={(e) => setHost(e.target.value || null)}
                 style={{
                   // Sized to the filter buttons beside it rather than to the form
@@ -249,7 +255,11 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
           </div>
 
           <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
-            <BlocksPanel failuresOnly={failuresOnly} />
+            {/* The column follows the control above it: `hosts` is the vocabulary the
+                filter is built from, so a machine that has never recorded a remote Block
+                gets neither, and the two can never disagree about how many machines this
+                history holds. */}
+            <BlocksPanel failuresOnly={failuresOnly} hostColumn={hosts.length > 1} />
           </div>
         </div>
       }

@@ -18,6 +18,7 @@ import {
   useWorkspace,
   type RemoteIntegrationAnswer,
 } from "../lib/store";
+import { ConnectionsPanel } from "./ConnectionsPanel";
 import { ProjectInstructions } from "./ProjectInstructions";
 import { Triggers } from "./Triggers";
 import { PASTE_HISTORY_CAP } from "../lib/pasteboard";
@@ -67,6 +68,8 @@ type Section =
   | "shell"
   | "terminals"
   | "agents"
+  | "bridge"
+  | "hosts"
   | "triggers"
   | "rules"
   | "macos"
@@ -81,6 +84,10 @@ const SECTIONS: [Section, string][] = [
   // how a user ends up editing the wrong file.
   ["terminals", "Terminal profiles"],
   ["agents", "Agents"],
+  // Under Agents because it is the same subject from the other side: Agents is which
+  // agent runs, Bridge is what crosses between it and Tervin — and what does not.
+  ["bridge", "Bridge"],
+  ["hosts", "Hosts"],
   // Beside Tervin Rules, and above it, because the two are the same subject read in
   // order: what starts without being typed, and what is allowed to start.
   ["triggers", "Triggers"],
@@ -304,6 +311,14 @@ export function SettingsPanel() {
           {section === "shell" && <ShellSection />}
           {section === "terminals" && <TerminalProfilesSection />}
           {section === "agents" && <AgentsSection />}
+          {section === "bridge" && <BridgeSection />}
+          {/* Hosts. **The overlay is the switcher and the tab is the editor** — the same
+              sentence `ConnectionsPanel.tsx` opens with, because that is the whole of the
+              division and two wordings of it would be two designs. The same component
+              draws both, with `editing` on here: a second panel over one list is how one
+              of them ends up stale, and there is nothing in a host list a second
+              rendering would say differently. */}
+          {section === "hosts" && <ConnectionsPanel editing />}
           {section === "triggers" && <Triggers />}
           {section === "rules" && <RulesSection />}
           {/* The one row this section reports as built is configured in Appearance, and
@@ -507,9 +522,10 @@ function AppearanceSection() {
         </div>
       </Field>
 
-      {/* Here rather than in About, beside the level first run's third step sets: this
-          is the only route back into the flow once it has been left, and somebody
-          looking for it is looking for the setting they remember answering.
+      {/* Here rather than in About, beside the level the dialog's closing line points
+          at: this is one of the two routes back into the flow once it has been left —
+          the command palette carries the other — and somebody looking for it is looking
+          for the setting they remember reading about.
 
           Settings closes with it, because the flow is an overlay and two of them at
           once would need a second answer to what Escape closes. Nothing is asked about
@@ -520,11 +536,15 @@ function AppearanceSection() {
           running it", which was true of the flow when only the reading half existed and
           stopped being true when applying landed. A route back into a flow that can now
           write `agents.toml` must not open with a promise that it cannot. What it says
-          instead is which step writes and which control does it, because that is the
-          fact somebody pressing this button needs. */}
+          instead is which control writes, because that is the fact somebody pressing
+          this button needs.
+
+          Four rows and not three steps since spec 21.7: the wizard implied an order
+          these four do not have. The level is no longer among them, which is why this
+          sentence no longer claims the flow sets it. */}
       <Field
         label="First-run setup"
-        hint="Three steps: what Tervin can see on this machine, what of that to bring across, and how much it explains. Step 2 writes nothing until you press Apply and continue, and then only what you left ticked; step 3 sets the level above."
+        hint="One dialog with four rows: the shell hook, the project, the agents on this machine, and what of your setup to bring across. Nothing is written until you press Apply and continue, and then only what you left ticked. The level above is not part of it."
       >
         <div>
           <button
@@ -2004,37 +2024,11 @@ function ShellSection() {
                 )}
               </div>
             ))}
-            {/* The completion degradation, stated once and stated here.
-
-                A shell Tervin has no driver for is a standing fact about this machine, so it
-                belongs on a surface rather than in a message that appears while typing: the
-                backend records the same sentence in the notice rail, de-duplicated, and this
-                is the version a user who never opens the completion menu can still read.
-                There is no control, because there is nothing to do — the row is the whole
-                statement, and the reason ends by naming what still completes.
-
-                Only the shortfall is drawn. zsh, bash and fish render no row at all: saying
-                "supported" because a driver exists would be a capability claimed from
-                configuration, and whether a shell has anything registered is only known
-                after one has been asked.
-
-                `21-new-surfaces.md` 21.8 builds Bridge as a Settings tab and puts capability
-                degradations in it. That slice should MOVE this row rather than add its own —
-                two places stating the same degradation is how one of them goes stale — and
-                the fact it needs is already here: `environment().completion`. */}
-            {env?.completion && (
-              <div
-                className="row"
-                data-testid="completion-support"
-                style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
-              >
-                <span className="dot dot-muted" />
-                <span style={{ width: SHELL_COLUMN, flex: "none" }}>Completion</span>
-                <span className="meta grow selectable">
-                  {env.completion.shell} — {env.completion.reason}
-                </span>
-              </div>
-            )}
+            {/* The completion degradation is NOT here. It moved to Bridge, which is where
+                spec 21.8 puts a capability shortfall, and it moved rather than being copied:
+                two sections stating the same degradation is how one of them goes stale.
+                `settings.bridge.dom.test.tsx` renders both sections and counts the sentence,
+                so a well-meant second row here fails a test rather than shipping. */}
           </div>
         )}
       </Field>
@@ -2944,10 +2938,261 @@ function AgentsSection() {
           </div>
         )}
       </Field>
+      {/* What a runtime sent that no adapter could read is counted in Bridge, not here.
+          It is a fact about the wire rather than about which agent to run, and 21.8 asked
+          for it there — moved rather than copied, because two places counting one query
+          is how the one nobody looks at goes stale. */}
+    </div>
+  );
+}
+
+/**
+ * Bridge: what crosses between Tervin and a runtime, and what does not.
+ *
+ * Paper Chrome §5.8 puts this in Settings rather than on the rail, and the v3 palette
+ * categorises *"Bridge — adapters and MCP tools"* under Settings alongside Rules. Three
+ * specs had been writing exit criteria against a "Bridge panel" that was never built
+ * (`03-completion.md`, `11-agent-ux.md`, and the previous spec 15's rail); this tab is
+ * what satisfies them, and both facts they were waiting for **moved** here from the
+ * sections that were holding them rather than being stated twice.
+ *
+ * Everything drawn is a count of something that happened. The adapter rows report what
+ * each adapter says it can carry — which is a claim by the adapter, so the field says
+ * so — and the two lists below are observations: a server a running session named, and
+ * a message an adapter could not read. A runtime with none of either shows none, on the
+ * rule both moved fields already carried: "0" would claim Tervin has looked at
+ * everything that runtime can send, and it only knows that about what it has been sent.
+ */
+function BridgeSection() {
+  const s = useWorkspace();
+  // Arrives after startup and may never arrive at all, so everything read off it has to
+  // render sensibly while it is still null — the same contract the Agents section has.
+  const discovery = s.agentsDiscovery;
+  const env = s.environment;
+  const mcpPath = s.agents?.mcp_path ?? null;
+
+  /**
+   * MCP servers as sessions reported them, in the order the store holds the Threads.
+   *
+   * Read off `SessionMetadata` rather than off `mcp.json`, and that is the whole
+   * difference between this list and a list of configuration: a server in the file that
+   * never started is not on the bridge, and one an ACP agent brought with it is, whether
+   * or not Tervin has ever seen the file that names it. `docs/INDICATION.md` records
+   * `SessionMetadata.mcp_servers` as arriving and being shown nowhere; this is where it
+   * lands.
+   */
+  const sessions = Object.values(s.threads)
+    .map((t) => ({
+      threadId: t.id,
+      title: t.title,
+      runtimeId: t.runtimeId,
+      servers: t.info?.metadata.mcp_servers ?? [],
+      tools: t.info?.metadata.tools.length ?? 0,
+      // Whether the session that reported these is still there. A finished session's
+      // servers are a record of what was on the bridge, not of what is, and the row has
+      // to be able to say which — the same distinction the Deck draws.
+      running: t.info?.running === true,
+    }))
+    .filter((t) => t.servers.length > 0);
+
+  return (
+    <div className="col" style={{ gap: "var(--sp-5)" }}>
+      <Field label="What this tab reports">
+        {/* The pinned two-column list from spec 20.9, at the one width the component
+            declares. Two standing statements rather than counts, because a count of
+            something absent is exactly what the rest of this tab refuses to draw. */}
+        <dl className="fact-list">
+          <div>
+            <dt>Observed</dt>
+            <dd>
+              The lists below are things that happened — a server a session reported, a
+              message no adapter could read. A runtime with none of either is absent
+              rather than shown as zero.
+            </dd>
+          </div>
+          <div>
+            <dt>MCP</dt>
+            <dd>
+              Supported where a runtime supports it, and required nowhere. Tervin's own
+              permission gate, plan and tool events do not travel over MCP, so a machine
+              with no MCP server at all loses nothing here.
+            </dd>
+          </div>
+        </dl>
+      </Field>
+
+      <Field
+        label="Adapters"
+        hint="One row per runtime Tervin recognises, and the MCP support its adapter declares. This column is a claim by the adapter rather than an observation — what was actually observed is in the two lists below."
+      >
+        {/* Said rather than shown as an empty list, in the Agents section's own words:
+            "nothing installed" and "not finished looking" are different answers. */}
+        {discovery === null && (
+          <div className="meta" style={{ padding: "var(--sp-2)" }}>
+            Looking for installed agents…
+          </div>
+        )}
+        {(discovery?.discovered ?? []).length > 0 && (
+          <div className="field-list">
+            {discovery!.discovered.map((d) => (
+              <div
+                key={d.runtime_id}
+                className="row"
+                data-testid="bridge-adapter"
+                data-runtime-id={d.runtime_id}
+                style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
+              >
+                <span className={`dot ${d.available ? "dot-green" : "dot-muted"}`} />
+                {/* Truncated for the reason every name column in this panel is: the list
+                    holds an ACP agent registered from the Agents section, whose display
+                    name is whatever the user typed. */}
+                <span
+                  className="truncate"
+                  title={d.display_name}
+                  style={{ width: NAME_COLUMN, flex: "none" }}
+                >
+                  {d.display_name}
+                </span>
+                <span className="chip" style={{ flex: "none" }}>
+                  MCP {d.capabilities.mcp.level}
+                </span>
+                {/* The adapter's own sentence, never one composed here. `partial` carries
+                    a note and `unsupported` a reason — the type will not let either exist
+                    without one — and `supported` and `unknown` carry neither, so the
+                    column is empty rather than filled with a sentence Tervin invented. */}
+                <span className="meta grow selectable">{capabilityNote(d.capabilities.mcp)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Field>
+
+      <Field
+        label="MCP servers"
+        hint="Servers a session actually reported while it was running, with the status it reported for each. Not read from mcp.json: a server configured and never started is not on the bridge, and a session that reported none is absent rather than shown as zero."
+      >
+        {sessions.length > 0 && (
+          <div className="field-list">
+            {sessions.map((session) => (
+              <div key={session.threadId} data-testid="bridge-mcp-session" style={{ padding: "var(--sp-2)" }}>
+                <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
+                  {/* The dot the other lists in this panel lead with, carrying the one
+                      thing that is observable about the session from here: whether it is
+                      still running. It is also what makes the indent under this row the
+                      panel's own `--field-detail-indent` rather than a second number. */}
+                  <span className={`dot ${session.running ? "dot-green" : "dot-muted"}`} />
+                  <span
+                    className="truncate"
+                    title={session.title}
+                    style={{ width: NAME_COLUMN, flex: "none" }}
+                  >
+                    {session.title}
+                  </span>
+                  <span className="meta tabular" style={{ flex: "none" }}>
+                    {session.servers.length === 1 ? "1 server" : `${session.servers.length} servers`}
+                    {" · "}
+                    {/* The session's whole tool list, and named as such. A session does
+                        not say which server provided which tool, so splitting the count
+                        per server would be Tervin inventing an attribution. */}
+                    {session.tools === 1 ? "1 tool in the session" : `${session.tools} tools in the session`}
+                  </span>
+                  <span className="meta grow truncate" title={session.runtimeId}>
+                    {session.runtimeId}
+                  </span>
+                </div>
+                {session.servers.map((server) => (
+                  <div
+                    key={server.name}
+                    className="row"
+                    data-testid="bridge-mcp-server"
+                    style={{
+                      gap: "var(--sp-2)",
+                      alignItems: "baseline",
+                      paddingLeft: "var(--field-detail-indent)",
+                      marginTop: "var(--sp-0)",
+                    }}
+                  >
+                    {/* Named by whoever wrote the config the session read, so it clips. */}
+                    <span
+                      className="mono meta truncate"
+                      title={server.name}
+                      style={{ width: NAME_COLUMN, flex: "none" }}
+                    >
+                      {server.name}
+                    </span>
+                    {/* Verbatim, and a word rather than a colour: Tervin has no table of
+                        which statuses a runtime can report, so mapping one to green would
+                        be a claim about a vocabulary it has not seen. */}
+                    <span className="chip">{server.status}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
+          {/* Drawn whether or not the list above has anything in it: it is what this tab
+              is for, not an apology for an empty list. The path is the backend's, because
+              it differs by platform and naming the wrong one sends someone looking in a
+              directory that does not exist. */}
+          MCP servers for ACP agents are configured in{" "}
+          <code className="mono">{mcpPath ?? "mcp.json"}</code>, which each session reads
+          as it starts — so an edit reaches the next session rather than one already
+          running, and a server appears above once a session has reported it.
+        </div>
+      </Field>
+
+      {/* The completion degradation, moved here from Shell integration by spec 21.8 and
+          not copied. The comment it travelled with is worth keeping: a shell Tervin has
+          no driver for is a standing fact about this machine, so it belongs on a surface
+          rather than in a message that appears while typing — the backend records the
+          same sentence in the notice rail, de-duplicated, and this is the version a user
+          who never opens the completion menu can still read. There is no control, because
+          there is nothing to do.
+
+          Only the shortfall is drawn. zsh, bash and fish render no field at all: saying
+          "supported" because a driver exists would be a capability claimed from
+          configuration, and whether a shell has anything registered is only known after
+          one has been asked. */}
+      {env?.completion && (
+        <Field
+          label="Completion"
+          hint="What Tervin could not ask your shell for. This is stated once, here, rather than as a message each time the completion menu opens."
+        >
+          <div className="field-list">
+            <div
+              className="row"
+              data-testid="completion-support"
+              style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
+            >
+              <span className="dot dot-muted" />
+              {/* The same column the shell-integration rows put a shell name in, which is
+                  what `UndrivableShell` in `api.ts` says this half is drawn in: the two
+                  halves arrive apart because they are drawn apart. */}
+              <span style={{ width: SHELL_COLUMN, flex: "none" }}>{env.completion.shell}</span>
+              <span className="meta grow selectable">{env.completion.reason}</span>
+            </div>
+          </div>
+        </Field>
+      )}
 
       <UnclassifiedRuntimes />
     </div>
   );
+}
+
+/**
+ * The sentence an adapter attached to a capability, or nothing.
+ *
+ * `partial` carries a note and `unsupported` a reason — `CONTRIBUTING.md` requires both
+ * and the type enforces it — while `supported` and `unknown` carry neither. Returning
+ * an empty string for those two is deliberate: a column filled with "no note" would be
+ * this file writing a sentence the adapter did not.
+ */
+function capabilityNote(level: api.CapabilityLevel): string {
+  if (level.level === "partial") return level.note;
+  if (level.level === "unsupported") return level.reason;
+  return "";
 }
 
 /**
@@ -2964,10 +3209,11 @@ function AgentsSection() {
  * looked at everything that runtime sends, and it only knows that about one that has
  * sent something.
  *
- * `21-new-surfaces.md` 21.8 builds Bridge as a Settings tab and puts runtime
- * diagnostics in it. That slice should MOVE this field rather than add its own — two
- * places counting the same thing is how one of them goes stale — and the fact it needs
- * is already here: `agentsUnclassified()`.
+ * Drawn in Bridge, which is where `21-new-surfaces.md` 21.8 puts a runtime diagnostic.
+ * It moved there from the Agents section rather than being added a second time — two
+ * places counting the same thing is how one of them goes stale — and `11-agent-ux.md`'s
+ * exit criterion, written against a "Bridge panel" that was never built, is met by the
+ * tab.
  */
 function UnclassifiedRuntimes() {
   const rows = useWorkspace((s) => s.agentsUnclassified);

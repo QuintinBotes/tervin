@@ -38,7 +38,7 @@ import type * as api from "../lib/api";
 import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
 
 /** Every surface the bar switches between, which is every place a control can be. */
-const SURFACES: Surface[] = ["terminal", "plan", "agents", "review", "history"];
+const SURFACES: Surface[] = ["terminal", "plan", "agents", "review", "debug", "tasks", "history"];
 
 /**
  * The shipped stylesheet, found from the working directory.
@@ -470,7 +470,7 @@ describe("what a screen reader can reach in an overlay", () => {
     ["ConnectionsOverlay", "connections", () => useWorkspace.setState({ connectionsOpen: true })],
     ["SavedCommands", "saved commands", () => useWorkspace.setState({ savedCommandsOpen: true })],
     ["WorkspaceDirectory", "the workspace directory", () => useWorkspace.setState({ workspaceDirOpen: true })],
-    ["Onboarding", "onboarding", () => useWorkspace.setState({ onboardingStep: 1 })],
+    ["Onboarding", "onboarding", () => useWorkspace.setState({ onboardingOpen: true })],
     ["Workflows", "workflows", () => useWorkspace.setState({ workflowsOpen: true })],
     ["Notebook", "notebooks", () => useWorkspace.setState({ notebooksOpen: true })],
     ["CommandHistory", "command history", () => useWorkspace.setState({ commandHistoryOpen: true })],

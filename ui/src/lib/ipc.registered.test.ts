@@ -126,9 +126,15 @@ describe("the IPC surface", () => {
     // question "should this be reachable?" is worth asking out loud each time.
     const UNWIRED = [
       "alias_expand",
-      "block_get",
+      // `block_get` was here and is not any more: the diagnostics dock asks for it,
+      // because a `BlockSummary` carries `error_count` and `warning_count` and none of
+      // the diagnostics they count. Every one of those bodies was parsed, stored and
+      // reachable only through this command, which nothing called.
       "block_set_tags",
-      "path_index_rebuild",
+      // `path_index_rebuild` was here and is not any more: the Tasks surface asks for
+      // it, which is what the command's own note ("a rebuild started from Settings
+      // appears in the rail exactly as the startup walk does") had been describing for a
+      // control that did not exist.
       "path_index_status",
       "rules_add",
       "rules_remove",

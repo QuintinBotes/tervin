@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { describeBehind, linesBehind } from "./viewport";
+import { atLiveEnd, describeBehind, linesBehind } from "./viewport";
 
 describe("linesBehind", () => {
   it("is zero when the viewport is already at the live end", () => {
@@ -28,6 +28,33 @@ describe("linesBehind", () => {
     // sentence about nothing; the next frame has the real answer.
     expect(linesBehind(200, 150)).toBe(0);
     expect(linesBehind(Number.NaN, 100)).toBe(0);
+  });
+});
+
+describe("atLiveEnd", () => {
+  it("holds_the_viewport_where_it_was_put_when_the_reader_has_scrolled_up", () => {
+    // The whole of spec 21.2's no-autoscroll rule. One line of 12px mono at 1.55 is
+    // 18.6px, so a container 40px short of its end is two lines short of it: a reader is
+    // holding position there and the arriving line must not move them.
+    expect(atLiveEnd(0, 4000, 400)).toBe(false);
+    expect(atLiveEnd(3560, 4000, 400)).toBe(false);
+  });
+
+  it("follows_new_output_when_the_reader_is_already_at_the_bottom", () => {
+    expect(atLiveEnd(3600, 4000, 400)).toBe(true);
+    // A container with less content than height has nowhere to scroll and is at its end
+    // by definition — the state a fresh log opens in, where following is what it should
+    // do rather than what it must not.
+    expect(atLiveEnd(0, 0, 400)).toBe(true);
+  });
+
+  it("reads_a_fractional_pixel_off_the_bottom_as_the_bottom", () => {
+    // `scrollHeight` is an integer while the other two are fractional on a 2x display,
+    // so a container scrolled fully down reports a remainder of well under a pixel. Read
+    // strictly, that would stop the log ever following its own output.
+    expect(atLiveEnd(3599.5, 4000, 400)).toBe(true);
+    // And the slack does not swallow a line: 2px is a ninth of one.
+    expect(atLiveEnd(3597, 4000, 400)).toBe(false);
   });
 });
 

@@ -120,8 +120,8 @@ would look complete and then fail to authenticate. There is no vault and no Keyc
 behind this: `SECURITY.md` explains why an unsigned application storing Keychain items is
 a worse answer than the environment.
 
-**First run offers the same profiles, under the same rules.** Step 2 of the first-run flow
-lists every Claude configuration directory it found — `~/.claude` and each `~/.claude-*` —
+**First run offers the same profiles, under the same rules.** The first-run dialog's
+*Bring your setup across* row lists every Claude configuration directory it found — `~/.claude` and each `~/.claude-*` —
 as one profile per directory, ticked, with the directory beside it. Accepting them writes
 `agents.toml` and nothing else: each profile pins its own configuration directory, and
 `default_profile` is **left alone**, because adopting a work account is not the same as

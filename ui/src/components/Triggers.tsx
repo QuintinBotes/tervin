@@ -46,11 +46,26 @@
  * They belong to a file in a repository and Tervin does not write `.tervin/`. They match
  * exactly as the user's own do, because matching runs nothing; what waits for that
  * directory's answer is the two actions that leave the pane, and each row says so.
+ *
+ * ## This is the editor; the Tasks surface is where a trigger is watched
+ *
+ * Two screens draw the same stored set, which is how one of them ends up stale. The
+ * division is the one spec 21.8 draws between the connections overlay and the Hosts tab,
+ * in the same words: **Settings → Triggers is the editor; the Tasks surface is where a
+ * trigger is watched.** You add, edit, test and remove one here; you see what has
+ * matched, and what is waiting for a decision, there. Neither renders a sentence about a
+ * trigger of its own — {@link describeTriggerActions} is in `lib/triggers.ts` and both
+ * call it, so a row here and a row there cannot describe one trigger two ways.
  */
 
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
+import {
+  describeTriggerActions,
+  projectHold,
+  TRIGGER_ACTION_LABEL,
+} from "../lib/triggers";
 
 /**
  * How long the pattern field sits unchanged before the pattern goes to the engine.
@@ -80,15 +95,6 @@ const ACTION_ORDER: api.TriggerAction["action"][] = [
   "run",
   "start_thread",
 ];
-
-/** What each action is called where it is chosen or listed. */
-const ACTION_LABEL: Record<api.TriggerAction["action"], string> = {
-  highlight: "mark the matched line",
-  notify: "say so in the notice rail",
-  capture: "note the match on the Block",
-  run: "run a command",
-  start_thread: "start a Thread",
-};
 
 /**
  * What the one action this editor does not offer actually amounts to today.
@@ -384,7 +390,7 @@ function TriggerRow({
           {trigger.pattern}
         </code>
         <span className="meta truncate" style={{ maxWidth: "16rem" }}>
-          {describeActions(trigger)}
+          {describeTriggerActions(trigger)}
         </span>
         <button className="btn btn-xs" data-testid={`trigger-edit-${trigger.id}`} onClick={onOpen}>
           {open ? "Close" : "Edit"}
@@ -685,7 +691,7 @@ function TriggerEditor({
         {kept.length > 0 && (
           <div className="col" style={{ gap: "var(--sp-0)" }} data-testid="trigger-actions-not-offered">
             <span className="meta">
-              This trigger also asks to {kept.map((a) => ACTION_LABEL[a.action]).join(" and ")}.
+              This trigger also asks to {kept.map((a) => TRIGGER_ACTION_LABEL[a.action]).join(" and ")}.
             </span>
             {kept.map((a) => (
               <span key={a.action} className="meta" style={{ maxWidth: "68ch" }}>
@@ -837,7 +843,7 @@ function ProjectTriggerRow({
           {trigger.pattern}
         </code>
         <span className="meta truncate" style={{ maxWidth: "16rem" }}>
-          {describeActions(trigger)}
+          {describeTriggerActions(trigger)}
         </span>
         {!trigger.enabled && (
           <span className="chip" title="The committed file switched this trigger off.">
@@ -938,31 +944,6 @@ function halfWritten(trigger: api.Trigger): string | null {
 }
 
 /**
- * What a trigger asks for, in one phrase, for a row that has one line.
- *
- * Two of the five can be *asked for and not performed*, and both are marked as such. A
- * row reading "mark the matched line" beside a trigger nothing marks anything for would
- * be making, quietly and on every row, exactly the claim the editor refuses to make — and
- * a `start_thread` without `attach_output` is the same claim one action along:
- * `startTriggerThreads` refuses that action outright rather than starting a smaller
- * version of it, so a row reading "start a Thread" beside one would name something that
- * never happens.
- */
-function describeActions(trigger: api.Trigger): string {
-  if (trigger.actions.length === 0) return "nothing: this trigger matches in silence";
-  return trigger.actions.map(describeAction).join(" · ");
-}
-
-/** One action, named as asked for and marked when it is not carried out. */
-function describeAction(action: api.TriggerAction): string {
-  if (action.action === "highlight") return `${ACTION_LABEL.highlight} (not performed)`;
-  if (action.action === "start_thread" && !action.attach_output) {
-    return `${ACTION_LABEL.start_thread} (not started: no output attached)`;
-  }
-  return ACTION_LABEL[action.action];
-}
-
-/**
  * What this trigger cannot anchor while no open pane is forming Blocks, or null.
  *
  * Said on the row rather than left to fail at dispatch. All three of these need a Block:
@@ -984,30 +965,6 @@ function missingBlockNote(trigger: api.Trigger): string | null {
   return (
     `No open pane is forming Blocks, so ${wants.join(", ")} ` +
     `${wants.length === 1 ? "has" : "have"} nothing to anchor to. A match is still reported.`
-  );
-}
-
-/**
- * Which of a committed trigger's actions the answer about `.tervin/` is holding, or null
- * when it is holding none.
- *
- * Null for a trigger that only reports, under every answer: nothing was held back from
- * one of those, and saying otherwise would be Tervin claiming to have stopped something
- * it never had.
- */
-function projectHold(trigger: api.Trigger, consent: api.WorkspaceConsent): string | null {
-  if (consent.state === "given") return null;
-  const runs = trigger.actions.filter((a) => a.action === "run").length;
-  const threads = trigger.actions.filter((a) => a.action === "start_thread").length;
-  if (runs + threads === 0) return null;
-
-  const held: string[] = [];
-  if (runs > 0) held.push(`${runs} command${runs === 1 ? "" : "s"} it runs`);
-  if (threads > 0) held.push(`${threads} Thread${threads === 1 ? "" : "s"} it starts`);
-  const again = consent.state === "stale" ? " again" : "";
-  return (
-    `Off until this project's .tervin/ is approved${again}: ${held.join(" and ")}. ` +
-    `The pattern is matching now, which runs nothing.`
   );
 }
 

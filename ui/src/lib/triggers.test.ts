@@ -692,6 +692,10 @@ describe("a trigger firing on what its own command printed", () => {
         phase: "running",
         done: [],
         outcome: null,
+        // No file behind it and no end yet, which is what a run in flight looks like.
+        origin: null,
+        startedAt: Date.now(),
+        endedAt: null,
       },
     });
 

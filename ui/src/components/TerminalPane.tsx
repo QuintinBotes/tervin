@@ -104,6 +104,7 @@ import {
   type LinkMatch,
 } from "../lib/links";
 import { endPaneMove, paneIsMoving } from "../lib/panemove";
+import { lineFromPaneExit, lineFromSupervisorLost } from "../lib/logfeed";
 // A type, and it has to stay a type: `steprunner` reads the store, and the store's own
 // import of it is type-only for the same reason. Nothing about a pane is imported *from*
 // there — this is the shape the two agree on, and the three functions below fill it.
@@ -2012,6 +2013,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const markPaneSecureInput = useWorkspace((s) => s.markPaneSecureInput);
   const setPaneCwd = useWorkspace((s) => s.setPaneCwd);
   const setPaneTitle = useWorkspace((s) => s.setPaneTitle);
+  const noteLogLine = useWorkspace((s) => s.noteLogLine);
   const noteBlockStarted = useWorkspace((s) => s.noteBlockStarted);
   const clearRunningBlocks = useWorkspace((s) => s.clearRunningBlocks);
   const requestClipboardWrite = useWorkspace((s) => s.requestClipboardWrite);
@@ -3271,6 +3273,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // this pane is not running, and saying so here costs nothing when the finish
         // arrives as well.
         clearRunningBlocks(paneId);
+        // The same fact in the Debug surface's log feed, and it has to be recorded here
+        // for the reason the whole handler is here: `pane://exited` names the backend's
+        // pane id and only this component holds both. The line below is written into
+        // one xterm buffer and is gone with the pane; the feed is where an exit can
+        // still be read beside the agent event that caused it.
+        noteLogLine(lineFromPaneExit(paneId, payload.exitCode, new Date().toISOString()));
         term.writeln(
           `\r\n\x1b[90m[process exited${
             payload.exitCode === null ? "" : ` with status ${payload.exitCode}`
@@ -3302,6 +3310,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // still be at a password prompt; this window can no longer see, and a mark left
         // standing would be a stale reading drawn as a current one.
         markPaneSecureInput(paneId, false);
+        // Per pane rather than per supervisor, unlike the notice below. The rail carries
+        // one sentence because the connection ended once; the feed is a record of what
+        // happened to each pane, and six panes losing their session is six things that
+        // happened.
+        noteLogLine(lineFromSupervisorLost(paneId, payload.reason, new Date().toISOString()));
         term.write(supervisorLostBanner(payload.reason));
         // And the window's own account of who owns the panes, which Settings draws from
         // a snapshot rather than from this event. Without it that row keeps its green

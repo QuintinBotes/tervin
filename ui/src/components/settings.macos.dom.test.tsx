@@ -44,6 +44,8 @@ const SECTION_LABELS = [
   "Shell integration",
   "Terminal profiles",
   "Agents",
+  "Bridge",
+  "Hosts",
   "Triggers",
   "Tervin Rules",
   "macOS",

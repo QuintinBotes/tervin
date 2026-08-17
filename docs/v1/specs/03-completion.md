@@ -395,14 +395,19 @@ or like a hang.
 A shell Tervin cannot drive degrades silently to today's behaviour **and says so once**.
 Not a toast per keystroke.
 
-**The exit criterion named a panel that does not exist.** §3.2 said "once in the Bridge
-panel", and there is no Bridge panel in `ui/src/components/` — `21-new-surfaces.md`
-§21.8 is explicit that the rail is gone, that the panel three specs are waiting for
-"does not exist and will not", and that Bridge is built there as a **Settings tab**,
-satisfying all three. Spec 21 is 23rd in `ORDER.json` against this spec's 7th, so the
-fact is built here and stated on the surface that exists today: a row in
-Settings → Shell integration, and one notice. Both files carry a comment saying spec 21
-should *move* the row into the Bridge tab rather than add a second one.
+**The exit criterion named a panel that does not exist.** §3.2 asked for this "once" in a
+Bridge *panel*, and no such panel was ever in `ui/src/components/` — `21-new-surfaces.md`
+§21.8 is explicit that the rail is gone, that the panel three specs are waiting for "does
+not exist and will not", and that Bridge is built there as a **Settings tab**, satisfying
+all three. Spec 21 is 23rd in `ORDER.json` against this spec's 7th, so the fact was built
+here and first stated on the surface that existed then: a row in Settings → Shell
+integration, and one notice.
+
+**Where it is now.** §21.8 has since landed and the row **moved** into Settings → Bridge
+rather than gaining a twin. `settings.bridge.dom.test.tsx` renders both sections and
+counts the sentence, so a second statement of this degradation fails a test rather than
+shipping. The notice is unchanged: it is still `UndrivableShell::notice`, still
+de-duplicated by `AppState::startup_notices`.
 
 **The fact.** `CompletionCache::complete_as_shell` now returns a `CompletionAnswer` —
 the completions, and the `UndrivableShell` when there was no driver to ask. It comes out
@@ -660,10 +665,11 @@ TERVIN_COMP_DEBUG=1 pnpm app   # then type `git commit -` and press ⌘E
 
 Exit criteria for the spec, from §3.2: *"`git ` offers subcommands, `git commit -` offers
 flags, both sourced from the shell. A shell Tervin cannot drive degrades silently to
-today's behaviour and says so once in the Bridge panel."*
+today's behaviour and says so once"* — in a Bridge *panel*, which §3.2 named and nothing
+ever built.
 
-Met, with one correction that is 03.6's: **there is no Bridge panel, and the saying-so is
-in Settings → Shell integration and in one startup notice.** `21-new-surfaces.md` §21.8
-builds Bridge as a Settings tab sixteen specs later and says the criteria waiting on the
-panel are satisfied by the tab; that slice moves this row into it rather than building a
-second statement of the same fact.
+Met, with one correction that is 03.6's: **the saying-so is one row in Settings → Bridge
+and one startup notice.** `21-new-surfaces.md` §21.8 built Bridge as a Settings tab
+sixteen specs later, and the criteria that had been waiting on a panel are satisfied by
+the tab; that slice *moved* this row into it rather than building a second statement of
+the same fact.

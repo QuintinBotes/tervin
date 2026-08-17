@@ -121,10 +121,11 @@ another safety feature is not one.
 
 ## First run reads, and asks before it writes
 
-The first launch on a new profile opens three steps over a terminal that is already
-running: what Tervin can see on this machine, what of that to bring across, and how much
-it should explain. Escape leaves at any point and lands in that terminal;
-Settings → Appearance runs it again.
+The first launch on a new profile opens one dialog over a terminal that is already
+running: four rows — the shell hook, the project, the agents on this machine, and what of
+your setup to bring across — with `n of 4 done` counted off them. They are rows rather
+than steps because none of them blocks another. Escape leaves at any row and lands in
+that terminal; Settings → Appearance and the command palette run it again.
 
 What it reports is what it observed. A source that is not on the machine is absent from
 the screen rather than shown as zero, no number on it is anything but the length of a list

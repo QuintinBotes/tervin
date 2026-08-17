@@ -290,6 +290,29 @@ describe("the one overlay card", () => {
   });
 });
 
+describe("the widths a dialog sets for itself", () => {
+  it("draws_first_run_at_the_620_the_v3_build_specifies_and_reads_it_from_one_constant", () => {
+    // Geometry stays at the call site, per the rule above — and the one dialog whose
+    // width is a *specified* number rather than a judgement is this one. Spec 21.7
+    // replaced a three-step wizard at `min(720px, 94vw)` with one card of four rows at
+    // 620, so the number is worth reading back out: a card that quietly went back to
+    // 720 is four rows at a measure the sentences under them were not written for.
+    //
+    // Asserted through the exported constant rather than against a literal here, which
+    // is what keeps this from being a second copy of the number: `DIALOG_WIDTH` is what
+    // the component interpolates and what `onboarding.dom.test.tsx` reads off the
+    // rendered card, so all three say 620 or none of them do.
+    const onboarding = SOURCES.find((s) => s.name === "components/Onboarding.tsx");
+    expect(onboarding, "components/Onboarding.tsx was not found in the source walk").toBeTruthy();
+    expect(onboarding!.text).toMatch(/export const DIALOG_WIDTH = 620;/);
+    expect(onboarding!.text).toMatch(/width: `min\(\$\{DIALOG_WIDTH\}px, 94vw\)`/);
+
+    const card = CARDS.find((c) => c.file === "components/Onboarding.tsx");
+    expect(card, "first run no longer draws a card inside a scrim").toBeTruthy();
+    expect(card!.className).toContain("overlay-surface");
+  });
+});
+
 describe("a dialog's heading", () => {
   it("wears_the_title_role_rather_than_a_bold_with_a_size_written_on_it", () => {
     // Five dialog headings in the product and, before this slice, two treatments:
@@ -315,9 +338,9 @@ describe("a dialog's heading", () => {
     // obviously the one to move: `Field`'s 16/600 predates spec 20 and 20.6 pinned it
     // as `.title` deliberately, and forty call sites in one dialog is not a change to
     // make in a slice about the card. Spec 20.10.6 owns Settings and owns this.
-    // `Onboarding` writes the same pair and has no `Field` under it, so its 14 is a
-    // step heading rather than an inversion and it moves with whatever 20.10.6
-    // decides.
+    // `Onboarding` wrote the same pair; 20.10.6 settled it at `.section-title`, which
+    // is where its four row headings are now — one rung, declared once, and no size
+    // written at a call site in that file at all.
     const sized = SOURCES.flatMap(({ name, text }) =>
       [...text.matchAll(/<strong[^>]*\bfontSize\b/g)].map((m) => at(name, text, m.index)),
     );

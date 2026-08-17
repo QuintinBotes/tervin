@@ -1,9 +1,9 @@
 /**
  * @vitest-environment jsdom
  *
- * First run: it opens on evidence, it never blocks, and it claims nothing.
+ * First run: one dialog, four rows, a count that is counted, and no wizard.
  *
- * Three separate things can go wrong with a first-run flow, and only one of them is
+ * Four separate things can go wrong with a first-run flow, and only one of them is
  * about what it looks like.
  *
  * **It can open when it should not.** "First launch" here is an *observation* — the
@@ -13,16 +13,23 @@
  * where that mistake would be invisible: onboarding would open over every one of them
  * and each would look like a workspace that had merely gained an overlay.
  *
- * **It can trap somebody.** The flow is skippable at every step and Escape is the way
- * out, so what is asserted is not that the overlay went away but that a terminal is
- * there afterwards and takes keystrokes. A dialog that closes onto a workspace with no
- * pane in it is the same defect as one that will not close.
+ * **It can cover a question.** This is the highest dialog in the product, so a setup
+ * screen drawn over an approval sheet would hide the one thing the app is blocked on.
+ * Spec 21.7 asks for that to be asserted rather than trusted, and the assertion has two
+ * halves: the dialog is not drawn while a request is waiting, and stepping aside does
+ * not spend the profile's one first run.
  *
- * **It can claim something.** Applying is real now, and there are two ways for that to
- * be dishonest: writing before consent, and saying more was carried across than was.
- * Both are asserted below — nothing is written until one named control is pressed, and
- * what Tervin read and *cannot* carry across is on the same screen as what it can, in
- * sentences this file holds in place so removing one has to be deliberate.
+ * **It can trap somebody.** Escape is the way out at any row, so what is asserted is
+ * not that the overlay went away but that a terminal is there afterwards and takes
+ * keystrokes. A dialog that closes onto a workspace with no pane in it is the same
+ * defect as one that will not close.
+ *
+ * **It can claim something.** Two ways: writing before consent, and saying more was
+ * carried across than was. Both are asserted below — nothing is written until one named
+ * control is pressed, and what Tervin read and *cannot* carry across is on the same row
+ * as what it can, in sentences this file holds in place so removing one has to be
+ * deliberate. Those five sentences survived the wizard being replaced, which is what
+ * "the form changed and the content did not" has to mean to be checkable.
  *
  * The IPC boundary is where the stubs are and the only place they are. The store, the
  * overlay guard, the window key handler, the real panes and the real Settings panel are
@@ -43,11 +50,15 @@ import {
 } from "../app.harness";
 import { ONBOARDING_KEY, overlayOpen, useWorkspace } from "../lib/store";
 import {
+  doneCount,
+  DIALOG_WIDTH,
   IMPORT_SCOPE,
   NOT_CARRIED_ACROSS,
   NOTHING_CHANGED_YET,
   PRIVACY_ENUMERATED,
   PRIVACY_LINE,
+  setupRows,
+  type SetupInput,
 } from "./Onboarding";
 
 /** Settings written, by key, most recent last. */
@@ -56,31 +67,76 @@ let saved: [string, string][];
 let stored: Map<string, string>;
 /** How many times the machine survey was actually asked for. */
 let surveyCalls = 0;
+/** What `environment` answers with, so a row can change after an install. */
+let environment: api.ShellEnvironment;
+
+/** Tervin's hook for one shell, in the shape `IntegrationStatus` arrives in. */
+function integration(installed: boolean): api.IntegrationStatus {
+  return {
+    shell: "zsh",
+    // The script is Tervin's own file and is written whether or not the startup file
+    // loads it. `installed` is the half the row is about: the line is in place.
+    script_written: true,
+    script_path: "/Users/someone/.config/tervin/shell/tervin.zsh",
+    installed,
+    rc_path: "/Users/someone/.zshrc",
+    proposed_line: 'source "$HOME/.config/tervin/shell/tervin.zsh"',
+    mechanism: "source_line",
+  };
+}
 
 /**
  * A shell environment in the shape `environment` answers with.
  *
- * Only `project_root` is read by anything below — it is step 1's one true statement
- * about the machine — but the whole shape is built rather than cast, so a field added
- * to the boundary fails the type-check here rather than at run time on a real host.
+ * `project_root` is the project row's answer and `integration` is the shell row's, so
+ * two of the four rows are built out of this rather than out of the survey — which is
+ * deliberate, because it is the record that is re-read after an install.
  */
-const ENVIRONMENT: api.ShellEnvironment = {
-  shell: "/bin/zsh",
-  integration: [],
-  aliases: {
-    aliases: {},
-    functions: [],
-    global_aliases: {},
-    shell: "zsh",
-    notes: [],
-    enumerated: true,
-  },
-  project_root: "/Users/someone/code/widget-service",
-  home: "/Users/someone",
-  notices: [],
-  completion: null,
-  supervisor: { kind: "window", socket: null, reason: "no daemon was asked for", lost: null },
-};
+function shellEnvironment(over: Partial<api.ShellEnvironment> = {}): api.ShellEnvironment {
+  return {
+    shell: "/bin/zsh",
+    integration: [],
+    aliases: {
+      aliases: {},
+      functions: [],
+      global_aliases: {},
+      shell: "zsh",
+      notes: [],
+      enumerated: true,
+    },
+    project_root: "/Users/someone/code/widget-service",
+    home: "/Users/someone",
+    notices: [],
+    completion: null,
+    supervisor: { kind: "window", socket: null, reason: "no daemon was asked for", lost: null },
+    ...over,
+  };
+}
+
+/** A request the app is blocked on, as the engine hands one over. */
+function pendingRequest(): api.ApprovalRequest {
+  return {
+    id: "req-1",
+    action: "rm -rf build",
+    kind: "command",
+    cwd: "/tmp/project",
+    host: "local",
+    thread_id: null,
+    actor: "claude",
+    risk: {
+      level: "high",
+      categories: ["filesystem_write"],
+      reasons: ["Removes a directory tree"],
+      side_effects: ["build/ is deleted"],
+      matched_rule: null,
+      enforceable: true,
+    },
+    reason: "Deletes files under the project root.",
+    interceptable: true,
+    created_at: "2026-01-01T00:00:00Z",
+    available_scopes: [{ scope: "once" }, { scope: "workspace" }],
+  };
+}
 
 /**
  * The host, with a settings table that answers rather than throws.
@@ -93,13 +149,14 @@ function backend(): void {
   saved = [];
   stored = new Map();
   surveyCalls = 0;
+  environment = shellEnvironment();
 
   vi.spyOn(api, "settingsGet").mockImplementation(async (key) => stored.get(key) ?? null);
   vi.spyOn(api, "settingsSet").mockImplementation(async (key, value) => {
     saved.push([key, value]);
     stored.set(key, value);
   });
-  vi.spyOn(api, "environment").mockImplementation(async () => ENVIRONMENT);
+  vi.spyOn(api, "environment").mockImplementation(async () => environment);
   vi.spyOn(api, "onboardingSurvey").mockImplementation(async () => {
     surveyCalls += 1;
     return {};
@@ -118,10 +175,10 @@ async function launch(): Promise<HTMLElement> {
   const { container } = await mountApp();
   // Polled rather than slept against: the decision is one awaited IPC read past the
   // pane, so a slower machine must not turn this into a flaky suite.
-  for (let i = 0; i < 60 && useWorkspace.getState().onboardingStep === null; i++) {
+  for (let i = 0; i < 60 && !useWorkspace.getState().onboardingOpen; i++) {
     await settle(1);
   }
-  await settle(2);
+  await settle(3);
   return container;
 }
 
@@ -140,6 +197,22 @@ function paneInput(container: HTMLElement): Element {
 
 function onboarding(container: HTMLElement): HTMLElement | null {
   return container.querySelector("[data-testid='onboarding']");
+}
+
+/** The four rows as they are drawn, in order, by the id each carries. */
+function rowIds(container: HTMLElement): string[] {
+  return [...container.querySelectorAll("[data-testid^='onboarding-row-']")].map((row) =>
+    row.getAttribute("data-testid")!.replace("onboarding-row-", ""),
+  );
+}
+
+/** One row's state word, which is the only thing on it that says where it stands. */
+function stateWord(container: HTMLElement, id: string): string | null {
+  return container.querySelector(`[data-testid='onboarding-state-${id}']`)?.textContent ?? null;
+}
+
+function progress(container: HTMLElement): string | null {
+  return container.querySelector("[data-testid='onboarding-progress']")?.textContent ?? null;
 }
 
 /**
@@ -180,21 +253,33 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("when first run opens", () => {
-  it("a_fresh_profile_opens_onboarding_at_step_one", async () => {
+  it("a_fresh_profile_opens_one_dialog_of_four_rows_and_no_steps", async () => {
     backend();
     const container = await launch();
 
-    expect(useWorkspace.getState().onboardingStep).toBe(1);
+    expect(useWorkspace.getState().onboardingOpen).toBe(true);
     const view = onboarding(container);
     expect(view).not.toBeNull();
-    // The mockup's own words, which is what makes this step 1 rather than any step.
-    expect(view!.textContent).toContain("Where do you work today?");
-    expect(view!.textContent).toContain("Tervin brings your setup across. This takes about a minute.");
-    expect(
-      container.querySelector("[data-testid='onboarding-progress']")?.textContent,
-    ).toBe("Step 1 of 3");
+    expect(view!.textContent).toContain("Set up Tervin");
 
-    // And the terminal is already behind it, which is what makes every skip below land
+    // Four rows, in the order spec 21.7 lists them, and no fifth. The disclosure level
+    // is deliberately not among them: it is a preference with a safe default rather
+    // than a setup step.
+    expect(rowIds(container)).toEqual(["shell", "project", "agents", "import"]);
+    // One card, 620px wide, and not two dialogs stacked.
+    const cards = view!.querySelectorAll(".overlay-surface");
+    expect(cards.length).toBe(1);
+    expect((cards[0] as HTMLElement).style.width).toBe(`min(${DIALOG_WIDTH}px, 94vw)`);
+
+    // The count, and nothing that spins: a bar would imply an order these four rows do
+    // not have and a duration nothing here knows.
+    expect(progress(container)).toMatch(/^[0-4] of 4 done$/);
+    expect(view!.querySelector("progress")).toBeNull();
+    expect(view!.querySelector("[role='progressbar']")).toBeNull();
+    // And no step counter anywhere, which is the wizard this slice replaced.
+    expect(view!.textContent).not.toMatch(/Step \d of \d/);
+
+    // The terminal is already behind it, which is what makes every skip below land
     // somewhere usable rather than having to build one on the way out.
     paneInput(container);
     // Opening the flow writes nothing. The row is recorded when it is left, so a crash
@@ -211,7 +296,7 @@ describe("when first run opens", () => {
 
     const container = await launch();
 
-    expect(useWorkspace.getState().onboardingStep).toBeNull();
+    expect(useWorkspace.getState().onboardingOpen).toBe(false);
     expect(onboarding(container)).toBeNull();
     // Nothing was recorded either. A failed read must not be answered by writing a row
     // that would make the *next* launch skip a flow this profile may never have seen.
@@ -229,40 +314,183 @@ describe("when first run opens", () => {
 
     const container = await launch();
 
-    expect(useWorkspace.getState().onboardingStep).toBeNull();
+    expect(useWorkspace.getState().onboardingOpen).toBe(false);
     expect(onboarding(container)).toBeNull();
   });
 });
 
+/**
+ * The count, and the rule behind it.
+ *
+ * `n of 4 done` is the one number on this screen, and the failure it can have is the
+ * failure every progress indicator has: agreeing with a counter somebody kept rather
+ * than with what is on screen. So it is counted off the same array the rows are drawn
+ * from, and both halves are asserted — the pure rule here, the rendered string below.
+ */
+describe("the count of what is done", () => {
+  /** A machine Tervin has read nothing about. */
+  const NOTHING: SetupInput = {
+    survey: { state: "unread" },
+    environment: null,
+    applied: null,
+    offers: 0,
+  };
+
+  it("counts_rows_that_are_true_of_this_machine_rather_than_rows_that_were_visited", () => {
+    expect(doneCount(setupRows(NOTHING))).toBe("0 of 4 done");
+    // Every one of the four settled, three of them by facts about the machine and one
+    // by the only control in the dialog that writes.
+    const all: SetupInput = {
+      survey: {
+        state: "read",
+        survey: {
+          shell: { shell: "zsh", integration: integration(true) },
+          project: { root: "/Users/someone/code/widget-service", truncated: false },
+          agents: [
+            {
+              runtime_id: "codex",
+              display_name: "Codex",
+              tier: "enhanced_cli",
+              presence: { state: "installed", version: "0.146.0" },
+            },
+          ],
+        },
+      },
+      environment: shellEnvironment({ integration: [integration(true)] }),
+      applied: [],
+      offers: 0,
+    };
+    expect(doneCount(setupRows(all))).toBe("4 of 4 done");
+  });
+
+  it("a_survey_that_has_not_answered_says_reading_rather_than_none", () => {
+    // The distinction the whole `SurveyState` type exists to keep: a probe that has not
+    // come back is not evidence that a machine has nothing on it. Three rows read the
+    // survey and all three have to say so, because "none found" on a first-run screen
+    // is a claim about somebody's machine.
+    const words = Object.fromEntries(setupRows(NOTHING).map((r) => [r.id, r.word]));
+    expect(words).toEqual({
+      shell: "reading this machine",
+      project: "reading this machine",
+      agents: "reading this machine",
+      import: "reading this machine",
+    });
+
+    const failed = setupRows({ ...NOTHING, survey: { state: "failed", reason: "no" } });
+    expect(failed.map((r) => r.word)).toEqual(["not read", "not read", "not read", "not read"]);
+    expect(failed.every((r) => !r.done)).toBe(true);
+  });
+
+  it("an_agent_found_but_not_confirmed_is_not_counted_as_one_that_is_here", () => {
+    // `AgentPresence` has no "absent" member: an agent whose absence was established is
+    // not in the survey at all, so an `unknown` row is an open question rather than a
+    // negative. Counting it as found would be the tier badge without the sentence,
+    // which is the exact claim spec 19 forbids.
+    const rows = setupRows({
+      ...NOTHING,
+      survey: {
+        state: "read",
+        survey: {
+          agents: [
+            {
+              runtime_id: "claude-code",
+              display_name: "Claude Code",
+              tier: "structured",
+              presence: { state: "unknown", reason: "`claude` was not on this process's PATH." },
+            },
+          ],
+        },
+      },
+    });
+    const agents = rows.find((r) => r.id === "agents")!;
+    expect(agents.word).toBe("none confirmed");
+    expect(agents.done).toBe(false);
+  });
+
+  it("a_machine_with_nothing_to_bring_across_is_settled_rather_than_stuck", () => {
+    // The row cannot be completed by any action, because there is no action: the survey
+    // answered and found nothing importable. Left undone it would hold the count at
+    // three for good — a number saying there is something left to do when there is not.
+    const rows = setupRows({
+      ...NOTHING,
+      survey: { state: "read", survey: {} },
+      offers: 0,
+    });
+    const importRow = rows.find((r) => r.id === "import")!;
+    expect(importRow.done).toBe(true);
+    // And the word says which of the two settled states this is, so "applied" and
+    // "there was nothing" do not read the same.
+    expect(importRow.word).toBe("nothing found to bring across");
+    expect(
+      setupRows({ ...NOTHING, survey: { state: "read", survey: {} }, applied: [] }).find(
+        (r) => r.id === "import",
+      )!.word,
+    ).toBe("nothing was ticked");
+  });
+
+  it("the_header_prints_the_same_count_the_rows_are_drawn_from", async () => {
+    backend();
+    // A machine where two of the four are already true: the hook is in, and a project is
+    // open. Nothing here has been clicked, which is the point — the count is a reading
+    // of the machine, so re-running setup after installing the hook from Settings opens
+    // on a row that is already done.
+    environment = shellEnvironment({ integration: [integration(true)] });
+    const container = await launch();
+
+    expect(stateWord(container, "shell")).toBe("installed");
+    expect(stateWord(container, "project")).toBe("open");
+    expect(progress(container)).toBe(doneCount(setupRows({
+      survey: useWorkspace.getState().onboardingSurvey,
+      environment: useWorkspace.getState().environment,
+      applied: null,
+      offers: 0,
+    })));
+    expect(progress(container)).toBe("3 of 4 done");
+    // Each row says so on itself as well, so a state word and the count cannot part
+    // company without one of the two failing.
+    const done = (id: string) =>
+      container
+        .querySelector(`[data-testid='onboarding-row-${id}']`)!
+        .getAttribute("data-done");
+    expect([done("shell"), done("project"), done("agents"), done("import")]).toEqual([
+      "true",
+      "true",
+      "false",
+      "true",
+    ]);
+  });
+});
+
 describe("leaving first run", () => {
-  it("escape_at_any_step_leaves_a_usable_terminal", async () => {
+  it("escape_at_any_row_leaves_a_usable_terminal", async () => {
     backend();
     const container = await launch();
-    expect(useWorkspace.getState().onboardingStep).toBe(1);
+    expect(useWorkspace.getState().onboardingOpen).toBe(true);
 
-    for (const step of [1, 2, 3] as const) {
-      if (useWorkspace.getState().onboardingStep === null) {
+    // Once per row, with the keyboard inside that row's part of the dialog: the rows
+    // are independent, so "Escape works" has to be true wherever somebody has got to
+    // rather than only at the top of the card.
+    for (const id of ["shell", "project", "agents", "import"] as const) {
+      if (!useWorkspace.getState().onboardingOpen) {
         act(() => {
           useWorkspace.getState().beginOnboarding();
         });
+        await settle(2);
       }
-      act(() => {
-        useWorkspace.getState().setOnboardingStep(step);
-      });
-      await settle(2);
-      expect(onboarding(container)).not.toBeNull();
+      const row = container.querySelector(`[data-testid='onboarding-row-${id}']`);
+      expect(row, `${id} is not on screen`).not.toBeNull();
 
       // Aimed at the pane, which is where a real Escape during first run lands: the
       // window handler runs in capture, so this is the only place the key can be
       // answered — a branch inside the overlay would never see it.
       const escape = pressKey(paneInput(container), "Escape");
-      expect(escape.reachedTarget, `step ${step} did not consume Escape`).toBe(false);
+      expect(escape.reachedTarget, `at ${id} the pane answered Escape`).toBe(false);
       await settle(2);
 
       // The flow is gone, the guard is down, and the terminal is both present and
       // taking keys — Escape is a real keystroke programs depend on, and it now reaches
       // the program in the pane rather than being eaten by an overlay that is not there.
-      expect(useWorkspace.getState().onboardingStep, `step ${step} stayed open`).toBeNull();
+      expect(useWorkspace.getState().onboardingOpen, `${id} stayed open`).toBe(false);
       expect(onboarding(container)).toBeNull();
       expect(overlayOpen(useWorkspace.getState())).toBe(false);
       expect(useWorkspace.getState().tabs.length).toBeGreaterThan(0);
@@ -299,7 +527,7 @@ describe("leaving first run", () => {
   it("an_escape_aimed_at_a_palette_over_first_run_does_not_spend_the_first_run", async () => {
     backend();
     const container = await launch();
-    expect(useWorkspace.getState().onboardingStep).toBe(1);
+    expect(useWorkspace.getState().onboardingOpen).toBe(true);
     saved = [];
 
     // The real sequence, and the reason the guard is not just "is the flow up": every
@@ -315,7 +543,9 @@ describe("leaving first run", () => {
     await settle(2);
 
     expect(useWorkspace.getState().paletteOpen).toBe(false);
-    expect(useWorkspace.getState().onboardingStep, "the palette took first run with it").toBe(1);
+    expect(useWorkspace.getState().onboardingOpen, "the palette took first run with it").toBe(
+      true,
+    );
     expect(onboarding(container)).not.toBeNull();
     // The row is what makes this permanent: written once, it is what
     // `openOnboardingIfUnseen` reads on every later launch, and the only remaining way
@@ -327,31 +557,88 @@ describe("leaving first run", () => {
     pressKey(paneInput(container), "Escape");
     await settle(2);
 
-    expect(useWorkspace.getState().onboardingStep).toBeNull();
+    expect(useWorkspace.getState().onboardingOpen).toBe(false);
     expect(saved.filter(([key]) => key === ONBOARDING_KEY).at(-1)).toEqual([
       ONBOARDING_KEY,
       "skipped",
     ]);
   });
 
-  it("finishing_at_step_three_records_that_it_was_finished", async () => {
+  it("finishing_with_the_dialogs_own_control_records_that_it_was_finished", async () => {
     backend();
     const container = await launch();
-    act(() => {
-      useWorkspace.getState().setOnboardingStep(3);
-    });
-    await settle(2);
 
     press(container, "onboarding-done");
     await settle(2);
 
-    expect(useWorkspace.getState().onboardingStep).toBeNull();
+    expect(useWorkspace.getState().onboardingOpen).toBe(false);
     // A different word from a skip. Both close the question; only one of them says the
-    // three steps were read, and collapsing them would throw that away for nothing.
+    // dialog was read through, and collapsing them would throw that away for nothing.
     expect(saved.filter(([key]) => key === ONBOARDING_KEY).at(-1)).toEqual([
       ONBOARDING_KEY,
       "completed",
     ]);
+  });
+});
+
+/**
+ * The claim spec 21.7 asks be asserted rather than trusted.
+ *
+ * Onboarding is `zIndex: 170`, above every other dialog in the product, which is only
+ * safe because it is mutually exclusive with them in practice. "In practice" is the
+ * part that is worth a test: an approval sheet hidden behind a setup screen is the app
+ * blocked on a question with the question covered up.
+ */
+describe("first run and a question the app is blocked on", () => {
+  it("onboarding_is_not_drawn_over_a_permission_request_that_is_waiting", async () => {
+    backend();
+    const container = await launch();
+    expect(onboarding(container)).not.toBeNull();
+    saved = [];
+
+    act(() => {
+      useWorkspace.setState({ pendingApprovals: [pendingRequest()] });
+    });
+    await settle(2);
+
+    // Gone from the screen, and the sheet is what is on it.
+    expect(onboarding(container)).toBeNull();
+    expect(container.querySelector("[data-testid='approval-sheet']")).not.toBeNull();
+    // Stepped aside, not spent: the flag is still up and no row was written. Closing
+    // instead would either record a first run the user never saw or drop it with no way
+    // back except a control in Settings they have not found yet.
+    expect(useWorkspace.getState().onboardingOpen).toBe(true);
+    expect(saved.filter(([key]) => key === ONBOARDING_KEY)).toEqual([]);
+    // The keyboard is still taken — by the sheet, which is the dialog that needs it.
+    expect(overlayOpen(useWorkspace.getState())).toBe(true);
+
+    // And it comes back the moment the question is answered, which is what makes
+    // yielding different from closing.
+    act(() => {
+      useWorkspace.setState({ pendingApprovals: [] });
+    });
+    await settle(2);
+    expect(onboarding(container)).not.toBeNull();
+    expect(saved.filter(([key]) => key === ONBOARDING_KEY)).toEqual([]);
+  });
+
+  it("an_escape_aimed_at_the_sheet_over_first_run_does_not_spend_the_first_run", async () => {
+    backend();
+    const container = await launch();
+    act(() => {
+      useWorkspace.setState({ pendingApprovals: [pendingRequest()] });
+    });
+    await settle(2);
+    saved = [];
+
+    // Escape reaches `overlay.close`, which calls `dismissOnboarding` unconditionally.
+    // The guard inside it asks whether the dialog is *drawn* rather than whether the
+    // flag is up, so a key pressed at a sheet cannot record a setup screen as skipped.
+    pressKey(paneInput(container), "Escape");
+    await settle(2);
+
+    expect(useWorkspace.getState().onboardingOpen).toBe(true);
+    expect(saved.filter(([key]) => key === ONBOARDING_KEY)).toEqual([]);
   });
 });
 
@@ -360,19 +647,16 @@ describe("while first run is up", () => {
     backend();
     const container = await launch();
 
-    // `overlayOpen` is the single guard, and this is what it is for: step 3 is a row of
-    // buttons answered with Return, and the pane behind a first-run flow is at a fresh
-    // prompt. A pane still holding the keyboard would run whatever is on that prompt
-    // instead of choosing a disclosure level.
+    // `overlayOpen` is the single guard, and this is what it is for: the pane behind a
+    // first-run flow is at a fresh prompt, and a pane still holding the keyboard would
+    // run whatever is on that prompt instead of answering the dialog.
     expect(overlayOpen(useWorkspace.getState())).toBe(true);
     // The terminal has given the keyboard up rather than merely being covered, and it
-    // has gone somewhere: focus is inside the flow, on the control that moves it on.
-    // Named rather than only excluded — "not the pane" is also true of a workspace
-    // where nothing at all has focus and Tab starts from the top of the document.
+    // has gone somewhere: focus is on the dialog's own card. The card and not a control
+    // — the one primary button here ends setup, and focusing it would make Return, the
+    // key people press at a dialog, the key that leaves.
     expect(document.activeElement).not.toBe(paneInput(container));
-    expect(document.activeElement).toBe(
-      container.querySelector("[data-testid='onboarding-next']"),
-    );
+    expect(document.activeElement).toBe(onboarding(container)!.querySelector(".overlay-surface"));
     // And a key aimed at the pane is answered by the overlay rather than reaching the
     // program in it.
     expect(pressKey(paneInput(container), "Escape").reachedTarget).toBe(false);
@@ -385,30 +669,25 @@ describe("while first run is up", () => {
     expect(pressKey(paneInput(container), "Escape").reachedTarget).toBe(true);
   });
 
-  it("the_step_that_reads_the_machine_says_so_while_it_runs_and_says_why_when_it_cannot", async () => {
+  it("the_dialog_says_it_is_reading_the_machine_and_says_why_when_it_cannot", async () => {
     backend();
-    // The survey spawns a probe per agent adapter, so this is the one step with a
-    // window where a control is live and the answer has not come back. Held open here
-    // rather than resolved, so the running state is observed rather than inferred.
+    // The survey spawns a probe per agent adapter, so this is the one thing in the
+    // dialog with a window where it is live and the answer has not come back. Held open
+    // here rather than resolved, so the running state is observed rather than inferred.
     let answer: (survey: api.OnboardingSurvey) => void = () => {};
     vi.spyOn(api, "onboardingSurvey").mockImplementation(
       () => new Promise((resolve) => (answer = resolve)),
     );
 
     const container = await launch();
-    act(() => {
-      useWorkspace.getState().setOnboardingStep(2);
-    });
-    await settle(2);
 
     expect(container.querySelector("[data-testid='onboarding-survey-running']")).not.toBeNull();
-    // Continue stays live while it runs. What is behind it is a step rather than a
-    // result, and disabling the only way forward because a probe is slow would make the
-    // flow feel stuck at the one point it has nothing to say yet.
-    expect(container.querySelector("[data-testid='onboarding-next']")).not.toBeNull();
-    // And it is plain Continue rather than the applying control: there is no list yet,
-    // so a button offering to apply one would be offering to apply nothing.
-    expect(container.querySelector("[data-testid='onboarding-apply']")).toBeNull();
+    // Said once, at the top, rather than once per row: three rows read the survey, and
+    // one fact repeated three times reads as three findings.
+    expect(stateWord(container, "agents")).toBe("reading this machine");
+    // Leaving is live throughout. The dialog never blocks, which is what makes the
+    // slowest thing in it something a reader can walk away from.
+    expect(container.querySelector("[data-testid='onboarding-done']")).not.toBeNull();
 
     await act(async () => {
       answer({});
@@ -422,15 +701,6 @@ describe("while first run is up", () => {
     vi.spyOn(api, "onboardingSurvey").mockRejectedValue(new Error("the host did not answer"));
 
     const container = await launch();
-    // Startup raises its own sentences here — the harness has no backend at all, so
-    // several reads that are not this one have already failed. What is asserted below
-    // is that the survey adds nothing to that list, which is a claim about this call
-    // rather than about the rail being empty.
-    const railBefore = [...useWorkspace.getState().notices];
-
-    act(() => {
-      useWorkspace.getState().setOnboardingStep(2);
-    });
     await settle(4);
 
     const failed = container.querySelector("[data-testid='onboarding-survey-failed']");
@@ -439,9 +709,11 @@ describe("while first run is up", () => {
     // screen here would be a claim about somebody's machine that Tervin never made.
     expect(failed!.textContent).toContain("the host did not answer");
     expect(failed!.textContent).toContain("not the same as a machine with nothing on it");
-    // Into the step and not onto the notice rail, which is drawn underneath this
+    // Into the dialog and not onto the notice rail, which is drawn underneath this
     // overlay: a sentence pushed there while the flow is up is one nobody can read.
-    expect(useWorkspace.getState().notices).toEqual(railBefore);
+    expect(
+      useWorkspace.getState().notices.filter((n) => n.includes("the host did not answer")),
+    ).toEqual([]);
     // And there is a way to ask again, because a failed probe is not a verdict.
     expect(container.querySelector("[data-testid='onboarding-survey-retry']")).not.toBeNull();
   });
@@ -476,17 +748,38 @@ describe("while first run is up", () => {
     });
 
     const container = await launch();
-    act(() => {
-      useWorkspace.getState().setOnboardingStep(2);
-    });
     await settle(4);
 
-    const view = onboarding(container)!;
-    expect(view.textContent).toContain(cannotGate);
-    expect(view.textContent).toContain("Install Claude Code to use it here.");
+    const row = container.querySelector("[data-testid='onboarding-row-agents']")!;
+    expect(row.textContent).toContain(cannotGate);
+    expect(row.textContent).toContain("Install Claude Code to use it here.");
     // The open question is the second column already. Said twice on one row it reads as
     // two findings about one agent.
-    expect(view.textContent!.split(openQuestion)).toHaveLength(2);
+    expect(row.textContent!.split(openQuestion)).toHaveLength(2);
+    // One of the two answered `--version`, so the row counts one and not two.
+    expect(stateWord(container, "agents")).toBe("1 found");
+  });
+
+  it("the_agents_row_says_tervin_does_not_install_them_rather_than_offering_a_control", async () => {
+    backend();
+    vi.spyOn(api, "onboardingSurvey").mockResolvedValue({
+      agents: [
+        {
+          runtime_id: "codex",
+          display_name: "Codex",
+          tier: "enhanced_cli",
+          presence: { state: "installed" },
+        },
+      ],
+    });
+    const container = await launch();
+    await settle(4);
+
+    const row = container.querySelector("[data-testid='onboarding-row-agents']")!;
+    // No control at all rather than a dimmed one: Tervin does not install agents, and a
+    // greyed-out button would be a control offering something it cannot do.
+    expect(row.querySelectorAll("button").length).toBe(0);
+    expect(row.textContent).toContain("Tervin does not install agents");
   });
 
   it("a_terminal_whose_palette_was_refused_is_listed_with_the_reason", async () => {
@@ -523,9 +816,6 @@ describe("while first run is up", () => {
     });
 
     const container = await launch();
-    act(() => {
-      useWorkspace.getState().setOnboardingStep(2);
-    });
     await settle(4);
 
     const refused = container.querySelector(
@@ -538,6 +828,165 @@ describe("while first run is up", () => {
     const read = container.querySelector("[data-testid='onboarding-palette-ghostty']");
     expect(read?.children.length).toBe(16);
     expect(read?.querySelector("[aria-label='#cc6666']")).not.toBeNull();
+  });
+});
+
+/**
+ * The two rows whose subject is a fact about this machine rather than a list.
+ *
+ * Both have the same failure available to them — saying a thing is true because a
+ * setting was read rather than because something was observed — and the shell row has
+ * one more: writing to a file the user owns, which is the only other write in the whole
+ * dialog.
+ */
+describe("the shell and project rows", () => {
+  it("the_shell_row_says_installed_only_after_the_host_has_been_asked_again", async () => {
+    backend();
+    environment = shellEnvironment({ integration: [integration(false)] });
+    const installs: string[] = [];
+    vi.spyOn(api, "shellIntegrationInstall").mockImplementation(async (shell) => {
+      installs.push(shell);
+      // The host writes, and the row still says "not installed" until the environment
+      // is read again — which is the whole point of reading the state off the record
+      // that gets re-read rather than off the call's return.
+      environment = shellEnvironment({ integration: [integration(true)] });
+      return {};
+    });
+
+    const container = await launch();
+    expect(stateWord(container, "shell")).toBe("not installed");
+    expect(progress(container)).toBe("2 of 4 done");
+    // The line that would be appended is on screen before anything is pressed.
+    expect(container.querySelector("[data-testid='onboarding-shell-path']")?.textContent).toBe(
+      'source "$HOME/.config/tervin/shell/tervin.zsh"',
+    );
+
+    press(container, "onboarding-shell-install");
+    await settle(6);
+
+    expect(installs).toEqual(["zsh"]);
+    expect(stateWord(container, "shell")).toBe("installed");
+    // The path it went into, which is the evidence, replaces the line it proposed.
+    expect(container.querySelector("[data-testid='onboarding-shell-path']")?.textContent).toBe(
+      "/Users/someone/.zshrc",
+    );
+    // And the count moved with it, because the count is a reading of the rows.
+    expect(progress(container)).toBe("3 of 4 done");
+  });
+
+  it("an_install_that_failed_says_so_in_the_row_rather_than_on_a_rail_nobody_can_see", async () => {
+    backend();
+    environment = shellEnvironment({ integration: [integration(false)] });
+    vi.spyOn(api, "shellIntegrationInstall").mockRejectedValue(
+      new Error("/Users/someone/.zshrc is not writable"),
+    );
+
+    const container = await launch();
+    const railBefore = [...useWorkspace.getState().notices];
+    press(container, "onboarding-shell-install");
+    await settle(6);
+
+    const failed = container.querySelector("[data-testid='onboarding-shell-failed']");
+    expect(failed?.textContent).toContain("is not writable");
+    expect(failed?.textContent).toContain("Your startup file is as it was");
+    // The notice rail is drawn *under* this overlay, so a sentence pushed there while
+    // the dialog is up is one nobody can read.
+    expect(useWorkspace.getState().notices).toEqual(railBefore);
+    // Still not installed, and the count did not move on the strength of a call.
+    expect(stateWord(container, "shell")).toBe("not installed");
+  });
+
+  it("the_program_name_this_row_matches_on_is_the_one_rust_detects", () => {
+    // `environment.shell` is a path to a binary and `IntegrationStatus["shell"]` is the
+    // shell's own name; for two of the five they differ, and matching `nu` against
+    // `nushell` by string equality is how the row silently stops finding the status it
+    // is about. The table in `Onboarding.tsx` is `Shell::detect` read back on this side,
+    // so this reaches across and fails if the two part company — the same move
+    // `ipc.registered.test.ts` makes into `crates/`, and for the same reason.
+    const rust = readFileSync(
+      join(repoRoot(), "crates", "shell-integration", "src", "lib.rs"),
+      "utf8",
+    );
+    for (const arm of [
+      '"zsh" => Some(Self::Zsh)',
+      '"bash" | "sh" => Some(Self::Bash)',
+      '"fish" => Some(Self::Fish)',
+      '"pwsh" | "powershell" => Some(Self::PowerShell)',
+      '"nu" | "nushell" => Some(Self::Nushell)',
+    ]) {
+      expect(rust, `Shell::detect no longer has the arm this row was written against`).toContain(
+        arm,
+      );
+    }
+  });
+
+  it("a_shell_that_loads_whole_files_is_not_promised_a_backup_of_one", async () => {
+    backend();
+    // nushell loads whole files out of its own autoload directory, so the install writes
+    // a file of Tervin's and edits nothing the user owns. The row that promised a backup
+    // of a startup file would be describing somebody else's install — and the string in
+    // `proposed_line` is a *destination* here rather than a line, which is the reason
+    // `mechanism` exists at all.
+    environment = shellEnvironment({
+      shell: "/opt/homebrew/bin/nu",
+      integration: [
+        {
+          shell: "nushell",
+          script_written: true,
+          script_path: "/Users/someone/.config/tervin/shell/tervin.nu",
+          installed: false,
+          rc_path: null,
+          proposed_line: "/Users/someone/Library/Application Support/nushell/vendor/autoload/tervin.nu",
+          mechanism: "vendor_autoload",
+        },
+      ],
+    });
+
+    const container = await launch();
+    const row = container.querySelector("[data-testid='onboarding-row-shell']")!;
+    expect(stateWord(container, "shell")).toBe("not installed");
+    expect(row.textContent).toContain("nothing you own is edited");
+    expect(row.textContent).not.toContain("backed up first");
+    // And the destination is drawn with a tooltip saying it is a file Tervin writes
+    // rather than a line about to be appended to something of theirs.
+    expect(
+      container.querySelector("[data-testid='onboarding-shell-path']")?.getAttribute("title"),
+    ).toContain("Tervin writes this file");
+  });
+
+  it("a_shell_whose_hook_state_could_not_be_read_is_not_offered_an_install", async () => {
+    backend();
+    // The environment answered and reported no integration status for this shell, so
+    // Tervin knows the name of the program and neither the file it would edit nor the
+    // line it would add. A button here would be appending to somebody's startup file on
+    // an inference.
+    const container = await launch();
+
+    expect(stateWord(container, "shell")).toBe("not read");
+    expect(container.querySelector("[data-testid='onboarding-shell-install']")).toBeNull();
+    const row = container.querySelector("[data-testid='onboarding-row-shell']")!;
+    expect(row.textContent).toContain("could not read whether its hook is installed");
+    expect(row.textContent).toContain("Settings → Shell integration");
+  });
+
+  it("the_project_row_draws_the_whole_path_and_says_where_a_different_one_is_opened", async () => {
+    backend();
+    const container = await launch();
+
+    // In full and in mono, because a path is machine text and an abbreviated one names
+    // nothing on disk.
+    const root = container.querySelector("[data-testid='onboarding-project-root']");
+    expect(root?.textContent).toBe("/Users/someone/code/widget-service");
+    expect(root?.className).toContain("mono");
+
+    // No picker here, and the row says where one is: a second route into `chooseProject`
+    // from inside an overlay would report its failures onto the notice rail this overlay
+    // is drawn on top of.
+    const row = container.querySelector("[data-testid='onboarding-row-project']")!;
+    expect(row.querySelectorAll("button").length).toBe(0);
+    expect(
+      container.querySelector("[data-testid='onboarding-project-note']")?.textContent,
+    ).toContain("Open a different project");
   });
 });
 
@@ -559,27 +1008,48 @@ describe("what first run does not claim", () => {
     });
 
     const container = await launch();
-    // On step 1, where the mockup's "Tervin brings your setup across" is, because that
-    // is the sentence this one exists to qualify.
+    await settle(4);
+
+    // In the row that offers the import, because that is the sentence this one exists
+    // to qualify.
+    const row = container.querySelector("[data-testid='onboarding-row-import']")!;
     expect(
       container.querySelector("[data-testid='onboarding-import-note']")?.textContent,
     ).toBe(IMPORT_SCOPE);
 
-    act(() => {
-      useWorkspace.getState().setOnboardingStep(2);
-    });
-    await settle(4);
-
-    const view = onboarding(container)!;
     // Three things Tervin read and will not copy, each said where it is shown rather
     // than left to be inferred from a missing checkbox.
-    expect(view.textContent).toContain(NOT_CARRIED_ACROSS);
-    expect(view.textContent).toContain("no tab-width setting to put it in");
-    expect(view.textContent).toContain("There is nothing to bring across");
+    expect(row.textContent).toContain(NOT_CARRIED_ACROSS);
+    expect(row.textContent).toContain("no tab-width setting to put it in");
+    expect(row.textContent).toContain("There is nothing to bring across");
     // And none of the three has a box beside it, which is what the sentences are
     // explaining: a control that applied nothing would be worse than the explanation.
-    expect(view.querySelector("[data-testid='onboarding-choice-ssh:build-box']")).toBeNull();
-    expect(view.querySelector("[data-testid='onboarding-choice-vscode:tab']")).toBeNull();
+    expect(row.querySelector("[data-testid='onboarding-choice-ssh:build-box']")).toBeNull();
+    expect(row.querySelector("[data-testid='onboarding-choice-vscode:tab']")).toBeNull();
+  });
+
+  it("none_of_the_five_carried_sentences_still_points_at_a_step", () => {
+    // The five paragraphs spec 21.7 requires be carried across rather than rewritten for
+    // the new form. Carrying a sentence is not the same as leaving every word of it: one
+    // of the five opened "The next step lists", which was true of the wizard and became a
+    // pointer at a screen that is not coming. Its claim is unchanged and its deixis is
+    // not, and this is the assertion that keeps the other four from acquiring one.
+    for (const sentence of [
+      IMPORT_SCOPE,
+      NOTHING_CHANGED_YET,
+      NOT_CARRIED_ACROSS,
+      PRIVACY_LINE,
+      PRIVACY_ENUMERATED,
+    ]) {
+      expect(sentence, `"${sentence}" names a step in a dialog with none`).not.toMatch(
+        /\bstep\b/i,
+      );
+    }
+    // And the claims themselves, which is the half that had to survive: each names the
+    // thing it is accountable for.
+    expect(IMPORT_SCOPE).toContain("Nothing here is changed until you have been through");
+    expect(NOTHING_CHANGED_YET).toContain("Nothing has been changed yet");
+    expect(NOT_CARRIED_ACROSS).toContain("stays where it is");
   });
 
   it("the_privacy_line_is_the_claim_the_rust_enumeration_actually_proves", async () => {
@@ -601,13 +1071,9 @@ describe("what first run does not claim", () => {
     );
   });
 
-  it("the_closing_step_names_every_place_tervin_reaches_the_network", async () => {
+  it("the_dialog_names_every_place_tervin_reaches_the_network", async () => {
     backend();
     const container = await launch();
-    act(() => {
-      useWorkspace.getState().setOnboardingStep(3);
-    });
-    await settle(2);
 
     const enumerated = container.querySelector(
       "[data-testid='onboarding-privacy-enumerated']",
@@ -625,34 +1091,30 @@ describe("what first run does not claim", () => {
     expect(PRIVACY_ENUMERATED).toContain("talks to its own provider");
   });
 
-  it("the_level_picker_repeats_what_actually_reads_the_level", async () => {
+  it("the_disclosure_level_is_not_a_row_and_the_dialog_points_at_where_it_lives", async () => {
     backend();
     const container = await launch();
-    act(() => {
-      useWorkspace.getState().setOnboardingStep(3);
-    });
-    await settle(2);
-
     const view = onboarding(container)!;
-    expect(view.textContent).toContain("How much do you want to see?");
-    expect(view.textContent).toContain(
-      "You can change this later in Settings — it only affects how much Tervin explains.",
-    );
-    // The same sentence Settings carries, from the same module. A first-run screen is
-    // the worst place in the product to describe behaviour it does not have: it is read
-    // once, by somebody with nothing to check it against.
+
+    // Spec 21.7 took the level out of first run: it is a preference with a safe default
+    // rather than a setup step, so there is no picker here and nothing in this dialog
+    // writes it.
+    expect(view.querySelector("[data-testid='onboarding-disclosure-guided']")).toBeNull();
+    expect(rowIds(container)).not.toContain("disclosure");
+    expect(useWorkspace.getState().disclosure).toBe("standard");
+
+    // What is on screen is the level in force and where it is changed.
+    const note = view.querySelector("[data-testid='onboarding-disclosure-note']");
+    expect(note?.textContent).toContain("Standard");
+    expect(note?.textContent).toContain("Settings → Appearance");
+    // And the same sentence Settings carries, from the same module. A first-run screen
+    // is the worst place in the product to describe behaviour it does not have: it is
+    // read once, by somebody with nothing to check it against. Spec 19.4's constraint
+    // is what this half is holding — `disclosure.safety.dom.test.tsx` is where the
+    // static guarantee behind it lives.
     expect(view.querySelector("[data-testid='onboarding-reads-today']")?.textContent).toContain(
       "no level removes a safety confirmation",
     );
-
-    // And the picker is wired to the same store the rail and Settings read.
-    press(container, "onboarding-disclosure-guided");
-    expect(useWorkspace.getState().disclosure).toBe("guided");
-    expect(
-      container.querySelector("[data-testid='onboarding-disclosure-guided']")?.getAttribute(
-        "aria-pressed",
-      ),
-    ).toBe("true");
   });
 });
 
@@ -673,7 +1135,7 @@ describe("running it again", () => {
     press(container, "run-onboarding-again");
     await settle(2);
 
-    expect(useWorkspace.getState().onboardingStep).toBe(1);
+    expect(useWorkspace.getState().onboardingOpen).toBe(true);
     expect(onboarding(container)).not.toBeNull();
     // Settings closes with it. Two overlays at once would need a second answer to what
     // Escape closes, and the flow is the one that must have it.
@@ -681,16 +1143,48 @@ describe("running it again", () => {
     // The stored row is not consulted: "Run setup again" is a request, and a control
     // that quietly declined because a row already said `completed` would be the silent
     // dead control `DESIGN.md` rejects outright.
-    expect(useWorkspace.getState().onboardingStep).not.toBeNull();
+    expect(useWorkspace.getState().onboardingOpen).toBe(true);
+  });
+
+  it("the_palette_can_run_the_setup_again", async () => {
+    backend();
+    stored.set(ONBOARDING_KEY, "completed");
+    const container = await launch();
+    expect(onboarding(container)).toBeNull();
+
+    // Spec 21.7 asks for this route as well as the one in Settings: somebody who left
+    // the dialog and wants it back is at the keyboard, not in a preferences panel. The
+    // row is found by its label rather than by position, so a change to the ranking
+    // does not silently make this a test of the first row in the list.
+    act(() => {
+      useWorkspace.getState().setPalette(true);
+    });
+    await settle(2);
+    const rows = [...container.querySelectorAll("[data-testid='palette-result']")];
+    const row = rows.find((r) => r.textContent?.includes("Run first-run setup"));
+    expect(row, "the palette has no row that runs first-run setup").toBeTruthy();
+    // Hover then click, which is what the palette's own geometry requires: a hovered row
+    // *is* the row Return runs, so `onMouseEnter` moves the selection and the click runs
+    // the selected one.
+    fireEvent.mouseEnter(row!);
+    fireEvent.click(row!);
+    await settle(2);
+
+    expect(useWorkspace.getState().onboardingOpen).toBe(true);
+    expect(onboarding(container)).not.toBeNull();
+    // Opening it read nothing and wrote nothing: the stored row is only touched when
+    // the dialog is left.
+    expect(saved.filter(([key]) => key === ONBOARDING_KEY)).toEqual([]);
   });
 
   it("the_end_to_end_fixture_seeds_the_row_that_keeps_first_run_off_every_scenario", () => {
     // The desktop lane builds a throwaway `HOME` per run, which is exactly the profile
     // this flow opens over. `tests/e2e/fixture.ts` writes the row with raw SQL, so the
     // key is a string literal there and cannot import this one — and a rename here that
-    // left that literal behind would put step 1 in front of every desktop scenario and
-    // change every screenshot baseline with it. Reaching across from vitest is the same
-    // move `ipc.registered.test.ts` makes into `crates/`, and for the same reason.
+    // left that literal behind would put the setup dialog in front of every desktop
+    // scenario and change every screenshot baseline with it. Reaching across from
+    // vitest is the same move `ipc.registered.test.ts` makes into `crates/`, and for
+    // the same reason.
     //
     // Resolved from the repository root rather than from `import.meta.url`: this file
     // runs under jsdom, where the module URL is the dev server's and its `pathname`
@@ -703,20 +1197,15 @@ describe("running it again", () => {
   it("re_entering_the_flow_does_not_run_the_machine_survey_a_second_time", async () => {
     backend();
     const container = await launch();
-
-    act(() => {
-      useWorkspace.getState().setOnboardingStep(2);
-    });
-    await settle(4);
     expect(surveyCalls).toBe(1);
 
     // Out and back in. The survey costs a subprocess per agent adapter, so re-reading it
-    // because somebody pressed Back is a real cost paid for an answer already held.
+    // because somebody re-opened the dialog is a real cost paid for an answer already
+    // held.
     pressKey(paneInput(container), "Escape");
     await settle(2);
     act(() => {
       useWorkspace.getState().beginOnboarding();
-      useWorkspace.getState().setOnboardingStep(2);
     });
     await settle(4);
 
@@ -727,10 +1216,10 @@ describe("running it again", () => {
 /**
  * Consent, and the moment it stops being a list of offers.
  *
- * The claim under test is not "the button calls the host". It is that *nothing* on this
- * screen writes until that one control is pressed — not rendering it, not the survey
- * arriving, not ticking a box, not walking to the next step and back — and that what is
- * then applied is exactly what was left ticked and nothing else.
+ * The claim under test is not "the button calls the host". It is that *nothing* in this
+ * dialog writes until that one control is pressed — not rendering it, not the survey
+ * arriving, not ticking a box — and that what is then applied is exactly what was left
+ * ticked and nothing else.
  *
  * The host side of the same claim is asserted where it can be asserted properly, against
  * a real filesystem: `crates/tervin-app/tests/onboarding_apply.rs` fingerprints a real
@@ -790,15 +1279,12 @@ describe("when the checklist is applied", () => {
     });
   }
 
-  /** Step 2, with the survey answered and the checklist drawn. */
+  /** The dialog, with the survey answered and the checklist drawn. */
   async function checklist(survey: api.OnboardingSurvey = FOUND): Promise<HTMLElement> {
     backend();
     hostApplies();
     vi.spyOn(api, "onboardingSurvey").mockResolvedValue(survey);
     const container = await launch();
-    act(() => {
-      useWorkspace.getState().setOnboardingStep(2);
-    });
     await settle(4);
     return container;
   }
@@ -809,9 +1295,14 @@ describe("when the checklist is applied", () => {
 
     // The sentence that makes the claim, and the control that ends it, on the same
     // screen — a "nothing has changed yet" with no named expiry is why people click
-    // through consent screens.
+    // through consent screens. The sentence names "Apply and continue", which is why
+    // the label still reads that way now that there is no step to continue to.
     expect(view.textContent).toContain(NOTHING_CHANGED_YET);
-    expect(container.querySelector("[data-testid='onboarding-apply']")).not.toBeNull();
+    const apply = container.querySelector("[data-testid='onboarding-apply']");
+    expect(apply).not.toBeNull();
+    expect(apply!.textContent).toBe("Apply and continue");
+    // Three things to bring across, counted off the list that is on the same screen.
+    expect(stateWord(container, "import")).toBe("3 to bring across");
 
     // Reading the machine wrote nothing, and every offer arrived ticked.
     expect(applied).toEqual([]);
@@ -826,21 +1317,15 @@ describe("when the checklist is applied", () => {
       expect(box!.checked).toBe(true);
     }
 
-    // Ticking, unticking and walking the flow are all still reading.
+    // Ticking and unticking are still reading.
     fireEvent.click(
       container.querySelector("[data-testid='onboarding-choice-appearance:font']")!,
     );
-    act(() => {
-      useWorkspace.getState().setOnboardingStep(1);
-      useWorkspace.getState().setOnboardingStep(2);
-    });
     await settle(2);
     expect(applied).toEqual([]);
     expect(saved).toEqual([]);
     expect(useWorkspace.getState().appearance.fontFamily).not.toBe("Berkeley Mono, Menlo");
 
-    // And an untick survives the walk, because losing it would silently re-accept
-    // something that was refused.
     const font = container.querySelector<HTMLInputElement>(
       "[data-testid='onboarding-choice-appearance:font']",
     );
@@ -849,6 +1334,39 @@ describe("when the checklist is applied", () => {
     press(container, "onboarding-apply");
     await settle(4);
     expect(applied.length).toBe(1);
+  });
+
+  it("an_untick_survives_the_dialog_stepping_aside_for_a_request", async () => {
+    const container = await checklist();
+
+    fireEvent.click(
+      container.querySelector("[data-testid='onboarding-choice-appearance:font']")!,
+    );
+    await settle(2);
+
+    // The dialog unmounts while a request is up, which is the whole reason the refusal
+    // is not React state: coming back with everything re-ticked would silently accept
+    // something somebody said no to, and the next press of Apply would write it.
+    act(() => {
+      useWorkspace.setState({ pendingApprovals: [pendingRequest()] });
+    });
+    await settle(2);
+    expect(onboarding(container)).toBeNull();
+
+    act(() => {
+      useWorkspace.setState({ pendingApprovals: [] });
+    });
+    await settle(2);
+
+    const font = container.querySelector<HTMLInputElement>(
+      "[data-testid='onboarding-choice-appearance:font']",
+    );
+    expect(font, "the checklist did not come back").not.toBeNull();
+    expect(font!.checked, "an unticked offer came back ticked").toBe(false);
+
+    press(container, "onboarding-apply");
+    await settle(4);
+    expect(useWorkspace.getState().appearance.fontFamily).not.toBe("Berkeley Mono, Menlo");
   });
 
   it("an_unticked_item_is_not_in_what_is_applied", async () => {
@@ -874,15 +1392,21 @@ describe("when the checklist is applied", () => {
     expect(saved.some(([key]) => key === "appearance")).toBe(true);
   });
 
-  it("the_summary_names_where_every_applied_item_went", async () => {
+  it("the_summary_replaces_the_offers_in_the_row_that_made_them", async () => {
     const container = await checklist();
     press(container, "onboarding-apply");
     await settle(6);
 
-    // Applying moves the flow on, and the summary is on the screen it lands on rather
-    // than on the one it left.
-    expect(useWorkspace.getState().onboardingStep).toBe(3);
+    // The row is a report now rather than a list of offers: the two cannot both be
+    // true, and there is no step to walk back to where the button still sits.
     const view = onboarding(container)!;
+    expect(container.querySelector("[data-testid='onboarding-apply']")).toBeNull();
+    expect(
+      container.querySelector("[data-testid='onboarding-choice-profile:claude-work']"),
+    ).toBeNull();
+    expect(container.querySelector("[data-testid='onboarding-applied']")).not.toBeNull();
+    expect(stateWord(container, "import")).toBe("applied");
+
     const profile = view.querySelector("[data-testid='onboarding-applied-profile:claude-work']");
     expect(profile?.textContent).toContain("Claude · Work");
     expect(profile?.textContent).toContain(
@@ -893,18 +1417,6 @@ describe("when the checklist is applied", () => {
     const font = view.querySelector("[data-testid='onboarding-applied-appearance:font']");
     expect(font?.textContent).toContain("Berkeley Mono, Menlo at 15");
     expect(font?.textContent).toContain("workspace.sqlite3");
-
-    // The checklist is gone: a list of offers and a report of writes cannot both be
-    // true, so going back shows what happened rather than the button that did it.
-    act(() => {
-      useWorkspace.getState().setOnboardingStep(2);
-    });
-    await settle(2);
-    expect(container.querySelector("[data-testid='onboarding-apply']")).toBeNull();
-    expect(
-      container.querySelector("[data-testid='onboarding-choice-profile:claude-work']"),
-    ).toBeNull();
-    expect(container.querySelector("[data-testid='onboarding-applied']")).not.toBeNull();
   });
 
   it("an_item_that_failed_is_on_the_summary_beside_the_ones_that_did_not", async () => {
@@ -937,9 +1449,6 @@ describe("when the checklist is applied", () => {
     });
 
     const container = await launch();
-    act(() => {
-      useWorkspace.getState().setOnboardingStep(2);
-    });
     await settle(4);
     press(container, "onboarding-apply");
     await settle(6);
@@ -957,17 +1466,13 @@ describe("when the checklist is applied", () => {
     vi.spyOn(api, "onboardingApply").mockRejectedValue(new Error("the database is locked"));
 
     const container = await launch();
-    act(() => {
-      useWorkspace.getState().setOnboardingStep(2);
-    });
     await settle(4);
     press(container, "onboarding-apply");
     await settle(6);
 
     // Nothing moved on, because nothing happened. The host writes first and this side
     // writes second, so a refused call leaves a machine nobody has touched — and the
-    // screen that says so is the one whose button can try again.
-    expect(useWorkspace.getState().onboardingStep).toBe(2);
+    // row that says so is the one whose button can try again.
     const failed = container.querySelector("[data-testid='onboarding-apply-failed']");
     expect(failed?.textContent).toContain("the database is locked");
     expect(failed?.textContent).toContain("exactly as it was");
@@ -975,10 +1480,37 @@ describe("when the checklist is applied", () => {
     expect(
       container.querySelector("[data-testid='onboarding-choice-profile:claude-work']"),
     ).not.toBeNull();
+    // Still three to bring across, because none of them was.
+    expect(stateWord(container, "import")).toBe("3 to bring across");
 
     // And the half this side owns did not go ahead on its own.
     expect(useWorkspace.getState().appearance.fontFamily).not.toBe("Berkeley Mono, Menlo");
     expect(saved).toEqual([]);
+  });
+
+  it("declining_everything_writes_nothing_and_the_row_says_so", async () => {
+    const container = await checklist();
+
+    for (const id of [
+      "profile:claude-work",
+      "appearance:font",
+      "folder:/Users/someone/code/widget-service",
+    ]) {
+      fireEvent.click(container.querySelector(`[data-testid='onboarding-choice-${id}']`)!);
+    }
+    await settle(2);
+    press(container, "onboarding-apply");
+    await settle(6);
+
+    // The host was asked for nothing, and this side wrote nothing of its own.
+    expect(applied.length).toBe(1);
+    expect(applied[0]).toEqual({ profiles: [], folders: [] });
+    expect(saved).toEqual([]);
+    expect(useWorkspace.getState().appearance.fontFamily).not.toBe("Berkeley Mono, Menlo");
+    // And the row says which of the two settled states it is in, rather than reading the
+    // same as a machine that had nothing on it.
+    expect(container.querySelector("[data-testid='onboarding-applied-none']")).not.toBeNull();
+    expect(stateWord(container, "import")).toBe("nothing was ticked");
   });
 
   it("an_accepted_palette_is_registered_as_a_theme_and_is_not_applied", async () => {

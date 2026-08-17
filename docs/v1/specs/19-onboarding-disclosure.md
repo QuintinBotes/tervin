@@ -53,6 +53,16 @@ who hits Escape lands in a working terminal.
 *Exit:* first launch shows step 1; Escape at any step leaves a usable app; Settings can
 re-run it.
 
+> **Superseded on form by spec 21.7, and only on form.** The three-step wizard shipped
+> and was replaced by **one 620px dialog carrying four rows and a derived `n of 4 done`**:
+> a sequence implied an order these steps do not have — installing the shell hook and
+> choosing a project do not block each other — and it forced somebody who wanted one of
+> the four through all of them. 19.2, 19.3 and 19.5 are untouched; what they detect,
+> apply and print is drawn in the rows. The exit criterion reads *first launch shows one
+> dialog of four rows; Escape at any row leaves a usable app; Settings and the command
+> palette can re-run it* — plus one it did not have: **onboarding may not be drawn while
+> a permission request is waiting**, because this is the highest overlay in the product.
+
 ### 19.2 — Import: detection
 Detect what is actually there rather than claiming it. Claude installs (`profile.rs`
 already discovers these and keeps accounts apart), VS Code settings, iTerm2 and
@@ -101,6 +111,12 @@ not remove safety confirmations** — a level that quietly disables checks is
 `bypassPermissions` under another name, which the product refuses.
 
 The level shows in the status rail (`{{levelLabel}} mode`) and is changeable in Settings.
+
+> **Where it is set moved with 21.7, and what it means did not.** The picker on step 3 is
+> gone: the level is a preference with a safe default rather than a setup step, it ships
+> as Standard, and Settings → Appearance is the one place that sets it. First run carries
+> the level in force, where it is changed, and `DISCLOSURE_READS_TODAY`. The constraint
+> below is unchanged and is held statically by `disclosure.safety.dom.test.tsx`.
 
 *Exit:* Guided adds one sentence per command and never two. Expert removes no safety
 confirmation. A test asserts the second claim.

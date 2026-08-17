@@ -80,6 +80,21 @@ describe("the two numbers Paper Chrome pins for Review", () => {
     expect(declaration(rule(".review-dock"), "width")).toBeNull();
   });
 
+  it("gives_the_diagnostics_dock_the_same_height_out_of_the_same_token", () => {
+    // Spec 21.3's rule, and the reason it is stated as a rule: two layout modes must not
+    // each invent a dock geometry. A second number here — even one that happened to be
+    // 172 — is two decisions where there is one, and the second is the one nobody
+    // updates. The literal is refused separately by the scan below.
+    expect(declaration(rule(".diagnostics-dock"), "height")).toBe("var(--review-dock-h)");
+    expect(declaration(rule(".diagnostics-dock"), "width")).toBeNull();
+
+    // And no rule of its own, unlike Review's. It sits under the Debug surface's well,
+    // which already draws its own hairline all the way round; a second edge a pixel
+    // below it is the defect `TabStrip` records at the other side of the same well.
+    expect(declaration(rule(".diagnostics-dock"), "border-top")).toBeNull();
+    expect(declaration(rule(".diagnostics-dock"), "border-bottom")).toBeNull();
+  });
+
   it("divides_a_column_from_the_diff_on_its_right_and_a_dock_on_its_bottom", () => {
     // `--tervin-line` on both: this is a rule between two regions of the surface, not
     // the hairline between two rows of one list.
@@ -189,11 +204,17 @@ describe("the path label", () => {
   });
 
   it("is_worn_by_every_list_of_paths_that_has_a_column_narrower_than_its_paths", () => {
-    // The two surfaces spec 20.10.4 owns. The inspector's changed-file footer is
-    // deliberately not one of them: its rows are `.file-link`, they clip at the end,
-    // and the note at `--review-tree-w` says why the narrower column is the one that
-    // had to stop doing that.
+    // The two surfaces spec 20.10.4 owns, and the diagnostics dock spec 21.3 added to
+    // them: a dock row is a path, a message and a source in one band, so the path is in
+    // a column narrower than the paths in it for the same reason Review's tree is. The
+    // inspector's changed-file footer is deliberately not one of them: its rows are
+    // `.file-link`, they clip at the end, and the note at `--review-tree-w` says why the
+    // narrower column is the one that had to stop doing that.
     const worn = SOURCES.filter(({ text }) => /<PathLabel\b/.test(text)).map((s) => s.name);
-    expect(worn.sort()).toEqual(["components/GitPanel.tsx", "components/ReviewPanel.tsx"]);
+    expect(worn.sort()).toEqual([
+      "components/DebugSurface.tsx",
+      "components/GitPanel.tsx",
+      "components/ReviewPanel.tsx",
+    ]);
   });
 });

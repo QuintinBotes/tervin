@@ -89,6 +89,10 @@
  */
 
 import * as api from "./api";
+// A type, so nothing here depends on `runrecord` at runtime: this module is what
+// *produces* a finished run and that module is what files one, and the arrow only ever
+// points that way.
+import type { StepOrigin } from "./runrecord";
 import { describeError, useWorkspace } from "./store";
 
 /**
@@ -264,6 +268,13 @@ export interface StepRunRequest {
   /** The pane every step goes to, by the id the store keys panes by. */
   paneId: string;
   steps: Step[];
+  /**
+   * The committed file this sequence is, for the record of when it last ran.
+   *
+   * Absent means the run leaves no record, which is the honest end for a sequence there
+   * is no way to ask for again — see {@link StepOrigin}.
+   */
+  origin?: StepOrigin | null;
   /** The directory the gate reads the commands against; null falls back to the project root. */
   cwd: string | null;
   /** Overrides {@link STEP_BLOCK_TIMEOUT_MS} for every step in this run. */
@@ -292,6 +303,19 @@ export interface StepRun {
   done: StepRecord[];
   /** Null while the run is still going. */
   outcome: StepRunOutcome | null;
+  /** {@link StepRunRequest.origin}, carried so a finished run can be filed. */
+  origin: StepOrigin | null;
+  /**
+   * When the run began, in epoch milliseconds.
+   *
+   * The moment the first step was put to the gate, which is before anything was
+   * submitted — so the duration derived from it includes the time a question sat on
+   * screen waiting to be answered. That is the honest number for "how long did running
+   * this take me", and it is not the same as what the Blocks add up to.
+   */
+  startedAt: number;
+  /** When {@link outcome} was decided, or null while the run is still going. */
+  endedAt: number | null;
 }
 
 /**
@@ -557,6 +581,44 @@ export function describeStepRun(run: StepRun): string {
   }
 }
 
+/**
+ * What one step is doing, as a word, from the run the store is holding.
+ *
+ * Derived on every read rather than stored per step, which is spec 15.6's rule and the
+ * reason approval state needs nothing of its own here: a request answered at the well
+ * moves the run's `phase`, and this function is looking at the same field in the same
+ * store update, so the step's word changes with it.
+ *
+ * The four settled words are the ones `Workflows`' run screen already uses, so a reader
+ * who has seen a sequence run in the overlay is not learning a second vocabulary. Where
+ * this says more is the step in flight: the overlay folds `gating`, `waiting` and
+ * `running` into "in flight" because the sentence above it already names the phase, and
+ * spec 21.4 puts approval state *on the step*, which needs the three told apart.
+ */
+export function stepStateWord(run: StepRun, index: number): string {
+  const record = run.done.find((d) => d.index === index);
+  if (record) {
+    return record.exitCode === null ? record.status : `${record.status} · exit ${record.exitCode}`;
+  }
+  if (index === run.at && run.outcome === null) {
+    switch (run.phase) {
+      case "gating":
+        return "being checked";
+      case "waiting":
+        return "waiting for permission";
+      case "running":
+        return "running";
+      case "finished":
+        // Only reachable for a finished run with no outcome, which `drive` never
+        // produces — the two are written in the same statement.
+        return "finished";
+    }
+  }
+  // Not "skipped": nothing decided against these. The run stopped before reaching them,
+  // and they are still in the file.
+  return run.outcome === null ? "waiting its turn" : "not submitted";
+}
+
 /** `2 steps`, `1 step` — a count that reads as a sentence rather than as a field. */
 function count(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -668,6 +730,12 @@ async function drive(
     phase: "gating",
     done: [],
     outcome: null,
+    origin: request.origin ?? null,
+    // Read once, here, rather than at each transition: the run is one thing that began
+    // at one moment, and a start time re-read later would shorten every duration by
+    // however long the run had already been going.
+    startedAt: Date.now(),
+    endedAt: null,
   };
 
   const owed = new Set<string>();
@@ -677,6 +745,10 @@ async function drive(
   const finish = (outcome: StepRunOutcome): StepRunOutcome => {
     run.outcome = outcome;
     run.phase = "finished";
+    // Stamped in the same statement as the outcome, which is what makes "a run that has
+    // an outcome has an end time" a fact about the type rather than a convention every
+    // reader has to keep. It is also the transition the store files a record on.
+    run.endedAt = Date.now();
     report();
     return outcome;
   };

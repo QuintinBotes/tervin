@@ -1,6 +1,19 @@
 /**
  * Connections: everything a pane can be attached to.
  *
+ * **The overlay is the switcher and the tab is the editor.** One list, two ways in, and
+ * the division is written here and in `SettingsPanel.tsx` in the same words because two
+ * panels over one list is how one of them ends up stale. You pick a host from the
+ * ⇧⌘O overlay in the middle of work; you add, rename and forget one in Settings → Hosts,
+ * which renders this component with `editing`. Nothing is copied between them: the saved
+ * connections are one list behind `connection_profiles.rs`, so a name given in Settings
+ * is in the overlay on the next open without a restart.
+ *
+ * `editing` changes two things and no controls. It draws the division above the lists so
+ * a reader knows where the other half is, and it makes anything that opens a pane close
+ * Settings first — a pane created behind a modal dialog is the app doing something and
+ * not showing it.
+ *
  * The SSH list is read from the user's own `~/.ssh/config` rather than being a
  * second list to maintain. Tervin then launches the user's own `ssh`, so their
  * agent forwarding, jump hosts, credential helpers and `Match` rules all behave
@@ -26,6 +39,7 @@ import * as api from "../lib/api";
 import { fromWorkspace, unavailableProfiles, type LaunchConfiguration } from "../lib/layouts";
 import type { SavedPane } from "../lib/session";
 import { describeError, useWorkspace } from "../lib/store";
+import { Shortcut } from "./Shortcut";
 
 /** A connection being named, before it is saved. */
 interface Naming {
@@ -47,7 +61,7 @@ interface Naming {
   preview: string;
 }
 
-export function ConnectionsPanel() {
+export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}) {
   const s = useWorkspace();
   const [preview, setPreview] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -119,17 +133,40 @@ export function ConnectionsPanel() {
     }
   }
 
+  /** How many panes the workspace holds right now. */
+  const paneCount = () => Object.keys(useWorkspace.getState().panes).length;
+
+  /**
+   * Get out of the way of a pane this panel just made.
+   *
+   * Only in the Settings tab, and only when a pane actually appeared. Settings is a
+   * modal dialog over the workspace, so a connection opened from it lands behind the
+   * thing that opened it — and every route in here answers a failure with a notice and
+   * no pane, so the count is compared rather than the call trusted: closing Settings
+   * over a connection that did not open would take away the surface holding the
+   * explanation.
+   *
+   * The overlay deliberately does not do this. It is the switcher, it is where somebody
+   * opens several panes in a row, and closing it after each would take the list away
+   * mid-task.
+   */
+  function revealPane(before: number) {
+    if (editing && paneCount() > before) s.setSettings(false);
+  }
+
   // Resolved and opened by the store, so this panel and the palette — which lists the
   // same SSH aliases — cannot build two different sessions out of one of them. The busy
   // flag stays here because it is this panel's rows that are disabled while it runs; a
   // refusal is already a notice by the time this returns.
   async function open(kind: api.SessionKind, title: string) {
     setBusy(true);
+    const before = paneCount();
     try {
       await s.openConnection(kind, title);
     } finally {
       setBusy(false);
     }
+    revealPane(before);
   }
 
   /**
@@ -188,11 +225,38 @@ export function ConnectionsPanel() {
   // The arrangements are Tervin's own and are already loaded, so they are drawn whether
   // or not the scan of the machine has come back. Putting them behind it would hide a
   // list that has nothing to do with what was found.
-  const arrangements = <LaunchConfigurations />;
+  const arrangements = <LaunchConfigurations onOpened={revealPane} paneCount={paneCount} />;
+
+  /**
+   * The division, stated where it can be read rather than only in the two doc comments.
+   *
+   * Drawn in the tab and not in the overlay: the overlay is what the sentence points at,
+   * and a panel telling you about itself is a sentence nobody needs. The chord is the
+   * user's own through `Shortcut`, so a rebound ⇧⌘O prints as whatever it was rebound to.
+   */
+  const division = editing && (
+    <div style={{ padding: "var(--sp-4) var(--sp-6) 0" }}>
+      <dl className="fact-list" data-testid="hosts-division">
+        <div>
+          <dt>Here</dt>
+          <dd>Add a connection, rename it, forget it. This is the editor.</dd>
+        </div>
+        <div>
+          <dt>While working</dt>
+          <dd>
+            <Shortcut action="connections.open" otherwise="Connections in the command palette" />{" "}
+            opens the same lists to pick from. There is one of each list, so anything
+            changed here is there without a restart.
+          </dd>
+        </div>
+      </dl>
+    </div>
+  );
 
   if (!c) {
     return (
       <div className="col" style={{ minHeight: 0 }}>
+        {division}
         {arrangements}
         <div className="empty">Looking for shells, hosts, sessions and devices…</div>
       </div>
@@ -201,6 +265,7 @@ export function ConnectionsPanel() {
 
   return (
     <div className="col" style={{ minHeight: 0 }}>
+      {division}
       {arrangements}
       <Group
         label="Saved connections"
@@ -260,7 +325,11 @@ export function ConnectionsPanel() {
             }
             // Through the store, so this row and the palette row for the same saved
             // connection cannot open it two different ways.
-            onOpen={() => s.launchConnectionProfile(entry)}
+            onOpen={() => {
+              const before = paneCount();
+              s.launchConnectionProfile(entry);
+              revealPane(before);
+            }}
             disabled={busy}
           />
         ))}
@@ -454,8 +523,18 @@ export function ConnectionsPanel() {
  * A configuration is opened *beside* whatever is already open. That is the difference
  * between this and session restore, and it is why the button says Launch rather than
  * Restore: nothing here replaces the tabs someone is working in.
+ *
+ * The two callbacks are the panel's, not this component's business: an arrangement opens
+ * panes, and in the Settings tab the dialog gets out of their way. Passed rather than
+ * re-derived so the rule for "did a pane appear" is written once.
  */
-function LaunchConfigurations() {
+function LaunchConfigurations({
+  onOpened,
+  paneCount,
+}: {
+  onOpened: (before: number) => void;
+  paneCount: () => number;
+}) {
   const s = useWorkspace();
   const [naming, setNaming] = useState<{ name: string; commands: Record<string, string> } | null>(
     null,
@@ -516,7 +595,11 @@ function LaunchConfigurations() {
           key={config.id}
           config={config}
           profileIds={profileIds}
-          onOpen={() => s.openLayout(config)}
+          onOpen={() => {
+            const before = paneCount();
+            s.openLayout(config);
+            onOpened(before);
+          }}
           onForget={() => void s.forgetLayout(config.id)}
         />
       ))}

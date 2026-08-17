@@ -802,7 +802,7 @@ and no artefact will tell you about it unless you open it and look.
 **The complement is the part worth naming, because a reader will not derive it.** "Three
 surfaces are compared" is a fact about a set nobody can see; what a person is holding in
 `artifacts/e2e/screenshots/` is everything else. Nothing decides whether any of this is
-right: the terminal well and the pane drawn in it, the bodies of all five surfaces, the
+right: the terminal well and the pane drawn in it, the bodies of all seven surfaces, the
 file explorer, the tab strip, the keyboard hint bar, the notice rail, the inspector, the
 permission sheet, and eighteen of the nineteen dialogs in the product. For those a frame
 is the whole of the evidence and reading it is the whole of the check, which is what
@@ -1754,18 +1754,20 @@ an hour.
 ### 4.10 First run, and how much Tervin explains
 
 *Manual throughout, and the desktop lane covers none of it by design: `tests/e2e/fixture.ts`
-seeds the `onboarding` row so no scenario opens onto step 1. What is automated is scoped
-in §2 — the survey and the applying against throwaway home directories, the three steps in
-jsdom against a supplied survey — and none of it has ever been your machine's own
-configuration. `MANUAL-TEST.md` §0 runs this in full; these are the short form and ticking
-them is not ticking those.*
+seeds the `onboarding` row so no scenario opens onto the setup dialog. What is automated
+is scoped in §2 — the survey and the applying against throwaway home directories, the
+dialog's four rows in jsdom against a supplied survey — and none of it has ever been your
+machine's own configuration. `MANUAL-TEST.md` §0 runs this in full; these are the short
+form and ticking them is not ticking those.*
 
-- [ ] On a profile with no `onboarding` row, first launch opens step 1 **over a terminal
-      that is already running**, and Escape at any step leaves that terminal usable.
-      *`escape_at_any_step_leaves_a_usable_terminal` asserts it against the pane's real
-      helper textarea in jsdom; whether what you land in is usable is yours.*
-- [ ] Nothing on step 2 is a number you cannot check by reading the list beside it, and a
-      source that is not on the machine draws nothing rather than a row saying zero.
+- [ ] On a profile with no `onboarding` row, first launch opens **one dialog of four rows
+      over a terminal that is already running**, and Escape at any row leaves that
+      terminal usable. *`escape_at_any_row_leaves_a_usable_terminal` asserts it against
+      the pane's real helper textarea in jsdom; whether what you land in is usable is
+      yours.*
+- [ ] `n of 4 done` is four rows you can read, nothing else in the dialog is a number you
+      cannot check by reading the list beside it, and a source that is not on the machine
+      draws nothing rather than a row saying zero.
 - [ ] Unticking everything and pressing Apply changes nothing on disk. *This is
       `declining_every_item_changes_nothing_on_disk` against a real home instead of a
       built one — see `MANUAL-TEST.md` §0b for the digest to take.*

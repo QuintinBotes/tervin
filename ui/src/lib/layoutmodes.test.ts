@@ -142,6 +142,11 @@ describe("a layout mode arranges the zones that already exist", () => {
         from: { surface: "terminal", inspectorOpen: false },
         changes: ["inspectorOpen", "surface"],
       },
+      {
+        id: "debug-bench",
+        from: { surface: "terminal", inspectorOpen: false },
+        changes: ["inspectorOpen", "surface"],
+      },
     ];
 
     for (const { id, from, changes } of cases) {
@@ -192,13 +197,31 @@ describe("a layout mode arranges the zones that already exist", () => {
   });
 
   it("no_two_modes_are_the_same_arrangement_under_two_names", () => {
-    // This is the guard on the mode that is deliberately absent. Debug Bench is Terminal
-    // with a log tab and a diagnostics dock, both of which are spec 21 (21.2 and 21.3);
-    // added to this table today it could only be `terminal` with the inspector closed,
-    // which is Terminal First wearing a second name and promising a bench it would not
-    // deliver. Two rows with one arrangement fails here rather than in front of a user.
+    // This was the guard on the mode that used to be deliberately absent, and it is the
+    // reason Debug Bench could not land before spec 21.3: Terminal with a log tab and a
+    // diagnostics dock, added to this table without either, could only be `terminal`
+    // with the inspector closed — Terminal First wearing a second name and promising a
+    // bench it would not deliver. It names the Debug surface now, where both are drawn,
+    // and this still fails the day two rows arrange the zones the same way.
     const arrangements = LAYOUT_MODES.map((m) => `${m.surface}/${m.inspector}`);
 
     expect(new Set(arrangements).size).toBe(LAYOUT_MODES.length);
+  });
+
+  it("debug_bench_is_the_surface_that_has_the_log_tab_and_the_dock_rather_than_the_terminal", () => {
+    // The claim the absence used to stand in for. Paper Chrome describes Debug Bench as
+    // "Terminal with a log tab plus the diagnostics dock", and the tempting reading of
+    // that sentence is `surface: "terminal"` — which would put the plain terminal on
+    // screen under a name promising a bench, with the log and the dock one surface away.
+    // Both of them are on `debug`, so that is what the mode names.
+    const bench = mode("debug-bench");
+
+    expect({ surface: bench.surface, inspector: bench.inspector }).toEqual({
+      surface: "debug",
+      // Open, because selecting a diagnostic moves zone 4's subject to the Thread whose
+      // Block produced it — which is how spec 21.3 meets "selected Thread context"
+      // without a sixth zone. A bench with the inspector closed has nowhere to put it.
+      inspector: true,
+    });
   });
 });

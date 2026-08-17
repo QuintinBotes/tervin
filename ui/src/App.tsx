@@ -30,6 +30,7 @@ import {
   inspectorVisible,
   keyContextFor,
   NO_INSPECTOR_ON_AGENTS,
+  onboardingVisible,
   overlayOpen,
   profileAppearance,
   runningInPanes,
@@ -50,6 +51,7 @@ import {
 import { applyChrome, findChrome } from "./design/themes";
 import { disclosureRailLabel, disclosureRailTitle } from "./lib/disclosure";
 import { threadStatus } from "./lib/threadstate";
+import { lineFromEvent } from "./lib/logfeed";
 import { listPanes, serialise as serialisePaneTree } from "./lib/panes";
 import {
   ACTION_STATUS,
@@ -72,10 +74,12 @@ import {
 } from "./components/TerminalPane";
 import { livePorts } from "./lib/steprunner";
 import {
+  recordTriggerFire,
   reportTriggerMatch,
   runTriggerCommands,
   startTriggerThreads,
   watchFinishedBlocks,
+  type TriggerFirePorts,
   type TriggerNoticePorts,
   type TriggerRunPorts,
   type TriggerThreadPorts,
@@ -96,6 +100,8 @@ import { AgentDeck } from "./components/AgentDeck";
 // "failed" looks like, so they read the status through the same function.
 import { toneForStatus } from "./components/BlocksPanel";
 import { PlanSurface } from "./components/PlanSurface";
+import { DebugSurface } from "./components/DebugSurface";
+import { TasksSurface } from "./components/TasksSurface";
 import { HistorySurface } from "./components/HistorySurface";
 import { FileExplorer } from "./components/FileExplorer";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
@@ -207,18 +213,38 @@ const triggerNoticePorts: TriggerNoticePorts = {
 };
 
 /**
+ * Where "this trigger last matched" is kept, for the Tasks surface to draw.
+ *
+ * The renderer is the only thing that sees every match — `trigger.rs` counts matches to
+ * rate-limit them and keeps no timestamp — so this is the record, and it is this
+ * window's. `recordTriggerFire` decides how often it may be written; without that bound
+ * a trigger matching a build log would be a store write, and a re-render, per line.
+ */
+const triggerFirePorts: TriggerFirePorts = {
+  record: (triggerId, at) => useWorkspace.getState().noteTriggerFired(triggerId, at),
+  now: () => Date.now(),
+};
+
+/**
  * The surfaces, in the order the switcher shows them.
  *
  * Exported because the palette lists them too, and it used to list them from a literal
  * of its own: that copy had four members to this one's five, so History — bound to ⌘5,
  * in `ACTION_STATUS`, and in the nav below — was the one surface a search could not
- * find. Two lists cannot disagree if there is one.
+ * find. Two lists cannot disagree if there is one. That is why adding Debug and Tasks
+ * here is the whole of adding them to the palette as well.
  */
 export const SURFACES: { id: Surface; label: string }[] = [
   { id: "terminal", label: "Terminal" },
   { id: "plan", label: "Plan" },
   { id: "agents", label: "Agents" },
   { id: "review", label: "Review" },
+  // Debug and Tasks go in before History rather than after it, which is what moved the
+  // History chord from ⌘5 to ⌘7. Both were in the v3 nav and in neither list here: Debug
+  // renders diagnostics and events the app already receives and showed nobody, and Tasks
+  // is the surface the background work in the Deck belongs on.
+  { id: "debug", label: "Debug" },
+  { id: "tasks", label: "Tasks" },
   // Last because it is the one you go to deliberately rather than watch.
   { id: "history", label: "History" },
 ];
@@ -456,6 +482,10 @@ export default function App() {
     const subs = [
       api.on<api.TervinEvent>("thread://event", (event) => {
         store().appendThreadEvent(event);
+        // Not subject to the check inside `appendThreadEvent`, which drops an event for
+        // a Thread this window never registered. That event is exactly the kind of
+        // thing the log feed exists to show, so the feed keeps every one it is handed.
+        store().noteLogLine(lineFromEvent(event));
         if (event.payload.type === "permission.requested") {
           void store().refreshApprovals();
         }
@@ -547,6 +577,10 @@ export default function App() {
       // until that command ends. `lib/triggers.ts` carries the argument for each, and a
       // trigger asking for none of them returns from all three having done nothing.
       api.on<api.TriggerFired>(api.TRIGGER_FIRED_EVENT, (fired) => {
+        // First, and for every match whatever the trigger asked for: a trigger that only
+        // notes the match on a Block still matched, and the Tasks surface's claim is that
+        // it says when a trigger last did — not when one last ran something.
+        recordTriggerFire(fired, triggerFirePorts);
         reportTriggerMatch(fired, triggerNoticePorts);
         runTriggerCommands(fired, triggerPorts);
         startTriggerThreads(fired, triggerThreadPorts);
@@ -788,6 +822,13 @@ export default function App() {
         {s.surface === "plan" && <PlanSurface narrow={narrow} />}
         {s.surface === "agents" && <AgentsSurface narrow={narrow} />}
         {s.surface === "review" && <ReviewSurface narrow={narrow} />}
+        {/* `DebugSurface` takes no `narrow`, and it is the only surface here that does
+            not: it is the log stacked over the dock at every width, so there is no
+            supporting column to collapse and a prop that decided nothing would read as a
+            two-column surface that had forgotten to become one. `TasksSurface` is a
+            `TwoColumn` like the four above it and collapses at the same threshold. */}
+        {s.surface === "debug" && <DebugSurface />}
+        {s.surface === "tasks" && <TasksSurface narrow={narrow} />}
         {s.surface === "history" && <HistorySurface narrow={narrow} />}
 
         {/*
@@ -819,8 +860,13 @@ export default function App() {
       {s.workspaceDirOpen && <WorkspaceDirectory />}
       {/* First run. An overlay for the same reason universal search is one, and last of
           the workspace's own overlays because it is the only one that can be up before
-          the user has asked for anything — the terminal behind it is already running. */}
-      {s.onboardingStep !== null && <Onboarding />}
+          the user has asked for anything — the terminal behind it is already running.
+
+          Drawn through `onboardingVisible` and not the flag: this is the highest dialog
+          in the product, so it steps aside for a pending approval rather than covering
+          the question the app is waiting on. See the derivation for why it yields
+          instead of closing. */}
+      {onboardingVisible(s) && <Onboarding />}
       {s.workflowsOpen && <Workflows />}
       {s.notebooksOpen && <Notebook />}
       {s.markdownFile !== null && <MarkdownView />}
@@ -1289,7 +1335,14 @@ export function TwoColumn({
             borderBottom: "1px solid var(--tervin-line)",
           }}
         >
-          <button className="btn" onClick={() => setShowLeft((v) => !v)}>
+          {/* Addressable, because in a narrow window the surface nav has collapsed to a
+              button carrying the same word — so "the control that brings the list back"
+              cannot be found by its label alone. */}
+          <button
+            className="btn"
+            data-testid="twocolumn-toggle"
+            onClick={() => setShowLeft((v) => !v)}
+          >
             {showLeft ? "Back" : listLabel}
           </button>
         </div>
@@ -1416,17 +1469,28 @@ function waitingPhrase(count: number): string {
 /**
  * The count drawn beside a surface label, and what that count is.
  *
- * Three surfaces carry one, and only while it is above zero — a badge that is always
+ * Five surfaces carry one, and only while it is above zero — a badge that is always
  * present and sometimes says nothing teaches the eye to stop reading it, which is the
  * same argument the waiting chip is absent under.
  *
  * `title` is what a pointer asks for and `reads` is what the button is named with, so
  * they are one derivation: a tooltip and an accessible name that disagreed about what
  * a number counts would be two answers to one question.
+ *
+ * Terminal and Plan-less surfaces are absent from this table rather than returning
+ * zero, and the two added with Debug and Tasks follow the same rule: `logErrors` is
+ * cleared the moment Debug is on screen, so the badge is what arrived while you were
+ * not looking rather than a running total of everything that has ever gone wrong.
  */
 function badgeFor(
   surface: Surface,
-  counts: { awaitingPlan: number; active: number; changed: number },
+  counts: {
+    awaitingPlan: number;
+    active: number;
+    changed: number;
+    runningTasks: number;
+    logErrors: number;
+  },
 ): { count: number; title: string; reads: string } | null {
   if (surface === "plan" && counts.awaitingPlan > 0) {
     return {
@@ -1447,6 +1511,28 @@ function badgeFor(
       count: counts.changed,
       title: "Changed files",
       reads: `${counts.changed} changed file${counts.changed === 1 ? "" : "s"}`,
+    };
+  }
+  // Errors only. A log feed's warning count is a number that is almost never zero — a
+  // denied permission is a warning, and so is every event Tervin recorded and could not
+  // read — so a badge counting those would be lit for the whole life of the window and
+  // would stop meaning anything. An error line is a Thread that failed or a pane whose
+  // supervisor went away, which is worth a mark in the bar.
+  if (surface === "debug" && counts.logErrors > 0) {
+    return {
+      count: counts.logErrors,
+      title: "Errors logged since you last opened Debug",
+      reads: `${counts.logErrors} error${counts.logErrors === 1 ? "" : "s"} logged since you last opened Debug`,
+    };
+  }
+  // Running, not every task the session has done. The surface lists the finished ones
+  // too — a failed index walk is the row worth finding — but a badge counting them
+  // would never go back down, and a badge that only climbs is a decoration.
+  if (surface === "tasks" && counts.runningTasks > 0) {
+    return {
+      count: counts.runningTasks,
+      title: "Background tasks running now",
+      reads: `${counts.runningTasks} background task${counts.runningTasks === 1 ? "" : "s"} running now`,
     };
   }
   return null;
@@ -1475,6 +1561,14 @@ function TopBar({
   const git = s.gitStatus;
   const profile = s.agents?.profiles.find((p) => p.id === s.activeProfileId);
   const changed = git?.files.filter((f) => f.stage !== "untracked").length ?? 0;
+  // The Deck's own derivation rather than a second filter over `s.tasks`, so the badge
+  // and the rail cannot disagree about how much background work is in flight.
+  const running = runningTasks(s);
+  // What the collapsed nav says. The id is the fallback rather than a word like
+  // "Surface": every id in `SURFACES` is already a name a reader would recognise, so a
+  // surface added to the union and not to the list degrades to `debug` rather than to a
+  // label that says nothing about where you are.
+  const activeSurfaceLabel = SURFACES.find((x) => x.id === s.surface)?.label ?? s.surface;
   // Null when the action has been unbound, and each cap below is drawn only when there
   // is a chord to draw: a key cap is a bordered box, and an empty one is a control that
   // says nothing while looking like it should.
@@ -1596,44 +1690,90 @@ function TopBar({
 
       {/* Surface navigation: labels, and a 2px accent underline under the active
           one. Every entry here is a surface that exists — the list is `SURFACES`,
-          which is what the switcher and the palette both read. */}
-      <nav className="row" aria-label="Surfaces" style={{ gap: "var(--sp-0)", marginLeft: "var(--sp-2)" }}>
-        {SURFACES.map((surface) => {
-          // The badge and what it counts, derived as one pair rather than as three
-          // conditional spans. Drawn as a bare count — all three the same colour, with
-          // the meaning in the tooltip — which leaves the number saying nothing on its
-          // own to anyone who cannot see which label it sits beside. `reads` is the same
-          // fact as `title`, written as the tail of a sentence, and it becomes the
-          // button's accessible name so the count is heard as what it counts.
-          const badge = badgeFor(surface.id, { awaitingPlan, active, changed });
-          const selected = s.surface === surface.id;
-          return (
-            <button
-              key={surface.id}
-              className="nav-item"
-              aria-selected={selected}
-              // Both, and neither is redundant. `aria-selected` is what the underline is
-              // drawn from and what the switcher's tests read; `aria-current` is the
-              // attribute a navigation landmark's items actually carry, and the one a
-              // screen reader announces as "current page".
-              aria-current={selected ? "page" : undefined}
-              aria-label={badge ? `${surface.label}, ${badge.reads}` : undefined}
-              onClick={() => s.setSurface(surface.id)}
-            >
-              {surface.label}
-              {/* `.nav-badge` and not a chip: spec 20.9 pins this as a bare count,
-                  because a chip around one digit is a control-shaped thing that cannot
-                  be pressed inside a button that can. The three utilities and the
-                  inline size it used to carry are one rule now, so a second badge
-                  cannot arrive at a different size. */}
-              {badge && (
-                <span className="nav-badge" title={badge.title}>
-                  {badge.count}
-                </span>
-              )}
-            </button>
-          );
-        })}
+          which is what the switcher and the palette both read.
+
+          **Below `NARROW` it is one button rather than seven**, and that threshold is
+          not decoration. `design/columns.test.ts` measures the bar's rigid content
+          against the 720px `tauri.conf.json` permits: five labels cost 260.70px and left
+          30.20px spare, and Debug and Tasks cost 94.04px more — so the seven-label row is
+          drawn past the window's right edge at the minimum width, taking Settings with
+          it. Nothing here wraps and no label may clip, so the collapse is the mechanism
+          `docs/DESIGN.md` names: hide it and leave the control that brings it back.
+
+          The button that brings it back is the palette, which is the Search button's
+          own argument one control along — `SURFACES` is what the palette's Surface rows
+          are built from, so every one of the seven is a row there under the same label,
+          and the collapse cannot leave a surface unreachable. What the button itself
+          says is where you are, which is the half of the nav that cannot be recovered
+          from an overlay you have not opened yet.
+
+          What is lost below `NARROW` is the badges, and it is written down rather than
+          discovered: a count that is only sometimes drawn is exactly the thing the
+          honesty rule is about. The one count that may not go is the agents waiting on
+          you, and it does not — the chip beside this keeps it at every width. */}
+      <nav
+        className="row"
+        aria-label="Surfaces"
+        style={{ gap: "var(--sp-0)", marginLeft: "var(--sp-2)" }}
+      >
+        {narrow ? (
+          <button
+            className="btn"
+            data-testid="surface-collapsed"
+            // Named as the state it reports rather than as the action it takes, because
+            // the label is the current surface and a name of "Terminal" alone would be
+            // heard as a button that opens one. The sentence carries both.
+            aria-label={`Surface: ${activeSurfaceLabel}. Opens the command palette, which lists all ${SURFACES.length}.`}
+            title={`Surface: ${activeSurfaceLabel}. The palette lists all ${SURFACES.length}.`}
+            onClick={() => s.setPalette(true)}
+          >
+            {activeSurfaceLabel}
+          </button>
+        ) : (
+          SURFACES.map((surface) => {
+            // The badge and what it counts, derived as one pair rather than as five
+            // conditional spans. Drawn as a bare count — all of them the same colour,
+            // with the meaning in the tooltip — which leaves the number saying nothing
+            // on its own to anyone who cannot see which label it sits beside. `reads` is
+            // the same fact as `title`, written as the tail of a sentence, and it
+            // becomes the button's accessible name so the count is heard as what it
+            // counts.
+            const badge = badgeFor(surface.id, {
+              awaitingPlan,
+              active,
+              changed,
+              runningTasks: running.length,
+              logErrors: s.unseenLogErrors,
+            });
+            const selected = s.surface === surface.id;
+            return (
+              <button
+                key={surface.id}
+                className="nav-item"
+                aria-selected={selected}
+                // Both, and neither is redundant. `aria-selected` is what the underline
+                // is drawn from and what the switcher's tests read; `aria-current` is
+                // the attribute a navigation landmark's items actually carry, and the
+                // one a screen reader announces as "current page".
+                aria-current={selected ? "page" : undefined}
+                aria-label={badge ? `${surface.label}, ${badge.reads}` : undefined}
+                onClick={() => s.setSurface(surface.id)}
+              >
+                {surface.label}
+                {/* `.nav-badge` and not a chip: spec 20.9 pins this as a bare count,
+                    because a chip around one digit is a control-shaped thing that cannot
+                    be pressed inside a button that can. The three utilities and the
+                    inline size it used to carry are one rule now, so a second badge
+                    cannot arrive at a different size. */}
+                {badge && (
+                  <span className="nav-badge" title={badge.title}>
+                    {badge.count}
+                  </span>
+                )}
+              </button>
+            );
+          })
+        )}
       </nav>
 
       <div className="grow" />
@@ -1666,14 +1806,17 @@ function TopBar({
           and empty teaches the eye to stop reading it. No dot inside it — the whole
           control is amber, and a second amber mark in it would be decoration.
 
-          The sentence shortens below `NARROW` and the count does not. `.chip-waiting`
-          is `flex: 0 0 auto` with `white-space: nowrap`, which is right — eliding the
-          product's most consequential number to "3 agents waiting o…" would be worse
-          than any layout — so the whole 149px is rigid, and at 720 it is what takes the
-          bar past the window. What shortens is the part that is said twice: the live
-          region beside this and the tooltip on it both carry the sentence whole, and
-          `waitingPhrase` is still the one derivation for both. `3 waiting` is the same
-          number in 72px. */}
+          **The whole sentence, at every width**, and that is a change this spec made
+          rather than a rule it inherited. `.chip-waiting` is `flex: 0 0 auto` with
+          `white-space: nowrap`, which is right — eliding the product's most consequential
+          number to "3 agents waiting o…" would be worse than any layout — so its 156px is
+          rigid, and below `NARROW` it used to shorten to `3 waiting` because at 720 the
+          rigid bar measured past the window. That is no longer true: the nav above
+          collapses to one button at the same threshold, which is worth 274.92px against
+          the 77.76px the whole sentence costs over the count — and a shortening whose
+          reason has gone is copy that changes with the window for no reason anyone can
+          state. `design/columns.test.ts` measures that rather than leaving it as an
+          argument. */}
       {waitingCount > 0 && (
         <button
           className="chip-waiting"
@@ -1681,7 +1824,7 @@ function TopBar({
           onClick={() => s.setSurface("agents")}
           title="An agent has stopped and is waiting for you"
         >
-          {narrow ? `${waitingCount} waiting` : waitingPhrase(waitingCount)}
+          {waitingPhrase(waitingCount)}
         </button>
       )}
 
@@ -1773,13 +1916,17 @@ function TopBar({
       </div>
 
       {/* Gone below `NARROW`, and it is the one control in this bar that can go without
-          taking a route with it: its `onClick` is the identity button's `onClick`, the
-          same `setPalette(true)`, so the palette is still one press away at the other
-          end of the bar and still on the chord this cap names. Collapsing a second route
-          is what spec_file.md asks for at small widths — "collapse rather than shrinking
-          controls into unusable layouts" — and it is the only item here that is a second
-          route to anything: the nav is five surfaces, the chip is a count, the profile
-          button is which account is running, Settings is a dialog nothing else opens. */}
+          taking a route with it at all: its `onClick` is the identity button's
+          `onClick`, the same `setPalette(true)`, so the palette is still one press away
+          at the other end of the bar and still on the chord this cap names. Collapsing a
+          second route is what spec_file.md asks for at small widths — "collapse rather
+          than shrinking controls into unusable layouts".
+
+          It was the only item here that could go, and at seven surfaces it is not: the
+          nav collapses at the same threshold, and it is a *different* collapse — it
+          keeps a control, because the nav is where you are and not merely a way to get
+          somewhere. The chip is a count, the profile button is which account is running,
+          and Settings is a dialog no other control in this bar opens. */}
       {!narrow && (
         <button className="btn" onClick={() => s.setPalette(true)}>
           Search
@@ -1875,7 +2022,31 @@ function insertionLine(before: boolean, vertical: boolean): string {
     : `inset ${offset} 0 0 0 var(--tervin-accent)`;
 }
 
-function TabStrip() {
+/**
+ * Zone 3's tab row.
+ *
+ * `trailing` is the one thing in this strip that is not a workspace tab, and it exists
+ * so the Debug surface can put its log *in* the tab row rather than beside it — spec
+ * 21.2's "a tab in zone 3's tab row alongside the shell panes". It is a prop rather than
+ * a member of `Tab` on purpose: a `Tab` owns a pane tree, a title that follows its
+ * panes, a close, a rename and a place in the drag order, and the log has none of those.
+ * Putting it in the model would mean every one of those paths growing a branch for the
+ * one tab that is not a tab.
+ *
+ * `onSelectTab` is the other half of that arrangement. From Debug, choosing a shell tab
+ * means "show me that tab", and the panes are on the Terminal surface — so the surface
+ * has to move with the selection. The default is the plain one the Terminal surface
+ * wants, because there it is already where the panes are.
+ */
+export function TabStrip({
+  trailing,
+  onSelectTab,
+}: {
+  /** One entry after the tabs, drawn as a tab and owning none of a tab's behaviour. */
+  trailing?: { label: string; title: string; selected: boolean; onSelect: () => void };
+  /** What selecting a shell tab does, when it is more than making it active. */
+  onSelectTab?: (tabId: string) => void;
+} = {}) {
   const s = useWorkspace();
   const keymap = useKeymap();
   // The tab the pointer or the keyboard is on, which is the only one that shows its ✕.
@@ -1908,7 +2079,11 @@ function TabStrip() {
     s.renameTab(current.tabId, current.value);
   }
 
-  if (s.tabs.length === 0) return null;
+  // A strip with nothing in it draws nothing — except where the trailing entry is the
+  // something: the Debug surface's log tab is there whether or not a shell is open, and
+  // a log that vanished with the last pane would be the record disappearing with the
+  // thing it recorded.
+  if (s.tabs.length === 0 && !trailing) return null;
 
   const position = s.appearance.tabBarPosition;
   const vertical = position === "left" || position === "right";
@@ -1916,6 +2091,15 @@ function TabStrip() {
   /** What `+` does, which is a preference rather than a decision. */
   function addNew() {
     const store = useWorkspace.getState();
+    // To the panes first, and this is not decoration. The strip is drawn on the Debug
+    // surface too, and the terminal canvas is `display: none` on every surface but its
+    // own — so `+` pressed from Debug starts a real shell on a region the user cannot
+    // see, and the control reads as having done nothing. `runAction("pane.new")` and
+    // `runAction("tab.new")` both move the surface for exactly this reason, and so does
+    // `DebugSurface`'s `onSelectTab`: a tab activated from Debug and left behind would be
+    // a selection nobody can see. Creation is the same argument. Idempotent where the
+    // panes are already showing, which is every press from the Terminal surface.
+    store.setSurface("terminal");
     if (store.appearance.newButtonAction === "pane") {
       store.addPane(makePane());
       return;
@@ -1960,7 +2144,10 @@ function TabStrip() {
       }
     >
       {s.tabs.map((tab) => {
-        const selected = tab.id === s.activeTabId;
+        // The active tab is still the active tab while the trailing entry is showing —
+        // the panes are where they were — but only one entry in a tablist may be
+        // selected, and the selected one is what is on screen.
+        const selected = tab.id === s.activeTabId && !trailing?.selected;
         const panes = tab.root ? listPanes(tab.root) : [];
         const anyExited = panes.some((id) => s.panes[id]?.exited);
         const anyBell = panes.some((id) => s.panes[id]?.bell);
@@ -2057,7 +2244,7 @@ function TabStrip() {
             key={tab.id}
             role="tab"
             aria-selected={selected}
-            onClick={() => s.setActiveTab(tab.id)}
+            onClick={() => (onSelectTab ? onSelectTab(tab.id) : s.setActiveTab(tab.id))}
             draggable
             onDragStart={(e) => {
               dragging.current = tab.id;
@@ -2256,6 +2443,37 @@ function TabStrip() {
           </button>
         );
       })}
+
+      {/* The one entry that is not a workspace tab. Drawn as a tab and behaving as
+          none: no state dot, because it has no pane whose bell or exit it could report;
+          no ✕, because it is not closed but navigated away from; not draggable, because
+          the order it would move within belongs to the tabs. What it shares with them is
+          the shape, the face and the selection mark, which is the whole claim — this is
+          the same row, with one more thing in it. */}
+      {trailing && (
+        <button
+          role="tab"
+          aria-selected={trailing.selected}
+          data-testid="tabstrip-trailing"
+          onClick={trailing.onSelect}
+          title={trailing.title}
+          className="row"
+          style={{
+            height: "var(--tabstrip-h)",
+            padding: vertical ? "0 var(--sp-3)" : "0 11px",
+            gap: "var(--sp-2)",
+            flex: "none",
+            background: "transparent",
+            color: trailing.selected ? "var(--tervin-ink)" : "var(--tervin-muted)",
+            fontWeight: trailing.selected ? 600 : 400,
+            fontFamily: "var(--font-mono)",
+            fontSize: "var(--text-meta)",
+            justifyContent: "flex-start",
+          }}
+        >
+          {trailing.label}
+        </button>
+      )}
 
       <button
         className="btn btn-ghost btn-xs"
@@ -3509,7 +3727,7 @@ export function runAction(action: string, pane: string | null): boolean {
       // zustand replaces the state object rather than mutating it, so the setters below
       // would leave it saying the truth anyway — but a decision that depends on reading
       // a stale object fifteen lines later is one the next edit gets wrong.
-      const onlyFirstRun = !overlayOpen({ ...s, onboardingStep: null });
+      const onlyFirstRun = !overlayOpen({ ...s, onboardingOpen: false });
 
       s.setPalette(false);
       s.setSearch(false);
@@ -3588,6 +3806,12 @@ export function runAction(action: string, pane: string | null): boolean {
       return true;
     case "surface.review":
       s.setSurface("review");
+      return true;
+    case "surface.debug":
+      s.setSurface("debug");
+      return true;
+    case "surface.tasks":
+      s.setSurface("tasks");
       return true;
     case "surface.history":
       s.setSurface("history");

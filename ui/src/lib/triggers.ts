@@ -136,6 +136,22 @@
  * on the `.tervin/` path it was worse than that — a cloned repository's trigger put its
  * author's name and a line of the reader's own output on screen, on the strength of a
  * listing that never said it would.
+ *
+ * ## What a trigger reads as, and why the sentence is composed here
+ *
+ * **Settings → Triggers is the editor; the Tasks surface is where a trigger is watched.**
+ * Two screens draw the same stored set, and the last section of this file is the one
+ * place either of them turns a {@link api.Trigger} into words — {@link triggerSentence},
+ * {@link describeTriggerActions} and {@link triggerStanding}. The reason is the reason
+ * two ways to reach one list is a problem at all: an editor saying "start a Thread" for
+ * an action that starts nothing, beside a surface saying so, is one of the two lying and
+ * no test can tell which. There is one function, so there is one answer.
+ *
+ * {@link recordTriggerFire} is what the watching surface has that neither the host nor
+ * the editor does: `fired_in_window` in `trigger.rs` is a rate-limiting counter and keeps
+ * no timestamp, so nothing on disk knows when a trigger last matched. The renderer sees
+ * every match, so this records it — for this window only, which is why the surface says
+ * so in as many words rather than drawing a time that looks like it spans restarts.
  */
 
 import type * as api from "./api";
@@ -325,6 +341,7 @@ export function forgetTriggerRuns(): void {
   runs.clear();
   busyPanes.clear();
   threadStarts.clear();
+  lastRecorded.clear();
   forgetTriggerNotices();
   forgetBlockWatch();
 }
@@ -1317,4 +1334,243 @@ function matchPreview(text: string): string {
   return flat.length > MATCH_PREVIEW_CHARS
     ? `${flat.slice(0, MATCH_PREVIEW_CHARS)}…`
     : flat;
+}
+
+// ------------------------------------------------- a trigger, read as a sentence
+
+/**
+ * What each action is called wherever it is chosen, listed or read out.
+ *
+ * The names the editor's own tick boxes carry, so the summary on a closed row and the
+ * control that set it use one vocabulary. Not the same thing as what an action *does* —
+ * see {@link describeTriggerAction}, which is where two of the five are marked.
+ */
+export const TRIGGER_ACTION_LABEL: Record<api.TriggerAction["action"], string> = {
+  highlight: "mark the matched line",
+  notify: "say so in the notice rail",
+  capture: "note the match on the Block",
+  run: "run a command",
+  start_thread: "start a Thread",
+};
+
+/**
+ * One action, named as asked for and marked where it is not carried out.
+ *
+ * Two of the five can be asked for and not performed, and both say so.
+ *
+ * `highlight` is performed nowhere in this build — the mark a match leaves is the
+ * hairline `BlocksPanel` draws over the note `capture` writes — so a row reading "mark
+ * the matched line" beside it would make, quietly and on every row, exactly the claim
+ * the editor refuses to make with a tick box.
+ *
+ * A `start_thread` without `attach_output` is the same claim one action along:
+ * {@link startTriggerThreads} refuses that action outright rather than starting a
+ * smaller version of it, so "start a Thread" beside one would name something that never
+ * happens. With the opt-in the clause is drawn too — the attachment is the whole of what
+ * that action is for, and a phrase that left it off would read as the ordinary case.
+ */
+export function describeTriggerAction(action: api.TriggerAction): string {
+  if (action.action === "highlight") {
+    return `${TRIGGER_ACTION_LABEL.highlight} (not performed)`;
+  }
+  if (action.action === "start_thread") {
+    return action.attach_output
+      ? `${TRIGGER_ACTION_LABEL.start_thread} with the output attached`
+      : `${TRIGGER_ACTION_LABEL.start_thread} (not started: no output attached)`;
+  }
+  return TRIGGER_ACTION_LABEL[action.action];
+}
+
+/** What a trigger asks for, in one phrase, for a row that has one line. */
+export function describeTriggerActions(trigger: api.Trigger): string {
+  if (trigger.actions.length === 0) return "nothing: this trigger matches in silence";
+  return trigger.actions.map(describeTriggerAction).join(" · ");
+}
+
+/**
+ * A trigger as one sentence: what fires it, and what that does.
+ *
+ * The three-part sentence spec 21.5 sketches — *when the build fails · on every push to
+ * main · at 09:00* — is two parts here, and deliberately. There is no push trigger and
+ * no schedule in this build: a {@link api.Trigger} is a regular expression over one line
+ * of a pane's output, and nothing else starts one. Writing the other two clauses as
+ * "—" or leaving room for them would be the interface implying a condition Tervin
+ * cannot evaluate, which is the same failure as a capability upgraded by configuration.
+ *
+ * The slashes are this sentence's delimiters and not part of the pattern; what is
+ * between them is the pattern exactly as stored, because that is the string the engine
+ * compiles and the one a reader has to be able to compare against what Settings shows.
+ */
+export function triggerSentence(trigger: api.Trigger): string {
+  return `when output matches /${trigger.pattern}/ · ${describeTriggerActions(trigger)}`;
+}
+
+/**
+ * How the host names a trigger asking to run something, in an audit row and on a
+ * permission request.
+ *
+ * Mirrors `ActionContext::trigger` in `crates/rules-engine/src/policy.rs`, which owns
+ * the actor vocabulary — the renderer passes a *name* to `rules_evaluate` and never an
+ * actor string, so that this boundary cannot be used to attribute a command to an agent
+ * or to a person. What this is for is reading the attribution back: a pending request
+ * whose actor is this is one a trigger asked for, and that is the whole of how a row
+ * knows it is `waiting`. `triggers.sentence.test.ts` reads the Rust and fails if the two
+ * part company, the way `api.PATTERN_UNDER_TEST` is kept honest.
+ *
+ * The empty case is the host's too, and it is reachable: the name crosses an IPC
+ * boundary, and `trigger “”` in an audit row would name nothing at all.
+ */
+export function triggerActor(name: string): string {
+  const trimmed = name.trim();
+  return trimmed === "" ? "an unnamed trigger" : `trigger “${trimmed}”`;
+}
+
+/** Everything outside a trigger that decides what its row says about it. */
+export interface TriggerContext {
+  /** The host's sentence about this trigger being stored and not running, or null. */
+  problem: string | null;
+  /** What stands for the project's `.tervin/`, which gates a committed trigger's actions. */
+  consent: api.WorkspaceConsent;
+  /** Permission requests nobody has answered, as `rules_pending` reports them. */
+  pending: api.ApprovalRequest[];
+}
+
+/** What one trigger is doing, as a word and the sentence behind it. */
+export interface TriggerStanding {
+  /**
+   * The state word the row draws.
+   *
+   * Four, and each of them is a fact somebody else established: `waiting` is a request
+   * in the engine's pending set, `not running` is the host's own problem list, `off` is
+   * the stored flag, and `in force` is what is left. Nothing here is a state this
+   * module keeps.
+   */
+  word: "waiting" | "off" | "not running" | "in force";
+  /** What the word is about, or null where the word says the whole of it. */
+  note: string | null;
+}
+
+/**
+ * What a trigger's row says it is doing.
+ *
+ * `waiting` first, because it is the only one of the four that is about something in
+ * flight — and it is spec 21.5's own requirement: *a trigger that would run something
+ * the current mode cannot approve unattended is shown as waiting and stays waiting. It
+ * does not escalate itself.* Both halves fall out of the pending set rather than out of
+ * a state machine: the request is there because Tervin Rules put it there, it leaves
+ * when a person answers it, and nothing on this path can answer it.
+ *
+ * Derived on every read for `stepStateWord`'s reason — an approval answered at the well
+ * changes the engine's pending set, and this word moves in the same store update rather
+ * than from a copy something would have to be told to refresh.
+ */
+export function triggerStanding(
+  trigger: api.Trigger,
+  { problem, consent, pending }: TriggerContext,
+): TriggerStanding {
+  const actor = triggerActor(trigger.name);
+  if (pending.some((request) => request.actor === actor)) {
+    return {
+      word: "waiting",
+      note:
+        `A command this trigger asked to run is waiting for a decision. Nothing is ` +
+        `submitted until it is answered, and answering it is not something a trigger ` +
+        `can do for itself.`,
+    };
+  }
+  if (!trigger.enabled) {
+    return {
+      word: "off",
+      // Two different acts under one flag, and the row has to say which: a global
+      // trigger is off because the user switched it off in Settings, and a committed
+      // one is off because the file says so — and Tervin does not write `.tervin/`,
+      // so nothing on this machine can switch that one back on.
+      note:
+        trigger.source === "project"
+          ? "The committed file switched this trigger off."
+          : null,
+    };
+  }
+  if (problem !== null) return { word: "not running", note: problem };
+  return { word: "in force", note: projectHold(trigger, consent) };
+}
+
+/**
+ * Which of a committed trigger's actions the answer about `.tervin/` is holding, or null
+ * when it is holding none.
+ *
+ * Null for a trigger that only reports, under every answer: nothing was held back from
+ * one of those, and saying otherwise would be Tervin claiming to have stopped something
+ * it never had. Null for the user's own triggers too — `.tervin/` gates the project's
+ * set and nothing else.
+ */
+export function projectHold(
+  trigger: api.Trigger,
+  consent: api.WorkspaceConsent,
+): string | null {
+  if (trigger.source !== "project") return null;
+  if (consent.state === "given") return null;
+  const runs = trigger.actions.filter((a) => a.action === "run").length;
+  const threads = trigger.actions.filter((a) => a.action === "start_thread").length;
+  if (runs + threads === 0) return null;
+
+  const held: string[] = [];
+  if (runs > 0) held.push(`${runs} command${runs === 1 ? "" : "s"} it runs`);
+  if (threads > 0) held.push(`${threads} Thread${threads === 1 ? "" : "s"} it starts`);
+  const again = consent.state === "stale" ? " again" : "";
+  return (
+    `Off until this project's .tervin/ is approved${again}: ${held.join(" and ")}. ` +
+    `The pattern is matching now, which runs nothing.`
+  );
+}
+
+// --------------------------------------------------- when a trigger last matched
+
+/**
+ * How often one trigger's last match is written to the store, in milliseconds.
+ *
+ * A match arrives at the rate output does — `block-engine` caps *reporting* at a
+ * thousand a second per pane — and a store write is a re-render of the workspace, which
+ * is the whole reason {@link runs} and {@link noticeStates} are module state rather than
+ * store state. So the same shape is used here: the clock is read per match, and the
+ * store is written at most this often per trigger.
+ *
+ * One second, because that is the resolution the time is drawn at. A recorded match can
+ * therefore be up to a second older than the newest one, which is below what the row can
+ * show — so this loses nothing a reader could see, rather than being an approximation
+ * they would have to be told about.
+ */
+export const TRIGGER_FIRE_RECORD_MS = 1000;
+
+/** Where the record of a match goes. */
+export interface TriggerFirePorts {
+  /** `noteTriggerFired` in the product. Called at most once per second per trigger. */
+  record(triggerId: string, at: number): void;
+  /** The clock, in milliseconds. `Date.now` in the product. */
+  now(): number;
+}
+
+/**
+ * When each trigger was last written to the store, by trigger id.
+ *
+ * Module state for {@link runs}' reason. Bounded by the number of triggers a user can
+ * store, which `MAX_STORED_TRIGGERS` caps at 200.
+ */
+const lastRecorded = new Map<string, number>();
+
+/**
+ * Record that a trigger matched, for the surface that draws when it last did.
+ *
+ * Returns whether the store was written, which is what the rate above decides — not
+ * whether the match counted, because every match counts and this is a clock rather than
+ * a tally. Nothing here reads the matched line: what is recorded is a trigger id and a
+ * time, so a surface drawing this cannot put a line of somebody's output on screen.
+ */
+export function recordTriggerFire(fired: api.TriggerFired, ports: TriggerFirePorts): boolean {
+  const at = ports.now();
+  const written = lastRecorded.get(fired.triggerId);
+  if (written !== undefined && at - written < TRIGGER_FIRE_RECORD_MS) return false;
+  lastRecorded.set(fired.triggerId, at);
+  ports.record(fired.triggerId, at);
+  return true;
 }

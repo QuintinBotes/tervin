@@ -228,7 +228,9 @@ describe("Guided mode under a Block", () => {
       disclosure: "guided",
     });
 
-    const { container } = render(<BlocksPanel />);
+    // With the host column on, because the last assertion here is that the row still
+    // says where it ran while saying nothing about what the command means.
+    const { container } = render(<BlocksPanel hostColumn />);
     // The local row is the control: it proves the absence above is about the host and
     // not about a classifier that answered nothing for this string.
     await waitFor(() => expect(explanationLines(container)).toHaveLength(1));

@@ -90,6 +90,10 @@ export function resetWorkspace(): void {
     activeTabId: null,
     pendingTabClose: null,
     blocks: [],
+    // The diagnostics dock's cache. Left behind by one test it would draw rows in the
+    // next one's dock, from a Block that test never listed — and the cache is keyed by
+    // Block id, so a fixture reusing an id would be served the previous test's answer.
+    blockDiagnostics: {},
     runningBlocks: {},
     finishedBlocks: {},
     clipboardRequests: [],
@@ -121,6 +125,19 @@ export function resetWorkspace(): void {
     // A dismissal left behind by one test would suppress the notice the next one is
     // asserting, and it would do it silently — the rail simply never draws the line.
     dismissedNotices: [],
+    // The Debug surface's feed, and the badge counting what arrived while it was not on
+    // screen. A line left behind by one test would be a row in the next one's log and a
+    // count in its top bar, from an event that test never sent.
+    logLines: [],
+    // Reset with the feed, because it is the clock the well counts arrivals against: a
+    // count carried over would make the first draw of the next test's log see thousands
+    // of lines arrive at once.
+    logAppended: 0,
+    unseenLogErrors: 0,
+    // When each trigger last matched. A time left behind by one test would be drawn on
+    // the next one's trigger row, for a match that test never sent — and the row's whole
+    // claim is that the time is one this window saw.
+    triggerFires: {},
     pendingApprovals: [],
     // A request one test moved into the inspector would keep the next test's approval
     // sheet off the screen, and the sheet's absence is exactly what several of them
@@ -149,12 +166,14 @@ export function resetWorkspace(): void {
     workspaceDirOpen: false,
     // First run. Left open by one test it would hold the keyboard through the next one
     // — every pane in the window stops taking keystrokes while it is up — and a survey
-    // left behind would draw the next test's step 2 out of a machine it never asked
+    // left behind would draw the next test's rows out of a machine it never asked
     // about.
-    onboardingStep: null,
+    onboardingOpen: false,
     onboardingSurvey: { state: "unread" },
-    // A summary left behind by one test would put step 2 of the next one's flow into
-    // the state where it reports writes instead of offering them.
+    // A refusal left behind by one test would untick the next one's checklist, and a
+    // summary left behind would put its import row into the state where it reports
+    // writes instead of offering them.
+    onboardingDeclined: [],
     onboardingApplied: null,
     onboardingApplying: false,
     onboardingApplyError: null,

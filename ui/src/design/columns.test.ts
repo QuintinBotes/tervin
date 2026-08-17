@@ -611,6 +611,62 @@ describe("the Deck's columns", () => {
   });
 });
 
+describe("History's host column", () => {
+  /**
+   * The two host names Tervin writes itself, from the files that write them.
+   *
+   * `local` is the builder's, recorded when OSC 7 never said otherwise; `unknown` is the
+   * label `BlocksPanel` draws for a Block whose host was never reported. Every other name
+   * in this column belongs to somebody's network and no measurement can cover it, so
+   * these two are the whole of what this column can claim to hold — and they are read out
+   * of the sources for the reason `agentNames` gives, since a copy here would still agree
+   * with the product after somebody renamed one.
+   */
+  function ownHostNames(): string[] {
+    const rust = readFileSync(join(REPO, "crates", "block-engine", "src", "builder.rs"), "utf8");
+    const local = /const LOCAL_HOST: &str = "([^"]+)";/.exec(rust)?.[1];
+    const panel = readFileSync(join(SRC, "components/BlocksPanel.tsx"), "utf8");
+    const unreported = /host === "" \? "([^"]+)"/.exec(panel)?.[1];
+
+    expect(local, "block-engine no longer declares LOCAL_HOST").toBeDefined();
+    expect(unreported, "BlocksPanel's hostLabel no longer names the unreported case")
+      .toBeDefined();
+    return [local!, unreported!];
+  }
+
+  it("holds the two names Tervin writes itself, in the mono face that draws them", () => {
+    const column = constant("components/BlocksPanel.tsx", "HOST_COLUMN");
+    const longest = widest(MONO, ownHostNames(), META);
+
+    expect(
+      longest.px,
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in IBM Plex Mono at ${META}px and ` +
+        `History's host column is ${column}px. The column truncates, so this does not ` +
+        `paint across the timings beside it — but a name Tervin writes itself arriving ` +
+        `with an ellipsis is a word the reader has to guess at: "unkno…" beside a ` +
+        `command is worse than no column at all.`,
+    ).toBeLessThanOrEqual(column);
+  });
+
+  it("truncates and keeps the whole name, because a hostname is not Tervin's to bound", () => {
+    // The Deck's answer to the same problem, for the same reason: `build-07.eu-west-1`
+    // is a name somebody's network chose and no width makes it safe. A fixed width with
+    // no `overflow` does not clip — it paints the tail of the name over the duration and
+    // the clock, which is the part of the row a failure is read from.
+    const source = readFileSync(join(SRC, "components/BlocksPanel.tsx"), "utf8");
+
+    const cell =
+      /className=\{`mono meta truncate\$\{[^`]*`\}\s*\n\s*data-testid="block-host"\s*\n\s*style=\{\{ width: HOST_COLUMN, flex: "none" \}\}\s*\n\s*title=\{/.test(
+        source,
+      );
+    expect(
+      cell,
+      `History's host column no longer truncates at a fixed width, or no longer carries ` +
+        `the whole name in its title.`,
+    ).toBe(true);
+  });
+});
+
 describe("the inspector's change marker", () => {
   it("holds every marker git status can produce, in the column reserved for it", () => {
     const column = constant("components/ContextInspector.tsx", "MARKER_COLUMN");
@@ -1015,7 +1071,7 @@ describe("Settings' section rail", () => {
     const table = /const SECTIONS: \[Section, string\]\[\] = \[([\s\S]*?)\n\];/.exec(source);
     expect(table, "SettingsPanel no longer declares a SECTIONS table").not.toBeNull();
     const labels = [...table![1]!.matchAll(/"[a-z]+", "([^"]+)"/g)].map(([, l]) => l!);
-    expect(labels.length, "SettingsPanel's SECTIONS table was not readable").toBe(9);
+    expect(labels.length, "SettingsPanel's SECTIONS table was not readable").toBe(11);
 
     // The rail's own `--sp-2` on each side, the item's `--sp-2` on each side (`.nav-item`
     // sets `padding: 0 var(--sp-2)`), and the 2px selection edge `.nav-col > .nav-item`
@@ -1046,17 +1102,19 @@ describe("Settings' name column", () => {
     ).toBeLessThanOrEqual(column);
 
     // The claim that makes the measurement an upper bound rather than a guarantee: a
-    // terminal profile, an agent profile, an imported candidate, an alias and an ACP
-    // agent somebody registered are all named by the user, so no width is safe and each
-    // of those call sites clips. Spec 20.10.3 gave the Deck's runtime column the same
-    // answer for the same reason.
+    // terminal profile, an agent profile, an imported candidate, an alias, an ACP agent
+    // somebody registered, and — since the Bridge tab — a Thread's title and an MCP
+    // server named by whoever wrote the config a session read, are all named by somebody
+    // other than Tervin. No width is safe for any of them, so each of those call sites
+    // clips. Spec 20.10.3 gave the Deck's runtime column the same answer for the same
+    // reason.
     const source = settings();
     const uses = [...source.matchAll(/width: NAME_COLUMN/g)].map((m) => where(source, m.index!));
-    expect(uses.length, "the name column lost its call sites").toBe(8);
+    expect(uses.length, "the name column lost its call sites").toBe(11);
     for (const use of uses) {
       const line = Number(use.split(":")[1]);
       const around = source.split("\n").slice(line - 6, line + 1).join("\n");
-      // Two of the seven are the width of an input rather than of a text column: a
+      // Two of the eleven are the width of an input rather than of a text column: a
       // field scrolls its own content and cannot paint outside itself.
       if (/<input/.test(around)) continue;
       expect(around, `${use} reserves the name column and does not truncate`).toMatch(
@@ -1083,8 +1141,19 @@ describe("Settings' leading columns", () => {
     ).toBeLessThanOrEqual(labelColumn);
 
     // The shells Tervin has a driver for, plus the two words the supervisor row draws in
-    // the same column deliberately — it is the same table read one field down.
-    const shells = ["zsh", "bash", "fish", "pwsh", "nushell", "Completion", "This window", "Daemon"];
+    // the same column deliberately — it is the same table read one field down — plus the
+    // two names `UndrivableShell::shell` can hold, because the Bridge tab's completion
+    // row draws that in this column rather than inventing a second width for it.
+    const shells = [
+      "zsh",
+      "bash",
+      "fish",
+      "pwsh",
+      "nushell",
+      "PowerShell",
+      "This window",
+      "Daemon",
+    ];
     const shell = widest(SANS, shells, rung("--text-body"));
     const shellColumn = constant("components/SettingsPanel.tsx", "SHELL_COLUMN");
     expect(
@@ -1227,7 +1296,7 @@ function boxOf(selector: string): number {
 const APP = readFileSync(join(SRC, "App.tsx"), "utf8");
 
 /**
- * The five surface labels, from the list the nav is drawn from.
+ * The seven surface labels, from the list the nav is drawn from.
  *
  * A copy here would be the second list `SURFACES`' own docblock is about — it exists
  * because the palette had one, and History was the surface no search could find.
@@ -1236,7 +1305,7 @@ function surfaceLabels(): string[] {
   const block = /export const SURFACES[\s\S]*?\n\];/.exec(APP);
   if (!block) throw new Error("App.tsx declares no SURFACES list");
   const labels = [...block[0].matchAll(/label:\s*"([^"]+)"/g)].map(([, l]) => l!);
-  expect(labels.length, "the surface list is unreadable").toBe(5);
+  expect(labels.length, "the surface list is unreadable").toBe(7);
   return labels;
 }
 
@@ -1271,7 +1340,6 @@ function topBarOuterPadding(): number {
  */
 function narrowTopBarFloor(): number {
   const btnBox = boxOf(".btn");
-  const navBox = boxOf(".nav-item");
   const chipBox = boxOf(".chip-waiting");
   const control = rung("--text-control");
   const secondary = rung("--text-secondary");
@@ -1303,17 +1371,22 @@ function narrowTopBarFloor(): number {
     digits +
     sp(2) * 2;
 
-  // The nav: five rigid labels, its own `--sp-0` gaps, and the `--sp-2` it is pushed
-  // off the identity by.
+  // The nav, collapsed. Below `NARROW` it is one `.btn` naming the current surface, so
+  // the widest it can be is the widest label in the list — whichever surface you are
+  // standing on when the window is at its narrowest.
+  //
+  // Seven labels do not fit here and the arithmetic is the reason the collapse exists:
+  // the row measures 344.10px against the 246.20px five measured, and 626px of usable
+  // bar does not hold the difference. That is checked below rather than asserted from
+  // this comment.
   const labels = surfaceLabels();
-  const nav =
-    labels.reduce((total, label) => total + width(SANS, label, secondary) + navBox, 0) +
-    sp(0) * (labels.length - 1) +
-    sp(2);
+  const nav = btnBox + Math.max(...labels.map((l) => width(SANS, l, control))) + sp(2);
 
-  // The waiting chip, in the phrasing it takes below `NARROW`. Two digits, because a
-  // workspace with a hundred agents waiting has a different problem.
-  const chip = chipBox + width(SANS, "88 waiting", secondary);
+  // The waiting chip, whole. Two digits, because a workspace with a hundred agents
+  // waiting has a different problem. It used to shorten to `88 waiting` below `NARROW`
+  // and no longer does — the nav's collapse is what bought the room, and this is the
+  // line that spends it.
+  const chip = chipBox + width(SANS, "88 agents waiting on you", secondary);
 
   // The agent profile button, elided: dot, truncated name, caret.
   const profile = btnBox + 5 + sp(2) + sp(2) + width(SANS, "▾", control);
@@ -1353,23 +1426,59 @@ describe("the top bar, at the narrowest window the config permits", () => {
     ).toMatch(/style=\{\{ minWidth: 0, flex: "0 1 auto" \}\}/);
   });
 
-  it("could not fit the waiting sentence whole, which is why the chip counts instead", () => {
-    // The argument for the one piece of copy that changes with the window, asserted
-    // rather than left in a comment. The full sentence is still what the live region
-    // announces and what the chip's own `title` says; only the drawn form shortens.
-    const chipBox = boxOf(".chip-waiting");
+  it("could not fit seven surface labels, which is why the nav collapses to one button", () => {
+    // The measurement that put the collapse in. Five labels measured 260.70px and fitted
+    // with 30.20px to spare; Debug and Tasks cost 94.04px more, so the row is drawn past
+    // the window's right edge at the minimum width, taking Settings with it. Nothing in
+    // this bar wraps, no label may clip, and `app.density.dom.test.tsx` requires the
+    // identity, the surface area and Settings to all still be there at 720 — which
+    // leaves collapsing the nav as the only move left.
+    const navBox = boxOf(".nav-item");
     const secondary = rung("--text-secondary");
-    const whole = chipBox + width(SANS, "88 agents waiting on you", secondary);
-    const counted = chipBox + width(SANS, "88 waiting", secondary);
+    const labels = surfaceLabels();
+    const full =
+      labels.reduce((total, label) => total + width(SANS, label, secondary) + navBox, 0) +
+      sp(0) * (labels.length - 1) +
+      sp(2);
+    const collapsed =
+      boxOf(".btn") + Math.max(...labels.map((l) => width(SANS, l, rung("--text-control")))) + sp(2);
     const usable = MIN_WINDOW - topBarOuterPadding();
 
     expect(
-      narrowTopBarFloor() - counted + whole,
-      `the sentence form is ${whole.toFixed(2)}px against the count's ` +
-        `${counted.toFixed(2)}px, and ${usable}px of bar cannot hold the difference`,
+      narrowTopBarFloor() - collapsed + full,
+      `${labels.length} labels are ${full.toFixed(2)}px against the collapsed button's ` +
+        `${collapsed.toFixed(2)}px, and ${usable}px of bar cannot hold the difference`,
     ).toBeGreaterThan(usable);
-    expect(APP, "the chip no longer shortens below NARROW").toMatch(
-      /narrow \? `\$\{waitingCount\} waiting` : waitingPhrase\(waitingCount\)/,
+    expect(APP, "the nav no longer collapses below NARROW").toMatch(
+      /narrow \? \([\s\S]{0,200}data-testid="surface-collapsed"/,
+    );
+  });
+
+  it("says the whole waiting sentence at the narrowest window, now that the nav collapses", () => {
+    // The chip is the one piece of copy in this bar that used to change with the window,
+    // and it changed because the bar overflowed. It does not overflow any more: the
+    // collapse above is worth 274.92px and the sentence costs 77.76px more than the
+    // count, so the reason for the shortening is gone and the shortening went with it.
+    // Measured rather than asserted from the source alone, because "there is room" is
+    // the whole claim.
+    const chipBox = boxOf(".chip-waiting");
+    const secondary = rung("--text-secondary");
+    const counted = chipBox + width(SANS, "88 waiting", secondary);
+    const whole = chipBox + width(SANS, "88 agents waiting on you", secondary);
+    const usable = MIN_WINDOW - topBarOuterPadding();
+
+    expect(
+      narrowTopBarFloor(),
+      `the sentence form is ${whole.toFixed(2)}px against the count's ` +
+        `${counted.toFixed(2)}px, and ${usable}px of bar has to hold the difference`,
+    ).toBeLessThanOrEqual(usable);
+    expect(APP, "the chip shortens with the window again").not.toMatch(
+      /narrow \? `\$\{waitingCount\} waiting`/,
+    );
+    // And the sentence is one derivation, still — the chip, the live region and the
+    // tooltip cannot disagree about the product's most consequential number.
+    expect(APP, "the chip no longer draws the shared phrase").toMatch(
+      /\{waitingPhrase\(waitingCount\)\}/,
     );
   });
 });

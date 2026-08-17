@@ -47,6 +47,27 @@ mod completion {
     /// dropping frames while typing is the thing the cache was added to prevent.
     const FRAME: Duration = Duration::from_millis(16);
 
+    /// How long a test lets a real zsh take, which is deliberately not [`DEFAULT_TIMEOUT`].
+    ///
+    /// The shipped ceiling is 2s and it is right for what it bounds: one shell, driven
+    /// behind a cache, on a machine doing the user's work. This file runs inside
+    /// `cargo test --workspace`, where dozens of real ptys, interactive shells and
+    /// temporary git repositories are being driven at once by other binaries — and under
+    /// that contention a cold `git commit -` does not reliably answer inside 2s. It was
+    /// observed failing there and passing on its own, which is a claim about the load on
+    /// the machine rather than about the cache these tests are for.
+    ///
+    /// So the ceiling and the budget are separated. Nothing here asserts the shipped
+    /// number — `completion.rs` owns it, and the product's answer to exceeding it is
+    /// `completion_timeout`, which is honest and already distinct from "your shell
+    /// offered nothing". What these tests assert is how many shells were started, and a
+    /// budget large enough that contention cannot decide that.
+    ///
+    /// 20s: an order of magnitude over the 750 ms a cold `git ` takes on this machine
+    /// when it has the machine to itself, and still a bound — a shell that has genuinely
+    /// hung fails the test rather than hanging the suite behind it.
+    const DRIVE_BUDGET: Duration = Duration::from_secs(20);
+
     /// Nothing here asks Tervin to run a program to read its flags, which is both the
     /// shipped default and what keeps these claims about the shell: an answer that a
     /// `--help` fallback had contributed to would be a second thing the cache could be
@@ -82,10 +103,10 @@ mod completion {
         // process's own `PATH`. A test that only exercised the explicit-path variant
         // would leave the shipped route unproven.
         let first = cache
-            .complete("git commit -", &cwd, NO_HELP, DEFAULT_TIMEOUT)
+            .complete("git commit -", &cwd, NO_HELP, DRIVE_BUDGET)
             .expect("driving zsh for `git commit -`");
         let second = cache
-            .complete("git commit -", &cwd, NO_HELP, DEFAULT_TIMEOUT)
+            .complete("git commit -", &cwd, NO_HELP, DRIVE_BUDGET)
             .expect("the cached answer");
 
         assert_eq!(
@@ -120,12 +141,12 @@ mod completion {
         let changed = format!("{}:{original}", installed.path().display());
 
         let old = cache
-            .complete_on_path("git commit -", &cwd, &original, NO_HELP, DEFAULT_TIMEOUT)
+            .complete_on_path("git commit -", &cwd, &original, NO_HELP, DRIVE_BUDGET)
             .expect("driving zsh under the current path");
         assert_eq!(cache.spawns(), 1);
 
         let new = cache
-            .complete_on_path("git commit -", &cwd, &changed, NO_HELP, DEFAULT_TIMEOUT)
+            .complete_on_path("git commit -", &cwd, &changed, NO_HELP, DRIVE_BUDGET)
             .expect("driving zsh under the changed path");
         assert_eq!(
             cache.spawns(),
@@ -143,14 +164,14 @@ mod completion {
         // Asking twice under the new path is a hit, so the re-ask above was
         // invalidation and not a cache that never worked.
         cache
-            .complete_on_path("git commit -", &cwd, &changed, NO_HELP, DEFAULT_TIMEOUT)
+            .complete_on_path("git commit -", &cwd, &changed, NO_HELP, DRIVE_BUDGET)
             .expect("the cached answer under the changed path");
         assert_eq!(cache.spawns(), 2, "the new answer was not cached at all");
 
         // And the original path is gone rather than sitting beside the new one: going
         // back to it starts a shell.
         cache
-            .complete_on_path("git commit -", &cwd, &original, NO_HELP, DEFAULT_TIMEOUT)
+            .complete_on_path("git commit -", &cwd, &original, NO_HELP, DRIVE_BUDGET)
             .expect("driving zsh under the original path again");
         assert_eq!(
             cache.spawns(),
@@ -169,13 +190,13 @@ mod completion {
 
         let started = Instant::now();
         let cold = cache
-            .complete("git ", &cwd, NO_HELP, DEFAULT_TIMEOUT)
+            .complete("git ", &cwd, NO_HELP, DRIVE_BUDGET)
             .expect("driving zsh for `git `");
         let cold_took = started.elapsed();
 
         let started = Instant::now();
         let warm = cache
-            .complete("git ", &cwd, NO_HELP, DEFAULT_TIMEOUT)
+            .complete("git ", &cwd, NO_HELP, DRIVE_BUDGET)
             .expect("the cached answer");
         let warm_took = started.elapsed();
 

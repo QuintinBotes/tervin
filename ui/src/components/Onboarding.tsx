@@ -1,99 +1,120 @@
 /**
- * First run: three steps, skippable at every one of them, and never in the way.
+ * First run: one dialog, four rows, and a count derived from them.
  *
- * Spec 19.1 designs the flow and `spec_file.md`'s first acceptance criterion is what it
- * is for — *"a developer can open a project and begin real shell work within seconds"*.
- * Those two pull in opposite directions, and the resolution is structural rather than
- * careful: the pane is already open behind this. `App`'s startup effect restores the
- * session or opens a first pane in the same pass that asks whether this profile has seen
- * onboarding, so Escape does not have to *build* a terminal to land in one — it only has
- * to get out of the way of the one that is already there.
+ * Spec 19.1 designed this as a three-step wizard and spec 21.7 replaced the form while
+ * keeping every sentence: *"a wizard implies an order that these steps do not have"*.
+ * You can install the shell hook before or after choosing a project and neither blocks
+ * the other, so a sequence forced somebody who wanted one of the four through all of
+ * them and implied a dependency that does not exist. Four independent rows in one 620px
+ * dialog is the same information without the false order.
+ *
+ * `spec_file.md`'s first acceptance criterion is what this is measured against — *"a
+ * developer can open a project and begin real shell work within seconds"* — and the
+ * resolution is structural rather than careful: the pane is already open behind this.
+ * `App`'s startup effect restores the session or opens a first pane in the same pass
+ * that asks whether this profile has seen onboarding, so Escape does not have to
+ * *build* a terminal to land in one; it only has to get out of the way of the one that
+ * is already there.
+ *
+ * ## The count is derived and there is no bar
+ *
+ * `n of 4 done` is counted off {@link setupRows} at render and stored nowhere. A
+ * progress bar would imply both an ordering and a knowable duration and these rows have
+ * neither — the same rule as everywhere else in Paper Chrome: nothing spins with no
+ * known end. Each row's `done` is a claim about this machine rather than about what the
+ * user has clicked, so a hook installed from Settings a moment ago is already counted.
  *
  * ## An overlay, not a sixth surface
  *
- * The same argument the five zones make about universal search: this is something you do
- * over the workspace and leave. A surface would also make it a place you can navigate
- * *to*, and a first-run flow you can walk back into from the nav is not a first-run flow.
+ * The same argument the five zones make about universal search: this is something you
+ * do over the workspace and leave. A surface would also make it a place you can
+ * navigate *to*, and a first-run flow you can walk back into from the nav is not a
+ * first-run flow.
  *
- * ## Nothing is applied until Continue, and the screen says when that is
+ * ## Nothing is applied until Apply, and the screen says when that is
  *
- * Step 2 is a list of offers. Rendering it writes nothing, ticking a box writes nothing,
- * and moving between steps writes nothing: the only thing in the whole flow that changes
- * this machine is {@link useWorkspace.applyOnboardingChoices}, and it is handed the
- * explicit list of what was left ticked. So the moment is named on screen — see
- * {@link NOTHING_CHANGED_YET} — rather than left to be inferred from a button's label.
+ * The fourth row is a list of offers. Rendering it writes nothing and ticking a box
+ * writes nothing: the only thing in the whole dialog that changes this machine is
+ * {@link useWorkspace.applyOnboardingChoices}, handed the explicit list of what was left
+ * ticked. So the moment is named on screen — see {@link NOTHING_CHANGED_YET} — rather
+ * than left to be inferred from a button's label. What follows applying is a summary of
+ * where every write landed, and a row that failed says so beside the ones that did not.
  *
- * What follows applying is a summary of where every write landed, and a row that failed
- * says so beside the ones that did not. A summary that listed only successes would be
- * the same defect as no summary at all.
+ * The one other control that writes is the shell row's install, and it is the row's own
+ * named action rather than something the dialog does on the way past.
  *
- * The other thing on these steps that changes something is step 3's disclosure picker,
- * which writes the level it names as it is pressed. It is last for that reason:
- * everything before it is reading, then one deliberate act of applying.
+ * ## The disclosure level is not a row
+ *
+ * It is a preference rather than a setup step and it is the one thing in spec 19's step
+ * 3 with a safe default: it ships as Standard, it lives in Settings, and this dialog's
+ * closing line points at it. Spec 19.4's constraint is untouched — Expert removes
+ * explanation and never a safety confirmation — and `disclosure.safety.dom.test.tsx`
+ * is what holds it, statically, over every confirmation in the product.
  *
  * ## The scrim does not close it
  *
- * Every other overlay in this workspace closes on a click outside, and this one must not.
- * Leaving records an answer under the store's `ONBOARDING_KEY` row, so a stray click would
- * spend the profile's one first run — and unlike a palette, there is no second way in except a
- * button in Settings the user does not know about yet. Escape and a labelled control are
- * the two ways out, which is one more than most dialogs here offer.
+ * Every other overlay in this workspace closes on a click outside, and this one must
+ * not. Leaving records an answer under the store's `ONBOARDING_KEY` row, so a stray
+ * click would spend the profile's one first run — and unlike a palette, there is no
+ * second way in except a control in Settings and a palette row the user does not know
+ * about yet. Escape and two labelled controls are the ways out.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type * as api from "../lib/api";
+// A value import rather than the type-only one this file used to carry: the shell row
+// installs the hook itself, which is the first call this component makes.
+import * as api from "../lib/api";
 import type { ImportedPalette } from "../design/theme-file";
 import {
-  ONBOARDING_STEPS,
+  describeError,
   useWorkspace,
   type OnboardingSelection,
-  type OnboardingStep,
   type SurveyState,
 } from "../lib/store";
-import {
-  DISCLOSURE_LEVELS,
-  DISCLOSURE_NAMES,
-  DISCLOSURE_NOTES,
-  DISCLOSURE_READS_TODAY,
-} from "../lib/disclosure";
+import { DISCLOSURE_NAMES, DISCLOSURE_READS_TODAY } from "../lib/disclosure";
 import { tierLabel } from "../lib/threadstate";
 
-/** The mockup's own words for each step, unembellished. */
-const TITLES: Record<OnboardingStep, string> = {
-  1: "Where do you work today?",
-  2: "Here is what Tervin found",
-  3: "How much do you want to see?",
-};
+/** The dialog's own title, which is what it is for rather than which step it is on. */
+const TITLE = "Set up Tervin";
 
 /**
- * What step 1 promises, narrowed to what the next screen actually offers.
+ * What the row promises, narrowed to what it actually offers.
  *
- * "Tervin brings your setup across" is the mockup's line and it is on screen verbatim,
- * one line above this. Left alone it reads as a machine-wide migration, which this is
- * not: some of what Tervin can *read* has nowhere here to go — see
- * {@link NOT_CARRIED_ACROSS} — and everything that does is offered one box at a time.
+ * "Bring your setup across" is the row's name and it reads as a machine-wide migration
+ * left alone, which this is not: some of what Tervin can *read* has nowhere here to go —
+ * see {@link NOT_CARRIED_ACROSS} — and everything that does is offered one box at a time.
+ *
+ * **Four words of this changed and the claim did not.** It opened "The next step lists",
+ * which was true of the wizard and became false the moment the four steps became four
+ * rows with no order between them: a sentence pointing at a step, in a dialog with no
+ * steps, sends a reader looking for a screen that is not coming. Everything the sentence
+ * *claims* — what is listed, that each thing has a box, and that nothing is changed
+ * until the list has been read — is what it always was.
  */
 export const IMPORT_SCOPE =
-  "The next step lists what Tervin found on this machine, with a box beside each thing " +
+  "This row lists what Tervin found on this machine, with a box beside each thing " +
   "it can bring across. Nothing here is changed until you have been through that list.";
 
 /**
- * The mockup's line for step 2, with the moment it stops being true named.
+ * The mockup's consent line, with the moment it stops being true named.
  *
  * "Nothing has been changed yet" is a claim with an expiry, and a screen that made it
- * without saying when it expires is the reason people click through consent screens. The
- * second half is the only sentence on the step that says which control writes.
+ * without saying when it expires is the reason people click through consent screens.
+ * The second half is the only sentence in the dialog that says which control writes,
+ * and it names that control by its label — which is why the label is still "Apply and
+ * continue" now that there is no step to continue to: the sentence is the one this
+ * repository's tests hold in place, and the row it continues into is the summary.
  */
 export const NOTHING_CHANGED_YET =
   "Nothing has been changed yet. Uncheck anything you would rather keep separate — " +
   "nothing is written until you press Apply and continue.";
 
 /**
- * What Tervin read and cannot carry across, said on the screen that shows it.
+ * What Tervin read and cannot carry across, said on the row that shows it.
  *
- * Every one of these is on step 2 as an observation with no box beside it, and an
- * observation with no box is exactly the shape a reader fills in for themselves. Three
- * different reasons, none of them "not built yet":
+ * Every one of these is in the fourth row as an observation with no box beside it, and
+ * an observation with no box is exactly the shape a reader fills in for themselves.
+ * Three different reasons, none of them "not built yet":
  *
  * - the shell, the prompt and the SSH hosts are read where they live, every time they
  *   are used, so copying them into Tervin would create a second copy to go stale;
@@ -129,8 +150,8 @@ export const NOT_CARRIED_ACROSS =
  * than the hedge it replaces and a narrower one than the mockup's — which is what having
  * evidence does to a claim.
  *
- * The exceptions are not left implicit: {@link PRIVACY_ENUMERATED} names all three on the
- * closing step, where the mockup's closing line was meant to go.
+ * The exceptions are not left implicit: {@link PRIVACY_ENUMERATED} names all three at
+ * the foot of the dialog, where the mockup's closing line was meant to go.
  */
 export const PRIVACY_LINE =
   "Tervin sends nothing you did not attach. Your scrollback, your files and your " +
@@ -138,7 +159,7 @@ export const PRIVACY_LINE =
   "carries the prompt you typed and what you chose to put with it, and nothing else.";
 
 /**
- * Where Tervin's own process reaches the network, on the step the flow closes on.
+ * Where Tervin's own process reaches the network, at the foot of the dialog.
  *
  * Three places, which is the whole list, and each is named rather than summarised —
  * "and a few others" is how an enumeration stops being one. The last sentence is the
@@ -158,6 +179,16 @@ export const PRIVACY_ENUMERATED =
   "one thing, that the pane is Tervin; and that host again when you ask whether it is " +
   "reachable, which sends nothing at all. An agent you run is a separate program and " +
   "talks to its own provider. A test fails when a fourth place appears.";
+
+/**
+ * The dialog's width, in pixels, as the v3 build draws it.
+ *
+ * Narrower than the 720 the wizard used, and the reason is the content rather than
+ * taste: a wizard step was one subject at a time and could use the width, while four
+ * rows stacked in one card are read down a column — and 620 keeps the sentences under
+ * them inside the measure the rest of the product sets at `68ch`.
+ */
+export const DIALOG_WIDTH = 620;
 
 /**
  * One thing on the checklist: something Tervin can bring across, and where it came from.
@@ -181,7 +212,7 @@ interface Offer {
  * Only four kinds, and the shortness of the list is the honest part: an agent install,
  * the terminal font, an imported palette, a folder to remember. Everything else the
  * survey found is drawn as an observation with no box beside it — see
- * {@link NOT_CARRIED_ACROSS}, which says so in words on the same screen.
+ * {@link NOT_CARRIED_ACROSS}, which says so in words in the same row.
  */
 function offersFrom(survey: api.OnboardingSurvey): Offer[] {
   const offers: Offer[] = [];
@@ -272,61 +303,262 @@ function selectionFrom(offers: Offer[], declined: ReadonlySet<string>): Onboardi
   return selection;
 }
 
+// ------------------------------------------------------------------ the four rows
+
+/**
+ * One of the four rows: what it is about, where it stands, and whether that is settled.
+ *
+ * `word` is a state word and never an icon — `docs/DESIGN.md` rejects a tick standing in
+ * for one — and it is literally true of the machine rather than of the flow: a row whose
+ * survey has not come back says it is reading, which is a different claim from "none".
+ *
+ * `done` is what {@link doneCount} counts, and it is a fact rather than a click: it says
+ * the thing the row is about is true here. Nothing records that a row was visited, so
+ * re-running setup after installing the hook from Settings opens on a row already done.
+ */
+export interface SetupRow {
+  id: "shell" | "project" | "agents" | "import";
+  label: string;
+  word: string;
+  done: boolean;
+}
+
+/** Everything the four rows are derived from, in one argument so the rule is one call. */
+export interface SetupInput {
+  survey: SurveyState;
+  environment: api.ShellEnvironment | null;
+  /** What applying returned, or null while the fourth row is still a list of offers. */
+  applied: api.AppliedItem[] | null;
+  /** How many things the survey found that Tervin can actually carry across. */
+  offers: number;
+}
+
+/** The survey's findings, or null in the three states where there are none to read. */
+function found(survey: SurveyState): api.OnboardingSurvey | null {
+  return survey.state === "read" ? survey.survey : null;
+}
+
+/**
+ * The state word for a row whose subject the survey has not reported on.
+ *
+ * Three of the four rows need this and each of the three would otherwise invent its own
+ * wording for the same three facts. "Not read" rather than "none": a survey that has not
+ * answered is not evidence that a machine has nothing on it, which is the distinction
+ * the whole `SurveyState` type exists to keep.
+ */
+function unreadWord(survey: SurveyState): string {
+  return survey.state === "running" || survey.state === "unread"
+    ? "reading this machine"
+    : "not read";
+}
+
+/**
+ * Which shell's hook the first row is about, and where that hook stands.
+ *
+ * The status comes from the live environment in preference to the survey, and that is
+ * the difference between a row that updates and one that does not: `refreshEnvironment`
+ * re-reads `integration` after an install, while the survey is a snapshot that costs a
+ * probe per agent adapter to take again. The survey is the fallback for the name, and
+ * for a workspace whose environment read failed.
+ *
+ * A shell with no `IntegrationStatus` at all gets no install control. Tervin would be
+ * offering to append a line it has not been told the text of, to a file it has not been
+ * told the name of, on the strength of a `$SHELL` it parsed itself.
+ */
+export function shellSubject(input: SetupInput): {
+  shell: api.IntegrationStatus["shell"] | null;
+  status: api.IntegrationStatus | null;
+} {
+  const survey = found(input.survey);
+  const named = survey?.shell?.shell ?? shellNamed(input.environment?.shell);
+  if (!named) return { shell: null, status: null };
+  const live = (input.environment?.integration ?? []).find((s) => s.shell === named);
+  return { shell: named, status: live ?? survey?.shell?.integration ?? null };
+}
+
+/**
+ * The shell `$SHELL` names, as the status list spells it.
+ *
+ * `environment.shell` is a path to a program and `IntegrationStatus["shell"]` is the
+ * shell's own name, and for two of the five they differ: the binary is `nu` and `pwsh`
+ * where the status says `nushell` and `power_shell`. This is `Shell::detect` in
+ * `crates/shell-integration/src/lib.rs:121-127` read back on this side, and it is a
+ * table rather than a guess for that reason — every arm below is an arm there.
+ *
+ * A program that matches none of them is `null` rather than passed through: the row's
+ * whole job is to say which shell it is talking about, and a name Rust would not
+ * recognise is one nothing here can install a hook for.
+ */
+function shellNamed(path: string | null | undefined): api.IntegrationStatus["shell"] | null {
+  if (!path) return null;
+  const program = (path.split("/").filter(Boolean).pop() ?? "").toLowerCase();
+  switch (program) {
+    case "zsh":
+      return "zsh";
+    case "bash":
+    case "sh":
+      return "bash";
+    case "fish":
+      return "fish";
+    case "pwsh":
+    case "powershell":
+      return "power_shell";
+    case "nu":
+    case "nushell":
+      return "nushell";
+    default:
+      return null;
+  }
+}
+
+/** Where the project row's path comes from: the survey, then what the app has open. */
+export function projectRoot(input: SetupInput): string | null {
+  const root = found(input.survey)?.project?.root ?? input.environment?.project_root;
+  return root ? root : null;
+}
+
+/**
+ * The four rows, in the order they are drawn, derived and never stored.
+ *
+ * Written as one function over one input rather than four expressions inside the
+ * component, because `n of 4 done` has to be counted off exactly what is on screen: a
+ * count computed separately from the rows is a count that can disagree with them.
+ */
+export function setupRows(input: SetupInput): SetupRow[] {
+  const survey = found(input.survey);
+
+  const { status } = shellSubject(input);
+  const shell: SetupRow = {
+    id: "shell",
+    label: "Shell integration",
+    word: status ? (status.installed ? "installed" : "not installed") : unreadWord(input.survey),
+    done: status?.installed === true,
+  };
+
+  const root = projectRoot(input);
+  const project: SetupRow = {
+    id: "project",
+    label: "Project",
+    word: root ? "open" : unreadWord(input.survey),
+    done: root !== null,
+  };
+
+  // An agent with an `unknown` presence was looked for and not settled, which is not the
+  // same as one that is not here — `AgentPresence` has no "absent" member for exactly
+  // that reason. So the word counts installs and the rows underneath carry the probe's
+  // own sentence about each open question.
+  const agents = survey?.agents ?? [];
+  const installed = agents.filter((a) => a.presence.state === "installed").length;
+  const agentRow: SetupRow = {
+    id: "agents",
+    label: "Agents on this machine",
+    word: survey
+      ? installed > 0
+        ? `${installed} found`
+        : agents.length > 0
+          ? "none confirmed"
+          : "none found"
+      : unreadWord(input.survey),
+    done: installed > 0,
+  };
+
+  // Done when the question has been answered, which includes a machine with nothing to
+  // answer it about: a row that could never be completed would leave `3 of 4` on screen
+  // for good, which is a count claiming there is something left to do when there is not.
+  // The word says which of the two it was rather than letting them read the same.
+  const applied = input.applied;
+  const importRow: SetupRow = {
+    id: "import",
+    label: "Bring your setup across",
+    word: applied
+      ? applied.length > 0
+        ? "applied"
+        : "nothing was ticked"
+      : survey
+        ? input.offers > 0
+          ? `${input.offers} to bring across`
+          : "nothing found to bring across"
+        : unreadWord(input.survey),
+    done: applied !== null || (survey !== null && input.offers === 0),
+  };
+
+  return [shell, project, agentRow, importRow];
+}
+
+/** The count in the header: rows in the done state, counted at render and stored nowhere. */
+export function doneCount(rows: SetupRow[]): string {
+  return `${rows.filter((row) => row.done).length} of ${rows.length} done`;
+}
+
+// ------------------------------------------------------------------ the dialog
+
 export function Onboarding() {
   const s = useWorkspace();
-  const step = s.onboardingStep;
   const survey = s.onboardingSurvey;
-  const forward = useRef<HTMLButtonElement | null>(null);
+  const card = useRef<HTMLDivElement | null>(null);
 
-  // What was *unticked*, rather than what was ticked. Everything found is offered by
-  // default — the mockup's line is "uncheck anything you would rather keep separate" —
-  // and a set of acceptances would have to be seeded when the survey arrives, which is
-  // one render after this state exists. Held here rather than in the step so that going
-  // back from step 3 does not silently re-tick what somebody unticked.
-  const [declined, setDeclined] = useState<ReadonlySet<string>>(new Set());
+  // What was *unticked*, rather than what was ticked, and held in the store rather than
+  // here. This component unmounts whenever the dialog steps aside for an approval sheet,
+  // and a refusal that died with it would come back ticked — see
+  // `WorkspaceState.onboardingDeclined`.
+  const declined = useMemo(() => new Set(s.onboardingDeclined), [s.onboardingDeclined]);
   const offers = useMemo(
     () => (survey.state === "read" ? offersFrom(survey.survey) : []),
     [survey],
   );
 
-  // Asked once, when step 2 first comes up. Not at mount: it spawns a probe per agent
-  // adapter, and a user who skips at step 1 should not have paid for a subprocess.
-  // Re-entering the flow from Settings re-uses the answer for the same reason.
+  const input: SetupInput = {
+    survey,
+    environment: s.environment,
+    applied: s.onboardingApplied,
+    offers: offers.length,
+  };
+  const rows = setupRows(input);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+
+  // Asked once, on open. Three of the four rows are built out of it, so unlike the
+  // wizard — where step 1 was drawn before the probe was paid for — there is no row
+  // here worth drawing without it. Re-entering from Settings re-uses the answer, which
+  // is what keeps a second run from spawning a second subprocess per agent adapter.
   useEffect(() => {
-    if (step === 2 && survey.state === "unread") void s.runOnboardingSurvey();
+    if (survey.state === "unread") void s.runOnboardingSurvey();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, survey.state]);
+  }, [survey.state]);
 
-  // Takes the keyboard on open, like every other overlay here: `overlayOpen` has
-  // already stopped the pane underneath from resolving keys, and without this Tab
-  // would start from the top of a document that is behind a scrim. The forward
-  // control rather than the skip, because Return is the answer people press and it
-  // should move the flow on rather than end it.
+  // Takes the keyboard on open, like every other overlay here: `overlayOpen` has already
+  // stopped the pane underneath from resolving keys, and without this Tab would start
+  // from the top of a document that is behind a scrim. The card rather than a control,
+  // which is `SettingsPanel`'s idiom and matters more here: the only primary control in
+  // this dialog ends setup, and focusing it would make Return — the key people press at
+  // a dialog — the one that leaves.
   useEffect(() => {
-    if (step !== null) forward.current?.focus();
-  }, [step]);
-
-  if (step === null) return null;
+    card.current?.focus();
+  }, []);
 
   return (
     <div
       className="overlay-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label="Set up Tervin"
+      aria-label={TITLE}
       data-testid="onboarding"
       // No `onClick` closing it. See the note at the top of this file: leaving spends
       // the profile's one first run, and a scrim swallows clicks aimed at nothing.
       style={{ display: "grid", placeItems: "start center", paddingTop: "8vh", zIndex: 170 }}
     >
       <div
+        ref={card}
+        tabIndex={-1}
         className="overlay-surface col"
-        style={{ width: "min(720px, 94vw)", maxHeight: "80vh" }}
+        style={{ width: `min(${DIALOG_WIDTH}px, 94vw)`, maxHeight: "80vh" }}
       >
         <div className="panel-header">
-          <span className="label">Set up Tervin</span>
+          <span className="label">{TITLE}</span>
+          {/* Counted off the rows that are on screen, at render. There is no bar: a bar
+              implies an order and a knowable duration, and these four rows have
+              neither. */}
           <span className="meta grow" data-testid="onboarding-progress">
-            Step {step} of {ONBOARDING_STEPS}
+            {doneCount(rows)}
           </span>
           <button
             className="btn btn-xs btn-ghost"
@@ -341,42 +573,76 @@ export function Onboarding() {
           </button>
         </div>
 
-        <div className="col grow" style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-6)", gap: "var(--sp-4)" }}>
-          <div>
-            {/* The section rung. It was the same 14/600 pair Settings drew its two
-                section headings at, and it moves with them: spec 20.10.6 owns that
-                decision and `design/overlays.test.ts` records that this call site was
-                waiting on it. There is no `Field` under a step, so this was never the
-                inversion Settings had — it is the same role, and a role written twice
-                is a role that drifts. */}
-            <div className="section-title">{TITLES[step]}</div>
-            {step === 1 && (
-              <div className="meta" style={{ maxWidth: "68ch", marginTop: "var(--sp-0)" }}>
-                Tervin brings your setup across. This takes about a minute.
-              </div>
-            )}
-          </div>
+        <div
+          className="col grow"
+          style={{
+            overflow: "auto",
+            minHeight: 0,
+            padding: "var(--sp-6)",
+            gap: "var(--sp-5)",
+          }}
+        >
+          <SurveyProgress survey={survey} onRetry={() => void s.runOnboardingSurvey()} />
 
-          {step === 1 && <StepOne />}
-          {step === 2 && (
-            <StepTwo
+          <Row row={byId.get("shell")!}>
+            <ShellRow input={input} />
+          </Row>
+
+          <Row row={byId.get("project")!}>
+            <ProjectRow input={input} />
+          </Row>
+
+          <Row row={byId.get("agents")!}>
+            <AgentsRow survey={survey} />
+          </Row>
+
+          <Row row={byId.get("import")!}>
+            <ImportRow
               survey={survey}
               offers={offers}
               declined={declined}
               applied={s.onboardingApplied}
+              applying={s.onboardingApplying}
               applyError={s.onboardingApplyError}
-              onToggle={(id, accept) =>
-                setDeclined((current) => {
-                  const next = new Set(current);
-                  if (accept) next.delete(id);
-                  else next.add(id);
-                  return next;
-                })
-              }
-              onRetry={() => void s.runOnboardingSurvey()}
+              onToggle={(id, accept) => s.setOnboardingOffer(id, accept)}
+              onApply={() => void s.applyOnboardingChoices(selectionFrom(offers, declined))}
             />
-          )}
-          {step === 3 && <StepThree applied={s.onboardingApplied} />}
+          </Row>
+
+          {/* The level, which is deliberately not a fifth row: it is a preference with a
+              safe default rather than a setup step, and it is already answered. What is
+              on screen is where it lives and what reads it, so a reader who wants it
+              knows where to go and is not told the product does more with it than it
+              does. */}
+          <div className="col" style={{ gap: "var(--sp-2)" }}>
+            <div className="meta" data-testid="onboarding-disclosure-note" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+              Tervin explains at the {DISCLOSURE_NAMES[s.disclosure]} level. Settings →
+              Appearance is where that changes; it only affects how much Tervin explains.
+            </div>
+            <div
+              className="meta"
+              data-testid="onboarding-reads-today"
+              style={{ maxWidth: "68ch", textWrap: "pretty" }}
+            >
+              {DISCLOSURE_READS_TODAY}
+            </div>
+          </div>
+
+          {/* The closing disclosure. The footer carries the claim; this is where its
+              three exceptions are named, because a claim whose exceptions live somewhere
+              else is a claim with a footnote nobody reads. */}
+          <div
+            className="meta"
+            data-testid="onboarding-privacy-enumerated"
+            style={{
+              maxWidth: "68ch",
+              textWrap: "pretty",
+              paddingTop: "var(--sp-3)",
+              borderTop: "1px solid var(--tervin-hairline)",
+            }}
+          >
+            {PRIVACY_ENUMERATED}
+          </div>
         </div>
 
         <div
@@ -387,77 +653,20 @@ export function Onboarding() {
             borderTop: "1px solid var(--tervin-hairline)",
           }}
         >
-          {/* The privacy sentence sits on the footer of every step rather than only on
-              the last one. It is the claim the whole flow rests on, and a reader who
-              leaves at step 1 is exactly the reader who has not been told it yet. */}
+          {/* The privacy sentence is on the footer rather than at the foot of the scroll,
+              because it is the claim the whole dialog rests on and a reader who leaves
+              without scrolling is exactly the reader who has not been told it yet. */}
           <span className="meta grow" data-testid="onboarding-privacy" style={{ textWrap: "pretty" }}>
             {PRIVACY_LINE}
           </span>
-          {step > 1 && (
-            <button
-              className="btn"
-              data-testid="onboarding-back"
-              onClick={() => s.setOnboardingStep((step - 1) as OnboardingStep)}
-            >
-              Back
-            </button>
-          )}
-          {/* The applying control exists only where there is something to apply. A
-              survey still running has no list yet, and a machine with nothing on it
-              never will — in both cases the honest forward control is the one that
-              moves the step, and a button labelled "Apply" that applied nothing would
-              be a lie told by a label. */}
-          {step === 2 && s.onboardingApplied === null && offers.length > 0 ? (
-            <button
-              ref={forward}
-              className="btn btn-primary"
-              data-testid="onboarding-apply"
-              // The one control in the flow that writes, and it says so. Disabled only
-              // while its own writes are in flight, with the label saying which —
-              // a control that greys out and explains nothing is the defect this
-              // codebase's own indication table exists to catch.
-              disabled={s.onboardingApplying}
-              title={
-                s.onboardingApplying
-                  ? "Writing the items you left ticked."
-                  : "Apply the ticked items, then continue. This is the first thing in setup that changes anything."
-              }
-              onClick={() => {
-                void (async () => {
-                  await s.applyOnboardingChoices(selectionFrom(offers, declined));
-                  // Only when it happened. A host that refused the call has changed
-                  // nothing, and the screen that says so is the one whose button can
-                  // try again.
-                  if (useWorkspace.getState().onboardingApplied !== null) {
-                    s.setOnboardingStep(3);
-                  }
-                })();
-              }}
-            >
-              {s.onboardingApplying ? "Applying…" : "Apply and continue"}
-            </button>
-          ) : step < ONBOARDING_STEPS ? (
-            <button
-              ref={forward}
-              className="btn btn-primary"
-              data-testid="onboarding-next"
-              // Live while the survey runs. What is behind it is a step, not a result,
-              // and disabling the only way forward because a probe is slow would make
-              // the flow feel stuck at the one point it has nothing to say yet.
-              onClick={() => s.setOnboardingStep((step + 1) as OnboardingStep)}
-            >
-              Continue
-            </button>
-          ) : (
-            <button
-              ref={forward}
-              className="btn btn-primary"
-              data-testid="onboarding-done"
-              onClick={() => s.completeOnboarding()}
-            >
-              Start working
-            </button>
-          )}
+          <button
+            className="btn btn-primary"
+            data-testid="onboarding-done"
+            title="Close setup. Anything left undone is reachable from Settings."
+            onClick={() => s.completeOnboarding()}
+          >
+            Start working
+          </button>
         </div>
       </div>
     </div>
@@ -465,89 +674,50 @@ export function Onboarding() {
 }
 
 /**
- * Step 1 — where the work is, and what this flow will and will not do.
+ * One row: its name, its state word, and whatever evidence it has under them.
  *
- * The project root is a real answer to the step's own question: it is the directory
- * Tervin has open right now, indexed and watched, and it is the one thing on this screen
- * that is already true. Absent until the environment read lands, and said as absent
- * rather than drawn as an empty path.
+ * A word and never a tick. `docs/DESIGN.md` rejects an icon standing in for a state, and
+ * on this screen it would be the whole content of the row — four green ticks say nothing
+ * about which shell, which directory or which agent.
  */
-function StepOne() {
-  const s = useWorkspace();
-  const root = s.environment?.project_root;
-
+function Row({ row, children }: { row: SetupRow; children: React.ReactNode }) {
   return (
-    <div className="col" style={{ gap: "var(--sp-4)" }}>
-      <div className="meta" data-testid="onboarding-import-note" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        {IMPORT_SCOPE}
-      </div>
-
-      <Section
-        label="Open now"
-        // The step's own question, answered where it is asked. There is deliberately no
-        // folder picker on this screen: one already exists in the command palette, and a
-        // second route into `chooseProject` from inside an overlay would report its
-        // failures onto the notice rail that this overlay is drawn on top of — an
-        // indication nobody could read, which is worse than the extra keystroke.
-        note="A different one is opened from the command palette, under Open a different project."
+    <div
+      className="col"
+      data-testid={`onboarding-row-${row.id}`}
+      data-done={row.done ? "true" : "false"}
+      style={{ gap: "var(--sp-2)" }}
+    >
+      <div
+        className="row"
+        style={{ gap: "var(--sp-3)", justifyContent: "space-between" }}
       >
-        {root ? (
-          <div className="mono selectable" data-testid="onboarding-project-root">
-            {root}
-          </div>
-        ) : (
-          <div className="meta">
-            Tervin has not been able to read which directory it opened. The next step
-            says what it could read.
-          </div>
-        )}
-      </Section>
+        {/* The bare class and no `grow` beside it: `design/components.test.ts` reads the
+            section rung's call sites out of the source by the exact attribute, and a
+            second word in it takes this file off that list without anything changing on
+            screen. The row's own layout pushes the word right. */}
+        <div className="section-title">{row.label}</div>
+        <span data-testid={`onboarding-state-${row.id}`}>{row.word}</span>
+      </div>
+      {children}
     </div>
   );
 }
 
 /**
- * Step 2 — what was found, what can be brought across, and afterwards what was.
+ * The one thing the whole dialog is waiting on, said once rather than four times.
  *
- * Two screens in one step. Before applying it is a checklist: everything Tervin can
- * carry across has a box, ticked, and everything else is an observation with none.
- * After applying it is the summary — see {@link AppliedSummary} — because a report of
- * what was written and a list of offers are different things and only one of them can
- * be true at a time.
- *
- * Every quantity here is the length of a list that is on the same screen. `onboarding.rs`
- * is built so that is the only thing it can be — nothing in the response is a count — and
- * this component keeps that property on the near side of the boundary: "six folders" has
- * to be six paths a reader can check, or it is a number they have to take on trust.
- *
- * A source that is not on this machine is absent from the response and draws nothing.
- * There is deliberately no empty row anywhere below: "VS Code: none" would be a claim
- * about a machine, and the survey does not make it.
+ * Three rows read the survey, so a failure that appeared on each of them would read as
+ * three failures. The retry is here for the same reason: a failed probe is not a
+ * verdict, and one control asking again feeds all three.
  */
-function StepTwo({
-  survey,
-  offers,
-  declined,
-  applied,
-  applyError,
-  onToggle,
-  onRetry,
-}: {
-  survey: SurveyState;
-  offers: Offer[];
-  declined: ReadonlySet<string>;
-  applied: api.AppliedItem[] | null;
-  applyError: string | null;
-  onToggle: (id: string, accept: boolean) => void;
-  onRetry: () => void;
-}) {
-  if (applied !== null) return <AppliedSummary items={applied} />;
-
+function SurveyProgress({ survey, onRetry }: { survey: SurveyState; onRetry: () => void }) {
   if (survey.state === "unread" || survey.state === "running") {
     return (
-      <div className="meta" data-testid="onboarding-survey-running">
+      <div className="meta" data-testid="onboarding-survey-running" style={{ textWrap: "pretty" }}>
         Looking at this machine. Tervin asks each agent it knows about whether it is
-        installed, which runs a program per agent, so this is the slow step.
+        installed, which runs a program per agent, so the rows below fill in as it
+        answers.
       </div>
     );
   }
@@ -568,6 +738,261 @@ function StepTwo({
     );
   }
 
+  return null;
+}
+
+/**
+ * Row one — the hook, and the one control that installs it.
+ *
+ * The install is the row's own action and it reports its own failures, because the
+ * notice rail is drawn *under* this overlay: a sentence pushed there while the dialog is
+ * up is one nobody can read, which is the same reason `runOnboardingSurvey` keeps its
+ * failure in the state rather than on the rail.
+ */
+function ShellRow({ input }: { input: SetupInput }) {
+  const s = useWorkspace();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const { shell, status } = shellSubject(input);
+
+  if (!shell) {
+    return (
+      <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+        Tervin has not been able to read which shell you run, so it has nothing to say
+        about the hook. Settings → Shell integration lists every shell it knows about.
+      </div>
+    );
+  }
+
+  if (!status) {
+    return (
+      <div className="col" style={{ gap: "var(--sp-0)" }}>
+        <div className="mono selectable">{shell}</div>
+        {/* No install control, and the sentence says why rather than leaving a reader to
+            notice its absence. Tervin knows the name of the shell and not the file it
+            would edit or the line it would add, and a button that guessed either would
+            be appending to somebody's startup file on an inference. */}
+        <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+          Tervin could not read whether its hook is installed for {shell}, so it is not
+          offering to install one. Settings → Shell integration shows the file and the
+          exact line before anything is written.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="col" style={{ gap: "var(--sp-2)" }}>
+      <div className="row" style={{ gap: "var(--sp-3)" }}>
+        <span style={{ minWidth: 64 }}>{shell}</span>
+        <code
+          className="mono meta truncate grow selectable"
+          data-testid="onboarding-shell-path"
+          // For nushell the proposed string is a destination, not a line, so the tooltip
+          // has to say which — a path shown where a line belongs reads as a line the
+          // user is about to have added to a file.
+          title={
+            status.mechanism === "vendor_autoload"
+              ? `Tervin writes this file. Nothing you own is edited: ${status.proposed_line}`
+              : status.proposed_line
+          }
+        >
+          {status.installed ? status.rc_path : status.proposed_line}
+        </code>
+        {!status.installed && (
+          <button
+            className="btn"
+            data-testid="onboarding-shell-install"
+            // Says what it is doing while it is doing it. The call writes to a file the
+            // user owns and then re-reads the whole environment, which is a subprocess
+            // and two round trips — long enough that a button which only went dim reads
+            // as a click that did not register, and long enough for a second click at a
+            // half-written rc file.
+            disabled={busy}
+            // Two different installs behind one label, and the tooltip says which:
+            // nushell loads whole files out of its own autoload directory, so nothing
+            // the user owns is edited at all. A button promising a backup of a file it
+            // is not going to touch would be describing somebody else's install.
+            title={
+              status.mechanism === "vendor_autoload"
+                ? `Write Tervin's hook into ${shell}'s own autoload directory. Nothing you own is edited.`
+                : "Append Tervin's hook to your startup file. Tervin backs the file up first."
+            }
+            onClick={() => {
+              setBusy(true);
+              setFailed(null);
+              void api
+                .shellIntegrationInstall(shell)
+                // The state word above is read off the environment, so the row only
+                // says "installed" once the host has been asked again.
+                .then(() => s.refreshEnvironment())
+                .catch((e) => setFailed(describeError(e)))
+                .finally(() => setBusy(false));
+            }}
+          >
+            {busy ? "Installing…" : "Install"}
+          </button>
+        )}
+      </div>
+      <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+        {status.installed
+          ? "Every command becomes a Block carrying its exact text, exit status, duration and working directory."
+          : status.mechanism === "vendor_autoload"
+            ? "Optional. Tervin works without it; with it every command becomes a Block carrying its exact text, exit status, duration and working directory. This shell loads whole files from its own autoload directory, so nothing you own is edited."
+            : "Optional. Tervin works without it; with it every command becomes a Block carrying its exact text, exit status, duration and working directory. One fenced line is appended and the file is backed up first."}
+      </div>
+      {failed && (
+        <div className="meta tone-amber" data-testid="onboarding-shell-failed" style={{ textWrap: "pretty" }}>
+          The hook was not installed: {failed}.{" "}
+          {status.mechanism === "vendor_autoload"
+            ? "Nothing of yours was edited either way."
+            : "Your startup file is as it was."}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Row two — the directory Tervin has open, in full.
+ *
+ * There is deliberately no folder picker here: one already exists in the command
+ * palette, and a second route into `chooseProject` from inside an overlay would report
+ * its failures onto the notice rail that this overlay is drawn on top of — an indication
+ * nobody could read, which is worse than the extra keystroke. The absence is stated
+ * rather than left to be noticed.
+ */
+function ProjectRow({ input }: { input: SetupInput }) {
+  const root = projectRoot(input);
+  const project = found(input.survey)?.project;
+
+  if (!root) {
+    return (
+      <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+        Tervin has not been able to read which directory it opened. The command palette
+        opens one, under Open a different project.
+      </div>
+    );
+  }
+
+  return (
+    <div className="col" style={{ gap: "var(--sp-0)" }}>
+      <div className="mono selectable" data-testid="onboarding-project-root">
+        {root}
+      </div>
+      {project?.truncated && (
+        <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+          The walk stopped at its limit, so the index holds part of this tree rather than
+          all of it.
+        </div>
+      )}
+      <div className="meta" data-testid="onboarding-project-note" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+        A different one is opened from the command palette, under Open a different
+        project.
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Row three — what a probe concluded about each agent, with its own sentences kept.
+ *
+ * No control, and the row says so. Tervin does not install agents and a button here
+ * would be either a link to somebody else's download page or a control that does
+ * nothing; what it can do is name what it found, at which tier, and repeat every note
+ * the probe attached.
+ */
+function AgentsRow({ survey }: { survey: SurveyState }) {
+  const agents = survey.state === "read" ? (survey.survey.agents ?? []) : [];
+
+  if (agents.length === 0) {
+    return (
+      <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+        {survey.state === "read"
+          ? "Tervin found no agent it knows how to run. It works as a terminal without one, and Settings → Agents is where an install it could not see is pointed at."
+          : "The rows here are whatever the survey above reports."}
+      </div>
+    );
+  }
+
+  return (
+    <div className="col" style={{ gap: "var(--sp-2)" }}>
+      <List
+        items={agents.map((agent) => {
+          // The probe's own words for an open question, which the row above already
+          // carries. Held here so the notes under it do not say it a second time.
+          const reason = agent.presence.state === "installed" ? null : agent.presence.reason;
+          return {
+            key: agent.runtime_id,
+            primary: agent.display_name,
+            // What a probe concluded, never flattened into "found". An agent whose
+            // search could not reach a conclusion says whose question is open.
+            secondary:
+              agent.presence.state === "installed"
+                ? [tierLabel(agent.tier), agent.presence.version, agent.presence.path]
+                    .filter(Boolean)
+                    .join(" · ")
+                : `${tierLabel(agent.tier)} · ${reason}`,
+            // Everything else the probe wanted the user to know, verbatim and in its own
+            // order. Codex's is what makes this load-bearing — "Tervin reads Codex but
+            // cannot gate it: `codex exec` has no approval request to answer" — and a
+            // first-run screen that listed the agent with a tier badge and left that
+            // sentence off would be claiming a gate Tervin does not have, on the one
+            // screen a reader has nothing to check it against.
+            notes: agent.notes?.filter((note) => note !== reason),
+          };
+        })}
+      />
+      <div className="meta" data-testid="onboarding-agents-note" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+        Tervin does not install agents. It runs the ones already on this machine, at the
+        tier each of them supports.
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Row four — the checklist, and afterwards the report of what it wrote.
+ *
+ * Two states in one row. Before applying it is a list of offers: everything Tervin can
+ * carry across has a box, ticked, and everything else is an observation with none. After
+ * applying it is the summary — see {@link AppliedSummary} — because a report of what was
+ * written and a list of offers are different things and only one of them can be true at
+ * a time.
+ *
+ * Every quantity here is the length of a list on the same screen. `onboarding.rs` is
+ * built so that is the only thing it can be — nothing in the response is a count — and
+ * this component keeps that property on the near side of the boundary: "six folders" has
+ * to be six paths a reader can check, or it is a number they have to take on trust.
+ */
+function ImportRow({
+  survey,
+  offers,
+  declined,
+  applied,
+  applying,
+  applyError,
+  onToggle,
+  onApply,
+}: {
+  survey: SurveyState;
+  offers: Offer[];
+  declined: ReadonlySet<string>;
+  applied: api.AppliedItem[] | null;
+  applying: boolean;
+  applyError: string | null;
+  onToggle: (id: string, accept: boolean) => void;
+  onApply: () => void;
+}) {
+  if (applied !== null) return <AppliedSummary items={applied} />;
+  if (survey.state !== "read") {
+    return (
+      <div className="meta" data-testid="onboarding-import-note" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+        {IMPORT_SCOPE}
+      </div>
+    );
+  }
+
   return (
     <div className="col" style={{ gap: "var(--sp-4)" }}>
       {applyError && (
@@ -576,7 +1001,37 @@ function StepTwo({
           list below is still a list of offers.
         </div>
       )}
-      <SurveyFindings survey={survey.survey} offers={offers} declined={declined} onToggle={onToggle} />
+      <SurveyFindings
+        survey={survey.survey}
+        offers={offers}
+        declined={declined}
+        onToggle={onToggle}
+      />
+      {/* The applying control exists only where there is something to apply. A machine
+          with nothing on it never will have, and a button labelled "Apply" that applied
+          nothing would be a lie told by a label. */}
+      {offers.length > 0 && (
+        <div>
+          <button
+            className="btn btn-primary"
+            data-testid="onboarding-apply"
+            // The one control in this dialog that writes to files outside Tervin's own
+            // settings, and it says so. Disabled only while its own writes are in
+            // flight, with the label saying which — a control that greys out and
+            // explains nothing is the defect this codebase's own indication table
+            // exists to catch.
+            disabled={applying}
+            title={
+              applying
+                ? "Writing the items you left ticked."
+                : "Apply the ticked items. This is the first thing in setup that changes anything."
+            }
+            onClick={onApply}
+          >
+            {applying ? "Applying…" : "Apply and continue"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -666,6 +1121,17 @@ function Choice({
   );
 }
 
+/**
+ * What the survey found that this row can act on, plus what it read and will not copy.
+ *
+ * The shell, the project and the agents are deliberately absent: each of those has a row
+ * of its own above, and drawing them here as well would be one machine described twice
+ * with two chances to disagree.
+ *
+ * A source that is not on this machine is absent from the response and draws nothing.
+ * There is deliberately no empty section anywhere below: "VS Code: none" would be a
+ * claim about a machine, and the survey does not make it.
+ */
 function SurveyFindings({
   survey,
   offers,
@@ -680,66 +1146,28 @@ function SurveyFindings({
   const byId = new Map(offers.map((offer) => [offer.id, offer]));
   const empty =
     !survey.profiles &&
-    !survey.agents &&
-    !survey.shell &&
     !survey.prompt &&
     !survey.ssh &&
     !survey.multiplexers &&
-    !survey.project &&
     !survey.vscode &&
     !survey.palettes &&
     !survey.folders;
 
   return (
     <div className="col" style={{ gap: "var(--sp-4)" }}>
+      <div className="meta" data-testid="onboarding-import-note" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+        {IMPORT_SCOPE}
+      </div>
       <div className="meta" data-testid="onboarding-consent-note" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
         {NOTHING_CHANGED_YET}
       </div>
 
       {empty && (
-        <div className="meta" data-testid="onboarding-survey-empty">
-          Tervin found none of the things it knows how to look for: no agent installs, no
-          shell it could question, no SSH configuration, no VS Code, no terminal with a
-          palette in a file. That is what it looked for, not everything that is here.
+        <div className="meta" data-testid="onboarding-survey-empty" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+          Tervin found none of the things it knows how to bring across: no agent
+          installs, no SSH configuration, no VS Code, no terminal with a palette in a
+          file. That is what it looked for, not everything that is here.
         </div>
-      )}
-
-      {survey.project && (
-        <Section label="Project">
-          <div className="mono selectable">{survey.project.root}</div>
-          {survey.project.truncated && (
-            <div className="meta">
-              The walk stopped at its limit, so the index holds part of this tree rather
-              than all of it.
-            </div>
-          )}
-        </Section>
-      )}
-
-      {survey.shell && (
-        <Section label="Shell">
-          <div className="mono selectable">{survey.shell.program ?? survey.shell.shell ?? "unknown"}</div>
-          {/* The `--version` line verbatim. Absent when the shell did not answer, and
-              then nothing is drawn: a version guessed from the binary's name is the
-              kind of small invention this whole survey is shaped against. */}
-          {survey.shell.version && <div className="meta">{survey.shell.version}</div>}
-          {survey.shell.integration && (
-            <div className="meta">
-              {survey.shell.integration.installed
-                ? `Tervin's hook is in ${survey.shell.integration.rc_path ?? "your startup file"}.`
-                : "Tervin's hook is not installed. Settings → Shell integration installs it, and Blocks are limited until it is."}
-            </div>
-          )}
-          {survey.shell.installed && survey.shell.installed.length > 0 && (
-            <List
-              items={survey.shell.installed.map((profile) => ({
-                key: profile.id,
-                primary: profile.name,
-                secondary: profile.program,
-              }))}
-            />
-          )}
-        </Section>
       )}
 
       {survey.prompt && survey.prompt.length > 0 && (
@@ -772,38 +1200,6 @@ function SurveyFindings({
               onToggle={onToggle}
             />
           ))}
-        </Section>
-      )}
-
-      {survey.agents && survey.agents.length > 0 && (
-        <Section label="Agents on this machine">
-          <List
-            items={survey.agents.map((agent) => {
-              // The probe's own words for an open question, which the row above already
-              // carries. Held here so the notes under it do not say it a second time.
-              const reason =
-                agent.presence.state === "installed" ? null : agent.presence.reason;
-              return {
-                key: agent.runtime_id,
-                primary: agent.display_name,
-                // What a probe concluded, never flattened into "found". An agent whose
-                // search could not reach a conclusion says whose question is open.
-                secondary:
-                  agent.presence.state === "installed"
-                    ? [tierLabel(agent.tier), agent.presence.version, agent.presence.path]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : `${tierLabel(agent.tier)} · ${reason}`,
-                // Everything else the probe wanted the user to know, verbatim and in its
-                // own order. Codex's is what makes this load-bearing — "Tervin reads
-                // Codex but cannot gate it: `codex exec` has no approval request to
-                // answer" — and a first-run screen that listed the agent with a tier
-                // badge and left that sentence off would be claiming a gate Tervin does
-                // not have, on the one screen a reader has nothing to check it against.
-                notes: agent.notes?.filter((note) => note !== reason),
-              };
-            })}
-          />
         </Section>
       )}
 
@@ -998,92 +1394,6 @@ function Palette({
         </div>
       ))}
     </Choice>
-  );
-}
-
-/**
- * Step 3 — the one question on this screen whose answer is written down.
- *
- * The same three levels Settings offers, from the same vocabulary, so the picker here
- * and the picker there cannot come to describe a level differently. It also carries
- * `DISCLOSURE_READS_TODAY`, which is what actually reads the level today — a first-run
- * screen is the worst possible place to describe behaviour the product does not have,
- * because it is read once, by somebody with nothing to check it against.
- *
- * The summary of what applying did is drawn here as well as on the step it happened on,
- * because this is the screen a user lands on after pressing the button and the one they
- * leave from. A report of what was written to somebody's machine that they have to press
- * Back to see is a report nobody reads.
- */
-function StepThree({ applied }: { applied: api.AppliedItem[] | null }) {
-  const s = useWorkspace();
-
-  return (
-    <div className="col" style={{ gap: "var(--sp-3)" }}>
-      {applied !== null && (
-        <div
-          className="col"
-          style={{
-            gap: "var(--sp-3)",
-            paddingBottom: "var(--sp-3)",
-            borderBottom: "1px solid var(--tervin-hairline)",
-          }}
-        >
-          <AppliedSummary items={applied} />
-        </div>
-      )}
-
-      <div className="meta" style={{ maxWidth: "68ch" }}>
-        You can change this later in Settings — it only affects how much Tervin explains.
-      </div>
-
-      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        {DISCLOSURE_LEVELS.map((level) => (
-          <button
-            key={level}
-            className="btn"
-            data-testid={`onboarding-disclosure-${level}`}
-            aria-pressed={s.disclosure === level}
-            title={DISCLOSURE_NOTES[level]}
-            onClick={() => s.setDisclosure(level)}
-            style={{
-              borderColor: s.disclosure === level ? "var(--tervin-accent)" : undefined,
-              color: s.disclosure === level ? "var(--tervin-accent)" : undefined,
-            }}
-          >
-            {DISCLOSURE_NAMES[level]}
-          </button>
-        ))}
-      </div>
-
-      <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        {DISCLOSURE_NOTES[s.disclosure]}
-      </div>
-      <div
-        className="meta"
-        data-testid="onboarding-reads-today"
-        style={{ maxWidth: "68ch", textWrap: "pretty" }}
-      >
-        {DISCLOSURE_READS_TODAY}
-      </div>
-
-      {/* The closing disclosure, on the step the flow closes on. The footer carries the
-          claim on every step; this is where its three exceptions are named, because a
-          claim whose exceptions live somewhere else is a claim with a footnote nobody
-          reads. */}
-      <div
-        className="meta"
-        data-testid="onboarding-privacy-enumerated"
-        style={{
-          maxWidth: "68ch",
-          textWrap: "pretty",
-          paddingTop: "var(--sp-3)",
-          borderTop: "1px solid var(--tervin-hairline)",
-        }}
-      >
-        {PRIVACY_ENUMERATED}
-      </div>
-    </div>
   );
 }
 

@@ -1338,6 +1338,19 @@ export const ptyClose = (paneId: string) => invoke<void>("pty_close", { paneId }
 export const blocksQuery = (filter: BlockFilter) =>
   invoke<BlockSummary[]>("blocks_query", { filter });
 
+/**
+ * One whole Block, or `null` for an id the store no longer holds.
+ *
+ * The reason to ask for one rather than read the list: a `BlockSummary` carries
+ * `error_count` and `warning_count` and not the diagnostics they count. The parsed
+ * bodies — message, path, line, column, source — are on the full row, which is what the
+ * diagnostics dock renders and why this command stopped being unwired.
+ *
+ * It is a round trip and a whole Block each time, including that Block's inline output,
+ * so callers ask about the Blocks they are about to draw rather than about a list.
+ */
+export const blockGet = (blockId: string) => invoke<Block | null>("block_get", { blockId });
+
 /** Full output, already stripped of escape sequences by the same routine as the preview. */
 export const blockOutput = (blockId: string) => invoke<string>("block_output", { blockId });
 
@@ -3332,6 +3345,20 @@ export interface IndexStatus {
   truncated: boolean;
   duration_ms: number;
 }
+
+/**
+ * Re-walk the project and replace the file index.
+ *
+ * The one piece of background work the interface can ask for, which is why the Tasks
+ * surface offers it: the other producer — the history prune — runs on the host's own
+ * schedule and has nothing to press. `path_index_rebuild` starts the walk through the
+ * same task producer the startup walk uses, so the row it makes is the same row, and it
+ * arrives here over `task://changed` rather than being reported by this call's return.
+ *
+ * Explicit rather than watched, per the command's own note: a filesystem watcher on a
+ * large tree costs more than it saves.
+ */
+export const pathIndexRebuild = () => invoke<IndexStatus>("path_index_rebuild");
 
 export const pathComplete = (
   query: string,

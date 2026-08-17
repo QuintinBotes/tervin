@@ -563,13 +563,16 @@ describe("where a line written about a settings row starts", () => {
     // the sum true when one of the terms moves.
     expect(declaration(root, "--field-detail-indent")).toMatch(/^calc\(/);
 
-    // Both readers take the token. The two rows led by a native radio deliberately do
-    // not — a radio's box is the user agent's and no declaration here can read it — and
-    // that is the one indent in the panel written as a number.
+    // All three readers take the token — a discovered runtime's note, a stored message's
+    // body, and the Bridge tab's MCP servers under the session that reported them, each
+    // of which is a detail line under a row led by a status dot. The two rows led by a
+    // native radio deliberately do not: a radio's box is the user agent's and no
+    // declaration here can read it, which is the one indent in the panel written as a
+    // number.
     const settings = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
     expect(
       [...settings.text.matchAll(/paddingLeft: "var\(--field-detail-indent\)"/g)].length,
-    ).toBe(2);
+    ).toBe(3);
     expect(
       [...settings.text.matchAll(/paddingLeft: (\d+)/g)].map((m) => m[1]),
       "a settings detail line is indented by a bare number again",
@@ -731,18 +734,23 @@ describe("two things this pass found and did not build, recorded so they are not
     expect(checkboxes.length, "the native checkboxes this would replace").toBeGreaterThan(10);
   });
 
-  it("records_the_eight_call_sites_that_draw_a_pressed_control_inline", () => {
+  it("records_the_seven_call_sites_that_draw_a_pressed_control_inline", () => {
     // The pair `Choice` replaced inside Settings — an accent border and an accent label
-    // on a `.btn` that is one of several — is written inline at eight more call sites in
-    // seven other files. A `.btn[aria-pressed="true"]` rule would collapse all nine and
+    // on a `.btn` that is one of several — is written inline at seven more call sites in
+    // six other files. A `.btn[aria-pressed="true"]` rule would collapse all eight and
     // would be wrong: two of the ten `.btn` in the product carrying `aria-pressed` are
     // toggles whose *label* changes between states, and spec 20.9's rule is that a state
     // reads as a word. Giving those an outline as well is a second mark for a state the
     // label already carries.
     //
-    // So the distinction is real and the sweep is not this slice's: those seven files
+    // So the distinction is real and the sweep is not this slice's: those six files
     // belong to zones 1, 4 and 5 and to three other surfaces. The list is here so the
     // next pass finds it rather than rediscovering it.
+    //
+    // `Onboarding.tsx` was the eighth and left by subtraction rather than by a sweep:
+    // spec 21.7 took the disclosure picker out of first run entirely — it is a
+    // preference with a safe default and Settings is where it is set — so the copy went
+    // with the control rather than being converted to `Choice`.
     // Read as whole opening tags rather than as two greps, because the claim is about a
     // control that carries *both* — the accent pair on its own is a selected card or a
     // matched row, and `aria-pressed` on its own is one of the two label-carrying
@@ -764,7 +772,6 @@ describe("two things this pass found and did not build, recorded so they are not
       "components/CommandHistory.tsx",
       "components/HistorySurface.tsx",
       "components/HistorySurface.tsx",
-      "components/Onboarding.tsx",
       "components/PromptHistory.tsx",
       "components/SearchOverlay.tsx",
       // `Choice`, the component the other eight are copies of.
@@ -772,13 +779,32 @@ describe("two things this pass found and did not build, recorded so they are not
       "components/UniversalSearch.tsx",
     ]);
 
-    // And the two that carry `aria-pressed` and deliberately draw no outline, named so
-    // the distinction is on the record rather than inferred from an absence.
+    // The same pair in the well's vocabulary, which is a third case rather than a ninth
+    // copy or a defect. `--tervin-accent` under Paper measures 3.19:1 against the well —
+    // `base.css` says so at `.well-strip :focus-visible` and `design/well.test.ts`
+    // refuses a chrome colour named in a well rule — so a pressed control down there
+    // draws `--tervin-well-accent` or draws nothing anybody can see. Listed separately
+    // because a rule collapsing the nine above would give this one the wrong teal.
+    const inWell = SOURCES.flatMap((s) =>
+      [...s.text.matchAll(/aria-pressed=/g)]
+        .map((m) => ({ where: at(s.name, s.text, m.index!), tag: openingTag(s.text, m.index!) }))
+        .filter(({ tag }) => /borderColor:[^,}]*var\(--tervin-well-accent\)/.test(tag))
+        .map(({ where }) => where.split(":")[0]),
+    );
+    expect(
+      inWell.sort(),
+      `The set of pressed controls drawn in the well's accent changed. One surface has ` +
+        `filter words inside the well; a new name here is a second, and the two should ` +
+        `be one component before there is a third.`,
+    ).toEqual(["components/DebugSurface.tsx"]);
+
+    // And the two that carry `aria-pressed` and deliberately draw no outline at all,
+    // named so the distinction is on the record rather than inferred from an absence.
     const wordy = SOURCES.flatMap((s) =>
       [...s.text.matchAll(/aria-pressed=/g)]
         .map((m) => ({ where: at(s.name, s.text, m.index!), tag: openingTag(s.text, m.index!) }))
         .filter(({ tag }) => /className="btn/.test(tag))
-        .filter(({ tag }) => !/borderColor:[^,}]*var\(--tervin-accent\)/.test(tag))
+        .filter(({ tag }) => !/borderColor:[^,}]*var\(--tervin-(well-)?accent\)/.test(tag))
         .map(({ where }) => where.split(":")[0]),
     );
     expect(

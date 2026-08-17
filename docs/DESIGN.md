@@ -150,8 +150,9 @@ is never decoration: only state, focus, or brand.
 **Teal is a line or a fill, never text — with one exception, and it is named.** It
 appears as a 2px nav underline, a 2px left border on a selected row, a 1px button
 outline, a prompt glyph, a fill on a button no taller than 30px, and the brand seam. The
-exception is `.file-link`, the changed-file rows in the context inspector, which are the
-only rows in the product that leave the surface they are drawn on; the argument is in
+exception is `.file-link` — the changed-file rows in the context inspector, and the paths
+in the diagnostics dock that Tervin has seen on disk — which are the rows in the product
+that leave the surface they are drawn on; the argument is in
 [`COMPONENTS.md`](./COMPONENTS.md). It is written down in both places because an
 exception nobody can find is an exception everybody copies.
 
@@ -547,9 +548,14 @@ outside a component:
   and is refused for the top bar and the status rail: both have a fixed height, so a
   second line is drawn over the surface between them, and a bar that changed height as
   its contents changed would push the terminal around while somebody was reading it. They
-  give way by eliding text and, below ~860px, by dropping what is said twice — the
-  waiting chip shortens to its count, and the `Search` button goes, being a second route
-  to the palette the identity button already opens.
+  give way by eliding text and, below ~860px, by two collapses. The `Search` button goes,
+  being a second route to the palette the identity button already opens; and the surface
+  nav becomes one button naming the surface you are on, which opens that same palette —
+  its Surface rows are built from the list the nav is drawn from, so no surface becomes
+  unreachable. Seven labels measure 354.73px and the bar has 626px for everything in it.
+  The waiting chip used to shorten to its count here and does not any more: the nav's
+  collapse is worth 274.92px against the 77.76px the whole sentence costs, and a
+  shortening whose reason has gone is copy that changes with the window for nothing.
 - Panes, drawers and bottom panels are user-resizable by dragging their divider,
   and those sizes persist.
 - Nothing is fixed-position over terminal output.
@@ -729,8 +735,11 @@ takes away. There is no fourth level.
 discovered: no surface has less to say at Expert than at Standard. The rule above is
 the one a surface has to satisfy when it starts reading the level, not a description of
 a build that already does. The level is named in the status rail and set in
-Settings → Appearance and on the third step of first run, from one vocabulary
-(`ui/src/lib/disclosure.ts`) so the three cannot come to describe a level differently.
+Settings → Appearance, from one vocabulary (`ui/src/lib/disclosure.ts`) so the two
+cannot come to describe a level differently. First run no longer sets it — spec 21.7
+took the picker out, because a preference with a safe default is not a setup step — and
+what the dialog carries instead is the level in force, where it is changed, and the same
+`DISCLOSURE_READS_TODAY` sentence.
 
 Say what a level does *today*, never only what it means. `DISCLOSURE_READS_TODAY` is
 that sentence, it is on screen in Settings and in the rail's tooltip, and it names the

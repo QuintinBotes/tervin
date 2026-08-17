@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * The three layout modes, reached the way a person reaches them: by name, in the palette.
+ * The four layout modes, reached the way a person reaches them: by name, in the palette.
  *
  * `lib/layoutmodes.test.ts` asserts what a mode *is* — a surface and an inspector state,
  * and no other field in the store. This file asserts that the arrangement arrives on
@@ -10,9 +10,9 @@
  * "each restores its surface and inspector state" is a claim about what the window looks
  * like afterwards, and a store field is one indirection short of that.
  *
- * The fourth mode Paper Chrome names is deliberately not here, and the second test says
- * so as a claim rather than as a comment: the palette offers three, because Debug Bench
- * needs the log tab and the diagnostics dock that spec 21 owns.
+ * The fourth mode Paper Chrome names used to be deliberately absent, and the second test
+ * said so as a claim rather than as a comment. Spec 21.3 built the diagnostics dock that
+ * was the missing half, so Debug Bench is a row now and that test counts four.
  */
 
 import { beforeAll, beforeEach, afterEach, describe, expect, it } from "vitest";
@@ -32,6 +32,8 @@ const NAV_LABEL: Record<Surface, string> = {
   plan: "Plan",
   agents: "Agents",
   review: "Review",
+  debug: "Debug",
+  tasks: "Tasks",
   history: "History",
 };
 
@@ -132,11 +134,12 @@ describe("layout modes in the palette", () => {
     }
   });
 
-  it("the_palette_offers_three_layout_modes_and_not_a_fourth", async () => {
+  it("the_palette_offers_four_layout_modes_and_not_a_fifth", async () => {
     // Debug Bench is Terminal with a log tab and a diagnostics dock (spec 21.2-21.3).
-    // Neither exists, so a row for it could only put the plain Terminal surface on screen
-    // under a name promising a bench — fake parity, which is the failure this spec is
-    // removing rather than one it gets to add.
+    // Until both existed a row for it could only put the plain Terminal surface on screen
+    // under a name promising a bench — fake parity, which is the failure this spec was
+    // removing rather than one it got to add. Both exist, on the Debug surface, so the
+    // row is here and the count moved with it.
     const view = await mountApp();
 
     search(view, "layout");
@@ -145,7 +148,12 @@ describe("layout modes in the palette", () => {
     // — and this is a claim about which rows exist, not about which of them is first.
     const rows = paletteRows(view).map((row) => `${row.category}: ${row.label}`);
     expect(rows.sort()).toEqual(
-      ["Layout: Terminal First", "Layout: Mission Control", "Layout: Review Desk"].sort(),
+      [
+        "Layout: Terminal First",
+        "Layout: Mission Control",
+        "Layout: Review Desk",
+        "Layout: Debug Bench",
+      ].sort(),
     );
   });
 

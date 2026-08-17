@@ -48,3 +48,35 @@ export function linesBehind(viewportY: number, baseY: number): number {
 export function describeBehind(behind: number): string {
   return `${behind} ${behind === 1 ? "line" : "lines"} below`;
 }
+
+/**
+ * How far off the bottom a scroll container may be and still count as at the bottom.
+ *
+ * Two pixels, and the number is about rounding rather than about tolerance. A scroll
+ * container's `scrollHeight` is an integer while `scrollTop` and `clientHeight` are
+ * fractional on a 2x display, so a container scrolled fully down reports a remainder of
+ * up to one device pixel — half a CSS pixel here, and the browser rounds in either
+ * direction. One pixel would be exactly the boundary; two is the smallest value that is
+ * not, and it is far below a line of 12px mono, so no reading of it can swallow a line
+ * the user is still holding position above.
+ */
+const LIVE_END_SLACK_PX = 2;
+
+/**
+ * Whether a scroll container is at its live end, which is what decides whether new
+ * content is followed.
+ *
+ * The rule spec 21.2 states — *no autoscroll unless already pinned to the bottom* — is
+ * this predicate and nothing else. A log surface is exactly where someone is scrolled up
+ * reading, and being yanked to the bottom loses their place; so the question is asked of
+ * the container *before* the new lines are laid out, and following is what happens only
+ * when the answer was yes.
+ *
+ * Pure and here rather than inside the component for `linesBehind`'s reason above: the
+ * decision is worth being able to test without a browser that lays anything out, and
+ * jsdom lays out nothing at all — every one of these three numbers is zero there, which
+ * would make an assertion made through a mounted element vacuous.
+ */
+export function atLiveEnd(scrollTop: number, scrollHeight: number, clientHeight: number): boolean {
+  return scrollHeight - scrollTop - clientHeight <= LIVE_END_SLACK_PX;
+}

@@ -671,6 +671,17 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       hint: chord("settings.open"),
       run: () => s.setSettings(true),
     });
+    // First run, which spec 21.7 asks be reachable from here as well as from Settings.
+    // Unbound on purpose — a chord for a dialog somebody sees once is a chord taken
+    // from something they use daily — so the hint says what it does rather than naming
+    // a key. Nothing is read or written by opening it; see `beginOnboarding`.
+    out.push({
+      id: "onboarding",
+      label: "Run first-run setup",
+      category: "Workspace",
+      hint: "four rows, nothing written until you apply",
+      run: () => s.beginOnboarding(),
+    });
 
     // Agent profiles: this is the fast path for switching account or install.
     for (const profile of s.agents?.profiles ?? []) {

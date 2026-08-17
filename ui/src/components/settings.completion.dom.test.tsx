@@ -16,6 +16,12 @@
  * stated *once*, which on this side of the IPC boundary means a dismissal has to survive
  * the next reread of the environment, something this section's own buttons perform.
  *
+ * **The row itself is no longer in this section.** Spec 21.8 moved it into the Bridge
+ * tab, where a capability shortfall belongs, and moved it rather than copying it —
+ * `settings.bridge.dom.test.tsx` renders both sections and counts the sentence. What
+ * stays here is the half that is about *this* section: pressing one of its buttons
+ * rereads the environment, and a notice the user dismissed must not come back with it.
+ *
  * The settings database is the only thing stubbed, the same two spies
  * `settings.keybindings.dom.test.tsx` uses: `settingsGet` answers from a map that starts
  * empty, which is what a fresh profile is, and `settingsSet` records what was written so
@@ -161,16 +167,18 @@ describe("--help parsing in Settings", () => {
   });
 
   it("states_a_shell_it_cannot_drive_by_name_and_by_reason", async () => {
-    // 03.6, on the surface that exists. The backend sends the two halves apart because
-    // they are drawn apart — the shell where the integration rows put theirs, the reason
-    // in the column beside it — so both are asserted, and the reason is asserted to be
-    // the sentence the Rust side wrote rather than one this component composed.
+    // 03.6, on the surface that exists — which since 21.8 is the Bridge tab. The backend
+    // sends the two halves apart because they are drawn apart, the shell in the leading
+    // column and the reason beside it, so both are asserted; and the reason is asserted
+    // to be the sentence the Rust side wrote rather than one a component composed.
     const reason =
       "Tervin has no completion driver for this shell — it drives zsh, bash and fish. " +
       "Path and command history still complete.";
     useWorkspace.setState({ environment: environment({ shell: "nushell", reason }) });
 
-    const view = await shellSection();
+    const view = render(<SettingsPanel />);
+    fireEvent.click(view.getByTestId("settings-nav-bridge"));
+    await act(async () => {});
     const row = view.getByTestId("completion-support");
 
     expect(row.textContent).toContain("nushell");
@@ -237,17 +245,25 @@ describe("--help parsing in Settings", () => {
     expect(useWorkspace.getState().notices).toEqual([]);
   });
 
-  it("says_nothing_about_completion_for_a_shell_there_is_a_driver_for", async () => {
-    // The other half, and the one the honesty rule turns on: a row reading "supported"
-    // because zsh is on the path would be a capability claimed from configuration.
-    // Whether the shell has anything registered is only known once one has been asked,
-    // so until then this section says nothing at all.
+  it("says_nothing_about_completion_in_this_section_wherever_the_row_lives", async () => {
+    // Two claims in one, and the second is what makes this worth keeping here after the
+    // row moved. A shell with a driver produces no statement anywhere — "supported"
+    // because zsh is on the path would be a capability claimed from configuration — and
+    // Shell integration says nothing about completion even for a shell that has no
+    // driver, because the row moved rather than being copied.
     useWorkspace.setState({ environment: environment(null) });
+    expect((await shellSection()).container.textContent).not.toContain("completion driver");
+    cleanup();
 
+    useWorkspace.setState({
+      environment: environment({
+        shell: "nushell",
+        reason: "Tervin has no completion driver for this shell.",
+      }),
+    });
     const view = await shellSection();
-
     expect(view.queryByTestId("completion-support")).toBeNull();
-    expect(view.container.textContent).not.toContain("no completion driver");
+    expect(view.container.textContent).not.toContain("completion driver");
   });
 
   it("goes_back_to_off_when_the_write_fails", async () => {

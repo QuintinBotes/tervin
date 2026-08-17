@@ -1,0 +1,587 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Bridge and Hosts, the two Settings tabs spec 21.8 adds — and the two statements that
+ * **moved** into Bridge rather than being said in a second place.
+ *
+ * Three specs had written exit criteria against a "Bridge panel" that was never built:
+ * `03-completion.md` wanted the completion degradation said once there, `11-agent-ux.md`
+ * wanted the unclassified count per runtime there, and the previous spec 15 listed it as
+ * a rail entry. The rail is gone. Both facts already existed on the surfaces that could
+ * hold them, each with a comment saying this slice should move it — so the first test
+ * here is the one that would catch a copy: it renders **both** sections and counts the
+ * sentence, because two places stating the same degradation is how one of them goes
+ * stale, and a duplicate reads as correct in review.
+ *
+ * The Hosts half is the same claim about a list rather than a sentence. The overlay is
+ * the switcher and the tab is the editor, and what makes that safe is that there is one
+ * list: `connection_profiles.rs` holds it, both surfaces ask the same command for it, and
+ * neither keeps a copy. That is asserted by saving from the tab and finding the result in
+ * the overlay, rather than by trusting the shared component.
+ *
+ * **What is stubbed and what is not.** A jsdom process has no Tauri host, so the IPC
+ * boundary is the one thing that cannot be real here — `connection_profiles` is stood in
+ * for by a map that behaves as the backend does, keyed on id, and what the real store
+ * does with a save is asserted against a real file in `session-manager`. Everything above
+ * the boundary is the shipped component: the real `SettingsPanel`, the real
+ * `ConnectionsPanel`, the real workspace store, and the real `refreshAgentsUnclassified`.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { SettingsPanel } from "./SettingsPanel";
+import { ConnectionsPanel } from "./ConnectionsPanel";
+import * as api from "../lib/api";
+import { keymapFor } from "../lib/keymap";
+import { useWorkspace, type ThreadView } from "../lib/store";
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = () => {};
+});
+
+/** The reason the Rust side composes for a shell it has no completion driver for. */
+const NO_DRIVER =
+  "Tervin has no completion driver for this shell — it drives zsh, bash and fish. " +
+  "Path and command history still complete.";
+
+/** The environment as `commands::environment` reports it, with one shell installed. */
+function environment(completion: api.UndrivableShell | null): api.ShellEnvironment {
+  return {
+    shell: "/usr/local/bin/nu",
+    integration: [
+      {
+        shell: "zsh",
+        script_written: true,
+        script_path: "/Users/dev/Library/Application Support/tervin/shell/tervin.zsh",
+        installed: true,
+        rc_path: "/Users/dev/.zshrc",
+        proposed_line: "source ~/.config/tervin/shell/tervin.zsh",
+        mechanism: "source_line",
+      },
+    ],
+    aliases: {
+      aliases: {},
+      functions: [],
+      global_aliases: {},
+      shell: "/usr/local/bin/nu",
+      notes: [],
+      enumerated: true,
+    },
+    project_root: "/Users/dev/Projects/tervin",
+    home: "/Users/dev",
+    notices: [],
+    completion,
+    supervisor: { kind: "window", socket: null, reason: "No daemon was asked for.", lost: null },
+  };
+}
+
+/** Every capability unknown but `mcp`, which is what each of these tests is about. */
+function capabilities(mcp: api.CapabilityLevel): api.Capabilities {
+  const unknown: api.CapabilityLevel = { level: "unknown" };
+  return {
+    tier: "structured",
+    plan_mode: unknown,
+    resume: unknown,
+    tool_events: unknown,
+    file_edits: unknown,
+    native_permission_bridge: unknown,
+    mcp,
+    hooks: unknown,
+    subagents: unknown,
+    image_input: unknown,
+    cost_reporting: unknown,
+    model_selection: unknown,
+    remote_execution: unknown,
+    multi_turn: unknown,
+    concurrent_turns: unknown,
+    interrupt: unknown,
+  };
+}
+
+function discovered(
+  runtimeId: string,
+  displayName: string,
+  mcp: api.CapabilityLevel,
+): api.Discovery {
+  return {
+    runtime_id: runtimeId,
+    display_name: displayName,
+    available: true,
+    version: "1.0.0",
+    path: `/usr/local/bin/${runtimeId}`,
+    notes: [],
+    capabilities: capabilities(mcp),
+  };
+}
+
+/** A Thread as the store holds one, with the session facts a runtime reported. */
+function thread(over: Partial<ThreadView>, metadata: Partial<api.SessionMetadata>): ThreadView {
+  const id = over.id ?? "th_1";
+  return {
+    id,
+    profileId: "p1",
+    runtimeId: "claude-code",
+    title: "apply the pending migration",
+    state: "executing",
+    events: [],
+    capabilities: null,
+    permissions: null,
+    paneId: null,
+    ...over,
+    info: {
+      thread_id: id,
+      profile_id: "p1",
+      runtime_id: over.runtimeId ?? "claude-code",
+      running: true,
+      accepts_input: true,
+      turn_active: false,
+      metadata: {
+        resume_id: null,
+        model: null,
+        permission_mode: null,
+        runtime_version: null,
+        tools: [],
+        mcp_servers: [],
+        slash_commands: [],
+        instruction_sources: [],
+        hook_runs: [],
+        modes: [],
+        ...metadata,
+      },
+      permissions: { mode: "", tervin_can_intercept: true, explanation: "", denials: [] },
+      capabilities: capabilities({ level: "unknown" }),
+      diagnostics: [],
+    },
+  };
+}
+
+/** One runtime's unclassified count, in the shape `commands::agents_unclassified` returns. */
+function unclassified(over: Partial<api.UnclassifiedRuntime> = {}): api.UnclassifiedRuntime {
+  return {
+    runtime_id: "claude-code",
+    runtime_name: "Claude Code",
+    count: 3,
+    newest_summary: "Unrecognised runtime message: rate_limit_event",
+    newest_ts: new Date().toISOString(),
+    raw_pointer: "evt_9",
+    raw_redacted: false,
+    ...over,
+  };
+}
+
+/** How many times `needle` occurs in `haystack`. Overlapping matches are not a case here. */
+function occurrences(haystack: string, needle: string): number {
+  let count = 0;
+  for (let i = haystack.indexOf(needle); i !== -1; i = haystack.indexOf(needle, i + 1)) count += 1;
+  return count;
+}
+
+beforeEach(() => {
+  // Anything a previous test left in the store would decide what this one draws, and
+  // three of these tests are claims that something is *not* drawn.
+  useWorkspace.setState({
+    environment: undefined,
+    agents: null,
+    agentsDiscovery: null,
+    agentsUnclassified: null,
+    threads: {},
+    notices: [],
+    panes: {},
+    tabs: [],
+    settingsOpen: true,
+    connections: null,
+    layouts: null,
+  });
+  vi.spyOn(api, "agentsUnclassified").mockResolvedValue([]);
+  vi.spyOn(api, "eventRawPayload").mockResolvedValue(null);
+  vi.spyOn(api, "sshKeyStatus").mockResolvedValue([]);
+  vi.spyOn(api, "connectionProfiles").mockResolvedValue({ profiles: [], unreadable: [] });
+});
+
+afterEach(cleanup);
+
+/** Settings, opened on one section, with the reads that section fires on mount flushed. */
+async function section(id: string) {
+  const view = render(<SettingsPanel />);
+  fireEvent.click(view.getByTestId(`settings-nav-${id}`));
+  await act(async () => {});
+  return view;
+}
+
+describe("Settings' tabs", () => {
+  it("offers_bridge_and_hosts_beside_the_nine_that_were_already_there", async () => {
+    const view = render(<SettingsPanel />);
+    const nav = view.getByTestId("settings-nav-appearance").parentElement!;
+    const labels = [...nav.querySelectorAll(".nav-item")].map((b) => b.textContent);
+
+    // Eleven, in the order the rail draws them: Bridge under Agents because it is the
+    // same subject from the other side, Hosts beside it.
+    expect(labels).toEqual([
+      "Appearance",
+      "Keyboard",
+      "Shell integration",
+      "Terminal profiles",
+      "Agents",
+      "Bridge",
+      "Hosts",
+      "Triggers",
+      "Tervin Rules",
+      "macOS",
+      "About",
+    ]);
+  });
+});
+
+describe("a capability degradation, stated once", () => {
+  it("says_an_undrivable_shell_in_bridge_and_nowhere_else_in_settings", async () => {
+    useWorkspace.setState({ environment: environment({ shell: "nushell", reason: NO_DRIVER }) });
+
+    // Both sections, in one mounted dialog, because the failure this catches is a second
+    // row added rather than the first one moved — and that failure is invisible from
+    // either section alone.
+    const view = render(<SettingsPanel />);
+
+    fireEvent.click(view.getByTestId("settings-nav-shell"));
+    await act(async () => {});
+    const shellText = view.getByTestId("settings-dialog").textContent ?? "";
+    expect(view.queryByTestId("completion-support")).toBeNull();
+    expect(occurrences(shellText, NO_DRIVER)).toBe(0);
+
+    fireEvent.click(view.getByTestId("settings-nav-bridge"));
+    await act(async () => {});
+    const bridgeText = view.getByTestId("settings-dialog").textContent ?? "";
+    const row = view.getByTestId("completion-support");
+    expect(occurrences(bridgeText, NO_DRIVER)).toBe(1);
+    // The two halves the backend sends apart are drawn apart: the shell in the leading
+    // column, the reason beside it. Neither is composed here.
+    expect(row.textContent).toContain("nushell");
+    expect(row.textContent).toContain(NO_DRIVER);
+    // Nothing to press. There is no action to take about a shell with no driver, and a
+    // disabled control would be the silent dead end DESIGN.md rejects.
+    expect(row.querySelector("button")).toBeNull();
+  });
+
+  it("says_nothing_about_completion_for_a_shell_there_is_a_driver_for", async () => {
+    // The honesty half: a row reading "supported" because zsh is on the path would be a
+    // capability claimed from configuration. Only the shortfall is ever drawn.
+    useWorkspace.setState({ environment: environment(null) });
+
+    const view = await section("bridge");
+
+    expect(view.queryByTestId("completion-support")).toBeNull();
+    expect(view.container.textContent).not.toContain("no completion driver");
+  });
+});
+
+describe("what each runtime sent that no adapter could read", () => {
+  it("counts_it_per_runtime_in_bridge_and_opens_the_message_behind_the_count", async () => {
+    // `11-agent-ux.md` 11.2's exit criterion, on the tab that satisfies it. The count is
+    // per runtime because a single total says Tervin has a blind spot without saying
+    // whose protocol moved, and the body has to open or the number has nothing behind it.
+    const body = '{"type":"rate_limit_event","rate_limit":{"status":"throttled"}}';
+    vi.mocked(api.agentsUnclassified).mockResolvedValue([unclassified({ count: 12 })]);
+    vi.mocked(api.eventRawPayload).mockResolvedValue(body);
+
+    const view = await section("bridge");
+    const row = view.getByTestId("unclassified-runtime");
+    expect(row.getAttribute("data-runtime-id")).toBe("claude-code");
+    expect(row.textContent).toContain("12 messages");
+    // Not fetched on render: a tab that read every payload on open would pull the whole
+    // discard bucket over IPC to draw four lines.
+    expect(api.eventRawPayload).not.toHaveBeenCalled();
+
+    fireEvent.click(view.getByRole("button", { name: "Show message" }));
+    await waitFor(() => expect(view.getByTestId("unclassified-raw").textContent).toBe(body));
+    expect(api.eventRawPayload).toHaveBeenCalledWith("evt_9");
+  });
+
+  it("is_not_counted_a_second_time_under_agents", async () => {
+    // The move, asserted from the side it left. A count in both places is two numbers
+    // read from one query, and the one nobody looks at is the one that rots.
+    vi.mocked(api.agentsUnclassified).mockResolvedValue([unclassified()]);
+
+    const view = await section("agents");
+
+    expect(view.queryAllByTestId("unclassified-runtime")).toEqual([]);
+    expect(view.container.textContent).not.toContain("Messages Tervin could not classify");
+  });
+});
+
+describe("the adapters and what they carry", () => {
+  it("draws_each_adapters_mcp_support_in_the_words_the_adapter_used", async () => {
+    useWorkspace.setState({
+      agentsDiscovery: {
+        discovered: [
+          discovered("claude-code", "Claude Code", { level: "supported" }),
+          discovered("codex", "Codex", {
+            level: "partial",
+            note: "Servers are read from the session's own config; Tervin does not add any.",
+          }),
+          discovered("gemini-cli", "Gemini CLI (own UI)", {
+            level: "unsupported",
+            reason: "This runtime is driven as a terminal program and reports no MCP at all.",
+          }),
+        ],
+        import_candidates: [],
+      },
+    });
+
+    const view = await section("bridge");
+    const rows = view.getAllByTestId("bridge-adapter");
+    expect(rows).toHaveLength(3);
+
+    expect(rows[0]!.textContent).toContain("MCP supported");
+    // Nothing invented for the two levels that carry no sentence: `supported` and
+    // `unknown` have no note in the type, so the column is empty rather than filled with
+    // a line this component wrote on the adapter's behalf.
+    expect(rows[0]!.textContent).not.toContain("no note");
+
+    expect(rows[1]!.textContent).toContain("MCP partial");
+    expect(rows[1]!.textContent).toContain("Tervin does not add any");
+
+    expect(rows[2]!.textContent).toContain("MCP unsupported");
+    expect(rows[2]!.textContent).toContain("reports no MCP at all");
+  });
+
+  it("lists_a_mcp_server_a_session_reported_and_none_that_only_a_file_names", async () => {
+    // The distinction the list exists for: `mcp.json` is configuration and a session's
+    // report is an observation. A server configured and never started is not on the
+    // bridge, so this list is read off `SessionMetadata` and the file is named in a
+    // sentence instead.
+    useWorkspace.setState({
+      agents: {
+        profiles: [],
+        default_profile: null,
+        launch_options: {},
+        profiles_path: "/Users/dev/.config/tervin/agents.toml",
+        mcp_path: "/Users/dev/.config/tervin/mcp.json",
+      },
+      threads: {
+        th_1: thread(
+          {},
+          {
+            mcp_servers: [
+              { name: "github", status: "connected" },
+              { name: "linear", status: "failed to start" },
+            ],
+            tools: ["Bash", "Read", "mcp__github__create_issue"],
+          },
+        ),
+        // A session that reported none is absent rather than drawn as zero — the rule
+        // both moved fields already carried.
+        th_2: thread({ id: "th_2", title: "read the parser" }, { tools: ["Bash"] }),
+      },
+    });
+
+    const view = await section("bridge");
+    const sessions = view.getAllByTestId("bridge-mcp-session");
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]!.textContent).toContain("apply the pending migration");
+    expect(view.container.textContent).not.toContain("read the parser");
+
+    const servers = view.getAllByTestId("bridge-mcp-server");
+    expect(servers.map((s) => s.textContent)).toEqual([
+      "githubconnected",
+      "linearfailed to start",
+    ]);
+
+    // Counted as the session's whole tool list and said as such: nothing in a session's
+    // report says which server provided which tool, so a per-server count would be an
+    // attribution Tervin invented.
+    expect(sessions[0]!.textContent).toContain("2 servers");
+    expect(sessions[0]!.textContent).toContain("3 tools in the session");
+
+    // The path from the backend, because it differs by platform.
+    expect(view.container.textContent).toContain("/Users/dev/.config/tervin/mcp.json");
+  });
+
+  it("says_where_mcp_servers_are_configured_even_with_nothing_to_list", async () => {
+    // Not an empty state: the sentence is what the tab is for, and it is drawn whether
+    // or not a session has reported anything. What it must not do is claim MCP is
+    // needed — "supported, never required" is the framing this tab keeps.
+    const view = await section("bridge");
+
+    expect(view.queryAllByTestId("bridge-mcp-server")).toEqual([]);
+    expect(view.container.textContent).toContain("each session reads");
+    expect(view.container.textContent).toContain("required nowhere");
+  });
+});
+
+describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
+  /** The backend's list, standing in for `connection_profiles.rs` across both mounts. */
+  function backend() {
+    const profiles: api.SavedConnection[] = [];
+    vi.mocked(api.connectionProfiles).mockImplementation(async () => ({
+      profiles: [...profiles],
+      unreadable: [],
+    }));
+    vi.spyOn(api, "connectionProfileSave").mockImplementation(async (profile) => {
+      const spec: api.LaunchSpec = {
+        program: "ssh",
+        args: ["-t", "prod"],
+        cwd: null,
+        env: [],
+        description: "SSH to prod",
+      };
+      profiles.push({ profile, spec, remote: true });
+      return { profiles: [...profiles], unreadable: [] };
+    });
+    vi.spyOn(api, "connectionLaunchSpec").mockResolvedValue({
+      program: "ssh",
+      args: ["-t", "prod"],
+      cwd: null,
+      env: [],
+      description: "SSH to prod",
+    });
+    return profiles;
+  }
+
+  /** The machine as `connections()` reports it: one shell, one host. */
+  function machine() {
+    useWorkspace.setState({
+      connections: {
+        shells: [
+          {
+            id: "zsh",
+            name: "zsh",
+            program: "/bin/zsh",
+            args: ["-l"],
+            env: [],
+            cwd: null,
+            integration: { level: "observed", note: "Everything a Block is made of." },
+          },
+        ],
+        ssh_hosts: [
+          {
+            alias: "prod",
+            hostname: "10.0.0.4",
+            user: "deploy",
+            port: 22,
+            identity_file: null,
+            proxy_jump: null,
+            proxy_command: null,
+            forward_agent: null,
+            request_tty: null,
+            source_file: "~/.ssh/config",
+            is_pattern: false,
+          },
+        ],
+        ssh_warnings: [],
+        multiplexers: [],
+        serial: [],
+        wsl: [],
+      },
+      layouts: { configurations: [], unreadable: [] },
+    });
+  }
+
+  it("a_host_named_in_settings_is_in_the_switcher_without_a_restart", async () => {
+    backend();
+    machine();
+
+    const settings = await section("hosts");
+    await waitFor(() => expect(settings.container.textContent).toContain("prod"));
+
+    // Named through the shipped form, not by writing to the store: the claim is about
+    // the list both surfaces read, and a state poke would prove nothing about it.
+    const row = [...settings.container.querySelectorAll(".list-row")].find((r) =>
+      r.textContent?.includes("prod"),
+    )!;
+    fireEvent.click([...row.querySelectorAll("button")].find((b) => b.textContent === "name")!);
+    await waitFor(() => settings.getByLabelText("Connection name"));
+    fireEvent.change(settings.getByLabelText("Connection name"), {
+      target: { value: "Production (eu-west)" },
+    });
+    fireEvent.click(settings.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(settings.container.textContent).toContain("Production (eu-west)"),
+    );
+
+    // The switcher, mounted fresh — which is what "without a restart" means from the
+    // overlay's side: it asks the same command and there is one answer.
+    cleanup();
+    const overlay = render(<ConnectionsPanel />);
+    await waitFor(() => expect(overlay.container.textContent).toContain("Production (eu-west)"));
+    // And it is the switcher: no division statement, because the sentence points at
+    // the overlay and a panel telling you about itself is a sentence nobody needs.
+    expect(overlay.queryByTestId("hosts-division")).toBeNull();
+  });
+
+  it("states_the_division_in_the_tab_and_names_the_chord_that_opens_the_switcher", async () => {
+    backend();
+    machine();
+
+    const view = await section("hosts");
+    const division = view.getByTestId("hosts-division");
+
+    expect(division.textContent).toContain("This is the editor.");
+    // The user's own binding, printed by `Shortcut` rather than written as a literal — a
+    // rebound ⇧⌘O prints as whatever it was rebound to. Read back out of the keymap for
+    // the same reason: a literal here would also be a claim about which platform's
+    // modifier names get drawn, which is not what this test is about.
+    const chord = view.container.querySelector("[data-testid='hosts-division'] kbd");
+    expect(chord?.textContent).toBe(keymapFor({}).keysFor("connections.open"));
+  });
+
+  it("gets_out_of_the_way_of_a_pane_it_opened_from_settings", async () => {
+    // Settings is a modal dialog over the workspace, so a connection opened from the tab
+    // lands behind the thing that opened it. The overlay deliberately does not do this:
+    // it is where somebody opens several panes in a row.
+    backend();
+    machine();
+
+    const view = await section("hosts");
+    await waitFor(() => expect(view.container.textContent).toContain("zsh"));
+    const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
+      r.textContent?.includes("/bin/zsh"),
+    ) as HTMLButtonElement;
+
+    fireEvent.click(row);
+
+    await waitFor(() => expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1));
+    expect(useWorkspace.getState().settingsOpen).toBe(false);
+  });
+
+  it("keeps_the_switcher_open_when_a_connection_opens_from_it", async () => {
+    backend();
+    machine();
+    useWorkspace.setState({ settingsOpen: false, connectionsOpen: true });
+
+    const view = render(<ConnectionsPanel />);
+    await waitFor(() => expect(view.container.textContent).toContain("zsh"));
+    const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
+      r.textContent?.includes("/bin/zsh"),
+    ) as HTMLButtonElement;
+
+    fireEvent.click(row);
+
+    await waitFor(() => expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1));
+    expect(useWorkspace.getState().connectionsOpen).toBe(true);
+  });
+
+  it("leaves_settings_open_when_the_connection_did_not_open", async () => {
+    // A refusal is answered with a notice and no pane. Closing Settings over it would
+    // take away the surface holding the explanation, so the count is compared rather
+    // than the call trusted.
+    backend();
+    machine();
+    vi.mocked(api.connectionLaunchSpec).mockRejectedValue({
+      code: "session_error",
+      message: "no shell profile named zsh",
+    });
+
+    const view = await section("hosts");
+    await waitFor(() => expect(view.container.textContent).toContain("zsh"));
+    const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
+      r.textContent?.includes("/bin/zsh"),
+    ) as HTMLButtonElement;
+
+    fireEvent.click(row);
+
+    await waitFor(() =>
+      expect(useWorkspace.getState().notices.at(-1)).toContain("no shell profile named zsh"),
+    );
+    expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(0);
+    expect(useWorkspace.getState().settingsOpen).toBe(true);
+  });
+});

@@ -108,8 +108,25 @@ the line. Paths are full and mono and truncate mid-path, never mid-command.
 The selected diagnostic drives the inspector's subject when the inspector is open, which is
 how the "selected Thread context" requirement is met without a sixth zone.
 
-*Exit:* a failing build produces grouped diagnostics with real counts, and clicking a path in
-a stack frame opens that file at that line. The dock measures 172px, matching Review.
+**Two of those the built dock does not do, and says so instead.** *Corrected as built.*
+
+- **A path opens a file, not a line.** Review is a diff surface: `setReviewFile` selects a
+  path and the panel shows that file's hunks. Nothing in this product opens a file at a
+  line, so the route's own title says what it will and will not do rather than the dock
+  implying a jump it cannot perform.
+- **A port is a number the output printed.** Naming the process holding it means asking the
+  system what is listening, which Tervin does not do and this slice was not going to add. The
+  strip says where the numbers came from instead.
+
+A third correction is about the data route rather than the rendering: the diagnostics are
+**not** on `BlockSummary`, which carries `error_count` and `warning_count` and nothing else
+about them. They are on the whole Block, so the dock reads it back through `block_get` —
+previously registered with no caller — and the walk is bounded to the summaries whose counts
+are above zero and to `MAX_DIAGNOSTIC_BLOCKS` of those, with the cut written on screen.
+
+*Exit:* a failing build produces grouped diagnostics with real counts, and clicking a path
+Tervin observed on disk opens that file in Review. A path it has not observed is drawn
+without a route. The dock takes `--review-dock-h`, the token Review's dock reads.
 
 ### 21.4 — Tasks: saved plans, with step detail
 
@@ -131,14 +148,63 @@ Depends on spec 16, which owns Threads, worktrees and the Deck. This slice owns 
 and must not fork the model — if the Deck and the Tasks surface disagree about what a task is,
 the Deck is right and this is wrong.
 
-*Exit:* a plan saved from the Plan surface appears in Tasks, runs from it, and shows per-step
-state that matches what the Deck and the inspector show for the same run.
+**Neither half of the exit below was built as written, and both were built as something
+narrower.** *Corrected as built.*
+
+*A saved plan is a `.tervin/` workflow, and nothing saves one from the Plan surface.* The
+sentence assumed a route that does not exist and was not added: `PlanSurface.tsx` offers
+`approve()` and `sendRevision()` and no third thing, and the directory a saved plan would be
+written into is the one `no_route_here_writes_or_runs_anything` fails the build over — a
+`.tervin/` arrives with `git clone`, so the module that reads it may not gain a write. Writing
+an agent's plan into the project's committed sequences is a decision about that repository's
+contents, and it needs its own slice with its own consent question rather than a control added
+to satisfy a clause. So what appears in Tasks is what the project committed, read straight
+through `api.workflows()`, and the route from an approved plan to a committed sequence is a
+person writing the file. `TasksSurface.tsx`'s header states the same reinterpretation at the
+code, so the two cannot drift apart.
+
+*Per-step state is compared against the notice rail, not against the Deck and the inspector.*
+Neither renders a sequence run: `AgentDeck` draws `s.tasks` — `api.TaskKind`, background work
+the host starts — and `ContextInspector` has no `stepRun` subject, so there is nothing on
+either for the step column to agree with. Making the criterion checkable would have meant
+adding a sequence row to the Deck, which is the model fork the paragraph above forbids. What
+is pinned instead is the single source: every step word on this surface comes from
+`stepStateWord` over the store's one `stepRun` on every read, and `tasks.surface.dom.test.tsx`
+compares the surface's sentence against `describeStepRun` of that same run. That catches the
+drift the clause was aimed at — a second copy of run state going stale — and does not catch
+disagreement with a Deck row that is not drawn.
+
+*Exit, as built:* a sequence the project committed appears in Tasks, runs from it, and shows
+per-step state derived on every read from the store's one run, with the surface's sentence
+asserted against `describeStepRun` of that run. A sequence that has not been run from Tervin
+says so. Not built: a route that saves a plan from the Plan surface, and a Deck or inspector
+rendering of a sequence run to compare against.
 
 ### 21.5 — Tasks: triggers
 
-Spec 07 builds the trigger mechanism; this is where a trigger becomes visible and editable. A
-trigger reads as a sentence — *when the build fails · on every push to main · at 09:00* — and
-the surface shows both the condition and the last time it fired.
+Spec 07 builds the trigger mechanism; this is where a trigger becomes visible. A trigger
+reads as a sentence, and the surface shows both the condition and the last time it fired.
+
+**Two corrections, both about claiming less than the sentence above implied.**
+
+*The example sentence named three conditions and this build evaluates one.* It was written
+as *when the build fails · on every push to main · at 09:00*; there is no push trigger and
+no schedule anywhere in the product. `api.Trigger` is a name, a regular expression matched
+against one line of a pane's output, an enabled flag, a list of actions and a source, and
+nothing else starts one. So the sentence has two parts — *when output matches /pattern/ ·
+start a Thread with the output attached* — and a column left standing for the two conditions
+Tervin cannot evaluate would be the interface implying that it can. `triggerSentence` in
+`ui/src/lib/triggers.ts` composes it, and both screens that draw a trigger call it: an editor
+saying "start a Thread" beside an action that starts nothing, next to a surface saying so,
+is one of the two lying with nothing able to say which.
+
+*"The last time it fired" is this window's, and it says so.* Nothing on disk records it —
+`trigger.rs` counts `fired_in_window` to hold matching down to a thousand a second per pane
+and keeps no timestamp — so the record is the renderer's, built from the `trigger://fired`
+events this window received. A row that has none says *has not matched since this window
+opened*, which is narrower than "has never fired" and is the only one of the two that is
+true. It is written at most once a second per trigger, because a match arrives at the rate
+output does and a store write is a re-render.
 
 **A trigger is an execution path from a non-user event, and that is the whole security
 question.** A command that runs because a file changed goes through the same Rules
@@ -147,11 +213,19 @@ Nothing about being triggered makes it pre-approved. Spec 13's sweep re-checks t
 here so it is designed in rather than audited on.
 
 A trigger that would run something the current mode cannot approve unattended is shown as
-`waiting` and stays waiting. It does not escalate itself.
+`waiting` and stays waiting. It does not escalate itself. That falls out of what already
+exists rather than out of a new state: the request is in the rules engine's pending set
+under the actor `ActionContext::trigger` composed, it leaves when a person answers it, and
+nothing on the trigger's own path can answer it.
+
+**Settings → Triggers stays the editor; this surface is where a trigger is watched.** The
+same division 21.8 draws for Hosts, stated in both files in the same words, because two ways
+to reach one list is how one of them goes stale.
 
 *Exit:* a trigger fires, the resulting run appears in the Deck with the trigger named as its
 cause, and its permission decision is recorded identically to a typed command. A test asserts
-a triggered high-risk action is not auto-approved.
+a triggered high-risk action is not auto-approved. The sentence function has a unit test
+covering every `TriggerAction` variant, including `highlight`'s *(not performed)* wording.
 
 ### 21.6 — History: every command, every host
 
@@ -221,15 +295,35 @@ them for the new form.
 
 Behaviour: Escape closes and lands in a working terminal — it is never blocking. It re-runs
 from Settings and from the palette, which in the v3 build already carries a
-*"Run first-run setup"* row. As an overlay it sits above the palette (z40) and the approval
-dialog (z50), which is only safe because it is mutually exclusive with them in practice.
+*"Run first-run setup"* row. As an overlay it sits above the palette and the approval
+dialog, which is only safe because it is mutually exclusive with them in practice.
 Assert that rather than trusting it: **onboarding may not be open while a request is
 pending**, because an approval hidden behind a setup dialog is the worst version of the app
 doing something and not saying so.
 
+**Three corrections made as this landed.**
+
+The z-numbers are the v3 build's and not Tervin's — the palette is z100 and this dialog
+z170 — so nothing here ports them.
+
+*"Onboarding may not be open"* is implemented as **stepping aside rather than closing**,
+and the distinction is the whole of it. Closing would have to either record the profile's
+one first run as spent, over a question the user never asked for, or drop the flow with no
+row written and no way back except a control they have not found yet. So `onboardingOpen`
+stays true, `onboardingVisible` — `onboardingOpen && !approvalSheetOpen` — is what draws
+it and what `overlayOpen` counts, and the dialog is back the moment the request is
+answered. `approvalSheetOpen` is the derivation and not `pendingApprovals.length`: it is
+the one that says whether a *sheet* is drawn, and a request the user moved into the
+inspector has already been seen.
+
+The store lost its wizard vocabulary with the wizard. `OnboardingStep`, `ONBOARDING_STEPS`
+and `setOnboardingStep` are gone and the field is `onboardingOpen: boolean` — a step field
+whose only value was 1 would be a model claiming an order the screen does not have.
+
 *Exit:* first launch shows one 620px dialog with four rows and a derived `n of 4 done`.
-Escape at any point leaves a usable app. Declining everything changes nothing on disk. A test
-asserts onboarding cannot cover a pending approval.
+Escape at any row leaves a usable app. Declining everything changes nothing on disk. A test
+asserts onboarding cannot cover a pending approval, and a second asserts that stepping
+aside for one does not spend the first run.
 
 ### 21.8 — Bridge and Hosts are Settings tabs
 
@@ -239,14 +333,16 @@ Settings, alongside *"Rules and permissions"*, and not under Go.
 
 **This contradicts an assumption three specs are carrying.** The previous version of spec 15
 listed Bridge as a rail entry and warned *"do not let three specs each assume the other built
-it"*; `03-completion.md:102-104,130` makes *"says so once in the Bridge panel"* a verbatim exit
-criterion; `11-agent-ux.md:41,48` puts the unclassified-event count there. The rail is gone,
-so the panel those three are waiting for does not exist and will not. **It is built here, as a
-Settings tab**, and the three exit criteria are satisfied by the tab. Update their wording in
-spec 12's docs pass so nothing is left pointing at a panel.
+it"*; `03-completion.md:102-104,130` makes *"says so once"* in a panel of that name a verbatim
+exit criterion; `11-agent-ux.md:41,48` puts the unclassified-event count there. The rail is
+gone, so the panel those three are waiting for does not exist and will not. **It is built
+here, as a Settings tab**, and the three exit criteria are satisfied by the tab. Both specs
+were reworded as this slice landed, so nothing in `docs/v1/specs/` points at a panel any more;
+the rest of `docs/` is spec 12's docs pass.
 
-`ui/src/components/SettingsPanel.tsx:14-22` has five sections — Appearance, Shell integration,
-Agents, Tervin Rules, About. It gains two:
+`ui/src/components/SettingsPanel.tsx` has **nine** sections, not the five this was written
+against — Appearance, Keyboard, Shell integration, Terminal profiles, Agents, Triggers, Tervin
+Rules, macOS, About. It gains two, so it ends at eleven:
 
 - **Bridge** — adapters, MCP servers and tools. The framing from the mockup holds: *MCP
   supported, never required*. This is where a capability degradation is stated **once** rather
@@ -263,9 +359,10 @@ The fact list these tabs use is a named component with one pinned key-column wid
 20.9 — the v3 build renders it at 118px, 150px and 168px in three places, and this is one of
 the three.
 
-*Exit:* Settings has seven tabs. An unsupported shell produces exactly one Bridge notice, not
-one per keystroke. The unclassified count is per runtime and its raw payload opens. A host
-edited in Settings appears in the `mod+shift+o` overlay without a restart.
+*Exit:* Settings has eleven tabs — nine were already there. An unsupported shell produces
+exactly one statement, in Bridge, and none under Shell integration: a test renders both
+sections and counts the sentence. The unclassified count is per runtime and its raw payload
+opens. A host named in Settings appears in the `mod+shift+o` overlay without a restart.
 
 ## Verification
 

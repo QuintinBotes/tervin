@@ -14,10 +14,10 @@ usually a real Claude account, a real remote host, or a judgement only a person
 can make. Where every box in a section has the same reason it is stated once,
 under the heading, rather than repeated on each line.
 
-## Status of this pass: 9 of 700 done
+## Status of this pass: 9 of 718 done
 
 Stated here rather than left to be discovered by counting, because the number changes
-what the rest of this page means. **691 boxes are unticked.** Nine are ticked, and those
+what the rest of this page means. **709 boxes are unticked.** Nine are ticked, and those
 nine are the *(automated)* ones the desktop suite covers — so **no box on this page has
 been ticked by a person looking at a screen.**
 
@@ -26,7 +26,7 @@ checklist this long:
 
 ```sh
 grep -c '^- \[x\]' docs/MANUAL-TEST.md    # 9
-grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 691
+grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 709
 ```
 
 What that leaves unproven is not evenly spread. These are the exit criteria of shipped
@@ -122,8 +122,8 @@ flow is skipped or finished, and a profile only has one of them.
 
 *Manual throughout, and one reason covers every box: no automated run has ever seen
 this flow over a real machine's own configuration.
-`ui/src/components/onboarding.dom.test.tsx` walks all three steps in jsdom against a
-survey the test supplies; `cargo test -p tervin-app --test onboarding_detection` and
+`ui/src/components/onboarding.dom.test.tsx` drives the dialog's four rows in jsdom
+against a survey the test supplies; `cargo test -p tervin-app --test onboarding_detection` and
 `--test onboarding_apply` drive the reading and the writing halves against throwaway
 home directories the tests build. What none of them can be is your machine — your
 iTerm2 profile, your two Claude accounts, your VS Code. The second pass below is the
@@ -132,7 +132,7 @@ approximates rather than reproduces: that test hashes a home directory it made i
 
 **The desktop lane deliberately never sees this flow.** `tests/e2e/fixture.ts` seeds
 `('onboarding', 'skipped')` in the same `INSERT` that builds every scenario's database,
-or every spec would open onto step 1 instead of onto a terminal.
+or every spec would open onto the setup dialog instead of onto a terminal.
 `the_end_to_end_fixture_seeds_the_row_that_keeps_first_run_off_every_scenario` ties that
 literal to the store's own key, so a rename cannot drift.
 
@@ -153,25 +153,42 @@ and this page deliberately does not write down; §4g has the same note and the s
 `dirs::data_dir()/tervin` pointer. Deleting the whole database is a larger reset than
 this needs and takes your Blocks and your layout with it.
 
-- [ ] Delete the rows, launch. **Step 1 of 3** is up, and behind the scrim is a *running*
-      shell rather than an empty workspace. Read it rather than click it: this is the one
-      overlay here that does **not** close on a click outside, because leaving spends the
-      profile's single first run and a stray click is not an answer. *The flow is opened
-      after the session is restored, precisely so Escape does not have to build a
-      terminal to land in one.*
-- [ ] Press **Escape** at step 1. The overlay goes, the pane has the keyboard back, and
-      typing reaches the shell. Relaunch: it does not come back. Do the same again from
-      steps 2 and 3. *`escape_at_any_step_leaves_a_usable_terminal` asserts this in
-      jsdom against the pane's real helper textarea; what it cannot judge is whether the
-      terminal you land in is usable to a person.*
-- [ ] Reset, relaunch, and press **Continue**. While the survey runs, step 2 says so and
-      says why it is the slow one — a program per agent — and Continue stays live
-      throughout rather than going dim under a probe.
-- [ ] **Every number on step 2 is the length of a list beside it.** There is no count
-      anywhere you cannot check by reading the rows under it. *This is a property of the
-      response as well as of the screen:
-      `every_number_the_survey_reports_is_the_length_of_a_list_it_also_returns` fails on
-      a field that is a bare quantity.*
+- [ ] Delete the rows, launch. **One dialog, 620px wide, four rows and `n of 4 done` in
+      its header** — no wizard, no step counter, no progress bar — and behind the scrim
+      is a *running* shell rather than an empty workspace. Read it rather than click it:
+      this is the one overlay here that does **not** close on a click outside, because
+      leaving spends the profile's single first run and a stray click is not an answer.
+      *The flow is opened after the session is restored, precisely so Escape does not
+      have to build a terminal to land in one.*
+- [ ] **The count matches the rows.** Count the rows whose state word says the thing is
+      true — the hook installed, a project open, an agent found, the import answered —
+      and the header says that number. Nothing here counts rows you have *visited*, so a
+      hook you installed from Settings last week is already counted on a fresh profile.
+      *`the_header_prints_the_same_count_the_rows_are_drawn_from` asserts the two agree
+      in jsdom; what it cannot do is read the header on a real machine's own survey.*
+- [ ] Press **Escape**. The overlay goes, the pane has the keyboard back, and typing
+      reaches the shell. Relaunch: it does not come back. Do the same again with the
+      keyboard at each of the other three rows.
+      *`escape_at_any_row_leaves_a_usable_terminal` asserts this in jsdom against the
+      pane's real helper textarea; what it cannot judge is whether the terminal you land
+      in is usable to a person.*
+- [ ] Reset and relaunch. While the survey runs the dialog says so **once**, at the top,
+      and says why it is the slow part — a program per agent — while all four rows read
+      *reading this machine* rather than claiming your machine has nothing on it. Leaving
+      stays live throughout rather than going dim under a probe.
+- [ ] **Every number in the dialog is the length of a list beside it.** `n of 4 done` is
+      four rows you can read, and there is no count anywhere else you cannot check
+      against the rows under it. *This is a property of the response as well as of the
+      screen: `every_number_the_survey_reports_is_the_length_of_a_list_it_also_returns`
+      fails on a field that is a bare quantity.*
+- [ ] **Shell integration.** If Tervin's hook is not installed, the row shows the exact
+      line it would add and one **Install** button; press it and the row says *installed*
+      with the startup file's path in place of the line, and the header's count goes up
+      by one. Open the file: one fenced block, and a backup beside it. If the row says
+      *not read* instead, there is no Install button at all — Tervin will not append to a
+      startup file it could not read the state of. *No test has done this against a real
+      `.zshrc`; `the_shell_row_says_installed_only_after_the_host_has_been_asked_again`
+      drives the same route in jsdom against a stubbed host.*
 - [ ] **A source you do not have draws nothing at all** — no "VS Code: none", no zero.
       If you have no VS Code, there is no VS Code section; if you have no
       `~/.ssh/config`, there is no SSH section. *`a_machine_without_vscode_offers_no_vscode_path`
@@ -182,15 +199,17 @@ this needs and takes your Blocks and your layout with it.
       archived `NSColor` objects Tervin has no decoder for, and the row says so and says
       the sixteen can be typed into the theme editor by hand.
       *`terminal_app_is_named_as_a_shortfall_rather_than_left_out`.*
-- [ ] Read the paragraph at the bottom of step 2. It names three things Tervin read and
-      is **not** carrying across, each with a different reason: your shell, prompt and
-      SSH hosts (read from their own files whenever they are used, so a copy would be a
-      second thing to go stale), VS Code's tab width (no setting here to put it in), and
-      VS Code's keybindings (listed, never mapped).
-- [ ] Press **Apply and continue**, then read the summary. Each row says **written to**
-      and a path, and any row that failed is drawn beside the ones that did not, with the
-      reason. *A summary listing only successes reads as complete, which is worse than
-      none. `the_summary_names_where_every_applied_item_went` and
+- [ ] Read the paragraph at the bottom of the fourth row. It names three things Tervin
+      read and is **not** carrying across, each with a different reason: your shell,
+      prompt and SSH hosts (read from their own files whenever they are used, so a copy
+      would be a second thing to go stale), VS Code's tab width (no setting here to put
+      it in), and VS Code's keybindings (listed, never mapped).
+- [ ] Press **Apply and continue**, then read the summary. The row is a report now
+      rather than a list of offers — the boxes and the button are gone, because the two
+      cannot both be true — and each line says **written to** and a path, with any row
+      that failed drawn beside the ones that did not, with the reason. *A summary listing
+      only successes reads as complete, which is worse than none.
+      `the_summary_replaces_the_offers_in_the_row_that_made_them` and
       `an_item_that_failed_is_on_the_summary_beside_the_ones_that_did_not`.*
 - [ ] Open one of the paths it printed. It is the file that was written. *Paths are
       abbreviated for reading and resolved before they are opened —
@@ -200,15 +219,25 @@ this needs and takes your Blocks and your layout with it.
       what applies it, and the theme's own note says the chrome, terminal background and
       cursor are the shipped theme's rather than your terminal's — only the sixteen came
       across. *`an_accepted_palette_is_registered_as_a_theme_and_is_not_applied`.*
-- [ ] Step 3 offers Guided, Standard and Expert, and the paragraph under them names the
-      one surface that reads the level today. The closing paragraph names all three
+- [ ] **The disclosure level is not a row.** There is no picker here; the closing lines
+      name the level in force, say Settings → Appearance is where it changes, and name
+      the one surface that reads it today. The paragraph under them names all three
       places Tervin's own process reaches the network. Press **Start working**, relaunch:
-      the flow does not open again.
-- [ ] **Settings → Appearance → Run setup again** re-opens it at step 1 with the
-      checklist back, and Settings closes behind it. The machine survey is **not** run a
-      second time. *A button that quietly declined because the profile had been through
-      it already would be the silent dead control `DESIGN.md` rejects;
-      `settings_can_run_the_setup_again` and
+      the flow does not open again. *Spec 21.7 moved the level out of first run because
+      it is a preference with a safe default rather than a setup step.*
+- [ ] **First run does not cover a question the app is blocked on.** Run an agent until
+      an approval sheet is up, then open **Run first-run setup** from the palette: the
+      sheet is what stays on screen. Answer it and the setup dialog appears; relaunch and
+      first run still opens, because stepping aside is not the same as being skipped.
+      *`onboarding_is_not_drawn_over_a_permission_request_that_is_waiting` asserts both
+      halves in jsdom; what it cannot judge is which card a person is actually looking
+      at.*
+- [ ] **Settings → Appearance → Run setup again** re-opens the dialog with the checklist
+      back, and Settings closes behind it. **Run first-run setup** in the command palette
+      does the same. The machine survey is **not** run a second time. *A button that
+      quietly declined because the profile had been through it already would be the
+      silent dead control `DESIGN.md` rejects; `settings_can_run_the_setup_again`,
+      `the_palette_can_run_the_setup_again` and
       `re_entering_the_flow_does_not_run_the_machine_survey_a_second_time`.*
 
 ## 0b. VS Code and two Claude installs, declining everything
@@ -253,10 +282,12 @@ still more than any test here does.
       not there — only the variable's **name**, read from Tervin's own environment when
       the agent launches. *`an_imported_alias_carrying_a_key_stores_the_name_and_not_the_value`
       drives this against a real interactive zsh reading a real `.zshrc`.*
-- [ ] Two rows in the flow **do** write, and they are Tervin's own settings rather than
-      anything of yours: pressing a level on step 3 writes `disclosureLevel`, and leaving
-      the flow writes `onboarding`. Both are in `workspace.sqlite3`, neither is in the
-      digest above, and neither is part of the claim this section is checking.
+- [ ] One thing in the dialog **does** write regardless, and it is Tervin's own settings
+      rather than anything of yours: leaving the flow writes `onboarding`. It is in
+      `workspace.sqlite3`, it is not in the digest above, and it is not part of the claim
+      this section is checking. *The shell row's **Install** writes to a startup file you
+      own, which is why this pass leaves it alone — install the hook from Settings after
+      the digest, or not at all.*
 
 **What detection does not read, so nobody rediscovers it.** All of these are silent —
 the flow does not mention them, because it makes no claim about them:
@@ -734,10 +765,14 @@ Tervin under a real nushell — the shell is named rather than set, because writ
 into a process that is spawning children is a data race — so the join is here.
 
 - [ ] With `$SHELL` pointing at a shell Tervin has no driver for (nushell, PowerShell),
-      open Tervin and go to **Settings → Shell integration** without touching a pane.
-      The last row reads `Completion  nushell — Tervin has no completion driver for this
+      open Tervin and go to **Settings → Bridge** without touching a pane. Under
+      *Completion* one row reads `nushell — Tervin has no completion driver for this
       shell …`, and it ends by saying path and command history still complete. There is
       nothing to press, because there is nothing to do.
+- [ ] Go to **Settings → Shell integration**. It says nothing about completion at all.
+      *Spec 21.8 moved that row into Bridge; two sections stating one degradation is how
+      one of them goes stale, and `settings.bridge.dom.test.tsx` counts the sentence
+      across both.*
 - [ ] Look at the notice rail. The same sentence is there **once**.
 - [ ] Now type in a pane and press **⌘E** twenty times on different prefixes. The panel
       states the same reason each time, and the notice rail still holds one line. *A
@@ -1690,9 +1725,25 @@ EOF
       integration, and make it print `FAILED (failures=1)`. The rail says the
       trigger matched and that the pane reported no command boundary, so there
       was nothing to attach. It does not send the matched line instead.
-- [ ] Finally, put the trigger set back to what it was — `DELETE FROM kv WHERE
-      key = 'triggers.global';` with Tervin closed — so a later pass is not
-      starting Threads you have forgotten about.
+- [ ] Open **Tasks**. Both triggers are in the Triggers group, each as one
+      sentence — `when output matches /^FAILED \(/ · say so in the notice rail ·
+      start a Thread with the output attached` — and the `Warning` one reads
+      `start a Thread (not started: no output attached)`, which is the same phrase
+      Settings → Triggers puts on its own row. The two screens share one function;
+      if they disagree, one of them is lying and this is where you find out.
+- [ ] The `Test failure` row says **Last matched** with a time, and the `Warning`
+      row says the same. Both times are this window's — quit Tervin, reopen it,
+      and both rows go back to *Has not matched since this window opened*. That is
+      the honest reading: nothing on disk records when a trigger fired, so a time
+      that survived a restart would be invented.
+- [ ] Add a third trigger in **Settings → Triggers** whose action is *run a
+      command*, with a command your rules hold — `rm -rf build` in a project
+      directory is the ordinary one — and make a pane print a line it matches.
+      When the approval sheet appears, **do not answer it**, and open Tasks: that
+      trigger's row says `waiting`, and it keeps saying it. There is no control on
+      the row that answers the question; the sheet is the only thing that decides
+      a permission, and a trigger does not escalate itself. Answer **Deny** and
+      the row goes back to `in force` with nothing typed into the pane.
 
 ## 4h. A trigger the repository brought with it
 
@@ -2129,6 +2180,63 @@ announced by the real host, arriving over the real event. That is this section.
 - [ ] Quit and reopen. The Deck lists this launch's walk and not the last one's. Tasks
       are a record of the running session; the durable half of what Tervin did is in
       the Blocks and the event stream.
+- [ ] ⌘6 opens **Tasks**, and the same walk is on it — the same state word, the same
+      count, the same reason on a failure. Press **Rebuild the file index**: a second
+      row appears `running` and finishes on its own. The two surfaces are one model; a
+      disagreement between them is the Deck being right and Tasks being wrong.
+
+## 6c. The Debug log, while you are scrolled up
+
+⌘5. `debug.log.dom.test.tsx` drives both producers through the real subscriptions and
+reads the rendered rows, so what is on screen is covered — including that neither an
+arriving line nor a filter change moves `scrollTop`. What jsdom cannot answer is anything
+about layout: it performs none, so `scrollHeight` and `clientHeight` are zero there and
+that test writes both onto the element by hand. It therefore proves the surface does not
+move a held view; it cannot prove the numbers it reasons from are the browser's. That
+half, and the wheel, are this section.
+
+- [ ] Fill the log — start a Thread and let it run a few commands, then close a pane or
+      two — until it scrolls. At the bottom, new lines arrive and the view follows them.
+- [ ] Scroll up two or three lines and leave it there while more arrive. **The view does
+      not move.** A strip appears over the last line saying how many lines are below,
+      and the number climbs.
+- [ ] Press **Jump to bottom**. The view goes to the newest line, the strip goes with
+      it, and following resumes.
+- [ ] Press **error** in the filter row while scrolled up. Every severity and every
+      source that has spoken is a word on that row with its own pressed state — no
+      dropdown, and a source that has produced nothing is not there. The count reads
+      `N lines · M hidden by filter` with both numbers true, the strip's count starts
+      again from the filtered list rather than carrying the old one, and the view stays
+      where you left it. Press **error** again to clear it.
+- [ ] Type into **Match**. The field keeps up with the typing and the list redraws once
+      you stop, not once per key. Under the light chrome the row's words and the field
+      are all drawn on the dark well — a light box down there is a chrome colour that
+      escaped.
+
+## 6d. The diagnostics dock, and the band it shares with Review
+
+*`debug.diagnostics.dom.test.tsx` drives the whole route above the IPC boundary — the
+listing, the read, the grouping, the two paths and zone 4's subject — against a fixture
+that is `block_engine::parse::extract`'s own output. What it cannot answer is layout:
+jsdom resolves no `var()` and lays nothing out, so the band's height is asserted against
+`--review-dock-h` in the stylesheet and never on a screen. That, and whether 172px is
+actually enough, are this section.*
+
+- [ ] In `~/tervin-testbed`, break a file and run the project's type checker or compiler
+      so the command fails with several errors and at least one warning. ⌘5.
+- [ ] The dock is below the well. Groups read `N errors`, `N warnings`, and the count in
+      each header is the number of rows under it — open each one and count.
+- [ ] Only the highest severity present is open. Press a collapsed group: it opens and
+      the other closes. **Four rows and part of a fifth are visible**, which is the same
+      band Review docks its changed-file list in — put Review in narrow mode (⌘4 in a
+      window under 1000px wide) and confirm the two bands are the same height.
+- [ ] A path narrower than its column loses **leading directories, never the file name**.
+- [ ] Click a path that exists. Review opens with that file selected. Now find a
+      diagnostic naming a file that is not on disk — a generated path, or delete the file
+      and re-run — and confirm it is **drawn as text with no route**, not as a control
+      that fails.
+- [ ] Run something that prints a port (`python3 -m http.server 8123`, then ⌃C). The strip
+      reads `ports 8123`, and its tooltip says Tervin has not asked what is listening.
 
 ## 7. Model and effort
 
@@ -3829,7 +3937,7 @@ this.** `wdio.conf.ts` builds a throwaway `HOME` and seeds a workspace into it, 
 the opposite of what these boxes need: they are about the product with *nothing* in it, and
 the run's first act is to put something there. `tests/e2e/fixture.ts` writes
 `('onboarding', 'skipped')` into the seeded database, so the first screen is never drawn
-and nobody presses **Skip setup**. Nothing in the lane walks the five surfaces empty or
+and nobody presses **Skip setup**. Nothing in the lane walks the seven surfaces empty or
 renames `~/.ssh/config` aside either. The one place the lanes touch is the type floor —
 `no_text_in_the_chrome_renders_below_the_floor` reads the sentences a full workspace draws,
 not the ones an empty state does.
@@ -3841,10 +3949,12 @@ not the ones an empty state does.
       the chord in it is the one your keymap actually holds — rebind New pane in
       Settings → Keyboard, close every pane again, and confirm the sentence moved with
       it.
-- [ ] Walk ⌘1 to ⌘5 on the empty profile. Every one of the five surfaces says what would
+- [ ] Walk ⌘1 to ⌘7 on the empty profile. Every one of the seven surfaces says what would
       appear on it and how to make it appear, and **no two of them are the same sentence
       about the same thing**. History is the one worth looking at twice: its list and its
-      summary are both empty, and only the list offers a way in.
+      summary are both empty, and only the list offers a way in. Debug and Tasks are the
+      two that are new: the log says what fills it and Tasks names the one walk you can
+      ask for, and neither draws a filter or a column over a model that is not there.
 - [ ] ⌘R, ⌘J and ⇧⌘H on the empty profile — command history, the directory picker, paste
       history. Each says what fills it and offers **Esc**, which is the way back to the
       pane rather than a way to open one. Judge whether that reads as useful or as a

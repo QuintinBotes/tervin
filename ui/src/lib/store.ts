@@ -70,14 +70,42 @@ import {
 // The direction is one-way and stays that way: `threadstate` imports `api` and nothing
 // else, so the store may read it and it may never read the store.
 import { deckGroup } from "./threadstate";
+// `logfeed` follows the same rule, and the bound is its constant rather than one of this
+// file's: the ring and the reason it is bounded belong together.
+import { appendLogLine, type LogLine } from "./logfeed";
 // Types only, and it has to stay that way: `steprunner` reads this store to answer a
 // question and to report a run's progress, so a value imported from it here would be a
 // cycle at runtime. `import type` is erased before the bundler sees it, and the two
 // shapes below are the vocabulary the two modules have to agree on.
 import type { ApprovalAnswer, StepRun } from "./steprunner";
+// Values, and that is safe where the line above is not: `runrecord` imports nothing at
+// runtime, so this is a leaf rather than the other half of a cycle.
+import {
+  lastRunOf,
+  originKey,
+  runRecordsFromStored,
+  withRunRecord,
+  type LastRun,
+} from "./runrecord";
 
-/** The surfaces the top bar switches between. */
-export type Surface = "terminal" | "plan" | "agents" | "review" | "history";
+/**
+ * The surfaces the top bar switches between, in the order it shows them.
+ *
+ * Seven, in the v3 build's order. History stays last for the reason `App.tsx`'s
+ * `SURFACES` writes beside it — it is the one you go to deliberately rather than watch
+ * — so Debug and Tasks went in before it rather than after, and `⌘5` and `⌘6` are what
+ * moved. Nothing keys on the number: the actions are `surface.debug` and `surface.tasks`
+ * and `keymap.ts` binds ids, which is what lets a user who has already rebound History
+ * keep their chord while the default moves.
+ */
+export type Surface =
+  | "terminal"
+  | "plan"
+  | "agents"
+  | "review"
+  | "debug"
+  | "tasks"
+  | "history";
 
 /**
  * A layout mode: a surface, and what zone 4 does on it.
@@ -116,11 +144,12 @@ export interface LayoutMode {
 /**
  * The modes that exist, in the order the palette offers them before anything is typed.
  *
- * **Debug Bench, the fourth mode Paper Chrome names, is not here.** It is Terminal with a
- * log tab and a diagnostics dock, and both belong to spec 21 (21.2 and 21.3). Built today
- * it would be Terminal First under a second name — a row promising a bench and delivering
- * the terminal, which is the fake parity this spec exists to remove. The row arrives with
- * the dock.
+ * **Debug Bench arrived with the dock, which is what its absence was waiting for.** It is
+ * Terminal with a log tab and a diagnostics dock; until spec 21.3 built the second half
+ * the row could only have been `terminal` with the inspector closed, which is Terminal
+ * First under a second name — a row promising a bench and delivering the terminal. Now it
+ * names the Debug surface, where the log tab and the dock both are, and the inspector is
+ * open because that is where a selected diagnostic's Thread is read.
  */
 export const LAYOUT_MODES: LayoutMode[] = [
   {
@@ -145,6 +174,16 @@ export const LAYOUT_MODES: LayoutMode[] = [
     surface: "review",
     inspector: true,
     hint: "Review, inspector open",
+  },
+  {
+    id: "debug-bench",
+    label: "Debug Bench",
+    surface: "debug",
+    inspector: true,
+    // The inspector is not decoration here: selecting a diagnostic moves zone 4's
+    // subject to the Thread whose Block produced it, which is how spec 21.3 meets the
+    // "selected Thread context" requirement without a sixth zone.
+    hint: "Debug, inspector open",
   },
 ];
 
@@ -540,6 +579,48 @@ export interface FinishedBlock {
 }
 
 /**
+ * What one Block's output parsed into, read back for the diagnostics dock.
+ *
+ * Everything here was produced by `block-engine`'s parser when the command finished and
+ * is copied across unchanged. Nothing in this shape is derived a second time: a dock that
+ * re-decided what counted as an error would be a second opinion about a Block the row
+ * itself already carries an answer for.
+ */
+export interface BlockDiagnostics {
+  blockId: string;
+  /** The command that produced them, so a row can say where it came from. */
+  command: string;
+  /** The Thread that ran it, or `null` for a command typed in a pane. */
+  threadId: string | null;
+  /** The parser's diagnostics, in the order it emitted them. */
+  diagnostics: api.ParsedDiagnostic[];
+  /**
+   * The paths this Block's output named that the parser found on disk.
+   *
+   * A set rather than the whole `parsed.paths` list, because the only question the dock
+   * asks of it is whether a diagnostic's path has somewhere to go. Absence means *not
+   * observed*, never "not there": the parser stops stat'ing after 200 checks per Block
+   * and records the rest as `false`, so a route offered on anything but a positive
+   * observation would be Tervin claiming to know a file exists.
+   */
+  onDisk: string[];
+  /** Ports named in the output, as `BlockSummary` already reports them. */
+  ports: number[];
+}
+
+/**
+ * How many Blocks the diagnostics dock reads the bodies of.
+ *
+ * Each one is an IPC round trip that answers with a whole Block — its inline output
+ * included — and the list it walks is `blocksQuery`'s, which returns up to 300 rows. So
+ * the bound is on what a person can read rather than on what the query happened to
+ * return: twelve failing commands is more than an edit-build-test loop revisits, and it
+ * is already three screens of a dock 172px tall. Past it the dock says how many Blocks
+ * it read, so the cut is on screen rather than silent.
+ */
+export const MAX_DIAGNOSTIC_BLOCKS = 12;
+
+/**
  * A program's OSC 52 clipboard write, waiting on an answer.
  *
  * Held as its own list rather than as a notice, because a notice is a sentence and this
@@ -721,20 +802,6 @@ export interface TabClose {
 }
 
 /**
- * Which of first run's three steps is on screen, as spec 19.1 designs them.
- *
- * A number rather than a name because the flow is linear and the step's identity *is*
- * its position: "Where do you work today?", "Here is what Tervin found", "How much do
- * you want to see?". A component that has to say "step 2 of 3" out loud — and this one
- * does, because a flow with no visible end is one people leave — cannot do it from a
- * union of words without a second table mapping them back to positions.
- */
-export type OnboardingStep = 1 | 2 | 3;
-
-/** The last step, so the flow's length is written once and counted from there. */
-export const ONBOARDING_STEPS = 3;
-
-/**
  * What the machine survey has said so far.
  *
  * Four states rather than a survey and a boolean, because the two that would otherwise
@@ -742,6 +809,10 @@ export const ONBOARDING_STEPS = 3;
  * survey that came back with nothing found are both "no fields", and only one of them
  * is an observation. `failed` carries the host's own sentence, which is the only thing
  * on screen that can distinguish either of them from a backend that did not answer.
+ *
+ * Three of first run's four rows are built out of this, so the four states are also
+ * four different state words on those rows: a row whose survey has not come back says
+ * it is reading rather than claiming the thing it is about is absent.
  */
 export type SurveyState =
   | { state: "unread" }
@@ -1346,6 +1417,30 @@ export function approvalSheetOpen(state: WorkspaceState): boolean {
 }
 
 /**
+ * Whether the first-run dialog may be drawn.
+ *
+ * **Onboarding is never on screen while a request is waiting to be answered.** It is
+ * the highest overlay in the product, so a dialog raised over a sheet would hide a
+ * question the app is blocked on — the worst version of Tervin doing something and not
+ * saying so, and the one thing spec 21.7 asks be asserted rather than assumed.
+ *
+ * `approvalSheetOpen` is the derivation and not `pendingApprovals.length`, because it
+ * is the one that says whether a *sheet* is drawn: a request the user deliberately
+ * moved into the inspector has already been seen, and it is answered in a column this
+ * dialog is not covering.
+ *
+ * Yielded rather than closed, which is the whole reason this is derived. Closing would
+ * have to either record the profile's one first run as spent — over a question the user
+ * never asked for — or drop the flow with no row written and no way back except a
+ * button in Settings they have not found yet. So `onboardingOpen` stays true, the
+ * dialog steps aside for as long as the request is up, and it is back the moment the
+ * request is answered.
+ */
+export function onboardingVisible(state: WorkspaceState): boolean {
+  return state.onboardingOpen && !approvalSheetOpen(state);
+}
+
+/**
  * Whether anything is layered over the workspace.
  *
  * The terminal must not hold keyboard focus while it is. A pane holding focus
@@ -1367,9 +1462,13 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.workspaceDirOpen ||
     // First run. It has to be here for the ordinary reason and for one of its own: it
     // is the one overlay that can be on screen before the user has done anything at
-    // all, so the pane behind it is at a fresh prompt — and step 3's three buttons are
-    // answered with Return, which that prompt would otherwise take as a command.
-    state.onboardingStep !== null ||
+    // all, so the pane behind it is at a fresh prompt — and its controls are answered
+    // with Return, which that prompt would otherwise take as a command.
+    //
+    // Asked through `onboardingVisible` rather than the flag: while the dialog has
+    // stepped aside for an approval sheet it is drawing nothing, and the sheet below
+    // is what holds the keyboard for both of them.
+    onboardingVisible(state) ||
     // The panel that submits command lines into a pane. It has to be here for the
     // ordinary reason and for one of its own: Return in a fill field would otherwise
     // reach the shell under it, which is the pane the sequence is about to be typed at.
@@ -1518,36 +1617,53 @@ interface WorkspaceState {
    */
   workspaceDirOpen: boolean;
   /**
-   * Which step of first run is on screen, or null when the flow is not up.
+   * Whether first run is up: one dialog with four rows, per spec 21.7.
+   *
+   * A boolean and not a step, because there is no order. Installing the shell hook and
+   * choosing a project do not block each other, and a wizard forced somebody who wanted
+   * one of the four through all of them — so the four rows are independent and the
+   * dialog's `n of 4 done` is counted off them at render rather than tracked here.
    *
    * An overlay rather than a sixth surface, and for the argument the five zones already
    * make about universal search: it is something you do over the workspace and leave,
    * and it puts you back where you were. A surface would also make it a place you can
    * navigate *to*, which is the opposite of what a first-run flow is.
    *
-   * In `overlayOpen` below like the rest, and this one has to be: step 3 is a row of
-   * buttons answered with Return, and a pane still holding the keyboard would run
-   * whatever is on its command line instead of choosing a disclosure level.
+   * Read through {@link onboardingVisible} by everything that draws or guards it — the
+   * flag says the flow is up, that function says whether it is on screen.
    */
-  onboardingStep: OnboardingStep | null;
+  onboardingOpen: boolean;
   /**
-   * What the machine survey found, for step 2. See {@link SurveyState}.
+   * What the machine survey found. See {@link SurveyState}.
    *
    * Held here rather than in the component so that leaving the flow and re-entering it
    * from Settings does not re-run a survey that spawns a subprocess per agent adapter.
    */
   onboardingSurvey: SurveyState;
   /**
-   * What applying did, or `null` while step 2 is still a list of offers.
+   * Offer ids the user has unticked in the import row, by {@link Offer.id}.
    *
-   * The presence of this list is what the flow reads as "Continue has been pressed":
-   * step 2 draws the checklist while it is null and the summary once it is not, so a
-   * user who goes back cannot apply the same items a second time by pressing the same
-   * button again. An empty list is a real answer — everything was unticked — and says
-   * so on screen rather than reading as nothing having happened.
+   * What was *refused* rather than what was accepted, because everything found is
+   * offered ticked and a set of acceptances would have to be seeded when the survey
+   * arrives — one render after the state exists.
+   *
+   * Here rather than in the component for one reason, and it is a correctness one: the
+   * dialog unmounts whenever it steps aside for an approval sheet, and a refusal that
+   * died with the component would come back ticked. Silently re-accepting something
+   * somebody refused is the worst failure this row has available to it.
+   */
+  onboardingDeclined: string[];
+  /**
+   * What applying did, or `null` while the fourth row is still a list of offers.
+   *
+   * The presence of this list is what the row reads as "Apply has been pressed": it
+   * draws the checklist while it is null and the summary once it is not, so the same
+   * items cannot be applied twice by pressing the same button again. An empty list is a
+   * real answer — everything was unticked — and says so on screen rather than reading
+   * as nothing having happened.
    */
   onboardingApplied: api.AppliedItem[] | null;
-  /** True between pressing Continue and the last write coming back. */
+  /** True between pressing Apply and the last write coming back. */
   onboardingApplying: boolean;
   /**
    * Why applying did not happen at all, when the host refused the call outright.
@@ -1738,6 +1854,16 @@ interface WorkspaceState {
   blocks: api.BlockSummary[];
   blockFilter: api.BlockFilter;
   /**
+   * What a Block's output parsed into, keyed by Block id, for the Blocks that reported
+   * something. Filled by {@link readBlockDiagnostics} and never evicted while the window
+   * lives — a Block is finished, so what it parsed into cannot change under the cache.
+   *
+   * A distillation of `api.Block` rather than the row itself: a full Block carries its
+   * inline output, and holding a handful of those would put hundreds of kilobytes of
+   * terminal text into React state, which is the one thing this store exists not to do.
+   */
+  blockDiagnostics: Record<string, BlockDiagnostics>;
+  /**
    * Commands still running, keyed by Block id.
    *
    * Separate from `blocks` rather than merged into it, because the two have different
@@ -1898,13 +2024,26 @@ interface WorkspaceState {
    * never per frame, and never per byte of output. What a step *printed* is the
    * pane's, and afterwards the Block's; this is only the sequence's own progress.
    *
-   * **Exactly two surfaces start one**, and both are `.tervin/`: the Workflows review
-   * screen and a notebook cell. One slot rather than a map is why both of them refuse a
-   * second run while one is in flight, naming the run in the way — with a map, two
-   * sequences would report here at once and every sentence about either would be about
-   * whichever reported last.
+   * **Exactly three surfaces start one**, and all three are `.tervin/`: the Workflows
+   * review screen, a notebook cell, and the Tasks surface's step detail. One slot rather
+   * than a map is why all of them refuse a second run while one is in flight, naming the
+   * run in the way — with a map, two sequences would report here at once and every
+   * sentence about either would be about whichever reported last.
    */
   stepRun: StepRun | null;
+
+  /**
+   * How each `.tervin/` sequence last went, keyed by `originKey`.
+   *
+   * The durable half of {@link stepRun}, which holds one run and forgets it the moment
+   * the next one starts. Spec 21.4's list row needs the outcome of the *last* run beside
+   * a name it has not run today, and this is the only thing that has it.
+   *
+   * A sequence absent from this table has not been run from Tervin. That is a narrower
+   * claim than "has never run", and `describeLastRun` says the narrow one — see
+   * `runrecord.ts`.
+   */
+  workflowRuns: Record<string, LastRun>;
 
   /**
    * A handoff briefing waiting to be sent, if one was prepared.
@@ -1925,6 +2064,69 @@ interface WorkspaceState {
   connections: api.Connections | null;
 
   notices: string[];
+
+  /**
+   * When each trigger last matched, by trigger id, in epoch milliseconds.
+   *
+   * **This window's record and nothing older.** Nothing on disk has it: `trigger.rs`
+   * counts `fired_in_window` to hold a flood of matches down to a thousand a second per
+   * pane and keeps no timestamp at all, so there is no stored "last fired" to read. The
+   * renderer does see every match, so this is what it saw — and the Tasks surface says
+   * "in this window" in as many words rather than drawing a time that looks like it
+   * survived a restart.
+   *
+   * Written through `recordTriggerFire`, which is what keeps a trigger matching every
+   * line of a build from being a store write — and a workspace re-render — per line.
+   * Never persisted: a record of when something happened in a window that has closed is
+   * not the same claim, and this one is small enough that inventing the larger claim to
+   * carry it would be the tail wagging the dog.
+   */
+  triggerFires: Record<string, number>;
+
+  /**
+   * What this window has seen happen, oldest first, for the Debug surface's log tab.
+   *
+   * Not a second copy of anything: an event is appended to its Thread, a pane exit is
+   * one grey line in an xterm buffer, and neither is anywhere a reader can put the two
+   * beside each other. This is that one place, and it is the only state here that is
+   * written by two subscriptions in two different files — `thread://event` in `App.tsx`
+   * and `pane://exited` in `TerminalPane`, which is where the backend's pane id can be
+   * matched.
+   *
+   * Bounded by `MAX_LOG_LINES`, which is safe here in a way the tasks mirror's bound is
+   * not free: the events are on disk and their raw payloads are still reachable by
+   * pointer, so an evicted line costs a position in a list rather than a fact. Not
+   * persisted, and not restored — it describes this run of this window.
+   */
+  logLines: LogLine[];
+
+  /**
+   * How many lines have ever been appended, which is not `logLines.length`.
+   *
+   * The ring evicts as it appends, so from the two-thousandth line onwards the array's
+   * length is a constant and stops being a signal that anything happened. The Debug log
+   * needs one: it re-pins a reader who is at the live end and counts what arrived while
+   * they were held above it, and both of those went silent at saturation — the newest
+   * lines landed below the viewport with no strip offering a way back. Monotonic and
+   * never reset, so it is a clock rather than a measurement of the ring.
+   */
+  logAppended: number;
+
+  /**
+   * Error lines that have arrived since Debug was last on screen.
+   *
+   * The nav badge, and nothing else reads it. A count rather than an index into
+   * {@link logLines}, because that ring evicts its oldest line and an index into it
+   * would start pointing at the wrong place after the two-thousandth line — the badge
+   * would then either miss errors or re-report them, and both are the interface being
+   * wrong about a number nobody can check.
+   *
+   * Incremented in `noteLogLine` only while Debug is *not* the surface, so it counts
+   * what happened while the reader was somewhere else rather than what is already in
+   * front of them, and cleared in `setSurface` on arrival — the same door the bell and
+   * the finished-Block markers are answered at.
+   */
+  unseenLogErrors: number;
 
   /**
    * Notices the user has already dismissed, so the backend's list cannot re-deliver one.
@@ -2053,7 +2255,7 @@ interface WorkspaceActions {
   setConnections: (open: boolean) => void;
   setSavedCommands: (open: boolean) => void;
   /**
-   * Open first run at step 1, from Settings or from startup.
+   * Open first run, from Settings, from the palette or from startup.
    *
    * Nothing is read here and nothing is written: this only puts the flow on screen.
    * `openOnboardingIfUnseen` is the one that decides whether a profile has been through
@@ -2062,8 +2264,12 @@ interface WorkspaceActions {
    * would be a control that does nothing.
    */
   beginOnboarding: () => void;
-  /** Move between the three steps. Nothing is applied by moving. */
-  setOnboardingStep: (step: OnboardingStep) => void;
+  /**
+   * Tick or untick one offer in the import row. Neither writes anything.
+   *
+   * The refusal outlives the component; see {@link WorkspaceState.onboardingDeclined}.
+   */
+  setOnboardingOffer: (id: string, accept: boolean) => void;
   /**
    * Open first run only on a profile that has demonstrably never seen it.
    *
@@ -2071,7 +2277,7 @@ interface WorkspaceActions {
    * could not be read", and only the first is evidence of a first launch. A read that
    * threw says nothing about the profile — the database may be locked, the host may not
    * have finished starting — and treating that silence as a fresh profile would put a
-   * three-step flow over the workspace of somebody who has used Tervin for a year.
+   * setup dialog over the workspace of somebody who has used Tervin for a year.
    * `loadAppearance` draws the same line about the system appearance, which is recorded
    * as `"unreadable"` rather than assumed to be dark.
    *
@@ -2082,11 +2288,11 @@ interface WorkspaceActions {
    */
   openOnboardingIfUnseen: () => Promise<void>;
   /**
-   * Ask the host what is on this machine, for step 2.
+   * Ask the host what is on this machine — three of the four rows are built from it.
    *
    * The only slow thing in the flow — `onboarding_survey` spawns a probe per agent
-   * adapter — which is why the state it writes has a `running` member and why step 2
-   * says so on screen. See {@link SurveyState}.
+   * adapter — which is why the state it writes has a `running` member and why the
+   * dialog says so on screen while it runs. See {@link SurveyState}.
    */
   runOnboardingSurvey: () => Promise<void>;
   /**
@@ -2106,12 +2312,13 @@ interface WorkspaceActions {
   /**
    * Leave first run without finishing it, and do not offer it again.
    *
-   * Called by `overlay.close` on every Escape, so it returns immediately when the flow
-   * is not up: a keystroke that dismissed a palette must not write a settings row about
-   * a screen that was not on the screen.
+   * Called by `overlay.close` on every Escape, so it returns immediately when the
+   * dialog is not *drawn*: a keystroke that dismissed a palette must not write a
+   * settings row about a screen that was not on the screen, and neither must one
+   * aimed at an approval sheet the dialog has stepped aside for.
    */
   dismissOnboarding: () => void;
-  /** Leave first run at the end of step 3. Same row, different word in it. */
+  /** Leave first run by its own control. Same row, different word in it. */
   completeOnboarding: () => void;
   setWorkspaceDirOpen: (open: boolean) => void;
   /**
@@ -2475,6 +2682,27 @@ interface WorkspaceActions {
   refreshGit: () => Promise<void>;
   refreshBlocks: (filter?: api.BlockFilter) => Promise<void>;
   /**
+   * Read the parsed diagnostics of the listed Blocks that reported any.
+   *
+   * One round trip per Block and one whole Block body across the boundary, so it is
+   * bounded twice: to the summaries whose `error_count + warning_count` is above zero,
+   * and to {@link MAX_DIAGNOSTIC_BLOCKS} of those. `blocksQuery` answers with up to 300
+   * summaries, and a walk of the list would be 300 calls to draw a band 172px tall.
+   *
+   * Cached by Block id and never re-fetched: a Block is a finished command, so what its
+   * output parsed into is fixed. Failures are dropped rather than announced — this runs
+   * when a surface opens rather than when a control is pressed, and a notice rail filling
+   * up because the dock could not read a row would be the app shouting about something
+   * nobody asked for. What the reader sees instead is the dock's own count.
+   *
+   * `summaries` is the scope to read, and it is a parameter rather than `blocks` because
+   * that array belongs to History: it is one shared query result and History is its only
+   * filter writer, so a caller that let this default would be reading whatever filter was
+   * last set over there. The *cache* is rightly shared — it is keyed by Block id and a
+   * Block is a finished command — and only the scope is the caller's.
+   */
+  readBlockDiagnostics: (summaries: api.BlockSummary[]) => Promise<void>;
+  /**
    * A command started in a pane.
    *
    * `paneId` is the store's, not the backend's: the two are different strings, and only
@@ -2789,6 +3017,26 @@ interface WorkspaceActions {
 
   pushNotice: (message: string) => void;
   /**
+   * Record one line in the log feed.
+   *
+   * Takes a finished {@link LogLine} rather than an event, so classification stays in
+   * `logfeed` where it is tested against the shapes it classifies, and every call site
+   * is one line. Deliberately not de-duplicated the way `pushNotice` is: two identical
+   * lines are two things that happened, and a log that collapsed them would be hiding
+   * the repetition someone opened it to find.
+   */
+  noteLogLine: (line: LogLine) => void;
+  /**
+   * Record that a trigger matched, at the time it did.
+   *
+   * Takes an id and a clock reading rather than a `TriggerFired`, so nothing about the
+   * matched line can reach the store through here: a surface drawing {@link
+   * triggerFires} draws a time, and a payload it could read the text out of is a payload
+   * somebody will eventually read the text out of. The rate this may be called at is
+   * `recordTriggerFire`'s to decide — see the field.
+   */
+  noteTriggerFired: (triggerId: string, at: number) => void;
+  /**
    * Load a prepared handoff into the composer.
    *
    * Loaded rather than sent: the user picks who receives it, and sees exactly what is
@@ -2854,6 +3102,29 @@ const DIFF_SIDE_BY_SIDE_KEY = "diffSideBySide";
  * turn on because a stored row happened to be non-empty.
  */
 const INSPECTOR_OPEN_KEY = "inspectorOpen";
+
+/**
+ * Settings key holding how each `.tervin/` sequence last went when Tervin ran it.
+ *
+ * JSON, keyed by {@link originKey}, and it is a record of Tervin's own runs rather than
+ * a history of the workflow: a release run by hand at a prompt leaves nothing here, and
+ * the Tasks surface says "never run from Tervin" instead of implying it never ran.
+ */
+const WORKFLOW_RUNS_KEY = "workflowRuns";
+
+/**
+ * How many run records are kept.
+ *
+ * One row per sequence per project, so this is not a bound on how often anything runs —
+ * a run replaces its own row. What it bounds is how many *distinct* files accumulate
+ * over the life of an install, and the number that matters is the projects a person
+ * moves between: sixty-four is a couple of dozen repositories with a handful of
+ * workflows each, which is well past where anyone is still going back to a last-run
+ * time. The oldest end goes first, because a record's only reader is someone deciding
+ * whether to run that sequence again, and nobody decides that about a repository they
+ * have not opened in a year.
+ */
+const MAX_WORKFLOW_RUN_RECORDS = 64;
 
 /**
  * What `⌘B` and a layout mode both say when the window cannot hold zone 4.
@@ -3207,11 +3478,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   connectionsOpen: false,
   savedCommandsOpen: false,
   workspaceDirOpen: false,
-  // Null, not 1, and startup does not change that until it has read the settings row.
-  // A flow that opened optimistically and closed again once the row came back would put
-  // three steps in front of every returning user for the length of one SQLite read.
-  onboardingStep: null,
+  // False, and startup does not change that until it has read the settings row. A flow
+  // that opened optimistically and closed again once the row came back would put a
+  // setup dialog in front of every returning user for the length of one SQLite read.
+  onboardingOpen: false,
   onboardingSurvey: { state: "unread" },
+  onboardingDeclined: [],
   onboardingApplied: null,
   onboardingApplying: false,
   onboardingApplyError: null,
@@ -3245,6 +3517,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   gitStatus: null,
   blocks: [],
   blockFilter: { limit: 200 },
+  blockDiagnostics: {},
   runningBlocks: {},
   finishedBlocks: {},
   clipboardRequests: [],
@@ -3272,10 +3545,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   deferredApprovalId: null,
   lastApprovalAnswer: null,
   stepRun: null,
+  workflowRuns: {},
   pendingHandoff: null,
   stagedAttachments: [],
   connections: null,
   notices: [],
+  triggerFires: {},
+  logLines: [],
+  logAppended: 0,
+  unseenLogErrors: 0,
   dismissedNotices: [],
 
   // ---------------------------------------------------------------- layout
@@ -3294,6 +3572,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         surface,
         panes: withoutBell(s.panes, shown),
         finishedBlocks: withoutFinished(s.finishedBlocks, shown),
+        // Arriving at Debug is what answers its badge, for the same reason arriving at
+        // the panes answers theirs: the marker exists because the lines could not be
+        // seen, and now they can. Cleared on arrival rather than on scroll — a count of
+        // errors you have not read to the bottom of would need a record of where you
+        // read to, and there is no such record and no honest way to guess one.
+        unseenLogErrors: surface === "debug" ? 0 : s.unseenLogErrors,
       };
     }),
 
@@ -3395,12 +3679,28 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setSavedCommands: (savedCommandsOpen) => set({ savedCommandsOpen }),
   setWorkspaceDirOpen: (workspaceDirOpen) => set({ workspaceDirOpen }),
 
-  // The summary is cleared, so a second run is a screen of offers again rather than a
+  // The summary is cleared, so a second run is a list of offers again rather than a
   // report of what a previous run did. The survey is deliberately *not* re-read here:
-  // it spawns a subprocess per agent adapter, and step 2 asks for it when it needs it.
+  // it spawns a subprocess per agent adapter, and the dialog asks for it on open when
+  // it has never been read.
   beginOnboarding: () =>
-    set({ onboardingStep: 1, onboardingApplied: null, onboardingApplyError: null }),
-  setOnboardingStep: (onboardingStep) => set({ onboardingStep }),
+    set({
+      onboardingOpen: true,
+      onboardingApplied: null,
+      onboardingApplyError: null,
+      // A second run is a fresh list of offers, so it is also a fresh set of answers
+      // about them: a box unticked last time is not an answer about this time's survey.
+      onboardingDeclined: [],
+    }),
+
+  setOnboardingOffer: (id, accept) =>
+    set((state) => ({
+      onboardingDeclined: accept
+        ? state.onboardingDeclined.filter((declined) => declined !== id)
+        : state.onboardingDeclined.includes(id)
+          ? state.onboardingDeclined
+          : [...state.onboardingDeclined, id],
+    })),
 
   openOnboardingIfUnseen: async () => {
     let stored: string | null;
@@ -3424,7 +3724,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     try {
       set({ onboardingSurvey: { state: "read", survey: await api.onboardingSurvey() } });
     } catch (e) {
-      // Into the step rather than onto the notice rail, which is the one place in this
+      // Into the dialog rather than onto the notice rail, which is the one place in this
       // file that departs from the pattern. The rail is drawn *under* this overlay, so
       // a sentence pushed there while the flow is up is a sentence nobody can read —
       // and the reader who needs it is looking at the screen that has nothing on it.
@@ -3446,7 +3746,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         folders: selection.folders,
       });
     } catch (e) {
-      // `onboardingApplied` stays null, which leaves step 2 showing the checklist and
+      // `onboardingApplied` stays null, which leaves the row showing the checklist and
       // its button: nothing was applied, so the honest next screen is the one that can
       // try again rather than a summary of an empty list.
       set({ onboardingApplying: false, onboardingApplyError: describeError(e) });
@@ -3509,8 +3809,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   dismissOnboarding: () => {
     // Every Escape in the workspace reaches this. Without the guard, dismissing a
     // command palette would write a row saying first run was skipped.
-    if (get().onboardingStep === null) return;
-    set({ onboardingStep: null });
+    //
+    // Asked through `onboardingVisible` rather than the flag, which is the second guard
+    // on the same one-way write: `overlay.close` already declines while anything else
+    // is layered over the workspace, and this one holds for any future caller — a
+    // dialog that has stepped aside for an approval sheet has not been seen, so nothing
+    // can record it as answered.
+    if (!onboardingVisible(get())) return;
+    set({ onboardingOpen: false });
     // Best-effort like every settings write here. What a refused write costs is that
     // the flow opens once more on the next launch, which is a repeated question rather
     // than a lost setting — and the alternative, blocking the dismissal on a database,
@@ -3519,8 +3825,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   },
 
   completeOnboarding: () => {
-    if (get().onboardingStep === null) return;
-    set({ onboardingStep: null });
+    if (!get().onboardingOpen) return;
+    set({ onboardingOpen: false });
     void api.settingsSet(ONBOARDING_KEY, "completed").catch(() => {});
   },
 
@@ -4557,6 +4863,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         }
       }
 
+      // Row by row inside `runRecordsFromStored`, for the reason the host list above is
+      // checked that way. A record that cannot be read is dropped rather than repaired,
+      // which puts its workflow back to saying it has never been run from Tervin — the
+      // one thing that is still true when the record is unreadable.
+      const runs = await api.settingsGet(WORKFLOW_RUNS_KEY);
+      if (runs) set({ workflowRuns: runRecordsFromStored(JSON.parse(runs)) });
+
       const bindings = await api.settingsGet(KEYBINDINGS_KEY);
       if (bindings) {
         const parsedBindings: unknown = JSON.parse(bindings);
@@ -4683,6 +4996,43 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       set({ blocks: await api.blocksQuery(blockFilter), blockFilter });
     } catch (e) {
       get().pushNotice(describeError(e));
+    }
+  },
+
+  readBlockDiagnostics: async (summaries) => {
+    // Which Blocks reported something, read off the summaries the caller handed in. The
+    // counts are the parser's own and are on every row, so deciding what to ask about
+    // costs nothing and asking about a Block with a clean run costs a round trip.
+    const wanted = summaries
+      .filter((b) => b.error_count + b.warning_count > 0)
+      .filter((b) => !(b.id in get().blockDiagnostics))
+      .slice(0, MAX_DIAGNOSTIC_BLOCKS);
+    if (wanted.length === 0) return;
+
+    // Sequential rather than `Promise.all`. These are SQLite reads on the host's
+    // blocking pool behind a dock the user has just opened, and twelve at once would
+    // contend with the query the surface beside them is making for the thing they are
+    // actually looking at.
+    for (const summary of wanted) {
+      try {
+        const block = await api.blockGet(summary.id);
+        // A row that has been trimmed out from under the listing. Nothing to say: the
+        // summary is stale and the next `refreshBlocks` drops it.
+        if (!block) continue;
+        const read: BlockDiagnostics = {
+          blockId: block.id,
+          command: block.command,
+          threadId: block.thread_id,
+          diagnostics: block.parsed.diagnostics,
+          onDisk: block.parsed.paths.filter((p) => p.exists).map((p) => p.path),
+          ports: block.parsed.ports,
+        };
+        set((s) => ({ blockDiagnostics: { ...s.blockDiagnostics, [read.blockId]: read } }));
+      } catch {
+        // Deliberately silent, per the note on the action: this runs on opening a
+        // surface, and one unreadable row is a gap in a band rather than something the
+        // user did that failed.
+      }
     }
   },
 
@@ -5238,7 +5588,27 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     }
   },
 
-  noteStepRun: (stepRun) => set({ stepRun }),
+  noteStepRun: (stepRun) => {
+    set({ stepRun });
+    // The one place a run is written down, and it is here rather than in whichever
+    // surface started it: a sequence outlives the panel it was started from — that is
+    // the whole reason `describeStepRun` also goes to the notice rail — and a surface
+    // that had been closed would file nothing. `lastRunOf` refuses a run that has not
+    // finished and one with no file behind it, so this needs no condition of its own.
+    const record = stepRun && lastRunOf(stepRun);
+    if (!stepRun?.origin || !record) return;
+    const workflowRuns = withRunRecord(
+      get().workflowRuns,
+      originKey(stepRun.origin),
+      record,
+      MAX_WORKFLOW_RUN_RECORDS,
+    );
+    set({ workflowRuns });
+    // Best-effort and unawaited, as every other settings write here is: the table is
+    // already correct in memory, and a slow write must not hold up the sentence the
+    // surface is about to draw about a run that has just ended.
+    void api.settingsSet(WORKFLOW_RUNS_KEY, JSON.stringify(workflowRuns)).catch(() => {});
+  },
 
   // Switching profile can switch runtime, and the previous runtime's model alias
   // may mean nothing to the new one. Cleared rather than carried, so a stale
@@ -5555,6 +5925,22 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   pushNotice: (message) =>
     set((s) => (s.notices.includes(message) ? {} : { notices: [...s.notices, message] })),
+
+  noteTriggerFired: (triggerId, at) =>
+    set((s) => ({ triggerFires: { ...s.triggerFires, [triggerId]: at } })),
+
+  noteLogLine: (line) =>
+    set((s) => ({
+      logLines: appendLogLine(s.logLines, line),
+      logAppended: s.logAppended + 1,
+      // Counted only while the reader is somewhere else. An error that arrives with
+      // Debug already on screen has been shown, and putting a badge on the surface you
+      // are looking at is the interface telling you about something you can see.
+      unseenLogErrors:
+        line.severity === "error" && s.surface !== "debug"
+          ? s.unseenLogErrors + 1
+          : s.unseenLogErrors,
+    })),
 
   clearNotice: (message) =>
     set((s) =>

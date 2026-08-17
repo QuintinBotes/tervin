@@ -119,6 +119,37 @@ describe("loading bindings at startup", () => {
     expect(moved.reachedTarget).toBe(false);
   });
 
+  it("a_rebound_surface_keeps_its_chord_when_the_default_moves_underneath_it", async () => {
+    // The claim spec 21 rests its keyboard renumbering on, made real rather than argued.
+    // History was `mod+5` until Debug and Tasks went into the nav ahead of it; the
+    // default is now `mod+7`. A user who had already moved History to ⌘9 must keep ⌘9,
+    // and must *not* acquire ⌘7 as well — an override is a replacement, and a merge that
+    // added the new default beside the old override would leave the surface on two
+    // chords, one of which the user never asked for.
+    stored.keybindings = '{"surface.history":"mod+9"}';
+
+    await mountApp();
+    expect(useWorkspace.getState().keybindings).toEqual({ "surface.history": "mod+9" });
+
+    const rebound = pressKey(document.body, "9", { meta: true });
+    expect(useWorkspace.getState().surface).toBe("history");
+    expect(rebound.reachedTarget).toBe(false);
+
+    // Back to a surface that is not History, so the next press has somewhere to move
+    // from and cannot pass by having changed nothing.
+    act(() => {
+      useWorkspace.getState().setSurface("terminal");
+    });
+
+    const movedDefault = pressKey(document.body, "7", { meta: true });
+    expect(
+      useWorkspace.getState().surface,
+      "the new default reached History as well as the user's own chord",
+    ).toBe("terminal");
+    // And the keystroke went to the program, because nothing in the keymap claims it.
+    expect(movedDefault.reachedTarget).toBe(true);
+  });
+
   it("a_stored_value_that_is_not_a_chord_is_left_out_rather_than_handed_to_the_parser", async () => {
     // This file can be edited by hand, and an older build could have written a shape
     // this one does not read. A number reaching `parseChord` comes back null and sits

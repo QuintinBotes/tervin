@@ -220,6 +220,12 @@ export function Workflows() {
         paneId,
         cwd: s.panes[paneId]?.cwd ?? null,
         steps: plan.steps.map((step) => ({ name: step.name, command: step.command })),
+        // What makes the run recordable, and it has to be here as well as on the Tasks
+        // surface: both screens list the same files, and a workflow with an unfilled hole
+        // can only be run from this panel. Without it `describeLastRun` would draw "Never
+        // run from Tervin" against a file this panel had just run — see `runrecord.ts` on
+        // why the root has to travel with a path that is relative to `.tervin/`.
+        origin: list ? { root: list.project_root, path: plan.path } : null,
       },
       livePorts(stepPaneAccess),
     );

@@ -43,7 +43,7 @@ function baseCss(): string {
  * Every section, by the id its nav button is found under.
  *
  * Written out rather than derived from the component, so adding a section is a
- * deliberate edit here: the two-chrome comparison below is "these nine and nothing
+ * deliberate edit here: the two-chrome comparison below is "these eleven and nothing
  * else", and a list that grew itself would absorb a surface nobody had looked at.
  */
 const SECTIONS = [
@@ -52,6 +52,8 @@ const SECTIONS = [
   "shell",
   "terminals",
   "agents",
+  "bridge",
+  "hosts",
   "triggers",
   "rules",
   "macos",
@@ -170,7 +172,7 @@ describe("the section rail", () => {
     expect(nav("about").getAttribute("aria-selected")).toBe("true");
     expect(nav("appearance").getAttribute("aria-selected")).toBe("false");
 
-    // Exactly one at a time, across all nine.
+    // Exactly one at a time, across all eleven.
     const selected = SECTIONS.filter(
       (id) => nav(id).getAttribute("aria-selected") === "true",
     );

@@ -118,8 +118,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "search.open", label: "Find in terminal", keys: "mod+f", when: "global" },
   // ⇧⌘F, which is how every editor with two kinds of search spells the wider one: ⌘F
   // above searches the buffer in front of you and this searches everything that was
-  // stored. Unclaimed by the other forty-eight bindings — ⌘K is the palette, ⌘1-5 are the
-  // surfaces — and by macOS, which puts nothing on the shifted pair.
+  // stored. Unclaimed by the other bindings — ⌘K is the palette, ⌘1-7 are the surfaces —
+  // and by macOS, which puts nothing on the shifted pair.
   {
     id: "search.everywhere",
     label: "Search everywhere",
@@ -168,14 +168,29 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
 
   // Surfaces, numbered in the order the switcher shows them.
   //
-  // A five-surface workspace with no keyboard route is mouse-dependent, which is the
-  // opposite of what a terminal-first product should be. `mod+N` rather than
-  // `mod+shift+N` because these are the most frequent moves in the app.
+  // A seven-surface workspace with no keyboard route is mouse-dependent, which is the
+  // opposite of what a terminal-first product should be — and below 860px the nav
+  // collapses to one button, so for a small window this is the whole of the switcher.
+  // `mod+N` rather than `mod+shift+N` because these are the most frequent moves in the
+  // app.
+  //
+  // Debug and Tasks went in at 5 and 6 rather than at the end, because the number is
+  // the position in the nav and a nav whose numbers ran 1-2-3-4-7-5-6 would be worse
+  // than a moved default. History moved from `mod+5` to `mod+7` and **a user who had
+  // already rebound it keeps their chord**: overrides are stored against the action id
+  // (`surface.history`), never against the chord, so the default moving underneath one
+  // is exactly the case `mergeBindings` exists for. `keybindings.store.test.ts` asserts
+  // it rather than leaving it as an argument.
+  //
+  // `mod+6` and `mod+7` were unclaimed by the other bindings in this table and by
+  // macOS, which puts nothing on the unshifted digits.
   { id: "surface.terminal", label: "Terminal surface", keys: "mod+1", when: "global" },
   { id: "surface.plan", label: "Plan surface", keys: "mod+2", when: "global" },
   { id: "surface.agents", label: "Agents surface", keys: "mod+3", when: "global" },
   { id: "surface.review", label: "Review surface", keys: "mod+4", when: "global" },
-  { id: "surface.history", label: "History surface", keys: "mod+5", when: "global" },
+  { id: "surface.debug", label: "Debug surface", keys: "mod+5", when: "global" },
+  { id: "surface.tasks", label: "Tasks surface", keys: "mod+6", when: "global" },
+  { id: "surface.history", label: "History surface", keys: "mod+7", when: "global" },
   { id: "connections.open", label: "Connections", keys: "mod+shift+o", when: "global" },
 
   // Agents.
@@ -369,6 +384,8 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "surface.plan": { where: "window" },
   "surface.agents": { where: "window" },
   "surface.review": { where: "window" },
+  "surface.debug": { where: "window" },
+  "surface.tasks": { where: "window" },
   "surface.history": { where: "window" },
   "connections.open": { where: "window" },
   "thread.new": { where: "window" },

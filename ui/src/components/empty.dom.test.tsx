@@ -370,6 +370,48 @@ const SITES: Site[] = [
   },
 
   {
+    file: "components/DebugSurface.tsx",
+    says: "No log lines yet.",
+    kind: "list",
+    // A Thread is the source that fills this on purpose. The other two write here as a
+    // consequence of something else — a pane exits, an adapter reports a diagnostic —
+    // and offering a chord for "close a pane" as the way to fill a log would be pointing
+    // at the wrong action to make the sentence come out.
+    routes: [{ chord: "thread.new" }],
+  },
+  {
+    file: "components/DebugSurface.tsx",
+    says: "No line matches this filter.",
+    kind: "no-match",
+  },
+  {
+    file: "components/DebugSurface.tsx",
+    says: "No command in this list reported an error or a warning.",
+    kind: "list",
+    // The dock fills from commands finishing, not from anything on this surface, so the
+    // route is the surface a command is run on. Nothing here creates a diagnostic —
+    // offering a control that did would be offering to fake one.
+    routes: [{ chord: "surface.terminal" }],
+  },
+  {
+    file: "components/DebugSurface.tsx",
+    says: "Tervin could not read the recent commands",
+    // The dock's own listing query failed, so it knows nothing about any command rather
+    // than knowing that none reported anything. The sentence above it would be a claim
+    // about every one of them, made on a read that never came back.
+    kind: "unavailable",
+  },
+  {
+    file: "components/DebugSurface.tsx",
+    says: "reported an error or a warning and Tervin could not read",
+    // Not a list that is empty: the summaries say these Blocks parsed into something and
+    // the bodies did not come back. `readBlockDiagnostics` swallows the failure on
+    // purpose — it runs on opening a surface rather than on a press — and this sentence
+    // is where that silence stops being invisible.
+    kind: "unavailable",
+  },
+
+  {
     file: "components/DirectoryJump.tsx",
     says: "Directories appear here as you cd into them.",
     kind: "list",
@@ -559,6 +601,46 @@ const SITES: Site[] = [
   },
 
   {
+    file: "components/TasksSurface.tsx",
+    says: "This project has no runnable sequences.",
+    kind: "list",
+    routes: [{ path: ".tervin/workflows/" }],
+    because:
+      "The same answer the Workflows panel gives, for the same reason: Tervin reads " +
+      "`.tervin/` and never writes it, so there is no control here that would create a " +
+      "sequence and there must not be one. The sentence names the directory and the " +
+      "format, which is what a reader can act on.",
+  },
+  {
+    file: "components/TasksSurface.tsx",
+    says: "No triggers.",
+    kind: "list",
+    routes: [{ path: "Settings → Triggers" }],
+    because:
+      "The chord that opens the editor is already on screen, two lines above this " +
+      "sentence, in the line stating that Settings → Triggers is the editor and this " +
+      "column is where a trigger is watched. A key cap here would be the second cap for " +
+      "one action on one screen, which is the failure the `derived` kind exists to name. " +
+      "So the sentence names the screen in prose and the file a project commits its own " +
+      "to — and that half is a genuine refusal: Tervin reads `.tervin/` and never writes " +
+      "it, so no control here could create one.",
+  },
+  {
+    file: "components/TasksSurface.tsx",
+    says: "No background work this session.",
+    kind: "list",
+    // A control rather than a chord, because there is no chord: the index walk is the
+    // one piece of background work the interface can ask for, and the button that asks
+    // for it is in the header above the sentence.
+    routes: [{ control: "Rebuild the file index" }],
+  },
+  {
+    file: "components/TasksSurface.tsx",
+    says: "Choose a sequence to see the exact command lines it would submit.",
+    kind: "prompt",
+  },
+
+  {
     file: "components/ThreadPanel.tsx",
     says: "Start a Thread by describing a task in the composer below",
     kind: "list",
@@ -684,6 +766,7 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/CompletionMenu.tsx": { lists: true },
   "components/ConnectionsPanel.tsx": { lists: true },
   "components/ContextInspector.tsx": { lists: true },
+  "components/DebugSurface.tsx": { lists: true },
   "components/DirectoryJump.tsx": { lists: true },
   "components/FileExplorer.tsx": { lists: true },
   "components/GitPanel.tsx": { lists: true },
@@ -730,6 +813,7 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
     lists: false,
     because: "One key cap. It is what the empty states in this table are drawn with.",
   },
+  "components/TasksSurface.tsx": { lists: true },
   "components/TerminalPane.tsx": {
     lists: false,
     because:
@@ -942,7 +1026,20 @@ describe("an empty state names one action and the route to it", () => {
   it("keeps_the_route_of_last_resort_rare_and_argued", () => {
     // `path` is the honest answer where Tervin refuses to write the thing that would fill
     // the list, and it is also the easiest route to reach for when writing a sentence is
-    // hard. Pinned at eight so a ninth is a decision made here rather than a drift.
+    // hard. Pinned at ten so an eleventh is a decision made here rather than a drift.
+    //
+    // The ninth was added deliberately: the Tasks surface lists the same `.tervin/`
+    // workflows the Workflows panel does, so an empty Tasks list has the same refusal
+    // behind it — Tervin reads that directory and never writes it. Giving that one a
+    // control would mean inventing a writer for `.tervin/`, which is the thing the rule
+    // exists to stop.
+    //
+    // The tenth is the only one of them whose route is a *chord that is already drawn*.
+    // The triggers group states the division — Settings is the editor, this column
+    // watches — and prints the binding for `settings.open` in that line, which is on
+    // screen whether the list is empty or not. A cap in the empty state under it would
+    // be two caps for one action on one screen, and the `derived` kind exists precisely
+    // to name that as a failure one level up from the element.
     const paths = SITES.filter((s) => (s.routes ?? []).some((r) => "path" in r));
     expect(paths.map((s) => `${s.file} — ${s.says ?? "(computed)"}`)).toEqual([
       "components/ConnectionsPanel.tsx — An arrangement is the tabs and panes you are in",
@@ -950,6 +1047,8 @@ describe("an empty state names one action and the route to it", () => {
       "components/ReviewPanel.tsx — (computed)",
       "components/SettingsPanel.tsx — Nothing answered yet.",
       "components/SettingsPanel.tsx — Nothing recorded yet.",
+      "components/TasksSurface.tsx — This project has no runnable sequences.",
+      "components/TasksSurface.tsx — No triggers.",
       "components/Workflows.tsx — This project has no workflows.",
       "components/WorkspaceDirectory.tsx — This project has no .tervin/ directory.",
       "components/WorkspaceDirectory.tsx — and nothing in it yet.",
@@ -1314,14 +1413,14 @@ describe("skipping first run lands somewhere legible", () => {
     // raised — deliberately, so first run is never the thing racing a shell — so what
     // Skip lands on is a terminal, which is the surface this product is for.
     resetWorkspace();
-    useWorkspace.setState({ onboardingStep: 1 });
+    useWorkspace.setState({ onboardingOpen: true });
     const view = await mountApp();
 
     await act(async () => {
       fireEvent.click(view.getByTestId("onboarding-skip"));
     });
 
-    expect(useWorkspace.getState().onboardingStep).toBeNull();
+    expect(useWorkspace.getState().onboardingOpen).toBe(false);
     expect(view.queryByTestId("onboarding-skip")).toBeNull();
 
     // A pane, and the well drawn around it. Asserted as both, because the store holding

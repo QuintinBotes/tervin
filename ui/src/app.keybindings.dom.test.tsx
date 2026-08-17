@@ -57,7 +57,7 @@ import {
   setWindowWidth,
 } from "./app.harness";
 import * as api from "./lib/api";
-import { useWorkspace } from "./lib/store";
+import { useWorkspace, type Surface } from "./lib/store";
 import {
   ACTION_STATUS,
   DEFAULT_BINDINGS,
@@ -318,6 +318,33 @@ describe("which bindings actually do something", () => {
     expect(dispatched).toBeGreaterThan(0);
     expect(inert).toBeGreaterThan(0);
   }, EVERY_BINDING_TIMEOUT_MS);
+
+  it("mod_1_through_mod_7_reach_the_seven_surfaces_in_the_order_the_nav_shows_them", async () => {
+    // The loop above proves each of these chords is consumed. It cannot prove they are
+    // consumed by the *right* surface, and that is the half this spec moved: Debug and
+    // Tasks went in at 5 and 6, so ⌘5 stopped meaning History and ⌘7 started meaning it.
+    // A binding table that had them in the wrong order, or a `runAction` case pasted from
+    // the row above it, would pass every other assertion in this file.
+    const order: Surface[] = [
+      "terminal",
+      "plan",
+      "agents",
+      "review",
+      "debug",
+      "tasks",
+      "history",
+    ];
+
+    await mountApp();
+    for (const [index, surface] of order.entries()) {
+      const digit = String(index + 1);
+      const { reachedTarget } = pressKey(document.body, digit, { meta: true });
+      expect(
+        { chord: `mod+${digit}`, surface: useWorkspace.getState().surface, reachedTarget },
+        `⌘${digit} did not land on ${surface}`,
+      ).toEqual({ chord: `mod+${digit}`, surface, reachedTarget: false });
+    }
+  });
 
   it("no_chord_answers_a_pending_permission_request", async () => {
     // The claim the loop above cannot make. ⇧⌘A is labelled "Approve pending request",

@@ -38,15 +38,18 @@ A test asserts the queued state is rendered.
 entirely, so anything the normalizer does not model is invisible rather than plain.
 
 That is exactly how subagent `task_progress` hid — *"the data was never missing, it was
-in the discard bucket."* A count in the Bridge panel turns the next such discovery from a
-bug report into a glance.
+in the discard bucket."* A count in Bridge turns the next such discovery from a bug
+report into a glance.
 
 This is the honesty rule applied to Tervin's own blind spots: `CONTRIBUTING.md` says do
 not drop what you cannot classify, emit `runtime.unclassified` and keep the raw payload.
 The adapter does. The UI throws it away, which defeats the point.
 
-*Exit:* the Bridge panel shows a count of unclassified events per runtime, with the raw
-payload inspectable.
+*Exit:* Bridge shows a count of unclassified events per runtime, with the raw payload
+inspectable. Bridge is **Settings → Bridge**, not a rail panel: this slice was written
+against a panel that was never built, and `21-new-surfaces.md` §21.8 is where the tab
+that satisfies this arrives — `UnclassifiedRuntimes` in `SettingsPanel.tsx`, asserted by
+`settings.unclassified.dom.test.tsx` and `settings.bridge.dom.test.tsx`.
 
 ### 11.3 — Block over-capture past `133;D`
 `HANDOFF.md` #10. Block output captures the next prompt's bytes past its `133;D`. Escapes

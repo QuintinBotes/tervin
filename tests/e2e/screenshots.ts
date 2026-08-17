@@ -86,10 +86,10 @@ Three surfaces are compared. Everything else in these frames is only photographe
   reference's card together with the shadow it casts.
 
   Only photographed, with nothing deciding whether any of it is right: the terminal well
-  and the pane drawn in it, the bodies of all five surfaces — Terminal, Plan, Agents,
-  Review, History — the file explorer, the tab strip, the keyboard hint bar, the notice
-  rail, the inspector, the permission sheet, and eighteen of the nineteen dialogs in the
-  product. For those, a frame in this directory is the whole of the evidence, and reading
+  and the pane drawn in it, the bodies of all seven surfaces — Terminal, Plan, Agents,
+  Review, Debug, Tasks, History — the file explorer, the tab strip, the keyboard hint
+  bar, the notice rail, the inspector, the permission sheet, and eighteen of the nineteen
+  dialogs in the product. For those, a frame in this directory is the whole of the evidence, and reading
   it is the whole of the check.
 
 A committed picture holds for one display and one operating system, which is another

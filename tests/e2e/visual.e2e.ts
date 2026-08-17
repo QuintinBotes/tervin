@@ -794,10 +794,11 @@ describe("The pictures committed beside this suite", () => {
       await pinWidth(width.cssWidth);
       const bar = await browser.execute(probeForTopBarControls);
       // A bar with nothing in it would report no overlap and pass, which is the one way
-      // this could be green about nothing. Eight at 720 — the identity, the five surface
-      // labels, the agent profile and Settings — and nine at 1440, where `Search` is back.
+      // this could be green about nothing. Four at 720 — the identity, the collapsed
+      // surface nav, the agent profile and Settings — and eleven at 1440, where the nav
+      // is seven labels again and `Search` is back.
       expect(`${width.cssWidth}: ${bar.controls.length} controls`).toBe(
-        `${width.cssWidth}: ${width.cssWidth < NARROW_DECLARED_IN_APP ? 8 : 9} controls`,
+        `${width.cssWidth}: ${width.cssWidth < NARROW_DECLARED_IN_APP ? 4 : 11} controls`,
       );
       const overlaps = overlappingControls(bar.controls);
       console.log(

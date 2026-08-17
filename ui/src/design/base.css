@@ -223,12 +223,14 @@
    * box at `--text-meta`, and a hairline: 41.7 each), and the part of the fifth is what
    * tells the reader the band scrolls rather than ends.
    *
-   * **What this dock is not.** The brief's dock carries diagnostics, tests and command
-   * output on tabs, and Tervin has none of those surfaces — spec 23 owns them. Pinning
-   * a height for a band nobody draws would be a number with no reader, which is how
-   * `--h-24` came to sit unread through four surfaces being built against it. So the
-   * number is spent on the one thing this surface docks today, and it is the number the
-   * diagnostics dock takes if it is ever built.
+   * **The height has a second reader now.** This note used to end by saying the number
+   * was spent on the one thing Review docks today and would be the diagnostics dock's
+   * "if it is ever built". Spec 21.3 built it: `.diagnostics-dock` below the Debug
+   * surface's well reads the same token, and it is the same number deliberately, so the
+   * two layout modes do not each invent a dock geometry. If one of them ever needs a
+   * different height, that is a finding about the dock rather than a licence to have
+   * two. Tests and command output — the brief's other two dock tabs — still have no
+   * surface behind them and are still not pinned here.
    */
   --review-tree-w: 236px;
   --review-dock-h: 172px;
@@ -1546,6 +1548,27 @@ select:focus {
   flex: 0 0 var(--review-dock-h);
   min-width: 0;
   border-bottom: 1px solid var(--tervin-line);
+}
+
+/*
+ * The Debug surface's diagnostics dock, under the well.
+ *
+ * The same height as Review's dock and out of the same token, which is spec 21.3's
+ * decision rather than a coincidence: the two layout modes must not each invent a dock
+ * geometry. The argument for what 172 buys — four `.list-row`s and part of a fifth — is
+ * at `--review-dock-h`, and it holds here because the rows are the same rows.
+ *
+ * **No rule of its own**, unlike Review's, and for the reason the tab strip above the
+ * well gives: the well already draws its own hairline all the way round, and a rule a
+ * pixel below it is a second edge for one boundary. Review's dock sits between two
+ * unbordered regions and has to draw the boundary itself.
+ */
+.diagnostics-dock {
+  display: flex;
+  flex-direction: column;
+  height: var(--review-dock-h);
+  flex: 0 0 var(--review-dock-h);
+  min-width: 0;
 }
 
 /*
