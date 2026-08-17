@@ -2,11 +2,12 @@
  * `docs/MANUAL-TEST.md` says how much of itself has been done, and this is what stops
  * that number being wishful.
  *
- * The page is 700 checkboxes and nine of them are ticked. Nothing here can make the pass
- * happen — VoiceOver, a 2560px window and three colour judgements deferred to a person's
- * eye are the whole reason the page exists — so what is checkable is narrower and is the
- * part that decays: the summary at the top has to keep agreeing with the boxes below it,
- * and a tick has to keep meaning what the document says a tick means.
+ * The page runs to several hundred checkboxes and nine of them are ticked. Nothing here
+ * can make the pass happen — VoiceOver, a 2560px window and three colour judgements
+ * deferred to a person's eye are the whole reason the page exists — so what is checkable
+ * is narrower and is the part that decays: the summary at the top has to keep agreeing
+ * with the boxes below it, and a tick has to keep meaning what the document says a tick
+ * means.
  *
  * That second claim is the load-bearing one. The header states that a `[x]` is an item
  * the desktop suite covers, marked *(automated)*, and that everything else is a person's
@@ -14,10 +15,18 @@
  * that the worst available outcome, because an unverified item is fine and an item
  * *claimed* verified is not. So a tick without the marker fails here, and the failure
  * message says so.
+ *
+ * §11 gets four rules of its own. It is the release checklist, so it is the section where
+ * an optimistic edit costs the most, and — unlike the rest of the page — most of what it
+ * says can be held against a file rather than against another paragraph: what npm would
+ * publish today is in `packaging/npm/package.json`, whether trusted publishing exists is
+ * in `.github/workflows/release.yml`, and whether Linux is deferred is in the spec's own
+ * heading. Each rule below is anchored on one of those, so that when the underlying fact
+ * changes the checklist is *made* to change with it rather than quietly outliving it.
  */
 
 import { describe, expect, it } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 /** The repository root, walked up from wherever the suite was started. */
@@ -32,8 +41,14 @@ function repoRoot(): string {
   throw new Error(`no repository root above ${process.cwd()}`);
 }
 
-const DOC = readFileSync(join(repoRoot(), "docs", "MANUAL-TEST.md"), "utf8");
+const ROOT = repoRoot();
+const DOC = readFileSync(join(ROOT, "docs", "MANUAL-TEST.md"), "utf8");
 const LINES = DOC.split("\n");
+
+/** Any file in the repository, by the path a document would write. */
+function read(path: string): string {
+  return readFileSync(join(ROOT, ...path.split("/")), "utf8");
+}
 
 /**
  * Every checkbox item, each as its whole text.
@@ -42,10 +57,10 @@ const LINES = DOC.split("\n");
  * lines and the *(automated)* marker is usually on the last of them. A line-by-line read
  * would have reported eight of the nine ticked items as unmarked.
  */
-function items(mark: "x" | " "): string[] {
+function items(mark: "x" | " ", lines: string[] = LINES): string[] {
   const found: string[] = [];
   let current: string[] | null = null;
-  for (const line of LINES) {
+  for (const line of lines) {
     if (line.startsWith("- [")) {
       if (current) found.push(current.join(" "));
       current = line.startsWith(`- [${mark}]`) ? [line] : null;
@@ -62,6 +77,27 @@ function items(mark: "x" | " "): string[] {
 
 const ticked = items("x");
 const unticked = items(" ");
+
+/**
+ * One `## N.` section's lines, heading excluded, up to the next section.
+ *
+ * A missing section throws rather than yielding nothing: every rule below is about what
+ * §11 says, and a rule that reads an empty slice passes for the worst possible reason —
+ * the section having been renamed out from under it.
+ */
+function section(number: string): string[] {
+  const opens = LINES.findIndex((line) => line.startsWith(`## ${number}.`));
+  if (opens < 0) throw new Error(`docs/MANUAL-TEST.md has no §${number} heading`);
+  const rest = LINES.slice(opens + 1);
+  const closes = rest.findIndex((line) => line.startsWith("## "));
+  return closes < 0 ? rest : rest.slice(0, closes);
+}
+
+const BEFORE_DISTRIBUTING = section("11");
+const RELEASE_ITEMS = [
+  ...items("x", BEFORE_DISTRIBUTING),
+  ...items(" ", BEFORE_DISTRIBUTING),
+];
 
 describe("the manual pass reports its own state", () => {
   it("counts_the_same_boxes_in_the_summary_as_it_holds_in_the_body", () => {
@@ -109,13 +145,138 @@ describe("the manual pass reports its own state", () => {
     // The block exists so a reader deciding whether a slice is finished does not have to
     // count checkboxes to find out. Each row names a section, and a section that has
     // been renamed away takes the pointer with it.
-    for (const section of ["§10b", "§10g", "§10o", "§10p", "§10q"]) {
-      expect(DOC, `the unverified-exit table points at ${section}`).toContain(section);
+    for (const ref of ["§10b", "§10g", "§10o", "§10p", "§10q"]) {
+      expect(DOC, `the unverified-exit table points at ${ref}`).toContain(ref);
     }
     for (const heading of ["## 10g.", "## 10o.", "## 10p.", "## 10q."]) {
       expect(DOC, `${heading} is named in the table above and is not in the document`).toContain(
         heading,
       );
     }
+  });
+});
+
+describe("the release checklist tracks the files it is a checklist about", () => {
+  it("ticks_nothing_in_a_section_no_suite_can_reach", () => {
+    // The anchor is the desktop suite itself. Every spec under `tests/e2e/` drives the
+    // app this tree builds; not one of them downloads a `.dmg`, runs `install.sh` or
+    // calls `npx tervin`, so there is nothing in §11 a tick could honestly mean. If a
+    // spec ever does install from a release artefact this rule is the wrong rule and
+    // should be rewritten — which is why it fails loudly on that too rather than
+    // quietly starting to allow ticks.
+    const dir = join(ROOT, "tests", "e2e");
+    const suite = readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+      .map((entry) => ({ name: entry.name, text: read(`tests/e2e/${entry.name}`) }));
+    const installs = suite.filter(({ text }) => /install\.sh|npx tervin|\.dmg\b/.test(text));
+    expect(
+      installs.map(({ name }) => name),
+      `A spec under tests/e2e/ names an install route. The rule below says §11 can tick ` +
+        `nothing because nothing automated reaches a shipped artefact, and that reason ` +
+        `has just stopped being true — decide what the suite now proves before it ticks.`,
+    ).toEqual([]);
+
+    expect(
+      items("x", BEFORE_DISTRIBUTING),
+      `A box in §11 is ticked. Every item there needs an artefact that was downloaded, ` +
+        `a machine that has never run Tervin, or a decision a person makes — and the ` +
+        `desktop suite runs this tree's own build. A tick here would claim an install ` +
+        `route works on the strength of a test that never installed anything.`,
+    ).toEqual([]);
+  });
+
+  it("names_the_version_npm_would_publish_today_rather_than_the_2fa_block_that_is_gone", () => {
+    // Two anchors, because the box makes two claims. The first is that credentials are no
+    // longer what blocks the route: the `npm` job publishes over OIDC, so a checklist
+    // still telling somebody to log in and turn off 2FA would be sending them at a
+    // problem that was solved in 96c388a. The second is that *order* is what blocks it,
+    // and the evidence for that is a version — the package is pinned to a release older
+    // than the work, so publishing it early ships that version. Asserting the pinned
+    // version appears means bumping the package forces the box to be re-read.
+    const workflow = read(".github/workflows/release.yml");
+    const npmJob = workflow.slice(workflow.indexOf("\n  npm:"));
+    const scoped = npmJob.slice(0, npmJob.indexOf("\n  homebrew:"));
+    // A whole line and not a substring. Two comments inside this job explain the OIDC
+    // fallback and quote `id-token: write` while doing it, so a `toContain` went on
+    // passing after the grant itself was deleted — an anchor that read the explanation
+    // rather than the permission.
+    expect(
+      /^\s+id-token:\s+write\s*$/m.test(scoped),
+      `the npm job in release.yml no longer grants id-token: write, so trusted ` +
+        `publishing is gone and the credentials story this rule assumes has changed`,
+    ).toBe(true);
+
+    const superseded = [/\b2fa\b/i, /npm\s+login\b/i, /\b403\b/];
+    const stale = RELEASE_ITEMS.filter((item) => superseded.some((shape) => shape.test(item)));
+    expect(
+      stale,
+      `§11 describes npm as blocked on a login or on 2FA. It is not: the owner is ` +
+        `logged in, the name is free, and release.yml publishes over OIDC. What is left ` +
+        `is the ordering — cut the release, point the package at it, then publish.`,
+    ).toEqual([]);
+
+    const pinned = JSON.parse(read("packaging/npm/package.json")).version as string;
+    const names = RELEASE_ITEMS.filter((item) => item.includes(pinned));
+    expect(
+      names.length,
+      `packaging/npm/package.json is pinned to ${pinned} and §11 does not say so. That ` +
+        `version is the whole reason the box exists: publishing before a release is cut ` +
+        `hands the caller ${pinned}. If the pin has moved, rewrite the box for what the ` +
+        `package would deliver now rather than deleting the number.`,
+    ).toBeGreaterThan(0);
+  });
+
+  it("records_linux_as_deferred_rather_than_as_an_artifact_that_will_never_arrive", () => {
+    // Anchored on the spec's own heading. While `10-linux.md` is DEFERRED, a box asking
+    // for a Linux artifact is one that can never go green, and a checklist carrying a box
+    // like that is one people learn to read past. So the rule is not "mention Linux": it
+    // is that every mention of Linux in §11 is a mention of the deferral.
+    const spec = read("docs/v1/specs/10-linux.md");
+    expect(
+      spec.split("\n")[0],
+      `docs/v1/specs/10-linux.md is no longer headed DEFERRED. If Linux is back on the ` +
+        `road to 1.0 then §11 needs a box for its artifact, and this rule is obsolete.`,
+    ).toContain("DEFERRED");
+
+    const mentions = RELEASE_ITEMS.filter((item) => /\bLinux\b/.test(item));
+    expect(
+      mentions.length,
+      `§11 says nothing about Linux. Silence reads as an oversight rather than as a ` +
+        `decision, and a reader is left to work out for themselves whether the missing ` +
+        `artifact was forgotten. Record the position: deferred on 2026-08-16, not pending.`,
+    ).toBeGreaterThan(0);
+    expect(
+      mentions.filter((item) => !/\bdeferred\b/i.test(item)),
+      `A §11 box names Linux without naming the deferral, so it reads as work that is ` +
+        `owed. Nothing on the Linux side is half-built and nothing is scheduled; the ` +
+        `only true thing to check is that the documents still say so.`,
+    ).toEqual([]);
+  });
+
+  it("keeps_the_schema_question_open_here_while_the_readme_keeps_it_open_there", () => {
+    // The one rule where the anchor is another document, and deliberately so: the box
+    // exists to stop README's pre-1.0 warning being *inherited* into 1.0 by nobody
+    // deciding. The moment README stops warning, the position has been taken and this
+    // rule has no work left — so it reads README first and only then holds §11 to it.
+    const warns = /pre-1\.0 schema is a moving target/i.test(read("README.md"));
+    expect(
+      warns,
+      `README.md no longer warns that the schema is a moving target. If that is because ` +
+        `the position was decided, say which way in §11's box and delete this rule; if ` +
+        `the sentence was simply reworded, point this rule at the new wording.`,
+    ).toBe(true);
+
+    const decisions = RELEASE_ITEMS.filter((item) => /\bschema\b/i.test(item));
+    expect(
+      decisions.length,
+      `README.md warns that the SQLite schema moves, and §11 does not make anybody ` +
+        `decide whether that is still true at 1.0. A warning that survives a major ` +
+        `version because nobody looked at it is the drift this whole spec is about.`,
+    ).toBe(1);
+    expect(
+      items(" ", BEFORE_DISTRIBUTING).filter((item) => /\bschema\b/i.test(item)),
+      `the schema box is ticked, and no automated lane can take a decision about what a ` +
+        `1.0 promises about stored data`,
+    ).toHaveLength(1);
   });
 });

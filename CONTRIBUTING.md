@@ -3,20 +3,30 @@
 Thanks for looking. This document is short on ceremony and specific about the two
 things that are genuinely unusual here: the honesty rule and the testing standard.
 
-> **In development.** Nothing is released yet, so there is no compatibility to preserve,
-> which makes this the best time to change something badly designed. A pull request that
-> replaces a decision is more welcome now than it will ever be again.
+> **In development.** Tervin v0.1.0 is released, and the local data formats it ships are
+> explicitly not stable, so there is still no compatibility to preserve. That makes this
+> the best time to change something badly designed: a pull request that replaces a
+> decision is more welcome now than it will ever be again.
 
 ## Getting set up
 
 ```sh
-npm install
-npm run app                # dev, hot reload
-cargo test --workspace     # 456 tests
-npx vitest run             # 80 UI tests
+pnpm install --frozen-lockfile
+pnpm app                       # dev, hot reload
+cargo test --workspace         # the Rust suite
+pnpm exec vitest run           # the UI suite
 ```
 
-Requires Rust 1.82+, Node 20+, and a Unix-like OS. macOS is the tested platform.
+`pnpm`, not `npm`: the lockfile is `pnpm-lock.yaml` and `packageManager` pins the version,
+so installing with `npm` ignores both and writes a `package-lock.json` beside them. Only
+the install step is a real defect — `npm run app` and `npx vitest` do work against a pnpm
+tree — but one command shape that reproduces the lockfile is worth more than two that
+half do. `pnpm typecheck` needs it either way: the script body is `pnpm typecheck:ui &&
+pnpm typecheck:e2e`.
+
+Builds with Rust 1.82, the MSRV `Cargo.toml` declares, and Node 20+. Verified on Rust
+1.97.1 and Node 22, which is what CI runs; the lower bounds are declared rather than
+exercised. Unix-like OS, and macOS is the tested platform.
 
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before a substantial change. It
 explains why the boundaries are where they are, which will save you from a

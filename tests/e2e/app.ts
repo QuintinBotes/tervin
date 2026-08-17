@@ -211,6 +211,73 @@ export function appPid(): number | null {
   return pid;
 }
 
+/**
+ * The WebKit helper processes this run's window is made of.
+ *
+ * A Tauri window on macOS is not one process. WKWebView puts the page, the GPU work and
+ * the network stack in three XPC services, and each is reparented to `launchd` the
+ * moment it starts — so nothing in the process tree connects them back to the app, and
+ * `ps` has no column that would. The only reliable attribution is to look before the
+ * launch and again after it, which is what `startAppOnce` does; this reads what it
+ * recorded.
+ *
+ * It matters because a memory figure quoting the app process alone would be the
+ * flattering half of a four-process footprint. See docs/PERFORMANCE.md, "Against a
+ * terminal on the same machine".
+ */
+export const appWebkitBaselineFile = path.join(artifactDir, "webkit-baseline.json");
+
+/** Process ids of every WebKit XPC service running right now. */
+function webkitPidsNow(): number[] {
+  try {
+    return execFileSync("/usr/bin/pgrep", ["-f", "WebKit.framework"], { encoding: "utf8" })
+      .split("\n")
+      .map((line) => Number(line.trim()))
+      .filter((pid) => Number.isInteger(pid) && pid > 1);
+  } catch {
+    // `pgrep` exits 1 when nothing matches, which is a legitimate state on a machine
+    // with no WebKit process running yet.
+    return [];
+  }
+}
+
+/**
+ * Write down which WebKit processes were already running before this run started one.
+ *
+ * Called at module scope from `wdio.conf.ts`, which is the only point that is
+ * guaranteed to be before the launch: `@wdio/tauri-service` spawns the app from its own
+ * `onPrepare`, and nothing orders that against ours. A baseline taken afterwards would
+ * include the window's own helpers and attribute none of them.
+ */
+export function recordWebkitBaseline(): void {
+  fs.mkdirSync(path.dirname(appWebkitBaselineFile), { recursive: true });
+  fs.writeFileSync(appWebkitBaselineFile, JSON.stringify(webkitPidsNow()));
+}
+
+/**
+ * The WebKit processes this run's window is responsible for.
+ *
+ * The difference is taken live rather than once at launch, because the helpers do not
+ * all exist when the app's WebDriver server starts answering — the page process arrives
+ * a moment later, and a set captured at readiness is reliably empty. Live means a
+ * WebKit process some *other* application started mid-run would be counted here; that
+ * would overstate Tervin rather than flatter it, and it is the trade this makes, since
+ * the alternative is a memory figure that quietly omits three quarters of the window.
+ */
+export function appWebkitPids(): number[] {
+  let baseline: Set<number>;
+  try {
+    const recorded: unknown = JSON.parse(fs.readFileSync(appWebkitBaselineFile, "utf8"));
+    if (!Array.isArray(recorded)) return [];
+    baseline = new Set(recorded.filter((pid): pid is number => typeof pid === "number"));
+  } catch {
+    // No baseline means no honest answer. Empty, so a caller sees one process rather
+    // than a number built on a guess about which helpers were whose.
+    return [];
+  }
+  return webkitPidsNow().filter((pid) => !baseline.has(pid));
+}
+
 /** Wait for a condition, or throw with what it was waiting for. */
 async function until(
   what: string,

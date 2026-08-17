@@ -13,7 +13,7 @@ driven — a PTY, a real subprocess, a real socket.
 ## Checklist
 
 - [ ] `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` pass
-- [ ] `cargo test --workspace` and `npx vitest run` pass
+- [ ] `cargo test --workspace --no-fail-fast` and `pnpm exec vitest run` pass
 - [ ] Anything I could not verify is stated here as unverified
 
 ## If this touches capabilities or permissions

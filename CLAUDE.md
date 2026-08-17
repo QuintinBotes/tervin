@@ -13,9 +13,9 @@ refactor from removing a constraint that exists on purpose.
 ## Commands
 
 ```sh
-npm install
-npm run app              # dev app, hot reload (tauri dev)
-npm run app:build        # .app and .dmg
+pnpm install --frozen-lockfile
+pnpm app                 # dev app, hot reload (tauri dev)
+pnpm app:build           # .app and .dmg
 
 # Optional, and worth doing before a session of Rust edits: the pseudo-terminals move
 # into a process the watcher's restart cannot take with it. The window still restarts
@@ -26,12 +26,19 @@ tervin daemon start      # also: status, stop
 # Rust tests, including real PTYs and real subprocesses. `--no-fail-fast` because
 # without it one failing binary stops the run and understates the total.
 cargo test --workspace --no-fail-fast
-npx vitest run           # UI tests
-npm run typecheck        # both projects: tsconfig.json, then tests/e2e/tsconfig.json
+pnpm exec vitest run     # UI tests
+pnpm typecheck           # both projects: tsconfig.json, then tests/e2e/tsconfig.json
 cargo fmt && cargo clippy
 ```
 
-Requires Rust 1.82+, Node 20+, Unix-like OS. macOS is the only tested platform.
+`pnpm`, not `npm`: `pnpm-lock.yaml` and `packageManager` are what this repository pins,
+and installing with `npm` ignores both and writes a `package-lock.json` beside them. The
+other commands work either way; `typecheck` does not, because its body is `pnpm
+typecheck:ui && pnpm typecheck:e2e`.
+
+Builds with Rust 1.82, the MSRV `Cargo.toml` declares, and Node 20+; verified on Rust
+1.97.1 and Node 22, which is what CI runs. Unix-like OS, and macOS is the only tested
+platform.
 
 Tests needing network, credentials, or a paid API are gated behind an environment
 variable and skipped by default:
@@ -276,7 +283,8 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-Pre-1.0 and in development. Local data formats are not stable; the SQLite schema gains
+Pre-1.0 and in development. v0.1.0 is released — the `curl` installer and Homebrew work,
+`npx tervin` is not published. Local data formats are not stable; the SQLite schema gains
 columns as features land. macOS is the only exercised platform — Linux and Windows are
 not claimed. There is no compatibility to preserve yet, which makes this the best time
 to replace a decision that is wrong.

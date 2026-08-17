@@ -1,0 +1,32 @@
+   Compiling counts-fixture v0.0.0 (/Users/quintinbotes/Projects/tervin/target/counts-fixture)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.44s
+     Running unittests src/lib.rs (target/debug/deps/counts_fixture-c6e6669157333d24)
+
+running 3 tests
+test tests::a_passing_test ... ok
+test tests::another_passing_test ... ok
+test tests::a_test_that_fails ... FAILED
+
+failures:
+
+---- tests::a_test_that_fails stdout ----
+
+thread 'tests::a_test_that_fails' (22306784) panicked at src/lib.rs:11:9:
+this fixture exists so the counter has a real red run to read
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::a_test_that_fails
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+   Doc-tests counts_fixture
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 1 target failed:
+    `--lib`

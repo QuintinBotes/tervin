@@ -1,17 +1,42 @@
 # Resume here
 
-Written 2026-08-14, mid-run, because the session was about to drop. Everything needed to
-pick the work back up is in this file or in the repository; nothing important lives only
-in a chat log.
+Written 2026-08-14, mid-run, because the session was about to drop, and kept since for
+the parts that do not age: how the harness is driven, the traps that cost hours, and the
+decisions taken so they are not re-litigated. Everything needed to pick the work back up
+is in this file or in the repository; nothing important lives only in a chat log.
+
+**The run it was written in the middle of has since gone most of the way.** The status
+this file used to carry — how many commits were on the branch, how many specs had landed,
+which one was in flight, which were still queued — was true on the afternoon it was typed
+and read as current for weeks afterwards. What that cost was a reader being sent to
+restart in the middle of work that had already landed, and being told to discard
+uncommitted work that belonged to none of it. Those counts are gone from this file for
+the same reason the test totals never went into it, and
+`ui/src/design/roadmap-status.test.ts` now fails the build if they come back.
 
 ## Where the work is
 
-Branch **`v1`**, 12 commits ahead of the last released tag. Nothing has been pushed and no
-pull request exists — that was deliberate and remains the default.
+Branch **`v1`**. Nothing has been pushed and no pull request exists — that was deliberate
+and remains the default.
 
-**11 of 25 specs landed.** Tests went from **705 Rust / 342 vitest** at the start to
-**1026 Rust / 1275 vitest**, all green, with `cargo fmt`, `cargo clippy -D warnings` and
-`tsc` clean at every commit.
+**How much has landed is not written here**, any more than the test totals are.
+[`ORDER.json`](ORDER.json) is the roadmap and [`../HANDOFF.md`](../HANDOFF.md) is the
+current statement of how far down it the work has got; the totals are in
+[`../test-counts.json`](../test-counts.json), generated from a real run and checked by
+CI. A number typed into this paragraph is stale by the next commit and reads as current
+anyway — this document is the proof of it. What the branch holds against the last
+released tag is a question `git` answers and no document should:
+
+```sh
+git rev-list --count v0.1.0..HEAD
+```
+
+Every spec that landed did so green, with `cargo fmt`, `cargo clippy -D warnings` and
+`tsc` clean at its own commit.
+
+The commits below are the first ten specs, recorded here while the run was live. It is
+history rather than status — `ORDER.json` and `HANDOFF.md` say what has run since, and
+`git log` is the record for the rest.
 
 | # | Spec | Commit |
 |---|---|---|
@@ -25,29 +50,47 @@ pull request exists — that was deliberate and remains the default.
 | 08 | Blocks over SSH and subshells | `ba1198f` |
 | 09 | Terminal profiles & appearance | `030a3ac` |
 | 10 | Input & scrollback parity | `bc0f782` |
-| 11 | Five-zone IA and the inspector | **was running when the session dropped** |
-
-Specs 12–25 are queued, in the order `ORDER.json` gives.
 
 ## First thing to do on resuming
 
-**Spec 11 was mid-flight.** An agent killed mid-`Edit` has left a half-written file before
-— once as a raw NUL byte at offset 7700 of `FileExplorer.tsx`, which made the whole file
-binary to `git` and `grep` so `git diff` printed "Binary files differ" and grep-shaped
-scans skipped it in silence.
+**Read [`../HANDOFF.md`](../HANDOFF.md) before this section**, because it is the document
+that is kept current and this one is not. What remains of the roadmap is the tail of
+`ORDER.json`: `specs/13-security-sweep.md` and `specs/25-install-routes.md`. That is why
+`docs/v1/` is still in the repository — it is the input to the work that is left.
+
+Then find out what state the tree is in. An agent killed mid-`Edit` has left a
+half-written file before — once as a raw NUL byte at offset 7700 of `FileExplorer.tsx`,
+which made the whole file binary to `git` and `grep`, so `git diff` printed "Binary files
+differ" and grep-shaped scans skipped it in silence.
+
+The sweep this file used to print was `grep -qP '\x00'`, and it never worked: the `grep`
+macOS ships takes `-P` and matches nothing with it, so the check exited "no NUL found" on
+a file that was full of them. Use `grep`'s own "this is not text" instead, which is the
+symptom rather than a proxy for it. CLAUDE.md carries the same sweep and explains why the
+two failing exits have to be told apart — `1` is binary or empty, `2` is a tracked file
+deleted from the working tree, and collapsing them reports an absent file as a broken one.
 
 ```sh
-git status --short                 # anything uncommitted is spec 11's partial work
-for f in $(git ls-files 'ui/src/**' 'crates/**'); do
-  LC_ALL=C grep -qP '\x00' "$f" && echo "NUL: $f"
+git status --short                 # anything uncommitted belongs to whatever ran last
+git ls-files -z '*.rs' '*.ts' '*.tsx' | while IFS= read -r -d '' f; do
+  LC_ALL=C grep -qI '' "$f"
+  case $? in
+    1) echo "not text: $f" ;;
+    2) echo "unreadable: $f" ;;
+  esac
 done
 export PATH="$HOME/.cargo/bin:$PATH"
 cargo test --workspace --no-fail-fast && pnpm exec vitest run
 ```
 
-If the tree is dirty and the suite is red, discard rather than repair: spec 11 re-runs
-cleanly from `ba1198f`-era state and a half-applied slice is harder to reason about than
-an absent one.
+Two answers under `not text:` are not damage: a zero-length file, and
+`ui/src/lib/markdown.test.ts`, which writes a literal NUL into a `javascript:` URL to
+prove the destination is refused.
+
+Uncommitted work is worth reading before it is thrown away. This file used to say to
+discard a dirty tree rather than repair it, which was sound advice about one spec that
+was in flight on one afternoon and is not advice about a tree in general — by the time
+anyone read it, what it offered to discard was finished work.
 
 ## How to run the next spec
 
@@ -140,13 +183,13 @@ purple-blue AI styling. `Tervin Design Spec.md` and the brief are authoritative.
 6. **The Block tests recorded a timeout as "this shell does not report prompts"** and then
    typed into a shell nobody had observed was ready. Fixed alongside spec 02.
 7. **A `.app` launched from Finder cannot see Homebrew** and reports the user's agents as
-   missing. Still open — queued as slice 11.5b in spec 16.
+   missing. Fixed since this was written: PATH resolution is one implementation,
+   `crates/tervin-core/src/binaries.rs`, and `session-manager` and `agent-runtime` both
+   call into it rather than carrying a `which()` of their own.
 
 ## Still open, needing a person
 
 - **The GitHub repo description and topics** are empty. Wording is drafted in the chat log
   but this is public-facing, so it was left for the owner.
-- **Spec 16 slice 11.5b** — the PATH defect above. There are three separate `which()`
-  implementations and they must be fixed together.
 - **CI has never run the e2e lane.** The job exists and carries a comment saying nobody has
   read a run of it. Green having executed no scenario is worse than no job.

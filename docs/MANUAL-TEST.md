@@ -14,10 +14,10 @@ usually a real Claude account, a real remote host, or a judgement only a person
 can make. Where every box in a section has the same reason it is stated once,
 under the heading, rather than repeated on each line.
 
-## Status of this pass: 9 of 718 done
+## Status of this pass: 9 of 721 done
 
 Stated here rather than left to be discovered by counting, because the number changes
-what the rest of this page means. **709 boxes are unticked.** Nine are ticked, and those
+what the rest of this page means. **712 boxes are unticked.** Nine are ticked, and those
 nine are the *(automated)* ones the desktop suite covers — so **no box on this page has
 been ticked by a person looking at a screen.**
 
@@ -26,7 +26,7 @@ checklist this long:
 
 ```sh
 grep -c '^- \[x\]' docs/MANUAL-TEST.md    # 9
-grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 709
+grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 712
 ```
 
 What that leaves unproven is not evenly spread. These are the exit criteria of shipped
@@ -2033,7 +2033,7 @@ This is where a recent bug lived, so check it deliberately.
       `emacs` each write a temporary file and rename it over the original, and the
       watcher polls, so the instant where the path does not exist is one it can land
       on.*
-- [ ] **Open the built `.app` from Finder, not `pnpm app`.** `npm run app:build`, then
+- [ ] **Open the built `.app` from Finder, not `pnpm app`.** `pnpm app:build`, then
       launch the bundle from Finder, the Dock or Spotlight. Settings → Agents finds
       every agent you have installed through Homebrew, `npm -g`, MacPorts or Nix, and
       a Thread on one starts and streams. An agent reported as "is not installed" here
@@ -2427,7 +2427,7 @@ way the sheet does and the way the banner does and compares the audit rows field
 field — and none of it can press a real button, because a process with no application
 bundle has no notification centre to deliver one from.
 
-**Build first**, for the reason §9g gives: `npm run app:build`, then launch
+**Build first**, for the reason §9g gives: `pnpm app:build`, then launch
 `target/release/bundle/macos/Tervin.app` from Finder. `pnpm app` registers no actions
 and receives no answers, by design and without failing.
 
@@ -2861,7 +2861,7 @@ declines rather than raises; `ui/src/app.background.dom.test.tsx` asserts a prog
 OSC 777 still ends in Tervin's own notice rail with nothing crossing the IPC bridge.
 Everything below is the half that needs a bundle, a window server and a person.
 
-**Build first.** `npm run app:build`, then launch
+**Build first.** `pnpm app:build`, then launch
 `target/release/bundle/macos/Tervin.app` from Finder — not `pnpm app`, which is exactly
 the case that posts nothing.
 
@@ -2923,7 +2923,7 @@ tile belongs to a running application, so no `cargo test` binary has one, and js
 no Dock at all — which is why the row in Settings → **macOS** is `Partial` and why this
 section exists.
 
-**Build first**, for the same reason §9g does: `npm run app:build`, then launch
+**Build first**, for the same reason §9g does: `pnpm app:build`, then launch
 `target/release/bundle/macos/Tervin.app` from Finder. Needs a real Claude account for the
 Threads.
 
@@ -3016,7 +3016,7 @@ permission. What no test can do is register a scheme with LaunchServices, which 
 this section is.
 
 **Build first**, for the reason §9g gives: `tauri dev` bundles nothing, so a
-`tervin://` link reaches a development build not at all. `npm run app:build`, then launch
+`tervin://` link reaches a development build not at all. `pnpm app:build`, then launch
 `target/release/bundle/macos/Tervin.app` from Finder once so LaunchServices records the
 claim. A refusal is logged at `warn`, which the default filter shows — to watch them
 arrive, start the executable inside the bundle from a terminal
@@ -3079,7 +3079,7 @@ write to a pane, start an agent or answer a permission. Two lib tests fill a rea
 do is put an entry in a menu, which is what this section is.
 
 **Build first**, exactly as §9j says, and for the same reason: LaunchServices reads
-`NSServices` out of a registered bundle, so a development build offers nothing. `npm run
+`NSServices` out of a registered bundle, so a development build offers nothing. `pnpm
 app:build`, then launch `target/release/bundle/macos/Tervin.app` from Finder once. **If
 the entry does not appear**, the Services cache has not caught up: run
 `/System/Library/CoreServices/pbs -flush` and look again. *Tervin does not call
@@ -3131,7 +3131,7 @@ section is the prompt itself. `canEvaluatePolicy` *is* called for real by
 `this_machines_own_answer_about_touch_id_comes_from_the_framework`, which is what holds the
 hand-written `LAContext` binding to the framework.
 
-This works in `npm run app` as well as in a built bundle — LocalAuthentication needs no
+This works in `pnpm app` as well as in a built bundle — LocalAuthentication needs no
 application bundle, unlike Notification Center. **Needs a Mac with an enrolled
 fingerprint**; without one, Settings › macOS reports so and the switch cannot be turned on,
 which is the second half of the section.
@@ -4224,9 +4224,12 @@ than reopening it: the initial read and the `resize` listener are two mechanisms
 
 ## 11. Before distributing
 
-*Manual throughout: every box is about an artefact that has been built, signed
-or downloaded, and a machine that has never run Tervin. Spec 25 is where a
-check against the shipped artefact belongs; nothing inspects one today.*
+*Manual throughout. The first five boxes are about an artefact that has been
+built, signed or downloaded, and a machine that has never run Tervin; the last
+three are positions a 1.0 has to have written down, and each carries its own
+reason beside it. Spec 25 is where a check against the shipped artefact
+belongs; nothing inspects one today, and nothing on this page may tick an
+install route.*
 
 - [ ] Install from a real artifact, not the dev build, on a machine that has
       never run Tervin.
@@ -4236,3 +4239,39 @@ check against the shipped artefact belongs; nothing inspects one today.*
 - [ ] First launch with no config: Tervin bootstraps rather than erroring.
 - [ ] Every install route in the README actually works, or is not in the README.
 - [ ] Docs say Tervin is in development, and platform support matches reality.
+- [ ] **The published npm package delivers the release that carries this work.**
+      Not "log in": the owner is logged in, `npm view tervin` returns 404 so the
+      name is free, and the `npm` job in `.github/workflows/release.yml` publishes
+      over trusted publishing with `id-token: write` and `NPM_TOKEN` only as a
+      fallback. What is left is **order**. `packaging/npm/package.json` is pinned
+      to `0.1.0` and downloads a release artifact rather than carrying one, so
+      publishing it before a release is cut makes `npx tervin` work mechanically
+      while handing the caller `0.1.0` — the first public build, without any of
+      the work `CHANGELOG.md` records since it, from a route that looks like it
+      worked. Cut the release, point the package at that release, publish, then
+      run `npx tervin` where it has never run and read the version that starts.
+      Manual because each of those steps acts outward from the owner's own
+      account, and because the version that starts is the only evidence that the
+      route delivered anything.
+- [ ] **Linux stays recorded as deferred by decision, not as pending.** There is
+      no box here for a Linux artifact: `docs/v1/specs/10-linux.md` §10.4 is the
+      slice that would produce one, and that spec was removed from the road to 1.0
+      on 2026-08-16 at the owner's direction. A box for it would be one that can
+      never go green, and a list with a box like that in it teaches a reader to
+      skip the list. What to check instead is that the position is stated where a
+      reader meets the claim — `README.md` keeps *"'Should work on Linux' is not a
+      claim, it is a guess"* and the sentence under it naming the decision and its
+      date, `SECURITY.md` keeps "Linux is untested" under Known gaps, and
+      `COMPETITIVE-SPEC.md` §1 keeps Linux on its not-present list. Manual because
+      what is being judged is whether a reader is left wondering whether it was
+      forgotten, and that is a reading rather than a grep.
+- [ ] **The 1.0 position on schema stability is written down, whichever way it
+      goes.** `README.md` warns that Blocks, Threads, prompt history and saved
+      sessions live in a SQLite database that gains columns as features land, and
+      that a pre-1.0 schema is a moving target. A 1.0 either stops moving it — and
+      says what that then guarantees and what it does not — or keeps saying it
+      moves, in the same words, deliberately. What this box refuses is the third
+      outcome, where the warning survives into 1.0 because nobody decided. It is a
+      decision rather than a migration: no test can take it, and a test that
+      checked the sentence was still there would pass on the version of it nobody
+      chose.

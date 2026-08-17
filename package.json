@@ -15,6 +15,8 @@
     "app:build": "tauri build",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:counted": "vitest run --reporter=default --reporter=json --outputFile.json=../artifacts/test-counts/vitest.json && node scripts/test-counts.mjs --check vitest artifacts/test-counts/vitest.json",
+    "counts": "node scripts/test-counts.mjs",
     "e2e": "pnpm e2e:build && wdio run tests/e2e/wdio.conf.ts",
     "e2e:build": "pnpm build && cargo build -p tervin-app --features e2e",
     "e2e:debug": "pnpm e2e:build && wdio run tests/e2e/wdio.conf.ts --logLevel debug",

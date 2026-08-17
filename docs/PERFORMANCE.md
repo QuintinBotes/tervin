@@ -12,19 +12,23 @@ cargo bench -p file-index    --bench fuzzy_match
 cargo bench -p rules-engine  --bench classify
 ```
 
-[Universal search](#universal-search) is the exception and says so on its own section: a
-query that reaches SQLite, a fuzzy matcher and a `git` subprocess in one pass has no
-bench harness that can see all three, so it is measured by a test that prints, run under
-`--release` so its numbers can be read beside these.
+Two sections are exceptions and each says so where it stands. [Universal
+search](#universal-search) is measured by a test that prints, run under `--release` so its
+numbers can be read beside these: a query that reaches SQLite, a fuzzy matcher and a `git`
+subprocess in one pass has no bench harness that can see all three. [Against a terminal on
+the same machine](#against-a-terminal-on-the-same-machine) is measured by driving two real
+applications and reading the shell's own clock, because the thing being compared is a
+window and no benchmark inside this repository can see another vendor's.
 
 Numbers from a different machine will differ. The *ratios* and the limits are the
 durable part — and the universal-search figures were taken on a slower machine than the
 rest of this document, which is stated where they are, with the same benchmark re-run
 there so the two can be compared.
 
-> **In development.** Tervin has not been released and its local data formats are not
-> stable. This document describes the code as it stands, including the parts that are
-> deliberately incomplete. See the [status notice](../README.md#status) in the README.
+> **In development.** Tervin v0.1.0 is released: the `curl` installer and Homebrew work,
+> `npx tervin` is not published, and local data formats are not stable. This document
+> describes the code as it stands, including the parts that are deliberately incomplete.
+> See the [status notice](../README.md#status) in the README.
 
 ## The four paths that matter
 
@@ -608,6 +612,193 @@ an agent stalled.
 Compound commands cost ~4× a simple one, and that is deliberate: `a && b; c | d` is
 split into segments *before* anything is classified, so `echo hi && rm -rf /` is never
 judged on `echo`. Correctness costs a split, and 4 µs is the whole price.
+
+## Against a terminal on the same machine
+
+`docs/COMPETITIVE-SPEC.md` §3.7 says "xterm.js in a WebView will not match Ghostty on
+latency or memory. Do not pretend otherwise", and asks for a measured comparison *including
+the cases where Tervin loses*. This is it. Tervin loses the memory row by a factor of two
+and it is not softened below.
+
+**Measured 2026-08-17** on an Apple M1 Max laptop, 32 GB, macOS 26.6.1 (build 25G76,
+Darwin 25.6.0 arm64). Reproduce the competitors' half with
+
+```sh
+./scripts/renderer-comparison.sh          # every terminal it can drive on this machine
+./scripts/renderer-comparison.sh --list   # which of them are installed
+```
+
+and Tervin's half with `tests/e2e/renderer-comparison.e2e.ts`, which types the runner that
+script generates into a real pane:
+
+```sh
+pnpm build && cargo build -p tervin-app --features e2e --release
+TERVIN_E2E_BINARY="$PWD/target/release/tervin" \
+  pnpm exec wdio run tests/e2e/wdio.conf.ts --spec tests/e2e/renderer-comparison.e2e.ts
+```
+
+The corpus is 200,000 lines of plain build output, each exactly 79 columns, 16,000,000
+bytes — one column short of the 80 these terminals open at, so no line wraps and the
+memory column is not secretly measuring window geometry. Tervin ran a release build with
+the `e2e` feature, which compiles a WebDriver server into the binary; nothing else could
+drive a pane, and the cost of that server is inside Tervin's numbers rather than
+subtracted from them.
+
+**The two commands above run one launch each, and the tables below are five of them
+aggregated by hand.** Each command does five rounds inside a single launch and reports
+the median of those five: `scripts/renderer-comparison.sh` wipes each terminal's
+directory at the top of `measure_terminal` and rewrites `competitors.json` when it
+finishes, and `writeTervinResult` overwrites `tervin.json`. Nothing in this repository
+takes more than one launch, aggregates across launches, or retains the previous one — so
+the medians of twenty-five and the "across five launches" columns were collected by
+running the pair of commands five times and reading the files off, and **no command in
+the tree regenerates them.** They are quoted because on this path the spread is the
+honest half of the result, and they are labelled this way because a reader who ran the
+commands and got one number would otherwise be comparing it against something the
+commands do not produce.
+
+What a single launch does produce, so a reader can tell a machine difference from a
+method one: the run left in `artifacts/renderer-comparison/` on the machine above reports
+0.218 s and 70.0 MiB/s for Tervin against 0.363 s and 42.0 MiB/s for Terminal.app, with
+five rounds of 0.227, 0.270, 0.218, 0.168, 0.173. That is one launch sitting inside the
+spreads below, and it is the shape of what one run of the two commands should look like.
+Automating the repetition — a `--launches` flag that appends rather than wipes, and a
+step that takes the median across the collected runs — is the fix that would let this
+section be checked rather than believed, and it has not been written.
+
+### What this method does not measure
+
+**Every figure below ends when the *writer* finished, not when the terminal *painted*.**
+The shell inside each terminal times its own `cat` with bash's `%R` and writes the elapsed
+seconds to a file. Nothing reads the screen, which is what lets the whole thing run
+unattended — and it is also the reason the throughput column is not a latency measurement
+and must not be read as one.
+
+**It flatters Tervin, and by more than it flatters the others.** Ghostty and Terminal.app
+parse the escape stream on the thread that drains the pseudo-terminal, so a `cat` that
+returns has been parsed. Tervin's pump reads into an unbounded `std::sync::mpsc` channel,
+scans for OSC markers, and hands batches to the webview; xterm.js parses them afterwards,
+in the renderer, with no backpressure reaching the pseudo-terminal. So Tervin's `cat` can
+return with the terminal still catching up, and the others' cannot to the same degree. The
+throughput row is therefore an upper bound on Tervin and something closer to the real cost
+for the rest.
+
+**Input-to-paint latency is absent, deliberately.** It is the row §3.7 cares most about
+and there is no honest number for it here: measuring it needs a high-speed camera pointed
+at the display, or a screen-capture instrument such as typometer, which needs Screen
+Recording and Accessibility grants — a system-wide permission change this repository will
+not make on somebody's machine to produce a benchmark. What is *not* being done is
+substituting a number that measures something else and labelling it latency. `README.md`
+refuses exactly that move for SSH round-trip time, in the same words, and this section
+refuses it for the same reason: a measurement of something else wearing a latency label is
+worse than an admitted absence, because the absence can be fixed by whoever has the
+instrument and the label cannot be un-believed.
+
+### Large output
+
+| Terminal | Median for 16 MB | Throughput | Across five launches | Processes |
+| --- | --- | --- | --- | --- |
+| Tervin (release, WebGL renderer) | **0.212 s** | **72.0 MiB/s** | 60.1–79.5 MiB/s | 4 |
+| Terminal.app (macOS 26.6.1) | 0.397 s | 38.4 MiB/s | 38.2–42.0 MiB/s | 1 |
+
+**Tervin's spread across launches is 19 MiB/s wide, which is more than the whole distance
+between its worst launch and Terminal.app's best.** That is the first thing to say about
+this row and it is easy to lose behind a bolded median. Where the spread comes from is not
+measured here — the webview's own scheduling, a `launchd`-managed GPU service shared with
+everything else on the machine, and a WebDriver server compiled into the binary are all in
+the picture — so the durable claim is the direction and roughly the ratio, not the leading
+digits: Tervin took a large `cat` off a pseudo-terminal faster than the terminal Apple
+ships on every one of the five launches, by a median factor of 1.9.
+
+The caveat above is most of why. Read it as "Tervin does not fall behind a `cat`", which is
+the claim §3.7 says to revisit the renderer over, and not as "Tervin draws twice as fast" —
+half of Tervin's work has not happened when the number is taken and all of Terminal.app's
+has.
+
+The Block engine timed the same command independently, off the shell's `133;C` and `133;D`
+marks: 10,186 ms against the runner's own 9 s of holds plus 1.165 s of rounds. The two
+instruments agree to within the round trip that closes a Block, which is the point of
+running both.
+
+### Memory, and the row Tervin loses
+
+| Terminal | Idle | After 5 × 16 MB | Across five launches, loaded | Processes it is spread across |
+| --- | --- | --- | --- | --- |
+| Tervin | **236 MiB** | **422 MiB** | 404–437 MiB | app + WebKit page, GPU and network services |
+| Terminal.app | 118 MiB | 194 MiB | 187–200 MiB | one |
+
+**Tervin costs twice the memory, empty and full.** 236 MiB against 118 before anything has
+been printed, and 422 against 194 after eighty megabytes have gone through. Unlike the
+throughput row this one barely moves between launches, so it is the sturdier of the two
+numbers as well as the losing one. That is the structural disadvantage
+`COMPETITIVE-SPEC.md` §3.7 admits, now with a number on it: a WKWebView is four processes,
+and three of them exist to draw a terminal that a native emulator draws from one. Nothing
+in the roadmap closes that gap — §3.7 declines a native renderer rewrite on purpose — so
+the honest form of this row is that it is the price of the rest of Tervin, and it is being
+paid knowingly rather than quietly.
+
+Both figures sum every process the window is made of. Quoting Tervin's app process alone
+would put idle at 111 MiB and read as a win; it is the flattering half of a four-process
+footprint and is not what the machine gives up.
+
+**The attribution is inferred, not observed, and the inference can overcount.** macOS
+reparents each WebKit helper to `launchd`, and no `ps` column joins one back to the app
+that caused it, so `appWebkitPids` in `tests/e2e/app.ts` records every process matching
+`pgrep -f WebKit.framework` before the window opens and counts whatever is new as
+Tervin's. The difference is taken live rather than once at launch, because the page
+process arrives after the WebDriver server starts answering and a set captured at
+readiness is reliably empty — and live is what makes the overcount possible: a WebContent
+process that Mail, Messages or Safari starts mid-run is new since the baseline and lands
+in Tervin's column. The code says so at the point where the trade is made. The error runs
+one way, against Tervin rather than for it, which is why the trade was taken: the
+alternative was a figure that quietly omitted three quarters of the window. Read the
+memory row as a bound that a busy desktop can inflate, not as a join. The "processes"
+column is the same inference counted — one app process and three WebKit helpers — and
+naming them page, GPU and network services is what a WKWebView is made of rather than
+something this measurement read off each process.
+
+Two things this row does not control for, stated rather than corrected. The scrollback
+limits are not matched — Tervin's `appearance.scrollback` is 10,000 rows, and Terminal.app
+was left at its factory default, since this machine's Terminal preferences set no
+scrollback override and the bundled Basic profile sets none either. And a GPU-backed
+terminal keeps its glyph atlas in graphics memory, which does not appear in RSS at all;
+that would matter for the Ghostty row, which is why it matters that there is no Ghostty
+row.
+
+### The terminals that could not be measured, and why
+
+§3.7 names Ghostty, and the spec asks for kitty or Alacritty beside it. All three were
+installed for this measurement and none of them could be driven on this machine. They are
+named here rather than omitted, because a comparison table that silently drops the
+competitors it lost to would be the exact defect this document exists to avoid.
+
+| Terminal | Version | What happened |
+| --- | --- | --- |
+| Ghostty | 1.3.1 | Launches, then `embedded_window: error initializing surface err=error.OutOfMemory` in the unified log. No window, no shell, no surface to measure. |
+| kitty | 0.48.2 | The process is spawned and stays at a few tens of kilobytes resident, `running-active-NotVisible` in `runningboardd`'s log, without ever executing the command it was given. |
+| Alacritty | 0.17.0 | The same, and Homebrew already deprecates this cask for failing the macOS Gatekeeper check. `alacritty --version` does not return either. |
+
+Worth knowing before anyone repeats this: all three were installed by Homebrew and none
+has ever been opened by hand on this machine, so every attempt above was an unattended
+`open`. Whether a human first launch changes the last two is not something this measured,
+and it is the obvious first thing to try.
+
+So the comparison that exists is against the terminal on every Mac, and the comparison
+§3.7 actually asked for does not. `scripts/renderer-comparison.sh` drives all five —
+Terminal.app, Ghostty, kitty, Alacritty and WezTerm — and reports the ones it cannot
+drive by name with the reason, so somebody on a machine where those three open a window
+gets the missing rows by running one command. Until somebody does, the Ghostty row is
+absent rather than estimated.
+
+### Benchmarks are still not in CI, and this one least of all
+
+The reasoning in [Benchmarks are not in CI](#benchmarks-are-not-in-ci) applies here with
+more force, not less. This is a dated measurement of five processes, two applications and
+a window server on one laptop; a threshold on it would fire on a machine that was busy and
+say nothing about a change to Tervin. The e2e scenario that produces Tervin's half asserts
+only that the work happened — five real rounds, four real processes, a window that grew
+while it took sixteen megabytes five times over — and leaves the numbers to be read by a
+person running the two commands above.
 
 ## Choices made for performance elsewhere
 

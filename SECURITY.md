@@ -1,8 +1,8 @@
 # Security
 
-> **In development, and that matters here.** Tervin has not been released, so this
-> threat model has never been tested against real use: only against the tests. Two
-> specifics worth stating plainly:
+> **In development, and that matters here.** Tervin v0.1.0 is released, but nothing here
+> has been used in anger: this threat model has been tested against the suite and against
+> nothing else. Two specifics worth stating plainly:
 >
 > - **Release builds are unsigned and unnotarised, deliberately and permanently.** A Developer
 >   ID costs $99 a year and this is an open-source project. So **the checksum is the only thing
@@ -437,8 +437,9 @@ rather than an apology.
 **What signing would actually buy.** `com.apple.quarantine` is set by the **downloading
 application**, not by the kernel. Verified with `xattr` on real downloads: a browser sets it,
 while `curl` and `npm` set only `com.apple.provenance`, which Gatekeeper does not act on. So
-the install routes Tervin recommends, the `curl` installer, `npx tervin`, and the source
-formula, already launch with no dialog and no `xattr` incantation. A Developer ID would
+the install routes Tervin recommends — the `curl` installer and the source formula, and
+`npx tervin` once the package is published — already launch with no dialog and no `xattr`
+incantation. A Developer ID would
 improve exactly one route, a `.dmg` dragged out of a browser, which the README already names
 as the worst way to install this.
 

@@ -1,0 +1,176 @@
+   Compiling regex-automata v0.4.16
+   Compiling tervin-core v0.1.0 (/Users/quintinbotes/Projects/tervin/crates/tervin-core)
+   Compiling regex v1.13.1
+   Compiling globset v0.4.19
+   Compiling criterion v0.8.2
+   Compiling rules-engine v0.1.0 (/Users/quintinbotes/Projects/tervin/crates/rules-engine)
+   Compiling ignore v0.4.31
+   Compiling file-index v0.1.0 (/Users/quintinbotes/Projects/tervin/crates/file-index)
+    Finished `test` profile [optimized + debuginfo] target(s) in 13.42s
+     Running unittests src/lib.rs (target/debug/deps/file_index-0ea45a71e1d9a173)
+
+running 47 tests
+test fuzzy::tests::an_empty_query_matches_everything ... ok
+test fuzzy::tests::picks_camel_case_humps_over_a_later_extension_match ... ok
+test fuzzy::tests::a_tight_run_beats_the_same_letters_on_separators ... ok
+test fuzzy::tests::positions_are_ascending_and_in_range ... ok
+test fuzzy::tests::matches_a_subsequence_and_rejects_a_non_subsequence ... ok
+test fuzzy::tests::finds_a_hyphenated_crate_from_a_squashed_query ... ok
+test fuzzy::tests::prefers_a_match_in_the_basename ... ok
+test fuzzy::tests::prefers_shallower_paths_on_a_tie ... ok
+test fuzzy::tests::handles_multibyte_candidates_without_panicking ... ok
+test fuzzy::tests::distinguishes_similarly_named_crates ... ok
+test fuzzy::tests::prefers_word_boundaries_over_mid_word ... ok
+test fuzzy::tests::pulls_a_match_onto_the_basename_run ... ok
+test fuzzy::tests::ranking_is_stable_across_calls ... ok
+test fuzzy::tests::ranking_respects_the_limit ... ok
+test fuzzy::tests::rejects_input_that_is_not_a_fuzzy_search ... ok
+test fuzzy::tests::smart_case_is_insensitive_until_the_query_has_uppercase ... ok
+test fuzzy::tests::the_matched_characters_are_always_the_query ... ok
+test protection_tests::a_project_inside_a_protected_folder_is_still_indexed ... ok
+test protection_tests::a_root_outside_the_home_directory_is_never_affected ... ok
+test protection_tests::indexing_the_home_directory_does_not_descend_into_protected_folders ... ok
+test protection_tests::only_direct_children_of_home_are_protected ... ok
+test tests::a_space_ends_an_at_reference ... ok
+test tests::an_index_of_a_missing_directory_is_empty_not_an_error ... ok
+test tests::at_parsing_is_safe_at_the_boundaries ... ok
+test tests::at_parsing_respects_the_cursor ... ok
+test tests::a_tree_deeper_than_the_depth_cap_is_truncated_not_followed ... ok
+test fuzzy::tests::scoring_a_large_candidate_set_is_fast_enough_to_type_against ... ok
+test tests::a_query_matching_nothing_returns_nothing ... ok
+test tests::a_trailing_slash_lists_a_directory_instead_of_matching_it ... ok
+test tests::completes_a_fuzzy_query_to_the_right_file ... ok
+test tests::a_walk_of_a_tree_larger_than_the_cap_holds_exactly_the_cap_and_says_so ... ok
+test tests::finds_an_at_path_query ... ok
+test tests::ignores_an_at_that_does_not_start_a_token ... ok
+test tests::dirs_only_excludes_files ... ok
+test tests::an_empty_query_returns_something_useful ... ok
+test tests::querying_before_any_rebuild_returns_nothing ... ok
+test tests::a_rebuild_replaces_the_snapshot_atomically ... ok
+test tests::does_not_follow_symlinks_out_of_the_tree ... ok
+test tests::indexing_this_repository_is_fast_enough_to_do_on_startup ... ok
+test tests::files_only_excludes_directories ... ok
+test tests::indexes_project_files ... ok
+test tests::honours_gitignore ... ok
+test tests::paths_are_relative_with_forward_slashes ... ok
+test tests::scoping_to_a_directory_excludes_everything_else ... ok
+test tests::respects_the_result_limit ... ok
+test tests::records_directories_as_well_as_files ... ok
+test protection_tests::the_walk_of_a_home_directory_skips_protected_subtrees ... ok
+
+test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.04s
+
+     Running unittests src/lib.rs (target/debug/deps/rules_engine-1b04e2e9b722e8a0)
+
+running 56 tests
+test classify::tests::a_dangerous_tail_in_a_compound_command_is_not_hidden_by_a_safe_head ... ok
+test classify::tests::command_substitution_is_inspected ... ok
+test classify::tests::deleting_the_working_directory_is_critical ... ok
+test classify::tests::assessments_explain_themselves ... ok
+test classify::tests::a_download_reaching_an_interpreter_later_in_the_pipeline_still_counts ... ok
+test classify::tests::a_full_path_program_is_matched_by_its_name ... ok
+test classify::tests::clustered_short_flags_are_recognised ... ok
+test classify::tests::delete_without_a_where_clause_is_critical_but_with_one_is_not ... ok
+test classify::tests::a_download_piped_into_a_shell_is_critical_to_everything_that_classifies ... ok
+test classify::tests::a_download_and_a_shell_that_are_not_piped_together_are_not_remote_execution ... ok
+test classify::tests::env_assignments_carry_production_intent ... ok
+test classify::tests::force_with_lease_ranks_below_bare_force ... ok
+test classify::tests::every_always_confirm_category_is_caught ... ok
+test classify::tests::inspector::a_command_that_could_not_be_parsed_says_so_instead_of_reading_as_safe ... ok
+test classify::tests::inspector::a_line_that_is_only_assignments_reports_no_commands_rather_than_a_verdict ... ok
+test classify::tests::inspector::a_compound_line_reports_each_command_with_its_own_tier ... ok
+test classify::tests::inspector::an_assignment_in_front_of_a_command_is_not_read_as_the_command ... ok
+test classify::tests::partial_parse_failures_are_disclosed_alongside_real_findings ... ok
+test classify::tests::production_deploys_outrank_ordinary_deploys ... ok
+test classify::tests::inspector::a_line_whose_danger_is_the_join_says_so_where_no_command_can ... ok
+test classify::tests::separators_inside_quotes_do_not_split_the_line ... ok
+test classify::tests::unparseable_input_is_moderate_and_unenforceable_never_low ... ok
+test classify::tests::ordinary_commands_are_low_risk_and_uncoloured ... ok
+test classify::tests::rebase_continuations_are_not_treated_as_rewrites ... ok
+test classify::tests::inspector::a_commands_tier_is_the_tier_that_command_would_get_on_its_own ... ok
+test explain::tests::a_line_that_will_not_tokenise_says_so_rather_than_saying_nothing ... ok
+test explain::tests::a_reason_that_grew_into_two_sentences_is_declined_rather_than_cut_in_half ... ok
+test classify::tests::inspector::the_arguments_come_back_in_the_order_they_were_written ... ok
+test explain::tests::no_program_in_the_table_is_listed_both_with_and_without_a_subcommand ... ok
+test explain::tests::a_line_the_rules_flagged_never_gets_the_tables_calm_sentence ... ok
+test explain::tests::the_sentence_restates_the_rule_that_matched_rather_than_paraphrasing_it ... ok
+test explain::tests::a_compound_line_is_explained_by_its_most_dangerous_part ... ok
+test classify::tests::inspector::the_line_the_inspector_reports_is_the_line_the_gate_would_act_on ... ok
+test explain::tests::a_recognised_program_is_described_by_the_table_and_an_unrecognised_one_is_not ... ok
+test classify::tests::inspector::the_tier_the_strip_shows_is_the_tier_the_gate_would_reach_for ... ok
+test classify::tests::inspector::the_strip_splits_a_line_into_the_commands_the_classifier_split_it_into ... ok
+test policy::tests::a_require_approval_rule_overrides_an_existing_grant ... ok
+test policy::tests::a_trigger_is_named_as_the_actor_and_its_request_is_still_interceptable ... ok
+test policy::tests::a_trigger_with_no_name_is_not_recorded_as_a_trigger_called_nothing ... ok
+test policy::tests::a_task_grant_does_not_leak_into_another_task ... ok
+test policy::tests::allow_rules_suppress_prompts_for_known_safe_actions ... ok
+test policy::tests::a_workspace_grant_does_not_cover_a_different_command ... ok
+test policy::tests::adding_a_rule_without_running_does_not_execute ... ok
+test policy::tests::clearing_task_grants_leaves_workspace_grants_alone ... ok
+test explain::tests::a_command_the_classifier_cannot_describe_gets_no_sentence ... ok
+test policy::tests::approving_once_grants_nothing_standing ... ok
+test policy::tests::editing_a_command_sends_it_back_for_re_evaluation ... ok
+test policy::tests::high_risk_actions_require_approval ... ok
+test policy::tests::low_risk_actions_run_without_prompting ... ok
+test policy::tests::resolving_an_unknown_request_is_not_an_approval ... ok
+test policy::tests::unenforceable_requests_are_marked_as_such ... ok
+test policy::tests::task_scope_is_offered_only_inside_a_thread ... ok
+test policy::tests::an_invalid_regex_rule_matches_nothing ... ok
+test explain::tests::a_guided_explanation_is_one_sentence_or_none ... ok
+test policy::tests::deny_rules_cannot_be_overridden_by_a_grant ... ok
+test policy::tests::default_rules_cover_the_always_confirm_list ... ok
+
+test result: ok. 56 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/deps/tervin_core-fa5d91815f0d2eeb)
+
+running 28 tests
+test binaries::tests::a_directory_only_the_login_shell_names_is_still_one_tervin_searches ... ok
+test binaries::tests::a_binary_found_on_the_inherited_path_says_nothing_extra ... ok
+test binaries::tests::a_shell_that_does_not_exist_is_a_reason_rather_than_a_panic ... ok
+test binaries::tests::an_explicit_path_is_taken_as_given_rather_than_searched ... ok
+test binaries::tests::a_shell_that_will_not_answer_leaves_absence_unproven ... ok
+test binaries::tests::a_shell_that_does_not_expand_the_probe_leaves_absence_unproven ... ok
+test binaries::tests::the_probe_prints_the_marker_the_parser_looks_for ... ok
+test capability::tests::a_baseline_capability_set_claims_nothing_at_all ... ok
+test capability::tests::an_unmanaged_command_says_why_it_has_no_turns_and_what_to_do_instead ... ok
+test capability::tests::the_capability_panel_lists_concurrent_turns ... ok
+test binaries::tests::a_file_that_cannot_be_executed_is_not_a_resolution ... ok
+test binaries::tests::an_empty_path_entry_is_not_taken_as_the_working_directory ... ok
+test paths::tests::a_socket_dir_stays_beside_the_data_dir_when_a_socket_path_fits ... ok
+test paths::tests::a_private_write_is_unreadable_by_other_accounts ... ok
+test paths::tests::a_socket_dir_leaves_a_data_dir_too_long_to_bind_under ... ok
+test paths::tests::a_private_write_narrows_a_file_that_already_existed ... ok
+test task::tests::a_cancelled_task_is_not_reported_as_a_failure ... ok
+test task::tests::a_new_task_is_running_and_has_not_ended ... ok
+test task::tests::a_task_with_no_progress_sends_no_number_at_all ... ok
+test task::tests::progress_is_a_count_that_no_bar_can_be_drawn_from ... ok
+test paths::tests::two_data_dirs_never_share_a_socket_directory ... ok
+test paths::tests::a_socket_under_a_deep_home_can_actually_be_bound ... ok
+test binaries::tests::rc_file_chatter_does_not_become_the_path ... ok
+test binaries::tests::a_binary_only_the_login_shell_can_see_is_still_resolved ... ok
+test binaries::tests::a_binary_on_neither_path_reads_as_not_installed_rather_than_as_hidden ... ok
+test binaries::tests::the_real_nushell_answers_the_probe_written_for_it ... ok
+test binaries::tests::a_profile_that_pins_a_path_selects_the_binary_rather_than_only_receiving_it ... ok
+test binaries::tests::the_name_handed_to_a_spawn_is_absolute_when_it_resolves ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.22s
+
+   Doc-tests file_index
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests rules_engine
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests tervin_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -12,18 +12,38 @@ claim you should check.
 
 ## Where the repository is
 
-`main` is green: **705 Rust tests, 342 vitest**, clippy and fmt clean. Everything
-from the last session is merged (#33, #35, #36, #37, #38).
+You are on **`v1`**, well ahead of `main` and of `v0.1.0`, which is still the only
+tag: what is in this tree is what a build from source has and a downloaded one does
+not. `CHANGELOG.md` is grouped by area and says which side of that line each entry
+falls on. Nothing on this branch has been pushed and no pull request exists — that
+was deliberate and remains the default.
+
+The work is a roadmap of specs in `docs/v1/ORDER.json`, run in the order that file
+gives rather than by filename — `22-token-baseline.md` ran 2nd, `20-design-pass.md`
+ran 21st. All but two have run. The two that have not are
+`docs/v1/specs/13-security-sweep.md` (25th) and `docs/v1/specs/25-install-routes.md`
+(26th), which is why `docs/v1/` is still in the repository: it is the input to the
+work that remains, and deleting the roadmap would delete the specification of the
+next two things to do. `docs/v1/RESUME.md` is the mid-run note the harness kept, and
+it is still how the runner is driven.
+
+How large the suite is lives in [`test-counts.json`](test-counts.json), generated
+from a real run by `scripts/test-counts.mjs` and checked by CI as a floor. Typed into
+a sentence it drifted, which is how this repository came to publish three different
+totals at once. Each spec left `cargo fmt`, `cargo clippy -D warnings` and `tsc`
+clean at its own commit; nothing has re-run the workspace across all of them at once,
+and the phase that does is the last thing before a release.
 
 | Branch | State |
 | --- | --- |
-| `main` | current, green |
-| `completion-driver` | §3.2 in progress, pushed, **no PR, called from nowhere** |
-| `linux-ci` (#31) | open, parked. Linux is deferred; macOS is the focus |
+| `v1` | this branch. Everything the roadmap built is here, unpushed |
+| `main` | the released line. `v0.1.0` is its tag |
+| `origin/completion-driver` | **superseded.** The driver shipped on `v1` (`17c889c`, `cc4c106`, `2182819`, `3b79a02`); nothing on that branch is wanted |
+| `origin/linux-ci` (#31) | open and **superseded.** Linux was removed from the road to 1.0 on 2026-08-16 |
 
 `v0.1.0` is released. `curl` and Homebrew work. **`npx tervin` does not** — the
-package is not on the registry. The README says so honestly; keep it that way
-until it is true.
+package is not on the registry. The README says so honestly; keep it that way until
+it is true, and read the release entry under *Next steps* before making it true.
 
 ---
 
@@ -110,11 +130,11 @@ delayed. `PtySession` gates writes until `ICANON` clears; do not remove that.
 empty" test classifies every local `cd` as remote. `Some(host)` must mean
 genuinely elsewhere.
 
-**npm:** the token authenticates as `quintinbotes` and is then refused with 403 —
-the account requires 2FA for writes. npm is **deprecating** tokens that bypass
-2FA, so the token route is closing. Publish v0.1.0 by hand from a real terminal
-(`npm login` needs a TTY), then configure trusted publishing for
-`QuintinBotes/tervin/release.yml` and delete `NPM_TOKEN`.
+**A `.app` launched from Finder cannot see Homebrew.** `launchd` gives it a
+minimal `PATH`, so a released Tervin reported the user's own agents as missing
+while the same binary found them from a terminal. Resolution lives in
+`tervin-core` for that reason (`2011b33`), and there were three separate `which()`
+implementations that had to move together.
 
 ---
 
@@ -151,137 +171,96 @@ that rebuild the list from scratch.
 
 ## Next steps, in order
 
-### 1. Say once that a shell cannot be driven — §3.2's other half
+Nobody has done any of these. Where an earlier version of this document asked for
+something that has since been built, the entry is gone rather than struck through —
+`CHANGELOG.md` is the record of what happened, and a list of finished work at the
+top of a to-do list is how the last one stopped being read.
 
-**The completion itself has landed.** `shell-integration`'s `completion` module drives
-the user's own zsh on a pty and asks fish and bash as subprocesses, a cache in
-`tervin-app` makes a repeated prefix free, and ⌘E draws what comes back;
-`docs/v1/specs/03-completion.md` marks seven of its eight slices done, with the numbers
-each was measured at.
+### 1. The final security re-sweep — `docs/v1/specs/13-security-sweep.md`
 
-What is left is the sentence: *a shell Tervin cannot drive degrades silently to today's
-behaviour **and says so once in the Bridge panel***. It does not say so. `shell_complete`
-already returns `completion_unsupported` apart from `completion_timeout` precisely so
-that notice could tell a permanent fact from one slow reply — nothing in `ui/src` reads
-either code, and `UndrivableShell::notice()`, the sentence such a notice would carry, has
-no caller outside its own test. Until it lands, half of §3.2's exit criterion is unmet:
-the completions are sourced from the shell, and the saying-so is not there.
+25th in `ORDER.json` and not run. It exists because the roadmap opened three
+surfaces the first hardening pass never saw, and each is safe as designed and
+unsafe as extended: **triggers** are an unattended actor that can run a command and
+start a Thread with output attached; the **daemon** is a long-lived process holding
+every PTY behind a Unix socket that carries every keystroke and every byte of
+output; **`.tervin/`** is a directory read out of a cloned repository. Auditing the
+three together, after they exist, is the point — auditing each at design time
+already happened and is not the same check.
 
-The findings below were established against real zsh 5.9 on a real pty and are why the
-driver is shaped as it is. They are kept because each of them fails *silently* and looks
-exactly like "this shell has no completions installed".
-`docs/v1/specs/03-completion.md` has a line you can paste into `zsh -f -i` to watch it.
+### 2. Every install route in the README actually works — `docs/v1/specs/25-install-routes.md`
 
-**The widget was never the problem.** After that setup, `bindkey '^T'` answers
-`"^T" _tervin_done` and `which _tervin_done` prints the body back intact. Quoting
-a function body through one written line works. Do not spend an hour there; the
-previous version of this paragraph said to, and it was wrong.
+26th, and the last. `docs/MANUAL-TEST.md` §11 already carries the rule it enforces:
+install from a real artifact on a machine that has never run Tervin, and *every
+install route in the README works or is not in the README*.
 
-**The marker arrives in the wrong place, not never.** ZLE flushes its completion
-display when the widget *returns*, so a `print -n` inside the widget lands before
-the candidates: the stream reads `<echo of the line><DONE>\r\n<candidates>`. A
-read loop that stops at `DONE` captures the echo and none of the listing. The
-empty result that looked like "no marker ever arrives" was a terminator in the
-wrong position.
+### 3. The release, and only then npm
 
-**Terminate with a second keystroke, not a second print.** The shape is still
-right — a *distinguishable second event*, not a count of the first — but it has to
-be a second key. Bind `^T` to a widget that only runs `zle expand-or-complete`,
-bind `^G` to one that only runs `print -n <END>`, and send the line, `^T`, `^G`.
-ZLE reads the second key after it has flushed the listing, so `END` is last.
-Verified at pty widths 1, 100, 110 and 200 for `git commit -`, `git ` and
-`git checkout `, and still last when `^G` is written 50 ms later, while compsys is
-still working.
+**npm is no longer blocked, and that is not permission to publish.** The 403 this
+document used to record is gone: the owner logged in interactively, `npm whoami`
+answers, and `npm view tervin` returns 404, so the name is free (`96c388a`).
+`.github/workflows/release.yml` publishes over trusted publishing with
+`id-token: write` scoped to the `npm` job alone, so no long-lived token is needed.
 
-**`zstyle ':completion:*' list-prompt ''` must come out of the recipe.** Setting it
-is what *enables* zsh's scrolling pager. With it set, a 24-row pty stops after 23
-of git's 141 subcommands and ends `At Top: Hit TAB for more, or the character to
-insert`; without it the same shell lists all 141. `LISTMAX` large is the one that
-suppresses `do you wish to see all 141 possibilities (560 lines)?`. They are not a
-pair, and the old recipe had them the wrong way round.
+What blocks it is **order**, not credentials. `packaging/npm/package.json` is pinned
+to 0.1.0 and downloads a release artifact rather than carrying one, so publishing it
+today would make `npx tervin` work mechanically while delivering the August build —
+without the daemon, the completion driver, Paper Chrome, or any of the defect fixes
+in `CHANGELOG.md`. A route that works and delivers something months old is worse
+than the honest absence there is now, because an absence does not pretend. Finish,
+test, cut a release carrying this work, point the package at that release, and only
+then publish. Every one of those steps is the owner's.
 
-**The child's directory decides the answer.** `zsh -f -i` inherits the caller's
-cwd, and `git checkout ` outside a repository offers nothing at all — echo,
-marker, no candidates, which reads exactly like a shell that cannot be driven. The
-driver has to be told which directory to ask about.
+### 4. What the build finished and named as unfinished
 
-**Width trades descriptions against whole values, and `COLUMNS=1` is the lossy
-side.** At width 1, `git commit -` gives 56 bare values one per line and no
-descriptions; at width 110 the same query gives 38 rows of
-`--all  -a  -- stage all modified and deleted paths`. Worse, width 1 *truncates the
-value* whenever the group carries descriptions: `git ` comes back as 141 rows cut
-to three characters — `add am app arc arc … mer mer mer mer`, 87 distinct out of
-141. §3.2's own exit criterion is "`git ` offers subcommands", so `COLUMNS=1`
-cannot be the recipe. Take a real width and unpack the columns: at width 110
-`git checkout ` packed twelve entries — `HEAD` and eleven branches — onto one row.
+Each is one thing rather than a project, and each is written down where it happens
+as well as here.
 
-**Budget about half a second.** Measured here, keystroke to listing:
-`git commit -` 180–430 ms, `git checkout ` 366–510 ms, the top of each range being
-a cold shell paying for compsys autoload. `git checkout ` shells out to git, so a
-budget tuned on the fast case reports "this shell has no completions" for the slow
-one.
-
-`TERVIN_COMP_DEBUG=1` dumps the raw and decoded streams. Every failure in this
-module is silent and looks identical to "this shell has no completions", so use it.
-
-### 2. Say when the agent is busy (task #15)
-
-The highest-value item from the user's UX complaints. Sending a turn while the
-agent is mid-turn queues it with no acknowledgement — no busy state, no "queued",
-nothing changes. The user reported this as "the agent is useless in responding".
-Same root as the Plan surface's Approve button appearing to do nothing.
-
-### 3. ~~Surface unmodelled runtime messages~~ (task #18) — **done**
-
-`runtime.unclassified` was filtered out of the timeline entirely, so anything the
-normalizer did not model was invisible rather than plain. That is exactly how
-subagent `task_progress` hid — the data was never missing, it was in the discard
-bucket.
-
-The filter in `ThreadPanel` is gone, so an unmodelled event is a timeline row
-carrying the adapter's own summary. The count lives in **Settings → Agents**, not
-in a Bridge panel: there is no Bridge panel yet, and `21-new-surfaces.md` 21.8
-builds one. That slice should *move* the `UnclassifiedRuntimes` field rather than
-add a second count — the fact it needs is `agents_unclassified`.
-
-Counted in SQL (`Store::unclassified_counts`) rather than over the Threads a
-session has loaded, so the number does not shrink because the app restarted. Only
-runtimes that have produced one get a row; "0 unclassified" for every installed
-runtime would be a capability claimed from configuration. The stored body behind
-the newest one is readable through `event_raw_payload`, which is what finally
-gives `Store::raw_payload` a caller in production.
-
-### 4. Smaller, well-understood
-
-- **#10** Block output captures the next prompt's bytes past its `133;D`. Escapes
-  are stripped for display now, so it is invisible rather than absent.
-- **#8** ~~bash never emits `PromptEnd` (`133;B`) in the injected login shell~~
-  **Fixed, and the diagnosis was wrong.** `PS1` was never the cause. bash reads
-  neither `--init-file` nor `--rcfile` when it is a login shell, and every pane
-  was launched with `-l`, so the injected wrapper never ran: no `133;A`, no
-  `133;B`, no `133;C`, no `133;D`, no command text, no exit status and no cwd —
-  a bash pane had no shell integration at all, and the Connections panel showed
-  it as fully hooked. `Injection::apply_args` now takes the flag off the launch
-  and points bash at a wrapper that reproduces login startup (`/etc/profile`,
-  then the first of `.bash_profile`, `.bash_login`, `.profile`). What it cannot
-  reproduce: `shopt -q login_shell` answers false, `$0` is not `-bash`, and
-  `~/.bash_logout` does not run on exit. Observed in
-  `shell-integration`'s `a_login_bash_pane_reports_all_four_prompt_marks_and_a_whole_command`.
-- **#17** `session-manager`'s `a_closed_port_reads_as_refused_rather_than_as_a_timeout`
-  failed once under full-workspace load and passes in isolation. An
-  intermittently red suite trains people to re-run rather than read.
+- **No Block has ever crossed a real SSH connection.** The remote install is driven
+  against real zsh, fish and nushell prompts and a real filesystem, and no test
+  opens a connection or starts a container. `docs/MANUAL-TEST.md` §2 has the box.
+  `docs/COMPETITIVE-SPEC.md` §3.3.
+- **The renderer comparison has one competitor of the four it names.** Ghostty,
+  kitty and Alacritty are installed on the measuring machine and will not run a
+  command there; each has a row saying so with its version. A machine that can drive
+  them gets the missing rows from `./scripts/renderer-comparison.sh`.
+  `docs/PERFORMANCE.md`, and `docs/COMPETITIVE-SPEC.md` §3.7.
+- **CI has never run the e2e lane.** The `desktop-e2e` job exists in
+  `.github/workflows/ci.yml` and carries a comment saying nobody has read a run of
+  it. A green lane that executed no scenario is worse than no lane.
+- **The daemon's seven-day cap has never been reached.** `ending_now` in
+  `crates/tervin-app/src/daemon.rs` is the supervision loop's decision lifted out of
+  the loop so it can be asserted either side of the bound; no daemon has run that
+  long. `docs/COMPETITIVE-SPEC.md` §3.8.
+- **`.tervin/commands.toml` and `.tervin/layouts/*.json` are listed and adopted by
+  nothing.** Both say so on their own row rather than leaving it to be found.
+  `docs/COMPETITIVE-SPEC.md` §4.4.
+- **Review shows one working tree at a time and links no Block.** Attribution is
+  file-level, which is said wherever it is drawn.
+  `docs/COMPETITIVE-SPEC.md` §4.1.
+- **#10 — Block output past its `133;D`.** The case the issue names is now asserted
+  by `excludes_marker_bytes_and_prompt_from_output` in
+  `crates/block-engine/src/builder.rs`. Whether the issue is stale or names a path
+  that test does not cover is one careful read of both, and nobody has done it.
+- **#17 — `a_closed_port_reads_as_refused_rather_than_as_a_timeout`** failed once
+  under full-workspace load and passes in isolation. An intermittently red suite
+  trains people to re-run rather than read.
 
 ### 5. Parked, and the user's call to unpark
 
-- **#16** the UX pass. The user's verdict was that the interface "does not behave
-  well at all". They chose to finish the roadmap first. Do not start this without
-  asking.
-- **#31** Linux CI. It found three real defects before being parked, two of them
-  unsound tests that had never tested what they claimed.
+- **#16, the UX pass.** The user's verdict was that the interface "does not behave
+  well at all", and they chose to finish the roadmap first. Parts of it have since
+  been answered by name — the busy-agent indication (`2011b33`), the five zones and
+  the inspector (`a801795`), the Paper Chrome pass (`c918c11`) — and nobody has read
+  the issue back against what shipped. Do not close it and do not start a fresh pass
+  without asking.
+- **#31, Linux CI.** Superseded rather than waiting: Linux left the road to 1.0 on
+  2026-08-16. Its specification is kept whole, because deferring work does not change
+  what it describes.
 
-### 6. Last: npm (task #5)
+### 6. Needing a person, not a change
 
-Blocked on the user's account, not on code. See the facts above.
+The GitHub repository description and topics are still empty. Wording was drafted
+once and left for the owner, because it is public-facing.
 
 ---
 

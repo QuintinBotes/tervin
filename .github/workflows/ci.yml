@@ -31,6 +31,13 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # For `scripts/test-counts.mjs` alone. Declared rather than left to whatever the
+      # image happens to ship, because a step that compares the published test count
+      # against this run must not be able to fail for a reason unrelated to the count.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
       - name: Formatting
         run: cargo fmt --all --check
 
@@ -54,7 +61,36 @@ jobs:
       - name: Tests
         # The suite drives real PTYs, real subprocesses, and real sockets, so it is
         # slower than a unit-test suite and worth the wall-clock.
-        run: cargo test --workspace
+        #
+        # `--no-fail-fast` is not a nicety here. Without it `cargo test` stops at the
+        # first binary that fails and never runs the rest, so the run reports a smaller
+        # suite rather than an interrupted one — docs/TESTING.md records the case, where
+        # one red binary left four unexecuted and reported 729 tests where the truth was
+        # 746. That is indistinguishable from the failure the step below exists to catch,
+        # so the flag has to be on for the count underneath it to mean anything.
+        #
+        # `shell: bash` for pipefail: GitHub only sets it for an explicitly declared bash
+        # shell, and without it the pipeline's status is tee's and a red suite exits 0.
+        shell: bash
+        run: |
+          mkdir -p artifacts/test-counts
+          cargo test --workspace --no-fail-fast 2>&1 | tee artifacts/test-counts/cargo.log
+
+      - name: The published Rust test count is still a floor
+        # Reads the log the step above wrote; it runs no suite of its own. A *lower* total
+        # than docs/test-counts.json records means a suite was skipped, a file failed to
+        # load, or a binary never ran — the failure that stays green everywhere else.
+        # Higher is fine and says so: the floor moves only when somebody records it.
+        #
+        # THE FIRST RUN OF THIS STEP HAS NOT BEEN READ, AND IT MAY WELL BE RED. The floor
+        # was recorded on a developer's machine with bash, fish, nu and zsh installed, and
+        # shell-integration tests return early when the shell they need is absent — so a
+        # runner with a different set legitimately reports a smaller total. The script
+        # names the shells the floor was recorded with and the ones missing here, which is
+        # what makes that red readable rather than mysterious. If that is what the first
+        # run says, record the floor from a run of this job rather than relaxing the check:
+        # a floor set to whatever the weakest machine can run is not a floor.
+        run: node scripts/test-counts.mjs --check rust artifacts/test-counts/cargo.log
 
       - name: Confirm the terminal tests actually ran
         # These skip when their binary is missing. A silent skip would let a
@@ -87,7 +123,19 @@ jobs:
         run: pnpm typecheck
 
       - name: Tests
-        run: pnpm exec vitest run
+        # Two reporters: `default` so a failure is readable in the log, `json` so the step
+        # below has something to count. The output path is relative to ui/, which is
+        # vitest's root — hence the `../`.
+        run: >-
+          pnpm exec vitest run --reporter=default --reporter=json
+          --outputFile.json=../artifacts/test-counts/vitest.json
+
+      - name: The published UI test count is still a floor
+        # The other half of the same check. It is a separate job because it is a separate
+        # runner: this one is ubuntu-latest and has no Rust suite to count, and the macOS
+        # job has no UI suite. docs/test-counts.json therefore carries two independently
+        # recorded halves, each with the machine and date it was seen on.
+        run: node scripts/test-counts.mjs --check vitest artifacts/test-counts/vitest.json
 
       - name: Build
         run: pnpm exec vite build

@@ -24,11 +24,11 @@ echo "==> Testing before building. A release that was never tested is not a rele
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-npx vitest run
+pnpm exec vitest run
 
 echo
 echo "==> Building"
-npx tauri build --target "$TARGET" --bundles app,dmg
+pnpm exec tauri build --target "$TARGET" --bundles app,dmg
 
 BUNDLE="target/${TARGET}/release/bundle"
 APP="${BUNDLE}/macos/Tervin.app"

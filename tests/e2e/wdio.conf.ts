@@ -22,6 +22,7 @@ import {
   launchEnv,
   logDir,
   pinWindow,
+  recordWebkitBaseline,
   scenarioLog,
   screenshotDir,
 } from "./app";
@@ -146,6 +147,12 @@ function killLeftoverApp(when: string): void {
 if (!process.env.WDIO_WORKER_ID) {
   fs.mkdirSync(logDir, { recursive: true });
   killLeftoverApp("left behind by an earlier run");
+  // After the sweep and before the service spawns anything, which is the only window in
+  // which this is true of the machine: everything WebKit is running now belongs to some
+  // other application, so anything WebKit that appears later belongs to ours. A Tauri
+  // window on macOS is four processes and `ps` has no column that joins them up. See
+  // `appWebkitPids`.
+  recordWebkitBaseline();
   // Emptied rather than added to. A screenshot left by the previous run is
   // indistinguishable from this run's evidence, and a green run that still shows a
   // `--failed` frame reads as a red one.

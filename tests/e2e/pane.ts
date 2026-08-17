@@ -35,6 +35,12 @@ export interface BlockRow {
   command: string;
   cwd: string;
   exit_code: number | null;
+  /**
+   * How long the command ran, as the Block engine timed it off the shell's own
+   * `133;C` and `133;D` marks. Null while the Block is still open, which is why
+   * `renderer-comparison.e2e.ts` treats it as a cross-check rather than a source.
+   */
+  duration_ms: number | null;
 }
 
 /**
@@ -84,6 +90,58 @@ export async function newPane(): Promise<void> {
     timeout: 20_000,
     timeoutMsg: "the new pane never took the keyboard",
   });
+}
+
+/** The pane ids on screen, in document order. */
+export async function paneIds(): Promise<string[]> {
+  return await browser.execute(() =>
+    Array.from(document.querySelectorAll("[data-pane]")).map(
+      (pane) => pane.getAttribute("data-pane") ?? "",
+    ),
+  );
+}
+
+/**
+ * Open a pane of this scenario's own and put the keyboard in it, and answer with its id.
+ *
+ * Not `newPane` above, and the difference is one wait. `newPane` presses ⌘T and waits for
+ * the new pane to take the keyboard on its own, which is right for a spec that has touched
+ * nothing; in a spec that has already opened overlays it timed out every time, with the
+ * previous pane blurred and the new one never focused. Which of the two effects lost that
+ * race is an application question, and a scenario is the wrong place to answer it — so the
+ * pane is asked for the keyboard by name and by click, which is what a person does after
+ * ⌘T anyway.
+ *
+ * By name and not "the last one": the line this pane runs would otherwise be typed into
+ * whichever pane the click happened to find, and a `printf` in the pane the *next* spec
+ * asserts about is how `appearance.e2e.ts` broke `persistence.e2e.ts` the first time round.
+ */
+export async function openScratchPane(): Promise<string> {
+  const before = await paneIds();
+  await browser.keys([Key.Command, "t"]);
+  let after = before;
+  await browser.waitUntil(
+    async () => {
+      after = await paneIds();
+      return after.length === before.length + 1;
+    },
+    { timeout: 20_000, timeoutMsg: "⌘T did not open a pane" },
+  );
+
+  const opened = after.find((id) => !before.includes(id))!;
+  const textarea = await $(`[data-pane="${opened}"] .xterm-helper-textarea`);
+  await textarea.waitForExist({ timeout: 20_000, timeoutMsg: "the new pane has no terminal" });
+  await textarea.click();
+  await browser.waitUntil(
+    async () => (await $$(`[data-pane="${opened}"] .xterm.focus`).length) === 1,
+    { timeout: 20_000, timeoutMsg: "the new pane would not take the keyboard" },
+  );
+  return opened;
+}
+
+/** Type into a named pane, whether or not it is the one holding the keyboard. */
+export async function typeInNamedPane(paneId: string, text: string): Promise<void> {
+  await $(`[data-pane="${paneId}"] .xterm-helper-textarea`).addValue(text);
 }
 
 /** Wait until a pane has the keyboard, and answer with its input target. */

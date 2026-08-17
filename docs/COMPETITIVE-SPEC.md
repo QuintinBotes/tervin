@@ -15,32 +15,67 @@ Researched August 2026. Sources are listed at the end.
 
 ## 1. The honest baseline
 
-What Tervin v0.1.0 actually has, verified against the code rather than the roadmap:
+What Tervin has, verified against the code rather than the roadmap. **`v0.1.0` is still the
+only tag**, so most of what follows is what a build from source has and a downloaded one
+does not; `CHANGELOG.md` marks which side of that line each entry falls on.
 
 **Terminal.** PTY sessions, pane tree with arbitrary splits, zoom, swap, drag and keyboard
-resize. Search over scrollback. Sixel and iTerm2 inline images. Ligatures. Unicode 11 width
-handling. OSC 7, 8, 52, 133, 777 and 7373. DEC private modes including synchronised output
-and colour-scheme reporting. Paste safety. Copy on select. Smart selection. 15 themes. A
-34-binding keymap with context scoping. Session restore. Automatic shell integration that
-never writes to an rc file.
+resize. A pane moves into a tab of its own, or duplicates with its program, directory and
+environment, without ending its shell. Search over scrollback, and a vi cursor over it
+(⇧⌘Space) with `hjkl 0 ^ $ w b gg G v V y / n N`. Broadcast input to every pane in a tab,
+membership fixed when it is switched on. Paste history of what crossed Tervin, in memory
+and gone at quit. Sixel and iTerm2 inline images. Ligatures. Unicode 11 width handling.
+OSC 7, 8, 52, 133, 777 and 7373, with an OSC 52 read refused out loud. DEC private modes
+including synchronised output and colour-scheme reporting. Paste safety. Copy on select.
+Smart selection. Two chromes, fifteen terminal palettes, a theme editor with a contrast
+report derived from the stylesheet, terminal profiles in `terminals.toml`, and
+inactive-pane dimming. A keymap that is data with context scoping, every binding
+rebindable, with the reference sheet (⌘/) and the optional hint bar built from the keymap
+in force rather than from a list beside it. Session restore, and an opt-in
+`tervin daemon start` that keeps the pseudo-terminals running past the window. Automatic
+shell integration that never writes to an rc file, plus a consented offer to install the
+hook on the far side of an `ssh` or a `docker exec`. ⌘E asks the user's own shell what
+completes a command; ⌘J and ⌘R are the directory and command pickers.
 
 **Blocks.** Every command with its output, exit code, duration, parsed diagnostics, test
-results and ports. Searchable months later over FTS5. Bookmarks and tags.
+results and ports. Searchable months later over FTS5. Bookmarks and tags. A note on a Block
+and on a numbered range of its output, indexed beside the command. ⇧⌘F asks Blocks, prompt
+history, files, commits and the live panes one question at once, grouped and never ranked
+across groups. Triggers — a `RegexSet` over every line a pane produces — notify, annotate
+the Block, run a command through Tervin Rules as their own actor, or start a Thread with
+the output attached.
 
 **Agents.** Claude Code over `stream-json` with a `PreToolUse` hook that genuinely blocks.
 Any ACP agent. Codex over `codex exec --json`. OpenAI-compatible local models. Agents you
 start yourself in a pane become Threads, read from the escape sequence they already emit and
-the transcript they already write. Commands an agent runs become Blocks.
+the transcript they already write. Commands an agent runs become Blocks. N Threads run at
+once, each in its own git worktree on a `tervin/` branch by default, grouped in the Deck by
+state. A prompt sent into a busy runtime is held in order with that runtime's own reason
+rather than dropped. Instruction files and MCP config the ecosystem already writes are
+discovered and reported per runtime, never merged.
+
+**The workspace.** Seven surfaces on ⌘1 to ⌘7 — Terminal, Plan, Agents, Review, Debug,
+Tasks, History — over five zones and no sixth, with the inspector on ⌘B. First run reads
+what is on the machine and writes nothing without consent, at one of three disclosure
+levels. A project's own `.tervin/` — workflows, notebooks, saved commands, layouts,
+triggers — is listed on open and runs nothing until its bytes are consented to. macOS
+integration: an approval answered from a Notification Center banner through the same
+decision path, Touch ID in front of High and Critical approvals and off until turned on, a
+menu bar deck, a Dock badge, and a `tervin://` handler with two verbs that are both nouns.
 
 **Honesty machinery.** `CapabilityLevel::{Supported, Partial, Unsupported, Unknown}` with a
 reason on every absence. `exit_code_reported` so a derived exit status is never shown as a
-measured one. Tervin never answers `allow` on a runtime's behalf.
+measured one. `runtime.unclassified` keeps a payload nothing could model rather than
+dropping it, and it is a timeline row rather than a filtered one. Tervin never answers
+`allow` on a runtime's behalf.
 
-**Not present, and worth saying:** no Linux or Windows build, no signing (§5, a decision
-rather than a gap), no kitty keyboard
-or graphics protocol, no scripting API, no plugin system, no team or sync features, no
-instant replay, no tmux control mode, no CLI flag
-completion.
+**Not present, and worth saying:** no Linux or Windows build (Linux deferred by decision on
+2026-08-16, §3.1), no signing (§5, a decision rather than a gap), no kitty keyboard or
+graphics protocol, no scripting API, no plugin system, no team or sync features, no instant
+replay, no tmux control mode (§3.4), no floating panes (§3.9), no layout file that reopens
+a workspace — a committed one is listed and opens nothing (§3.10) — no attach from a second
+window or machine (§3.8, declined), no cross-machine history sync (§4.5), and no MCP server
+over Tervin's own store (§4.7).
 
 ---
 
@@ -57,9 +92,9 @@ specific matters more than being reassuring.
 | --- | --- | --- |
 | **Cloud agents (Oz)** | Event-triggered autonomous agents in containers, reacting to webhooks, CI, cron and Slack. 20 to 40 concurrent depending on tier. | **Close it, differently.** See §4. |
 | **Warp Drive** | Team-synced storage of workflows, notebooks, environment profiles and MCP server lists. | **Close the local half, refuse the cloud half.** See §4.4. |
-| **Cross-platform** | GA on macOS, Linux (X11 and Wayland) and Windows, including ARM64. | **Close it.** §3.1. |
-| **CLI flag completion** | Subcommand and flag completion for hundreds of CLIs, no plugin needed. | **Close it.** §3.2. |
-| **Blocks over SSH** | Shell integration, blocks and AI survive an SSH hop and subshells (`nvm`, venv, `docker exec`, `kubectl exec`). | **Close it.** §3.3. |
+| **Cross-platform** | GA on macOS, Linux (X11 and Wayland) and Windows, including ARM64. | **Open, and deferred by decision.** §3.1. |
+| **CLI flag completion** | Subcommand and flag completion for hundreds of CLIs, no plugin needed. | **Closed differently.** Tervin asks your shell rather than shipping a corpus, so a command nothing has a completion for still has none. §3.2. |
+| **Blocks over SSH** | Shell integration, blocks and AI survive an SSH hop and subshells (`nvm`, venv, `docker exec`, `kubectl exec`). | **Closed, and unobserved end to end.** §3.3. |
 | **Notebook blocks** | A command, its output and prose, shared as a link with execution context. | Partly. §4.4. |
 | **Team features** | SAML SSO, zero data retention, shared rules. | **Deliberately not.** §5. |
 | **Multi-cursor input** | The prompt editor has multi-cursor. | **Deliberately not.** §3.6. |
@@ -93,7 +128,8 @@ X" questions from experienced users.
   splits. Nobody else has this. Tervin can attach to tmux but only as a normal pane.
   **§3.4: high value, moderate work.**
 - **Triggers.** Regex on output firing actions: highlight, notify, run a command, capture.
-  **§3.5: this is the extension point Tervin lacks entirely.**
+  **Built** — this was the extension point Tervin lacked entirely, and §3.5 has what shipped
+  and which of the five actions is accepted and performed nowhere.
 - **Instant replay.** Scrub terminal output backwards like video, with timestamps.
   **Reconsider:** Tervin's Blocks already answer "what did that command print", which is the
   usual reason people reach for replay. Full replay is a large feature for the remainder.
@@ -199,7 +235,8 @@ Native session persistence is still on its roadmap as of 2026.
 - **Floating panes.** §3.9.
 - **Layout files as a shareable artefact.** Tervin saves a session automatically; zellij lets
   you commit `layout.kdl` to a repository. §3.10.
-- **A keybinding hint bar** for discoverability.
+- **A keybinding hint bar** for discoverability. Built, off until asked for, and drawn from
+  the keymap in force rather than from a list beside it. §3.6.
 
 ### Shells and the tools people bolt on
 
@@ -248,7 +285,15 @@ it. **§4.2: small work, real interoperability.**
 Ordered by value per unit of work, not by section number.
 
 ### 3.1 Linux and Windows builds
-`P1.` The code is Unix-general already and the PTY layer has no macOS-specific assumptions;
+`P1. Deferred by decision on 2026-08-16.` **No part of the exit criterion is met, and
+none is being worked on.** Linux was removed from the road to 1.0 on 2026-08-16, during its
+own survey and before any edit, so nothing there is half-built (`559d814`, and the status
+notice in `README.md`). `linux-ci` (#31) is the parked branch; it found three real defects
+before it stopped, two of them unsound tests. Windows is out of scope for v1.0 by the same
+decision. The specification below is kept whole, because deferring work does not change
+what it describes.
+
+The code is Unix-general already and the PTY layer has no macOS-specific assumptions;
 the honest blocker is that nothing has been *run* there. Add both to CI first, fix what
 breaks, and only then claim support. Windows needs ConPTY behind the `portable-pty`
 abstraction and a decision about shell integration, which has no equivalent to `ZDOTDIR`.
@@ -257,7 +302,15 @@ abstraction and a decision about shell integration, which has no equivalent to `
 human has actually used each for a day.
 
 ### 3.2 CLI flag and subcommand completion
-`P1.` The largest remaining Warp gap. Three approaches, and this specification picks one:
+`P1. Built.` **Both halves of the exit criterion are met:** `git ` offers subcommands and
+`git commit -` offers flags, out of the user's own completion system rather than a corpus
+Tervin ships, and a shell Tervin cannot drive is named once in Settings › Bridge —
+`crates/shell-integration/src/completion.rs`, with `UndrivableShell::notice()` called from
+`crates/tervin-app/src/state.rs` per request and once from `commands::environment` for the
+user who never opens the menu. Commits `17c889c`, `cc4c106`, `2182819`, `3b79a02`.
+
+The largest remaining Warp gap when this was written. Three approaches, and this
+specification picks one:
 
 1. **Ship spec data** (Warp, Fig). A corpus to vendor and keep current; useless for internal
    tools. Rejected.
@@ -352,7 +405,14 @@ compsys groups aliases onto one row, so rows and flags are different numbers. Do
 a count.
 
 ### 3.3 Blocks and shell integration across SSH and subshells
-`P1.` Today a Block needs Tervin's hook, which lives on the local machine. Warp survives an
+`P1. Built, and never run against a real host.` **What is met:** all three parts of *Approach*
+exist — `crates/shell-integration/src/remote.rs` and its `remote_install.rs` tests, driven
+against real zsh, fish and nushell prompts and a real filesystem (`ba1198f`). **What is
+not:** no test opens an SSH connection or starts a container, so *a real remote Block
+carrying a real remote name* is the one claim here with nothing behind it, and
+`docs/MANUAL-TEST.md` §2 is where the box for it sits unticked.
+
+Today a Block needs Tervin's hook, which lives on the local machine. Warp survives an
 SSH hop, `nvm`, a venv, `docker exec` and `kubectl exec`. This is the difference between
 Blocks being a feature and being a *property of the terminal*.
 
@@ -402,7 +462,11 @@ is no annoyance here to fix quietly, and building it would put a second file on 
 machine under a consent given for something else.
 
 ### 3.4 tmux control mode
-`P2.` Render a remote tmux session's windows and panes as native Tervin tabs and splits, as
+`P2. Not built.` Nothing in the tree speaks control mode: `crates/session-manager` attaches
+to tmux as a pane and nothing more. This is the largest parity gap left with a named
+competitor.
+
+Render a remote tmux session's windows and panes as native Tervin tabs and splits, as
 iTerm2 does with `tmux -CC`. Requires speaking tmux's control-mode protocol and mapping it
 onto the existing pane tree, which is already a tree of the right shape. Flow control matters:
 iTerm2 needed tmux 3.2 to avoid excessive buffering.
@@ -411,7 +475,14 @@ iTerm2 needed tmux 3.2 to avoid excessive buffering.
 rather than asking them to abandon it.
 
 ### 3.5 Triggers
-`P2.` Regex over output firing an action: highlight, notify, capture to a Block, run a
+`P2. Built, with one action refused.` **What is met:** regex over output firing an action,
+gated behind Tervin Rules where it runs a command — `crates/block-engine/src/trigger.rs`,
+authored in Settings › Triggers and committable as `.tervin/triggers.toml` (`c56416f`),
+with the measured cost across zero, ten and fifty triggers in `docs/PERFORMANCE.md`.
+**What is not:** `highlight` is accepted, stored and performed nowhere, marked
+*(not performed)* wherever it is shown, for the anchor reason below.
+
+Regex over output firing an action: highlight, notify, capture to a Block, run a
 command, or **hand to an agent**. iTerm2 has had this for years and it is Tervin's missing
 extension point.
 
@@ -454,7 +525,17 @@ nothing performs, listed as `(not performed)` wherever it appears rather than be
 dropped from a trigger somebody wrote.
 
 ### 3.6 Smaller parity items
-`P3.` A keybinding hint bar (zellij).
+`P3. Built, and three of its items are refusals rather than gaps.` **What is met:** the
+keybinding hint bar (zellij), off until asked for and drawn from the keymap in force
+(`ui/src/lib/keymap.ts`, `dde8346`); a note on a Block and on a range of its output,
+vi-mode scrollback (`ui/src/lib/scrollback.ts`), broadcast input and paste history
+(`ui/src/lib/pasteboard.ts`), all in `bc0f782`; inactive-pane dimming (`030a3ac`). **What is refused,
+each with its reasoning below:** a note on scrollback no Block owns, multi-cursor in the
+composer, and window opacity with background blur.
+
+A keybinding hint bar (zellij) is the first of them, and it is built: `keyHints` in
+Settings › Appearance, `KeyHintBar` in `ui/src/App.tsx`, reading the same keymap the
+reference sheet does so a chord cannot be advertised in one and absent from the other.
 
 **A note on a Block is built.** Open a Block in History and there is one line to write on
 it; it is stored on the Block and indexed into FTS5 beside the command and the output, so a
@@ -634,7 +715,17 @@ at four panes, and it is a statement about Tervin's own panes that asks the wind
 for nothing.
 
 ### 3.7 Renderer honesty
-`P2.` xterm.js in a WebView will not match Ghostty on latency or memory. Do not pretend
+`P2. Built, and one competitor measured of the four it names.` **What is met:**
+`docs/PERFORMANCE.md` carries the comparison with its method, its machine and the losses
+named — memory is twice Terminal.app's across four processes against one, and it is in
+bold there — generated by `scripts/renderer-comparison.sh` with Tervin's half driven by
+`tests/e2e/renderer-comparison.e2e.ts`. The damage cap is the shipped state: WebGL with a
+recorded fallback, a stated scrollback ceiling, and no per-frame work in React. **What is
+not:** Ghostty, kitty and Alacritty are installed on the measuring machine and cannot be
+driven on it — each has a row saying so with its version — so the section publishes one
+competitor and names the three it owes.
+
+xterm.js in a WebView will not match Ghostty on latency or memory. Do not pretend
 otherwise. Two concrete actions: publish a measured comparison in `PERFORMANCE.md` including
 the cases where Tervin loses, and cap the damage: the WebGL renderer, a scrollback ceiling
 that is honest about its cost, and no per-frame work in React.
@@ -648,7 +739,13 @@ claiming them is impossible without replacing the renderer. Say so in the docs r
 leaving people to discover it.
 
 ### 3.8 Detach and reattach: processes that survive
-`P1, and the largest gap in this document. Stages 1 and 2 are built; stage 3 is declined.`
+`P1. Partly built: stages 1 and 2 observed, stage 3 declined.` **What is met:** a supervisor
+process owns the PTYs and outlives the window, and a pane it still holds comes back running
+— `crates/terminal-core/src/daemon/` and `crates/tervin-app/src/daemon.rs` (`b9bf2be`),
+observed by `tests/e2e/reattach.e2e.ts` and `persistence.e2e.ts`. **What is not:** the
+seven-day cap is built and no run has reached it, and attaching from a second window or
+machine is declined rather than pending. This was the largest gap in this document.
+
 tmux's entire value is that a build survives a closed laptop. Tervin's session restore
 replayed layout and scrollback and said honestly that the processes were gone — and honesty
 is not the same as capability, which is what this section was written to say.
@@ -727,13 +824,21 @@ decides on its own evidence, and Tervin never starts a daemon on your behalf, so
 where nobody ran `tervin daemon start` reads exactly as it did before any of this was built.
 
 ### 3.9 Floating panes
-`P3.` A pane that overlays the tiled layout, persists across tab switches, and can be moved
+`P3. Not built.` Nothing in `ui/src/lib/panes.ts` has a node outside the tree, and no
+surface offers one.
+
+A pane that overlays the tiled layout, persists across tab switches, and can be moved
 and resized. zellij has this natively and it is genuinely useful for a scratch shell or a log
 tail. The pane tree does not need to change: a floating pane is a sibling of the root, not a
 node in it.
 
 ### 3.10 Layout files as artefacts
-`P3.` Session restore is automatic and invisible. zellij's `layout.kdl` is a *file you commit*,
+`P3. Not built, and half of it is listed without being adopted.` A committed
+`.tervin/layouts/*.json` is read as far as its identifying header and drawn in the panel
+§4.4 describes, and nothing opens it: Connections → Launch configurations reads Tervin's
+own store, and there is no export in either direction. The row says so where it is drawn.
+
+Session restore is automatic and invisible. zellij's `layout.kdl` is a *file you commit*,
 so a repository can describe the workspace for working on it: three panes, the right
 directories, the dev server already running. Add an exportable layout, and read one from
 `.tervin/layout.toml` if a project has one, with consent before anything runs.
@@ -749,7 +854,17 @@ The organising principle: **Tervin is where a human and several agents work on o
 together, and it never lies about which of them did what.**
 
 ### 4.1 Parallel Threads, properly
-`P1.` Zed 1.0's headline feature is several agents in one window. Tervin has the Threads
+`P1. Built, apart from two lines of the specification.` **What is met:** N concurrent
+Threads each with its own runtime, model and permission state, per-Thread worktree
+isolation with the end of life decided, the Deck as the primary surface, and an overlap
+between two Threads surfaced as an overlap that nothing merges (`a1868bf`, with the busy
+queue in `2011b33` and the Tasks group in `d0896d8`);
+`crates/agent-runtime/tests/parallel_threads.rs` holds three Threads at a filesystem
+barrier mid-turn and reads each stream back carrying its own thread id. **What is not:**
+the Deck has no cost column, and no diff links the Block that produced it. **"Aggregates"
+overstates Review** and the paragraph below says so where it happens.
+
+Zed 1.0's headline feature is several agents in one window. Tervin has the Threads
 model, the Deck and the capability system to do this better, because it can also say what each
 agent is *allowed* to do.
 
@@ -816,9 +931,17 @@ run, so attribution is a fact rather than an inference. The qualification the bu
 that it is a fact about a *file*, and the surfaces say which.
 
 ### 4.2 Read what the ecosystem already writes
-`P1.` **Discovery and reporting are now built** (`crates/agent-runtime/src/instructions.rs`,
-surfaced in Settings, Agents). Passing a file into a runtime that reads none is specified
-here and not yet built. Cheap interoperability that Tervin used to decline:
+`P1. Built, apart from injection.` **What is met:** every instruction source is listed per
+runtime with the file it came from, and one a runtime will not read is drawn as ignored
+rather than omitted —
+`crates/agent-runtime/src/instructions.rs` (`65d825c`), drawn by
+`ui/src/components/ProjectInstructions.tsx` in Settings › Agents, with the MCP servers a
+session actually reported in Settings › Bridge. The criterion below names Bridge for both;
+the split is deliberate and is the distinction between a file that is configured and a
+server that ran. **What is not:** passing a file *into* a runtime that reads none, which is
+the local model endpoints and nothing else.
+
+Cheap interoperability that Tervin used to decline:
 
 - **`AGENTS.md`**: read by 30+ tools, 60,000+ repositories. **Done**, with one correction to
   the assumption above: Claude Code reads `AGENTS.md` *natively*. The shipped binary contains
@@ -843,7 +966,15 @@ runtime, with the file it came from. A file Tervin found but a runtime will not 
 as such, because that distinction is exactly the kind of thing that silently wastes an hour.
 
 ### 4.3 Handing work between local, cloud and web agents
-`P1, and the centre of this specification.` The industry lifecycle is
+`P1. Not built beyond the local half it started from.` `ContextBundle` exists and moves
+work between two runtimes on this machine as prose a receiving agent can read, stating what
+it left out (`crates/agent-runtime/src/handoff.rs`). None of the five items specified below
+is built: no versioned inspectable format, no redaction shown before it goes, no export
+target beyond another local runtime, no import from a cloud agent's PR, no round-trip
+attribution. This is the largest unbuilt item in this document and the one that changes the
+argument for Tervin most.
+
+The industry lifecycle is
 *ticket → cloud sandbox → autonomous edit → PR → human review*, and the handoff is the
 workflow. Tervin already has `ContextBundle`, which is the right primitive and is currently
 only used locally.
@@ -878,7 +1009,16 @@ is building the neutral carrier, because nobody else's incentive points there. A
 the natural place for it, since it is the one tool that is already talking to all of them.
 
 ### 4.4 A local Warp Drive, without the cloud
-`P2.` Warp Drive's useful half is a shared, version-controlled store of workflows, environment
+`P2. Partly built: the local half built, the cloud half refused.` **What is met:** consent
+before anything in `.tervin/` runs, recorded over a SHA-256 of the bytes that were shown;
+workflows, notebooks and export —
+`crates/block-engine/src/workspace_dir.rs`, `workflow.rs` and `notebook.rs` (`66fe9c3`).
+**What is not:** `commands.toml` and `layouts/*.json` are listed with what they hold and
+reach no picker, and environment profiles, MCP servers and a rules policy in `.tervin/` are
+not built — a committed rules policy in particular is a bigger question than a listing.
+**What is refused:** team sync and a hosted share link, both §5 rather than a "not yet".
+
+Warp Drive's useful half is a shared, version-controlled store of workflows, environment
 profiles, MCP servers and runbooks. Its other half is a proprietary cloud.
 
 **The local half is now built** (`docs/v1/specs/06-workflows.md`). `.tervin/` is a directory
@@ -940,7 +1080,10 @@ label and placeholder on both panels, because a share button that produces a fil
 calls it sharing is exactly the claim this section exists to avoid.
 
 ### 4.5 History that follows you, without a server
-`P2.` atuin's advantage over Tervin is encrypted cross-machine sync. Tervin's advantage is that
+`P2. Not built.` Nothing exports or imports the Blocks and prompt store, and `store.rs` has
+no archive path. History is per machine, as it was.
+
+atuin's advantage over Tervin is encrypted cross-machine sync. Tervin's advantage is that
 its history includes output, diagnostics and test results.
 
 *Specification:* export and import the Blocks and prompt store as a signed, encrypted archive,
@@ -949,7 +1092,13 @@ synchronised by whatever the user already uses: a private git repository, a sync
 thing that stops people trying it.
 
 ### 4.6 Local and open models as first-class, not as a fallback
-`P1.` Currently local models are `Tier::Conversational`: they answer, they cannot act. That is
+`P1. Not built.` A local endpoint is still `Tier::Conversational`
+(`crates/agent-runtime/src/local/mod.rs`): no tool loop, no probing, no routing. What did
+change around it is the gate this section wants to put in front of it — Tervin Rules, and
+parallel Threads with worktree isolation — so the work left here is the tool loop and
+nothing under it.
+
+Currently local models are `Tier::Conversational`: they answer, they cannot act. That is
 accurate for a bare endpoint, and it undersells what is possible in 2026.
 
 *Specification:*
@@ -971,7 +1120,10 @@ permission gate you control, is a genuinely different product from every cloud-b
 competitor. Nobody in this comparison offers it.
 
 ### 4.7 The agent-facing terminal
-`P2.` Tervin knows things no agent can see, which commands failed, what the diagnostics were,
+`P2. Not built.` `crates/agent-runtime/src/mcp.rs` is Tervin *reading* MCP config an agent
+uses; nothing in the tree serves MCP, so no agent can ask Tervin anything.
+
+Tervin knows things no agent can see, which commands failed, what the diagnostics were,
 which files changed, what the tests said.
 
 *Specification:* expose Tervin's own store as an **MCP server**, so any agent, in Tervin, in
@@ -1015,24 +1167,54 @@ Naming these matters as much as the roadmap, because each is a plausible request
 
 ## 6. Ordered plan
 
-**Now: credibility.** Linux and Windows in CI (§3.1). Read `AGENTS.md` and existing MCP
-config (§4.2). CLI completion via the shell (§3.2).
+Of the five bands this section opened with, three have happened — *now*, *next* and
+*alongside*. *Then: the differentiator* is untouched, and *later, or never* was never a
+queue. So the three that happened are kept below as a record of what was ordered and what
+came of it, rather than left standing as instructions: a plan that tells you to do what is
+already done is worse than no plan, because it reads as current and the reader spends their
+first hour finding out otherwise.
 
-**Next: the two structural gaps.** Detach and reattach (§3.8 — built to stage 2, opt-in, with
-stage 3 declined and the reason written down there). Parallel Threads with worktree
-isolation (§4.1). These are the
-largest pieces of work here and the two that change what Tervin *is*.
+### What was ordered, and what happened
 
-**Then: the differentiator.** The portable Context Bundle, both directions, with import from
-a cloud agent's PR being the part nobody else has (§4.3). Local models as real actors (§4.6).
+**"Now: credibility"** asked for three things. Reading `AGENTS.md` and existing MCP config
+is built (§4.2). CLI completion via the shell is built and shipped, with the `--help` half
+off by default (§3.2). Linux and Windows in CI is the one that did not happen and is not
+being worked on: it was removed from the road to 1.0 on 2026-08-16 (§3.1).
 
-**Alongside: parity polish.** Blocks over SSH (§3.3 — built, and never yet run against a real
-host or a real container), triggers (§3.5), tmux control mode (§3.4), `.tervin/` as a
-committed workspace (§4.4). The three §3.6 items that were beside these — broadcast input,
-vi-mode scrollback, and the refusal of multi-cursor — are settled.
+**"Next: the two structural gaps"** are both built. Detach and reattach reached stage 2,
+opt-in, with stage 3 declined and the reasoning written down (§3.8). Parallel Threads run
+with worktree isolation (§4.1). These were the two that were said to change what Tervin
+*is*, and they did.
 
-**Later, or never.** Floating panes, layout artefacts, history sync, the MCP server, instant
-replay. Each is defensible; none changes the argument for using Tervin.
+**"Alongside: parity polish"** landed apart from one item: Blocks over SSH (§3.3, never yet
+run against a real host or a real container), triggers (§3.5), `.tervin/` as a committed
+workspace (§4.4), and the §3.6 items. **tmux control mode (§3.4) did not**, and it is the
+only piece of that band still outstanding.
+
+### What is left, in the order it is worth doing
+
+1. **The differentiator, none of which is built.** The portable Context Bundle in both
+   directions, with import from a cloud agent's PR being the part nobody else has (§4.3),
+   and local models as real actors rather than answerers (§4.6). These are the two P1 items
+   with nothing behind them, and §4.3 is the one that changes the argument.
+2. **tmux control mode** (§3.4): the last parity gap against a named competitor that is
+   neither built nor refused.
+3. **What the build finished and named as unfinished**, each one thing rather than a
+   project: nobody has run a Block over a real SSH connection or into a real container
+   (§3.3); the renderer comparison has one competitor of the four it names (§3.7); the
+   daemon's seven-day cap has never been reached by a running daemon (§3.8); the Deck has
+   no cost column and no diff links its Block (§4.1); `.tervin/commands.toml` and
+   `layouts/*.json` are listed and adopted by nothing (§4.4).
+4. **Later, or never.** Floating panes (§3.9), layout artefacts (§3.10), history sync
+   (§4.5), the MCP server over Tervin's own store (§4.7), instant replay. Each is
+   defensible; none changes the argument for using Tervin.
+
+**Declined, and not waiting on effort:** attaching one pane from a second window or machine
+(§3.8), a native renderer rewrite and the kitty protocols (§3.7), multi-cursor in the
+composer, window opacity and background blur, and a note on scrollback no Block owns
+(§3.6), plus everything in §5. Each of those is a decision with its reasoning beside it, so
+finding one of them attractive again means arguing with the reasoning rather than
+rediscovering the idea.
 
 ---
 

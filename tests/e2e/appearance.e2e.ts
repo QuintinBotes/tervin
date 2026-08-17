@@ -67,7 +67,7 @@
  */
 import { Key } from "webdriverio";
 import { compare } from "./image";
-import { runInPane } from "./pane";
+import { openScratchPane, paneIds, runInPane } from "./pane";
 import {
   BASELINE_CSS_HEIGHT,
   BASELINE_CSS_WIDTH,
@@ -107,52 +107,6 @@ const STATUS_RAIL = '[data-testid="zone-rail"]';
  * failure message, and distinctive enough that finding it there is not a coincidence.
  */
 const CLIPBOARD_PAYLOAD = "VGVydmluIGJhc2VsaW5l";
-
-/** The pane ids on screen, in document order. */
-async function paneIds(): Promise<string[]> {
-  return await browser.execute(() =>
-    Array.from(document.querySelectorAll("[data-pane]")).map(
-      (pane) => pane.getAttribute("data-pane") ?? "",
-    ),
-  );
-}
-
-/**
- * Open a pane of this scenario's own and put the keyboard in it, and answer with its id.
- *
- * Not `pane.ts`'s `newPane`, and the difference is one wait. `newPane` presses ⌘T and
- * waits for the new pane to take the keyboard on its own, which is right for a spec that
- * has touched nothing; here it timed out every time, with the previous pane blurred and
- * the new one never focused. Which of the two effects lost that race is an application
- * question, and one this spec would be the wrong place to answer — so the pane is asked
- * for the keyboard by name and by click, which is what a person does after ⌘T anyway.
- *
- * By name and not "the last one": the line this pane runs would otherwise be typed into
- * whichever pane the click happened to find, and a `printf` in the pane the *next* spec
- * asserts about is how this scenario broke `persistence.e2e.ts` the first time round.
- */
-async function openScratchPane(): Promise<string> {
-  const before = await paneIds();
-  await browser.keys([Key.Command, "t"]);
-  let after = before;
-  await browser.waitUntil(
-    async () => {
-      after = await paneIds();
-      return after.length === before.length + 1;
-    },
-    { timeout: 20_000, timeoutMsg: "⌘T did not open a pane" },
-  );
-
-  const opened = after.find((id) => !before.includes(id))!;
-  const textarea = await $(`[data-pane="${opened}"] .xterm-helper-textarea`);
-  await textarea.waitForExist({ timeout: 20_000, timeoutMsg: "the new pane has no terminal" });
-  await textarea.click();
-  await browser.waitUntil(
-    async () => (await $$(`[data-pane="${opened}"] .xterm.focus`).length) === 1,
-    { timeout: 20_000, timeoutMsg: "the new pane would not take the keyboard" },
-  );
-  return opened;
-}
 
 describe("A frame a baseline could be taken from", () => {
   /** The window as the run found it, so the specs after this one get it back. */

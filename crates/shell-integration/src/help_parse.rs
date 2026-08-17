@@ -168,6 +168,30 @@ pub fn fall_back_to_help(
     search_path: &str,
     help: HelpParsing,
 ) -> crate::ShellCompletions {
+    fall_back_to_help_within(answer, line, cwd, search_path, help, HELP_TIMEOUT)
+}
+
+/// [`fall_back_to_help`] with the deadline supplied rather than taken from
+/// [`HELP_TIMEOUT`].
+///
+/// Every other function on this path already takes its deadline as an argument —
+/// [`help_completions`], [`crate::completion::completions_from`] — and this one reached
+/// for the constant instead, which left a caller no way to ask for the *behaviour*
+/// without also accepting the *latency budget*. Those are different questions.
+/// [`HELP_TIMEOUT`] is a second because a menu is opening and someone is waiting; a test
+/// asserting that a program was run and its help folded into the shell's note is making
+/// no claim about how long that took, and on a machine running fifty-odd test binaries
+/// at once the interactive budget expired before `/bin/sh` was scheduled at all. That
+/// failed the suite for the machine's load rather than for a defect, twice, and
+/// lengthening the constant to stop it would have charged every real keystroke for it.
+pub fn fall_back_to_help_within(
+    answer: crate::ShellCompletions,
+    line: &str,
+    cwd: &Path,
+    search_path: &str,
+    help: HelpParsing,
+    timeout: Duration,
+) -> crate::ShellCompletions {
     use tervin_core::CapabilityLevel;
 
     if !help.is_on() || !answer.candidates.is_empty() {
@@ -184,7 +208,7 @@ pub fn fall_back_to_help(
         .map(|note| format!("{note} "))
         .unwrap_or_else(|| "No completions came from your shell for this line. ".to_string());
 
-    match help_completions(line, cwd, search_path, HELP_TIMEOUT) {
+    match help_completions(line, cwd, search_path, timeout) {
         // Nothing ran, so nothing about the answer changed. The reasons are all
         // ordinary states of a half-typed line — the word is not a flag, the command is
         // not on the path — and putting one of them in front of the user in place of

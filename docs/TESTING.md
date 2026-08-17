@@ -7,11 +7,16 @@
 Every command below was run on a clean checkout before being written down. None of it is
 copied from memory.
 
-**The thing worth understanding first:** 1,201 tests pass, and that is not the same as the
-product being correct. Tervin is a GUI driving real PTYs. The suite deliberately avoids
-mocking the thing under test, which is why it catches a great deal, but a test cannot tell
-you whether the terminal *feels* right, whether an agent Thread reads clearly, or whether a
-theme is legible. §3 is the part only you can do.
+**The thing worth understanding first:** a green suite is not the same as the product being
+correct. Tervin is a GUI driving real PTYs. The suite deliberately avoids mocking the thing
+under test, which is why it catches a great deal, but a test cannot tell you whether the
+terminal *feels* right, whether an agent Thread reads clearly, or whether a theme is
+legible. §3 is the part only you can do.
+
+How many tests that is, this page no longer says. The count lives in
+[`test-counts.json`](test-counts.json), written by `scripts/test-counts.mjs` from a real run
+and checked by CI on every push. It was written down by hand in three documents once, and
+the three disagreed.
 
 ---
 
@@ -41,8 +46,8 @@ What you need, with the versions this was verified against:
 Run all of it. Roughly two minutes cold, well under one warm.
 
 ```sh
-cargo test --workspace --no-fail-fast    # 976 tests, a floor — see below
-pnpm exec vitest run                     # 1132 tests
+cargo test --workspace --no-fail-fast
+pnpm exec vitest run
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p tervin-app --features e2e --all-targets -- -D warnings
 cargo fmt --all -- --check
@@ -55,16 +60,22 @@ the line above it — only by the one naming the feature. And `pnpm typecheck` r
 once for the root config and once for `tests/e2e`, because a bare `tsc --noEmit` reads the
 root config alone and would leave the E2E harness compiled by nothing.
 
-**The two counts on those lines were not measured together.** The vitest figure is this
-tree's, taken in the sitting that finished the terminal-profile and appearance work; the
-Rust one is from the third block below and has grown since, because `session-manager`,
-`tervin-app` and the theme commands all gained tests after it. It is a floor rather than a
-total, and it is left as a floor rather than guessed at — the rule below only works if
-every number on this page was actually seen. Re-count both in one sitting before quoting
-either.
+**Neither of the first two lines prints a number this page will vouch for.** The counts are
+in [`test-counts.json`](test-counts.json), one entry per half, each carrying the command,
+the machine and the date it was seen on. The halves are recorded separately because
+`.github/workflows/ci.yml` runs the Rust suite on macOS and the UI suite on Linux: no job
+has ever observed both, so a combined total would be a figure nothing ever measured in one
+sitting. That was the state this page was in before the file existed — two numbers taken
+weeks apart, printed as though they were one reading.
 
-The older figures are kept as well, because a total that only ever moves up is the point of
-the paragraph after them — verified on a clean checkout at v0.1.0:
+They are a floor rather than a total. `scripts/test-counts.mjs --check` passes a run that
+is *above* the floor and tells you how to raise it, because a check that reddens every
+branch which adds a test is a check people learn to route around. A run *below* it fails,
+which is the whole reason for publishing anything at all — see the paragraphs after the
+history.
+
+The older figures are kept, because a total that only ever moves up is the point of the
+paragraph after them — verified on a clean checkout at v0.1.0:
 
 ```
 rust: 680 passed, 0 failed
@@ -106,15 +117,23 @@ Test Files  76 passed (76)
      Tests  1132 passed (1132)
 ```
 
-The Rust figure is what `--no-fail-fast` reported summed across every binary, on macOS
-with `zsh`, `bash`, `fish` and `nu` installed. On a machine missing one of those it will
-be *lower* and still green, because the tests that need an absent binary return early
-rather than failing, as the shell-integration entry below says. That is the one case
-where a smaller total is not the alarm the next paragraph describes, and it is why the
-shell a test needs is named in the test rather than assumed.
+Every Rust figure above is what `--no-fail-fast` reported summed across every binary, on
+macOS. It is one machine's number, and the one thing that legitimately moves it is the
+platform: `crates/tervin-app` carries tests behind `#[cfg(target_os = "macos")]`, which do
+not compile elsewhere, so the same tree counts lower on Linux. That is why every entry in
+`test-counts.json` records the machine it was seen on.
 
-If any number is *lower* than that, something is wrong: a suite has been skipped or a file
-failed to load. A silently smaller total is the failure mode that caught me out during
+**A missing shell is not one of those things**, and this page used to say it was. The tests
+needing `bash`, `fish`, `nu`, `pwsh` or `zsh` print `skipping: … is not installed` and
+return from *inside* the test body, so libtest counts them as passed and the total does not
+move. Observed rather than reasoned: the machine this was written on has no `pwsh`, and
+`powershell_reports_the_command_its_exit_status_and_the_prompt_boundaries` still reports
+`test result: ok. 1 passed`. What such a machine loses is the evidence and not the count —
+those tests prove nothing there, which is why `test-counts.json` records which shells were
+present beside the number. On one platform, there is no smaller total that is benign.
+
+If a run comes in *lower* than the floor, something is wrong: a suite has been skipped or a
+file failed to load. A silently smaller total is the failure mode that caught me out during
 development, when a merge dropped a whole `describe` block and every remaining test still
 passed.
 
@@ -453,7 +472,7 @@ These drive the real window: a real Tervin process, a real WKWebView, real click
 keystrokes. They are not part of the suite in §2 and have to be asked for; the whole
 run takes about twenty seconds warm, on top of the build.
 
-**What is here today is the harness, the fixture, and ten specs.** Two of them are
+**What is here today is the harness, the fixture, and eleven specs.** Two of them are
 the lane proving itself — the terminal font and the workspace a run starts from — two
 are the visual lane (`appearance.e2e.ts` measuring the rendered window,
 `visual.e2e.ts` comparing three surfaces at two widths against committed pictures, and
@@ -461,7 +480,13 @@ holding the shell to the width its layout collapses at), and the rest are
 claims about the product: the permission gate, a pane being a clean shell that
 does not eat your first character, the three pickers filling the pane without running
 anything, a restart keeping its Blocks and restoring its panes, reattaching to a daemon,
-and two ways of breaking Tervin from outside. `MANUAL-TEST.md` remains the coverage of
+and two ways of breaking Tervin from outside. The eleventh is not a claim about the
+product but a measurement of it: `renderer-comparison.e2e.ts` puts sixteen megabytes
+through a real pane five times and writes down what it cost, which is Tervin's half of
+the comparison in [PERFORMANCE.md](PERFORMANCE.md#against-a-terminal-on-the-same-machine).
+Its assertions are deliberately weak — that five real rounds happened across four real
+processes — because the figure is for a person to read and a threshold on it would be the
+CI gate that document declines. `MANUAL-TEST.md` remains the coverage of
 record for everything else, and both documents now say per item which ones these cover.
 There is no headless browser lane; what §2 gained instead is the application mounted in
 jsdom, which is a smaller claim and is scoped above. Whether these run in CI is an open
@@ -475,7 +500,7 @@ consecutive full runs on macOS 26.6.1, and reproduced with `appearance.e2e.ts` a
 | Scenario | What it reports |
 | --- | --- |
 | `failure-modes.e2e.ts` · *names the binary an agent profile points at* | expects `not found on PATH`; the app says ``Added. `/nonexistent/…` is not an executable file.`` — a wording drift between the assertion and the product, and nobody has yet decided which of the two is right |
-| `failure-modes.e2e.ts` · *says a pane's shell has exited when it is killed from outside* | `the new pane never took the keyboard` — the ⌘T focus race `appearance.e2e.ts` documents beside `openScratchPane` and works around there |
+| `failure-modes.e2e.ts` · *says a pane's shell has exited when it is killed from outside* | `the new pane never took the keyboard` — the ⌘T focus race `tests/e2e/pane.ts` documents beside `openScratchPane` and works around there |
 | `persistence.e2e.ts` · *brings the panes back where they were* | the restored pane's scrollback does not contain the line the scenario wrote before the restart |
 
 They are written down rather than fixed here because each needs a decision about the

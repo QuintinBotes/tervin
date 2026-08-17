@@ -569,21 +569,31 @@ What a checksum does not give you that a signature would is stated plainly in
 
 ## Building it yourself
 
-This is currently the only way to run Tervin.
+Not the only way to run Tervin — the `curl` installer and both Homebrew routes above work
+today — but the only one that runs the code in your checkout rather than the v0.1.0
+release.
 
-Requires Rust 1.82+, Node 20+, and a Unix-like OS (macOS is the tested platform).
+Builds with Rust 1.82, the MSRV `Cargo.toml` declares, and Node 20+. Verified on Rust
+1.97.1 and Node 22, which is what CI runs; the lower bounds are declared rather than
+exercised. Unix-like OS, and macOS is the tested platform.
 
 ```sh
-npm install
-npm run app          # development, with hot reload
-npm run app:build    # a .app and .dmg
+pnpm install --frozen-lockfile
+pnpm app             # development, with hot reload
+pnpm app:build       # a .app and .dmg
 ```
+
+`pnpm` rather than `npm` because the lockfile is `pnpm-lock.yaml` and `packageManager`
+pins the version. Installing with `npm` ignores both and writes a `package-lock.json`
+beside them, which is the one command here that actually breaks reproducibility; `npm run
+app` and `npx vitest` do work against a pnpm tree. `pnpm typecheck` needs pnpm regardless
+— the script body is `pnpm typecheck:ui && pnpm typecheck:e2e`.
 
 Run the tests. All of them are real, and none of them mock the thing under test:
 
 ```sh
-cargo test --workspace   # 456 tests, including real PTYs and real subprocesses
-npx vitest run           # 80 UI tests
+cargo test --workspace   # the Rust suite: real PTYs, real subprocesses
+pnpm exec vitest run     # the UI suite
 ```
 
 A few need a live dependency and are opt-in:
@@ -611,8 +621,9 @@ TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime -- the_real_cli_honours_a_refus
 
 ## Status
 
-**In development. No release, no published package, no stable data format.** See the notice
-at the top: it is not boilerplate, it lists the specific things that are not finished.
+**In development. v0.1.0 is released, the npm package is not published, and the data
+format is not stable.** See the notice at the top: it is not boilerplate, it lists the
+specific things that are not finished.
 
 What is genuinely done and tested: the terminal core, the Block engine, the agent adapters
 (Claude Code, ACP, Codex, local models), session restore, prompt history, the optional
@@ -642,9 +653,13 @@ What is deliberately incomplete, and tracked rather than hidden:
   colours are archived `NSColor` objects, and the sixteen can be typed into the theme
   editor by hand. The flow claims none of these, and they are written down here and in
   `docs/MANUAL-TEST.md` §0b so the absence is not rediscovered as a defect.
-- **CLI flag completions**: the largest remaining gap against Warp. The design question is
-  open, not the implementation: shipping spec data, executing `--help`, and asking the
-  user's shell all have real costs, and picking wrong is worse than waiting.
+- **CLI flag completions for a command your shell knows nothing about.** The design
+  question is settled and the driver shipped: ⌘E asks your own shell rather than carrying
+  spec data, each answer arrives with its own support level, and a shell Tervin cannot
+  drive is named once in Settings › Bridge instead of once per keystroke. What is absent
+  is the curated corpus Warp ships, so a command with no completion registered anywhere
+  has no answer unless you turn on `--help` parsing, which is off by default and stays off
+  until you turn it on.
 - **An SSH latency number.** SSH exposes no round-trip time, so a number here would be a
   measurement of something else wearing a latency label. What Tervin does report is what it
   observes: a pane whose `ssh` exits says **Disconnected** with the status it was given, and

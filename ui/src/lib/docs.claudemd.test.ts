@@ -52,7 +52,10 @@ describe("the commands block", () => {
     expect(leaves.length, "the typecheck script no longer chains other scripts").toBeGreaterThan(1);
     const projects = leaves.map((cmd) => /-p\s+(\S+)/.exec(cmd)?.[1] ?? "tsconfig.json");
 
-    const comment = /^npm run typecheck\s+#\s*(.+)$/m.exec(CLAUDE)?.[1];
+    // The same three spellings the chain above is read with, rather than `npm run` alone.
+    // Converting the document to the manager `packageManager` pins turned this red on a
+    // line whose comment had not changed, which is a guard failing for the wrong reason.
+    const comment = /^(?:pnpm|npm run|yarn) typecheck\s+#\s*(.+)$/m.exec(CLAUDE)?.[1];
     expect(comment, "CLAUDE.md's commands block no longer runs typecheck").toBeDefined();
 
     // Longest first, and each match consumed: `tsconfig.json` is a suffix of

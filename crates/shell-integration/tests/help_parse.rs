@@ -38,8 +38,8 @@ mod help_parse {
     use shell_integration::completion::{completions_from, CompletionShell, DEFAULT_TIMEOUT};
     use shell_integration::help_parse::{HelpOutcome, HELP_TIMEOUT};
     use shell_integration::{
-        fall_back_to_help, help_completions, parse_help, HelpParsing, ShellCompletion,
-        ShellCompletions,
+        fall_back_to_help, fall_back_to_help_within, help_completions, parse_help, HelpParsing,
+        ShellCompletion, ShellCompletions,
     };
     use tervin_core::CapabilityLevel;
 
@@ -234,6 +234,23 @@ mod help_parse {
          -s, --sentinel <VALUE>  Stated only by this probe's own help\n      \
          --dry-run               Print what would happen and stop\n";
 
+    /// The deadline for a probe that has to be *observed running*, rather than timed.
+    ///
+    /// [`HELP_TIMEOUT`] is one second because a menu is opening and a person is waiting
+    /// on it, and it stays that way. It is the wrong deadline for a claim about what the
+    /// answer contains: `cargo test --workspace` runs fifty-odd binaries at once, many of
+    /// them spawning shells and pseudo-terminals of their own, and under that load the
+    /// second expired before `/bin/sh` had been scheduled — so
+    /// `what_the_shell_said_survives_a_help_run_that_found_nothing` failed on a full run
+    /// and passed on its own, reporting the machine's load as a defect.
+    ///
+    /// Thirty seconds is not a latency any user pays; it is a bound on a hang, chosen so
+    /// that a probe which genuinely never runs still fails this test rather than wedging
+    /// the suite. The claims that *are* about the clock keep [`HELP_TIMEOUT`] —
+    /// `a_program_that_writes_without_end_is_cut_off_rather_than_waited_out` asserts
+    /// against it directly, and that is the test which would notice the constant moving.
+    const UNDER_LOAD: Duration = Duration::from_secs(30);
+
     /// The zsh that will be driven, or `None` on a machine without one.
     ///
     /// Returned rather than asserted: a contributor without zsh should see a skipped
@@ -404,15 +421,23 @@ mod help_parse {
             help_program: None,
         };
 
-        let answer = fall_back_to_help(
+        // `UNDER_LOAD` rather than `HELP_TIMEOUT`: the claim below is that the run
+        // happened and both halves of the sentence survived it, which is a claim about
+        // composition and not about latency. See the constant.
+        let answer = fall_back_to_help_within(
             from_the_shell,
             "tervin-silent-probe --s",
             empty.path(),
             &probe.search_path(),
             HelpParsing::On,
+            UNDER_LOAD,
         );
 
-        assert!(probe.ran());
+        assert!(
+            probe.ran(),
+            "the probe did not run within {UNDER_LOAD:?}, so there is no execution for the \
+             rest of this claim to be about"
+        );
         assert!(answer.candidates.is_empty(), "{:?}", answer.candidates);
         let note = answer.support.note().unwrap_or_default();
         assert!(note.contains("bash has nothing registered"), "{note}");
