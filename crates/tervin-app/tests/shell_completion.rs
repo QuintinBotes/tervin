@@ -263,6 +263,12 @@ mod completion {
         let cache = CompletionCache::new();
         let cwd = here();
 
+        // `DRIVE_BUDGET`, not `DEFAULT_TIMEOUT` — see the constant. The claim below is
+        // that the fallback was reached and read the probe's flags, which is about which
+        // code path ran and not about how fast it ran. On a full-workspace run the
+        // shipped 2s expired before the probe was scheduled and the assertion read an
+        // empty list, reporting the machine's load as the shipped defect this test was
+        // written for.
         let answer = cache
             .complete_as_shell(
                 "/usr/local/bin/nu",
@@ -270,7 +276,7 @@ mod completion {
                 &cwd,
                 &path,
                 HelpParsing::On,
-                DEFAULT_TIMEOUT,
+                DRIVE_BUDGET,
             )
             .expect("a shell with no driver is an answer, not an error");
 

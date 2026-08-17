@@ -234,6 +234,15 @@ function block(command: string, exitCode: number): api.BlockSummary {
 
 describe("the Tasks surface: background work", () => {
   it("shows_every_task_the_session_has_with_the_count_its_source_reported", async () => {
+    // The clock is pinned rather than read, because `elapsed` below is asserted exactly
+    // and `TasksSurface` computes it as `Date.now() - started_at`. Seeding the task at
+    // the real now and asserting "0s" gives the assertion a one-second budget for
+    // mounting the whole App, which a saturated parallel run crosses — it read "1s" and
+    // failed. Frozen, the claim is about what the row says rather than about how long
+    // the mount took. `openTasks` waits on microtasks only, so nothing here needs the
+    // clock to move. `restoreMocks` puts it back.
+    const started = Date.parse("2026-08-17T09:30:00.000Z");
+    vi.spyOn(Date, "now").mockReturnValue(started);
     useWorkspace.setState({
       tasks: [
         task({
@@ -241,7 +250,7 @@ describe("the Tasks surface: background work", () => {
           title: "Index /Users/dev/Projects/other",
           state: "running",
           ended_at: null,
-          started_at: new Date().toISOString(),
+          started_at: new Date(started).toISOString(),
         }),
         task({ progress: { done: 12_408, unit: "files" } }),
       ],
@@ -680,7 +689,15 @@ describe("the Tasks surface: sequences that can be run again", () => {
       await Promise.resolve();
     });
 
-    expect(document.body.textContent).not.toContain("cargo fmt --check");
+    // Scoped to the step column rather than to `document.body`. The claim is that
+    // release's commands never reach the column deploy's header names, and the body
+    // holds a notice rail: a run that failed earlier in this file leaves "Cut a release
+    // stopped at step 1 of 2, `cargo fmt --check`" on screen, which is a true sentence
+    // about a different thing and made this fail whenever it was still there. Under a
+    // saturated run it still was.
+    expect(all("tasks-step-command").map((el) => el.textContent)).not.toContain(
+      "cargo fmt --check",
+    );
     expect(text("tasks-detail-reading")).toBe(
       "Reading the commands this sequence would submit…",
     );

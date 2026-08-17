@@ -246,9 +246,23 @@ mod help_parse {
     ///
     /// Thirty seconds is not a latency any user pays; it is a bound on a hang, chosen so
     /// that a probe which genuinely never runs still fails this test rather than wedging
-    /// the suite. The claims that *are* about the clock keep [`HELP_TIMEOUT`] —
-    /// `a_program_that_writes_without_end_is_cut_off_rather_than_waited_out` asserts
-    /// against it directly, and that is the test which would notice the constant moving.
+    /// the suite.
+    ///
+    /// This doc comment used to say that
+    /// `a_program_that_writes_without_end_is_cut_off_rather_than_waited_out` keeps
+    /// [`HELP_TIMEOUT`] because it is a claim about the clock. That was wrong twice
+    /// over, and it failed on the next full run. It is not a claim about the clock but
+    /// about which of two mechanisms ended a read, and the variant answers that on its
+    /// own — a deadline yields `Failed` and only the cap yields `Ran`. Worse, keeping
+    /// the shipped second made the two mechanisms race: under contention the deadline
+    /// expired before the cap filled, and the test called that a broken cap. It takes
+    /// `UNDER_LOAD` now, which is what leaves the cap as the only thing that can have
+    /// produced an answer.
+    ///
+    /// What still takes [`HELP_TIMEOUT`] is
+    /// `a_line_that_is_not_asking_about_a_flag_runs_nothing`, and that one is safe under
+    /// any load because it is refused before anything is spawned — the deadline it is
+    /// handed is never consulted.
     const UNDER_LOAD: Duration = Duration::from_secs(30);
 
     /// The zsh that will be driven, or `None` on a machine without one.
@@ -487,18 +501,29 @@ mod help_parse {
             "tervin-endless-probe --f",
             empty.path(),
             &probe.search_path(),
-            HELP_TIMEOUT,
+            // `UNDER_LOAD` rather than `HELP_TIMEOUT`, and the generous deadline is what
+            // makes the claim below discriminating rather than what weakens it. Which
+            // mechanism ended the read is answered by the variant, not by the clock: the
+            // deadline yields `Failed`, and only the size cap can yield `Ran`. With the
+            // shipped second, filling the cap and expiring the deadline are the same
+            // order of magnitude under a full-workspace run — this failed there with
+            // `Failed { reason: "it had not finished after 1000 ms" }`, which reports
+            // contention as a broken cap. Given thirty seconds, an answer that still
+            // arrives can only have come from the cap.
+            UNDER_LOAD,
         );
         let took = started.elapsed();
 
         // `Ran`, not `Failed`: the size cap ended the read, so this is an answer rather
-        // than a program that had to be waited out and killed. The two are told apart
-        // by the clock — the deadline could only have produced this after `HELP_TIMEOUT`.
+        // than a program that had to be waited out and killed.
         let HelpOutcome::Ran { candidates, .. } = &outcome else {
             panic!("an endless program was not read to the cap: {outcome:?}");
         };
+        // A bound on a hang rather than a latency anyone pays. An endless program read
+        // to a fixed byte cap finishes in milliseconds; if this ever approaches the
+        // deadline, the cap has stopped ending the read.
         assert!(
-            took < HELP_TIMEOUT,
+            took < UNDER_LOAD,
             "reading stopped at the deadline rather than at the cap, after {took:?}"
         );
         // Deduplicated on the way out, so several thousand identical lines are one
