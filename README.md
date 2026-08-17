@@ -37,6 +37,9 @@ you about what they are doing.
 > **macOS only, in practice.** The code is written for Unix generally and the PTY layer has
 > no macOS-specific assumptions, but macOS is the only platform anything has been run on.
 > "Should work on Linux" is not a claim, it is a guess.
+> Linux is now deferred rather than merely unexercised: it was removed from the road to 1.0
+> on 2026-08-16 by decision, and the work stopped during its survey, so nothing there is
+> half-built and nothing there is scheduled.
 >
 > What *is* true is the documentation. Where Tervin cannot do something (gate Codex,
 > guarantee a permission stop, produce an exit code no runtime reported) it says so, and
@@ -145,6 +148,27 @@ has one to give — and none where it does not, which is most commands. No level
 safety confirmation, and there is no fourth level that does: `bypassPermissions` under
 another name is still `bypassPermissions`.
 
+## Seven surfaces, on ⌘1 to ⌘7
+
+Terminal, Plan, Agents, Review, Debug, Tasks and History. The top bar, the command palette
+and the three layout modes read one list rather than three, so a surface cannot be in the
+navigation and missing from a search. ⌘B opens the inspector as a column beside whichever
+one you are on — never a permanent panel, and never at the cost of taking the terminal
+under 80 columns: in a window too narrow for both, it says so and returns when the window
+is wide enough again.
+
+**Debug** is a log feed over what the app already receives, across thread, adapter and PTY
+sources, with a diagnostics dock under it that groups a Block's parsed problems. It is a
+2,000-line ring in memory and says so: the events themselves are on disk. A path in a
+diagnostic becomes something you can open only where the parser saw that file on disk,
+because a route that does not resolve is not the same fact as one that does.
+
+**Tasks** is the project's runnable sequences over the session's background work, showing
+the command lines the host planned rather than a reassembly of them. Where a project's
+`.tervin/` has not been enabled, or has changed since you enabled it, Run is *absent*
+rather than greyed out: a disabled control would be offering something consent was never
+given for.
+
 ## `cd` knows where you have been
 
 ⌘J opens a picker over every directory a pane has sat in, ranked by how often you go there
@@ -152,6 +176,91 @@ and how recently, then by what you typed. It fills in `cd` and leaves the newlin
 
 Not bound to Tab: zsh and fish completion is better than anything Tervin would write for
 arbitrary commands, and taking Tab would replace something good with something worse.
+
+## ⌘E asks your own shell what completes
+
+Tervin ships no completion specs and knows nothing about your private tools. Your shell
+already does, so ⌘E asks it, in the pane's own directory: zsh's compsys driven on a pty,
+because compsys only exists inside a widget context and there is no other way to reach it;
+fish's `complete --do-complete=`, which answers as a plain subprocess; and bash's own
+completion entry point, where something has registered one.
+
+The answer carries a support level rather than being a bare list, so "your shell had
+nothing for this" cannot be drawn as an ordinary empty result. `Supported` is written only
+where a completion actually ran — never because a shell was found or a file existed. On
+stock macOS, bash answers `git checkout ` as `Partial` with the reason. A shell Tervin
+cannot drive is named once in Settings rather than as a message per keystroke, and the
+same row says that path and command-history completion are unaffected.
+
+Tab is untouched here too, and accepting a candidate types the missing characters without
+running anything.
+
+`--help` parsing exists and is off, and the off state is what is tested. Turned on, it runs
+only after the shell has offered nothing, only for a flag, and only as `<program> --help` —
+never `-h`, which is `--human-readable` on `df`, `du` and `ls`. What it returns names the
+binary it started, so a program's own account of itself is never presented as something
+your completion system knew.
+
+## One query across everything, and no ranking between the parts
+
+⇧⌘F is universal search: Blocks, prompt history, files, commits and the live panes, all
+asked the same question at once. A source that cannot answer says so by name rather than
+returning zero rows that read as "nothing matched" — outside a repository, commits say
+that is why, and sessions are permanently unavailable because there is no table behind
+them.
+
+The groups are drawn in a fixed order and never ranked against each other. A full-text
+rank, a fuzzy score and a commit date are not comparable numbers, and merging them into one
+list would be inventing an order and presenting it as a result. A pane's scrollback is
+searched in the renderer, because a pane's buffer lives inside xterm and never crosses IPC.
+
+⌘R is the narrower one: every command you have run, across every pane and project, each
+row saying whether it failed the last time you ran it. Both fill the line in and leave the
+newline to you.
+
+## Triggers watch a pane's output
+
+A trigger is a regular expression over every line a pane produces, plus what to do about a
+match. Matching happens after Tervin's own markers are stripped and never inside the
+alternate screen, so a pattern cannot see Tervin's sequences or fire while you are in
+`vim`. Fifty patterns are one pass over the line rather than fifty; going from ten to
+fifty costs 7% of throughput.
+
+**notify** puts one line in the rail. **capture** annotates the Block the match happened
+in, findable afterwards by the trigger's name. **run** dispatches its command through
+Tervin Rules like any other command, with the trigger itself as the actor so a denial is
+attributed to it rather than to you, and it waits for the matched Block to close — a match
+lands mid-command, and Tervin knows nothing about the foreground process beyond what the
+shell's hook reports. **start a Thread** attaches the finished Block's output, cut at
+64 KiB and said so in the prompt, and gets a worktree of its own.
+
+`highlight` is accepted, stored, and performed nowhere: it is marked *(not performed)*
+everywhere the action is shown. Decorating a live pane means owning a marker's position
+through reflow and the alternate screen, and the action stays in the vocabulary so a
+project file naming it is read rather than silently dropped. When a trigger last fired is
+held in memory only and does not survive a restart.
+
+## A project's own `.tervin/`
+
+Workflows, notebooks, saved commands, pane layouts and triggers can be committed to the
+repository, so "everyone working on this repo should have these" needs no account, no
+server and no seat. They arrive with `git clone`, and they are reviewed in the same pull
+request as the code they describe.
+
+Which is also the problem: they arrive from whoever wrote them, and every file in one is a
+command line. So opening a project lists what is there and runs none of it. The code that
+reads `.tervin/` takes a path, reads bytes and returns values — it starts no process, opens
+no pipe and alters no file, which is a property a reviewer can check by reading it rather
+than a promise. Consent is then recorded against a digest of the bytes you were shown, so a
+`git pull` that rewrote a workflow reads as stale rather than as approved.
+
+Every command line is shown unrendered, holes and all, before anything runs; a row reading
+"2 steps" would be asking you to approve a number. Each step goes through Tervin Rules, and
+a run stops at the first step that does not succeed. A notebook's output is never written
+back into the file: `.tervin/` is committed, and output carries tokens, hostnames and home
+directories, so a run leaves a reference that resolves through the Blocks store instead.
+`commands.toml` and `layouts/*.json` are listed and adopted by nothing, and each panel says
+so on the row rather than leaving you to work it out.
 
 ## It reopens where you left off
 
@@ -182,6 +291,24 @@ Such a session is read-only: Tervin cannot send a prompt or answer a permission
 request for a process it did not spawn, and says so rather than showing a composer
 that does nothing. Launch from the Agents surface if you want Tervin Rules to gate it.
 
+## Threads run in parallel, each in its own worktree
+
+Several Threads can run at once, on different runtimes. Each gets its own git worktree by
+default, on a `tervin/` branch, and the two consequences of that are on screen in the
+Thread header and in the Deck rather than learned by watching an agent read a stale file:
+it is checked out at HEAD, so it does not see your uncommitted work, and sharing the
+project directory instead is a per-Thread choice you make deliberately.
+
+Stopping a Thread cleans up only what is safe to lose. A clean worktree is removed and its
+branch deleted; a dirty one is kept whole and names the path, the uncommitted count and
+git's own refusal; clean but unmerged keeps its commits.
+
+How many turns can be in flight is the runtime's answer rather than Tervin's, and each
+gives its own: an ACP agent refuses while a turn is active, Claude Code has one
+conversation per stdin, `codex exec` takes one turn at a time. A prompt sent into a busy
+session is held in order with that runtime's own reason and a Hold or Cancel, and released
+when the turn ends — never silently dropped.
+
 ## Context handoff
 
 Because every Thread is the same event stream, work can move between agents. A
@@ -192,6 +319,31 @@ what was refused.
 It leaves out reasoning traces (another model reads a predecessor's thinking as
 established fact), full command output, and anything not in the event stream, and it
 *says* what it left out, so nothing is assumed.
+
+## macOS integration
+
+An approval can be answered from a Notification Center banner, and that answer runs the
+same decision path the sheet does: one Rules call, one audit row. A banner for something
+Tervin only *observed* carries the line the sheet does not need — Tervin could not have
+stopped this, and your answer does not undo it. The menu bar deck lists the Threads waiting
+on you, and its Stop reaches only Threads Tervin holds a session for, never one you started
+by hand in a pane. The Dock badge carries the same number as the waiting chip; there is no
+progress bar, because nothing reports a completion fraction to draw one from.
+
+**Touch ID sits in front of High and Critical approvals, and is off until you turn it on.**
+A biometric prompt nobody asked for arrives at the worst moment. The check runs
+before the request leaves the pending set, so every surface that can answer an approval
+inherits it, and a prompt that is cancelled or unavailable resolves nothing, writes no
+audit row, and leaves the request where it was. No automated test has seen the prompt
+appear — a fingerprint needs a finger — so what is asserted is the gate around it.
+
+**`tervin://` navigates and never runs.** It has two verbs and both are nouns: `project`
+names a directory, `thread` names a conversation already on record, and opening a Thread
+does not resume it. No variant carries a command, a program, or bytes for a pane, so a
+parser bug has nothing to execute; another verb, a query, a fragment, a `..` and a control
+character are each refused by name, as is a directory outside the open project and your
+home directory. Links work from the built application only — a development build registers
+nothing with LaunchServices — and no test in the suite has opened one.
 
 ## Installing
 
@@ -366,7 +518,12 @@ What is deliberately incomplete, and tracked rather than hidden:
   observes: a pane whose `ssh` exits says **Disconnected** with the status it was given, and
   Reconnect runs the command again — which starts a new shell on the host and says so,
   because the previous one and everything in it have ended.
-- **Linux and Windows.** Not claimed, because not exercised.
+- **Linux and Windows.** Not claimed, and not for the same reason. Linux was removed from
+  the road to 1.0 on 2026-08-16 by decision, during the survey and before any edit, so it
+  is deferred rather than in progress; its specification is kept whole because deferring
+  work does not change what it describes. Windows is out of scope for v1.0, also by
+  decision. Neither has been exercised, and a green CI run on one of them would not be
+  enough to change these lines.
 
 The commit history is the honest record: several commits exist because a test caught the
 implementation, and a few because a test was itself wrong. Both are labelled as such.
