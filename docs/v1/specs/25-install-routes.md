@@ -61,17 +61,36 @@ self-contained.
 *Exit:* someone reading top to bottom and pasting in order succeeds.
 
 ### 25.4 — Decide the npm route rather than leaving it described
-`npx tervin` has been documented-but-broken since before v0.1.0. Two honest endings, and
-either is better than a third release with the same paragraph:
+`npx tervin` has been documented-but-broken since before v0.1.0.
 
-- **Publish it.** Blocked on the owner's account, not on code: `npm login` needs a TTY, so
-  the first publish is by hand, then trusted publishing for
-  `QuintinBotes/tervin/release.yml` and `NPM_TOKEN` deleted. This spec cannot do that half.
-- **Remove it from the README** until it works, and say in `HANDOFF.md` that the pipeline
-  is written and unrun.
+**The blocker is gone as of 2026-08-17.** `HANDOFF.md` records the token authenticating
+and then 403ing because the account requires 2FA for writes. The owner has since run
+`npm login` interactively: `npm whoami` returns `quintinbotes`, and `npm view tervin`
+returns 404, so the name is free. Update `HANDOFF.md`, which still describes this as
+blocked.
 
-*Exit:* the README describes no route that does not work. If the route stays, it stays
-because it was published.
+**Do not conclude that the route can therefore be published now.** `packaging/npm/package.json`
+is pinned to `0.1.0` and the package *downloads* a release artifact rather than containing
+one. Publishing it today would make `npx tervin` work mechanically and deliver the August
+build — no corners, no bundled typeface, no daemon, no completion driver, and none of the
+seven defect fixes. A route that works and delivers something months old is exactly the
+failure this spec is named after, and shipping it would be worse than the current honest
+absence.
+
+The order is therefore fixed, and only the last step is a publish:
+
+1. The roadmap finishes and the owner tests it.
+2. A release is cut carrying this work. **The owner's call, not this spec's.**
+3. `packaging/npm/` is pointed at that release and its checksums.
+4. The owner publishes, by hand for the first one, then trusted publishing for
+   `QuintinBotes/tervin/release.yml` and `NPM_TOKEN` deleted.
+
+This spec does steps 3 and the preparation for 4. It performs no publish.
+
+*Exit:* the README describes no route that does not work; `HANDOFF.md` no longer calls npm
+blocked; `packaging/npm/` carries the release the rest of the routes carry, verified by the
+version-agreement check in 25.5; and the publish command is written down for the owner to
+run rather than run here.
 
 ### 25.5 — A release that carries this work
 Every install route points at `v0.1.0`. Cutting a release is the owner's call and outside
