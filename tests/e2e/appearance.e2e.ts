@@ -1,0 +1,640 @@
+/**
+ * The frame a baseline would be taken from, pinned and then photographed twice — and the
+ * three claims the design system could only make about its own source files.
+ *
+ * This spec stores no picture and reads none; `visual.e2e.ts` is the one that does, and
+ * it rests on everything the first half of this file establishes. What that half proves
+ * is what has to be true *before* a baseline is worth storing: that the window can be put
+ * into a known state, that a named region of it can be photographed without dragging the
+ * rest of the window along, and that photographing the same region twice produces the
+ * same pixels. A baseline suite built on a harness that fails any of those does not fail
+ * loudly — it produces diffs nobody can explain, which is how a visual suite earns the
+ * reputation that gets it deleted.
+ *
+ * So the determinism scenario is the point of that half: two captures of one crop, zero
+ * differing pixels, with the colour threshold at 0 rather than at the default. The
+ * default tolerance exists to absorb a renderer generation changing under the same
+ * string; two frames taken 250ms apart from one window have no such excuse, and a bound
+ * that would forgive one here would forgive it in a baseline too.
+ *
+ * The scenario next to it is what makes that one mean anything. A comparison that cannot
+ * see a change reports zero differing pixels just as happily as a deterministic window
+ * does, so the chrome is switched through the real picker and the same crop is required
+ * to come back different.
+ *
+ * ## The second half: three claims, measured off a rendered frame
+ *
+ * `docs/v1/specs/23-e2e-verification.md` §23.7 asks for the claim spec 02 could not make
+ * to "finally become mechanical": overlays have the corners their tokens specify, the
+ * well is the darkest surface on screen, and no text renders below 10.5px — "each
+ * asserted against a rendered frame rather than a token file". Each of those three is
+ * already asserted in `ui/src/design`, and each of those three files says in its own
+ * header what it cannot reach: `overlays.test.ts` is "a text scan over the shipped
+ * sources and the stylesheet … never about pixels", `type-floor.test.ts` is static
+ * because "jsdom performs no layout and resolves no `var()`", and `well.test.ts` reads
+ * `base.css` as text because `vitest.config.ts` leaves CSS off. A real WebView has none
+ * of those limits, and these three scenarios are what that buys.
+ *
+ * Each is run under both chromes, because a claim about what is on screen is a claim
+ * about the chrome that painted it, and the well one is only interesting under two.
+ *
+ * **The negative controls, all three run rather than reasoned about.** A scenario that
+ * cannot fail is decoration, so each was made to fail on purpose and the message it
+ * produced is recorded beside it:
+ *
+ * - `--radius-lg: 4` (the unit dropped, which is the way this token realistically
+ *   breaks): every card falls back to a square corner while the property still reads
+ *   back as `4`, and the corner scenario goes red with `the command palette draws 0px
+ *   and --radius-lg is 4`. Note what does *not* turn it red, deliberately: changing the
+ *   token to a different **length**. The token is read off the running document rather
+ *   than restated here, so a design system that moves its overlay corner moves this
+ *   expectation with it — `design/token-values.test.ts` is where the value is pinned
+ *   against `docs/DESIGN.md`. What this scenario is for is a card that disagrees with
+ *   the token, which the second control below covers.
+ * - an inline `borderRadius: 4` on one card: red naming that one surface, with the other
+ *   two still at the token.
+ * - `well: "#FFFFFF"` in `themes.ts`: the well scenario goes red listing every surface
+ *   that is now as dark as it, with both colours and both luminances.
+ * - a `fontSize: 9` on one label: the type-floor scenario goes red naming the element,
+ *   the 9 and the 10.5.
+ *
+ * **This spec runs first**, by name in `wdio.conf.ts` rather than by sorting first in the
+ * directory. Every other spec leaves something on screen — `failure-modes.e2e.ts` ends
+ * with a pane whose shell was killed, and the notice rail carries whatever the run has
+ * raised — and a frame taken after them is a picture of the suite rather than of Tervin.
+ *
+ * Local only: a throwaway profile, one pane running `printf`, and no network.
+ */
+import { Key } from "webdriverio";
+import { compare } from "./image";
+import { runInPane } from "./pane";
+import {
+  BASELINE_CSS_HEIGHT,
+  BASELINE_CSS_WIDTH,
+  capture,
+  describeDifference,
+  describeFill,
+  measureSurfaces,
+  pinChrome,
+  pinTheWindow,
+  readOverlayCorners,
+  readRenderedTypeSizes,
+  setCssWidth,
+  settle,
+  type ChromeId,
+  type OverlayCorners,
+  type SurfaceFill,
+  type SurfaceSpec,
+} from "./visual";
+
+/**
+ * The two zones a frame at this size is pinned to.
+ *
+ * Both are full-bleed bands with nothing time-dependent in them: the top bar holds the
+ * project, the branch and the surface nav, and the status rail holds counts that only
+ * move when something happens. The terminal well is deliberately not here — a caret has a
+ * blink phase, and a region whose correct appearance depends on when you looked at it
+ * belongs in an ignore rect with a written reason rather than in the first crop this
+ * harness ever takes.
+ */
+const TOP_BAR = '[data-testid="zone-topbar"]';
+const STATUS_RAIL = '[data-testid="zone-rail"]';
+
+/**
+ * "Tervin baseline", base64-encoded, as a program would send it through OSC 52.
+ *
+ * Fifteen bytes of ASCII so the row the rail raises is short enough to read whole in a
+ * failure message, and distinctive enough that finding it there is not a coincidence.
+ */
+const CLIPBOARD_PAYLOAD = "VGVydmluIGJhc2VsaW5l";
+
+/** The pane ids on screen, in document order. */
+async function paneIds(): Promise<string[]> {
+  return await browser.execute(() =>
+    Array.from(document.querySelectorAll("[data-pane]")).map(
+      (pane) => pane.getAttribute("data-pane") ?? "",
+    ),
+  );
+}
+
+/**
+ * Open a pane of this scenario's own and put the keyboard in it, and answer with its id.
+ *
+ * Not `pane.ts`'s `newPane`, and the difference is one wait. `newPane` presses ⌘T and
+ * waits for the new pane to take the keyboard on its own, which is right for a spec that
+ * has touched nothing; here it timed out every time, with the previous pane blurred and
+ * the new one never focused. Which of the two effects lost that race is an application
+ * question, and one this spec would be the wrong place to answer — so the pane is asked
+ * for the keyboard by name and by click, which is what a person does after ⌘T anyway.
+ *
+ * By name and not "the last one": the line this pane runs would otherwise be typed into
+ * whichever pane the click happened to find, and a `printf` in the pane the *next* spec
+ * asserts about is how this scenario broke `persistence.e2e.ts` the first time round.
+ */
+async function openScratchPane(): Promise<string> {
+  const before = await paneIds();
+  await browser.keys([Key.Command, "t"]);
+  let after = before;
+  await browser.waitUntil(
+    async () => {
+      after = await paneIds();
+      return after.length === before.length + 1;
+    },
+    { timeout: 20_000, timeoutMsg: "⌘T did not open a pane" },
+  );
+
+  const opened = after.find((id) => !before.includes(id))!;
+  const textarea = await $(`[data-pane="${opened}"] .xterm-helper-textarea`);
+  await textarea.waitForExist({ timeout: 20_000, timeoutMsg: "the new pane has no terminal" });
+  await textarea.click();
+  await browser.waitUntil(
+    async () => (await $$(`[data-pane="${opened}"] .xterm.focus`).length) === 1,
+    { timeout: 20_000, timeoutMsg: "the new pane would not take the keyboard" },
+  );
+  return opened;
+}
+
+describe("A frame a baseline could be taken from", () => {
+  /** The window as the run found it, so the specs after this one get it back. */
+  let asFound: { x: number; y: number; width: number; height: number };
+
+  before(async () => {
+    asFound = await pinTheWindow();
+  });
+
+  after(async () => {
+    // Put back rather than left. The suite shares one long-lived window, and every spec
+    // after this one has always run at the size the application opens at; changing that
+    // here would make this spec the reason another one moved, which is the worst kind of
+    // failure to read.
+    await browser.setWindowRect(asFound.x, asFound.y, asFound.width, asFound.height);
+  });
+
+  it("pins the viewport in CSS pixels and not in the physical pixels the window API takes", async () => {
+    // Asked for a second time, deliberately: a pin that gives a different answer when it
+    // is applied twice is not a pin, and this is also the assertion that fails if the
+    // ratio ever stops being applied — the window API would take 1440 as physical and the
+    // page would report 720 back.
+    const viewport = await setCssWidth(BASELINE_CSS_WIDTH, BASELINE_CSS_HEIGHT);
+
+    expect(viewport.cssWidth).toBe(BASELINE_CSS_WIDTH);
+    expect(viewport.cssHeight).toBe(BASELINE_CSS_HEIGHT);
+
+    // The other half of the same claim, from the other side of the boundary: the window
+    // is physically twice the size the page reports on a 2x display. Read through
+    // `getWindowRect`, which is `outer_size()` in the plugin, so this is the number the
+    // WebDriver call actually operates in.
+    const outer = await browser.getWindowRect();
+    expect(outer.width).toBe(BASELINE_CSS_WIDTH * viewport.devicePixelRatio);
+    expect(outer.height).toBe(BASELINE_CSS_HEIGHT * viewport.devicePixelRatio);
+  });
+
+  it("photographs the element it was asked for rather than the whole window", async () => {
+    const shot = await capture(TOP_BAR);
+
+    // What `element.saveScreenshot()` would have produced here is the whole webview, and
+    // it would have been indistinguishable from a correct capture until something else on
+    // screen moved. A band the height of the top bar out of a 900-point window is not.
+    expect(shot.image.width).toBe(shot.rect.width);
+    expect(shot.image.height).toBe(shot.rect.height);
+    expect(shot.rect.width).toBe(shot.frame.width);
+    expect(shot.rect.height).toBeLessThan(shot.frame.height);
+
+    // The frame is the viewport at the device pixel ratio, which is the assumption every
+    // rect in `image.ts` rests on. `capture` refuses when it stops holding; this says so
+    // out loud, because a reader of this spec should not have to go and find that out.
+    expect(shot.frame.width).toBe(BASELINE_CSS_WIDTH * shot.viewport.devicePixelRatio);
+  });
+
+  it("finds no differing pixel between two photographs of the same crop", async () => {
+    for (const selector of [TOP_BAR, STATUS_RAIL]) {
+      const first = await capture(selector);
+      await settle();
+      const second = await capture(selector);
+
+      // Before the pixels: the same region of the same window. A crop that moved between
+      // the two captures would be a layout change reported as a rendering one.
+      expect(second.rect).toEqual(first.rect);
+
+      // `colourThreshold: 0` rather than the module default. See the note at the top.
+      const difference = compare(first.image, second.image, { colourThreshold: 0 });
+      const report = describeDifference(difference);
+      console.log(`[e2e] two photographs of ${selector}: ${report}`);
+
+      // Asserted through the sentence rather than through the count, so a failure prints
+      // the box the differences fell in — "expected 1240 to be 0" does not say where.
+      expect(report).toBe(`0 of ${difference.comparable} comparable pixels differ (0 ignored)`);
+    }
+  });
+
+  it("sees a chrome change inside the crop it just called identical", async () => {
+    const graphite = await capture(TOP_BAR);
+
+    const paper = await pinChrome("paper");
+    expect(paper.appearance).toBe("light");
+    await settle();
+    const repainted = await capture(TOP_BAR);
+
+    expect(repainted.rect).toEqual(graphite.rect);
+
+    // `maxDifferingFraction: 1` because the question here is how much moved, not whether
+    // it stayed inside a budget; the assertion below is the bound that matters.
+    const difference = compare(graphite.image, repainted.image, {
+      colourThreshold: 0,
+      maxDifferingFraction: 1,
+    });
+    console.log(`[e2e] graphite against paper across ${TOP_BAR}: ${describeDifference(difference)}`);
+
+    // Nine tenths, because `--tervin-bg` is behind the whole band: `.zone-bar` is a rule
+    // along its bottom edge and no fill of its own, so a chrome change repaints every
+    // pixel of this crop that is not already ink. A comparison that could only see a
+    // tenth of that would still pass a much smaller change than the radius token spec
+    // 23.7 names, and this scenario exists to say that it can see one at all.
+    expect(difference.fraction).toBeGreaterThan(0.9);
+
+    const back = await pinChrome("graphite");
+    expect(back.appearance).toBe("dark");
+  });
+
+  it("refuses to photograph a window with an unanswered question in the notice rail", async () => {
+    // In a pane of its own, which is then closed. The line below leaves a `printf` in
+    // the scrollback of whatever pane runs it, and `persistence.e2e.ts` later asserts on
+    // the scrollback a restarted window brings back — the first version of this scenario
+    // used the pane that was already open and turned that spec red.
+    const scratch = await openScratchPane();
+
+    // A real program writing a real OSC 52 through a real pseudo-terminal, which is the
+    // only route to this row that is not the test harness reaching into the store. Tervin
+    // answers a clipboard *write* with a question, so what lands in the rail is a row
+    // waiting for a person — the exact condition a baseline must never photograph,
+    // because it moves everything below the top bar down by the height of the row.
+    await runInPane(`printf '\\033]52;c;${CLIPBOARD_PAYLOAD}\\007'`);
+    await $('[data-testid="clipboard-request"]').waitForDisplayed({
+      timeout: 30_000,
+      timeoutMsg: "an OSC 52 clipboard write never raised a question in the notice rail",
+    });
+
+    let refusal: Error | null = null;
+    try {
+      await capture(TOP_BAR);
+    } catch (e) {
+      refusal = e as Error;
+    }
+
+    // The message has to name what was in the rail. "Two frames differ" sends a reader
+    // looking for a rendering bug; "there is a clipboard question on screen" is the
+    // whole answer, and it is one they can act on.
+    expect(refusal).not.toBeNull();
+    expect(refusal!.message).toContain("notice rail");
+    expect(refusal!.message).toContain("asked to write 15 bytes to the clipboard");
+
+    // Denied rather than allowed: this run has no business putting anything on the
+    // developer's pasteboard, and a denial is the answer that leaves nothing behind —
+    // `answerClipboardRequest` is silent when it refuses.
+    await $('[data-testid="clipboard-deny"]').click();
+    await $('[data-testid="clipboard-request"]').waitForDisplayed({
+      reverse: true,
+      timeoutMsg: "the clipboard question stayed in the rail after Deny",
+    });
+
+    // And the same capture goes through once the rail is empty, which is what makes the
+    // refusal above a guard rather than a capture that cannot work.
+    const shot = await capture(TOP_BAR);
+    expect(shot.image.width).toBe(shot.rect.width);
+
+    await browser.keys([Key.Command, "w"]);
+    await browser.waitUntil(async () => !(await paneIds()).includes(scratch), {
+      timeout: 20_000,
+      timeoutMsg: "⌘W did not close the pane this scenario opened",
+    });
+  });
+});
+
+/** The well: the recess a pane's terminal is drawn in. `TerminalPane.tsx`. */
+const WELL = '[data-testid="pane-well"]';
+
+/** The band the well sits in, whose own pixels are the gutter around it. */
+const SURFACE_AREA = '[data-testid="surface-area"]';
+
+/** One overlay, and the route that opens it. */
+interface OverlayRoute {
+  /** What it is, in the words a failure message should use. */
+  readonly what: string;
+  /** How it was opened, so a message names the route rather than the outcome. */
+  readonly how: string;
+  /** The scrim's testid selector. The card is the one element it wraps. */
+  readonly selector: string;
+  /** A control to press, for an overlay whose chord does not survive a focused pane. */
+  readonly click?: string;
+  /** A chord to send, for the ones that do. */
+  readonly keys?: readonly string[];
+}
+
+/**
+ * The three overlays these scenarios open, each by a route a person would take.
+ *
+ * Three rather than one because the claim is about the shared card and not about a
+ * dialog: `.overlay-surface` was introduced by spec 20.7 precisely because thirteen
+ * dialogs had each written their own, and a scenario that opened one of them would go
+ * green on a product where the other eighteen had drifted. These three are the ones any
+ * user reaches without a project, an agent or a task in flight, which is why they are the
+ * three a first frame can open.
+ *
+ * `selector` is the scrim, which is what carries the testid; the card is the one element
+ * it wraps. See `SurfaceRef.card` in `visual.ts` for why that walk is the honest way to
+ * find a dialog's card.
+ *
+ * **The palette is opened by its button and not by ⌘K, and that is not a workaround.**
+ * These frames are taken with a pane holding the keyboard, and in that context ⌘K is
+ * Clear terminal: `keyContextFor` answers `terminal` for a keystroke inside
+ * `.terminal-surface`, and `Keymap.resolve` checks context-scoped bindings before global
+ * ones, so `terminal.clear` shadows `palette.open` exactly as `keymap.ts` says it does.
+ * A scenario that pressed ⌘K here would be pressing the wrong chord and reporting it as a
+ * palette that would not open. The button in the top bar is the other documented route to
+ * the same overlay — `App.tsx`'s identity control, whose whole `onClick` is
+ * `setPalette(true)` — and it is what a person with a pane focused actually presses.
+ * ⌘, and ⌘/ have no terminal-scoped binding to shadow them, so those stay chords.
+ */
+const OVERLAYS: readonly OverlayRoute[] = [
+  {
+    what: "the command palette",
+    how: "the identity button in the top bar",
+    click: '[data-testid="identity"]',
+    selector: '[data-testid="palette-dialog"]',
+  },
+  {
+    what: "Settings",
+    how: "⌘,",
+    keys: [Key.Command, ","],
+    selector: '[data-testid="settings-dialog"]',
+  },
+  {
+    what: "the keyboard reference",
+    how: "⌘/",
+    keys: [Key.Command, "/"],
+    selector: '[data-testid="key-reference"]',
+  },
+];
+
+/**
+ * The two chromes, in the order they are pinned.
+ *
+ * Graphite last on purpose: the specs after this file have always run under it, and a
+ * spec that left the window in the other chrome would be the reason a later one changed
+ * without ever appearing in its failure.
+ */
+const PINNED_CHROMES: readonly ChromeId[] = ["paper", "graphite"];
+
+/**
+ * The smallest type the interface permits, in CSS pixels.
+ *
+ * `docs/DESIGN.md` line 67, restated here rather than read out of the document, because
+ * `ui/src/design/type-floor.test.ts` already asserts this number against that document
+ * and a second reader of the same line would only be a second thing to keep in step. The
+ * number is here so a reader of this file knows what is being claimed without leaving it.
+ */
+const TYPE_FLOOR_PX = 10.5;
+
+/**
+ * How little rendered text makes a walk of the window worth nothing.
+ *
+ * Twelve. The workspace draws far more than that before a pane has been touched — the
+ * project, the branch, five surface names, the rail's slots — and each overlay adds its
+ * own rows on top. The bound is not a measurement of any of those; it is the line under
+ * which "nothing renders below the floor" has stopped being a finding about the interface
+ * and become a finding about a walk that found nothing, which is the way a sweep like
+ * this fails silently.
+ */
+const MIN_TEXT_ELEMENTS = 12;
+
+/** Open one overlay by its own route and wait for it to be on screen. */
+async function openOverlay(overlay: OverlayRoute): Promise<void> {
+  if (overlay.click !== undefined) await $(overlay.click).click();
+  else await browser.keys([...overlay.keys!]);
+  await $(overlay.selector).waitForDisplayed({
+    timeout: 20_000,
+    timeoutMsg: `${overlay.how} did not open ${overlay.what}`,
+  });
+  await settle();
+}
+
+/**
+ * Escape, and then every overlay this file opens confirmed gone.
+ *
+ * All three checked rather than the one just opened, because `overlay.close` closes every
+ * overlay at once (see `App.tsx`) and what this needs to be true afterwards is that the
+ * window is bare — the next thing done to it is a measurement of what it is painted.
+ */
+async function closeOverlays(): Promise<void> {
+  await browser.keys([Key.Escape]);
+  for (const overlay of OVERLAYS) {
+    await $(overlay.selector).waitForDisplayed({
+      reverse: true,
+      timeout: 20_000,
+      timeoutMsg: `Escape did not close ${overlay.what}`,
+    });
+  }
+  await settle();
+}
+
+/** One card's four corners as a phrase, collapsed when they agree. */
+function cornerOf(card: OverlayCorners): string {
+  const [first] = card.raw;
+  return card.raw.every((value) => value === first)
+    ? String(first)
+    : card.raw.join(" / ") + " clockwise from the top left";
+}
+
+/**
+ * Everything as dark as the well, named — which on a correct window is nothing.
+ *
+ * A sentence rather than a comparison, for the reason the determinism scenario gives
+ * about its own: `expect(0.0061).toBeLessThan(0.0064)` says a number moved, and the two
+ * things a reader needs are which surface and which colour. `expect` here takes one
+ * argument and drops a second, so the message has to be inside the value — which is why
+ * this hands back both halves of the comparison rather than only the measured one.
+ */
+function darkestSurface(
+  fills: readonly SurfaceFill[],
+  wellName: string,
+): { actual: string; expected: string } {
+  const well = fills.find((fill) => fill.what === wellName);
+  if (well === undefined) {
+    return { actual: `${wellName} was not measured at all`, expected: `${wellName} was measured` };
+  }
+  const named = (fill: SurfaceFill) =>
+    `${fill.what} at ${fill.hex} (luminance ${fill.luminance.toFixed(4)})`;
+  const expected = `nothing else is as dark as ${named(well)}`;
+  const asDark = fills.filter((fill) => fill !== well && fill.luminance <= well.luminance);
+  return {
+    actual: asDark.length === 0 ? expected : `as dark as ${named(well)}: ${asDark.map(named).join(", ")}`,
+    expected,
+  };
+}
+
+describe("Three claims a token file cannot make", () => {
+  let asFound: { x: number; y: number; width: number; height: number };
+
+  before(async () => {
+    asFound = await pinTheWindow();
+  });
+
+  after(async () => {
+    // Graphite and the window's own size put back, for the reason the other describe's
+    // teardown gives: every spec after this one has always run under both.
+    await pinChrome("graphite");
+    await browser.setWindowRect(asFound.x, asFound.y, asFound.width, asFound.height);
+  });
+
+  it("an_overlay_draws_the_corner_its_token_specifies", async () => {
+    for (const chromeId of PINNED_CHROMES) {
+      await pinChrome(chromeId);
+
+      for (const overlay of OVERLAYS) {
+        await openOverlay(overlay);
+        const reading = await readOverlayCorners([
+          { what: overlay.what, selector: overlay.selector, card: true },
+        ]);
+        // Closed before the assertions, so a red scenario does not hand the next one a
+        // window with a dialog holding the keyboard.
+        await closeOverlays();
+
+        const card = reading.cards[0]!;
+        console.log(
+          `[e2e] ${chromeId}: ${card.what} is ${Math.round(card.width)}x` +
+            `${Math.round(card.height)} and draws ${cornerOf(card)}; --radius-lg is ` +
+            `${reading.token}; .overlay-surface declares ${reading.declared ?? "(unreadable)"}`,
+        );
+
+        // The link that makes the pixel measurement below a claim about the *token*
+        // rather than about the number 10: the shared rule reads the token. Out of the
+        // CSSOM, so this is the stylesheet the browser parsed rather than the file on
+        // disk that `design/overlays.test.ts` scans.
+        expect(`.overlay-surface declares ${reading.declared ?? "(unreadable)"}`).toBe(
+          ".overlay-surface declares var(--radius-lg)",
+        );
+
+        // A card measured while closed would be a measurement of nothing, and a zero-
+        // sized one would pass for ever. Both are ruled out before the corner is read.
+        expect(`${card.what} is ${card.width > 0 && card.height > 0 ? "drawn" : "not drawn"}`).toBe(
+          `${card.what} is drawn`,
+        );
+
+        expect(`${card.what} draws ${cornerOf(card)} and --radius-lg is ${reading.token}`).toBe(
+          `${card.what} draws ${reading.token} and --radius-lg is ${reading.token}`,
+        );
+      }
+    }
+  });
+
+  it("the_well_is_the_darkest_surface_the_window_paints", async () => {
+    const WELL_NAME = "the well";
+
+    for (const chromeId of PINNED_CHROMES) {
+      const pinned = await pinChrome(chromeId);
+
+      // The bare window first. `surface-area` has the well subtracted from it, because
+      // the well fills it — without that, the surface area would report the well's own
+      // colour under a second name and the comparison would be with itself. What is left
+      // is the `--surface-pad` gutter, which is the page showing through.
+      const bare: SurfaceSpec[] = [
+        { what: WELL_NAME, selector: WELL },
+        { what: "the top bar", selector: TOP_BAR },
+        { what: "the status rail", selector: STATUS_RAIL },
+        { what: "the page around the well", selector: SURFACE_AREA, minus: [{ selector: WELL }] },
+      ];
+      const onABareWindow = await measureSurfaces(bare);
+      console.log(
+        `[e2e] ${chromeId} (${pinned.appearance}), nothing open: ` +
+          onABareWindow.map(describeFill).join("; "),
+      );
+      const bareRanking = darkestSurface(onABareWindow, WELL_NAME);
+      expect(bareRanking.actual).toBe(bareRanking.expected);
+
+      // And with a card floating over it, which is the case the claim is easiest to
+      // break: an overlay is the one surface in the product deliberately lighter than
+      // the panel it covers, and under Paper `--tervin-overlay` is four levels off the
+      // page. The card is subtracted from everything behind it, so each zone is measured
+      // on the pixels it still owns.
+      //
+      // The wash is in this frame, and that had to be re-measured rather than reasoned
+      // about: this comment used to record that it was not. `.overlay-scrim` is
+      // `rgba(20,21,20,0.42)` reached by a 120ms fade from alpha 0, and on this window
+      // the timeline is suspended so the fade never advances on its own — which is what
+      // was seen and written down. `settleAnimations` then arrived in `visual.ts` and
+      // seeks every animation to its end before the shutter, `overlay-scrim-in` included,
+      // so the observation stopped being true the day it shipped.
+      //
+      // What the window measures now, under Paper with the palette open: the top bar and
+      // the page read #94948f where they read #f2efe8 bare, and the status rail #92908a
+      // where it read #ede9e0 — which is exactly rgba(20,21,20,0.42) composited over each
+      // of them. Under Graphite the same surfaces read #141514 both ways, and that is the
+      // wash rather than the absence of one: the scrim's ink *is* `--tervin-page` there,
+      // so 42% of it over itself is itself.
+      //
+      // None of which weakens the claim: a uniform composite over every pixel is
+      // monotonic per channel, so it cannot reorder two surfaces by luminance.
+      const palette = OVERLAYS[0]!;
+      await openOverlay(palette);
+      const card = { selector: palette.selector, card: true } as const;
+      const withACardOpen: SurfaceSpec[] = [
+        { what: WELL_NAME, selector: WELL, minus: [card] },
+        { what: "the top bar", selector: TOP_BAR, minus: [card] },
+        { what: "the status rail", selector: STATUS_RAIL, minus: [card] },
+        {
+          what: "the page around the well",
+          selector: SURFACE_AREA,
+          minus: [{ selector: WELL }, card],
+        },
+        { what: `${palette.what}'s card`, ...card },
+      ];
+      const underACard = await measureSurfaces(withACardOpen);
+      await closeOverlays();
+
+      console.log(
+        `[e2e] ${chromeId} (${pinned.appearance}), ${palette.what} open: ` +
+          underACard.map(describeFill).join("; "),
+      );
+      const underACardRanking = darkestSurface(underACard, WELL_NAME);
+      expect(underACardRanking.actual).toBe(underACardRanking.expected);
+    }
+  });
+
+  it("no_text_in_the_chrome_renders_below_the_floor", async () => {
+    for (const chromeId of PINNED_CHROMES) {
+      await pinChrome(chromeId);
+
+      // The bare workspace and then each overlay over it. An overlay is where the small
+      // type lives — a footer hint, a chord, a section caption — so a walk that only ever
+      // saw the shell would miss the rungs most likely to be written by hand.
+      for (const stage of [null, ...OVERLAYS]) {
+        if (stage !== null) await openOverlay(stage);
+        const reading = await readRenderedTypeSizes(TYPE_FLOOR_PX);
+        if (stage !== null) await closeOverlays();
+
+        const where = stage === null ? "the bare workspace" : stage.what;
+        const judged = reading.withText - reading.exempted;
+        console.log(
+          `[e2e] ${chromeId}, ${where}: ${judged} pieces of chrome text out of ` +
+            `${reading.walked} elements (${reading.exempted} the terminal's own); smallest ` +
+            `${reading.smallest === null ? "none" : `${reading.smallest.px}px at ${reading.smallest.what}`}`,
+        );
+
+        // The guard that stops this passing by finding nothing. A selector change or an
+        // overlay that failed to open would otherwise report zero pieces of text below
+        // the floor, which is exactly what a correct window reports.
+        expect(
+          `${where} drew ${judged >= MIN_TEXT_ELEMENTS ? `at least ${MIN_TEXT_ELEMENTS}` : judged} ` +
+            `pieces of chrome text`,
+        ).toBe(`${where} drew at least ${MIN_TEXT_ELEMENTS} pieces of chrome text`);
+
+        const under = reading.below
+          .map((text) => `${text.what} at ${text.px}px ("${text.text}")`)
+          .join("; ");
+        expect(`under ${TYPE_FLOOR_PX}px in ${where}: ${under === "" ? "nothing" : under}`).toBe(
+          `under ${TYPE_FLOOR_PX}px in ${where}: nothing`,
+        );
+      }
+    }
+  });
+});

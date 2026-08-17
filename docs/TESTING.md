@@ -453,17 +453,114 @@ These drive the real window: a real Tervin process, a real WKWebView, real click
 keystrokes. They are not part of the suite in §2 and have to be asked for; the whole
 run takes about twenty seconds warm, on top of the build.
 
-**What is here today is the harness, the fixture, and seven specs.** Two of them are
-the lane proving itself — the terminal font and the workspace a run starts from — and
-five are claims about the product: the permission gate, a pane being a clean shell that
+**What is here today is the harness, the fixture, and ten specs.** Two of them are
+the lane proving itself — the terminal font and the workspace a run starts from — two
+are the visual lane (`appearance.e2e.ts` measuring the rendered window,
+`visual.e2e.ts` comparing three surfaces at two widths against committed pictures, and
+holding the shell to the width its layout collapses at), and the rest are
+claims about the product: the permission gate, a pane being a clean shell that
 does not eat your first character, the three pickers filling the pane without running
-anything, a restart keeping its Blocks and restoring its panes, and two ways of
-breaking Tervin from outside. `MANUAL-TEST.md` remains the coverage of record for
-everything else, and both documents now say per item which ones these cover. There is
-no headless browser lane; what §2 gained instead is the application mounted in jsdom,
-which is a smaller claim and is scoped above. Whether these run in CI is an open
+anything, a restart keeping its Blocks and restoring its panes, reattaching to a daemon,
+and two ways of breaking Tervin from outside. `MANUAL-TEST.md` remains the coverage of
+record for everything else, and both documents now say per item which ones these cover.
+There is no headless browser lane; what §2 gained instead is the application mounted in
+jsdom, which is a smaller claim and is scoped above. Whether these run in CI is an open
 question with a job attached to it — see **In CI, and what nobody has watched yet**
 below.
+
+**`pnpm e2e` is red today, and it is worth knowing which three.** Observed on three
+consecutive full runs on macOS 26.6.1, and reproduced with `appearance.e2e.ts` and
+`visual.e2e.ts` both removed from the run, so none of the three is the visual lane's:
+
+| Scenario | What it reports |
+| --- | --- |
+| `failure-modes.e2e.ts` · *names the binary an agent profile points at* | expects `not found on PATH`; the app says ``Added. `/nonexistent/…` is not an executable file.`` — a wording drift between the assertion and the product, and nobody has yet decided which of the two is right |
+| `failure-modes.e2e.ts` · *says a pane's shell has exited when it is killed from outside* | `the new pane never took the keyboard` — the ⌘T focus race `appearance.e2e.ts` documents beside `openScratchPane` and works around there |
+| `persistence.e2e.ts` · *brings the panes back where they were* | the restored pane's scrollback does not contain the line the scenario wrote before the restart |
+
+They are written down rather than fixed here because each needs a decision about the
+*product* rather than about the test, and a scenario changed to match whatever the app
+currently says is how a red suite becomes a green one that proves less.
+
+**A fourth took out the whole visual lane and is now fixed; the record is kept because
+what it taught about this harness is not obvious.** Observed on 2026-08-17 on macOS
+26.6.1, on two consecutive runs of each spec: every scenario that *takes a picture* failed
+before the shutter with
+
+```
+1 animation(s) refused to be finished before this frame: blink_block_1
+(The object is in an invalid state.)
+```
+
+while every scenario that only reads the DOM passed — `the_shell_collapses_at_the_width_App_declares_and_not_at_the_pixel_below_it`,
+`the_top_bar_fits_at_1440_and_still_draws_a_control_over_another_at_720` and
+`asking_for_the_width_no_picture_is_stored_at_reports_what_the_window_actually_became` were
+green in the same run that failed all four picture-taking ones. So the application and the
+harness were otherwise working; what had stopped was photography.
+
+`blink_block_<n>` is not Tervin's. There is no `blink` anywhere in `ui/src`: xterm's **DOM
+renderer** injects `@keyframes blink_block_${terminalClass}` and applies it as
+`animation: … 1s step-end infinite` to the cursor span (`@xterm/xterm` 5.5.0,
+`lib/xterm.js`), one per terminal instance — which is why two open panes produce
+`blink_block_1` and `blink_block_2`. The WebGL and canvas renderers paint the cursor and
+inject no keyframes at all, so this only exists on the DOM renderer. `cursorBlink` defaults
+to `true` in `ui/src/lib/store.ts`, so a blinking cursor is the ordinary state — though
+being *configured* to blink and having a live animation in `document.getAnimations()` turn
+out to be different things on this window, which is the measurement three paragraphs down.
+
+**Two changes that were each right on their own did this together.** The renderer steps
+down `webgl → canvas → dom` on a surviving marker, and this harness ends the application
+with `SIGTERM`, which leaves one every time — `visual.ts` records that beside
+`clearNoticeRail` and concludes it is harmless, on the correct ground that nothing in this
+lane photographs the terminal. Spec 23.7.6 then added `settleAnimations`, which seeks
+**every animation on the page** to its end before the shutter and treats one that refuses
+as a design violation, on the equally correct ground that nothing in Tervin's interface may
+loop. Neither anticipated the other: a stepped-down renderer can put a dependency's
+infinite animation into a document that a Tervin rule is being enforced over.
+
+**The fix taken is the exemption.** `settleAnimations` and the stillness probe both skip
+an animation whose element is inside `.xterm`, the way `ui/src/design/type-floor.test.ts`
+exempts the same subtree by element and for the same reason: a blinking cursor is a
+program's cursor and `cursorBlink` is a setting somebody turns on, and the rule that
+nothing may loop is a rule about Tervin's chrome. It cannot hide a loop from a picture
+either — `NEVER_IN_A_BASELINE` refuses a crop that overlaps a well by one pixel, so no
+committed frame can hold a pixel the exemption applies to. The alternative, refusing to
+photograph a window on a stepped-down renderer, was not taken: it would refuse every
+comparison on a machine that has survived a GPU crash, over a difference that provably is
+not in these crops. The refusal message now names both possibilities rather than accusing
+the interface, and a run prints what the exemption skipped (`left running, xterm's own:`),
+so an exemption that stops applying is visible rather than assumed.
+
+**What re-running it measured, and it is not what the paragraph above predicts.** Five runs
+of `visual.e2e.ts` on 2026-08-17 after the fix, every one green and every one reproducing
+all twelve committed pictures at `0 of N comparable pixels differ`. The terminal was
+drawing through the **DOM renderer in all of them** — the step-down notice is dismissed at
+the pin, and the renderer is now printed on each match line — and the exemption never fired
+on anything of xterm's: it contributed no live animation at all. Two further runs were made
+with the exemption taken back out, and all twelve pictures passed in those too. So a
+stepped-down renderer is *not* on its own enough to produce the failure. The cursor also
+has to be blinking, and on this window it is not, which is very likely the same suspended-visibility
+state that stops `document.timeline` advancing (see `waitUntilStill`). That makes the
+failure intermittent rather than a property of the renderer, which is a reason to fix it
+rather than to leave it: it would come back on the machine and the day nobody expected it.
+
+**So the exemption is proved against an animation put there on purpose.**
+`a_loop_in_the_chrome_stops_the_shutter_and_the_terminals_own_does_not` injects a real
+`1s step-end infinite` CSS animation — the same shape xterm applies to the cursor, with
+keyframes that hold `opacity` at 1 so nothing moves — first inside `.xterm`, where the
+capture must still succeed, and then on the top bar, where it must still be refused. It
+fails with the exemption removed, which is the only way to know the exemption is what makes
+the first half pass. Waiting for xterm's own blink instead would be waiting for weather.
+
+**The renderer is now recorded beside a picture, and deliberately not compared.**
+`refuseUnlessComparable` still holds the chrome, the viewport, the scale factor and the
+macOS major, and the renderer is not among them: it paints inside the terminal and nowhere
+else, and no baselined crop may contain a terminal pixel, so refusing on it would refuse
+every comparison on a stepped-down machine over a difference that is not in the frame.
+`BaselineRecord.renderer` carries what the document reported, which is `dom`, `canvas or
+webgl (the document cannot tell them apart)`, or that no terminal was on screen. The
+twelve committed sidecars have no such field: they predate it, nobody recorded what they
+were taken under, and nothing back-fills a value nobody observed.
 
 **The specs share one application, and that has consequences.** wdio starts it once, so
 a scenario that leaves an overlay open takes the keyboard away from every pane for the
@@ -482,13 +579,18 @@ compiled into the binary, serving WebDriver from inside the app. No driver to in
 pnpm e2e                                          # every spec
 pnpm e2e:spec -- tests/e2e/settings-font.e2e.ts   # one spec
 pnpm e2e:debug                                    # verbose WebDriver logging
+pnpm e2e:baseline                                 # accept a visual difference, by name
 ```
 
-Each of these builds first: `pnpm e2e:build` compiles the UI and then the binary with
+The first three build first: `pnpm e2e:build` compiles the UI and then the binary with
 `--features e2e`. **Go through those scripts rather than calling `wdio run` yourself.**
 `custom-protocol` embeds `ui-dist` into the binary at compile time, so a bare `wdio run`
 drives whatever frontend the last `cargo build` baked in — a UI change you have not
 compiled is simply not under test, and the run goes green telling you nothing.
+
+`pnpm e2e:baseline` is the exception and builds nothing, because it launches nothing: it
+decides about the pictures a run has already left. It is described under the visual lane
+below.
 
 That feature is also the whole security story — it is what pulls in the WebDriver server
 *and* sets `tauri/custom-protocol`. A release build never enables it, so a shipped
@@ -642,7 +744,8 @@ is git-ignored whole:
   `afterTest` at all, so those are caught separately and land as `--hook-failed.png`.
   **No test reads any of them back**, and the directory carries a `README.txt` saying
   so, written by the run that fills it. See *Screenshots are captured, not compared*
-  below for why not, and what a visual suite would need.
+  below for why not, and for what is compared instead — three surfaces, elsewhere,
+  under conditions this directory's frames do not record.
   A scenario with no frame leaves `<suite>--<test>--<outcome>--no-frame.txt` in its
   place, naming the error and whether the app was still running. A screenshot is taken
   through the WebDriver server *inside* the application, so the failure this suite
@@ -658,13 +761,20 @@ is git-ignored whole:
 - `logs/scenarios.log` is one line per scenario the run actually executed, written by
   the workers as they finish and read back by the launcher. It is the run's answer to
   "did anything happen at all", and the guard below is built on it.
+- `visual/` is the one directory a green run leaves empty. A surface that disagrees with
+  the picture committed for it writes four files here — the diff, this run's frame, the
+  committed one, and the conditions this run's frame was taken under — and `pnpm
+  e2e:baseline` is what reads them back. A comparison that *refused* writes nothing at
+  all, deliberately, so an empty directory is not by itself a statement that anything was
+  compared. The pictures themselves are in `tests/e2e/baselines/`, described below.
 
-The screenshots, the app's two streams and the ledger are all emptied at the start of a
-run: an artefact from last week is indistinguishable from this one's, a green run that
-still shows a `--failed` frame reads as a red one, and a ledger carried over would let a
-run that executed nothing pass the guard below on last week's scenarios. The stale
-WebDriver logs go with them, by modification time, because the launcher's own log file
-is already open by the time the config loads.
+The screenshots, the app's two streams, the ledger and the visual artefacts are all
+emptied at the start of a run: an artefact from last week is indistinguishable from this
+one's, a green run that still shows a `--failed` frame reads as a red one, a `--diff.png`
+under a name carrying the surface and the chrome says nothing about which day, and a
+ledger carried over would let a run that executed nothing pass the guard below on last
+week's scenarios. The stale WebDriver logs go with them, by modification time, because
+the launcher's own log file is already open by the time the config loads.
 
 The app's streams need a shim to reach a file at all: `@wdio/tauri-service` spawns the
 binary itself and keeps both pipes, so `tests/e2e/app-launcher.ts` writes a small script
@@ -675,39 +785,367 @@ process and asserts both halves.
 
 The screenshot is usually the fastest way to tell a broken app from a broken assertion.
 
-**Screenshots are captured, not compared.** There are no baselines in this repository, no
-image diff, and no assertion anywhere that reads a PNG. A frame is evidence for a person —
-what you look at when a scenario fails, and the only record of what the window held at a
-commit. It is not a regression test. If a surface changes colour, loses its border, or
-draws a label two pixels smaller, every run above still goes green and no artefact will
-tell you unless you open it and look. Verified rather than assumed: the only `.png` in the
-harness is the one `wdio.conf.ts` writes, and there is no image-diff dependency in the
-lockfile.
+**The screenshots in `artifacts/e2e/screenshots/` are captured, not compared.** Nothing
+reads one of them back. A frame there is evidence for a person — what you look at when a
+scenario fails, and the only record of what the window held at a commit. It is not a
+regression test, and it is not a baseline: the baselines are twelve committed pictures
+under `tests/e2e/baselines/`, described below, and no frame in the screenshots directory is
+one of them or is compared against one.
 
-That is a deferral rather than an oversight, and the reason is that a baseline is keyed to
-what the app *looks like*, which is the thing about to change wholesale. The design pass
-lands late on the road to 1.0 and replaces both themes, the typeface and the zone geometry;
-the specs between here and it add surfaces and delete an entire information architecture. A
-baseline captured today would be regenerated by nearly every spec in between, and one
-regenerated that often stops being a test: a diff nobody reads is approved by reflex, which
-trains its readers to accept changes rather than look at them.
+What that means for a design change is worth being precise about, because the boundary
+moved with spec 23.7.4, widened with 23.7.6, and only moved so far. Three surfaces are now
+pictured and compared — the top bar, the status rail and one overlay card, under both
+chromes, at 720 and 1440 CSS pixels — so a border lost or a label shifted two pixels
+*inside one of those three* turns a run red. A change anywhere else still turns nothing red
+and no artefact will tell you about it unless you open it and look.
 
-What it would take, none of which exists yet: the surfaces stop moving; baselines in both
-themes at the widths the layout branches on, which today is one threshold at 860px whose
-two arrangements are tested for which of them runs rather than for how either looks; a
-comparison threshold and an ignore-list for the genuinely non-deterministic regions — a
-caret's blink phase, a clock, a PTY's first frame — each carrying a written reason; and a
-documented way to regenerate a baseline that puts the diff in front of someone, because a
-one-command blind regeneration is how a visual suite stops being one. Then the claim spec
-02 could not make from jsdom becomes mechanical: an overlay has the corners its tokens
-specify, and the terminal well is the darkest surface on screen, each read off a rendered
-frame instead of a token file.
+**The complement is the part worth naming, because a reader will not derive it.** "Three
+surfaces are compared" is a fact about a set nobody can see; what a person is holding in
+`artifacts/e2e/screenshots/` is everything else. Nothing decides whether any of this is
+right: the terminal well and the pane drawn in it, the bodies of all five surfaces, the
+file explorer, the tab strip, the keyboard hint bar, the notice rail, the inspector, the
+permission sheet, and eighteen of the nineteen dialogs in the product. For those a frame
+is the whole of the evidence and reading it is the whole of the check, which is what
+`docs/MANUAL-TEST.md` §10e to §10q are still there for. The `README.txt` the launcher
+drops beside the frames now names both halves rather than only the compared one.
 
-It is scheduled rather than merely intended: `docs/v1/specs/23-e2e-verification.md` §23.7,
-which `docs/v1/ORDER.json` carries as its own entry — `23-e2e-verification.md#visual`, 22nd
-of 25, immediately after the design pass. Until that lands, read
-`artifacts/e2e/screenshots/` as photographs of a run. They prove a window opened and show
-what was in it; they say nothing about whether it was right.
+**Three claims do go red for what the window looked like, and none of them uses a stored
+frame.** This paragraph used to say that a surface changing colour turned no run red, and
+spec 23.7.3 made that false on purpose. `tests/e2e/appearance.e2e.ts` now asserts, under
+both chromes:
+
+| Scenario | What it reads | What it compares against |
+| --- | --- | --- |
+| `an_overlay_draws_the_corner_its_token_specifies` | the computed `border-radius` of the palette's, Settings' and the keyboard reference's cards | `--radius-lg` as the same document resolves it, plus the `.overlay-surface` rule out of the CSSOM |
+| `the_well_is_the_darkest_surface_the_window_paints` | the modal colour of the well, the top bar, the status rail, the page gutter and an open overlay card, out of one decoded screenshot | each other, by WCAG relative luminance from `ui/src/design/contrast.ts` |
+| `no_text_in_the_chrome_renders_below_the_floor` | computed `font-size` on every element under `#root` that draws text of its own, with the workspace bare and with each of the three overlays open | 10.5px, `docs/DESIGN.md`'s floor |
+
+These exist because the three files that already make those claims say in their own headers
+that they cannot make them about pixels: `design/overlays.test.ts` is "a text scan over the
+shipped sources and the stylesheet … never about pixels", `design/type-floor.test.ts` is
+static because "jsdom performs no layout and resolves no `var()`", and `design/well.test.ts`
+reads `base.css` as text because `vitest.config.ts` leaves CSS off. A real WebView resolves
+`var()` in `getComputedStyle` and paints actual pixels, which is the whole of what these
+three buy.
+
+**What they are not is a baseline.** Each compares the running window against the design
+system's own tokens — read off that same running document, not restated in the test — so a
+deliberate change to a token moves the expectation with the product instead of turning the
+suite red. Nothing is stored, nothing is compared between runs, and no frame in
+`artifacts/e2e/screenshots/` takes part. All four negative controls were run rather than
+reasoned about: `--radius-lg: 4` with the unit dropped (`the command palette draws 0px and
+--radius-lg is 4`); an inline `borderRadius: 4` on one card (`the keyboard reference draws
+4px and --radius-lg is 10px`, the other two still green); `well: "#FFFFFF"` in `themes.ts`
+(the well scenario lists the top bar, the status rail and the page with both colours and
+both luminances); and a `fontSize: 9` on the rail's directory slot
+(`[data-testid="rail-shell"] at 9px`). Changing `--radius-lg` to a different *length* is
+also recorded, and correctly leaves the suite green: every card followed the token to 4px.
+
+**One scenario does compare two frames, and it is not a baseline.**
+`tests/e2e/appearance.e2e.ts` pins the window, photographs one region of it twice a quarter
+of a second apart, and requires the two to be identical with the colour threshold at 0
+rather than at the module default — two frames from one window have no renderer generation
+to blame a drift on. It goes red when the window failed to render the same thing twice; it
+*cannot* go red because the window changed, since it stores nothing between runs and
+compares nothing across them, and the frames it takes are held in memory and discarded.
+Beside it, a second scenario switches the chrome through the Settings picker and requires
+the same crop to come back different across more than nine tenths of its pixels, because a
+comparison that can see nothing reports zero differing pixels just as happily as a
+deterministic window does.
+
+**What that scenario pins, and why each pin exists,** is `tests/e2e/visual.ts` — the module
+a baseline suite would be built on, and the reason its facts are written down is that not
+one of them is guessable from the outside:
+
+- **The crop is taken here, not by the driver.** `element.saveScreenshot()` cannot be used
+  against this plugin: `take_element_screenshot` scrolls the element into view, evaluates a
+  script that returns its bounding rect, throws the rect away and returns the whole webview
+  (`tauri-plugin-wdio-webdriver-1.3.0`, `src/platform/macos.rs`). A per-element baseline
+  taken that way is silently a full-window one, and it looks right until something else on
+  screen moves. `capture()` reads the rect itself and crops with `image.ts`, and checks at
+  every capture that the frame is the viewport at the device pixel ratio — the assumption
+  every rect in `image.ts` rests on.
+- **The width knob is physical pixels and the layout is CSS pixels.** The plugin's
+  `set_window_rect` calls `set_size(PhysicalSize::new(…))`, so on a 2x display
+  `setWindowRect(null, null, 1440, 900)` produces a **720**-CSS-pixel viewport — `minWidth`
+  from `tauri.conf.json`, which is the narrow layout, under a baseline whose name says 1440.
+  `setCssWidth()` multiplies by the page's own `devicePixelRatio` and then reads
+  `window.innerWidth` back rather than trusting the call.
+- **The chrome is chosen through the picker**, not by writing the store, because what a
+  baseline rests on is that this chrome is what the application *paints*. "Follow the system
+  light/dark setting" is asserted **off** rather than switched off: while it is on, the two
+  chrome buttons are `disabled`, so pressing one does nothing and the chrome would still be
+  coming from the machine's own appearance setting.
+- **Nothing else may be on screen.** The notice rail sits between the top bar and the
+  surface area and moves everything below it, so `capture()` refuses while it holds a row
+  and names the row rather than photographing it. Proved rather than claimed: the scenario
+  sends a real OSC 52 from a real `printf` in a real pane, which raises a real clipboard
+  question, and requires the capture to refuse, to name it, and then to succeed once it has
+  been denied.
+- **Position is pinned, not alphabetical.** `wdio.conf.ts` carries a `FIRST` list beside
+  `RESTART_THE_APP`. `failure-modes.e2e.ts` deliberately ends with a pane whose shell was
+  killed, and the rail carries whatever a run has raised, so a frame taken after the other
+  specs is a picture of the suite rather than of Tervin.
+
+**One thing the harness found, what it cost, and what is done about it now.** On the
+window this suite drives, `document.timeline.currentTime` does not advance — measured at
+86 twice, four and a half seconds apart — and every CSS transition on the shell's buttons
+sits at `playState: "running"`, `startTime: null`, `currentTime: 0` indefinitely. WebKit
+suspends the document timeline for a webview it treats as not visible, and this window
+runs behind the terminal that launched it. Three consequences, all of them now handled,
+and the second was found by the pictures rather than by reasoning.
+
+- **Stillness cannot be read off `playState`.** `capture` reads the animations' positions
+  twice and calls the crop still when nothing moved between the readings.
+- **A frozen transition sits at the value it started from, not the one it settles on** —
+  and that had already been approved into the six pictures spec 23.7.4 committed. Every
+  `.btn` in both bands was stored with a **black** border where `--tervin-line` belongs
+  (`#DCD6C9` in Paper, sampled out of the committed PNG), and the overlay card was stored
+  over a scrim that had not faded in, so it did not read as floating over anything. Adding
+  a second width is what exposed it: widening past `NARROW` mounts the bar's `Search`
+  button, and the picture showed it drawn in the faded colour a fade *begins* at. So
+  `settleAnimations` now seeks every animation on the page to its end before the shutter —
+  the value a live window reaches in 120ms, `--motion-fast` — and all twelve pictures were
+  retaken. An animation that refuses to finish is a failure, because `finish()` throws only
+  on one with no end and nothing in this interface may loop.
+- **The window repaints lazily, and a resize is what makes that visible.** After a
+  `set_window_rect` the first frame is intermittently the text as it was rasterised for the
+  old layer size — a few thousand glyph-edge pixels across every control, in about one run
+  in three, never in the same place twice, with nothing animating for `waitUntilStill` to
+  see. `capture` now takes the frame more than once and answers only when two a settle
+  apart are identical. The same lateness reaches the shell's own state: `App` moves
+  `narrow` inside a `resize` listener, and a single `set_window_rect` produced a stale
+  reading about one run in four in both directions, so `visual.e2e.ts` waits for the
+  arrangement rather than pausing for it.
+
+**Nobody has yet compared a frame taken with the window in front against one taken with it
+behind**, so whether the twelve committed baselines are the same pictures a person sees is
+still an open question. They are now at least at the end of their transitions rather than
+at the start of them, which is where a person's window would be.
+
+The *primitive* underneath is `tests/e2e/image.ts`, which decodes PNG bytes to RGBA, crops a
+region in device pixels, and reports how many pixels two frames differ in, with an
+ignore-list and two defaults that carry their reasoning — a colour threshold sized to
+subpixel text antialiasing and measured to admit five units per channel out of 255, and a
+differing-pixel budget of zero, because a budget loose enough to absorb noise nobody has
+named is also loose enough to hide a radius token moving. `tests/e2e/image.test.ts` asserts
+all of it against real PNG bytes, including one PNG built from `node:zlib` rather than by
+the encoder under test. It knows nothing about baselines, conditions or where a picture lives;
+everything in it is a function of two buffers.
+
+**The stored pictures, and what each of them is allowed to claim.** There are twelve —
+`tests/e2e/baselines/<chrome>/<name>@<width>.png` — and `tests/e2e/visual.e2e.ts` requires
+each to match on every run. The claim they make is a different kind from the three above,
+and the difference is worth stating rather than blurring: a measured claim says *the
+interface obeys its own rule*, and a stored picture says *the interface looks like it did
+when somebody last approved it*. That is weaker, because it inherits whatever was wrong
+with the window on the day it was taken, and stronger, because it notices what nobody
+thought to write a rule about — a control that moved four pixels, a fill one level off, a
+shadow that stopped being drawn.
+
+| Baseline | What it is | Why it is stored |
+| --- | --- | --- |
+| `top-bar@720`, `top-bar@1440` | zone 1, full width | the band above every surface: a rule that stopped being drawn or a control that lost its outline lands here whichever surface you were on |
+| `status-rail@720`, `status-rail@1440` | zone 5, full width | the same, below |
+| `key-reference@720`, `key-reference@1440` | one overlay card with a 60px margin | `--shadow-overlay` is drawn *outside* the border box, so a card that stopped lifting off the page matches an unpadded crop of itself exactly. `design/overlays.test.ts` says in its own header it cannot make this claim, being "a text scan … never about pixels" |
+
+Three surfaces, two widths, two chromes, and deliberately no more: every baseline is a
+picture somebody has to look at when it changes, and a suite of thirty is one whose diffs
+are approved by reflex — which is the failure §23.7 names and is worse than having none.
+
+**The two widths are 720 and 1440, one on each side of `NARROW`.** That is the 860 in
+`ui/src/App.tsx` below which every two-column surface drops its supporting column and the
+top bar drops its second route to the palette; 720 is `minWidth` in `tauri.conf.json` and
+1440 is the `width` the window opens at. They are two *arrangements* of the shell rather
+than two sizes of one, which is the whole argument for the second six pictures — a third
+picture between 860 and 1440 would be the same arrangement at another size, and a stored
+frame is worst at saying anything about that.
+
+Where the threshold *is* is a claim no picture can make: both baselines would keep matching
+if `NARROW` moved anywhere in the 140 pixels between them.
+`the_shell_collapses_at_the_width_App_declares_and_not_at_the_pixel_below_it` asserts it
+against the rendered window — at 859 the bar has no `Search` button and Review draws a
+`Repository` control to bring its collapsed column back, at 860 the opposite — which
+`ui/src/app.density.dom.test.tsx` declares and cannot render. Dragging `NARROW` to 900
+turns exactly that scenario red and nothing else, which was run rather than reasoned about.
+It does not check the waiting chip's collapse, and that is deliberate: producing a Thread
+in `waiting_for_permission` would put a chip in the bar for every scenario after it,
+including the twelve pictures.
+
+**2560, the third width the design pass names, is not stored, and the reason changed once
+it was measured.** It was expected to be impossible: a window cannot be wider than the
+display, and this machine's is 1728 CSS pixels. It is not impossible — `set_window_rect`
+grants the viewport, the window hangs off the screen, and the frame comes back whole
+because it is a `WKWebView` snapshot rather than a capture of the display. So six pictures
+were taken at 2560, looked at, and deleted. Both bands there are the 1440 arrangement with
+a wider gap; nothing branches above `NARROW`, nothing stretches or bands, and the one
+overlay card is `min(720px, 96vw)` and therefore the same 720 pixels. **No run has ever
+compared a frame at 2560**, and the claim this lane makes about how Tervin looks there is
+none. The width is still asked for on every run and the answer read back and printed with
+the display, so the day a machine does refuse the size it says so rather than filing a
+frame under a width nobody got — and `verifyAgainstBaseline` refuses any width that is not
+one of the two, before comparing *or* storing.
+
+**Two of the twelve are pictures of a defect, and that is written down rather than
+approved.** `top-bar@720` under both chromes shows the nav's `History` label drawn
+underneath the agent profile button. Nothing had caught it:
+`ui/src/app.density.dom.test.tsx` checks what zone 2 *declares* and says in its own header
+that jsdom "cannot tell you that two boxes overlap", and `ui/src/design/columns.test.ts`
+measures the bar's rigid content in the real face and concludes it fits, which it does
+until an agent profile is registered.
+`the_top_bar_fits_at_1440_and_still_draws_a_control_over_another_at_720` asserts the
+overlap in the direction it fails — the same thing `columns.test.ts` does with the other
+720 failure spec 20.14 left — so it goes red both when a new overlap appears and when this
+one is fixed. The second is the point: fixing it changes both 720 top bars, and they have
+to move in the same commit.
+
+**Both rules §23.7 calls non-negotiable are data with a reason per entry, and both were
+measured rather than picked.** The comparison threshold is `BASELINE_COLOUR_THRESHOLD`,
+and it is **zero** — not `image.ts`'s 0.02, which is sized for a renderer generation
+changing under the same string and cannot separate `#171918` from `#181A19`, two surface
+tokens `themes.ts` holds one unit apart. Zero is affordable because it was checked: with
+the conditions pinned, a fresh application process reproduces all twelve committed frames
+with `0 of N comparable pixels differ`. The ignore-list is `IGNORED_REGIONS`, and it is
+**empty**, which is also a measurement. Two entries were expected and neither survived
+being looked for — there is no clock in the status rail, and both cards that open with a
+focused field photograph with no caret in the frame at all. The scenario
+`the_ignore_list_covers_every_region_that_moves_between_two_frames_of_one_window` is what
+established that, at both stored widths — the list is per surface rather than per width, so
+a region that only moves in the collapsed shell would otherwise be missing from the list
+every 720 picture is compared under — and it is what will find the first region that does
+move.
+
+**A baseline carries the conditions it was taken under, and a run that does not match them
+refuses to compare.** Each PNG has a `.json` beside it recording the chrome, the CSS
+viewport, the scale factor and the macOS version. The frame is a `WKWebView` snapshot at
+the display's backing scale — 2880x1800 for a 1440x900 window here — so a 1x display
+photographs the same interface differently, and text rasterisation moves with a macOS major
+release. A mismatch fails with the condition named and **writes no diff**, because a red
+run that says "everything changed" about a machine is one people learn to skip. macOS is
+compared at major-version granularity only, which is a judgement and is labelled as one:
+nobody here has compared a frame across two patch releases. A refusal is a failure and
+never a skip — it lands in `logs/scenarios.log` like any other red scenario. It is also
+the answer a GitHub runner is most likely to get, which is what **In CI, and what nobody
+has watched yet** below is about.
+
+**Regenerating a baseline is `pnpm e2e:baseline`, and it will not work blind.**
+A run that goes red leaves the diff, both frames, and a record of the conditions its frame
+was taken under in `artifacts/e2e/visual/`. That command reads the directory and does
+nothing else — it opens no window and takes no picture, which is why it is the one e2e
+script that does not build first.
+
+```sh
+pnpm e2e                                        # red, and leaves the diff
+pnpm e2e:baseline                               # prints every diff; accepts nothing; exits 2
+pnpm e2e:baseline -- paper--key-reference@1440  # accepts that one surface
+pnpm e2e                                        # green, against the picture now committed
+```
+
+Every rule in it is a refusal, and each is one §23.7 asks for.
+
+- **It prints the diff first.** Each pending difference is listed with the diff's path,
+  how many of that picture's pixels are marked, and the box they fall in — before
+  anything is accepted, on the accepting run as much as on the listing one. The count is
+  taken out of the diff image rather than from a number the run recorded, so the figure
+  printed and the picture you are sent to open cannot disagree.
+- **The surface has to be named, exactly as printed.** Several may be named at once;
+  there is no `--all`, `--yes` or `--force`, and naming a surface with nothing pending is
+  an error rather than a quiet no-op. One bad name accepts nothing at all, so a mistyped
+  command never leaves half a tree.
+- **With nothing pending it exits 1.** That state means the last run matched every
+  committed picture, and regenerating from it would overwrite a baseline nobody had a
+  reason to touch.
+- **The picture and its conditions are copied together.** The `.json` a red run writes
+  beside the frame is exactly the shape a baseline's sidecar has, so accepting is two file
+  copies and an accepted baseline can never carry the conditions of the one it replaced —
+  which matters most when a surface has *moved*, because the picture alone says nothing
+  about that.
+- **A surface that changed size is offered too, with both frames instead of a diff.**
+  There is no per-pixel comparison of two frames that are not the same size, so a red run
+  writes no diff for one. Offering only what has a diff would make the most visible kind
+  of change the one this command silently cannot see, and send somebody to the blunter
+  instrument for exactly the change most worth looking at. It prints both sizes and both
+  paths, and the surface still has to be named.
+- **A frame measured against a picture from another display is refused, not accepted.**
+  A diff produced under conditions the baseline was not taken under is a report about the
+  machine, not about the app. A run cannot normally produce one — `refuseUnlessComparable`
+  fails before comparing and writes nothing — so the case this catches is an artefact
+  directory that came from somewhere else, a CI failure bundle downloaded and accepted
+  locally being the obvious one. Accepting that would commit a runner's display as what
+  Tervin looks like, and it would look entirely plausible in review.
+
+What it cannot do is make anybody look. It makes the diff exist, name the surface and the
+chrome, and be the thing whose name you have to type. That is the whole of the claim.
+
+`TERVIN_E2E_UPDATE_BASELINES=1 pnpm e2e:spec -- tests/e2e/visual.e2e.ts` still exists and
+is no longer the ordinary route: it rewrites every baseline the run reaches, needs the
+application, and goes red on purpose to report that it verified nothing. What is left for
+it is the two jobs `e2e:baseline` cannot do because neither leaves a diff — capturing a
+surface that has no committed picture at all, and moving a baseline to a machine whose
+conditions the stored one refuses. `tests/e2e/baselines/README.md` documents both and sits
+where the pictures are.
+
+`tests/e2e/baseline-accept.test.ts` runs the command as a process against real PNGs in a
+temporary directory, with the pending differences written by `verifyAgainstBaseline`
+itself rather than by a fixture imitating it — so the two halves agree on the filenames and
+the sidecar's shape or the tests go red. **The loop itself was run against the
+application.** With `--radius-lg` changed from 10px to 4px, the visual lane went red on
+`key-reference` under both chromes (`28604 of 2620800` marked in Paper, `9159` in
+Graphite, the diff marking the four corner arcs and the shadow's edges); `pnpm e2e:baseline`
+printed both diffs with those same two counts and exited 2 having written nothing; naming
+both surfaces accepted them; and the next run reported `0 of 2620800 comparable pixels
+differ` for each. The token was then reverted and every committed file restored and
+checksum-verified against what it was before. The same control was run again after 23.7.6
+took the lane to twelve pictures: `--radius-lg` at 4px turns all four `key-reference`
+pictures red — both chromes at both widths, `25454` and `23018` marked in Paper, `8127` and
+`9149` in Graphite — and leaves the top bar and the status rail green at both widths. The
+diff marks the corner arc and the shadow's arc, which is what a radius change looks like.
+
+**What no committed picture may contain: a pane.** A terminal draws the developer's own
+`user@host` prompt and the run's temporary profile path, which is non-deterministic and is
+a person's identity in a repository. `NEVER_IN_A_BASELINE` refuses any crop that overlaps
+one, geometrically rather than by reasoning about which pixels are visible — an opaque
+card hides a pane everywhere except its rounded corners and its shadow margin, and a check
+that decided for itself when that was safe would be deciding when somebody's shell may be
+photographed. It cost one thing and caught two. The overlay's picture is taken over the
+Plan surface rather than a workspace; and the command palette, which was the obvious third
+baseline, is not one — its `Open a different project` row draws the project's directory as
+a hint, which under this harness is a fresh `mkdtemp`. The first capture of it showed
+`/var/folders/vm/844606fx…`, which is what took it off the list.
+
+**What all of this closed on `docs/MANUAL-TEST.md` is no box at all, and that is the
+finding rather than an omission.** Thirteen sections of that page — §10e to §10q, ninety-
+seven boxes — were written by the design pass in the form *"these are the boxes until spec
+22's baselines exist"*. The baselines exist. **Not one of those ninety-seven is now
+ticked**, because on that page a tick means the desktop suite covers the item and the
+person need not do it, and every one of them asks for a judgement no assertion in this lane
+makes: whether a ring is legible, whether a card reads as floating, whether a label at the
+type floor reads as a heading. A stored picture answers a narrower question — *has this
+changed since somebody approved it* — and a measured scenario answers a different one
+entirely: *does the window obey the token*. Neither is the question a box asks. What did
+change is that each of those thirteen sections now says which of its claims the lane
+reached and where the boundary fell, so a reader does not have to hold both documents open
+to work out that "spec 22 owns this" has stopped being an answer.
+
+Two of those boundaries are structural rather than incidental, and are worth reading
+before assuming a future slice can close them from here. §10i is every claim about the
+terminal's own surfaces, and `NEVER_IN_A_BASELINE` refuses any crop that overlaps a pane —
+so no picture in this lane can ever be of one, for the reason in the paragraph above. §10j
+and §10k are the agent and Review surfaces, and both visual specs run *first* by name in
+`wdio.conf.ts`, before anything in the run has produced a Thread; a picture of the Deck or
+of a permission card would need a state that, once created, is in the window for every
+scenario after it.
+
+One number in §10g was measured rather than left as an argument, out of the committed
+files rather than from a running window: at scale factor 2, `top-bar@1440.png` is 88 device
+pixels tall and `status-rail@1440.png` is 52, which is 44 and 26 CSS pixels — the two
+heights Paper Chrome's brief names, at both stored widths under both chromes. That is a
+measurement of what was approved, not an assertion the suite makes: nothing goes red for
+the number, only for it changing.
+
+Read `artifacts/e2e/screenshots/` as photographs of a run: they prove a window opened and
+show what was in it, and nothing in *that* directory says whether it was right. The
+pictures that do are in `tests/e2e/baselines/`.
 
 The directory says as much for itself. `tests/e2e/screenshots.ts` writes the `README.txt`
 the launcher drops beside the frames — after the sweep that empties them, so it describes
@@ -732,6 +1170,21 @@ and painted is a different question, and not one this project can answer by reas
 about it. The job's comment says what to do with either answer, and *neither* answer is
 `continue-on-error`: a green job that opened no window is worse than no job.
 
+**The visual half is narrower still, and what a runner reports there is a refusal rather
+than a regression.** The twelve committed pictures carry the display they were taken on —
+scale factor 2, a 1440x900 or 720x900 CSS viewport, macOS 26 — and `refuseUnlessComparable`
+compares a frame to a picture only when all of that matches. Nobody has checked what a
+`macos-14` runner reports for any of it, so the likeliest first outcome is a red scenario
+naming the condition that differed, with no diff written. That is the designed answer, and
+it is why nothing here grew a second job, a matrix or a CI-only script for the visual lane:
+the alternative is a lane that reports "everything changed" about a display, which is the
+red people learn to skip, and a lane that skipped itself instead would be the false green
+this whole job exists to refuse. So the comparison runs where the baselines were captured —
+today that is a developer's machine — and **the visual lane is not claimed in CI**. What to
+do if a runner turns out to match is a decision rather than a follow-up: a second machine's
+pictures mean a second set of baselines and a rule saying which of them is authoritative,
+and nothing here has decided that.
+
 Two guards, because the failure being designed against is a job that reports success
 having tested nothing.
 
@@ -753,13 +1206,37 @@ having tested nothing.
 
 On failure the job prints the app's own two streams into the job log — the failure it
 exists to find first is one line in `app-stderr.log` — and uploads the whole of
-`artifacts/e2e/` as `desktop-e2e-artifacts`. The negative control for that half: rename
-one `data-testid` in a spec, and the run goes red with
-`settings-terminal-font--…--failed.png` in `screenshots/`, showing the panel open and
-the element the selector missed. That control was run locally and not through the job.
-It covers the case where the window is still there; when the app itself has gone the
-upload carries a `--no-frame.txt` for the failing scenario instead of a picture, which
-is the honest artefact and not the same evidence.
+`artifacts/e2e/` as `desktop-e2e-artifacts`. That directory is the parent of `visual/`,
+so a surface that did not match the picture committed for it brings its diff, both frames
+and its conditions record along with the screenshots. One path rather than two: naming the
+child as well would upload each of those four files twice for no reader's benefit. The
+step that prints also lists `artifacts/e2e/visual/` and reads the `.json` beside every
+differing frame, for the reason it tails the app's log — the picture is worth a download,
+and *which* surface differed and on what machine is a filename and two hundred bytes.
+`tests/e2e/ci-artefacts.test.ts` holds both halves against the paths `visual.ts` actually
+writes to, so narrowing the upload to `screenshots/` goes red there rather than on the day
+somebody needs the diff.
+
+The negative control for the screenshot half: rename one `data-testid` in a spec, and the
+run goes red with `settings-terminal-font--…--failed.png` in `screenshots/`, showing the
+panel open and the element the selector missed. That control was run locally and not
+through the job. It covers the case where the window is still there; when the app itself
+has gone the upload carries a `--no-frame.txt` for the failing scenario instead of a
+picture, which is the honest artefact and not the same evidence.
+
+**The control for the diff half was run too, against the workflow's own script.** A 20x20
+square painted into `tests/e2e/baselines/paper/status-rail@1440.png` turned the lane red
+with `394 of 149760 comparable pixels differ (0 ignored), all inside a 20x20 box at (10,
+10) of the crop` — 394 of the 400 painted, and pixelmatch not counting pixels it
+classifies as anti-aliasing is the likeliest reason for the six, which was not chased
+down — and left the diff, both frames and the conditions record in `artifacts/e2e/visual/`.
+The `run:` block of the failure step, lifted out of `ci.yml` and executed against that
+tree, printed the four filenames and the record; the upload's path lists that `.diff.png`
+beside the seven screenshots the run took. The empty branch was exercised as well, with
+the directory first emptied and then removed: it says nothing is there, does not call that
+a green visual lane, and exits 0 under `bash -e` so the rest of the step still prints.
+Then the baseline was restored and all twelve checksum-verified against what they were
+before, and the lane re-run green. **What was not done is a run of the job.**
 
 **There is no `e2e:ci` script**, and `pnpm e2e:headless` does not exist either. The job
 runs `pnpm e2e`; the guard that makes a hollow run red lives in the harness and holds on
@@ -1160,9 +1637,11 @@ listener and a real closed port.*
 
 *Manual throughout: each of these is a judgement about what is on screen — whether a header
 is in the way, whether a theme is legible, whether a tab strip overlaps. Frames from every
-scenario land in `artifacts/e2e/screenshots/` and are worth a look, but a picture is
-evidence for you rather than an assertion: nothing in the suite compares one frame to
-another, and §2 says what a visual suite would need and where it is scheduled.*
+scenario land in `artifacts/e2e/screenshots/` and are worth a look, but a picture there is
+evidence for you rather than an assertion: nothing compares one of them against anything.
+Three surfaces are compared against committed pictures — the top bar, the status rail and
+one overlay card — and none of the boxes below is one of them; §2 says what that lane
+covers and what it does not.*
 
 The three appearance boxes here are the short form. `MANUAL-TEST.md` §9a is the long one —
 theme by theme with the whole ANSI palette on screen, the light themes read for whether

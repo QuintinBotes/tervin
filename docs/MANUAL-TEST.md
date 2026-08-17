@@ -50,6 +50,8 @@ the pass happen.
 
 | Spec | Section here |
 | --- | --- |
+| `appearance.e2e.ts` | §10e–§10q in part — an overlay's corner, the well, the type floor |
+| `visual.e2e.ts` | §10e–§10q in part — twelve committed pictures, and where the shell collapses |
 | `failure-modes.e2e.ts` | §1 a killed shell, and an agent profile pointing at nothing |
 | `permission-gate.e2e.ts` | §8, for an ACP agent |
 | `pickers.e2e.ts` | ⌘J, ⌘R and ⌘⇧S fill the pane and do not run |
@@ -57,6 +59,20 @@ the pass happen.
 | `settings-font.e2e.ts` | a setting survives the panel being closed and reopened |
 | `terminal-pane.e2e.ts` | §1 a clean shell, and the first character |
 | `persistence.e2e.ts` | §10 Blocks, layout, directories and output across a restart |
+| `reattach.e2e.ts` | §10d a pane that outlives a window killed with `SIGKILL` |
+
+**The last two rows tick no box, and the reason is worth reading before §10e.** Thirteen
+sections — §10e to §10q, ninety-seven boxes — were written by the design pass as *"these
+are the boxes until spec 22's baselines exist"*. The baselines exist now: twelve committed
+pictures in `tests/e2e/baselines/`, and three claims measured off the rendered window under
+both chromes. **None of the ninety-seven is ticked.** A tick on this page means the suite
+does the item and you need not, and every one of those boxes asks for a judgement — whether
+a ring is legible, whether a card reads as floating, whether elided text is still usable.
+A stored picture answers *has this changed since somebody approved it*, and a measured
+scenario answers *does the window obey its own token*. Neither is the question the box
+asks. What did change is that each of those thirteen sections now says which of its claims
+the lane reached and where the boundary fell, instead of pointing at a spec that has since
+landed.
 
 Everything else on this page is yours. `docs/TESTING.md` §4 carries the same
 annotation for the checklist that lives there.
@@ -3159,13 +3175,26 @@ arriving in time to hide the bug.
 build-side evidence was gathered; the visual half is outstanding, and until
 someone ticks these boxes the claim "the app renders in Plex" is unverified.
 
-**Manual, but no longer without pictures.** Every `pnpm e2e` scenario now writes a
+**Manual, but no longer without pictures.** Every `pnpm e2e` scenario writes a
 frame to `artifacts/e2e/screenshots/`, taken from the real window with the real
 font stack. That is evidence a person can read rather than a judgement a machine
-has made — comparing frames to a baseline is spec 22's job, deliberately after
-the redesign, because a baseline regenerated on every spec stops being a test.
-The network-off half of this section cannot be reached that way at all: the lane
-does not control your Wi-Fi.
+has made. Since spec 23.7.4 there are also committed baselines — three surfaces
+under both chromes, at 720 and 1440 since 23.7.6, in `tests/e2e/baselines/` — and a
+run goes red when one stops matching. **Neither reaches this section.** A
+baseline was captured with the bundled faces already loaded, so it says the
+window still looks the way it did with Plex present; it cannot say what the
+*first* frame looked like, and it says nothing at all about the network, because
+the lane does not control your Wi-Fi. That last half is not a gap somebody could
+close later: turning the Wi-Fi off is a thing a person does to a machine, and
+nothing in `pnpm e2e` reaches out to do it. The boxes below are still an eye's
+job.
+
+**One neighbouring claim is no longer manual, and it is not this one.** Since spec
+23.7.3, `tests/e2e/appearance.e2e.ts` walks the real window and asserts that no text
+outside the terminal renders below 10.5px, reading `font-size` as the WebView computed
+it under both chromes. That settles the *sizes*. It says nothing about which **face**
+drew them, which is what the boxes above are for: a fallback and Plex render at the same
+size, which is exactly why this section needs an eye.
 
 ## 10c. A dim control says why, in the real webview
 
@@ -3344,6 +3373,15 @@ implements the real `:focus-visible` heuristic, so a Tab in that lane is a Tab. 
 cannot settle is anything about pixels: jsdom performs no layout, so nothing there can
 say whether a ring is clipped, or whether two rings on one small bar are legible.
 
+**A window that lays things out exists now, and it does not reach any of this.** The
+desktop lane's reason is narrower than jsdom's and it is worth stating rather than leaving
+the older sentence to imply the gap closed: no scenario in it tabs to a control, and no
+assertion in it mentions an outline. The twelve committed pictures are of a resting window
+— whether a ring appears in any of them has never been looked for — and a picture could
+only ever say the frame is unchanged, which is not what a box here asks. The first box also
+needs a permission request on screen, and both visual specs run *first* in the suite by
+name, before anything in the run has produced one.
+
 - [ ] With a permission request on screen, press Tab repeatedly. Every control in the
       sheet takes a **2px teal ring sitting 2px outside its own border**, and the ring
       moves with the keyboard. The sheet's dimmed backdrop itself takes **no** ring at
@@ -3376,6 +3414,15 @@ nothing in the product writes a fifth. What no test can say is whether the set *
 right, because jsdom lays nothing out and there is no rendered pixel anywhere in the
 lane. Two of the boxes below are about a change most likely to be reported as a
 regression: the default button got two pixels shorter everywhere.
+
+**There are rendered pixels now, and they say nothing about a height.** The desktop lane
+measures three things off the running window — a corner, a fill and a `font-size` — and
+control heights are not among them, so "26 not 28" is still a claim about
+`ui/src/design/components.test.ts` and the stylesheet. The top bar's committed picture
+holds eight of the product's buttons at each of two widths, so a ninth height appearing
+*there* would turn a run red; that is one band out of a product, and it reports a change
+rather than a number. Nothing in the lane produces a permission request, which is what the
+second, third and fourth boxes need.
 
 - [ ] Open any panel with a toolbar. Every unmarked button is **26px**, not 28. It was
       28 and the product wrote `.btn-sm` at twenty-one call sites to get back to 26, so
@@ -3423,10 +3470,26 @@ decision the product deliberately refuses (`ROADMAP.md` and spec 18 both record 
 bypass-mode entry in its keyboard table). So there is nothing here to measure against,
 and every number below is Paper Chrome's brief rather than the build's — which is the
 order the spec itself sets when the two disagree, so the numbers are not in doubt; only
-the *comparison* is missing. Spec 22 owns visual baselines and is where a rendered pixel
-is first available at all.
+the *comparison* is missing. **That comparison is still missing and always will be from
+here**, because what it was to be made against is a file this repository does not have.
+Spec 22's baselines landed and they are pictures of *this* build; nothing anywhere can
+turn them into a comparison with another one.
 
-Until then, these are the questions the lane cannot answer:
+**Two of the numbers below have been measured since, out of the committed pictures rather
+than off a running window.** At scale factor 2, `tests/e2e/baselines/<chrome>/top-bar@1440.png`
+is 88 device pixels tall and `status-rail@1440.png` is 52 — 44 and 26 CSS pixels, the two
+heights the brief names, at both stored widths under both chromes. Read that as what was
+approved, not as an assertion: `every_baselined_surface_matches_the_picture_committed_beside_it`
+goes red when either height *changes* and would go equally green on a bar that had been 48
+since the day the picture was taken. The clause the pictures cannot reach at all is the
+second one — both are photographed on the Terminal surface only, so "neither moves when the
+surface changes" is untested. The other six boxes are colour and visibility
+judgements: `the_well_is_the_darkest_surface_the_window_paints` measures the bar, the rail
+and the page around the well and reports all three, but the only thing it asserts is that
+the well is darker than each of them. Whether the rail reads as a floor rather than as the
+brightest band is not in it.
+
+These are the questions the lane cannot answer:
 
 - [ ] At a 1440px-wide window, the top bar is **44px** and the status rail is **26px**,
       and neither moves when the surface changes.
@@ -3454,8 +3517,27 @@ them drew the card themselves — three fills between them and the shadow on non
 `design/overlays.test.ts` and `components/overlays.dom.test.tsx` now prove which
 declaration each one reaches for. Neither can prove the thing the change was made for:
 jsdom resolves no `var()` and lays nothing out, so "the card lifts off the page" is a
-question with no answer in the lane. Spec 22 owns the baseline; these are the boxes
-until it exists.
+question with no answer in *that* lane.
+
+**The baseline exists now, and it is one card of the nineteen.** `tests/e2e/baselines/`
+holds the keyboard reference photographed with a 60px margin around it, under both chromes
+at both widths, precisely because `--shadow-overlay` is drawn outside the border box and an
+unpadded crop cannot see it — so a card that stopped lifting off the page turns a run red
+for that one dialog. Beside it,
+`an_overlay_draws_the_corner_its_token_specifies` opens the palette, Settings and the
+keyboard reference under both chromes and asserts each card's four computed corners equal
+`--radius-lg` as the document resolves it. That settles the *corner* clause of the third
+box for exactly one of the six dialogs that box names — the palette; saved commands,
+command history, paste history, directory jump and Universal Search are opened by nothing
+in the lane.
+
+What none of that settles is every box's actual verb. A picture reports change, not
+correctness: whether the card is warmer and lighter than the page, and whether the shadow
+reads as a lift rather than as a black halo, was judged once — by the person who approved
+the twelve pictures — and a build nobody has approved a picture for is exactly the case
+these boxes exist for. `the_well_is_the_darkest_surface_the_window_paints` measures the
+palette's card against the page behind it under both chromes and prints both, and asserts
+only that neither is as dark as the well.
 
 **Under Paper especially.** Under Graphite the old cards were merely inconsistent;
 under Paper two of nineteen were *darker* than the page they floated over and the other
@@ -3489,8 +3571,19 @@ Spec 20.10.2 restyled everything around the well. `design/terminal-surfaces.test
 does the arithmetic against the stylesheet and
 `components/terminal-surfaces.dom.test.tsx` proves which rule reaches each element, but
 jsdom lays nothing out and resolves no `var()` — so alignment, colour and the face a bar
-is drawn in are all questions with no answer in the lane. These are the boxes until
-spec 22's baselines exist.
+is drawn in are all questions with no answer in that lane.
+
+**Spec 22's baselines exist and none of them can ever be of this section, by rule rather
+than by omission.** A pane draws the developer's own `user@host` prompt and the run's
+temporary profile path, so `NEVER_IN_A_BASELINE` in `tests/e2e/visual.ts` refuses any crop
+that overlaps the well — geometrically, before a picture is taken, and
+`a_surface_holding_a_pane_is_refused_before_any_picture_is_taken` drives that refusal on
+purpose. It is why the one committed overlay card is photographed over the Plan surface
+and not over a workspace. Every box below but the last is drawn on or beside a pane, so a
+stored picture is not the instrument for any of them and no slice makes it one without
+first deciding to photograph somebody's shell. The last is the agent composer's file
+picker, which needs a Thread — and both visual specs run before the suite has produced
+one, for the reason §10j gives.
 
 - [ ] Open the Blocks panel with a dozen finished commands in it. **A Block's status dot
       is on the same left edge as the word "Blocks" in the header above the list.** It
@@ -3527,7 +3620,16 @@ fixed columns in all three. `design/columns.test.ts` sums advances out of the bu
 `woff2` and `components/agents.dom.test.tsx` mounts the surfaces under both chromes and
 under every mono face the picker offers — but jsdom performs no layout, so *"the runtime
 name does not paint across the state beside it"* is a claim about a font file rather
-than about a screen. These are the boxes until spec 22's baselines exist.
+than about a screen.
+
+**Spec 22's baselines exist and none is of an agent surface, for a reason in the harness
+rather than in the design.** Both visual specs run *first* in the suite, by name in
+`wdio.conf.ts`, so that no earlier scenario has left anything on screen — which means they
+run before the run has produced a Thread at all. A picture of the Deck or of a timeline
+would need one, and a Thread created for a picture is then in the window for every scenario
+after it, including the twelve pictures. It would also carry timestamps and durations,
+which is the shape of content a stored picture is worst at. So the columns below are still
+measured against a font file in `design/columns.test.ts` and judged, if at all, by an eye.
 
 - [ ] Open the Deck with three or four Threads in it and **run your eye down the state
       column**. Every state starts on one edge, including the background-task rows at
@@ -3561,7 +3663,19 @@ gave it a 172px docked placement for the one-column layout. `design/review.test.
 holds the numbers against the argument for them and
 `components/review.layout.dom.test.tsx` proves which rule reaches each placement — but
 jsdom lays nothing out, so *"the path is readable in 236 pixels"* is a question only a
-window answers. These are the boxes until spec 22's baselines exist.
+window answers.
+
+**A real window answers part of one box now, and it is the narrow half.**
+`the_shell_collapses_at_the_width_App_declares_and_not_at_the_pixel_below_it` drives Review
+across the threshold in a real window and asserts that at 859 the surface draws a
+`Repository` control to bring its collapsed column back and at 860 it does not — reached
+from the far side each time, which is the crossing a person makes by dragging. That is the
+collapse *happening*; it is not the third box below, which asks where the list ends up and
+whether the diff keeps its width. No picture is stored of Review, deliberately: three
+surfaces are stored and no more, because a suite of thirty is one whose diffs get approved
+by reflex, which is the failure the spec names and treats as worse than having none. So
+everything about the 236px column, the shrink weights on `.path-label` and the sign column
+staying put is still an eye's job.
 
 - [ ] Open Review on a repository with a dozen changed files across several
       directories, in a wide window. **The list stands to the left of the diff and the
@@ -3595,8 +3709,17 @@ where spec 20.6's move of that rule to 10.5px uppercase mono is judged at real s
 `design/columns.test.ts` measures every literal label against the narrowest panel header
 the product can produce and `components/plan-history.dom.test.tsx` mounts all three under
 both chromes, but neither renders anything: *"a tracked capital label at 10.5px is still
-readable"* is a question only a screen answers. These are the boxes until spec 22's
-baselines exist.
+readable"* is a question only a screen answers.
+
+**A screen answers one half of it now, and it is the half that is arithmetic.**
+`no_text_in_the_chrome_renders_below_the_floor` walks every element under `#root` that
+draws text of its own in the real WebView, under both chromes, and asserts none renders
+under 10.5px — so a `.label` that had quietly fallen below the floor turns a run red. That
+settles the *size*. Whether a tracked capital at that size reads as a name at a glance is
+the question every box below actually asks, and no assertion in any lane is an answer to
+it. The Plan surface is the one this lane does see, and only as a backdrop: it is what the
+committed overlay card is photographed over, because it is the emptiest surface in the
+product with no Thread selected. Nothing compares the Plan surface itself.
 
 - [ ] Open History and read the section labels down the surface — `COMMANDS`, `ABOUT
       THESE RESULTS`, `SLOWEST HERE`. Each one **reads as a name at a glance** rather
@@ -3634,6 +3757,17 @@ Spec 20.10.6 is the last slice of the design pass. `settings.chrome.dom.test.tsx
 the rail, the framed lists and the choice rows back through the shipped stylesheet, and
 `design/columns.test.ts` measures the eleven fixed widths this panel reserves — but jsdom
 performs no layout, so everything below is a question a screen answers and nothing else.
+
+**This dialog is opened on every desktop run and none of it is looked at.** The lane opens
+Settings under both chromes for two purposes and no more: `pinChrome` goes through the
+Appearance section to choose the chrome each picture is taken under, and
+`an_overlay_draws_the_corner_its_token_specifies` and
+`no_text_in_the_chrome_renders_below_the_floor` treat it as one of the three cards they
+measure — its corner against `--radius-lg`, and every piece of text in it against the type
+floor. Neither reads a rule, a rail mark, a frame or a swatch. No picture of it is stored
+either — three surfaces are stored and no more — and the one card that is stored is the
+keyboard reference precisely because it draws the keymap and nothing that comes off the
+machine it is running on.
 
 - [ ] Open Settings under **Paper** and walk the rail with the arrow keys or the mouse.
       The current section is marked by a **teal edge on its left and a heavier label**,
@@ -3690,6 +3824,16 @@ Start from a profile Tervin has never opened: move `~/Library/Application Suppor
 aside, keep it, and put it back afterwards. This is the only way to reach first run and
 the empty product at the same time.
 
+**The desktop lane starts from a fresh profile on every run and still reaches none of
+this.** `wdio.conf.ts` builds a throwaway `HOME` and seeds a workspace into it, which is
+the opposite of what these boxes need: they are about the product with *nothing* in it, and
+the run's first act is to put something there. `tests/e2e/fixture.ts` writes
+`('onboarding', 'skipped')` into the seeded database, so the first screen is never drawn
+and nobody presses **Skip setup**. Nothing in the lane walks the five surfaces empty or
+renames `~/.ssh/config` aside either. The one place the lanes touch is the type floor —
+`no_text_in_the_chrome_renders_below_the_floor` reads the sentences a full workspace draws,
+not the ones an empty state does.
+
 - [ ] Press **Skip setup** on the first screen. What is behind it is a terminal with a
       shell at a prompt, and the keyboard hint bar under it names a next action. Nothing
       else on screen is blank or unlabelled.
@@ -3741,6 +3885,11 @@ in the four zones and in all eighteen overlays answers to a name, the approval s
 tab order reaches its decisions and Tab does not walk out of it into the terminal, and
 `design/contrast.test.ts` measures every text colour the chrome draws. None of that is
 repeated here.
+
+**The desktop lane adds nothing to this section, and could not.** It drives the window with
+chords and clicks — a picture is taken after pinning a chrome, not after walking a tab
+order — and no scenario in it presses Tab at all. Nothing anywhere in this repository can
+hear VoiceOver. The static walk above remains the whole of what has been done.
 
 **One control in the product has no keyboard route at all**, and it is written down
 rather than quietly left in the walk:
@@ -3801,6 +3950,16 @@ below the 4.5:1 that WCAG 1.4.3 requires — no rung on Tervin's type scale reac
 large-text allowance, so 4.5 is the bar everywhere — and this pass **reported them rather
 than re-picking a chrome colour**, for the reasons written at the top of that file's last
 block. Two are worth a person's eye before anybody decides.
+
+**The visual lane cannot close these, by construction rather than by effort.** Every ratio
+here is already *measured*; the question each box asks is whether a measured number is
+acceptable to look at, which is a decision and not an observation.
+`the_well_is_the_darkest_surface_the_window_paints` reads the same kind of number off a
+rendered frame — the modal colour of each surface and its WCAG relative luminance, through
+`ui/src/design/contrast.ts` — and it makes exactly one judgement, that the well is darker
+than everything else, because that one is a rule the design system states. Nothing states
+what a person should be able to read at arm's length. These three stay a person's eye for
+as long as they exist.
 
 - [ ] **The waiting chip under Paper.** Put an agent into `waiting_for_permission` and
       switch to the Paper chrome. `.chip-waiting` draws `--tervin-amber` (`#B98A3A`) on
@@ -3868,6 +4027,26 @@ themselves, because each would need the preference-preserving machinery
 are asserted in `design/columns.test.ts` in the direction they fail, so building the
 collapse turns that file red.
 
+**Part of this is now mechanical, and one box below has a known answer.** Spec 23.7.6
+stores pictures of the top bar, the status rail and one overlay card at 720 and at 1440
+under both chromes (`tests/e2e/baselines/`), and asserts against the rendered window that
+the collapse happens at 859 and not at 860. What that reached, it reached: those two bands
+at those two widths are compared pixel for pixel on every `pnpm e2e`. What it did not
+reach is everything below that is about a *state* this harness does not produce — an agent
+waiting, a Thread that has reported a model — and everything at 2560, where **no frame has
+ever been compared**: six pictures were taken there once, looked at, and not stored,
+because both bands are the 1440 arrangement with a wider gap. A person on a 27" display is
+still the only instrument for that width.
+
+**No box here is ticked, and the shortfall is the same in every one of them.** What the
+pictures fix is the two bands' *appearance at rest*; what each box asks is whether the
+elision, the truncation and the tooltip that stand in for the content that no longer fits
+leave the window usable. `every_baselined_surface_matches_the_picture_committed_beside_it`
+goes red when the 720 rail changes and would go equally green on a rail that had been
+wrapping since the picture was taken — which, given that
+`the_top_bar_fits_at_1440_and_still_draws_a_control_over_another_at_720` exists, is not a
+hypothetical failure mode on this page.
+
 Do these at each of the three widths unless a box says otherwise. Drag the window rather
 than reopening it: the initial read and the `resize` listener are two mechanisms.
 
@@ -3877,6 +4056,18 @@ than reopening it: the initial read and the `resize` listener are two mechanisms
       `1 waiting`; the `Search` button is gone; the nav's five labels, the agent profile
       and **Settings** are all still on screen and none of them is clipped at the right
       edge. Widen back past 860: the chip says the sentence again and `Search` returns.
+
+      **Half of this box has a known answer and it is a failure.** With an agent profile
+      registered, the nav's `History` label at 720 is drawn *underneath* the agent profile
+      button — visible in `tests/e2e/baselines/<chrome>/top-bar@720.png`, and asserted in
+      the direction it fails by
+      `the_top_bar_fits_at_1440_and_still_draws_a_control_over_another_at_720`. So the
+      clause about nothing being clipped is currently false, and it is recorded rather than
+      quietly fixed for the reason the file-explorer failure below is: this needs a decision
+      about what gives way in that bar, which is a change rather than a measurement. What
+      is still worth a person's eye here is the *waiting chip*, which no rendered frame has
+      checked — producing a waiting Thread would put a chip into the twelve committed
+      pictures.
 - [ ] **The identity's tooltip still has the whole path.** At 720 hover it: the project
       root, the branch and the changed-file count are all there. An ellipsis is only fair
       where the value is reachable.

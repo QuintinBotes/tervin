@@ -1503,6 +1503,12 @@ function TopBar({
       // deliberately, no fill. The argument for the asymmetry with the status rail is
       // written beside the two rules in base.css, where a tidy would have to delete it.
       className="row zone-bar"
+      // Named for the zone rather than for anything in it, because what reads it is the
+      // visual harness: `tests/e2e/appearance.e2e.ts` crops this band out of a frame and
+      // compares two of them. Every control in this bar already has a testid and the bar
+      // itself had none, so the region a picture is taken of could only be selected by
+      // class — which `docs/TESTING.md` forbids, and rightly: `.zone-bar` is paint.
+      data-testid="zone-topbar"
       data-tauri-drag-region
       // A `<header>` here is the banner landmark, and naming it is what puts it in
       // VoiceOver's rotor as something other than "banner". The three landmarks in the
@@ -2747,6 +2753,9 @@ export function StatusRail() {
       // asymmetry `.zone-bar` is the other half of, and both are in base.css together
       // so neither can be made to match the other without the argument being read.
       className="row zone-rail"
+      // The other half of the pair `zone-topbar` is one of, and there for the same
+      // reason: the visual harness crops this band and compares two frames of it.
+      data-testid="zone-rail"
       // The third landmark, named for what it says rather than for where it sits. Not a
       // live region: every slot in this line changes on its own schedule — a task's
       // elapsed seconds, a token count, a branch — and a rail that announced each one

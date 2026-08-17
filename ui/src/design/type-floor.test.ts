@@ -25,8 +25,17 @@
  * written anywhere, which is the whole of the claim.
  *
  * What a green run here does not mean: that a size above the floor is the right
- * size, that the WebView draws what it parsed, or anything whatsoever about the
- * terminal, whose size belongs to the user and is exempted below by name.
+ * size, or anything whatsoever about the terminal, whose size belongs to the user
+ * and is exempted below by name.
+ *
+ * "That the WebView draws what it parsed" was on that list until spec 23.7.3 and is
+ * not any more. `tests/e2e/appearance.e2e.ts`'s
+ * `no_text_in_the_chrome_renders_below_the_floor` walks every element under `#root`
+ * in the real window — bare and with each of three overlays open, under both
+ * chromes — and reads `font-size` as the browser computed it, which catches a size
+ * arriving through a `var()` this file cannot resolve. It exempts the terminal by
+ * element rather than by source line; the two exemptions are the same decision
+ * written for the two things each file can see.
  */
 
 import { describe, expect, it } from "vitest";

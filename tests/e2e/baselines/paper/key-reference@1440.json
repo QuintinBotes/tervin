@@ -1,0 +1,15 @@
+{
+  "conditions": {
+    "chrome": "paper",
+    "cssWidth": 1440,
+    "cssHeight": 900,
+    "scaleFactor": 2,
+    "macos": "26.6.1"
+  },
+  "crop": {
+    "x": 600,
+    "y": 120,
+    "width": 1680,
+    "height": 1560
+  }
+}

@@ -123,6 +123,17 @@ jobs:
     # it now leaves a `--no-frame.txt` saying why there is no picture. Neither has been
     # observed on a runner either; they are named here so the first red run is read as
     # the failure it reports rather than as one of these two.
+    #
+    # A third thing the first red run will most likely report, and it is not a
+    # regression: the visual specs compare against pictures committed with the display
+    # they were taken on recorded beside them — scale factor, CSS viewport, chrome, macOS
+    # major. A runner that does not match refuses to compare, fails the scenario naming
+    # the condition that differed, and writes no diff (tests/e2e/visual.ts,
+    # `refuseUnlessComparable`). That is the designed answer and it is why there is no
+    # second job and no matrix here: the alternative is a lane that reports "everything
+    # changed" about a display, which is the kind of red people learn to skip. Read a
+    # refusal as "these pictures are not comparable here", and see docs/TESTING.md for
+    # what could then be claimed and what could not.
     runs-on: macos-14
     # Generous enough for a cold Tauri build of the whole workspace, short enough that a
     # window which never appears does not hold a macOS runner for the six-hour default.
@@ -170,7 +181,7 @@ jobs:
         # does nothing.
         run: pnpm e2e
 
-      - name: What the app itself said
+      - name: What the app said, and which pictures differed
         if: failure()
         # Printed as well as uploaded. The failure this job exists to find first — a
         # window that never opened — is one or two lines in app-stderr.log, and reading
@@ -181,12 +192,51 @@ jobs:
             if [ -f "$log" ]; then tail -n 50 "$log"; else echo "(the run never created it)"; fi
           done
 
-      - name: Screenshots, logs, and what ran
+          # The same argument for the visual lane. A surface that differs from the picture
+          # committed for it writes four files here, and the picture itself does need the
+          # zip — but *which* surface differed, and on what machine, is a filename and two
+          # hundred bytes of JSON. The conditions are printed rather than just listed
+          # because they are what says whether the diff is about Tervin at all: a frame
+          # taken at a scale factor or a macOS major the baseline does not record is a
+          # report about the display. On a runner that is the expected case, and it should
+          # not read as a regression.
+          echo "===== artifacts/e2e/visual"
+          pending=$(ls -1 artifacts/e2e/visual 2>/dev/null || true)
+          if [ -n "$pending" ]; then
+            echo "$pending"
+            for record in artifacts/e2e/visual/*.json; do
+              [ -f "$record" ] || continue
+              echo "----- $record"
+              cat "$record"
+            done
+          else
+            # Three states share this one, so none of them may be announced here. Nothing
+            # differed; or nothing was compared, because the run died before the visual
+            # specs — which run first — or because a comparison refused; and a refusal
+            # writes no diff on purpose, naming the condition that differed in the `pnpm
+            # e2e` step's own output above.
+            echo "(nothing here: either no surface differed from its committed picture, or"
+            echo "no comparison was made. A comparison that refused names the condition it"
+            echo "refused on in the run log above and writes no diff deliberately, so an"
+            echo "empty directory is not a green visual lane. logs/scenarios.log says which"
+            echo "scenarios ran and how each ended.)"
+          fi
+
+      - name: Screenshots, diffs, logs, and what ran
         if: failure()
         # A red end-to-end run with nothing to look at costs more than it saves: the
         # screenshot is usually the fastest way to tell a broken app from a broken
         # assertion. `artifacts/e2e/` holds the frame from every scenario, the app's own
-        # two streams, the WebDriver protocol log, and the scenario ledger.
+        # two streams, the WebDriver protocol log, the scenario ledger, and — in
+        # `visual/` — the diff, both frames and the conditions record left by any surface
+        # that did not match the picture committed for it.
+        #
+        # One path, not two. `artifacts/e2e/` is the parent of `visual/`, so the diffs are
+        # already inside it; naming the child as well would upload each of those files
+        # twice for no reader's benefit. That the diffs land in the upload was checked
+        # against a real red run's tree rather than assumed, and
+        # `tests/e2e/ci-artefacts.test.ts` holds it: narrow this path to `screenshots/`
+        # and that test says which files stopped being collected.
         uses: actions/upload-artifact@v7
         with:
           name: desktop-e2e-artifacts

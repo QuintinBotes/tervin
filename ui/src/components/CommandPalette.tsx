@@ -987,6 +987,14 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
+      // The scrim rather than the input, because what reads this is the visual harness
+      // and what it wants is the *card*: `tests/e2e/appearance.e2e.ts` finds a dialog's
+      // card by taking the one element its scrim wraps, which is how
+      // `components/overlays.dom.test.tsx` finds it too. Settings and the keyboard
+      // reference already named their scrims; this one had a testid on its query box and
+      // none on the dialog, so the palette was the one overlay of the three that could
+      // only be pointed at by class.
+      data-testid="palette-dialog"
       onClick={() => s.setPalette(false)}
       style={{
         display: "flex",

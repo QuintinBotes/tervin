@@ -34,6 +34,7 @@ import {
   whyThisRunProvesNothing,
 } from "./scenarios";
 import { writeCaptureNotice, writeMissingFrameNote } from "./screenshots";
+import { VISUAL_ARTEFACT_ROOT } from "./visual";
 
 const configDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -67,14 +68,31 @@ process.env.TERVIN_E2E_HOME = profileHome;
  * have the first spec assert the old line about a pane that had just been taken over.
  */
 const RESTART_THE_APP = ["persistence.e2e.ts", "reattach.e2e.ts"];
+
+/**
+ * The specs that have to see a window nothing has been done to yet, first.
+ *
+ * `appearance.e2e.ts` photographs named regions of the shell and compares the frames, and
+ * `visual.e2e.ts` compares those regions against pictures committed in this repository,
+ * so anything an earlier spec left on screen is in what they look at:
+ * `failure-modes.e2e.ts` deliberately ends with a pane whose shell was killed, and the
+ * notice rail carries whatever the run has raised until somebody dismisses it. Neither
+ * sorts first by accident of the alphabet — `visual.e2e.ts` sorts nearly last — and a
+ * spec named `agents.e2e.ts` would take the position from `appearance` without anybody
+ * noticing until a baseline changed.
+ */
+const FIRST = ["appearance.e2e.ts", "visual.e2e.ts"];
+
 function specsInOrder(): string[] {
   const files = fs
     .readdirSync(configDir)
     .filter((name) => name.endsWith(".e2e.ts"))
     .sort();
-  const rest = files.filter((name) => !RESTART_THE_APP.includes(name));
+  const pinned = [...FIRST, ...RESTART_THE_APP];
+  const first = FIRST.filter((name) => files.includes(name));
+  const rest = files.filter((name) => !pinned.includes(name));
   const last = RESTART_THE_APP.filter((name) => files.includes(name));
-  return [...rest, ...last].map((name) => path.join(configDir, name));
+  return [...first, ...rest, ...last].map((name) => path.join(configDir, name));
 }
 
 /**
@@ -132,6 +150,11 @@ if (!process.env.WDIO_WORKER_ID) {
   // indistinguishable from this run's evidence, and a green run that still shows a
   // `--failed` frame reads as a red one.
   fs.rmSync(screenshotDir, { recursive: true, force: true });
+  // The same reasoning one directory over, and it bites harder here: a `--diff.png` left
+  // by yesterday's red run sits under a name that says which surface and which chrome,
+  // with nothing in it to say which day. Somebody reading it after a green run would be
+  // looking at a regression that has already been fixed.
+  fs.rmSync(VISUAL_ARTEFACT_ROOT, { recursive: true, force: true });
   removeStaleLogs();
   fs.writeFileSync(appStdoutLog, "");
   fs.writeFileSync(appStderrLog, "");

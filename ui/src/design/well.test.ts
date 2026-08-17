@@ -22,6 +22,14 @@
  * invisible to a DOM test. Reading the file is what `tokens.test.ts` and
  * `token-values.test.ts` already do, and it is where the evidence is — the rule is
  * written in a source file and the value it names is written in a source file.
+ *
+ * None of the three composites anything, and since spec 23.7.3 one thing does.
+ * `tests/e2e/appearance.e2e.ts`'s `the_well_is_the_darkest_surface_the_window_paints`
+ * decodes a screenshot of the real window and takes the most common colour of the well,
+ * the top bar, the status rail, the page gutter and an open overlay card, then ranks them
+ * by the luminance `contrast.ts` computes. Tokens, declarations, mounted elements and
+ * pixels now all say it; this file is the one that says which *rule* is responsible, which
+ * is what a person fixing it needs.
  */
 
 import { describe, expect, it } from "vitest";

@@ -27,8 +27,23 @@
  * text scan over the shipped sources and the stylesheet, so it is a claim about which
  * declaration a dialog reaches for and what the stylesheet gives it — never about
  * pixels. `components/overlays.dom.test.tsx` makes the same claim against a mounted
- * DOM, where the card is found by walking the scrim rather than by reading text, and
- * spec 22 owns the screenshot that would settle contrast.
+ * DOM, where the card is found by walking the scrim rather than by reading text.
+ *
+ * The corner, at least, is no longer only a declaration.
+ * `tests/e2e/appearance.e2e.ts`'s `an_overlay_draws_the_corner_its_token_specifies`
+ * opens the palette, Settings and the keyboard reference in the real window and reads
+ * the computed `border-radius` off each card, against `--radius-lg` as that same
+ * document resolves it. That is the half neither this file nor jsdom can reach, since
+ * neither expands a `var()`; what it costs is a desktop run, which is why the scan here
+ * stays as the fast check that a fourteenth dialog has not written its own four lines.
+ *
+ * And the shadow — the one claim in this file that no declaration can settle, because
+ * "the card lifts off the page" is not a value anything can be compared against — is
+ * now a committed picture. `tests/e2e/baselines/<chrome>/key-reference@1440.png` is one
+ * card photographed with a 60px margin so `--shadow-overlay` is inside the frame, and
+ * `tests/e2e/visual.e2e.ts` requires it to match on every desktop run. One card, not
+ * nineteen: that picture is what says the shared rule still paints a shadow, and this
+ * file is what says the other eighteen still use the shared rule.
  */
 
 import { describe, expect, it } from "vitest";
