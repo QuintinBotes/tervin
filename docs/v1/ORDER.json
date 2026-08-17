@@ -111,11 +111,16 @@
   },
   {
     "n": 23,
+    "file": "24-docs-describe-what-exists.md",
+    "name": "docs-describe"
+  },
+  {
+    "n": 24,
     "file": "12-docs-truth.md",
     "name": "docs-truth"
   },
   {
-    "n": 24,
+    "n": 25,
     "file": "13-security-sweep.md",
     "name": "security-sweep"
   }
