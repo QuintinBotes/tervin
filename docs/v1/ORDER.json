@@ -133,5 +133,15 @@
     "n": 27,
     "file": "27-local-runtimes.md",
     "name": "local-runtimes"
+  },
+  {
+    "n": 28,
+    "file": "28-thread-truth.md",
+    "name": "thread-truth"
+  },
+  {
+    "n": 29,
+    "file": "29-explorer-and-notifications.md",
+    "name": "explorer-notifications"
   }
 ]
