@@ -93,6 +93,7 @@ function backend(): void {
     profiles: [],
     default_profile: null,
     launch_options: {},
+    tiers: {},
     profiles_path: "/tmp/agents.toml",
     mcp_path: "/tmp/mcp.json",
   });

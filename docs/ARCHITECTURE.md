@@ -550,6 +550,32 @@ total directories visited rather than by depth, because the first version's dept
 three set `truncated` on every real repository, and a caveat that is always on stops
 carrying information.
 
+### A model endpoint is named by what answered, not by the port it was found on
+
+The probed list in `agent-runtime/src/local/mod.rs` is a set of loopback addresses local
+model servers document as their defaults, and the defaults collide: llama.cpp's server,
+LocalAI, `mlx-lm` and Text Generation Inference all document `:8080`. Printing
+"llama.cpp server" because something replied there is the honesty rule broken in the one
+panel whose whole job is to report what is present.
+
+`agent-runtime/src/local/identify.rs` is the answer, and the constraint on it is what
+makes it worth a file. It asks a product's own route — `/api/version`, `/props`, `/info`
+and one more — and names the row from a top-level key only that product's reply carries.
+An entry may be written **only** when the route and the shape of the response were read
+out of the product's published documentation, and each carries the document and the date
+it was checked against; presence of the key is the whole test, never its value, so a
+version bump cannot cost a row its name. Products whose response body could not be
+checked are candidates rather than identifiers — they appear in a note that says outright
+that Tervin did not establish which of them is there, and the row keeps its address.
+Nothing is asked of an address until its `GET /v1/models` has answered, and nothing
+carries the endpoint's key: the key was configured for the model API, not for a route
+whose semantics Tervin does not know. `SECURITY.md`'s network enumeration lists it as its
+own call site for that reason.
+
+The same argument decides the *id*: a built-in endpoint is `local-<port>`, because an id
+reaches `agents.toml`, a Thread's `runtime_id` and every table keyed on one, and a guess
+there is the same guess one layer below the display name.
+
 ### The hook client is the same binary
 
 Tervin's `PreToolUse` hook is Tervin itself, invoked as `tervin --tervin-hook <socket>`.

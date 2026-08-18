@@ -19,6 +19,13 @@
 //!
 //! `agents.toml` is held in memory: [`AppState::profiles`] is what the picker, the
 //! composer and `thread_start` read, so replacing it changes the product immediately.
+//! Its `[[endpoint]]` blocks are the exception to that sentence, because holding them
+//! is not enough: an endpoint reaches a user only once an adapter for it is in
+//! [`AppState::agents`], so a reload that applied registers what the file now names.
+//! That registration only ever *adds*. An endpoint deleted from the file keeps its
+//! adapter until the next launch, and the honest half of the claim is that half:
+//! a picker row one entry stale is a smaller harm than an adapter taken out from under
+//! a Thread that is using it.
 //!
 //! `terminals.toml` is held the same way, in [`AppState::terminal_profiles`], and reaches the
 //! next pane rather than the ones already open. A running pane is a process that was
@@ -220,10 +227,31 @@ fn reload_profiles(state: &AppState, watched: &mut Watched) -> Option<ConfigRelo
             let mut live = state.profiles.write();
             let changed = *live != config;
             let count = config.profiles.len();
+            // Taken before the move below and used after the lock is dropped, so the
+            // profiles lock and the registry lock are never held at once — the same
+            // ordering `AppState::new` takes when it applies these at startup. On the
+            // endpoints having moved rather than on `changed`, so an edit to a profile
+            // does not rebuild adapters that nothing in the file asked to change.
+            let endpoints = (live.endpoints != config.endpoints).then(|| config.endpoints.clone());
             if changed {
                 *live = config;
             }
             drop(live);
+
+            if let Some(endpoints) = endpoints {
+                // The profiles above are in force the instant they are stored, because
+                // the surfaces that use them read this field. An endpoint is not: it is
+                // an address until an adapter is registered under its id, and nothing
+                // else on this path registers one. Endpoints take no arbiter — a model
+                // cannot act, so there is nothing to gate — so there is nothing to
+                // thread through from the application to do this here.
+                //
+                // Adds, and never removes. An endpoint deleted from the file keeps its
+                // adapter until the next launch: dropping a live adapter out from under
+                // a Thread that is mid-turn would end that Thread to tidy a list, and a
+                // picker row one entry stale until relaunch is the smaller harm.
+                state.agents.write().apply_saved_endpoints(&endpoints);
+            }
 
             // A file rewritten with the contents it already had is not news. Tervin
             // writes this file itself when Settings saves, so without this every save
@@ -404,7 +432,8 @@ pub fn spawn(
 
 #[cfg(test)]
 mod tests {
-    //! The decision to re-read a file, driven a tick at a time.
+    //! The decision to re-read a file, and what a re-read leaves behind, driven a tick
+    //! at a time.
     //!
     //! Real files and real filesystem metadata; only the clock is replaced, by calling
     //! [`Watched::should_read`] directly instead of waiting for a thread to. That is
@@ -412,7 +441,15 @@ mod tests {
     //! *between* two ticks, and a test that raced a real interval against a real write
     //! would assert them only on the runs where the timing happened to line up.
     //!
-    //! `tests/config_reload.rs` covers the same code through the shipping thread.
+    //! Nothing here builds an [`AppState`], and nothing here sets `HOME`. This is the
+    //! `tervin-app` library binary — about 190 tests sharing one process and running on
+    //! several threads at once — and `HOME` is process-wide: a `setenv` racing the
+    //! `getenv` that `crate::path::locate` and the file-index thread are doing reallocs
+    //! the environ array underneath them, and a `TempDir` that is deleted at the end of
+    //! one test leaves every later reader of `dirs::home_dir()` pointed at a directory
+    //! that is no longer there. `tests/config_reload.rs` is a binary of its own, where
+    //! the whole process belongs to the scenario, and that is where anything needing a
+    //! scratch home lives — including the endpoint reload, which used to be here.
 
     use super::*;
 

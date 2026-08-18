@@ -1229,6 +1229,18 @@ impl AppState {
             store: state.store.clone(),
         });
         *state.agents.write() = RuntimeRegistry::new(Some(arbiter.clone()));
+        // Endpoints the user added by hand, which `agents.toml` holds the address of.
+        // Reading them back here is the half that makes them survive a restart: a
+        // registry built without them has never heard of an endpoint the user added.
+        // Cloned rather than read in place, so the two locks are never held at once.
+        //
+        // `tests/config_reload.rs`'s `an_endpoint_already_in_agents_toml_is_registered_at_startup`
+        // is what holds this line. The tests in `agent-runtime` that prove the file
+        // round-trips build their own registry and call this themselves, so they mirror
+        // these two lines rather than run them, and deleting the pair left every one of
+        // them green while the endpoint was once again gone on the next launch.
+        let saved_endpoints = state.profiles.read().endpoints.clone();
+        state.agents.write().apply_saved_endpoints(&saved_endpoints);
         *state.arbiter.write() = Some(arbiter);
 
         Ok(state)

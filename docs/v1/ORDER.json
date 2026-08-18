@@ -128,5 +128,10 @@
     "n": 26,
     "file": "25-install-routes.md",
     "name": "install-routes"
+  },
+  {
+    "n": 27,
+    "file": "27-local-runtimes.md",
+    "name": "local-runtimes"
   }
 ]

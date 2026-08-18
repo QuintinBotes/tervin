@@ -434,6 +434,16 @@ export interface AgentProfile {
   name: string;
   runtime_id: string;
   binary: string;
+  /**
+   * The address this profile talks to, when it names a model endpoint rather than an
+   * agent.
+   *
+   * Absent on every profile that launches a process, which is why each read is
+   * guarded. An endpoint profile has no `binary` and no `env` — it starts nothing —
+   * so this is the only thing it has to describe itself with, and a row that read
+   * only the other two drew it as a bare name.
+   */
+  endpoint?: string | null;
   args: string[];
   env: Record<string, string>;
   /**
@@ -504,6 +514,16 @@ export interface AgentsOverview {
   default_profile: string | null;
   /** Keyed by runtime id. Present on this call because the composer draws before any probe. */
   launch_options: Record<string, LaunchOptions>;
+  /**
+   * What each runtime is, keyed by runtime id, from the adapter's own declaration.
+   *
+   * Here rather than on {@link Discovery} for the reason `launch_options` is: the
+   * composer's picker draws before anything has been probed, and a marker that arrives
+   * a second later is one the reader has already decided without. A runtime the map
+   * does not name is a profile pointing at an adapter that is not registered — read as
+   * nothing rather than as a guess.
+   */
+  tiers: Record<string, Capabilities["tier"]>;
   /** Resolved paths, because they differ by platform. Never hard-code them. */
   profiles_path: string;
   mcp_path: string;
@@ -1760,14 +1780,29 @@ export const agentsAddAcp = (displayName: string, binary: string, args: string[]
   invoke<Discovery>("agents_add_acp", { displayName, binary, args });
 
 /**
- * Register an OpenAI-compatible model endpoint — LM Studio, Ollama, vLLM, or any
- * remote server speaking the same dialect.
+ * Register a model endpoint, and write its address to `agents.toml`.
+ *
+ * Anything speaking the OpenAI dialect, local or remote. The loopback addresses those
+ * servers document as defaults are already probed at startup; this is for an address
+ * that is not one of them.
+ *
+ * `apiKeyEnv` is the *name* of an environment variable, not a key: the name is what
+ * gets stored, and its value is read from the environment Tervin was launched in.
+ * `apiKey` is still here for a value held only by the running session — nothing on
+ * that path reaches disk.
  */
 export const agentsAddLocalModel = (
   displayName: string,
   baseUrl: string,
   apiKey: string | null,
-) => invoke<Discovery>("agents_add_local_model", { displayName, baseUrl, apiKey });
+  apiKeyEnv: string | null,
+) =>
+  invoke<Discovery>("agents_add_local_model", {
+    displayName,
+    baseUrl,
+    apiKey,
+    apiKeyEnv,
+  });
 
 export interface ThreadStartRequest {
   profile_id?: string | null;

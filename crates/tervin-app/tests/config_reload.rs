@@ -245,6 +245,130 @@ binary = "claude"
 badge = "review"
 "#;
 
+/// The endpoint id these tests use, and it is deliberately not a shape Tervin mints.
+///
+/// `agents_add_local_model` gives an endpoint `<slug>-model`, and a built-in is
+/// `local-<port>`. Somebody typing a `[[endpoint]]` block into this file by hand types
+/// whatever they like, and that is the route under test — so "the registry has one"
+/// cannot be answered here by something Tervin ships.
+const ENDPOINT_ID: &str = "studio-upstairs";
+
+const ONE_PROFILE_AND_AN_ENDPOINT: &str = r#"
+default_profile = "writing"
+
+[[profile]]
+id = "writing"
+name = "Claude · Writing"
+runtime_id = "claude-code"
+binary = "claude"
+
+[[endpoint]]
+id = "studio-upstairs"
+name = "Studio upstairs"
+base_url = "http://127.0.0.1:4321"
+"#;
+
+#[test]
+fn an_endpoint_added_to_the_file_by_hand_is_registered_without_a_relaunch() {
+    let _serial = one_at_a_time();
+    let app = start(ONE_PROFILE, ONE_TERMINAL, "{}");
+    assert!(
+        app.state.agents.read().get(ENDPOINT_ID).is_none(),
+        "the endpoint under test must not be registered before the edit, or the test \
+         proves nothing"
+    );
+
+    app.write(app.agents_toml(), ONE_PROFILE_AND_AN_ENDPOINT);
+    let reload = app.next_reload(ConfigFile::Profiles);
+    assert!(
+        reload.applied,
+        "the file parsed, so it is in force: {reload:?}"
+    );
+
+    let adapter = app
+        .state
+        .agents
+        .read()
+        .get(ENDPOINT_ID)
+        .expect("the endpoint the file now names has no adapter, so nothing can start it");
+    assert_eq!(
+        adapter.identity().display_name,
+        "Studio upstairs",
+        "the adapter is the one the file describes, not a built-in of the same id"
+    );
+
+    // Registered is only half of usable. A Thread comes from a profile and from nothing
+    // else — `thread_start` resolves its adapter with `profile.runtime_id` — so an
+    // endpoint the composer cannot list is discoverable and impossible to start, which
+    // is the failure `AgentProfile::for_endpoint` exists to prevent. Settings writes
+    // both records; a hand-typed `[[endpoint]]` block writes one, and `ProfileConfig`
+    // supplies the other on the way in.
+    let profiles = app.state.profiles.read();
+    let profile = profiles
+        .profiles
+        .iter()
+        .find(|p| p.runtime_id == ENDPOINT_ID)
+        .unwrap_or_else(|| {
+            panic!(
+                "no profile resolves to {ENDPOINT_ID}, so the composer cannot list it: {:?}",
+                profiles.profiles.iter().map(|p| &p.id).collect::<Vec<_>>()
+            )
+        });
+    assert_eq!(profile.name, "Studio upstairs");
+    assert_eq!(
+        profile.endpoint.as_deref(),
+        Some("http://127.0.0.1:4321"),
+        "the profile has to carry the address the adapter talks to, or the picker names \
+         one endpoint and the Thread reaches another"
+    );
+    assert!(profile.binary.is_empty(), "an endpoint launches no process");
+    drop(profiles);
+
+    // And the claim about what Tervin deliberately does not do. Dropping a live adapter
+    // because a line left the file would end a Thread mid-turn to tidy a list.
+    app.write(app.agents_toml(), ONE_PROFILE);
+    let reload = app.next_reload(ConfigFile::Profiles);
+    assert!(reload.applied, "{reload:?}");
+    assert!(
+        app.state.profiles.read().endpoints.is_empty(),
+        "the file no longer names the endpoint, and that much did reach memory"
+    );
+    assert!(
+        app.state.agents.read().get(ENDPOINT_ID).is_some(),
+        "an adapter already registered survives its removal from the file until the \
+         next launch: unregistering it would end a Thread that is using it"
+    );
+}
+
+#[test]
+fn an_endpoint_already_in_agents_toml_is_registered_at_startup() {
+    let _serial = one_at_a_time();
+    // The bug spec 27.1 was raised for, stated the way a user meets it: the endpoint is
+    // gone on the next launch. Every other test of persistence builds
+    // `RuntimeRegistry::new(None)` and applies the saved endpoints itself, which mirrors
+    // `AppState::new` rather than exercising it — delete those two lines from `state.rs`
+    // and they all still pass. This one starts the real application state over a file
+    // that already has the block in it, which is what a relaunch is.
+    let app = start(ONE_PROFILE_AND_AN_ENDPOINT, ONE_TERMINAL, "{}");
+
+    let adapter = app
+        .state
+        .agents
+        .read()
+        .get(ENDPOINT_ID)
+        .expect("an endpoint saved in agents.toml has no adapter after a start-up read");
+    assert_eq!(adapter.identity().display_name, "Studio upstairs");
+    assert!(
+        app.state
+            .profiles
+            .read()
+            .profiles
+            .iter()
+            .any(|p| p.runtime_id == ENDPOINT_ID),
+        "and it is selectable, which being registered alone never was"
+    );
+}
+
 #[test]
 fn a_profile_added_to_agents_toml_reaches_the_running_app() {
     let _serial = one_at_a_time();

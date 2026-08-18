@@ -11,8 +11,13 @@
 //! (`tervin_core::binaries::locate_with`) with the real failure it reports, so the
 //! sentence the survey reads back is the sentence production writes rather than one
 //! typed out here.
+//!
+//! The model-endpoint tests at the bottom are the same argument over TCP: two real
+//! loopback sockets, one closed and one that accepts and stays silent, because the
+//! distinction the survey has to draw between them is made by the kernel and cannot
+//! be written down in a fixture.
 
-use agent_runtime::Discovery;
+use agent_runtime::{AgentRuntime, Discovery, LocalModelRuntime};
 use serde_json::Value;
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -647,4 +652,141 @@ fn a_machine_with_no_terminal_configuration_offers_no_palette() {
         "the fixture's own prompt file should have been found, or this test proves \
          nothing about absence: {json:#}"
     );
+}
+
+// ------------------------------------------- endpoints nobody is running
+
+// A local model endpoint is discovered by asking it, not by reading the address out of
+// the configuration it was written in. These two drive real loopback sockets for that
+// reason: the difference the survey has to draw is between a port that answered the
+// connection attempt with a refusal and one that accepted and then said nothing, and
+// no fixture can produce that difference — only a socket can.
+
+/// A loopback port a connection to which has been *observed* to be refused.
+///
+/// Binding a port to learn a free number and then releasing it is not the same as
+/// holding one. Between the release and the probe, anything on this machine may take
+/// it — and under `cargo test --workspace` that is not hypothetical: several test
+/// binaries bind `127.0.0.1:0` at the same moment, and some of them hold the listener
+/// open and never answer on it. A probe of *that* times out, which `probe` reports as
+/// undecided — the right answer to the question it was asked, and the wrong one for
+/// the question here. It is how this test failed once on a full run and never on its
+/// own.
+///
+/// So the refusal is observed before the port is handed over, and specifically:
+/// `ConnectionRefused` and nothing else, because a machine out of file descriptors
+/// also fails to connect and that is not an absence.
+fn closed_loopback_port() -> u16 {
+    // Ten attempts. Each costs a bind and one refused connect over loopback, so this
+    // is microseconds; needing a second one already means something took the port in
+    // the instant after it was released, and needing ten means the answer this helper
+    // exists to give cannot be got on this machine right now.
+    for _ in 0..10 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let port = listener.local_addr().expect("the bound address").port();
+        drop(listener);
+        // A socket somebody is holding without accepting still completes the
+        // handshake into its backlog, so a connection that *succeeds* is exactly the
+        // case being screened out.
+        match std::net::TcpStream::connect(("127.0.0.1", port)) {
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => return port,
+            _ => continue,
+        }
+    }
+    panic!("no loopback port could be observed refusing a connection");
+}
+
+/// A real socket that accepts a connection and then says nothing on it.
+///
+/// The thread holds every accepted stream, because dropping one would close the
+/// connection and turn the silence into an answer.
+fn silent_loopback_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+    let port = listener.local_addr().expect("the bound address").port();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        while let Ok((stream, _)) = listener.accept() {
+            held.push(stream);
+        }
+    });
+    port
+}
+
+#[tokio::test]
+async fn an_endpoint_refusing_a_connection_is_reported_as_absent_rather_than_as_broken() {
+    let port = closed_loopback_port();
+    let runtime = LocalModelRuntime::custom(
+        "closed",
+        "Closed endpoint",
+        format!("http://127.0.0.1:{port}"),
+    );
+
+    let discovered = runtime.discover().await;
+    assert!(!discovered.available, "{discovered:?}");
+    assert_eq!(
+        discovered.path, None,
+        "a base URL Tervin has written down is not a path it found — filling this in \
+         from the configuration is what made the survey report a broken server on every \
+         port nobody runs: {discovered:?}"
+    );
+
+    let found = onboarding::agents_from_discovery(std::slice::from_ref(&discovered));
+    assert!(
+        found.is_empty(),
+        "the port refused the connection, which establishes that nothing holds it, so \
+         the survey has no row to draw: {found:?}"
+    );
+
+    // Through the whole survey as well as the classifier: a classifier that decides
+    // correctly and is not wired into the response is the same defect as one that
+    // decides wrongly.
+    let home = Home::new();
+    let json =
+        serde_json::to_value(home.survey_with(&[discovered])).expect("the survey should serialise");
+    assert!(
+        !json.as_object().expect("an object").contains_key("agents"),
+        "an endpoint established absent must leave no agents key behind at all: {json:#}"
+    );
+}
+
+#[tokio::test]
+async fn an_endpoint_that_accepts_and_never_answers_stays_an_open_question() {
+    let port = silent_loopback_port();
+    let runtime = LocalModelRuntime::custom(
+        "silent",
+        "Silent endpoint",
+        format!("http://127.0.0.1:{port}"),
+    );
+
+    let discovered = runtime.discover().await;
+    assert!(!discovered.available, "{discovered:?}");
+    assert_eq!(
+        discovered.path.as_deref(),
+        Some(format!("http://127.0.0.1:{port}/v1").as_str()),
+        "the handshake succeeded, so the address is something Tervin reached and the \
+         row has to keep it: {discovered:?}"
+    );
+
+    let found = onboarding::agents_from_discovery(&[discovered]);
+    assert_eq!(
+        found.len(),
+        1,
+        "nothing was established about this port, and dropping the row would report an \
+         absence Tervin never observed: {found:?}"
+    );
+    match &found[0].presence {
+        Presence::Unknown { reason } => {
+            assert!(
+                reason.contains("Could not establish what is at")
+                    && reason.contains(&format!("127.0.0.1:{port}")),
+                "the reason must be the probe's own sentence, naming the address it \
+                 could not decide about: {reason}"
+            );
+            assert!(
+                !reason.contains("Nothing is answering"),
+                "a probe that decided nothing must not be worded as an absence: {reason}"
+            );
+        }
+        other => panic!("a socket that never answers decides nothing, got {other:?}"),
+    }
 }

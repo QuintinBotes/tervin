@@ -119,7 +119,7 @@ demos look good.
 | --- | --- | --- |
 | **Claude Code** | `stream-json` on stdio, plus a `PreToolUse` hook | **Yes**, verified against the real CLI |
 | **Any ACP agent**, Gemini CLI, GitHub Copilot CLI, Claude Code via bridge, and 25+ others | Agent Client Protocol over stdio | **Yes**, the agent blocks waiting for the answer |
-| **LM Studio, Ollama, vLLM, llama.cpp** | OpenAI-compatible HTTP | N/A: answers, cannot act |
+| **A local model endpoint** — anything speaking the OpenAI dialect, on an address you control | OpenAI-compatible HTTP. Tervin probes a set of loopback addresses at startup and names each row after whatever answered on it, not after the port | N/A: answers, cannot act |
 | **Codex, Aider, OpenCode, Cursor Agent** | Managed pane, full terminal fidelity | No, and it says so |
 
 Anything that speaks ACP or the OpenAI dialect can be added from Settings without a

@@ -102,6 +102,7 @@ impl Fixture {
         ProfileConfig {
             default_profile: Some("claude".to_string()),
             profiles: vec![AgentProfile::default_claude()],
+            endpoints: Vec::new(),
         }
     }
 

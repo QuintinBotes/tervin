@@ -13,7 +13,7 @@ A practical guide to the part that is genuinely different from other terminals.
 | --- | --- | --- |
 | The strongest permission gate | **an ACP agent** | The agent blocks waiting for Tervin's answer. Deny actually denies. |
 | Claude Code's own features: hooks, plugins, subagents, skills | **Claude Code (direct)** | Its full feature set, plus a hook-based gate that can refuse actions. |
-| Nothing leaving your machine | **a local model** | LM Studio, Ollama, vLLM, llama.cpp. Answers about your work; cannot act. |
+| Nothing leaving your machine | **a local model** | Anything speaking the OpenAI dialect on an address you control. Tervin probes a set of loopback addresses and names each row after what answered there rather than after the port. Answers about your work; cannot act. |
 | An agent Tervin has never heard of | **Settings › Agents › Add an ACP agent** | Any ACP-speaking command becomes a full structured integration. |
 | Structured reading of Codex | **Codex** | `codex exec --json` is real JSONL: messages, commands, file changes and token counts arrive as data. Read-only: see below. |
 | A tool with no protocol at all | **a managed pane** | Full terminal fidelity, no structured events, and the Bridge panel says so. |

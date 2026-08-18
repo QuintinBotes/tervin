@@ -155,6 +155,10 @@ const SPECS_IN_THE_README: Record<string, RegExp | string> = {
     "this pass over the README itself. A specification whose output is the document " +
     "cannot also be an entry in it.",
   "25-install-routes.md": /## Installing/,
+  // The row in the Agents table, and what the README owes a reader here is not the list
+  // of products: it is that the row is named by what answered rather than by the port,
+  // which is the claim the spec's own exit criterion was about.
+  "27-local-runtimes.md": /names each row after whatever answered on it, not after the port/,
 };
 
 describe("what the README says about the product", () => {

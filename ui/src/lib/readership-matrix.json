@@ -244,7 +244,7 @@
       "readership": "ignored"
     }
   },
-  "llamacpp": {
+  "local-11434": {
     "agents": {
       "readership": "injectable"
     },
@@ -270,7 +270,7 @@
       "readership": "injectable"
     }
   },
-  "lmstudio": {
+  "local-1234": {
     "agents": {
       "readership": "injectable"
     },
@@ -296,7 +296,7 @@
       "readership": "injectable"
     }
   },
-  "ollama": {
+  "local-8000": {
     "agents": {
       "readership": "injectable"
     },
@@ -322,7 +322,59 @@
       "readership": "injectable"
     }
   },
-  "vllm": {
+  "local-8080": {
+    "agents": {
+      "readership": "injectable"
+    },
+    "claude_local": {
+      "readership": "injectable"
+    },
+    "claude_md": {
+      "readership": "injectable"
+    },
+    "cline_rules": {
+      "readership": "injectable"
+    },
+    "copilot_instructions": {
+      "readership": "injectable"
+    },
+    "cursor_rules": {
+      "readership": "injectable"
+    },
+    "gemini_md": {
+      "readership": "injectable"
+    },
+    "windsurf_rules": {
+      "readership": "injectable"
+    }
+  },
+  "local-helper-acp": {
+    "agents": {
+      "readership": "unknown"
+    },
+    "claude_local": {
+      "readership": "unknown"
+    },
+    "claude_md": {
+      "readership": "unknown"
+    },
+    "cline_rules": {
+      "readership": "unknown"
+    },
+    "copilot_instructions": {
+      "readership": "unknown"
+    },
+    "cursor_rules": {
+      "readership": "unknown"
+    },
+    "gemini_md": {
+      "readership": "unknown"
+    },
+    "windsurf_rules": {
+      "readership": "unknown"
+    }
+  },
+  "my-server-model": {
     "agents": {
       "readership": "injectable"
     },

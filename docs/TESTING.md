@@ -474,6 +474,65 @@ actually gets run. What stays exclusive to this one is the *hook* route: Claude 
 decides its own permissions and Tervin reaches it through `PreToolUse`, so nothing about
 that mechanism is exercised by the ACP path.
 
+### A binary an agent runs from, re-checked per machine
+
+`an_agent_the_owner_named_is_found_by_the_same_resolution_a_launch_uses` (in
+`crates/agent-runtime/src/registry.rs`) holds the claim spec 11.5b made: the path a
+discovery row shows and the name a launch hands to `Command::new` are one answer, per
+binary, because both come from `tervin_core::binaries`.
+
+It is green on a machine where none of those binaries is installed, and that is correct
+— an absent binary still has something to prove, which is that nothing invents a path
+for it — but it means **a pass is not by itself a statement that the resolution was
+exercised**. What was exercised is per machine, and it is only knowable from the run.
+So it is written down here rather than left in a terminal that scrolls.
+
+**Run on 2026-08-18, macOS 15 (Darwin 25.6.0), Rust 1.97.1, login shell `/bin/zsh`.**
+
+```sh
+cargo test -p agent-runtime --lib \
+  an_agent_the_owner_named_is_found_by_the_same_resolution_a_launch_uses -- --nocapture
+```
+
+| Binary | On this machine | What the run established |
+| --- | --- | --- |
+| `claude` | `~/.local/bin/claude` | Row path, `spawn_name` and `tervin_core::binaries` agree; the name handed to a spawn is absolute. |
+| `cursor-agent` | `~/.local/bin/cursor-agent` | Same, and the same three agree. |
+| `codex` | **not installed** | `NotInstalled` — an observation, from a login shell that answered. Only that no path was invented for it. **Unverified as a resolution.** |
+| `gemini` | **not installed** | As above. **Unverified.** |
+| `aider` | **not installed** | As above. **Unverified.** |
+| `opencode` | **not installed** | As above. **Unverified.** |
+
+Four of the six are an unverified answer written down, not a green tick. `codex` is one of
+the two the question that raised spec 27 actually named, and it could not be checked here.
+
+The run above is not the interesting one, though, because a developer's shell already has
+these on `PATH`. The case the resolution exists for is a `.app` opened from Finder, which
+`launchd` hands `/usr/bin:/bin:/usr/sbin:/sbin` and none of the user's environment —
+and `~/.local/bin`, where both installed binaries live, is not in that list. So the same
+test was run again against that environment, with the test binary invoked directly:
+
+```sh
+env -i HOME="$HOME" SHELL=/bin/zsh USER="$USER" LOGNAME="$USER" \
+  PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+  target/debug/deps/agent_runtime-<hash> \
+  an_agent_the_owner_named_is_found_by_the_same_resolution_a_launch_uses --nocapture
+```
+
+Both installed binaries resolved to the same absolute paths as before. That is the claim
+that mattered, and on this machine it holds.
+
+One thing worth keeping from a wrong version of that command: run with `env -i` and no
+`SHELL` at all, every binary comes back `Unproven { reason: "$SHELL is not set" }` rather
+than `NotInstalled`. That is the four-arm `Located` type doing what it is for — "Tervin
+could not check" is not "it is not there" — and it is the difference between an empty
+Settings list and an empty Settings list that says why.
+
+**Conclusion for spec 27.3: no defect was found, and nothing was changed.** The two
+binaries present on this machine resolve identically through the GUI-shaped environment
+and through the developer's; the four that are absent are unverified and are recorded as
+such above.
+
 ### The supply-chain lane
 
 Three checks over the dependency graph rather than over this repository's code. They are

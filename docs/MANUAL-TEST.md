@@ -14,10 +14,10 @@ usually a real Claude account, a real remote host, or a judgement only a person
 can make. Where every box in a section has the same reason it is stated once,
 under the heading, rather than repeated on each line.
 
-## Status of this pass: 9 of 721 done
+## Status of this pass: 9 of 723 done
 
 Stated here rather than left to be discovered by counting, because the number changes
-what the rest of this page means. **712 boxes are unticked.** Nine are ticked, and those
+what the rest of this page means. **714 boxes are unticked.** Nine are ticked, and those
 nine are the *(automated)* ones the desktop suite covers — so **no box on this page has
 been ticked by a person looking at a screen.**
 
@@ -26,7 +26,7 @@ checklist this long:
 
 ```sh
 grep -c '^- \[x\]' docs/MANUAL-TEST.md    # 9
-grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 712
+grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 714
 ```
 
 What that leaves unproven is not evenly spread. These are the exit criteria of shipped
@@ -2021,6 +2021,21 @@ This is where a recent bug lived, so check it deliberately.
       shell Tervin was launched from, refuses and names the variable. Export it,
       relaunch Tervin, and the Thread starts.
 - [ ] `ls -l` on `agents.toml` and `mcp.json` shows `-rw-------`.
+- [ ] **A model endpoint you add is still there after a relaunch.** Settings → Agents
+      → "Add a model endpoint": give it a name and an address a server of yours is
+      actually answering on, leave the key variable blank, and add it. Quit Tervin
+      completely — ⌘Q, not just the window — and open it again. The endpoint is listed
+      under Discovered runtimes, and it is selectable in the composer's profile
+      picker. Starting a Thread on it answers.
+      *This is the whole of the bug spec 27 was raised for: the endpoint used to be
+      registered in memory and nothing wrote it down, so it was gone on the next
+      launch. `agent-runtime`'s profile tests write and re-read the file, and
+      `tervin-app/tests/config_reload.rs` covers a file that changes while Tervin
+      runs. What neither can do is quit the process and start it again.*
+- [ ] `agents.toml` then holds an `[[endpoint]]` block with that name and address, and
+      a `[[profile]]` beside it — the profile is what puts it in the picker. **No key
+      is in the file.** If you named a key variable, the file holds the *name* and
+      never the value: `grep` the file for the token itself and find nothing.
 - [ ] With Tervin running, add a profile to `agents.toml` **in your own editor** and
       save. Within about a second the new profile is in Settings → Agents and in the
       composer's picker, with no relaunch. Then break the file — delete a `]` — and

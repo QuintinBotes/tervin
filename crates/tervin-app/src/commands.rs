@@ -2849,6 +2849,20 @@ pub struct AgentsOverview {
     /// once a subprocess finishes is one the user will not find. It is also free:
     /// every adapter declares this statically.
     pub launch_options: std::collections::BTreeMap<String, agent_runtime::LaunchOptions>,
+    /// What each runtime is, keyed by runtime id, from the adapter's own declaration.
+    ///
+    /// Here for the same reason `launch_options` is — the composer draws its profile
+    /// picker before anything has been probed — and because a profile alone cannot say
+    /// what kind of thing it names. A model endpoint's profile has no binary and no
+    /// environment, so the picker drew it as a bare name between two agents: the same
+    /// row shape for something that answers and something that edits files. The tier is
+    /// the distinction, and it belongs to the runtime rather than to the profile, so it
+    /// is read off the registry rather than inferred from the id's spelling.
+    ///
+    /// Discovery carries a tier too, and this is deliberately not that one: discovery
+    /// costs a subprocess per adapter and may never arrive, and a marker that appears a
+    /// second after the picker opens is one the reader has already decided without.
+    pub tiers: std::collections::BTreeMap<String, tervin_core::Tier>,
     /// Where the files the UI mentions actually are.
     ///
     /// Resolved rather than written into the interface, because the location differs by
@@ -2870,19 +2884,23 @@ pub struct AgentsDiscovery {
 #[tauri::command]
 pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOverview> {
     let profiles = state.profiles.read().clone();
-    // Static declarations, so this stays a lock and a map with nothing spawned.
-    let launch_options = state
-        .agents
-        .read()
-        .snapshot()
-        .into_iter()
+    // Static declarations, so this stays a lock and a map with nothing spawned. One
+    // snapshot for both, because two would be two answers about one registry.
+    let adapters = state.agents.read().snapshot();
+    let launch_options = adapters
+        .iter()
         .map(|a| (a.runtime_id().to_string(), a.launch_options()))
+        .collect();
+    let tiers = adapters
+        .iter()
+        .map(|a| (a.runtime_id().to_string(), a.capabilities().tier))
         .collect();
 
     Ok(AgentsOverview {
         default_profile: profiles.default_profile,
         profiles: profiles.profiles,
         launch_options,
+        tiers,
         profiles_path: tervin_core::paths::abbreviate(&ProfileConfig::path()),
         mcp_path: tervin_core::paths::abbreviate(&agent_runtime::McpConfig::path()),
     })
@@ -2892,19 +2910,15 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
 ///
 /// Shared by [`agents_discovery`] and [`onboarding_survey`] rather than written twice:
 /// they ask the same question of the machine, and two copies of the loop would be two
-/// answers the moment a runtime is added to one of them.
+/// answers the moment a runtime is added to one of them. That argument reaches one
+/// step further out, which is why the loop's body now lives in `agent-runtime`: it
+/// was also written in `RuntimeRegistry::discover_all`, and the fix for probing every
+/// endpoint one timeout at a time had to be made in both places or in neither.
 async fn discover_agents(state: &AppState) -> Vec<agent_runtime::Discovery> {
     // Snapshot under the lock, then release it: discovery spawns processes and
     // must not hold the registry lock while it awaits them.
     let adapters = state.agents.read().snapshot();
-    let mut discovered = Vec::new();
-    for adapter in adapters {
-        discovered.push(adapter.discover().await);
-    }
-    for agent in agent_runtime::GENERIC_AGENTS {
-        discovered.push(agent_runtime::registry::discover_generic(agent).await);
-    }
-    discovered
+    agent_runtime::registry::discover_snapshot(adapters).await
 }
 
 /// What is installed. Slow and failure-prone by nature, which is why it stands alone.
@@ -3107,6 +3121,8 @@ pub async fn agents_add_acp(
         name: display_name,
         runtime_id: runtime_id.clone(),
         binary,
+        // An ACP agent is a process, so there is no endpoint to name.
+        endpoint: None,
         // The ACP flags live on the profile here because Tervin has no built-in spec
         // for this agent — the user's command line is the whole definition.
         args,
@@ -3132,20 +3148,37 @@ pub async fn agents_add_acp(
     Ok(discovery.discover().await)
 }
 
-/// Register a user-configured model endpoint.
+/// Register a user-configured model endpoint, and write down both records it needs.
 ///
-/// Deliberately does not create an agent profile: a model endpoint is selected as a
-/// runtime, and giving it a profile alongside the agents would suggest it can be used
-/// interchangeably with them.
+/// The `[[endpoint]]` block is what makes the address still be there after a restart.
+/// The `[[profile]]` beside it is what makes the endpoint *choosable*: a Thread is
+/// started from a profile and from nothing else — the composer lists profiles, and
+/// [`thread_start`] resolves its adapter with `profile.runtime_id` — so an endpoint
+/// without one is registered, discovered, listed, and impossible to select.
+/// [`AgentProfile::for_endpoint`] builds it, so the two records cannot come apart.
+///
+/// A profile does not claim the endpoint is an agent. That distinction is carried by
+/// the tier, which the picker already draws: `LocalModelRuntime` declares
+/// `Tier::Conversational` — it answers, and it cannot run a command or edit a file.
+///
+/// The two key parameters are not alternatives. `api_key` is a value typed into the
+/// running app: it is handed to the adapter so this session works, and it is never
+/// written anywhere. `api_key_env` is the *name* of an environment variable, which is
+/// the only credential-shaped thing that reaches disk — the decision on record is that
+/// Tervin stores names and reads values from the environment it was launched in.
 #[tauri::command]
 pub async fn agents_add_local_model(
     state: State<'_, Arc<AppState>>,
     display_name: String,
     base_url: String,
     api_key: Option<String>,
+    api_key_env: Option<String>,
 ) -> Result<agent_runtime::Discovery> {
     let display_name = display_name.trim().to_string();
     let base_url = base_url.trim().to_string();
+    let api_key_env = api_key_env
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
     if display_name.is_empty() || base_url.is_empty() {
         return Err(CommandError::new(
             "invalid_endpoint",
@@ -3154,10 +3187,27 @@ pub async fn agents_add_local_model(
     }
 
     let runtime_id = format!("{}-model", slug(&display_name));
-    state
-        .agents
-        .write()
-        .add_local_model(runtime_id.clone(), display_name, base_url, api_key);
+    // A key typed into the running app wins for this session and is written nowhere.
+    // Otherwise the named variable is resolved by the one route that also keeps the
+    // name — `apply_saved_endpoints` takes it on every later launch, and this call is
+    // what makes the row say the same thing now as it will after a restart. Resolving
+    // it here with `std::env::var(name).ok()` was the same read with the failure
+    // dropped, so an unset variable produced an endpoint that quietly sent no key.
+    let saved = agent_runtime::SavedEndpoint {
+        id: runtime_id.clone(),
+        name: display_name.clone(),
+        base_url: base_url.clone(),
+        api_key_env: api_key_env.clone(),
+    };
+    state.agents.write().add_saved_endpoint(&saved, api_key);
+
+    // Both records, written by the type that owns the file: the address to rebuild the
+    // adapter from after a restart, and the profile that puts it in the picker.
+    let config = state.profiles.read().adding_endpoint(saved);
+    config
+        .save()
+        .map_err(|e| CommandError::new("save_profiles", e))?;
+    *state.profiles.write() = config;
 
     let discovery = state
         .agents
@@ -3194,10 +3244,13 @@ pub fn agents_save_profiles(
     profiles: Vec<AgentProfile>,
     default_profile: Option<String>,
 ) -> Result<String> {
-    let config = ProfileConfig {
-        default_profile,
-        profiles,
-    };
+    // Saved endpoints share this file but not this panel, and the panel sends back
+    // only what it edits. Asking the live config for a copy of itself with new
+    // profiles is what stops a profile save from erasing everything else in the file.
+    let config = state
+        .profiles
+        .read()
+        .replacing_profiles(profiles, default_profile);
     let path = config
         .save()
         .map_err(|e| CommandError::new("save_profiles", e))?;

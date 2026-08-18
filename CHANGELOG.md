@@ -364,6 +364,43 @@ downloaded one does not.
   docs/INDICATION.md. The largest find: a field every adapter filled and no component read,
   so a runtime failing loudly on stderr produced a Thread that looked idle.
 
+### A model endpoint survives a relaunch, and a row is named by what answered
+
+- **An endpoint added in Settings is written down.** It used to be registered in memory
+  and nowhere else, so filling in a name and an address worked, and the endpoint was gone
+  on the next launch. `agents.toml` now carries an `[[endpoint]]` block with a
+  `[[profile]]` beside it — the profile is what puts it in the composer's picker, which
+  being registered alone never did — and the registry reads both at startup and when the
+  file changes underneath it.
+- **No key is written.** The third field asks for the *name* of an environment variable,
+  not a token, and says so; the value is read from the environment Tervin was launched in
+  and never reaches disk. A key typed into the running process still works for that
+  session.
+- **More addresses are probed** — the loopback defaults documented by Jan, GPT4All,
+  KoboldCpp, text-generation-webui and a LiteLLM proxy, beside the four that were there
+  before. Each has to carry an address, something to do about an absence, and a documented
+  reason to look there. They go out concurrently under a bound rather than one timeout
+  after another.
+- **A row is named by what replied, not by the port.** Four products document `:8080`
+  between them, so the port cannot name the row. Tervin asks a product's own route only
+  after `/v1/models` has answered, matches on a key that product's documentation shows,
+  and where nothing identifies itself the row is "OpenAI-compatible endpoint on
+  127.0.0.1:8080" with a note listing the candidates and saying Tervin did not establish
+  between them.
+- **The binaries are a different question, and the answer is still no change.** `claude`
+  and `codex` are not endpoints, and the resolution they go through was re-checked rather
+  than assumed — including against the environment `launchd` hands a `.app` opened from
+  Finder, which is the case it exists for and not the one a developer's shell tests. Two
+  of the six agents on the machine that ran it are installed and resolve identically
+  either way; four are absent and are written down as unverified rather than counted as
+  passing. docs/TESTING.md carries the per-binary record.
+- **An address nobody is serving stops reporting a path.** A refusal and a timeout are
+  different findings and are no longer flattened: a refusal says nothing is answering, and
+  anything else says Tervin could not establish what is there and offers no install hint,
+  because telling someone to start a server that may already be running is the guess the
+  branch exists to avoid. The first-run survey used to draw every unused endpoint as
+  present-and-broken on the strength of the configured address.
+
 ### Onboarding, and how much Tervin explains
 
 - **First launch reads what is on the machine** — shells, shell integration, SSH config,

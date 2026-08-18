@@ -656,7 +656,9 @@ const FAMILIES: &[(&str, &str)] = &[
         "gemini-acp",
         "an agent reached over the Agent Client Protocol",
     ),
-    ("ollama", "an OpenAI-compatible model endpoint"),
+    // An address, not a product: built-in endpoints are `local-<port>` because four
+    // products document `:8080` between them and Tervin has observed none of them.
+    ("local-11434", "an OpenAI-compatible model endpoint"),
 ];
 
 #[test]

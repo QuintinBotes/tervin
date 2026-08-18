@@ -19,9 +19,37 @@
 use crate::acp::{known_acp_agents, AcpRuntime};
 use crate::claude::ClaudeCodeRuntime;
 use crate::local::{known_local_endpoints, LocalModelRuntime};
+use crate::profile::SavedEndpoint;
 use crate::runtime::{AgentRuntime, Discovery, PermissionArbiter};
+use futures_util::future::BoxFuture;
+use futures_util::stream::{self, StreamExt};
 use std::sync::Arc;
 use tervin_core::{Capabilities, Tier};
+
+/// How many discovery probes may be in flight at once.
+///
+/// Bounded rather than an unbounded join, because a probe is not always a socket: the
+/// binary-backed adapters run `<agent> --version`, so joining the whole registry forks
+/// one child per registered runtime at the same instant, and the registry's length
+/// belongs to the user — every saved endpoint and every configured ACP agent adds to
+/// it.
+///
+/// Sixteen, because fourteen adapters ship: Claude Code, Codex, the three
+/// [`known_acp_agents`] and the nine [`known_local_endpoints`]. The bound has to be at
+/// or above that number or a stock machine's probes do not go out in one wave — the
+/// ones past it wait for a free slot, and if any adapter ahead of them is holding a
+/// socket that accepts and never answers, they wait a whole `local::PROBE_TIMEOUT` —
+/// 1500ms — for it. That is precisely the serial cost this bound exists to remove,
+/// reintroduced at the end of the list. It was twelve against nine shipped, and stayed
+/// twelve when the endpoint list itself grew to nine, which left
+/// `local-5000` — the one address most likely to be slow rather than instantly refused,
+/// because AirPlay Receiver holds it on a stock Mac — first in the queue.
+/// `the_shipped_registry_fits_in_one_wave_of_probes` fails the build the next time that
+/// happens rather than leaving it to be measured.
+///
+/// Past the shipped total it is the ceiling on how many children a registry somebody
+/// has grown may have alive at once.
+const CONCURRENT_PROBES: usize = 16;
 
 /// A known agent that has no structured adapter.
 #[derive(Debug, Clone, Copy)]
@@ -127,19 +155,48 @@ impl RuntimeRegistry {
     /// Register a user-configured model endpoint.
     ///
     /// Any server speaking the OpenAI dialect, local or remote — the same argument as
-    /// [`Self::add_acp_agent`], applied to models rather than agents.
-    pub fn add_local_model(
-        &mut self,
-        runtime_id: impl Into<String>,
-        display_name: impl Into<String>,
-        base_url: impl Into<String>,
-        api_key: Option<String>,
-    ) {
-        let runtime_id = runtime_id.into();
-        self.runtimes.retain(|r| r.runtime_id() != runtime_id);
-        self.runtimes.push(Arc::new(
-            LocalModelRuntime::custom(runtime_id, display_name, base_url).with_api_key(api_key),
-        ));
+    /// [`Self::add_acp_agent`], applied to models rather than agents. Replacing rather
+    /// than appending, so an id registered twice does not leave a stale adapter
+    /// shadowing the new one, and so applying the same saved set twice is a no-op.
+    ///
+    /// `typed_key` is a value the user typed into the running app. It wins over the
+    /// variable for this session and is written nowhere; `api_key_env` is the name of a
+    /// variable, which is the only credential-shaped thing that reaches disk.
+    pub fn add_saved_endpoint(&mut self, endpoint: &SavedEndpoint, typed_key: Option<String>) {
+        self.runtimes.retain(|r| r.runtime_id() != endpoint.id);
+        let mut runtime = LocalModelRuntime::custom(
+            endpoint.id.clone(),
+            endpoint.name.clone(),
+            endpoint.base_url.clone(),
+        )
+        .with_api_key_from_env(endpoint.api_key_env.clone());
+        if typed_key.is_some() {
+            runtime = runtime.with_api_key(typed_key);
+        }
+        self.runtimes.push(Arc::new(runtime));
+    }
+
+    /// Register every endpoint saved in `agents.toml`.
+    ///
+    /// Called once at startup, after [`Self::new`] has put the built-in endpoints in
+    /// place, so a saved endpoint sharing an id with one Tervin ships replaces it
+    /// rather than sitting behind it — [`Self::add_saved_endpoint`] does that part, and
+    /// using it here is also what makes applying the same set twice a no-op.
+    ///
+    /// The key is resolved from Tervin's own environment here and lives only in the
+    /// adapter. What is on disk is the variable's name; see
+    /// [`SavedEndpoint::api_key_env`].
+    ///
+    /// The *name* goes to the adapter as well as the value, and that is the half this
+    /// used to drop: `std::env::var(name).ok()` threw the failure away, so an endpoint
+    /// whose variable is unset sent no key, got a 401, and reported a server Tervin
+    /// could not identify. See [`LocalModelRuntime::with_api_key_from_env`].
+    pub fn apply_saved_endpoints(&mut self, saved: &[SavedEndpoint]) {
+        for endpoint in saved {
+            // No typed key: nothing typed into a previous run survives it, which is the
+            // decision on record — Tervin stores names and reads values.
+            self.add_saved_endpoint(endpoint, None);
+        }
     }
 
     /// Register a user-configured ACP agent.
@@ -179,15 +236,44 @@ impl RuntimeRegistry {
 
     /// Everything Tervin can find on this machine, adapters first.
     pub async fn discover_all(&self) -> Vec<Discovery> {
-        let mut out = Vec::new();
-        for runtime in &self.runtimes {
-            out.push(runtime.discover().await);
-        }
-        for agent in GENERIC_AGENTS {
-            out.push(discover_generic(agent).await);
-        }
-        out
+        discover_snapshot(self.snapshot()).await
     }
+}
+
+/// Probe a set of adapters, then every generic agent, adapters first.
+///
+/// Takes the adapters by value rather than borrowing the registry, because the
+/// application layer cannot hold the registry lock across any of this: the same
+/// reason [`RuntimeRegistry::snapshot`] exists, and why this is one function both
+/// callers reach rather than a loop written twice.
+///
+/// `buffered`, not `buffer_unordered`: the rows are drawn in this order, so a probe
+/// that answers late must not reorder the list under somebody already reading it.
+pub async fn discover_snapshot(adapters: Vec<Arc<dyn AgentRuntime>>) -> Vec<Discovery> {
+    // Boxed rather than left as an anonymous future. The future of `discover()` on an
+    // `Arc<dyn AgentRuntime>` is inferred over one region, and `#[tauri::command]`
+    // needs the whole discovery future to hold for any lifetime; the two only agree
+    // once the type is erased here. Collected before the first await, so the closure
+    // never appears in this function's own state machine either.
+    let probes: Vec<BoxFuture<'static, Discovery>> = adapters
+        .into_iter()
+        .map(|runtime| -> BoxFuture<'static, Discovery> {
+            Box::pin(async move { runtime.discover().await })
+        })
+        .collect();
+    let mut out: Vec<Discovery> = stream::iter(probes)
+        .buffered(CONCURRENT_PROBES)
+        .collect()
+        .await;
+    // A second pass rather than one stream with the adapters, and it costs nothing:
+    // a generic agent's probe is a PATH lookup against an answer that is already
+    // cached by the time the first adapter has finished with it.
+    let generic: Vec<Discovery> = stream::iter(GENERIC_AGENTS.into_iter().map(discover_generic))
+        .buffered(CONCURRENT_PROBES)
+        .collect()
+        .await;
+    out.extend(generic);
+    out
 }
 
 /// Discover a generic agent by looking for its binary.
@@ -226,10 +312,12 @@ pub fn tier_for(runtime_id: &str) -> Tier {
     {
         return Tier::Structured;
     }
-    if known_local_endpoints()
-        .iter()
-        .any(|e| e.runtime_id == runtime_id)
-    {
+    // Shape, not a written-out list of built-ins: an endpoint a user added is the same kind
+    // of thing as one Tervin ships, and matching only the built-ins gave it
+    // `GenericTerminal` — a claim that it runs as a command in a pane, which no
+    // address does. `is_model_endpoint_id` excludes `-acp` itself, so the arm below
+    // still wins for an ACP agent whose name happens to start with "local".
+    if crate::local::is_model_endpoint_id(runtime_id) {
         return Tier::Conversational;
     }
     // Anything registered as an ACP agent is structured by construction, so the
@@ -243,6 +331,107 @@ pub fn tier_for(runtime_id: &str) -> Tier {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
+
+    /// Register `count` endpoints pointing at listeners that accept and then say
+    /// nothing, and time one whole discovery pass over the registry.
+    ///
+    /// Stalling rather than closed, because a closed port cannot tell a concurrent
+    /// pass from a serial one: a refusal comes back instantly either way, which is
+    /// exactly why this cost stayed invisible on a developer's machine.
+    async fn a_pass_over_stalled_endpoints(
+        count: usize,
+    ) -> (Duration, Vec<Discovery>, Vec<SavedEndpoint>) {
+        let mut listeners = Vec::new();
+        let mut endpoints = Vec::new();
+        for n in 0..count {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            listeners.push(tokio::spawn(async move {
+                // The accepted sockets are held rather than dropped: dropping one
+                // sends a FIN, and the probe then fails as fast as a refusal.
+                let mut open = Vec::new();
+                while let Ok((socket, _)) = listener.accept().await {
+                    open.push(socket);
+                }
+            }));
+            endpoints.push(SavedEndpoint {
+                id: format!("stalled-{n}-model"),
+                name: format!("Stalled {n}"),
+                base_url: format!("http://127.0.0.1:{port}/v1"),
+                api_key_env: None,
+            });
+        }
+
+        let mut registry = RuntimeRegistry::new(None);
+        registry.apply_saved_endpoints(&endpoints);
+
+        // Paid before the clock starts. The login-shell PATH probe is a one-time cost
+        // charged to whichever binary lookup happens to be first, and it is not what
+        // this measures.
+        tervin_core::binaries::prime_login_search_path();
+
+        let started = Instant::now();
+        let found = registry.discover_all().await;
+        let elapsed = started.elapsed();
+
+        for listener in listeners {
+            listener.abort();
+        }
+        (elapsed, found, endpoints)
+    }
+
+    /// Discovery is on the boot path — `App.tsx` calls `refreshAgents` at startup —
+    /// and both loops that answer it awaited one adapter before starting the next. A
+    /// closed port refuses instantly, so the common case was cheap and the cost stayed
+    /// out of sight; a port held by something that is not a model server is not cheap,
+    /// and several of the addresses worth probing collide with things people actually
+    /// run. Serially, the price of probing one more endpoint is one more timeout added
+    /// end to end, paid at every launch — which is a reason not to probe more of them.
+    ///
+    /// The unit is measured rather than written down: one stalled endpoint's pass
+    /// already contains this machine's fixed cost — the built-in endpoints, and
+    /// `--version` for whatever agents are installed here — so comparing against it
+    /// asks about the *shape* of the growth and needs no timeout constant in scope.
+    #[tokio::test]
+    async fn discovery_of_many_dead_endpoints_finishes_in_about_one_timeout_rather_than_all_of_them(
+    ) {
+        let (one, _, _) = a_pass_over_stalled_endpoints(1).await;
+        let (ten, found, endpoints) = a_pass_over_stalled_endpoints(10).await;
+
+        // Awaited one at a time, ten stalls cost the fixed part plus nine more
+        // timeouts, which is around seven times this. Three leaves room for a loaded
+        // machine without leaving room for a serial pass.
+        assert!(
+            ten < one * 3,
+            "one stalled endpoint took {one:?}, ten took {ten:?}: that is a queue of \
+             timeouts, not a pass over them"
+        );
+
+        // Present, and in registration order — which is what `buffered` buys over
+        // `buffer_unordered`. The rows are drawn in this order, so a probe that
+        // answers late must not move an entry under somebody reading the list.
+        let positions: Vec<usize> = endpoints
+            .iter()
+            .map(|e| {
+                found
+                    .iter()
+                    .position(|d| d.runtime_id == e.id)
+                    .unwrap_or_else(|| panic!("{} missing from discovery", e.id))
+            })
+            .collect();
+        assert_eq!(positions.len(), 10);
+        assert!(
+            positions.windows(2).all(|w| w[0] < w[1]),
+            "endpoints came back out of registration order: {positions:?}"
+        );
+
+        // Nothing answered at any of them, so no row may say otherwise.
+        for endpoint in &endpoints {
+            let row = found.iter().find(|d| d.runtime_id == endpoint.id).unwrap();
+            assert!(!row.available, "{} reported available", endpoint.id);
+        }
+    }
 
     #[tokio::test]
     async fn discovery_lists_adapters_and_generic_agents() {
@@ -277,6 +466,61 @@ mod tests {
         }
     }
 
+    /// The claim spec 11.5b made, re-checked against this machine rather than
+    /// assumed: the path a discovery row shows and the name a launch hands to
+    /// `Command::new` are one answer, per binary. They can agree only while both come
+    /// from `tervin_core::binaries`. A second `which` on either route puts a row in
+    /// Settings for a binary that will not start, or starts a different install from
+    /// the one the row names — and neither failure says anything when it happens.
+    #[tokio::test]
+    async fn an_agent_the_owner_named_is_found_by_the_same_resolution_a_launch_uses() {
+        // `claude` is not in `GENERIC_AGENTS` — it has an adapter — but it is half of
+        // the question this test answers, so it is checked through that adapter's own
+        // discovery rather than through a stand-in. The override is read the way the
+        // adapter reads it, so a pinned install is checked rather than skipped.
+        let claude_binary =
+            std::env::var("TERVIN_CLAUDE_BINARY").unwrap_or_else(|_| "claude".to_string());
+
+        let mut rows: Vec<(String, Discovery)> = Vec::new();
+        for agent in GENERIC_AGENTS {
+            rows.push((agent.binary.to_string(), discover_generic(agent).await));
+        }
+        rows.push((claude_binary, ClaudeCodeRuntime::new().discover().await));
+
+        for (binary, row) in rows {
+            let located = crate::path::locate(&binary);
+            let Some(found) = located.path() else {
+                // Absent here, or the login shell would not answer. A contributor
+                // without Codex installed must not see a red suite — but an absent
+                // binary still has something to prove, which is that nothing invents a
+                // path for it.
+                println!("skipped {binary}: {located:?}");
+                assert_eq!(
+                    row.path, None,
+                    "{binary} did not resolve, so no row may show a path for it"
+                );
+                continue;
+            };
+
+            let found = found.display().to_string();
+            let spawn = crate::path::spawn_name(&binary);
+            assert_eq!(
+                row.path.as_deref(),
+                Some(found.as_str()),
+                "{binary}: the discovery row shows a path the shared resolution did not produce"
+            );
+            assert_eq!(
+                spawn, found,
+                "{binary}: Settings names {found} and a launch would run {spawn}"
+            );
+            assert!(
+                std::path::Path::new(&spawn).is_absolute(),
+                "{binary}: a resolved binary is launched by absolute path, got {spawn}"
+            );
+            println!("checked {binary}: {spawn}");
+        }
+    }
+
     #[test]
     fn generic_agents_declare_no_structured_capabilities() {
         // The UI must withhold controls that cannot work, with a reason.
@@ -304,6 +548,53 @@ mod tests {
         assert_eq!(tier_for("some-new-agent-acp"), Tier::Structured);
         assert_eq!(tier_for("aider"), Tier::GenericTerminal);
         assert_eq!(tier_for("something-new"), Tier::GenericTerminal);
+    }
+
+    #[test]
+    fn a_model_endpoint_is_conversational_however_it_was_registered() {
+        // Built-in and user-added are the same kind of thing, and the tier is what
+        // the interface reads to decide which controls exist. A user's own endpoint
+        // answered `GenericTerminal` while this matched only the shipped four —
+        // Tier 3 is "a command in a pane", which is a claim no address can meet.
+        for endpoint in known_local_endpoints() {
+            assert_eq!(
+                tier_for(&endpoint.runtime_id),
+                Tier::Conversational,
+                "{}",
+                endpoint.runtime_id
+            );
+        }
+        assert_eq!(tier_for("my-server-model"), Tier::Conversational);
+        // And the collision the shape rule has to survive: an ACP agent called
+        // "Local helper" is a structured agent, not an endpoint.
+        assert_eq!(tier_for("local-helper-acp"), Tier::Structured);
+    }
+
+    #[test]
+    fn the_shipped_registry_fits_in_one_wave_of_probes() {
+        // `CONCURRENT_PROBES`'s reasoning is written against the shipped total, and
+        // the two came apart silently once already: the endpoint list went from four
+        // entries to nine while the bound stayed at twelve, so the last two adapters
+        // registered could not start until one of the first twelve had finished. The
+        // arithmetic is asserted here rather than left in a comment, because a comment
+        // claiming a number is the thing that was wrong.
+        let shipped = RuntimeRegistry::new(None).adapters().len();
+        assert!(
+            shipped <= CONCURRENT_PROBES,
+            "{shipped} adapters ship and at most {CONCURRENT_PROBES} probe at once, so \
+             the last {} wait for a free slot on every launch — one whole PROBE_TIMEOUT \
+             each if anything ahead of them is holding a socket silently, which is the \
+             queue this bound exists to prevent",
+            shipped - CONCURRENT_PROBES
+        );
+        // And the other half of a bound that means anything: it is not so far above the
+        // shipped total that it has stopped bounding. A stock registry is what the
+        // ceiling is measured against, so a bound at twice it would be no ceiling.
+        assert!(
+            CONCURRENT_PROBES <= shipped * 2,
+            "a bound of {CONCURRENT_PROBES} against {shipped} shipped adapters is not \
+             bounding anything"
+        );
     }
 
     #[tokio::test]

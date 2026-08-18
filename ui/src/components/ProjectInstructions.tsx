@@ -54,13 +54,19 @@ const MCP_LABEL: Record<api.McpConfigKind, string> = {
  */
 const KIND_COLUMN = 168;
 
-/** The runtimes worth offering, with the local model standing in for the family. */
+/**
+ * The runtimes worth offering, with the local model standing in for the family.
+ *
+ * `local-11434` rather than a product: a built-in endpoint's id is now its address,
+ * and any member of the family — a built-in or one the user added — gives the same
+ * answer, so which one stands here decides nothing but what the option's `value` is.
+ */
 const RUNTIMES: { id: string; label: string }[] = [
   { id: "claude-code", label: "Claude Code" },
   { id: "codex", label: "Codex" },
   { id: "gemini", label: "Gemini CLI" },
   { id: "cursor-agent", label: "Cursor" },
-  { id: "ollama", label: "A local model" },
+  { id: "local-11434", label: "A local model" },
 ];
 
 export function ProjectInstructions() {
@@ -340,15 +346,39 @@ export function readershipFor(
       return kind === "copilot_instructions"
         ? native("Copilot reads .github/copilot-instructions.md")
         : ignored;
-    case "lmstudio":
-    case "ollama":
-    case "vllm":
-    case "llamacpp":
-      // Conversational endpoints: they receive a prompt and nothing else.
-      return { readership: "injectable" };
     default:
-      return { readership: "unknown" };
+      // Conversational endpoints: they receive a prompt and nothing else, so every
+      // file is Tervin's to pass or withhold. This was four product names, which
+      // meant an endpoint the user added themselves answered "unknown" — and
+      // "unknown" suppresses injection, so it was the one endpoint Tervin passed
+      // nothing to.
+      return isModelEndpointId(runtimeId)
+        ? { readership: "injectable" }
+        : { readership: "unknown" };
   }
+}
+
+/**
+ * Whether a runtime id names a model endpoint rather than an agent.
+ *
+ * Mirrors `agent_runtime::local::is_model_endpoint_id`. Both shapes are minted by
+ * Tervin: `local-<port>` for a built-in endpoint, `<slug>-model` for one added under
+ * Settings. `-acp` loses first — "Local helper" is registered as `local-helper-acp`,
+ * and it is a structured agent that may already read the file being considered.
+ *
+ * `readership-matrix.json` carries both shapes and the colliding `-acp` id, so this
+ * copy and the Rust one cannot disagree without a test failing.
+ *
+ * It does not cover an id somebody typed into `agents.toml` themselves — `studio` is
+ * neither shape — and that runtime therefore reads as "unknown" here. The Rust doc on
+ * `is_model_endpoint_id` records why that is left alone: it is an understatement rather
+ * than a wrong claim, nothing in Tervin injects a file on the strength of it, and
+ * correcting it means this function takes another argument and the fixture is
+ * regenerated.
+ */
+function isModelEndpointId(runtimeId: string): boolean {
+  if (runtimeId.endsWith("-acp")) return false;
+  return runtimeId.startsWith("local-") || runtimeId.endsWith("-model");
 }
 
 function scopeLabel(scope: api.InstructionScope): string {

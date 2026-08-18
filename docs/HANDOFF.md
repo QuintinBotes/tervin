@@ -20,9 +20,12 @@ was deliberate and remains the default.
 
 The work is a roadmap of specs in `docs/v1/ORDER.json`, run in the order that file
 gives rather than by filename — `22-token-baseline.md` ran 2nd, `20-design-pass.md`
-ran 21st. **All twenty-six have run.** The last two were
-`docs/v1/specs/13-security-sweep.md` (25th, `33d0dd4`) and
-`docs/v1/specs/25-install-routes.md` (26th). `docs/v1/` stays in the repository
+ran 21st. **All twenty-seven have run.** The last three were
+`docs/v1/specs/13-security-sweep.md` (25th, `33d0dd4`),
+`docs/v1/specs/25-install-routes.md` (26th) and
+`docs/v1/specs/27-local-runtimes.md` (27th, added to the roadmap after the first
+twenty-six, when the owner asked why only four local endpoints were being looked for).
+`docs/v1/` stays in the repository
 anyway: a specification is the argument for the code that came out of it, and the
 arguments are what a reader needs when deciding whether a constraint is still worth
 keeping. `docs/v1/RESUME.md` is the mid-run note the harness kept, written before

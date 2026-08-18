@@ -50,7 +50,7 @@ import {
 } from "./lib/store";
 import { applyChrome, findChrome } from "./design/themes";
 import { disclosureRailLabel, disclosureRailTitle } from "./lib/disclosure";
-import { threadStatus } from "./lib/threadstate";
+import { threadStatus, tierLabel, tierRung } from "./lib/threadstate";
 import { lineFromEvent } from "./lib/logfeed";
 import { listPanes, serialise as serialisePaneTree } from "./lib/panes";
 import {
@@ -1875,7 +1875,15 @@ function TopBar({
               <span className="label grow">Agent profile</span>
               {profileChord && <kbd>{profileChord}</kbd>}
             </div>
-            {(s.agents?.profiles ?? []).map((p) => (
+            {(s.agents?.profiles ?? []).map((p) => {
+              // What the profile *is*, from the adapter it names rather than from the
+              // shape of its own fields. An endpoint profile has no binary and no
+              // environment, so the line below was blank for it and the row was a bare
+              // name sitting between two agents that can edit files. Absent when the
+              // profile names a runtime the registry has not got, which is a real state
+              // and reads as no claim rather than as a wrong one.
+              const tier = s.agents?.tiers?.[p.runtime_id];
+              return (
               <button
                 key={p.id}
                 className="list-row"
@@ -1891,14 +1899,26 @@ function TopBar({
                     {p.name}
                   </span>
                   <span className="mono meta truncate">
+                    {/* The address, for a profile that launches nothing: it is the only
+                        thing an endpoint has to say which server a Thread would reach,
+                        and two endpoints are otherwise told apart by their names alone. */}
                     {Object.entries(p.env)
                       .map(([k, v]) => `${k}=${v}`)
-                      .join(" ") || p.binary}
+                      .join(" ") ||
+                      p.binary ||
+                      p.endpoint ||
+                      ""}
                   </span>
                 </span>
+                {tier && (
+                  <span className="chip" title={tierLabel(tier)}>
+                    {tierRung(tier)}
+                  </span>
+                )}
                 {p.id === s.activeProfileId && <span className="tone-teal">✓</span>}
               </button>
-            ))}
+              );
+            })}
             <div className="row" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
               <span className="meta grow">New Threads use this profile</span>
               <button

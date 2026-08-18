@@ -376,8 +376,15 @@ describe("Reattaching after a supervisor went away", () => {
       expect(useWorkspace.getState().panes[PANE]?.supervisorLost).toBeUndefined(),
     );
     expect(document.querySelector('[data-testid="supervisor-lost"]')).toBeNull();
-    await waitFor(() => expect(document.body.textContent).toContain(REPLAYED_BY_DAEMON));
-    expect(document.body.textContent).toContain("still running");
+    // Waited on in the order the pane writes them, which is the reverse of the order
+    // they read in. `onOutput` carries the replayed bytes and `onReplayed` writes the
+    // banner after them, and both land in one xterm whose renderer flushes on its own
+    // schedule — so waiting for the bytes and then asserting the banner is asserting a
+    // write that may not have been flushed yet. It failed exactly that way once on a
+    // loaded machine and never on its own. Waiting for the *last* thing written is what
+    // makes the earlier one a fact rather than a hope.
+    await waitFor(() => expect(document.body.textContent).toContain("still running"));
+    expect(document.body.textContent).toContain(REPLAYED_BY_DAEMON);
   });
 
   it("marks_where_a_replay_of_output_already_on_screen_begins", async () => {

@@ -399,9 +399,10 @@ const KINDS = eventKinds();
  * below it are names no user can ever see — `"Test ACP agent"` is not something the
  * Deck has to fit.
  */
-function agentNames(): string[] {
+function agentNames(): { names: string[]; ids: string[] } {
   const dir = join(REPO, "crates", "agent-runtime", "src");
   const names = new Set<string>();
+  const ids = new Set<string>();
 
   const walk = (at: string): void => {
     for (const entry of readdirSync(at, { withFileTypes: true })) {
@@ -413,10 +414,11 @@ function agentNames(): string[] {
       if (!entry.name.endsWith(".rs")) continue;
       const rust = readFileSync(path, "utf8");
       const shipped = rust.split("#[cfg(test)]")[0]!;
-      for (const [, name] of shipped.matchAll(
-        /\b(?:display_name|runtime_id)\s*:\s*"([^"]+)"/g,
+      for (const [, field, name] of shipped.matchAll(
+        /\b(display_name|runtime_id)\s*:\s*"([^"]+)"/g,
       )) {
         names.add(name!);
+        if (field === "runtime_id") ids.add(name!);
       }
     }
   };
@@ -425,10 +427,16 @@ function agentNames(): string[] {
   // A vocabulary this small would be a regex that had quietly stopped matching. The
   // floor is the four adapters plus the five generic agents, well under the real count.
   expect(names.size, "no agent names were found in crates/agent-runtime").toBeGreaterThan(12);
-  return [...names];
+  // Which field a literal came from is kept rather than inferred back out of the
+  // spelling. It was inferred, with `/^[a-z0-9-]+$/` standing in for "this is an id",
+  // and `display_name: "text-generation-webui"` walked straight through it: a product
+  // name in the actor column's measurement, where only a runtime id can ever appear.
+  // The reader is the parser, so it can just say which field it read.
+  expect(ids.size, "no runtime ids were found in crates/agent-runtime").toBeGreaterThan(8);
+  return { names: [...names], ids: [...ids] };
 }
 
-const AGENT_NAMES = agentNames();
+const { names: AGENT_NAMES, ids: AGENT_RUNTIME_IDS } = agentNames();
 
 /* ------------------------------------------------------------- the columns */
 
@@ -1216,9 +1224,11 @@ describe("the audit log's columns", () => {
     // is why this column was wrong at 80: a shipped adapter's own id did not fit. It is
     // also whatever id a user gave an agent they registered, so this is a floor under
     // the shipped vocabulary rather than a guarantee, and the column truncates.
-    const ids = AGENT_NAMES.filter((n) => /^[a-z0-9-]+$/.test(n));
-    expect(ids.length, "no runtime ids were found to measure").toBeGreaterThan(8);
-    const longest = widest(SANS, [...ids, "tervin", "user"], META);
+    //
+    // The ids, and not every literal that is spelled like one: `text-generation-webui`
+    // is a `display_name` whose runtime id is `local-5000`, and it can no more reach
+    // this column than "Claude Code" can.
+    const longest = widest(SANS, [...AGENT_RUNTIME_IDS, "tervin", "user"], META);
     expect(
       longest.px,
       `"${longest.text}" is ${longest.px.toFixed(2)}px at the metadata rung and the ` +

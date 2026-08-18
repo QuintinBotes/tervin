@@ -121,6 +121,7 @@ const SPECS_IN_THE_CHANGELOG: Record<string, RegExp | string> = {
     "the pass that wrote this section. A specification whose output is the changelog " +
     "cannot also be an entry in it.",
   "25-install-routes.md": /### `npx tervin` is not published/,
+  "27-local-runtimes.md": /### A model endpoint survives a relaunch/,
 };
 
 /**

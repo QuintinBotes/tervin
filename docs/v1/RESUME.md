@@ -54,9 +54,13 @@ history rather than status — `ORDER.json` and `HANDOFF.md` say what has run si
 ## First thing to do on resuming
 
 **Read [`../HANDOFF.md`](../HANDOFF.md) before this section**, because it is the document
-that is kept current and this one is not. What remains of the roadmap is the tail of
-`ORDER.json`: `specs/13-security-sweep.md` and `specs/25-install-routes.md`. That is why
-`docs/v1/` is still in the repository — it is the input to the work that is left.
+that is kept current and this one is not. The roadmap's tail is
+`specs/13-security-sweep.md`, `specs/25-install-routes.md` and
+`specs/27-local-runtimes.md`, the last of which was added after the others were written
+down; whether they have run is a question `HANDOFF.md` answers and this file deliberately
+does not. `docs/v1/` stays in the repository either way — a specification is the argument
+for the code that came out of it, and the argument is what a reader needs when deciding
+whether a constraint is still worth keeping.
 
 Then find out what state the tree is in. An agent killed mid-`Edit` has left a
 half-written file before — once as a raw NUL byte at offset 7700 of `FileExplorer.tsx`,

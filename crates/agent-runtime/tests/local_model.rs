@@ -10,7 +10,7 @@
 //! control the bytes: a helpful framework would tidy up exactly the awkward framing
 //! this needs to reproduce.
 
-use agent_runtime::local::LocalModelRuntime;
+use agent_runtime::local::{identify, known_local_endpoints, LocalModelRuntime};
 use agent_runtime::runtime::{AgentRuntime, LaunchConfig, LaunchedSession};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -539,4 +539,461 @@ async fn a_model_endpoint_has_nothing_to_approve_and_says_so() {
     // silent no-op.
     assert!(launched.session.set_permission_mode("plan").await.is_err());
     let _ = launched.session.shutdown().await;
+}
+
+// ------------------------------------------- naming a row by what answered
+
+/// A route the identification server admits to having: path, and the JSON it answers
+/// with. Anything not in the list is a 404, which is what a server that does not have
+/// a product's route actually says.
+type Route = (&'static str, String);
+
+/// A server that answers a fixed set of routes and records every path asked for.
+///
+/// Separate from [`endpoint`] rather than folded into it, because these tests are
+/// about *which* routes are requested and what they return, not about streaming: one
+/// handler doing both would have to branch on the difference on every line.
+struct ProbeServer {
+    port: u16,
+    /// Every request path, in order, so a test can assert on what was never asked.
+    paths: Arc<tokio::sync::Mutex<Vec<String>>>,
+    accepting: tokio::task::JoinHandle<()>,
+}
+
+impl ProbeServer {
+    async fn paths(&self) -> Vec<String> {
+        self.paths.lock().await.clone()
+    }
+
+    /// Stop listening and release the port, so another server can take it.
+    ///
+    /// Awaiting the aborted task is the point: it is what guarantees the listener has
+    /// been dropped before the next `probe_server` tries to bind the same number.
+    async fn stop(self) {
+        self.accepting.abort();
+        let _ = self.accepting.await;
+    }
+}
+
+/// Start a server on `port`, or on any free port when given 0.
+async fn probe_server(port: u16, routes: Vec<Route>) -> ProbeServer {
+    serve(bind_with_retry(port).await, routes)
+}
+
+/// Answer `routes` on a listener already bound.
+///
+/// Split from [`probe_server`] so a test that must use one particular port can decide
+/// for itself what to do when it cannot have it.
+fn serve(listener: TcpListener, routes: Vec<Route>) -> ProbeServer {
+    let port = listener.local_addr().unwrap().port();
+    let paths = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+
+    let accepting = {
+        let paths = paths.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let routes = routes.clone();
+                let paths = paths.clone();
+                tokio::spawn(async move {
+                    let mut raw = Vec::new();
+                    let mut buf = [0u8; 4096];
+                    // These are all GETs, so the request ends with its headers.
+                    while find(&raw, b"\r\n\r\n").is_none() {
+                        let Ok(n) = socket.read(&mut buf).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            return;
+                        }
+                        raw.extend_from_slice(&buf[..n]);
+                    }
+                    let head = String::from_utf8_lossy(&raw).to_string();
+                    let path = head
+                        .split_whitespace()
+                        .nth(1)
+                        .unwrap_or_default()
+                        .to_string();
+                    // Recorded before the reply is written, so a client that has its
+                    // response is a client whose request is already in the log.
+                    paths.lock().await.push(path.clone());
+
+                    let response = match routes.iter().find(|(route, _)| *route == path) {
+                        Some((_, body)) => format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                             Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        ),
+                        None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\
+                                 Connection: close\r\n\r\n"
+                            .to_string(),
+                    };
+                    let _ = socket.write_all(response.as_bytes()).await;
+                });
+            }
+        })
+    };
+
+    ProbeServer {
+        port,
+        paths,
+        accepting,
+    }
+}
+
+/// Bind, tolerating the moment after a previous server on the same port let go.
+async fn bind_with_retry(port: u16) -> TcpListener {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match TcpListener::bind(("127.0.0.1", port)).await {
+            Ok(listener) => return listener,
+            // A named port can still be held for a moment by the server that just
+            // let go of it, and that moment is not a test failure. An ephemeral port
+            // never reaches here, because the kernel picks a free one.
+            Err(_) if std::time::Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Err(e) => panic!("could not bind 127.0.0.1:{port}: {e}"),
+        }
+    }
+}
+
+/// Bind a port Tervin actually ships, or say plainly that it could not be had.
+///
+/// The shipped ports are real numbers on the developer's machine, and something with
+/// nothing to do with Tervin may hold one — `:5000` is AirPlay Receiver's here. That
+/// is not a defect in Tervin and must not be a red suite, but it must not be a silent
+/// green either: the caller prints why it stopped.
+///
+/// Two seconds rather than [`bind_with_retry`]'s five: this is not waiting out a
+/// listener that is being dropped, it is asking whether the port is free at all.
+async fn try_bind(port: u16) -> Option<TcpListener> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        match TcpListener::bind(("127.0.0.1", port)).await {
+            Ok(listener) => return Some(listener),
+            Err(_) if std::time::Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+fn models_body(ids: &[&str]) -> String {
+    serde_json::json!({
+        "object": "list",
+        "data": ids
+            .iter()
+            .map(|id| serde_json::json!({ "id": id, "object": "model" }))
+            .collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
+/// llama.cpp's own `GET /props`, cut down to the fields the identifier reads.
+///
+/// Field names are from `tools/server/README.md` in the llama.cpp repository, which
+/// documents `default_generation_settings`, `total_slots` and `build_info`.
+fn llamacpp_props() -> String {
+    serde_json::json!({
+        "default_generation_settings": { "n_ctx": 4096 },
+        "total_slots": 1,
+        "build_info": "b4321"
+    })
+    .to_string()
+}
+
+/// Every product this repository can name, whether by identifier or as a candidate.
+const PRODUCT_NAMES: &[&str] = &[
+    "llama.cpp",
+    "LM Studio",
+    "Ollama",
+    "vLLM",
+    "LocalAI",
+    "mlx-lm",
+    "Text Generation Inference",
+    "Jan",
+    "GPT4All",
+    "KoboldCpp",
+    "text-generation-webui",
+    "LiteLLM",
+];
+
+/// Everything a discovery row would put in front of a user, as one string.
+fn row_text(discovery: &agent_runtime::runtime::Discovery) -> String {
+    format!(
+        "{} {} {}",
+        discovery.display_name,
+        discovery.version.clone().unwrap_or_default(),
+        discovery.notes.join(" ")
+    )
+}
+
+#[tokio::test]
+async fn two_different_servers_on_one_port_produce_two_different_rows() {
+    // The collision the identification table exists for. llama.cpp's server,
+    // LocalAI, mlx-lm and Text Generation Inference all document :8080, so a row
+    // named from the port is a coin toss printed as a fact. Both halves of this run
+    // on the same port, in turn, so the port is held constant and only the answer
+    // differs.
+    let first = probe_server(
+        0,
+        vec![
+            ("/v1/models", models_body(&["qwen3-8b"])),
+            ("/props", llamacpp_props()),
+        ],
+    )
+    .await;
+    let port = first.port;
+    let base_url = format!("http://127.0.0.1:{port}/v1");
+
+    let identified = LocalModelRuntime::custom("test-local", "Configured label", &base_url)
+        .discover()
+        .await;
+    first.stop().await;
+
+    // Same address, different server: it speaks the OpenAI dialect and nothing else.
+    let second = probe_server(port, vec![("/v1/models", models_body(&["qwen3-8b"]))]).await;
+    let anonymous = LocalModelRuntime::custom("test-local", "Configured label", &base_url)
+        .discover()
+        .await;
+    second.stop().await;
+
+    assert_eq!(identified.display_name, "llama.cpp server");
+    assert!(
+        identified.notes.iter().any(|n| n.contains("/props")),
+        "the row should name the route that proved it: {:?}",
+        identified.notes
+    );
+    assert_ne!(
+        identified.display_name, anonymous.display_name,
+        "one port answered as two servers and produced one name"
+    );
+    assert_eq!(
+        anonymous.display_name,
+        format!("OpenAI-compatible endpoint on 127.0.0.1:{port}")
+    );
+}
+
+#[tokio::test]
+async fn an_unidentifiable_endpoint_is_named_by_address_and_not_by_a_product() {
+    let server = probe_server(0, vec![("/v1/models", models_body(&["some-model"]))]).await;
+    let port = server.port;
+    let base_url = format!("http://127.0.0.1:{port}/v1");
+
+    // Configured as llama.cpp, which is exactly the claim that has to lose: the
+    // label was typed, and nothing at this address confirmed it.
+    let discovery = LocalModelRuntime::custom("test-local", "llama.cpp server", &base_url)
+        .discover()
+        .await;
+    server.stop().await;
+
+    let row = row_text(&discovery);
+    for product in PRODUCT_NAMES {
+        assert!(
+            !row.contains(product),
+            "the row named {product} with nothing to name it from: {row}"
+        );
+    }
+    assert_eq!(
+        discovery.display_name,
+        format!("OpenAI-compatible endpoint on 127.0.0.1:{port}")
+    );
+    assert!(
+        discovery.available,
+        "it answered with a model, so it is present — just not named"
+    );
+}
+
+#[tokio::test]
+async fn identification_is_not_attempted_when_the_model_list_did_not_answer() {
+    // Nothing is sent to a port that has not already answered as an
+    // OpenAI-compatible endpoint. A 404 on `/v1/models` ends the exchange there.
+    let server = probe_server(0, Vec::new()).await;
+    let base_url = format!("http://127.0.0.1:{}/v1", server.port);
+
+    let discovery = LocalModelRuntime::custom("test-local", "Configured label", &base_url)
+        .discover()
+        .await;
+    let asked = server.paths().await;
+    server.stop().await;
+
+    assert_eq!(
+        asked,
+        vec!["/v1/models".to_string()],
+        "one question was asked and no more"
+    );
+    for identifier in agent_runtime::local::identify::identifiers() {
+        assert!(
+            !asked.iter().any(|path| path == identifier.route),
+            "{} was asked for {} after the model list refused: {asked:?}",
+            identifier.product,
+            identifier.route
+        );
+    }
+    assert!(!discovery.available);
+    // And with nothing observed, the configured label is all there is to show.
+    assert_eq!(discovery.display_name, "Configured label");
+}
+
+#[tokio::test]
+async fn a_port_with_more_than_one_documented_default_names_none_of_them_until_one_answers() {
+    // Not a port invented for the test: the entry Tervin ships for the contested
+    // address, probed at the address it ships, with the label it ships. Three
+    // products beyond llama.cpp's server document :8080, and the shipped label names
+    // one of them — so this is the shipped configuration's own worst case, and the
+    // label has to lose to the address when the server will not say which it is.
+    let Some(endpoint) = known_local_endpoints().into_iter().find(|e| {
+        identify::port_of(&e.base_url)
+            .map(|port| identify::ports_documented_by(port).len() > 1)
+            .unwrap_or(false)
+    }) else {
+        panic!(
+            "no probed address has more than one documented default. That collision \
+             is what identification exists for, so a table without one means this \
+             test is no longer checking anything."
+        );
+    };
+    let port = identify::port_of(&endpoint.base_url).expect("a port on the shipped entry");
+    let candidates = identify::ports_documented_by(port);
+
+    let Some(listener) = try_bind(port).await else {
+        eprintln!(
+            "skipped: 127.0.0.1:{port} is held by something else on this machine, so \
+             the shipped entry's own address could not be driven here"
+        );
+        return;
+    };
+    // Speaks the OpenAI dialect and nothing else: every identification route 404s,
+    // which is what a server with no product-specific API actually answers.
+    let server = serve(listener, vec![("/v1/models", models_body(&["qwen3-8b"]))]);
+
+    let discovery = LocalModelRuntime::new(endpoint.clone()).discover().await;
+    let asked = server.paths().await;
+    server.stop().await;
+
+    assert!(
+        discovery.available,
+        "it answered with a model, so it is present: {:?}",
+        discovery.notes
+    );
+    // It was asked, and only then gave up. A row that fell back to the address
+    // without trying would pass the assertions below and prove nothing.
+    for identifier in identify::identifiers() {
+        assert!(
+            asked.iter().any(|path| path == identifier.route),
+            "{} was never asked for {}, so the address is a shortcut and not a \
+             conclusion: {asked:?}",
+            identifier.product,
+            identifier.route
+        );
+    }
+
+    assert_eq!(
+        discovery.display_name,
+        format!("OpenAI-compatible endpoint on 127.0.0.1:{port}"),
+        "the row is named by the address it answered on"
+    );
+    assert_ne!(
+        discovery.display_name, endpoint.display_name,
+        "the configured label survived contact with a server that never confirmed it"
+    );
+    for candidate in candidates {
+        assert!(
+            !discovery.display_name.contains(candidate),
+            "the row named {candidate} on the strength of a port number"
+        );
+    }
+
+    // The candidates are still shown — withholding them would be the honesty rule
+    // pointed the wrong way — but as a list of who documents the port, under a
+    // sentence saying Tervin did not decide between them.
+    let candidate_note = discovery
+        .notes
+        .iter()
+        .find(|note| candidates.iter().all(|c| note.contains(c)))
+        .unwrap_or_else(|| {
+            panic!(
+                "no note carried the candidate list {candidates:?}: {:?}",
+                discovery.notes
+            )
+        });
+    assert!(
+        candidate_note.contains("did not establish"),
+        "the candidates are printed as an answer rather than as candidates: \
+         {candidate_note}"
+    );
+}
+
+#[tokio::test]
+async fn an_unidentified_answer_on_a_port_macos_already_owns_says_it_is_probably_not_a_model() {
+    // :5000 is text-generation-webui's documented default and AirPlay Receiver's on a
+    // stock macOS, where it is on and answering with nothing installed. A row that
+    // offered only the model server there sends the reader after a process they never
+    // started, and the address is the shipped one, so this is not a corner case a user
+    // has to opt into.
+    //
+    // The server stood up here has no routes at all, so `/v1/models` 404s: an answer
+    // that establishes nothing, which is the shape of AirPlay's own 403. Real HTTP on
+    // the real port, not a mock of the probe.
+    let endpoint = known_local_endpoints()
+        .into_iter()
+        .find(|e| identify::port_of(&e.base_url) == Some(5000))
+        .expect(":5000 is one of the probed addresses");
+
+    let Some(listener) = try_bind(5000).await else {
+        eprintln!(
+            "skipped: 127.0.0.1:5000 is held by something this test cannot stand in \
+             for, so the shipped entry's own address could not be driven here"
+        );
+        return;
+    };
+    let server = serve(listener, Vec::new());
+
+    let discovery = LocalModelRuntime::new(endpoint.clone()).discover().await;
+    server.stop().await;
+
+    assert!(
+        !discovery.available,
+        "nothing answered as a model, so nothing is present to use: {:?}",
+        discovery.notes
+    );
+    assert!(
+        discovery
+            .notes
+            .iter()
+            .any(|n| n.starts_with("Could not establish what is at")),
+        "an answer that identified nothing is not an absence and must not read as \
+         one: {:?}",
+        discovery.notes
+    );
+    assert!(
+        discovery
+            .notes
+            .iter()
+            .any(|n| n.contains("AirPlay Receiver")),
+        "something answered on :5000 without saying what it is, and the row never \
+         mentioned what macOS keeps that port for: {:?}",
+        discovery.notes
+    );
+    assert!(
+        discovery
+            .notes
+            .iter()
+            .any(|n| n.contains("more likely to be that than a model server")),
+        "the caveat has to say which way it leans, or it is trivia: {:?}",
+        discovery.notes
+    );
+    // And it does not answer an unexplained reply by telling the reader to start the
+    // model server. That is the guess the caveat exists instead of.
+    let row = discovery.notes.join(" ");
+    assert!(
+        !row.contains(&endpoint.install_hint),
+        "the row offered {:?} for an address where something else answered: {row}",
+        endpoint.install_hint
+    );
 }

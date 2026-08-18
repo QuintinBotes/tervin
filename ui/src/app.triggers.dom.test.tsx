@@ -37,6 +37,7 @@ function backend(): void {
     profiles: [],
     default_profile: null,
     launch_options: {},
+    tiers: {},
     profiles_path: "~/Library/Application Support/tervin/agents.toml",
     mcp_path: "~/Library/Application Support/tervin/mcp.json",
   });

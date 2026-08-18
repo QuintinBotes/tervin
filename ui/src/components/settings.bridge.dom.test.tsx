@@ -353,6 +353,7 @@ describe("the adapters and what they carry", () => {
         profiles: [],
         default_profile: null,
         launch_options: {},
+        tiers: {},
         profiles_path: "/Users/dev/.config/tervin/agents.toml",
         mcp_path: "/Users/dev/.config/tervin/mcp.json",
       },

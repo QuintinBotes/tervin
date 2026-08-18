@@ -143,10 +143,14 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Three, and the shortness is the point. Two of them are the ones spec 19.5's survey
-/// named; the third — a pane resolved to run `ssh` — is the same reachability the probe
-/// has, at the moment somebody actually connects, and leaving it out would have made the
-/// enumeration's name untrue.
+/// Four, and the shortness is the point. Two of them are the ones spec 19.5's survey
+/// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
+/// moment somebody actually connects, and leaving it out would have made the
+/// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
+/// asks an endpoint that has *already* answered `/v1/models` one more question, so that
+/// a discovery row can be named after what replied rather than after the port. It is a
+/// separate entry rather than a footnote on the row above because this list is keyed on
+/// file and construct, and because what it sends and what it withholds are its own.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/mod.rs",
@@ -159,7 +163,22 @@ const OUTBOUND: &[Site] = &[
         carries: "on `POST /v1/chat/completions`, the conversation: each turn is the \
                   prompt the user typed with the text of the `Attachment`s they chose, \
                   and nothing else. On `GET /v1/models`, which runs at discovery and so \
-                  outside any turn, no body at all.",
+                  outside any turn, no body at all — including when the port turns out \
+                  to be held by something that is not a model server, which on a stock \
+                  Mac `:5000` is.",
+    },
+    Site {
+        path: "crates/agent-runtime/src/local/identify.rs",
+        constructs: &["reqwest"],
+        reaches: "the same host and port as the entry above, on a product's own route \
+                  (`/api/version`, `/api/v1/models`, `/props`, `/info`) rather than \
+                  under `/v1`. No route is tried until that endpoint's `GET /v1/models` \
+                  has answered, and the search stops at the first route that replies, so \
+                  an address that refused or errored is asked nothing further.",
+        carries: "nothing. Each is a bare `GET`: no body, and deliberately no bearer \
+                  token — the key was configured for the model API, not for a route \
+                  whose semantics Tervin does not know. Like the model list it runs at \
+                  discovery, outside any turn.",
     },
     Site {
         path: "crates/session-manager/src/probe.rs",
@@ -717,19 +736,26 @@ async fn recorder(model: &str) -> Recorder {
     }
 }
 
-/// Wait until the endpoint has been asked `count` times, or give up saying so.
-async fn wait_for(recorder: &Recorder, count: usize) -> Vec<String> {
+/// Wait until the endpoint has been asked something with a body, or give up saying so.
+///
+/// This used to wait for a count, and the count was two: one `GET /v1/models`, then the
+/// turn. That stopped being the sequence when identification landed — discovery now asks
+/// a product's own route as well, once per identifier, and how many identifiers there are
+/// belongs to `identify.rs` rather than to this test. Waiting for the first `POST` is the
+/// same wait without a number in it, and it leaves the assertions free to hold the shape
+/// of everything before it rather than its length.
+async fn wait_for_turn(recorder: &Recorder) -> Vec<String> {
     // Generous: this is a loopback socket and a local process, so the only thing this
     // bound is protecting against is a hang, not slowness.
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let seen = recorder.requests.lock().await.clone();
-        if seen.len() >= count {
+        if seen.iter().any(|request| request.starts_with("POST ")) {
             return seen;
         }
         if Instant::now() > deadline {
             panic!(
-                "the endpoint was asked {} times, expected {count}",
+                "the endpoint was asked {} times and none of them was the turn: {seen:#?}",
                 seen.len()
             );
         }
@@ -764,7 +790,12 @@ async fn no_outbound_call_carries_scrollback_files_or_environment() {
     let prompt = "what does this do?";
 
     let endpoint = recorder("test-model").await;
-    let runtime = LocalModelRuntime::custom("test-local", "Test model", &endpoint.base_url);
+    // A key, because SECURITY.md now claims identification withholds one and a runtime
+    // configured without a key could not tell a deliberate omission from having nothing
+    // to send. The value is this test's own, so finding it on the wire is unambiguous.
+    let key = "TOKEN-FOR-THE-MODEL-API-only";
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", &endpoint.base_url)
+        .with_api_key(Some(key.to_string()));
 
     // Discovery first, because that is the call spec 19.5's original wording could not
     // account for: it runs at startup, outside any turn.
@@ -773,9 +804,9 @@ async fn no_outbound_call_carries_scrollback_files_or_environment() {
 
     let mut config = LaunchConfig::new(ThreadId::new(), dir.path().to_string_lossy().to_string())
         .with_prompt(prompt);
-    // Named explicitly so the request sequence is exactly one GET then one POST: with
-    // no model, `launch` asks for the list again and the assertions below would be
-    // indexing into a different conversation.
+    // Named explicitly so the turn is the only `POST` and the only request with a body:
+    // with no model, `launch` asks for the list again and the assertions below would be
+    // reading a different conversation.
     config.model = Some("test-model".to_string());
     config.attachments = vec![
         Attachment::File {
@@ -787,19 +818,57 @@ async fn no_outbound_call_carries_scrollback_files_or_environment() {
     ];
     let _launched = runtime.launch(config).await.expect("launch failed");
 
-    let seen = wait_for(&endpoint, 2).await;
-    let models = &seen[0];
-    let turn = &seen[1];
+    let seen = wait_for_turn(&endpoint).await;
+    let at = seen
+        .iter()
+        .position(|request| request.starts_with("POST "))
+        .expect("wait_for_turn returned without a POST in the list");
+    let (discovery_calls, turns) = seen.split_at(at);
+    let turn = &turns[0];
+    assert_eq!(
+        turns.len(),
+        1,
+        "the turn was sent more than once, so the assertions below are about one of \
+         several conversations: {turns:#?}"
+    );
 
-    // --- the discovery call: no body at all.
+    // --- the discovery calls: the model list, then identification, and no body on any
+    // of them. The count is not asserted because it belongs to `identify.rs`; the shape
+    // is, because the shape is what SECURITY.md's row promises.
+    let models = discovery_calls
+        .first()
+        .unwrap_or_else(|| panic!("nothing was asked before the turn: {seen:#?}"));
     assert!(
         models.starts_with("GET /v1/models"),
         "the first request was not the model list: {models}"
     );
-    let models_body = models.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+    for request in discovery_calls {
+        assert!(
+            request.starts_with("GET "),
+            "discovery sent something other than a GET, and it runs before any turn: \
+             {request}"
+        );
+        let body = request.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+        assert!(
+            body.is_empty(),
+            "a discovery request sent a body, and it runs before any turn: {body:?}"
+        );
+    }
+
+    // --- and identification spends no credential. The key is the user's, configured for
+    // the model API; a route whose semantics Tervin does not know is not a place to send
+    // it, and SECURITY.md says so where somebody deciding whether to configure a remote
+    // endpoint will read it.
+    for request in discovery_calls.iter().skip(1) {
+        assert!(
+            !request.contains(key),
+            "an identification request carried the endpoint's key: {request}"
+        );
+    }
     assert!(
-        models_body.is_empty(),
-        "discovery sent a body, and it runs before any turn: {models_body:?}"
+        discovery_calls.len() > 1,
+        "nothing was asked after the model list, so the assertion that identification \
+         withholds the key was made about no requests at all: {seen:#?}"
     );
 
     // --- the turn: exactly the prompt and the attachments, byte for byte.

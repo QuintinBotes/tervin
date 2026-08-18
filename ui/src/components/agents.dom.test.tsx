@@ -249,6 +249,7 @@ function seed(): void {
           modes: [{ id: "default", label: "Default" }],
         },
       },
+      tiers: {},
       profiles_path: "/Users/dev/.config/tervin/agents.toml",
       mcp_path: "/Users/dev/.config/tervin/mcp.json",
     } as unknown as api.AgentsOverview,

@@ -660,6 +660,7 @@ describe("the composer's launch pickers", () => {
         ],
         default_profile: "p1",
         launch_options: { "claude-code": { models, efforts, modes } },
+        tiers: {},
         profiles_path: "~/.config/tervin/agents.toml",
         mcp_path: "~/.config/tervin/mcp.json",
       },
@@ -1892,6 +1893,7 @@ describe("agent profiles in Settings", () => {
       profiles,
       default_profile: profiles[0]?.id ?? null,
       launch_options: {},
+      tiers: {},
       profiles_path: "~/.config/tervin/agents.toml",
       mcp_path: "~/.config/tervin/mcp.json",
     };
@@ -1924,16 +1926,24 @@ describe("agent profiles in Settings", () => {
     expect(container.textContent).not.toContain("ANTHROPIC_API_KEY=sk");
   });
 
-  it("says the model endpoint form keeps neither the address nor the key", () => {
-    // The field is `type="password"`, and a password field implies somewhere the
-    // password is kept. There is nowhere: the endpoint is registered in the running
-    // app and no profile is written, so a restart loses it. Without this sentence the
-    // form reads as saved configuration, and the first time someone reopens Tervin to
-    // find their endpoint gone the honest reading is that Tervin lost it.
+  it("says the endpoint's address is written down and asks for a variable, not a key", () => {
+    // The form used to say the opposite, truthfully: nothing was persisted, so both
+    // fields had to be typed again after a restart. Now the address is written to
+    // agents.toml and the key field collects the *name* of an environment variable,
+    // so the copy has to make both of those explicit — a form that says "your key is
+    // saved here" would be claiming a secret store Tervin deliberately does not have.
     const { container } = agentsSection([keyed({ secrets_from_env: [] })]);
 
-    expect(container.textContent).toContain("held for this session only");
-    expect(container.textContent).toContain("entered again after a restart");
+    expect(container.textContent).toContain("written to agents.toml");
+    expect(container.textContent).toContain("still here after a restart");
+    expect(container.textContent).toContain("the name of an environment variable, not a");
+    expect(container.textContent).toContain("never written to disk");
+    // The masked field is the claim in widget form: it says a secret is being taken
+    // in and kept. Nothing typed into this form is a credential any more.
+    expect(container.querySelector('input[type="password"]')).toBeNull();
+    expect(
+      container.querySelector<HTMLInputElement>('input[placeholder="OPENAI_API_KEY"]'),
+    ).not.toBeNull();
   });
 
   it("says nothing about the environment for profiles that name no secret", () => {

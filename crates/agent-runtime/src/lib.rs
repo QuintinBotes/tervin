@@ -14,8 +14,9 @@
 //!   read them.
 //! - [`handoff`] — the Context Bundle, which moves work between agents by turning
 //!   the provider-neutral event stream into a briefing another agent can read.
-//! - [`local`] — OpenAI-compatible model endpoints (LM Studio, Ollama, vLLM,
-//!   llama.cpp). Conversational, not agentic: they answer and cannot act.
+//! - [`local`] — OpenAI-compatible model endpoints, whether one of the loopback
+//!   addresses local servers document as defaults or an address the user typed.
+//!   Conversational, not agentic: they answer and cannot act.
 //! - [`mcp`] — MCP servers Tervin supplies to ACP agents, which have no config of
 //!   their own to read.
 //! - [`path`] — the one PATH resolution, shared by every lookup and every spawn.
@@ -64,7 +65,7 @@ pub use instructions::{
 pub use local::{known_local_endpoints, LocalEndpoint, LocalModelRuntime};
 pub use mcp::{McpConfig, McpServer};
 pub use path::{resolve_in, Located};
-pub use profile::{AgentProfile, ImportCandidate, ProfileConfig};
+pub use profile::{AgentProfile, ImportCandidate, ProfileConfig, SavedEndpoint};
 pub use registry::{RuntimeRegistry, GENERIC_AGENTS};
 pub use runtime::{
     AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,

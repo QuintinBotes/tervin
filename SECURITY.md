@@ -140,8 +140,8 @@ it reaches and what it carries, keyed on file *and* construct so a new kind of c
 an already-listed module fails too
 (`every_outbound_network_call_site_is_named_and_justified`, with
 `the_security_document_enumerates_exactly_the_call_sites_this_test_declares` holding the
-table below to that same list, so a fourth call site cannot land while this page still
-says three). And it asserts the payload against the real thing:
+table below to that same list, so a new call site cannot land while this page still
+states the old count). And it asserts the payload against the real thing:
 a hand-written HTTP server records the exact bytes of a turn, and the body must equal
 the prompt plus the text of the attachments, byte for byte, with the process's `PATH`,
 its `HOME`, and the contents of a file that was not attached all absent from the whole
@@ -149,11 +149,12 @@ request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Three, as of this writing, and the test above fails when a fourth appears.
+Four, as of this writing, and the test above fails when a fifth appears.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
-| `agent-runtime/src/local/mod.rs` | The base URL of an OpenAI-compatible endpoint you configured. The four Tervin looks for by default are all `127.0.0.1`, so on an unmodified install this leaves nothing; a remote address is one you typed. | On `POST /v1/chat/completions`, the conversation: your prompt and the text of your attachments. On `GET /v1/models`, which runs at discovery and therefore **outside any turn**, no body at all. |
+| `agent-runtime/src/local/mod.rs` | The base URL of an OpenAI-compatible endpoint you configured. The addresses Tervin probes without being asked are all `127.0.0.1`, so on an unmodified install this leaves nothing; a remote address is one you typed. How many of them there are is not stated here, because the list grows as more local servers are supported — `known_local_endpoints` in that file is the one place it is written down. | On `POST /v1/chat/completions`, the conversation: your prompt and the text of your attachments. On `GET /v1/models`, which runs at discovery and therefore **outside any turn**, no body at all. A probed port may be held by something that is not a model server — on a stock Mac, AirPlay answers `:5000` — and what such a program receives from Tervin is that one bodiless `GET` and nothing further. |
+| `agent-runtime/src/local/identify.rs` | The same host and port as the row above, on a product's own route — `/api/version`, `/api/v1/models`, `/props`, `/info` — rather than under `/v1`, which is the shared dialect and so cannot tell two servers apart. Nothing is asked of an address until its `GET /v1/models` has already answered, so a port that refused, timed out or replied with an error is never sent one of these. | Nothing. Each is a bare `GET` with no body, and deliberately without the bearer token: the key was configured for the model API, not for a route whose semantics Tervin does not know. It runs at discovery, outside any turn, and stops at the first reply that carries the key naming its product. |
 | `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call — it asks a multiplexing master you already started, over that master's local control socket. |
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
 

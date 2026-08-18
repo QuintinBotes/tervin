@@ -273,7 +273,14 @@ pub fn readership(kind: InstructionKind, runtime_id: &str) -> Readership {
 
         // Local model endpoints are conversational: they receive a prompt and
         // nothing else, so every instruction file is Tervin's to pass or withhold.
-        "lmstudio" | "ollama" | "vllm" | "llamacpp" => Readership::Injectable,
+        //
+        // Keyed on the id's shape rather than on four product names, which was a
+        // list that could only ever describe endpoints Tervin ships: an endpoint a
+        // user added answered `Unknown` here, and `Unknown` suppresses injection —
+        // so the one endpoint whose owner had configured it by hand was the one
+        // Tervin would pass nothing to. `is_model_endpoint_id` is deliberate about
+        // `-acp`, which is what keeps a structured agent out of this arm.
+        _ if crate::local::is_model_endpoint_id(runtime_id) => Readership::Injectable,
 
         // Anything else, including a generic ACP agent and any runtime added after
         // this table was written.
@@ -843,7 +850,7 @@ mod tests {
     fn local_models_read_nothing_so_everything_is_injectable() {
         // They receive a prompt and nothing else. This is the only runtime family
         // where Tervin supplying the file is the right behaviour.
-        for id in ["lmstudio", "ollama", "vllm", "llamacpp"] {
+        for id in ["local-1234", "local-11434", "local-8000", "local-8080"] {
             for kind in [InstructionKind::Agents, InstructionKind::ClaudeMd] {
                 assert_eq!(
                     readership(kind, id),
@@ -852,6 +859,34 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn an_endpoint_a_user_added_reads_nothing_the_way_the_built_in_ones_do() {
+        // This answered `Unknown` while the table listed four product names, and
+        // `Unknown` is not a neutral answer: it suppresses injection. So the only
+        // endpoints Tervin would pass a CLAUDE.md to were the ones it ships, and an
+        // address the user configured themselves silently got nothing.
+        assert_eq!(
+            readership(InstructionKind::ClaudeMd, "my-server-model"),
+            Readership::Injectable
+        );
+        assert_eq!(
+            readership(InstructionKind::Agents, "my-server-model"),
+            Readership::Injectable
+        );
+    }
+
+    #[test]
+    fn an_acp_agent_whose_name_begins_with_local_is_still_unknown() {
+        // The cost of getting the shape rule wrong, and the reason it excludes
+        // `-acp` before it looks at the prefix. "Local helper" is registered as
+        // `local-helper-acp`; it is a structured agent that may already read
+        // AGENTS.md, and `Injectable` would hand it a second copy of a file it has.
+        assert_eq!(
+            readership(InstructionKind::Agents, "local-helper-acp"),
+            Readership::Unknown
+        );
     }
 
     #[test]
@@ -1174,14 +1209,14 @@ mod tests {
         let cursor = d.summary("cursor-agent");
         assert!(cursor.contains("1 in force"), "cursor summary: {cursor}");
 
-        let ollama = d.summary("ollama");
+        let endpoint = d.summary("local-11434");
         assert!(
-            ollama.contains("2 Tervin could pass in"),
-            "a local model reads nothing, so both are injectable: {ollama}"
+            endpoint.contains("2 Tervin could pass in"),
+            "a local model reads nothing, so both are injectable: {endpoint}"
         );
         assert!(
-            !ollama.contains("in force"),
-            "nothing is in force for a runtime that reads no files: {ollama}"
+            !endpoint.contains("in force"),
+            "nothing is in force for a runtime that reads no files: {endpoint}"
         );
     }
 
@@ -1391,10 +1426,16 @@ mod tests {
             "gemini-acp",
             "cursor-agent",
             "copilot-acp",
-            "lmstudio",
-            "ollama",
-            "vllm",
-            "llamacpp",
+            "local-1234",
+            "local-11434",
+            "local-8000",
+            "local-8080",
+            // The endpoint shape a user's own address gets, and the ACP id that
+            // collides with the built-ins' prefix. Both are in the fixture because
+            // the answer for them is now a rule rather than a lookup, and a rule is
+            // the thing that can be got wrong on one side of the two tables.
+            "my-server-model",
+            "local-helper-acp",
             "aider",
             "an-agent-tervin-has-never-heard-of",
         ];
@@ -1489,7 +1530,7 @@ mod tests {
                 f.path.display()
             );
         }
-        for runtime in ["claude-code", "codex", "ollama", "some-unknown-agent"] {
+        for runtime in ["claude-code", "codex", "local-11434", "some-unknown-agent"] {
             eprintln!("\n{runtime}: {}", d.summary(runtime));
             for p in d.for_runtime(runtime) {
                 eprintln!(
