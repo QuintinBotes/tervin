@@ -20,7 +20,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
-import { threadStatus } from "../lib/threadstate";
+import { deckGroup, threadStatus } from "../lib/threadstate";
 import { TwoColumn } from "../App";
 import { Shortcut } from "./Shortcut";
 
@@ -112,6 +112,25 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
     return null;
   }, [thread]);
 
+  /**
+   * The launch mode that starts a Thread in planning, if this runtime declares one.
+   *
+   * Read from the adapter's own launch options — the very list `LaunchPickers` builds
+   * the Start mode select from — so this surface can only name a control the composer
+   * actually draws. `plan_mode` is the wrong thing to read for that: it says what the
+   * runtime can do, not whether anything can ask it to. Codex is where the two come
+   * apart, and it is why this exists.
+   *
+   * `value === "plan"` is the string the adapter passes to the runtime verbatim. A
+   * runtime spelling it otherwise declares no plan mode here and the offer is withheld,
+   * which is the safe direction: withholding a route costs a reader one search, and
+   * offering one costs them a hunt for a control that is not on screen.
+   */
+  const planLaunchMode =
+    (thread ? s.agents?.launch_options[thread.runtimeId]?.modes : undefined)?.find(
+      (mode) => mode.value === "plan",
+    ) ?? null;
+
   const [steps, setSteps] = useState<Step[]>([]);
   const [selected, setSelected] = useState(0);
   const [dragging, setDragging] = useState<number | null>(null);
@@ -159,10 +178,41 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
             This runtime supports plan mode, but a plan only appears if the Thread
             was <strong>started</strong> in it: an agent proposes one by calling
             `ExitPlanMode`, and it only does that when planning was the mode it
-            began with. Switching mode now will not produce one.{" "}
-            <Shortcut action="thread.new" otherwise="New Thread on the Agents surface" />{" "}
-            starts one; set <strong>Start mode: Plan</strong> in the composer before
-            sending it.
+            began with. Switching mode now will not produce one.
+            {/* Offered only where the composer really draws the control — see
+                `planLaunchMode`. Written out here rather than shared with the arm
+                below, because `empty.dom.test.tsx` reads the routes an empty state
+                offers out of this block's own source: a `<Shortcut>` behind a
+                function is one that scan cannot see. */}
+            {planLaunchMode && (
+              <>
+                {" "}
+                <Shortcut action="thread.new" otherwise="New Thread on the Agents surface" />{" "}
+                starts one; set <strong>Start mode: {planLaunchMode.label}</strong> in
+                the composer before sending it.
+              </>
+            )}
+          </>
+        ) : thread.capabilities?.plan_mode.level === "partial" ? (
+          /* The arm that stops this surface lying about a conditional capability.
+             `Partial` used to fall through to "does not report plans", which is
+             false for a runtime with two working routes and a condition on each —
+             and the condition is exactly what a reader waiting for a plan needs.
+             So the note is printed verbatim, which is what `Partial` means, and the
+             one route a user can act on now is offered under it — where there is
+             one, which `planLaunchMode` and not this level decides. */
+          <>
+            {" "}
+            {thread.capabilities.plan_mode.note}
+            {planLaunchMode && (
+              <>
+                {" "}
+                <Shortcut action="thread.new" otherwise="New Thread on the Agents surface" />{" "}
+                starts a Thread that can propose one directly; set{" "}
+                <strong>Start mode: {planLaunchMode.label}</strong> in the composer
+                before sending it.
+              </>
+            )}
           </>
         ) : (
           <>
@@ -260,11 +310,27 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
   const awaitingDecision =
     thread.info?.running === true && thread.state === "waiting_for_permission";
 
+  /**
+   * Whether the agent is doing anything, read off the same grouping every other
+   * surface reads it off.
+   *
+   * `running` cannot answer it. Claude Code's session is one long-lived process, so
+   * `running` stays true between turns and an idle Thread looked busy. It became the
+   * common case with the plan-file route: that plan arrives under `Planning`, the turn
+   * then ends at `Completed`, and the surface told every reader of every such plan that
+   * "the agent has moved on and is working" while the agent sat waiting for them to
+   * read it. `deckGroup` is where "is working" is decided for the Deck's headings and
+   * the top bar's counts, and a fourth answer here is how those three disagree.
+   */
+  const working = deckGroup(thread.state) === "working";
+
   const guidance = !thread.info?.running
     ? "This Thread has ended. The plan is kept as a record."
     : awaitingDecision
       ? "The agent is waiting. Approve, revise the steps, or hand off from the Thread header."
-      : "The agent has moved on from this plan and is working. Nothing to approve.";
+      : working
+        ? "The agent has moved on from this plan and is working. Nothing to approve."
+        : "The agent has stopped and nothing here is gated. Revising the steps sends them back as a prompt.";
 
   const active = steps[selected];
   // The same value the Deck row, the Thread header and the status rail draw. A plan

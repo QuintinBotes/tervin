@@ -611,3 +611,47 @@ describe("the instruction list", () => {
       .toMatch(/input,\s*\n\s*textarea,\s*\n\s*select \{/);
   });
 });
+
+describe("what the Plan surface says the agent is doing", () => {
+  /**
+   * The sentence under the plan, for a Thread in one state.
+   *
+   * Every case here keeps `running: true`, which is the fixture's default and the point.
+   * Claude Code's session is one long-lived process, so `running` is true from launch to
+   * shutdown and answers nothing about whether a turn is in flight.
+   */
+  async function guidanceFor(state: string): Promise<string> {
+    useWorkspace.setState({
+      threads: { [THREAD_ID]: thread({ state: state as ThreadView["state"] }) },
+    });
+    const view = await settled(<PlanSurface narrow={false} />, "graphite");
+    const line = Array.from(view.container.querySelectorAll<HTMLElement>(".meta")).find((el) =>
+      (el.textContent ?? "").startsWith("The agent"),
+    );
+    expect(line, `the Plan surface says nothing about the agent in ${state}`).toBeTruthy();
+    return line!.textContent ?? "";
+  }
+
+  it("does_not_report_an_idle_agent_as_working_on_something_else", async () => {
+    // The defect the plan-file route made the common case. That plan arrives under
+    // `Planning`, the turn then ends at `Completed`, and `running` is still true — so
+    // the only test in the sentence's condition was "is this Thread waiting for a
+    // permission", which a plan written to a file never is. Every reader of every such
+    // plan was told the agent had moved on and was working, while it sat idle waiting
+    // for them to read it.
+    expect(await guidanceFor("completed")).toBe(
+      "The agent has stopped and nothing here is gated. Revising the steps sends them back as a prompt.",
+    );
+  });
+
+  it("still_says_the_agent_has_moved_on_when_it_actually_has", async () => {
+    // The other half, and why the fix is a state and not the removal of a sentence:
+    // a Thread that proposed a plan and carried on editing really has moved past it,
+    // and "Approve and continue" there sends a turn into a live run.
+    expect(await guidanceFor("executing")).toContain("is working");
+  });
+
+  it("keeps_the_waiting_sentence_for_the_one_state_that_is_waiting", async () => {
+    expect(await guidanceFor("waiting_for_permission")).toContain("The agent is waiting");
+  });
+});

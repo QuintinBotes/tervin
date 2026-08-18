@@ -302,10 +302,30 @@ that looks like it is running at the effort you asked for and is not.
 
 **Start mode is offered before launch because plan mode can only be chosen there.** An
 agent proposes a plan by calling `ExitPlanMode`, and it only does that when it started in
-plan mode, so a Thread launched in auto never produces one however patiently you wait for
-it. Four modes are offered: Plan, Auto, Accept edits and Manual. `bypassPermissions` is
-deliberately not among them — Tervin will not present a one-click way to disable every
-check, because that cannot be reconciled with telling you your actions are reviewable.
+plan mode — the tool is in a session's tool list only then — so a Thread launched in auto
+never produces one *that way*, however patiently you wait for it. Four modes are offered:
+Plan, Auto, Accept edits and Manual. `bypassPermissions` is deliberately not among them —
+Tervin will not present a one-click way to disable every check, because that cannot be
+reconciled with telling you your actions are reviewable.
+
+**There is a second route to a plan, and its condition is a directory rather than a
+mode.** A Thread that was not started in plan mode still writes its plan down somewhere,
+and on Claude Code that somewhere is the CLI's own plans directory: `~/.claude/plans`, or
+the `plans` directory under whatever `CLAUDE_CONFIG_DIR` the profile sets, so the plans
+directory follows the profile rather than the machine. A `Write` landing in there is read
+as a plan being proposed, and the file's markdown is what the Plan surface shows — as the
+agent wrote it, with no steps taken out of it, because a numbered list Tervin split out
+would be a structure the agent never stated. Nothing is gated on it either: the file is
+already on disk by the time Tervin sees it, so the Plan surface shows the text rather than
+an approval for something that has already happened.
+
+Two things that route does not reach, and the Plan chip says both rather than leaving them
+to be found: **a plan written anywhere else is not a plan Tervin can see**, and a plan
+edited into place rather than written is not one either — an `Edit` puts the old and new
+strings on the wire and not the file, so one hunk is all there is to build an event from
+and presenting that as the plan would be worse than showing nothing. That is why plan mode
+is reported as partial rather than supported, and why the chip carries both conditions in
+its own note rather than a mark you have to interpret.
 
 ## One turn at a time, and where your next prompt goes
 

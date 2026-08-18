@@ -20,11 +20,21 @@ was deliberate and remains the default.
 
 The work is a roadmap of specs in `docs/v1/ORDER.json`, run in the order that file
 gives rather than by filename — `22-token-baseline.md` ran 2nd, `20-design-pass.md`
-ran 21st. **All twenty-seven have run.** The last three were
-`docs/v1/specs/13-security-sweep.md` (25th, `33d0dd4`),
+ran 21st. **Twenty-seven of its twenty-nine entries have run.** The last three of
+those were `docs/v1/specs/13-security-sweep.md` (25th, `33d0dd4`),
 `docs/v1/specs/25-install-routes.md` (26th) and
 `docs/v1/specs/27-local-runtimes.md` (27th, added to the roadmap after the first
 twenty-six, when the owner asked why only four local endpoints were being looked for).
+
+**The two that have not run are the tail of `ORDER.json`**, and neither came from the
+original plan: both were written on 2026-08-18 from the owner running the built app.
+`docs/v1/specs/28-thread-truth.md` is four defects in what the agent surfaces claim —
+a Plan surface that could not fill, a handoff that vanished, a reasoning toggle that
+did nothing, and the chrome swatches in Settings. `docs/v1/specs/29-explorer-and-notifications.md`
+is the file explorer sidebar and the Notification Center rows that still read *Partly*.
+Whether either has landed since is `git log`'s answer and not this paragraph's; what
+this paragraph is for is that they exist and are written down.
+
 `docs/v1/` stays in the repository
 anyway: a specification is the argument for the code that came out of it, and the
 arguments are what a reader needs when deciding whether a constraint is still worth
@@ -121,9 +131,14 @@ last year's model rather than erroring.
 CLI falls back to the default and runs anyway, so a wrong list produces a session
 that reports one effort and spends another. Verified against the binary.
 
-**A plan only exists if the Thread started in plan mode.** `plan.proposed` comes
-from `ExitPlanMode`, which an agent calls only when planning was its starting
-mode. Switching mode afterwards produces nothing.
+**A plan reaches the Plan surface by one of two routes, and neither is a mode you
+can switch into afterwards.** `ExitPlanMode` is in a session's tool list only when
+the Thread *started* in plan mode. The other route is the file the agent writes
+anyway: a `Write` under the CLI's plans directory — `~/.claude/plans`, or `plans`
+under `CLAUDE_CONFIG_DIR` when the profile sets one — is recognised as a plan and
+shown as the markdown it holds. `Edit` is deliberately not recognised: it puts the
+old and new strings on the wire and not the file, so there is one hunk to build an
+event from and no plan.
 
 **`TERM=dumb` disables zsh's ZLE**, and with no ZLE there is no completion system:
 Tab inserts a literal tab and the reply is empty, which looks exactly like a shell

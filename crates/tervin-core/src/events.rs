@@ -281,6 +281,24 @@ pub enum EventPayload {
         parent_tool_use_id: Option<String>,
     },
 
+    /// How much reasoning a runtime has produced, as a running count.
+    ///
+    /// A meter and never a trace. Claude Code's `thinking_tokens` carries an
+    /// estimate and its delta and no text at all — 381 of them in the session this
+    /// was written from, every one with the same six keys — so the honest thing to
+    /// model is the measure. `agent.message { is_reasoning: true }` stays the only
+    /// member of this vocabulary that is reasoning a reader can read, and anything
+    /// wanting the words must go there rather than here.
+    #[serde(rename = "reasoning.progress")]
+    ReasoningProgress {
+        /// The runtime's own running total, which it restates rather than accumulates.
+        /// Named `estimated` because the runtime names it that: it is a count of
+        /// tokens it has not shown, arrived at without a tokeniser at this end.
+        estimated_tokens: u64,
+        /// How much of that total arrived with this report.
+        delta: u64,
+    },
+
     #[serde(rename = "plan.proposed")]
     PlanProposed {
         steps: Vec<PlanStep>,
@@ -529,6 +547,7 @@ impl EventPayload {
             Self::UserPrompted { .. } => "user.prompted",
             Self::ContextAttached { .. } => "context.attached",
             Self::AgentMessage { .. } => "agent.message",
+            Self::ReasoningProgress { .. } => "reasoning.progress",
             Self::PlanProposed { .. } => "plan.proposed",
             Self::PlanApproved { .. } => "plan.approved",
             Self::ToolRequested { .. } => "tool.requested",
@@ -561,6 +580,10 @@ impl EventPayload {
 
     /// Whether this event should pull a user's attention. Used to keep the Deck
     /// and notifications quiet: state churn and reasoning are not notable.
+    ///
+    /// `reasoning.progress` is absent from the list on purpose and not by omission.
+    /// It is a heartbeat — hundreds a turn in an ordinary session — and a heartbeat
+    /// that raises the Deck or a notification is an alarm with nothing behind it.
     pub fn is_notable(&self) -> bool {
         matches!(
             self,
@@ -574,5 +597,67 @@ impl EventPayload {
                     ..
                 }
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_reasoning_meter_travels_under_its_own_name_and_carries_no_text() {
+        // Asserted on the wire format, because that is what the store writes and what
+        // the interface reads back. Two claims in one: the name is `reasoning.progress`
+        // and survives a round trip, and the payload has exactly two numbers on it. A
+        // `text` field appearing here would be the mistake this variant exists to
+        // prevent — the runtime that feeds it sends no reasoning text at all, so any
+        // words on this event would have been invented somewhere between.
+        let payload = EventPayload::ReasoningProgress {
+            estimated_tokens: 392,
+            delta: 42,
+        };
+        assert_eq!(payload.kind(), "reasoning.progress");
+
+        let json = serde_json::to_value(&payload).expect("the meter should serialise");
+        let object = json.as_object().expect("a payload is an object");
+        assert_eq!(
+            object.get("type").and_then(|t| t.as_str()),
+            Some("reasoning.progress"),
+            "the tag the UI switches on"
+        );
+        let mut fields: Vec<&str> = object.keys().map(String::as_str).collect();
+        fields.sort_unstable();
+        assert_eq!(fields, vec!["delta", "estimated_tokens", "type"]);
+
+        let back: EventPayload =
+            serde_json::from_value(json).expect("the meter should deserialise");
+        match back {
+            EventPayload::ReasoningProgress {
+                estimated_tokens,
+                delta,
+            } => {
+                assert_eq!(estimated_tokens, 392);
+                assert_eq!(delta, 42);
+            }
+            other => panic!("got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_reasoning_heartbeat_never_pulls_attention() {
+        // 381 of these arrived in one recorded session. Notable would mean 381 Deck
+        // entries and 381 notifications for a turn that had not finished a thing, so
+        // the absence from `is_notable` is load-bearing rather than an oversight.
+        assert!(!EventPayload::ReasoningProgress {
+            estimated_tokens: 2950,
+            delta: 100,
+        }
+        .is_notable());
+        // The neighbour that is notable, so the assertion above is not vacuous.
+        assert!(EventPayload::PlanProposed {
+            steps: Vec::new(),
+            raw_text: None,
+        }
+        .is_notable());
     }
 }

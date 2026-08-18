@@ -30,6 +30,13 @@ struct PendingTool {
     command: Option<String>,
     /// For file tools, the path.
     path: Option<String>,
+    /// The markdown of a plan, for a `Write` into the runtime's plans directory.
+    ///
+    /// Carried from the request to the result rather than re-derived, because the
+    /// content is on the request and the evidence the file exists is on the result.
+    /// Reading the file instead would make this state machine do I/O; holding the
+    /// string it was already handed costs nothing and asserts nothing early.
+    plan: Option<String>,
     started_at: tervin_core::Timestamp,
 }
 
@@ -54,18 +61,39 @@ pub struct Normalizer {
     pub raw_sink: Vec<(String, String)>,
     /// Which account this Thread runs as, used in a sign-in message.
     account_hint: Option<String>,
+    /// Where this runtime writes plan files, when the adapter could resolve it.
+    ///
+    /// Handed in rather than looked up, because a home directory is not JSON and
+    /// this type reads nothing but JSON. See [`Normalizer::set_plans_dir`].
+    plans_dir: Option<String>,
     /// Every hook run observed, for the Bridge panel.
     pub hook_runs: Vec<crate::runtime::HookRun>,
     /// The subagent currently doing the work, if the parent handed off to one.
     subagent: Option<SubagentRun>,
+    /// Subagents that run detached from the call that launched them, as
+    /// `tool_use_id -> subagent_type`.
+    ///
+    /// Populated from `task_started`, which is itself the evidence: a runtime that
+    /// announces a subagent separately is one whose parent tool call returns a
+    /// handle rather than a result. In the recorded session all three `Agent` calls
+    /// returned within seconds while their subagents ran for seven minutes after,
+    /// so for these the parent's return says nothing about whether the subagent is
+    /// done and `task_notification` is the only completion that arrives.
+    ///
+    /// The type is carried because the completion does not repeat it, and an entry
+    /// is removed when the finish is reported, so a repeat cannot report it twice.
+    detached_subagents: HashMap<String, String>,
     seq: u64,
 }
 
 /// What is known about a running subagent, carried so its end can be reported.
 ///
-/// The runtime announces a subagent's progress but never its completion; the only
-/// signal is the parent's `Task` tool returning. Holding the last progress report
-/// is what lets that return say how much the subagent actually did.
+/// A progress report never says a subagent has finished, so the end has to come from
+/// somewhere else, and which somewhere depends on the runtime. A blocking parent call
+/// ends when its `Task` returns, and holding the last progress report is what lets
+/// that return say how much the subagent actually did. A detached one — see
+/// `Normalizer::detached_subagents` — ends at its `task_notification`, which carries
+/// its own accounting and needs nothing held.
 #[derive(Debug, Clone)]
 struct SubagentRun {
     tool_use_id: String,
@@ -104,8 +132,10 @@ impl Normalizer {
             denials: Vec::new(),
             raw_sink: Vec::new(),
             account_hint: None,
+            plans_dir: None,
             hook_runs: Vec::new(),
             subagent: None,
+            detached_subagents: HashMap::new(),
             seq: 0,
         }
     }
@@ -293,6 +323,106 @@ impl Normalizer {
 
             "hook_response" => self.ingest_hook_response(value, out),
 
+            // The reasoning meter. `thinking_tokens` is a running estimate and its
+            // delta and nothing else — the recorded session that prompted this holds
+            // 381 of them, every one with the same six keys and a top estimate of
+            // 2950 — so what arrives is the measure of the reasoning and never a word
+            // of it. Modelled as a count for that reason: a `reasoning.progress` is
+            // how much has been produced, and only `agent.message { is_reasoning }`
+            // ever carries text a reader can read.
+            //
+            // No `transition`. The runtime reports one of these per hundred tokens or
+            // so, and a `thread.state` behind each would restate the same state
+            // hundreds of times a turn while saying nothing that changed.
+            "thinking_tokens" => {
+                let raw = self.stash_raw(value);
+                let num = |key: &str| value.get(key).and_then(Value::as_u64).unwrap_or(0);
+                let estimated_tokens = num("estimated_tokens");
+                let delta = num("estimated_tokens_delta");
+                out.push(
+                    self.event(
+                        // `~` because the runtime's own field says `estimated`, and a
+                        // bare number here would read as a count Tervin had made.
+                        format!("Reasoning · ~{estimated_tokens} tokens"),
+                        EventPayload::ReasoningProgress {
+                            estimated_tokens,
+                            delta,
+                        },
+                    )
+                    .with_raw(raw),
+                );
+            }
+
+            // A subagent starting, which the runtime otherwise never announces: it
+            // reports progress every few seconds and nothing before the first one. So
+            // the earliest a reader heard of a subagent was one already several tools
+            // deep, and a subagent that finished before its first progress report was
+            // never mentioned at all.
+            //
+            // `local_agent` only, and the guard is the point. The same subtype
+            // announces a backgrounded shell command as `local_bash`, with no
+            // `subagent_type` and a `tool_use_id` belonging to an ordinary `Bash`
+            // call — all four in the recorded session, three agents and one shell.
+            // Classifying that one would name a command an agent, and seeding
+            // `self.subagent` from it would make the Bash result below report a
+            // subagent finishing that never existed. It falls through to unclassified
+            // with its payload kept, which is the honest answer for it.
+            "task_started"
+                if value.get("task_type").and_then(Value::as_str) == Some("local_agent") =>
+            {
+                let raw = self.stash_raw(value);
+                let text = |key: &str| {
+                    value
+                        .get(key)
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string()
+                };
+
+                let tool_use_id = text("tool_use_id");
+                let subagent_type = {
+                    let t = text("subagent_type");
+                    if t.is_empty() {
+                        "subagent".to_string()
+                    } else {
+                        t
+                    }
+                };
+                let description = text("description");
+
+                // Recorded as detached rather than seeded into `self.subagent`, and
+                // the difference is a false claim. `self.subagent` is what the parent
+                // tool's return reports finished, and on this runtime that return
+                // comes within seconds of the launch: seeding it here would announce
+                // "Explore finished · 0 tools · 0 tokens" while the subagent was
+                // starting, and then keep reporting its progress for seven minutes.
+                // The completion for these arrives as `task_notification` instead.
+                self.detached_subagents
+                    .insert(tool_use_id.clone(), subagent_type.clone());
+
+                let summary = if description.is_empty() {
+                    format!("{subagent_type} started")
+                } else {
+                    format!("{subagent_type} started · {description}")
+                };
+                out.push(
+                    self.event(
+                        summary,
+                        EventPayload::SubagentProgress {
+                            tool_use_id,
+                            subagent_type,
+                            description,
+                            // Zeroes are the counts and not placeholders: the payload
+                            // carries no `usage` because nothing has been done yet.
+                            tool_uses: 0,
+                            total_tokens: 0,
+                            elapsed_ms: 0,
+                        },
+                    )
+                    .with_raw(raw),
+                );
+            }
+
             // A subagent reporting itself. Every field the timeline needs is already
             // here — what it is, what it is doing, how much it has done — and all of
             // it used to be discarded as unclassified, which is why a Thread running
@@ -357,7 +487,105 @@ impl Normalizer {
                 );
             }
 
-            "status" | "compact_boundary" => {
+            // A detached subagent finishing, which on this runtime is the only place
+            // that is ever said. `subagent.finished` had been emitted zero times in
+            // the whole of the recorded store, because the path that emits it waits
+            // for a parent call that had already returned; the three subagents that
+            // ran there each ended here instead, with the accounting on them —
+            // 33 tool uses, ~120k tokens, seven minutes.
+            //
+            // The guard is three conditions and each excludes a wrong claim. Only a
+            // `task_started` we saw makes this a subagent rather than a backgrounded
+            // shell command, and it also supplies the type the notification omits.
+            // Only `completed` is a finish this payload can describe: `SubagentFinished`
+            // has no outcome field, so anything else would report a failure as a
+            // success, and those fall through to unclassified with their payload kept.
+            // And the entry is removed, so the same completion arriving twice is
+            // reported once.
+            "task_notification"
+                if value.get("status").and_then(Value::as_str) == Some("completed")
+                    && value
+                        .get("tool_use_id")
+                        .and_then(Value::as_str)
+                        .is_some_and(|id| self.detached_subagents.contains_key(id)) =>
+            {
+                let raw = self.stash_raw(value);
+                #[allow(
+                    clippy::expect_used,
+                    reason = "both lookups are the match guard immediately above"
+                )]
+                let tool_use_id = value
+                    .get("tool_use_id")
+                    .and_then(Value::as_str)
+                    .expect("checked by the guard")
+                    .to_string();
+                #[allow(
+                    clippy::expect_used,
+                    reason = "both lookups are the match guard immediately above"
+                )]
+                let subagent_type = self
+                    .detached_subagents
+                    .remove(&tool_use_id)
+                    .expect("checked by the guard");
+
+                // The notification carries its own accounting, so nothing is read back
+                // from `self.subagent`: that slot holds whichever subagent last
+                // reported progress, which with three running at once is usually a
+                // different one.
+                let usage = value.get("usage");
+                let num = |key: &str| {
+                    usage
+                        .and_then(|u| u.get(key))
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0)
+                };
+                let tool_uses = num("tool_uses");
+                let total_tokens = num("total_tokens");
+                let elapsed_ms = num("duration_ms");
+
+                // The parent's slot is cleared only when it is this subagent, so the
+                // parent's return cannot report this one a second time.
+                if self
+                    .subagent
+                    .as_ref()
+                    .is_some_and(|s| s.tool_use_id == tool_use_id)
+                {
+                    self.subagent = None;
+                }
+
+                out.push(
+                    self.event(
+                        format!(
+                            "{subagent_type} finished · {tool_uses} tools · {total_tokens} tokens"
+                        ),
+                        EventPayload::SubagentFinished {
+                            tool_use_id,
+                            subagent_type,
+                            tool_uses,
+                            total_tokens,
+                            elapsed_ms,
+                        },
+                    )
+                    .with_raw(raw),
+                );
+            }
+
+            // Named here rather than left to the catch-all so a reader can see they
+            // were recognised and still not modelled. Each is a restatement, not a
+            // milestone, and each keeps its raw payload:
+            //
+            // `task_notification` — the ones the arm above did not take: a backgrounded
+            // shell command's result, which is not a subagent, and any status other
+            // than `completed`, which this vocabulary has no way to describe.
+            // `task_updated` — a patch of `{status, end_time}` against a task id,
+            // saying only what the completion already said.
+            // `background_tasks_changed` — the whole task list restated. A list is a
+            // state, not an event, and nothing in Tervin reads one.
+            "status"
+            | "compact_boundary"
+            | "task_notification"
+            | "task_updated"
+            | "background_tasks_changed" => {
                 let raw = self.stash_raw(value);
                 out.push(
                     self.event(
@@ -599,6 +827,29 @@ impl Normalizer {
             .map(String::from);
         let summary = summarise_tool_input(&name, &input, &self.cwd);
 
+        // A plan written to disk is still a plan. `ExitPlanMode` is only in a session's
+        // tool list when the session was *started* in plan mode, so a Thread launched
+        // any other way proposes its plan by writing the runtime's own plans directory
+        // — which is what the agent did in the session this recognition was written
+        // from, three times, while `plan.proposed` stayed at zero.
+        //
+        // `Write` only, and never `Edit`. An `Edit` puts `old_string` and `new_string`
+        // on the wire and not the file, so the plan is not there to carry; an event
+        // built from that would present one hunk as the whole plan, and reading the
+        // file to complete it would make this state machine do I/O.
+        //
+        // Extracted here, where the content is, and held: the event is emitted from the
+        // *result*, for the reason `patch.applied` is. This is the request, and a
+        // request is not a write — Tervin's own PreToolUse gate registers matcher `"*"`
+        // and can refuse a `Write`, and a disk can be full. "Plan written to …" said
+        // from here is a claim about a file that may never exist, under a surface that
+        // would then render markdown for it.
+        let plan = if name == "Write" {
+            path.as_deref().and_then(|p| self.plan_text(p, &input))
+        } else {
+            None
+        };
+
         self.pending_tools.insert(
             id.clone(),
             PendingTool {
@@ -606,6 +857,7 @@ impl Normalizer {
                 summary: summary.clone(),
                 command: command.clone(),
                 path: path.clone(),
+                plan,
                 started_at: tervin_core::now(),
             },
         );
@@ -704,14 +956,23 @@ impl Normalizer {
                             unified_diff: None,
                         },
                         vec![Link::File {
-                            path: p,
+                            path: p.clone(),
                             line: None,
                         }],
                     ));
+                    // A `Write` into the plans directory carries a plan as well as a
+                    // patch. Both are proposals at this point and only the patch has an
+                    // event for that, so the plan waits for the result — see the `plan`
+                    // field above and the arm that emits it.
                 }
             }
 
             // The agent's todo list is the closest thing it has to a plan.
+            //
+            // No longer the live route to `plan.proposed`, and kept for the CLIs where
+            // it still is: `TodoWrite` is absent from the 77 tools this version
+            // advertises. What reaches the Plan surface now is the plans-file
+            // recognition above.
             "TodoWrite" => {
                 let steps: Vec<PlanStep> = input
                     .get("todos")
@@ -753,7 +1014,13 @@ impl Normalizer {
                 self.transition(ThreadState::WaitingForPermission, out);
             }
 
-            "Task" => {
+            // The subagent tool, under both names it has been seen with. `Agent` is
+            // what this CLI puts on the wire — all three subagent calls in the
+            // recorded session were `Agent`, and their ids matched the `task_started`
+            // `tool_use_id`s exactly — so the `Task` arm alone matched none of them
+            // and every subagent hand-off fell to `WaitingForExternalTool`, which
+            // said an external tool was in charge when a subagent was.
+            "Task" | "Agent" => {
                 self.transition(ThreadState::Understanding, out);
             }
 
@@ -794,9 +1061,16 @@ impl Normalizer {
             let content = tool_result_text(&block);
 
             let pending = self.pending_tools.remove(&id);
-            let (name, summary, command, path, started_at) = match pending {
-                Some(p) => (p.name, p.summary, p.command, p.path, Some(p.started_at)),
-                None => ("tool".to_string(), String::new(), None, None, None),
+            let (name, summary, command, path, plan, started_at) = match pending {
+                Some(p) => (
+                    p.name,
+                    p.summary,
+                    p.command,
+                    p.path,
+                    p.plan,
+                    Some(p.started_at),
+                ),
+                None => ("tool".to_string(), String::new(), None, None, None, None),
             };
             let duration_ms =
                 started_at.map(|t| (tervin_core::now() - t).num_milliseconds().max(0) as u64);
@@ -812,11 +1086,19 @@ impl Normalizer {
                 },
             ));
 
-            // A subagent's `Task` returning is the only signal it has finished; the
-            // runtime reports progress but never completion. Said explicitly, with
+            // A blocking subagent call returning is the only signal it has finished;
+            // the runtime reports progress but never completion. Said explicitly, with
             // what it cost, so the Thread visibly becomes its parent's again rather
             // than leaving a subagent that appears to still be running.
-            if self.subagent.as_ref().is_some_and(|s| s.tool_use_id == id) {
+            //
+            // Detached subagents are excluded, because for them this return is not the
+            // end. Their launch call hands back a task handle in seconds and the work
+            // runs on behind it, so reporting a finish here would say a seven-minute
+            // subagent was done before its first progress report — with the progress
+            // reports still arriving afterwards to contradict it.
+            if !self.detached_subagents.contains_key(&id)
+                && self.subagent.as_ref().is_some_and(|s| s.tool_use_id == id)
+            {
                 // `is_some_and` on the line above is the check, and `&mut self` means
                 // nothing else can clear the field between the two lines. Taking it is
                 // the point: the run is moved out so a second `Task` completion for the
@@ -974,10 +1256,37 @@ impl Normalizer {
                                 authority: DecisionAuthority::ProviderNative,
                             },
                             vec![Link::File {
-                                path: p,
+                                path: p.clone(),
                                 line: None,
                             }],
                         ));
+
+                        // The plan the request carried, said now that the write has
+                        // been observed. `!is_error` is the guard on the whole arm, so
+                        // a refused or failed write leaves the Plan surface as it was
+                        // rather than pointing it at a file nobody created.
+                        if let Some(text) = plan {
+                            out.push(self.event_with_links(
+                                format!("Plan written to {}", short_path(&p, &self.cwd)),
+                                EventPayload::PlanProposed {
+                                    // Empty on purpose. Splitting the markdown into
+                                    // steps would attribute a structure to the agent
+                                    // that it did not state; the Plan surface renders
+                                    // `raw_text` as the agent's own prose instead.
+                                    steps: Vec::new(),
+                                    raw_text: Some(text),
+                                },
+                                vec![Link::File {
+                                    path: p,
+                                    line: None,
+                                }],
+                            ));
+                            // Not `WaitingForPermission`: nothing here is gated. The
+                            // file is written by the time this runs, and saying
+                            // otherwise would put an approval in front of an action
+                            // that already happened.
+                            self.transition(ThreadState::Planning, out);
+                        }
                     }
                 }
 
@@ -1206,6 +1515,39 @@ impl Normalizer {
         self.account_hint = hint;
     }
 
+    /// Where this runtime writes plan files, so a write into it is recognised as
+    /// a plan rather than as one more edit.
+    ///
+    /// Resolved by the adapter from the launch environment. Doing it here would
+    /// mean reading a home directory from inside a state machine documented as
+    /// JSON in, events out, and would make the recognition untestable without
+    /// the machine it runs on. `None` disables the recognition entirely, which
+    /// is the honest state when the directory could not be resolved.
+    pub fn set_plans_dir(&mut self, dir: Option<String>) {
+        self.plans_dir = dir;
+    }
+
+    /// The markdown of a plan file, when this write is one.
+    ///
+    /// Keyed on the directory and not on the file's name: the runtime names these
+    /// files itself, from a word list, so the name carries no signal. The
+    /// separator after the prefix is required — without it `~/.claude/plans.md`
+    /// and `~/.claude/plansomething/` would both be read as plans.
+    fn plan_text(&self, path: &str, input: &Value) -> Option<String> {
+        let dir = self.plans_dir.as_deref()?.trim_end_matches('/');
+        if dir.is_empty() {
+            return None;
+        }
+        let rest = path.strip_prefix(dir)?.strip_prefix('/')?;
+        if rest.is_empty() {
+            return None;
+        }
+        let content = input.get("content").and_then(Value::as_str)?;
+        // An empty file is a plan that has not been written yet, and showing the
+        // Plan surface a blank page would replace "no plan" with a worse claim.
+        (!content.trim().is_empty()).then(|| content.to_string())
+    }
+
     /// Record an interruption requested from Tervin.
     pub fn interrupted(&mut self) -> Vec<TervinEvent> {
         self.state = ThreadState::Interrupted;
@@ -1312,7 +1654,11 @@ pub fn summarise_tool_input(name: &str, input: &Value, cwd: &str) -> String {
         "Glob" => s("pattern").map(String::from),
         "Grep" => s("pattern").map(|p| format!("/{p}/")),
         "WebFetch" | "WebSearch" => s("url").or(s("query")).map(String::from),
-        "Task" => s("description").map(String::from),
+        // Both names the subagent tool has been seen under, for the reason the state
+        // machine's arm carries both: this CLI sends `Agent`, and under `Task` alone
+        // every hand-off row fell to the fallback and printed the first 160 bytes of
+        // the subagent's prompt where a one-line description belongs.
+        "Task" | "Agent" => s("description").map(String::from),
         "TodoWrite" => input
             .get("todos")
             .and_then(Value::as_array)
@@ -1707,6 +2053,181 @@ mod tests {
         assert_eq!(steps.len(), 3);
         assert_eq!(steps[0].description, "Add a parser");
         assert_eq!(n.state(), ThreadState::WaitingForPermission);
+    }
+
+    /// The path and the tool names are the ones in the owner's store, thread
+    /// `thr_567bc0b55d274da990b473d891100b0b`: three `Write` calls and later an
+    /// `Edit`, all against the same file, and `plan.proposed` zero across all
+    /// history. The plans directory is set the way the adapter sets it.
+    fn planner() -> (Normalizer, &'static str) {
+        let mut n = normalizer();
+        n.set_plans_dir(Some("/Users/dev/.claude/plans".to_string()));
+        (
+            n,
+            "/Users/dev/.claude/plans/plan-a-bunch-of-sorted-starfish.md",
+        )
+    }
+
+    /// The `tool_result` the runtime sends back for a write, as the CLI sends it.
+    fn write_result(id: &str, is_error: bool) -> Value {
+        serde_json::json!({
+            "type": "user",
+            "message": {"content": [{
+                "type": "tool_result",
+                "tool_use_id": id,
+                "is_error": is_error,
+                "content": if is_error {
+                    "Write to /Users/dev/.claude/plans/plan-a-bunch-of-sorted-starfish.md \
+                     was blocked: permission denied by hook"
+                } else {
+                    "File created successfully."
+                }
+            }]}
+        })
+    }
+
+    #[test]
+    fn a_plan_written_to_the_plans_directory_becomes_a_proposed_plan() {
+        let (mut n, path) = planner();
+        let markdown = "# Plan\n\nRewire the scanner, then prove it with a PTY.\n";
+        let requested = n.ingest(&serde_json::json!({
+            "type": "assistant",
+            "message": {"content": [{
+                "type": "tool_use", "id": "w1", "name": "Write",
+                "input": {"file_path": path, "content": markdown}
+            }]}
+        }));
+        // The request proposes and does not assert. Both halves are said at the same
+        // moment for the same reason: neither the patch nor the plan has happened yet.
+        assert!(requested.iter().any(|e| e.kind() == "patch.proposed"));
+        assert!(
+            !requested.iter().any(|e| e.kind() == "plan.proposed"),
+            "a plan was announced from the request, before the write ran"
+        );
+
+        let events = n.ingest(&write_result("w1", false));
+        let plan = events
+            .iter()
+            .find(|e| e.kind() == "plan.proposed")
+            .expect("a plan written to the plans directory produced no plan.proposed");
+        match &plan.payload {
+            EventPayload::PlanProposed { steps, raw_text } => {
+                assert_eq!(raw_text.as_deref(), Some(markdown));
+                // Empty because the agent stated no steps. Inventing them here
+                // would put a structure in the Plan surface that nobody wrote.
+                assert!(steps.is_empty(), "steps were invented: {steps:?}");
+            }
+            other => unreachable!("{other:?}"),
+        }
+        assert!(matches!(plan.links.first(), Some(Link::File { .. })));
+        // The write is still a write: the file changed, and the patch event that
+        // says so is not replaced by the plan event that explains it.
+        assert!(events.iter().any(|e| e.kind() == "patch.applied"));
+        assert_eq!(n.state(), ThreadState::Planning);
+
+        // Asserted on the wire form because that is the shape the Plan surface
+        // reads: `raw_text` under an empty `steps` is what makes it draw the
+        // markdown instead of a step list.
+        let wire = serde_json::to_value(&plan.payload).expect("payload does not serialise");
+        assert_eq!(wire["type"], "plan.proposed");
+        assert_eq!(wire["raw_text"], markdown);
+        assert_eq!(wire["steps"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_plan_write_that_was_refused_puts_no_plan_on_the_surface() {
+        // The gate registers matcher `"*"` — every tool, not only Bash — so a `Write`
+        // into a directory outside the Thread's worktree is refusable, and a disk can
+        // be full besides. Emitted from the request, "Plan written to …" was a claim
+        // about a file that need never exist, and the Plan surface would then render
+        // markdown for it: a plan a reader could act on that the agent had not managed
+        // to record.
+        let (mut n, path) = planner();
+        n.ingest(&serde_json::json!({
+            "type": "assistant",
+            "message": {"content": [{
+                "type": "tool_use", "id": "w1", "name": "Write",
+                "input": {"file_path": path, "content": "# Plan\n\nDo the thing.\n"}
+            }]}
+        }));
+
+        let events = n.ingest(&write_result("w1", true));
+        assert!(
+            !events.iter().any(|e| e.kind() == "plan.proposed"),
+            "a refused write still announced a plan"
+        );
+        // Nor a patch: the same guard covers both, and for the same reason.
+        assert!(!events.iter().any(|e| e.kind() == "patch.applied"));
+        // What did happen is said. A refusal is reported rather than swallowed.
+        assert!(events.iter().any(|e| e.kind() == "permission.denied"));
+        assert_ne!(n.state(), ThreadState::Planning);
+    }
+
+    #[test]
+    fn an_edit_to_a_plan_file_does_not_claim_to_be_the_plan() {
+        // An `Edit` puts a hunk on the wire and not the file. Emitting a plan from
+        // it would show one replaced paragraph as the whole plan, and the Plan
+        // surface has no way to tell the difference.
+        let (mut n, path) = planner();
+        let events = n.ingest(&serde_json::json!({
+            "type": "assistant",
+            "message": {"content": [{
+                "type": "tool_use", "id": "e1", "name": "Edit",
+                "input": {
+                    "file_path": path,
+                    "old_string": "Rewire the scanner",
+                    "new_string": "Rewire the scanner, carefully"
+                }
+            }]}
+        }));
+
+        assert!(events.iter().any(|e| e.kind() == "patch.proposed"));
+        assert!(
+            !events.iter().any(|e| e.kind() == "plan.proposed"),
+            "an edit presented a hunk as a plan"
+        );
+        assert_eq!(n.state(), ThreadState::Editing);
+    }
+
+    #[test]
+    fn a_write_outside_the_plans_directory_is_only_a_write() {
+        // The neighbouring-name case: a prefix test without the separator would
+        // read `~/.claude/plans-archive/` as the plans directory itself.
+        let (mut n, _) = planner();
+        for path in [
+            "/Users/dev/proj/src/main.rs",
+            "/Users/dev/.claude/plans-archive/old.md",
+        ] {
+            let events = n.ingest(&serde_json::json!({
+                "type": "assistant",
+                "message": {"content": [{
+                    "type": "tool_use", "id": "w2", "name": "Write",
+                    "input": {"file_path": path, "content": "# Plan\n"}
+                }]}
+            }));
+            assert!(
+                !events.iter().any(|e| e.kind() == "plan.proposed"),
+                "{path} was read as a plan"
+            );
+        }
+    }
+
+    #[test]
+    fn a_normalizer_told_no_plans_directory_recognises_no_plans() {
+        // The honest state when the adapter could not resolve a home directory:
+        // recognition off, rather than a guessed path that matches by accident.
+        let mut n = normalizer();
+        let events = n.ingest(&serde_json::json!({
+            "type": "assistant",
+            "message": {"content": [{
+                "type": "tool_use", "id": "w3", "name": "Write",
+                "input": {
+                    "file_path": "/Users/dev/.claude/plans/plan.md",
+                    "content": "# Plan\n"
+                }
+            }]}
+        }));
+        assert!(!events.iter().any(|e| e.kind() == "plan.proposed"));
     }
 
     #[test]
@@ -2131,6 +2652,340 @@ mod tests {
     }
 
     #[test]
+    fn the_reasoning_token_meter_is_reported_as_a_count_and_never_as_text() {
+        // The payload verbatim from the owner's store, where 381 of these had been
+        // going to the unclassified bucket. The point of copying it rather than
+        // writing a plausible one is that it settles what `thinking_tokens` contains:
+        // two numbers, a session, a subtype and a uuid. There is no reasoning text on
+        // it, which is why the event this becomes is a meter and not a trace.
+        let mut n = normalizer();
+        let events = n.ingest(&serde_json::json!({
+            "estimated_tokens": 392,
+            "estimated_tokens_delta": 42,
+            "session_id": "a638e042-8380-4355-981c-36e368e7882d",
+            "subtype": "thinking_tokens",
+            "type": "system",
+            "uuid": "97beeb62-55ba-438a-b27d-e479a6e6da67"
+        }));
+
+        let meter = events
+            .iter()
+            .find(|e| e.kind() == "reasoning.progress")
+            .expect("the reasoning meter is the whole point of the arm");
+        match &meter.payload {
+            EventPayload::ReasoningProgress {
+                estimated_tokens,
+                delta,
+            } => {
+                assert_eq!(*estimated_tokens, 392);
+                assert_eq!(*delta, 42);
+            }
+            other => panic!("got {other:?}"),
+        }
+
+        // The claim that keeps this honest. Nothing here is the agent talking, and an
+        // `agent.message` built from a token count would be Tervin inventing words for
+        // an agent that had not said any.
+        assert!(
+            !events.iter().any(|e| e.kind() == "agent.message"),
+            "a token count is not a message: {:?}",
+            kinds(&events)
+        );
+        assert!(
+            !events.iter().any(|e| e.kind() == "runtime.unclassified"),
+            "the meter is classified now: {:?}",
+            kinds(&events)
+        );
+        // No state churn. One of these arrives per hundred tokens or so, and a
+        // `thread.state` behind each would restate the same state hundreds of times a
+        // turn while nothing about the state had changed.
+        assert!(
+            !events.iter().any(|e| e.kind() == "thread.state"),
+            "a heartbeat is not a transition: {:?}",
+            kinds(&events)
+        );
+        assert!(
+            meter.raw.is_some(),
+            "the payload is kept, as every classified subtype keeps its own"
+        );
+    }
+
+    /// The recorded `task_started` for one of the three subagents in the owner's
+    /// session, with only its multi-kilobyte `prompt` dropped.
+    fn task_started(tool_use_id: &str) -> serde_json::Value {
+        serde_json::json!({
+            "description": "Read testing docs and standards",
+            "session_id": "0fab0071-8d62-467b-bebd-7b9136eab7b4",
+            "subagent_type": "Explore",
+            "subtype": "task_started",
+            "task_id": "a96b894b0c785b475",
+            "task_type": "local_agent",
+            "tool_use_id": tool_use_id,
+            "type": "system",
+            "uuid": "65ccc1f0-a3fb-4468-acad-f4edcedf6dfc"
+        })
+    }
+
+    /// The recorded `task_notification` for that same subagent, its 42kB `summary`
+    /// shortened. The `usage` is the real one.
+    fn task_notification(tool_use_id: &str, status: &str) -> serde_json::Value {
+        serde_json::json!({
+            "output_file": "/private/tmp/claude-501/tasks/a96b894b0c785b475.output",
+            "session_id": "0fab0071-8d62-467b-bebd-7b9136eab7b4",
+            "status": status,
+            "subtype": "task_notification",
+            "summary": "# Tervin Testing Report\n\nRepo root: ...",
+            "task_id": "a96b894b0c785b475",
+            "tool_use_id": tool_use_id,
+            "type": "system",
+            "usage": {"duration_ms": 405247, "tool_uses": 33, "total_tokens": 137677},
+            "uuid": "8b4e0e1e-0000-4000-8000-000000000001"
+        })
+    }
+
+    fn agent_tool_use(tool_use_id: &str) -> serde_json::Value {
+        serde_json::json!({
+            "type": "assistant",
+            "message": {"content": [{
+                "type": "tool_use", "id": tool_use_id, "name": "Agent",
+                "input": {"description": "Read testing docs and standards",
+                          "subagent_type": "Explore"}
+            }]}
+        })
+    }
+
+    fn tool_result(tool_use_id: &str) -> serde_json::Value {
+        serde_json::json!({
+            "type": "user",
+            "message": {"content": [{
+                "type": "tool_result", "tool_use_id": tool_use_id,
+                "content": "Task started: a96b894b0c785b475"
+            }]}
+        })
+    }
+
+    #[test]
+    fn a_subagent_start_is_reported_before_its_first_progress_report() {
+        // The gap this closes. A progress report is the runtime's second word about a
+        // subagent, not its first, and in the recorded session the first one landed
+        // thirty-four events after the launch — so the earliest a reader could learn a
+        // subagent existed was one already several tools deep, and a subagent that
+        // failed before reporting anything was never mentioned at all.
+        let mut n = normalizer();
+        let events = n.ingest(&task_started("toolu_018AQdVTEBsfqqJ9QNYzyEQt"));
+
+        let start = events
+            .iter()
+            .find(|e| e.kind() == "subagent.progress")
+            .expect("a subagent starting is news");
+        match &start.payload {
+            EventPayload::SubagentProgress {
+                tool_use_id,
+                subagent_type,
+                description,
+                tool_uses,
+                total_tokens,
+                ..
+            } => {
+                assert_eq!(tool_use_id, "toolu_018AQdVTEBsfqqJ9QNYzyEQt");
+                assert_eq!(subagent_type, "Explore");
+                assert_eq!(description, "Read testing docs and standards");
+                // Zero because nothing has been done, and the payload carries no
+                // `usage` at all. A count of nothing is still the count.
+                assert_eq!(*tool_uses, 0);
+                assert_eq!(*total_tokens, 0);
+            }
+            other => panic!("got {other:?}"),
+        }
+        assert!(
+            !events.iter().any(|e| e.kind() == "runtime.unclassified"),
+            "a subagent launching is not an unclassified runtime message"
+        );
+
+        // And the start does not pre-empt the counts: the first real progress report
+        // still lands with what the subagent had actually done by then.
+        let later = n.ingest(&task_progress(10, 157251, "Reading docs/TESTING.md"));
+        assert!(later.iter().any(|e| matches!(
+            &e.payload,
+            EventPayload::SubagentProgress { tool_uses: 10, .. }
+        )));
+    }
+
+    #[test]
+    fn a_finished_background_task_is_not_reported_as_a_second_subagent_finishing() {
+        // The recorded order, which is the whole difficulty. The `Agent` call hands
+        // back a task handle within seconds — four to nine events later in all three
+        // of the owner's subagents — and the work runs on behind it for minutes,
+        // ending at a `task_notification` and nowhere else. Two things could claim
+        // the finish, and exactly one may.
+        let id = "toolu_018AQdVTEBsfqqJ9QNYzyEQt";
+        let mut n = normalizer();
+        let mut all = Vec::new();
+
+        all.extend(n.ingest(&task_started(id)));
+        all.extend(n.ingest(&agent_tool_use(id)));
+
+        // The launch returning. Nothing has finished: the subagent has not yet filed
+        // its first progress report.
+        let returned = n.ingest(&tool_result(id));
+        assert!(
+            !returned.iter().any(|e| e.kind() == "subagent.finished"),
+            "the launch returning a handle is not the subagent finishing: {:?}",
+            kinds(&returned)
+        );
+        all.extend(returned);
+
+        all.extend(n.ingest(&task_progress(12, 40_000, "Reading docs/TESTING.md")));
+        all.extend(n.ingest(&task_progress(33, 137_677, "Reading CONTRIBUTING.md")));
+
+        let finished_at_notification = n.ingest(&task_notification(id, "completed"));
+        all.extend(finished_at_notification);
+
+        let finishes: Vec<_> = all
+            .iter()
+            .filter(|e| e.kind() == "subagent.finished")
+            .collect();
+        assert_eq!(
+            finishes.len(),
+            1,
+            "exactly one end for one subagent: {:?}",
+            all.iter().map(|e| e.summary.as_str()).collect::<Vec<_>>()
+        );
+        match &finishes[0].payload {
+            EventPayload::SubagentFinished {
+                tool_use_id,
+                subagent_type,
+                tool_uses,
+                total_tokens,
+                elapsed_ms,
+            } => {
+                assert_eq!(tool_use_id, id);
+                // Named, though the notification itself never says what kind of
+                // subagent it was — carried from the launch that announced it.
+                assert_eq!(subagent_type, "Explore");
+                // The notification's own accounting, not the last progress report's.
+                assert_eq!(*tool_uses, 33);
+                assert_eq!(*total_tokens, 137_677);
+                assert_eq!(*elapsed_ms, 405_247);
+            }
+            other => panic!("got {other:?}"),
+        }
+
+        // A repeat says nothing. The runtime restating a completed task must not
+        // produce a second end for a subagent that ended once.
+        let again = n.ingest(&task_notification(id, "completed"));
+        assert!(
+            !again.iter().any(|e| e.kind() == "subagent.finished"),
+            "a restatement is not a second ending: {:?}",
+            kinds(&again)
+        );
+        assert!(
+            again.iter().any(|e| e.kind() == "runtime.unclassified"),
+            "and it is still kept rather than dropped: {:?}",
+            kinds(&again)
+        );
+    }
+
+    #[test]
+    fn a_backgrounded_shell_command_is_never_reported_as_a_subagent() {
+        // The fourth `task_started` in the owner's session is not a subagent at all:
+        // `local_bash`, no `subagent_type`, and a `tool_use_id` belonging to an
+        // ordinary `Bash` call. Classifying every `task_started` would have named a
+        // shell command an agent, and then reported that agent finishing.
+        let id = "toolu_01WEaHSUSSZRGynEaq3jGETz";
+        let mut n = normalizer();
+
+        let started = n.ingest(&serde_json::json!({
+            "description": "Count skip sites precisely in integration tests",
+            "session_id": "0fab0071-8d62-467b-bebd-7b9136eab7b4",
+            "subtype": "task_started",
+            "task_id": "bghdtwugb",
+            "task_type": "local_bash",
+            "tool_use_id": id,
+            "type": "system",
+            "uuid": "d85b5ad4-1b82-4a59-b66e-4e1d2316d0ac"
+        }));
+        assert!(
+            !started.iter().any(|e| e.kind() == "subagent.progress"),
+            "a backgrounded shell command is not a subagent: {:?}",
+            kinds(&started)
+        );
+        // Visibly unclassified rather than silently dropped, with its payload kept, so
+        // the next person can see exactly what Tervin declined to read.
+        let unclassified = started
+            .iter()
+            .find(|e| e.kind() == "runtime.unclassified")
+            .expect("kept rather than dropped");
+        assert!(unclassified.raw.is_some());
+
+        // And its completion stays a completion of nothing in particular.
+        let done = n.ingest(&serde_json::json!({
+            "output_file": "/private/tmp/claude-501/tasks/bghdtwugb.output",
+            "session_id": "0fab0071-8d62-467b-bebd-7b9136eab7b4",
+            "status": "completed",
+            "subtype": "task_notification",
+            "summary": "27",
+            "task_id": "bghdtwugb",
+            "tool_use_id": id,
+            "type": "system",
+            "uuid": "d85b5ad4-1b82-4a59-b66e-4e1d2316d0ad"
+        }));
+        assert!(
+            !done.iter().any(|e| e.kind() == "subagent.finished"),
+            "no subagent started, so none finished: {:?}",
+            kinds(&done)
+        );
+    }
+
+    #[test]
+    fn a_subagent_that_did_not_finish_cleanly_is_not_reported_as_finished() {
+        // `SubagentFinished` carries no outcome, so it can only ever say a subagent
+        // ended well. A status the vocabulary cannot describe is left unclassified
+        // with its payload, which is the honest answer — not reported as a success.
+        let id = "toolu_018AQdVTEBsfqqJ9QNYzyEQt";
+        let mut n = normalizer();
+        n.ingest(&task_started(id));
+
+        let events = n.ingest(&task_notification(id, "failed"));
+        assert!(
+            !events.iter().any(|e| e.kind() == "subagent.finished"),
+            "a failure is not a finish this event can describe: {:?}",
+            kinds(&events)
+        );
+        let kept = events
+            .iter()
+            .find(|e| e.kind() == "runtime.unclassified")
+            .expect("kept rather than dropped");
+        assert!(kept.raw.is_some());
+    }
+
+    #[test]
+    fn the_subagent_tool_is_recognised_under_the_name_the_runtime_sends() {
+        // Drift the store settled. All three subagent calls in the owner's session
+        // were named `Agent`, and their ids matched the `task_started` `tool_use_id`s
+        // exactly, so the `Task` arm matched none of them: every hand-off to a
+        // subagent fell to the catch-all and said an external tool was in charge.
+        let mut n = normalizer();
+        let events = n.ingest(&agent_tool_use("toolu_018AQdVTEBsfqqJ9QNYzyEQt"));
+        assert_eq!(
+            n.state(),
+            ThreadState::Understanding,
+            "a subagent hand-off is not an unknown external tool"
+        );
+
+        // The other half of the same drift, and the half a reader sees. The name
+        // decides the summary as well as the state, and under `Task` alone the row fell
+        // to the fallback: the input dumped as JSON and cut at 160 characters, which
+        // for this tool means the first 160 bytes of the subagent's prompt printed
+        // where its one-line description belongs.
+        let requested = events
+            .iter()
+            .find(|e| e.kind() == "tool.requested")
+            .expect("a subagent hand-off is still a tool call");
+        assert_eq!(requested.summary, "Agent: Read testing docs and standards");
+    }
+
+    #[test]
     fn a_gate_that_failed_is_still_recognised_as_tervins_own() {
         // The case that was wrong. When the gate blocks, the runtime echoes its command
         // line back and the flag is there to find. When the gate merely fails there is
@@ -2270,6 +3125,21 @@ mod tests {
         assert_eq!(
             summarise_tool_input("Grep", &serde_json::json!({"pattern": "TODO"}), ""),
             "/TODO/"
+        );
+        // The subagent tool under the name this CLI actually sends. Under `Task` alone
+        // this fell through to the JSON dump below, which puts the opening of a
+        // multi-kilobyte `prompt` into a timeline row.
+        assert_eq!(
+            summarise_tool_input(
+                "Agent",
+                &serde_json::json!({
+                    "description": "Read testing docs and standards",
+                    "prompt": "You are the Explore agent. ".repeat(200),
+                    "subagent_type": "Explore"
+                }),
+                ""
+            ),
+            "Read testing docs and standards"
         );
         // An unknown tool still yields something bounded.
         let unknown = summarise_tool_input(

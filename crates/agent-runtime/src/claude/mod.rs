@@ -220,7 +220,14 @@ impl ClaudeCodeRuntime {
     fn static_capabilities() -> Capabilities {
         Capabilities {
             tier: Tier::Structured,
-            plan_mode: CapabilityLevel::Supported,
+            plan_mode: CapabilityLevel::partial(
+                "Two routes, each with a condition. `ExitPlanMode` — the runtime \
+                 proposing a plan itself — is only in a session's tool list when the \
+                 session was started in plan mode, so a Thread started any other way \
+                 never offers it. Otherwise Tervin recognises a file the agent writes \
+                 into its plans directory and shows that markdown as the plan, which \
+                 means a plan written anywhere else is not one Tervin can see.",
+            ),
             resume: CapabilityLevel::Supported,
             tool_events: CapabilityLevel::Supported,
             file_edits: CapabilityLevel::Supported,
@@ -457,6 +464,9 @@ impl ClaudeCodeRuntime {
         // environment, which is what actually decides, rather than from the profile
         // name, which is only a label.
         normalizer.set_account_hint(account_hint(&config));
+        // Same source and the same reason: the profile's environment decides which
+        // config directory this launch uses, and the plans directory hangs off it.
+        normalizer.set_plans_dir(plans_dir(&config));
 
         let shared = Arc::new(Shared {
             normalizer: Mutex::new(normalizer),
@@ -1157,6 +1167,26 @@ fn account_hint(config: &LaunchConfig) -> Option<String> {
     ))
 }
 
+/// Where this launch's runtime writes plan files, if that can be worked out.
+///
+/// `<config dir>/plans`, and the config directory is the profile's `CLAUDE_CONFIG_DIR`
+/// when it sets one — the same rule [`account_hint`] follows, because it is the same
+/// fact: a profile pointing the CLI somewhere else moves everything the CLI owns, not
+/// only its credentials. `None` when no home directory can be found, which leaves the
+/// recognition off rather than guessing at a path and quietly matching nothing.
+fn plans_dir(config: &LaunchConfig) -> Option<String> {
+    let configured = config
+        .env
+        .iter()
+        .find(|(k, v)| k == "CLAUDE_CONFIG_DIR" && !v.is_empty())
+        .map(|(_, v)| std::path::PathBuf::from(v));
+    let base = match configured {
+        Some(dir) => dir,
+        None => dirs::home_dir()?.join(".claude"),
+    };
+    Some(base.join("plans").to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1495,6 +1525,59 @@ mod tests {
             caps.native_permission_bridge
         );
         assert!(caps.native_permission_bridge.note().is_some());
+    }
+
+    #[test]
+    fn plan_mode_is_advertised_with_the_condition_that_makes_it_conditional() {
+        // It was `Supported` unconditionally, which is configuration presented as
+        // evidence. Across the owner's three recorded sessions `ExitPlanMode` is
+        // absent from every `system/init` tool list, and `plan.proposed` is zero
+        // across all history — a chip claiming plain support for that is the fake
+        // parity the honesty rule exists to refuse.
+        let caps = ClaudeCodeRuntime::static_capabilities();
+        let note = caps
+            .plan_mode
+            .note()
+            .expect("plan mode is conditional and must say on what");
+        assert!(
+            matches!(caps.plan_mode, CapabilityLevel::Partial { .. }),
+            "plan mode should be Partial, was {:?}",
+            caps.plan_mode
+        );
+        // Both routes named, because a note that mentions only one of them leaves a
+        // user waiting for a plan that the other route would already have shown.
+        assert!(note.contains("ExitPlanMode"), "note was {note}");
+        assert!(note.contains("plans directory"), "note was {note}");
+    }
+
+    #[test]
+    fn the_plans_directory_follows_the_profile_rather_than_the_machine() {
+        // A profile that points the CLI at another config directory moves the plans
+        // directory with it; matching the machine default there would recognise a
+        // plan written by nobody and miss the one actually written.
+        let mut redirected = config();
+        redirected.env.push((
+            "CLAUDE_CONFIG_DIR".to_string(),
+            "/tmp/tervin-alt-config".to_string(),
+        ));
+        assert_eq!(
+            plans_dir(&redirected).as_deref(),
+            Some("/tmp/tervin-alt-config/plans")
+        );
+
+        // An empty value is not a choice: `LaunchConfig.env` uses empty values as
+        // removals, so this launch runs on the default account and its plans.
+        let mut blank = config();
+        blank
+            .env
+            .push(("CLAUDE_CONFIG_DIR".to_string(), String::new()));
+        let default = dirs::home_dir().map(|h| {
+            h.join(".claude")
+                .join("plans")
+                .to_string_lossy()
+                .into_owned()
+        });
+        assert_eq!(plans_dir(&blank), default);
     }
 
     #[test]

@@ -14,7 +14,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
-import { describeError, useWorkspace, type ThreadView } from "../lib/store";
+import {
+  describeError,
+  NEW_THREAD_DRAFT,
+  useWorkspace,
+  type ThreadView,
+} from "../lib/store";
 import { containsPane } from "../lib/panes";
 import {
   applyEmacs,
@@ -40,7 +45,23 @@ const THREAD_HEADING_LEVEL = 2;
 export function ThreadPanel() {
   const s = useWorkspace();
   const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
-  const [prompt, setPrompt] = useState("");
+  const threadId = thread?.id ?? null;
+  /**
+   * The composer's text, kept in the store rather than in this component.
+   *
+   * This panel is unmounted every time another surface is looked at — `App` mounts it
+   * only while the Agents surface is on screen — and a `useState` goes with it. That is
+   * how a prepared handoff was lost: it landed in the composer, the user switched
+   * surface to see what had happened, and the briefing was gone with no message
+   * anywhere. Keyed per Thread so two agents do not share one box.
+   */
+  const prompt = s.composerDrafts[threadId ?? NEW_THREAD_DRAFT] ?? "";
+  const setPrompt = useCallback(
+    (text: string) => s.setComposerDraft(threadId, text),
+    // The store's actions are created once, so this is the Thread's identity and
+    // nothing else — it does not churn on every store write.
+    [s.setComposerDraft, threadId],
+  );
   const [busy, setBusy] = useState(false);
   const [showReasoning, setShowReasoning] = useState(false);
   /**
@@ -108,7 +129,7 @@ export function ThreadPanel() {
         input?.setSelectionRange(caret, caret);
       });
     },
-    [pathQuery, prompt],
+    [pathQuery, prompt, setPrompt],
   );
 
   const profiles = s.agents?.profiles ?? [];
@@ -178,6 +199,11 @@ export function ThreadPanel() {
 
   // A prepared handoff lands in the composer, not on the wire. The user chooses the
   // agent and can read — or edit — every word before it is shared.
+  //
+  // Into the draft, and the slot is cleared in the same pass. That is what makes the
+  // focus happen once: a remount restores the text from the draft without this effect
+  // running again, so coming back to the Agents surface does not take the caret from
+  // wherever it now is, and does not put the original briefing over an edited one.
   useEffect(() => {
     if (!s.pendingHandoff) return;
     setPrompt(s.pendingHandoff);
@@ -189,25 +215,110 @@ export function ThreadPanel() {
       inputRef.current?.setSelectionRange(0, 0);
       inputRef.current?.scrollTo({ top: 0 });
     });
-  }, [s.pendingHandoff, s]);
+  }, [s.pendingHandoff, s, setPrompt]);
 
   /**
-   * The subagent currently doing the work, if there is one.
+   * The subagents reporting work right now, one line each.
    *
-   * Folded into a single live line rather than one row per report: a subagent
-   * emits progress on every tool call, so rendering each would bury the parent's
-   * own timeline under a subagent's file reads. The finish stays a real row, since
-   * that is a milestone rather than a heartbeat.
+   * Folded rather than drawn per report: a subagent emits progress on every tool call,
+   * so rendering each would bury the parent's own timeline under a subagent's file
+   * reads. The finish stays a real row, since that is a milestone rather than a
+   * heartbeat.
+   *
+   * Keyed by `tool_use_id` and not a single slot. The recorded session ran three at
+   * once, and one slot meant the newest report overwrote the other two and the first
+   * `subagent.finished` retracted all three — a line that said one subagent was working
+   * when three were, and then said none was when two still were.
+   *
+   * The turn ending clears them, and that is an honesty rule rather than a tidy-up.
+   * `subagent.finished` is the only retraction a runtime sends, and Claude Code sends
+   * it only for a subagent that ends `completed`: one that fails, is cancelled or times
+   * out arrives as a `task_notification` this vocabulary has no word for, is kept as
+   * `runtime.unclassified` with its payload, and never retracts anything. Left to that
+   * alone the strip went on drawing a live teal dot for the rest of the Thread's life.
+   * A turn that has ended is the end of Tervin's evidence that anything inside it is
+   * still running, so the claim expires with it — and a subagent that really is still
+   * going puts itself back with its next progress report.
    */
-  const activeSubagent = useMemo(() => {
-    if (!thread) return null;
-    let current: Record<string, unknown> | null = null;
-    for (const e of thread.events) {
-      if (e.payload.type === "subagent.progress") current = e.payload;
-      if (e.payload.type === "subagent.finished") current = null;
+  const liveSubagents = useMemo(() => {
+    const live = new Map<string, Record<string, unknown>>();
+    for (const e of thread?.events ?? []) {
+      if (e.payload.type === "subagent.progress") {
+        live.set(String(e.payload.tool_use_id ?? ""), e.payload);
+      } else if (e.payload.type === "subagent.finished") {
+        live.delete(String(e.payload.tool_use_id ?? ""));
+      } else if (
+        e.payload.type === "thread.completed" ||
+        e.payload.type === "thread.failed"
+      ) {
+        live.clear();
+      }
     }
-    return current;
+    return [...live.values()];
   }, [thread]);
+
+  /**
+   * What the runtime has said about its own reasoning, in one pass over the timeline.
+   *
+   * Three answers, because a control that offers to show reasoning has to be able to
+   * tell "none arrived" from "a measure arrived and no words did", and the two need
+   * different sentences.
+   *
+   * `live` is the running count while the runtime is still thinking. It is cleared by
+   * an `agent.message` or a `tool.requested` because either of those is the end of the
+   * stretch it measures: a count still standing beside a tool call reports thinking
+   * that has already turned into an action. Held to one folded line for the same
+   * reason `subagent.progress` is — a restatement several times a second is a
+   * heartbeat, and a heartbeat drawn once per beat is a timeline of its own.
+   *
+   * `hasText` is the only one of the three that means reasoning a reader can read.
+   * `measured` is what makes the difference sayable: the toggle used to filter over an
+   * empty set on this runtime and say nothing about why.
+   */
+  const reasoning = useMemo(() => {
+    let live: Record<string, unknown> | null = null;
+    let measured = false;
+    let hasText = false;
+    for (const e of thread?.events ?? []) {
+      if (e.payload.type === "reasoning.progress") {
+        live = e.payload;
+        measured = true;
+        continue;
+      }
+      if (e.payload.type === "agent.message" && e.payload.is_reasoning === true) {
+        hasText = true;
+      }
+      if (
+        e.payload.type === "agent.message" ||
+        e.payload.type === "tool.requested" ||
+        // The turn ending ends the stretch too, and it has to be read off the stream
+        // rather than off `turn_active`. See `liveReasoning`.
+        e.payload.type === "thread.completed" ||
+        e.payload.type === "thread.failed"
+      ) {
+        live = null;
+      }
+    }
+    return { live, measured, hasText };
+  }, [thread]);
+
+  /**
+   * The meter, drawn only while the runtime is still in the stretch it measures.
+   *
+   * `estimated_tokens` is a total the runtime restates and never a total it is
+   * working towards, so a Thread that has finished has nothing live to report and the
+   * last count is a fact about a turn that is over. Off-turn it goes.
+   *
+   * "Off-turn" is decided by the event stream and not by `turn_active`, which would
+   * have taken the meter off screen permanently on the one runtime that sends it.
+   * `turn_active` is the narrow question "would a second prompt be refused right now",
+   * and Claude Code's answer is *no* even mid-answer — a prompt joins the same stdin —
+   * so `ClaudeSession` keeps the trait's `false` and says in a comment that this is
+   * deliberate. Gated on it, a meter fed by 381 events a turn could never draw one.
+   * `thread.completed` and `thread.failed` are what the runtime actually says when a
+   * turn ends, and they are already in the stream this is folded out of.
+   */
+  const liveReasoning = reasoning.live;
 
   /**
    * What the runtime said about itself.
@@ -235,8 +346,12 @@ export function ThreadPanel() {
       // but not categorise should look like.
       //
       // Shown live above the composer instead, so a heartbeat does not become a
-      // timeline of its own.
+      // timeline of its own. `reasoning.progress` is excluded for the identical
+      // reason and at a worse ratio: it is a running token count the runtime
+      // restates rather than accumulates, 381 of them in the one session it was
+      // modelled from, so a timeline carrying them is a timeline of nothing else.
       if (e.payload.type === "subagent.progress") return false;
+      if (e.payload.type === "reasoning.progress") return false;
       if (!showReasoning && e.payload.type === "agent.message" && e.payload.is_reasoning)
         return false;
       if (e.payload.type === "thread.state") return false;
@@ -610,8 +725,10 @@ export function ThreadPanel() {
           working subagent during exactly the early, quiet stretch that reads as a
           dead Thread. A diagnostic counts on its own for a sharper version of the
           same reason — a runtime that died before reporting a capability is the case
-          where its stderr is the only thing left to read. */}
-      {thread && (caps || perms || activeSubagent || diagnostics.length > 0) && (
+          where its stderr is the only thing left to read. A live reasoning count is
+          the same argument once more: on a runtime that reports the measure and not
+          the words, it is the only evidence on screen that the turn is moving. */}
+      {thread && (caps || perms || liveSubagents.length > 0 || liveReasoning || diagnostics.length > 0) && (
         <div
           style={{
             borderTop: "1px solid var(--tervin-line)",
@@ -641,7 +758,10 @@ export function ThreadPanel() {
             </div>
           )}
           {caps && <CapabilityStrip caps={caps} />}
-          {activeSubagent && <SubagentLine progress={activeSubagent} />}
+          {liveSubagents.map((progress, i) => (
+            <SubagentLine key={String(progress.tool_use_id ?? i)} progress={progress} />
+          ))}
+          {liveReasoning && <ReasoningLine progress={liveReasoning} />}
           <HookRuns runs={thread.info?.metadata?.hook_runs ?? []} />
           <RuntimeDiagnostics diagnostics={diagnostics} />
         </div>
@@ -727,6 +847,31 @@ export function ThreadPanel() {
           >
             {showReasoning ? "Hide reasoning" : "Show reasoning"}
           </button>
+
+          {/* What the toggle did, when what it did is nothing visible.
+              This control un-hides `agent.message { is_reasoning: true }` rows, and on
+              a runtime that reports a token count instead of the words there are none
+              to un-hide — the button moved a filter over an empty set and the panel
+              looked identical either way. A control that visibly does nothing is an
+              instant reject; a control that says why is not. Which sentence depends on
+              what actually arrived, because "this runtime reports a count" is a claim
+              and is false for a runtime that reported nothing at all. `flexBasis`
+              rather than a new row: the strip already wraps, and this belongs to the
+              button. */}
+          {showReasoning && !reasoning.hasText && (
+            <span
+              className="meta selectable"
+              data-testid="thread-reasoning-note"
+              style={{ flexBasis: "100%" }}
+            >
+              {reasoning.measured
+                ? "No reasoning text in this Thread. This runtime reports how many " +
+                  "reasoning tokens it produced and not what they said; that count is " +
+                  "shown above the composer while a turn is running."
+                : "No reasoning in this Thread. Nothing has arrived under this " +
+                  "toggle — neither reasoning text nor a count of it."}
+            </span>
+          )}
         </div>
 
         <div style={{ position: "relative" }}>
@@ -1328,6 +1473,35 @@ function SubagentLine({ progress }: { progress: Record<string, unknown> }) {
 }
 
 /**
+ * How much reasoning the runtime says it has produced, live.
+ *
+ * A count and never a bar, which is the `TaskProgress` rule applied one layer up: the
+ * runtime restates a running total it is not working towards, so there is no
+ * denominator anywhere in the payload and any proportion drawn from it would be
+ * invented. `~` because the runtime calls the number an estimate — it is counting
+ * tokens it never sent, with no tokeniser at this end to check it against.
+ *
+ * The whole reason this line exists is that its runtime sends no reasoning text at
+ * all. Without it a turn that is thinking hard is a Thread that has gone quiet.
+ */
+function ReasoningLine({ progress }: { progress: Record<string, unknown> }) {
+  const tokens = Number(progress.estimated_tokens ?? 0);
+
+  return (
+    <div
+      className="meta row"
+      style={{ gap: "var(--sp-2)", alignItems: "center" }}
+      data-testid="thread-reasoning-meter"
+    >
+      <span className="dot dot-teal" />
+      <span>
+        Reasoning · <span className="tabular">~{tokens.toLocaleString()} tokens</span>
+      </span>
+    </div>
+  );
+}
+
+/**
  * Whether a mode turns every permission check off at once.
  *
  * The product declines to offer one — `README.md` states the refusal, and
@@ -1557,9 +1731,16 @@ function HandoffButton({ threadId }: { threadId: string }) {
         void api
           .threadHandoff(threadId)
           .then((handoff) => {
-            s.setHandoff(handoff.prompt);
+            // Deselects this Thread as it delivers, which is what `prepareHandoff` is
+            // for: a briefing is written for another agent, and while this Thread is
+            // selected the composer continues *this* one.
+            s.prepareHandoff(handoff.prompt);
+            // Where it went and what sending it will do, not only that it exists. The
+            // briefing lands in the composer at the foot of this panel; a notice
+            // stopping at "ready" sends the reader off to look for it, which is the one
+            // action that used to destroy it.
             s.pushNotice(
-              `Handoff ready (${handoff.summary}). Pick an agent and send — nothing has been shared yet.`,
+              `Handoff ready (${handoff.summary}). It is in the composer below, which now starts a new Thread rather than continuing this one: read it, pick an agent, then send. Nothing has been shared yet.`,
             );
           })
           .catch((e) => s.pushNotice(describeError(e)))

@@ -371,12 +371,31 @@ report flags it as its own finding.
 ### Chrome swatch — `.theme-swatch`
 
 26 square at radius 4, 1px `--line`, inside the button that selects a chrome. The
-diagonal two-stop gradient is the **one legitimate hard division of colour** in a
-component and it is not a hardcode: both stops are read off the `ChromeTheme` object, so
-the swatch moves when the chrome does — and it can draw the chrome you are *not* in,
-which no token on the running document can say. That is the whole reason the control
-exists, and it is why the `background` stays at the call site while everything geometric
-lives in the rule.
+diagonal gradient is the **one legitimate hard division of colour** in a component and
+it is not a hardcode: every stop is read off the `ChromeTheme` object, so the swatch
+moves when the chrome does — and it can draw the chrome you are *not* in, which no token
+on the running document can say. That is the whole reason the control exists, and it is
+why the `background` stays at the call site while everything geometric lives in the rule.
+
+**Three bands, not two, and the middle one is a repair.** It drew `bg` against `well`
+alone, and the owner's screenshot of the pair under Paper is what that costs: a
+near-white half beside a near-black one, and beside it a Graphite chip that is a solid
+dark square. Neither chip was lying — Graphite genuinely is a near-black well inside
+near-black furniture, `#141514` against `#0E0F0E`, a seam of 1.05:1 that no screen
+resolves. What made the pair read as broken is that only one of the two showed a
+division at all, so the honest drawing of one chrome looked like a placeholder glyph
+beside the other. `panel` in place of `bg` does not fix it: Graphite's `panel` is
+`#1B1D1C` against the same well, thirteen values, still invisible.
+
+So the division is made legible without changing what either half encodes. A third stop
+in the drawn chrome's own `line` — the token that separates furniture from well
+everywhere else in the product — runs between them: `#232624` under Graphite, `#DCD6C9`
+under Paper. 3% of the run, because `135deg` across the 26 square is about 37px corner
+to corner and 3% of that is 1.1px, the weight `line` carries wherever else it is drawn.
+`accent.test.ts` reads the stops back apart and holds two claims on them: every band
+ends exactly where the next begins, so no seam is a blend; and under each chrome every
+seam measures at least as far apart as `bg` against `line`, that chrome's own rule
+between its own regions. The second is the one the old drawing fails.
 
 ### Nav badge — `.nav-badge`
 

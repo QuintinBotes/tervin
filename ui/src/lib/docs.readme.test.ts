@@ -159,6 +159,19 @@ const SPECS_IN_THE_README: Record<string, RegExp | string> = {
   // of products: it is that the row is named by what answered rather than by the port,
   // which is the claim the spec's own exit criterion was about.
   "27-local-runtimes.md": /names each row after whatever answered on it, not after the port/,
+  // Nothing the README says about Threads changed. It already promises the event stream
+  // carries a plan, and what this spec changed is *by which route* one arrives on Claude
+  // Code — a fact about an adapter, written where a reader would go looking for it in
+  // docs/AGENTS.md rather than in a product tour. The capability's own note is the place
+  // the condition is stated, and it states it in the interface.
+  "28-thread-truth.md":
+    "the Thread panel telling the truth about plans, a prepared handoff and reasoning. " +
+    "The README's Threads paragraph already names a plan as part of the event stream " +
+    "and stays correct; the route and its conditions are docs/AGENTS.md's to describe.",
+  "29-explorer-and-notifications.md":
+    "written down on 2026-08-18 and not built. A README line for it would describe a " +
+    "file explorer nobody can open, which is the fake feature parity this file's own " +
+    "promise refuses.",
 };
 
 describe("what the README says about the product", () => {

@@ -14,10 +14,10 @@ usually a real Claude account, a real remote host, or a judgement only a person
 can make. Where every box in a section has the same reason it is stated once,
 under the heading, rather than repeated on each line.
 
-## Status of this pass: 9 of 723 done
+## Status of this pass: 9 of 745 done
 
 Stated here rather than left to be discovered by counting, because the number changes
-what the rest of this page means. **714 boxes are unticked.** Nine are ticked, and those
+what the rest of this page means. **736 boxes are unticked.** Nine are ticked, and those
 nine are the *(automated)* ones the desktop suite covers — so **no box on this page has
 been ticked by a person looking at a screen.**
 
@@ -26,7 +26,7 @@ checklist this long:
 
 ```sh
 grep -c '^- \[x\]' docs/MANUAL-TEST.md    # 9
-grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 714
+grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 736
 ```
 
 What that leaves unproven is not evenly spread. These are the exit criteria of shipped
@@ -2112,6 +2112,28 @@ local endpoint, **not** Claude, which accepts a mid-turn prompt and never holds 
       dropped and the notice rail says the session ended before it could be sent, naming
       it. It is not silently kept, and it does not reappear on the next Thread.
 
+**Show reasoning, while a turn is running.** `threadpanel.reasoning.dom.test.tsx` drives
+the meter and both notes against events the test writes. What it cannot reach is a real
+model thinking: whether the count moves while you watch it, and whether it clears at the
+moment a person would say the thinking stopped. Use Claude Code: it is the runtime that
+sends the count.
+
+- [ ] Ask for something that takes real thought. While the turn runs, the strip above the
+      composer shows **Reasoning · ~n tokens** and the number climbs. It is a count and
+      never a bar: nothing here knows a total, so no bar can honestly be drawn.
+- [ ] It goes when the agent speaks or calls a tool — a count left standing beside a tool
+      call reports thinking that has already turned into an action — and it is gone once
+      the turn ends rather than leaving the last number on screen.
+- [ ] The timeline is not filled with the count. One recorded session produced 381 of
+      these; the timeline shows none of them and the meter shows the latest.
+- [ ] Turn **Show reasoning** on. On this runtime the panel says *No reasoning text in
+      this Thread*, and then that the runtime reports how many reasoning tokens it
+      produced and not what they said. That sentence is the point: the CLI sends thinking
+      blocks with empty text, so a toggle that appeared to do nothing was the defect.
+- [ ] Turn it on in a Thread that has neither — a short prompt, or another runtime — and
+      the sentence is the other one: nothing has arrived under this toggle, neither
+      reasoning text nor a count of it. The two are never collapsed into one.
+
 **Two Threads, one file.** The claim worktree isolation makes, driven end to end.
 Use the testbed (`./scripts/testbed.sh`), never Tervin's own source.
 
@@ -2321,7 +2343,10 @@ one commit.
 decides to write, and a fixture agent that always wrote one would be testing
 the fixture.*
 
-The Plan surface can only fill if the Thread *started* in plan mode.
+There are two routes to the Plan surface and only one of them is a mode you pick, so
+run both. A Thread that *started* in plan mode can call `ExitPlanMode`; a Thread started
+any other way proposes its plan by writing a file into the CLI's own plans directory,
+and Tervin recognises the write.
 
 - [ ] New Thread → **Start mode: Plan** → ask for something.
 - [ ] The agent proposes rather than acting. Confirm with `git status` that nothing
@@ -2332,6 +2357,35 @@ The Plan surface can only fill if the Thread *started* in plan mode.
 - [ ] **Approve and continue** is enabled only while the agent is actually waiting.
       Once it has moved on, the line says so instead of offering a dead button.
 - [ ] Approving makes the agent execute the plan it wrote.
+
+**The plan written to a file, which is the route the owner hit.** A Thread started in
+auto asked for a plan, the agent wrote it to
+`~/.claude/plans/plan-a-bunch-of-sorted-starfish.md`, and the Plan surface stayed empty
+with nothing said. Run this on a Thread deliberately **not** started in plan mode.
+
+- [ ] New Thread → **Start mode: Auto** → `Plan how you would fix the failing test.
+      Do not edit yet.` The agent writes a plan file rather than calling `ExitPlanMode`,
+      which is not in its tool list.
+- [ ] `ls -t ~/.claude/plans | head -1` names a file from the last minute, and **the Plan
+      surface holds that file's markdown**. The timeline carries a *Plan written to …*
+      row linking the file.
+- [ ] The plan reads as the agent wrote it — prose stays prose, and there is no numbered
+      list Tervin split out of it.
+- [ ] Ask the agent to add a line to the plan file it just wrote, then read the timeline
+      to see which tool it used. If it **edited** the file, no second plan appears, and
+      that limit is deliberate: an edit carries the hunk and not the file, so a plan built
+      from one would show a fragment as the whole. If it **wrote** the file again, a
+      second plan does appear and holds the whole text. Either way, no plan on the surface
+      is ever a fragment of one.
+- [ ] With a profile whose `CLAUDE_CONFIG_DIR` points somewhere else, the plans directory
+      moves with it: a plan written under that directory is recognised, and one written
+      under `~/.claude/plans` is not.
+- [ ] The capability strip above the composer draws **Plan** with an asterisk after it,
+      which is the chip's mark for partial rather than supported, and hovering it gives
+      the adapter's own sentence: both routes, and the condition on each.
+- [ ] On a Thread with no plan yet, the Plan surface prints that same note under *This
+      Thread has not proposed a plan*, rather than *This runtime does not report plans*,
+      which would now be false.
 
 ## 7d. Subagents
 
@@ -2503,6 +2557,37 @@ whether the agent carries the plan's context into execution.*
       `python3 -m unittest -v` reports 3 passing.
 - [ ] The edit appears in the Git panel as a normal diff you can review.
 
+**The briefing that survives looking away.** The owner pressed **Hand off**, went to
+another surface to find the agent to give it to, and came back to an empty composer: the
+panel unmounts when you leave Agents, and the briefing lived in the component. It lives
+in the store per Thread now, so this sequence is the check.
+
+- [ ] With a Thread that has done some work, press **Hand off**. The notice reads
+      *Handoff ready (n file(s), n command(s), n problem(s))* and then says where it went
+      — the composer below, which now starts a new Thread rather than continuing this one
+      — and that **nothing has been shared yet**.
+- [ ] The Thread is deselected as the briefing lands, and that is the point rather than a
+      side effect: while it is selected the composer *continues* it, so sending the
+      briefing there would hand an agent a summary of its own work and the profile picker
+      beside it would change nothing.
+- [ ] The briefing is in the composer, and the caret is at the start of it rather than at
+      the end, so a long briefing opens at its first line.
+- [ ] Switch to **Review** (⌘4) and back to **Agents** (⌘3). The briefing is still there,
+      whole, and no turn was sent while you were away.
+- [ ] Press **New Thread** (⌘⇧I). The briefing is still there. It used to vanish here,
+      which is the one keystroke the notice's own advice leads to.
+- [ ] Edit the briefing — cut a paragraph — then switch away and back. **Your edit is
+      what comes back**, not the original: a briefing that reappeared over your changes
+      would be the same defect with the opposite symptom.
+- [ ] Start a second Thread and switch between the two. Each keeps its own draft, and
+      neither shows the other's.
+- [ ] Attach an agent running in a terminal pane (§7f), select it, and press **Hand off**
+      there. That Thread has no composer of its own — Tervin cannot drive a process it
+      did not spawn, so a notice stands where the composer would — and the briefing still
+      arrives somewhere you can read it.
+- [ ] Pick a different agent profile and send it. The briefing goes to *that* agent as a
+      new Thread, and the timeline shows it as that Thread's first prompt.
+
 ## 9a. The fifteen themes, and the chrome around them
 
 The appearance pass `docs/v1/specs/05-profiles-appearance.md` asks for. The five
@@ -2551,6 +2636,18 @@ composites nothing, so every box below is yours.
 - [ ] Through all of that, a pane sitting at a plain `zsh` prompt shows **no stray
       characters**. A `^[[?997;2n` on a command line means the report reached a program
       that never asked for it.
+- [ ] **Settings → Appearance → Chrome. The two chips read as two panels, not one.**
+      Each chip is the chrome it names drawn as furniture, a hairline and a well, and
+      under Graphite the outer two are `#141514` against `#0E0F0E` — a 1.05:1 seam no
+      screen resolves, which is why the chip read as a solid dark square and got
+      reported as broken. The hairline is what makes the division visible: look for a
+      diagonal rule across each 26px chip, in the drawn chrome's own `line`. Check both
+      chips under both chromes, and at whatever display scaling you use — the band is
+      3% of a 37px diagonal, so it is 1.1px on a 1× display and the case where it is
+      most likely to vanish. *`design/accent.test.ts` holds every seam to the contrast
+      the same chrome's own panel rule carries, but a contrast ratio is a colour
+      distance and a hairline on a diagonal is a rendering. Nothing in the suite draws
+      this control, so it is this box.*
 - [ ] Settings → Appearance → **Tab bar**: put the strip on each of the four sides
       with three tabs open and a split in one of them. Nothing overlaps. Top and
       bottom are a 29px strip and the terminal grid ends where it begins; left and
@@ -4279,7 +4376,7 @@ it survives the release that catches them up.
 | Route | Version that arrived | Observed | Not observed, and what it would need |
 | --- | --- | --- | --- |
 | `curl … install.sh \| sh` | **0.1.0** | `sh packaging/install.sh --version 0.1.0 --prefix <tmp>` ran the real installer against the real release: it fetched `Tervin-0.1.0-macos-universal.tar.gz`, fetched `SHA256SUMS.txt` and matched `21a2871…`, so the checksum path was exercised rather than described. `CFBundleShortVersionString` and `CFBundleVersion` are both `0.1.0`; `lipo -archs` reports `x86_64 arm64`; `xattr -l` reports `com.apple.provenance` and nothing else, which is the claim the README and `install.sh` both make; `codesign -dv` reports adhoc, linker-signed, no team identifier. | The window opening. Needs a macOS account that has never run Tervin — launching a 0.1.0 bundle from here would write into *this* machine's `~/Library/Application Support/tervin`, and a first-run check against a directory that already exists answers nothing. |
-| `npx tervin` | **nothing arrives** | `npx --yes tervin --version`, with the npm cache redirected into the temp prefix, ends at `404 Not Found - GET https://registry.npmjs.org/tervin`. `npm view tervin` gives the same 404, so the name is unclaimed and the package is unpublished. What a publish *would* have shipped was then run rather than read. On the tree as it stood, `npm publish --dry-run` succeeded and packed `"sha256": "REPLACE_ME"` for both architectures — the field `.github/workflows/release.yml` fills in at publish time and a hand publish does not — which `bin/tervin.js` treated as "published without a checksum" and installed past. With `packaging/npm/check-manifest.js` wired as `prepublishOnly` the same command refuses and names both fields; with the real digest in place it succeeded and packed four files — `README.md`, `bin/tervin.js`, `manifest.json`, `package.json` — and not the guard. **That last part no longer holds, and deliberately.** Filling the digest in removed the only mechanical obstacle to publishing `0.1.0`, so the guard now also refuses while `CHANGELOG.md` still files entries no release carries — this project's own statement that the tree has moved past the version in the manifest. Observed by running it: `cd packaging/npm && node ./check-manifest.js` exits 1, names that heading, counts 28 entries under it, and says v0.1.0 is a release this tree has already moved past. **Not re-run:** `npm publish --dry-run` since that change; what was run is the script the dry run invokes. The digest is the release's own and was taken twice: the release's own `SHA256SUMS.txt` and `shasum -a 256` over the 13,082,500-byte tarball both give `21a287103f9b1e0e836f2fe709321adf17392f67028a1b1687117f9749ffc107`, and `node bin/tervin.js --where` with `HOME` redirected into the temp prefix fetched that tarball, verified it against the committed manifest and extracted a `Tervin.app` reading `CFBundleShortVersionString` `0.1.0`. Nothing was published. | The publish, and therefore everything about the registry copy: whether npm accepts the name, what `npx tervin` fetches, and the version that starts. `--dry-run` packs the tarball the real command would send and stops there, so the route is 404 until the owner runs step 4 of `docs/HANDOFF.md` § Publishing. Also not observed, and unchanged by any of this — the window opening, for the reason the `curl` row gives. |
+| `npx tervin` | **nothing arrives** | `npx --yes tervin --version`, with the npm cache redirected into the temp prefix, ends at `404 Not Found - GET https://registry.npmjs.org/tervin`. `npm view tervin` gives the same 404, so the name is unclaimed and the package is unpublished. What a publish *would* have shipped was then run rather than read. On the tree as it stood, `npm publish --dry-run` succeeded and packed `"sha256": "REPLACE_ME"` for both architectures — the field `.github/workflows/release.yml` fills in at publish time and a hand publish does not — which `bin/tervin.js` treated as "published without a checksum" and installed past. With `packaging/npm/check-manifest.js` wired as `prepublishOnly` the same command refuses and names both fields; with the real digest in place it succeeded and packed four files — `README.md`, `bin/tervin.js`, `manifest.json`, `package.json` — and not the guard. **That last part no longer holds, and deliberately.** Filling the digest in removed the only mechanical obstacle to publishing `0.1.0`, so the guard now also refuses while `CHANGELOG.md` still files entries no release carries — this project's own statement that the tree has moved past the version in the manifest. Observed by running it: `cd packaging/npm && node ./check-manifest.js` exits 1, names that heading, counted 28 entries under it, and says v0.1.0 is a release this tree has already moved past. The number is what it was that day and is not what the guard turns on — it refuses while *any* entry sits under that heading, so a run today names a larger count and the same refusal. **Not re-run:** `npm publish --dry-run` since that change; what was run is the script the dry run invokes. The digest is the release's own and was taken twice: the release's own `SHA256SUMS.txt` and `shasum -a 256` over the 13,082,500-byte tarball both give `21a287103f9b1e0e836f2fe709321adf17392f67028a1b1687117f9749ffc107`, and `node bin/tervin.js --where` with `HOME` redirected into the temp prefix fetched that tarball, verified it against the committed manifest and extracted a `Tervin.app` reading `CFBundleShortVersionString` `0.1.0`. Nothing was published. | The publish, and therefore everything about the registry copy: whether npm accepts the name, what `npx tervin` fetches, and the version that starts. `--dry-run` packs the tarball the real command would send and stops there, so the route is 404 until the owner runs step 4 of `docs/HANDOFF.md` § Publishing. Also not observed, and unchanged by any of this — the window opening, for the reason the `curl` row gives. |
 | `brew install --formula tervin` | **0.1.0**, and it builds since 25.2 | The formula's `url` — the v0.1.0 source tarball — returns 200, and `shasum -a 256` on it is `837efbe…`, the literal in `Formula/tervin.rb`. Until 25.2 the formula's own first command failed immediately: `npm ci` exits `EUSAGE` because the tag's tree carries `pnpm-lock.yaml` and `Cargo.lock` and no `package-lock.json` (`git ls-tree -r v0.1.0`), so this route had never built for anybody. Both formulae now run `pnpm install --frozen-lockfile` and `pnpm exec tauri build --bundles app`, which is what `ci.yml` and `release.yml` already ran. Both were run by hand against the extracted tag, from an empty `HOME` with `PNPM_HOME` unset — a machine that has never installed pnpm: pnpm self-installed the `10.32.1` that `packageManager` pins, honoured the lockfile, finished in 50.9s, and the build then finished in 17m32s at `target/release/bundle/macos/Tervin.app` — the exact path the formula's next line installs from, with `Contents/MacOS/tervin` executable, which is what its `test do` block asserts, and `CFBundleShortVersionString` `0.1.0`. | `brew tap` and `brew install --formula`, which write into the Homebrew prefix and the Cellar. Needs a machine that can be left changed. What that adds over the steps run here is Homebrew's own build environment: its sandbox, and its `pnpm` formula, which is `11.21.0` today against a `packageManager` pinning `10.32.1`. Also not observed, and unchanged by 25.2 — the window opening, for the reason the `curl` row gives. |
 | Build from source | **0.1.0**, because nothing has moved the version | `crates/tervin-app/tauri.conf.json`, `package.json` and `[workspace.package]` in `Cargo.toml` all still read `0.1.0`, so a bundle built from this tree today carries the same `CFBundleShortVersionString` as the release and none of the same code — a version cannot tell the two apart. `cargo build -p tervin-app --bin tervin` succeeds, and `tervin daemon status` answers from that binary. | `pnpm app:build`, and the window. That build is the release candidate and belongs to the release, not to this table. |
 | `brew install --cask tervin` | **0.1.0** | The cask's `url` returns 200, and `shasum -a 256` on the downloaded `Tervin_0.1.0_universal.dmg` is `11e296e…` — the literal in `Casks/tervin.rb` and the same digest the release's own `SHA256SUMS.txt` publishes. The cask points at the file it claims. `ruby -c` parses both cask and formula. | `brew tap` and `brew install --cask`, and the quarantine Homebrew applies itself. Both write into the Homebrew prefix and into `/Applications`. Needs a machine that can be left changed, and the Gatekeeper approval is a dialog a person has to see. |

@@ -438,7 +438,7 @@ describe("the chrome swatch, the nav badge and the tab label", () => {
     expect(declaration(swatch, "border-radius")).toBe("var(--radius-chip)");
     // The gradient cannot live in the stylesheet: a running document carries one chrome's
     // tokens and this control's job is to draw the other one. So the rule owns the
-    // geometry and the call site owns the two stops, read off the `ChromeTheme` object.
+    // geometry and the call site owns the stops, read off the `ChromeTheme` object.
     expect(declaration(swatch, "background")).toBeNull();
     const settings = SOURCES.find((s) => s.name === "components/SettingsPanel.tsx")!;
     expect(settings.text).toMatch(/className="theme-swatch"/);
@@ -683,9 +683,9 @@ describe("the one colour a component writes that is not a token", () => {
     // with the reason it is not a token.
     //
     // The chrome swatch is not in this list and is the exception the exit criterion
-    // names, because it writes no literal at all: its two stops are read off the
-    // `ChromeTheme` object, which is what lets it draw the chrome the running document
-    // has no tokens for. That is asserted three describes up.
+    // names, because it writes no literal at all: every one of its stops is read off
+    // the `ChromeTheme` object, which is what lets it draw the chrome the running
+    // document has no tokens for. That is asserted three describes up.
     // Over `components/` only, which is the scope spec 20.4's grep had: `design/` is
     // where the colours legitimately live — `themes.ts` declares both chromes and the
     // fifteen palettes, `contrast.ts` carries the two wells it measures against.

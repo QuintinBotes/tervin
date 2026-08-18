@@ -634,6 +634,71 @@ describe("a running subagent", () => {
     expect(getByText(/9 tools/)).toBeTruthy();
     expect(queryByText("Reading store.ts")).toBeNull();
   });
+
+  it("one_of_three_finishing_retracts_only_the_one_that_finished", () => {
+    // Three at once is the recorded case, not a hypothetical: the owner's session ran
+    // Explore, Plan and Review together for seven minutes. Folded into a single slot the
+    // newest report overwrote the other two, and the first `subagent.finished` cleared
+    // the lot — a strip that said one subagent was working while three were, and then
+    // that none was while two still were.
+    useWorkspace.setState({
+      activeThreadId: "thr_sub",
+      threads: {
+        thr_sub: threadWith([
+          progress({ tool_use_id: "toolu_1", subagent_type: "Explore", description: "Reading api.ts" }),
+          {
+            ...progress({ tool_use_id: "toolu_2", subagent_type: "Plan", description: "Drafting the order" }),
+            id: "e2",
+          },
+          {
+            ...progress({ tool_use_id: "toolu_3", subagent_type: "Review", description: "Reading the diff" }),
+            id: "e3",
+          },
+          {
+            id: "e4",
+            thread_id: "thr_sub",
+            ts: new Date().toISOString(),
+            summary: "Plan finished · 10 tools · 157251 tokens",
+            payload: { type: "subagent.finished", tool_use_id: "toolu_2", subagent_type: "Plan" },
+          },
+        ]),
+      },
+    });
+    const { getByText, queryByText } = render(<ThreadPanel />);
+
+    expect(queryByText("Drafting the order")).toBeNull();
+    expect(getByText("Reading api.ts")).toBeTruthy();
+    expect(getByText("Reading the diff")).toBeTruthy();
+  });
+
+  it("stops_claiming_a_subagent_is_working_once_the_turn_it_belongs_to_has_ended", () => {
+    // `subagent.finished` is the only retraction on the wire, and Claude Code sends it
+    // only for a subagent that ends `completed`. One that fails, is cancelled or times
+    // out arrives as a `task_notification` this vocabulary has no word for — kept as
+    // `runtime.unclassified` with its payload, which is the honest answer for the wire
+    // and no answer at all for the strip, which went on drawing a live teal dot and a
+    // token count for the rest of the Thread's life.
+    //
+    // The turn ending is where Tervin's evidence runs out, so the claim expires there.
+    // A subagent that really is still going puts itself back with its next report.
+    useWorkspace.setState({
+      activeThreadId: "thr_sub",
+      threads: {
+        thr_sub: threadWith([
+          progress(),
+          {
+            id: "e2",
+            thread_id: "thr_sub",
+            ts: new Date().toISOString(),
+            summary: "Completed",
+            payload: { type: "thread.completed", result: null, duration_ms: 1000 },
+          },
+        ]),
+      },
+    });
+    const { queryByText } = render(<ThreadPanel />);
+    expect(queryByText("Reading ThreadPanel.tsx")).toBeNull();
+  });
 });
 
 describe("the composer's launch pickers", () => {

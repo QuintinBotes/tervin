@@ -381,6 +381,62 @@ downloaded one does not.
   docs/INDICATION.md. The largest find: a field every adapter filled and no component read,
   so a runtime failing loudly on stderr produced a Thread that looked idle.
 
+### The Thread panel shows what the stream actually carries
+
+- **A plan the agent wrote to a file reaches the Plan surface.** `plan.proposed` came from
+  `ExitPlanMode` alone, and that tool is in a session's tool list only when the Thread
+  *started* in plan mode — so the event had never fired once across the whole store, and
+  the Plan surface was empty by construction while agents wrote their plans into the CLI's
+  own plans directory as ordinary files. A write landing there is recognised now, and the
+  file's markdown is shown as the agent wrote it, with no steps taken out of it — said
+  when the write comes back rather than when it is requested, so a plan refused by
+  Tervin's own gate or lost to a failing disk leaves the surface as it was instead of
+  pointing at a file nobody created. **Plan
+  mode is stated as partial rather than supported on Claude Code**, because each route has
+  a condition: the tool is offered only to a session that started in plan mode, and a plan
+  written outside that directory is not one Tervin can see. An edit is deliberately not
+  recognised — it carries the hunk and not the file — and the Plan surface's own empty
+  state now says all of this instead of "this runtime does not report plans", which had
+  become false.
+- **A prepared handoff survives looking away, and reaches another agent.** *Hand off*
+  summarises a Thread into a briefing and puts it in the composer, and the panel unmounts
+  the moment you leave the Agents surface — so going to find the agent to give it to
+  destroyed the briefing with nothing said. The draft is kept per Thread in the store: it
+  survives the surface switch and comes back as you edited it rather than as it was first
+  written. The briefing itself lands in the composer that *starts* a Thread rather than
+  the one that continues the Thread it summarises, which is the only composer that can
+  reach a different agent — while the source Thread is selected, sending goes back to the
+  agent that did the work and the profile picker changes nothing. It is also the composer
+  that exists for a session Tervin only observes in a pane, where the one that continues a
+  Thread is replaced by a notice. The notice says where the briefing went, that the
+  composer now starts a new Thread, and that nothing has been shared yet.
+- **Show reasoning shows the meter that was already arriving.** The toggle filtered for
+  reasoning *text*, and this CLI sends none — the thinking blocks arrive empty and what
+  carries the information is a token count, 381 of them in one recorded session, every one
+  going to the unclassified bucket. That count is an event now, drawn above the composer
+  as a count with no total because none exists, and cleared when the agent speaks, calls a
+  tool, or the turn ends — each read off the stream itself, because the field that answers
+  "is a turn in flight" is `false` for the whole of a Claude Code session by design and a
+  meter gated on it would never appear. With the toggle on and no text to show, the panel says
+  which of the two is true — a count without words, or nothing at all — rather than
+  looking identical either way.
+- **A subagent that runs detached is reported when it ends rather than when it launches.**
+  The call that starts one returns a handle in seconds while the subagent works for
+  minutes, so the parent's return says nothing about whether it finished, and
+  `subagent.finished` had never fired at all. It now comes from the completion
+  notification's own accounting, guarded three ways so that a backgrounded shell command
+  is not named an agent, a failure is not reported through an event with no outcome field,
+  and a restatement cannot report a second ending. `task_updated` and
+  `background_tasks_changed` stay unclassified with their payloads kept, named there
+  rather than left to the catch-all. The tool itself arrives named `Agent` and not `Task`,
+  which is why every hand-off had been filed as waiting on an external tool — and why its
+  timeline row printed the opening of the subagent's prompt instead of its one-line
+  description. The live line above the composer is one per subagent rather than one in
+  total, so with three running at once each is reported and one finishing retracts only
+  itself; and because a subagent that fails or is cancelled sends a status this vocabulary
+  has no word for, the claim expires when the turn does rather than standing for the rest
+  of the Thread's life.
+
 ### A model endpoint survives a relaunch, and a row is named by what answered
 
 - **An endpoint added in Settings is written down.** It used to be registered in memory
@@ -504,6 +560,13 @@ downloaded one does not.
 - **Fifty-four empty states** now name both the state and how to change it, through a
   component that reads the user's own binding and refuses to name a chord for an action
   nothing dispatches.
+- **The chrome swatches draw the seam between furniture and well.** Each swatch is the
+  chrome's own background against its terminal well, and under Graphite those two are six
+  values per channel apart — an honest drawing that reads as a solid placeholder beside
+  Paper's black-and-white diagonal. A hairline of the chrome's own `line` token divides
+  them now, which is what separates furniture from well everywhere else in the product,
+  and a test requires the colours either side of every seam to measure at least as far
+  apart as that chrome's background against its line.
 
 ### The workspace has five zones, and the inspector is real
 

@@ -387,11 +387,32 @@ function ChromeChoice() {
                 sanctioned one.** Everything else Tervin draws reads a token off the
                 running document; a document carries one chrome's tokens, so the chrome
                 you are not in has no token to read and this control's whole job is to
-                draw it. The two stops are still not a hardcode — they come off the
+                draw it. The stops are still not a hardcode — they come off the
                 `ChromeTheme` object, so the chip moves when the chrome does.
                 `design/components.test.ts` asserts this is the only such site in
-                `ui/src/components`, and `design/accent.test.ts` asserts the gradient's
-                stops stay coincident so it is a division rather than a blend.
+                `ui/src/components`, and `design/accent.test.ts` asserts the stops stay
+                coincident so it is a division rather than a blend.
+
+                **Three bands rather than two, and the middle one is why.** The chip was
+                `bg` against `well` alone, and under Paper that reads as a near-white
+                half beside a near-black one while under Graphite it reads as a solid
+                dark square: its `bg` and its `well` are six values apart per channel,
+                a seam of 1.05:1 that no screen resolves. Neither chip was wrong —
+                Graphite really is a near-black well inside near-black furniture and the
+                chip was saying so. What made the pair read as broken is that only one
+                of them showed a division at all, so the honest drawing of one chrome
+                looked like a placeholder beside the other. `panel` in place of `bg`
+                does not fix it: Graphite's `panel` is thirteen values from the same
+                well, still invisible. So the fix is to make the division legible
+                without changing what either half encodes — a hairline in the drawn
+                chrome's own `line`, the token that separates furniture from well
+                everywhere else in the product, which under Graphite puts a visible rule
+                between two near-blacks and turns the chip into two panels.
+
+                3%, because a `135deg` gradient across the 26px square runs about 37px
+                corner to corner and 3% of that is 1.1px — one hairline, the weight
+                `line` carries wherever else it is drawn. Centred on 55.5% so the two
+                panels keep the proportion the two-stop version had.
 
                 `.theme-swatch` owns the geometry. Spec 20.9 pins it so a second picker
                 cannot arrive at a different size. */}
@@ -399,7 +420,7 @@ function ChromeChoice() {
               aria-hidden
               className="theme-swatch"
               style={{
-                background: `linear-gradient(135deg, ${c.tokens.bg} 0 55%, ${c.tokens.well} 55% 100%)`,
+                background: `linear-gradient(135deg, ${c.tokens.bg} 0 54%, ${c.tokens.line} 54% 57%, ${c.tokens.well} 57% 100%)`,
               }}
             />
             {c.name}

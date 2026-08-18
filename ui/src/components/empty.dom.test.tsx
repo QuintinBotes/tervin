@@ -505,10 +505,13 @@ const SITES: Site[] = [
     file: "components/PlanSurface.tsx",
     says: "This Thread has not proposed a plan.",
     kind: "list",
-    // Only the supported arm offers a route. The other arm is a runtime that reports no
-    // plans at all, and a chord there would be an offer to try again at something that
-    // cannot work — `unavailable` with the runtime's own reason is what it draws.
-    routes: [{ chord: "thread.new" }],
+    // Two of the three arms offer a route, and they are the two where doing something
+    // would produce a plan: a runtime that supports plan mode on a Thread not started in
+    // it, and one whose support is conditional and says on what. The third arm is a
+    // runtime that reports no plans at all, and a chord there would be an offer to try
+    // again at something that cannot work — `unavailable` with the runtime's own reason
+    // is what it draws.
+    routes: [{ chord: "thread.new" }, { chord: "thread.new" }],
   },
 
   {
@@ -1150,34 +1153,97 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     expect(caps).toEqual([chordFor("surface.agents")]);
   });
 
-  it("the_plan_surface_offers_a_new_thread_when_the_runtime_can_plan_and_this_one_did_not", () => {
-    // The distinction the second empty state exists for. A runtime that supports plan
-    // mode and a Thread that was not started in it is the one case where doing something
-    // else would produce a plan; a runtime that reports none is `unavailable` and gets no
-    // offer at all, which the source scan records and this proves is not a chord.
+  /**
+   * A Thread with the plan capability the case is about, and its runtime's launch modes.
+   *
+   * Both, because the empty state needs both and they answer different questions.
+   * `plan_mode` is what the runtime can do; `launch_options[runtime].modes` is whether
+   * anything in the composer can ask it to. `modes: []` is not an omission in the Codex
+   * case below — it is exactly what `CodexRuntime` declares.
+   */
+  function planThread(
+    plan: unknown,
+    runtimeId: string,
+    modes: api.LaunchChoice[],
+  ): void {
     useWorkspace.setState({
       activeThreadId: "thr_plan",
       threads: {
         thr_plan: {
           id: "thr_plan",
           profileId: "p1",
-          runtimeId: "claude-code",
+          runtimeId,
           title: "look at the parser",
           state: "executing",
           events: [],
-          capabilities: {
-            plan_mode: { level: "supported" },
-          } as unknown as api.Capabilities,
+          capabilities: { plan_mode: plan } as unknown as api.Capabilities,
           permissions: null,
           paneId: null,
           info: null,
         } as unknown as ThreadView,
       },
+      agents: {
+        profiles: [],
+        default_profile: null,
+        launch_options: { [runtimeId]: { models: [], efforts: [], modes } },
+        tiers: {},
+        profiles_path: "",
+        mcp_path: "",
+      } as unknown as api.AgentsOverview,
     });
+  }
+
+  /** The Start mode option Claude Code's adapter declares, as it declares it. */
+  const PLAN_MODE: api.LaunchChoice = { value: "plan", label: "Plan" };
+
+  it("the_plan_surface_offers_a_new_thread_when_the_runtime_can_plan_and_this_one_did_not", () => {
+    // The distinction the second empty state exists for. A runtime that supports plan
+    // mode and a Thread that was not started in it is the one case where doing something
+    // else would produce a plan; a runtime that reports none is `unavailable` and gets no
+    // offer at all, which the source scan records and this proves is not a chord.
+    planThread({ level: "supported" }, "claude-code", [PLAN_MODE]);
     const { container } = render(<PlanSurface narrow={false} />);
     const { text, caps } = routeOf(container);
     expect(text).toContain("has not proposed a plan");
     expect(caps).toEqual([chordFor("thread.new")]);
+  });
+
+  it("the_plan_surface_says_what_a_conditional_plan_capability_is_conditional_on", () => {
+    // `Partial` used to fall into the arm that says "This runtime does not report
+    // plans", which for Claude Code is false twice over — it reports them by two
+    // routes, each with a condition. The note is the capability's own sentence and is
+    // shown verbatim, which is the whole meaning of `Partial`: a reader waiting for a
+    // plan learns why one has not arrived rather than being told it never will.
+    const note =
+      "Two routes, each with a condition. `ExitPlanMode` is only offered to a session " +
+      "started in plan mode; otherwise a file written into the plans directory is the plan.";
+    planThread({ level: "partial", note }, "claude-code", [PLAN_MODE]);
+    const { container } = render(<PlanSurface narrow={false} />);
+    const { text, caps } = routeOf(container);
+    expect(text).toContain(note);
+    expect(text).not.toContain("does not report plans");
+    expect(caps).toEqual([chordFor("thread.new")]);
+    expect(text).toContain("Start mode: Plan");
+  });
+
+  it("the_plan_surface_offers_no_start_mode_to_a_runtime_that_has_none", () => {
+    // Codex, verbatim, and the pair that comes apart. It declares `plan_mode: Partial`
+    // — it reports a plan when it makes one — and no launch modes whatsoever, because
+    // `codex exec` has no flag to ask for planning and `session_metadata` says offering
+    // a picker would be offering something that cannot work. Keyed on the level alone,
+    // the surface printed that note and then told the reader to set a Start mode that no
+    // composer draws, contradicting the sentence one line above it.
+    const note =
+      "Codex reports a plan when it makes one, but `codex exec` has no way to ask for " +
+      "plan mode.";
+    planThread({ level: "partial", note }, "codex", []);
+    const { container } = render(<PlanSurface narrow={false} />);
+    const { text, caps } = routeOf(container);
+    expect(text).toContain(note);
+    expect(text).not.toContain("Start mode");
+    // And no route offered either: `New Thread` is only an answer because of the mode
+    // you would set in it, so without the mode it is not one.
+    expect(caps).toEqual([]);
   });
 
   it("the_blocks_panel_offers_the_chord_that_opens_a_shell", () => {

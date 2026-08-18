@@ -122,6 +122,12 @@ const SPECS_IN_THE_CHANGELOG: Record<string, RegExp | string> = {
     "cannot also be an entry in it.",
   "25-install-routes.md": /### `npx tervin` is not published/,
   "27-local-runtimes.md": /### A model endpoint survives a relaunch/,
+  "28-thread-truth.md": /### The Thread panel shows what the stream actually carries/,
+  "29-explorer-and-notifications.md":
+    "written down on 2026-08-18 and not built. An entry for it would announce a file " +
+    "explorer nobody can open and notification rows that still say Partly, which is " +
+    "the one thing Unreleased must never do — it is read as the list of what is coming " +
+    "in the next build, not of what somebody has planned.",
 };
 
 /**

@@ -1989,6 +1989,22 @@ interface WorkspaceState {
    */
   queuedPrompts: Record<string, QueuedPrompt[]>;
 
+  /**
+   * What is typed into each Thread's composer and not yet sent, keyed by Thread id.
+   *
+   * Here rather than inside `ThreadPanel` because that panel is mounted only while the
+   * Agents surface is on screen — `App` renders it conditionally, unlike the terminal —
+   * so a draft in component state is destroyed by looking anywhere else and coming back.
+   * A prepared handoff is what made that visible: it is a whole Thread's work summarised
+   * into a briefing the user is meant to read and edit, and switching surface to find out
+   * where it had gone was what deleted it.
+   *
+   * Keyed the way {@link queuedPrompts} is, so a reply half-written to one agent is not
+   * overwritten by typing to another. {@link NEW_THREAD_DRAFT} holds the composer's text
+   * from before there is a Thread to key it to.
+   */
+  composerDrafts: Record<string, string>;
+
   // rules
   pendingApprovals: api.ApprovalRequest[];
   /**
@@ -2046,10 +2062,13 @@ interface WorkspaceState {
   workflowRuns: Record<string, LastRun>;
 
   /**
-   * A handoff briefing waiting to be sent, if one was prepared.
+   * A handoff briefing on its way to the composer, if one was prepared.
    *
-   * Held in the store rather than pushed straight into the composer so switching
-   * surfaces does not lose it.
+   * A handover and not where the briefing lives: `ThreadPanel` moves it into
+   * {@link composerDrafts} and clears this on the same render, so what survives looking
+   * at another surface is the draft. Cleared on arrival rather than when the prompt is
+   * sent, because a slot that outlived the composer's copy would put the original
+   * briefing back over the user's edits the next time the panel mounted.
    */
   pendingHandoff: string | null;
 
@@ -2203,6 +2222,16 @@ export interface QueuedPrompt {
    */
   attachments: Record<string, unknown>[];
 }
+
+/**
+ * The `composerDrafts` key used before any Thread exists.
+ *
+ * The empty string, which no Thread id can collide with — every id comes from the host
+ * and none is empty. A separate field would be a second place to read the composer's
+ * text from, and the composer would then have to decide which of the two it was showing
+ * on the render where a Thread starts.
+ */
+export const NEW_THREAD_DRAFT = "";
 
 interface WorkspaceActions {
   setSurface: (surface: Surface) => void;
@@ -2984,6 +3013,18 @@ interface WorkspaceActions {
    * has never been told this exists.
    */
   cancelQueuedPrompt: (threadId: string, id: string) => void;
+  /**
+   * Record what is typed in a Thread's composer, or in the composer that has no Thread
+   * yet — `null`, which is {@link NEW_THREAD_DRAFT}.
+   *
+   * Called per keystroke, deliberately. Saving on unmount would not help: an unmount is
+   * exactly the event a draft has to survive, and nothing tells a component it is about
+   * to be one. The invariant this looks like it brushes — state that changes per frame
+   * does not live in React — is about terminal output, and none of it passes through
+   * here: scrollback stays inside its xterm. `ThreadPanel` subscribes to the whole store
+   * already, so a keystroke adds a write rather than a render.
+   */
+  setComposerDraft: (threadId: string | null, text: string) => void;
 
   stageAttachment: (attachment: Record<string, unknown>) => void;
   clearAttachments: () => void;
@@ -3040,9 +3081,32 @@ interface WorkspaceActions {
    * Load a prepared handoff into the composer.
    *
    * Loaded rather than sent: the user picks who receives it, and sees exactly what is
-   * being shared before it leaves the machine.
+   * being shared before it leaves the machine. Which composer is the composer's own
+   * answer — it writes the text into the draft for whatever Thread is active — so a
+   * caller elsewhere in the interface hands over a string and nothing else.
    */
   setHandoff: (prompt: string | null) => void;
+  /**
+   * Take a Thread's briefing and point the composer at a new Thread for it.
+   *
+   * The deselection is the whole difference from {@link setHandoff}, and it is what
+   * makes a handoff reach anybody. A briefing is a summary of one agent's work written
+   * for a *different* agent, and while the source Thread is selected the composer
+   * continues that Thread: `accepts_input` is true, so sending takes the
+   * `api.threadSend` branch and the profile picker beside it changes nothing. The only
+   * route to another agent is the one `startNewThread` opens.
+   *
+   * Left keyed to the source Thread the briefing was also destroyed by taking that
+   * route — {@link composerDrafts} is per Thread, so pressing New Thread read the empty
+   * `NEW_THREAD_DRAFT` slot and stranded the briefing under an id nothing would show
+   * again. One `set` rather than two calls, so there is no render in between where
+   * `pendingHandoff` is waiting and the composer still belongs to the old Thread.
+   *
+   * It is also what puts the briefing somewhere visible for a Thread observed in a
+   * pane, where the composer is replaced by a notice: with nothing selected there is
+   * no observed session, and the composer that starts a Thread is drawn.
+   */
+  prepareHandoff: (prompt: string) => void;
   /**
    * Take a notice off the rail, and stop the backend's list from re-delivering it.
    *
@@ -3540,6 +3604,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   threads: {},
   activeThreadId: null,
   queuedPrompts: {},
+  composerDrafts: {},
 
   pendingApprovals: [],
   deferredApprovalId: null,
@@ -3845,6 +3910,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setReference: (referenceOpen) => set({ referenceOpen }),
   setProfileMenu: (profileMenuOpen) => set({ profileMenuOpen }),
   setHandoff: (pendingHandoff) => set({ pendingHandoff }),
+
+  // Both fields at once. See the declaration for why a briefing cannot stay with the
+  // Thread it summarises.
+  prepareHandoff: (pendingHandoff) => set({ pendingHandoff, activeThreadId: null }),
 
   // ------------------------------------------------------------------ panes
 
@@ -5876,6 +5945,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       if (rest.length === held.length) return {};
       return { queuedPrompts: { ...s.queuedPrompts, [threadId]: rest } };
     }),
+
+  setComposerDraft: (threadId, text) =>
+    set((s) => ({
+      composerDrafts: { ...s.composerDrafts, [threadId ?? NEW_THREAD_DRAFT]: text },
+    })),
 
   // --------------------------------------------------------------- notices
 
