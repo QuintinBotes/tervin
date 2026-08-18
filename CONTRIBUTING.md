@@ -44,8 +44,12 @@ Concretely:
 - **Do not upgrade a capability on the strength of configuration.** A capability
   becomes `Supported` when something has been observed working, not when it has been
   set up. If you cannot observe it, it stays `Partial` with a note saying why.
-- **`Unsupported` requires a reason, `Partial` requires a note.** The type enforces
-  this. Do not write "not supported": write what the user should do instead.
+- **`Unsupported` requires a reason, `Partial` requires a note.** The type gives each
+  a field for one and does not check it — `CapabilityLevel::unsupported("")` compiles.
+  What enforces it is `every_capability_a_runtime_declares_absent_says_why` in
+  `crates/tervin-app/tests/capability_surface.rs`, which walks every field of every
+  adapter the app registers and fails on a blank one. Do not write "not supported":
+  write what the user should do instead.
 - **Never present an observation as a gate.** If Tervin can see an action but not
   stop it, `enforceable` is false and the UI says "observed".
 - **Do not drop what you cannot classify.** Emit `runtime.unclassified` and keep the

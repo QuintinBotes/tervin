@@ -1418,6 +1418,31 @@ deliberately: classify the layer, reproduce with the narrowest spec, read the sc
 and logs, state a root cause before editing, fix, rerun, and keep the scenario as a
 regression test. See `.claude/skills/debug-tauri/SKILL.md`.
 
+### One failure nobody has explained
+
+`settings.chrome.dom.test.tsx`'s
+`draws_the_same_elements_in_paper_as_in_graphite_on_every_section` failed once, on a full
+`pnpm exec vitest run` on 2026-08-18, and has not been seen again. It is recorded here
+rather than left in a terminal that has since scrolled, and it is **not** claimed fixed —
+nothing was changed in response to it.
+
+What was tried: three further full-suite runs, two of them with `cargo test --workspace`
+running at the same time, and eight runs of the file on its own against twelve busy
+cores. All eleven were green. The failing run's assertion message was not captured, so
+which of the sections differed is not known.
+
+Why it is plausible rather than mysterious, for whoever sees it next. The test renders
+the whole panel twice — Paper, then Graphite — and compares the two element shapes
+section by section. The two renderings happen at different times, and each is settled
+only on the word "Reading" leaving the dialog. Anything asynchronous that lands *after*
+that word clears, and lands in one pass but not the other, is a difference the comparison
+would report as a theme branch. That is a theory and not a diagnosis: it was not
+confirmed, and the fix it suggests was not made, because correcting a test to match an
+unreproduced theory is how a real defect gets papered over.
+
+If it fails for you, keep the output. The assertion names the section, which is the one
+thing that would turn this paragraph into a bug report.
+
 ---
 
 ## 3. Running it, which is the part that matters
