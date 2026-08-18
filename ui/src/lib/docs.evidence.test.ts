@@ -92,8 +92,27 @@ const CITATIONS: Citation[] = MARKDOWN.flatMap((path) =>
  * cited test from a worked example would have to understand the sentence around it, and
  * every attempt at that is a rule the next person has to reverse-engineer from a
  * failure. The list is asserted to be exactly this, so it fails both ways.
+ *
+ * The seven under `docs/v1/research/terminal-briefs.md` are the same shape one step
+ * further out: settings keys read out of *other terminals'* schemas. `use_fancy_tab_bar`
+ * and `tab_bar_at_bottom` are WezTerm's, `use_ssh_tmux_wrapper` and
+ * `vim_unnamed_system_clipboard` are Warp's, and quoting them is the whole point of a
+ * competitive brief — the claim beside each is that the other product ships that key,
+ * and the evidence is the other product. Nothing in this repository could define them
+ * and it would be a mistake if it did. They are listed one per line rather than
+ * exempting the file, because a research document is as able to cite one of Tervin's
+ * own tests as any other document, and an exemption would stop checking those too.
  */
-const NOT_A_NAME_IN_THE_SOURCE = ["docs/MANUAL-TEST.md → blk_from_another_machine"];
+const NOT_A_NAME_IN_THE_SOURCE = [
+  "docs/MANUAL-TEST.md → blk_from_another_machine",
+  "docs/v1/research/terminal-briefs.md → enable_checksum_rectangular_area",
+  "docs/v1/research/terminal-briefs.md → hide_tab_bar_if_only_one_tab",
+  "docs/v1/research/terminal-briefs.md → ssh_tmux_deprecation_notice_pending",
+  "docs/v1/research/terminal-briefs.md → tab_bar_at_bottom",
+  "docs/v1/research/terminal-briefs.md → use_fancy_tab_bar",
+  "docs/v1/research/terminal-briefs.md → use_ssh_tmux_wrapper",
+  "docs/v1/research/terminal-briefs.md → vim_unnamed_system_clipboard",
+];
 
 /**
  * The four places that say a pane can outlive the window, and where each section ends.
