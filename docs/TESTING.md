@@ -415,6 +415,30 @@ This is not a mocked suite, which is why it is worth running:
   the rules above it do not: `actions/checkout` fetches none, so a guard built on one
   would be green in CI for a reason unrelated to the truth.
 
+**What cuts the tag those guards protect, and what nobody has watched it do.**
+`.github/workflows/tag-on-version-change.yml` pushes `v<version>` when CI succeeds on a
+push to `main` and no tag names that version yet. Reading "the version changed" as "no tag
+names it" is what makes the job idempotent: a re-run, a revert and reapply, or any push
+that leaves the version alone all find the tag and stop at `exit 0`.
+
+It is deliberately not "tag every green build". One tag produces a GitHub release, an npm
+publish and a Homebrew tap update, and an npm version number once published is never
+reusable — `npm unpublish` frees the name, not the number. So the cost of tagging too
+eagerly is a burned version and a release nobody decided to make, which is why the signal
+is somebody editing the version rather than a build going green.
+
+`ui/src/lib/ci.autotag.test.ts` holds seven claims about that file, and each was proven to
+fail on its own defect before being left green: dropping `conclusion == 'success'`,
+dropping `event == 'push'`, checking out `main` instead of `workflow_run.head_sha`,
+dropping `fetch-depth: 0`, dropping the `git ls-remote` half of the tag check, and letting
+`tauri.conf.json` go unread each turn the matching test red. The last test asserts that no
+*other* workflow pushes a tag, because a second path would make the other six optional.
+
+**No run of it has been read**, by anybody, and it cannot be read until it is pushed and a
+version actually moves. Everything above is a claim about the file. In particular the
+`workflow_run` trigger — including whether GitHub delivers it at all for a workflow that
+has never existed on the default branch — is untested here.
+
 ### The application itself, mounted in jsdom
 
 Several files in that suite mount `App` — the whole workspace, its real components, the

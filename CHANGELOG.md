@@ -9,6 +9,23 @@ Work done since the first public build. None of it is in a release anyone can in
 v0.1.0 is still the only tag, so everything below is what a build from source has and a
 downloaded one does not.
 
+### A release starts when the version changes, not when a build passes
+
+- **`main` tags itself when the workspace version moves**, and only then.
+  `.github/workflows/tag-on-version-change.yml` waits for CI to succeed on a push to
+  `main`, checks that `Cargo.toml`, `tauri.conf.json` and `package.json` say one number,
+  and pushes `v<version>` if no tag names it yet — which is what `release.yml` has always
+  reacted to. A version nobody edited finds its tag already there and stops.
+- The reason it is not "tag every green build" is that **one tag publishes to npm, and an
+  npm version number is never reusable** — `npm unpublish` frees the name, not the number.
+  Tagging eagerly does not produce noise, it burns versions and ships releases nobody
+  decided to make.
+- The tag lands on **the commit CI actually tested**, not on whatever `main` points at by
+  the time the event arrives, and a run from a fork or a pull request cannot reach the
+  job at all.
+- **Nobody has watched it run.** It cannot be observed until it is pushed and a version
+  actually moves; `docs/TESTING.md` says so beside the seven guards that are asserted.
+
 ### Tabs have a bell, a close, a title and an order
 
 - **⌘↑ and ⌘↓ move between commands** rather than scrolling ten lines. They walk the
