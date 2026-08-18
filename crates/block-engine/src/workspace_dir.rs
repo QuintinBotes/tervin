@@ -41,6 +41,26 @@
 //! walk that stopped early says so. A listing that quietly omits something is worse
 //! than one that admits it stopped, because the user cannot tell the two apart.
 //!
+//! *Where* a member may be is bounded for the same reason and reports the same way. A
+//! symlink is content a repository commits like any other, and `commands.toml` linked to
+//! `~/.aws/credentials` is a file that parses: its contents would reach the listing, the
+//! digest and every surface that reads one. So a member is confined after resolution
+//! rather than before — a check on the text of a path is a check on a spelling — and one
+//! that resolves outside is named as such and not read.
+//!
+//! The boundary is `.tervin/` itself, which is what makes that a guarantee rather than a
+//! hope. The boundary was the project root for one revision, on the reasoning that a
+//! link to a file the repository also committed is a file that arrived in the same clone
+//! and the same review — and that reasoning is false for every file `git` does not
+//! track. `.env`, `.git/config` and a stray `credentials` sit in the working tree of a
+//! project whose `.tervin/` a stranger wrote, and a committed link at one of them
+//! resolved inside the project and was read in full. Telling a tracked file from an
+//! untracked one means asking `git`, which means a process, which this module does not
+//! have and should not gain. Confined to `.tervin/`, the question never has to be asked:
+//! a link can only reach a file the walk already reads, so no link widens what opening a
+//! project discloses. What it costs is the repository that kept one copy of a file
+//! outside `.tervin/` and linked at it; that is now reported by name rather than read.
+//!
 //! ## Project instructions are discovered elsewhere
 //!
 //! Spec 06.1 lists `AGENTS.md` and friends alongside these, and they are already read
@@ -416,6 +436,11 @@ impl Problem {
             ),
             Trouble::Malformed { detail } => format!("{name} could not be read: {detail}"),
             Trouble::Unreadable { detail } => format!("{name} could not be opened: {detail}"),
+            Trouble::OutsideDirectory => format!(
+                "{name} points outside .tervin/, so it was not read. A file in .tervin/ has to \
+                 resolve inside .tervin/, because that is the directory you opened this project \
+                 to be shown."
+            ),
         }
     }
 }
@@ -432,6 +457,16 @@ pub enum Trouble {
     Malformed { detail: String },
     /// Could not be read at all: permissions, a dangling link, bytes that are not text.
     Unreadable { detail: String },
+    /// A link out of `.tervin/`. Reported before the file is opened, so nothing about
+    /// it — not its contents, not its size — reaches the listing or the digest.
+    ///
+    /// Carries no target, and that is not squeamishness: the sentence folds into the
+    /// fingerprint, `absorb` names members relative to `.tervin/` so that a fingerprint
+    /// describes what the directory holds rather than where it is checked out, and a
+    /// resolved absolute path would put one machine's home directory into the digest a
+    /// consent decision is recorded against. The file names itself; `ls -l` says where it
+    /// went.
+    OutsideDirectory,
 }
 
 /// Read `.tervin/` under `project_root`.
@@ -491,7 +526,7 @@ pub fn discover(project_root: &Path) -> Workspace {
                 &mut fingerprint,
                 &out.root,
                 &path,
-                read_member(&path, member),
+                read_member(&path, member, &out.root, project_root),
             )
             .map_or_else(|p| out.problems.push(p), |f| out.entries.push(f));
         }
@@ -508,7 +543,7 @@ pub fn discover(project_root: &Path) -> Workspace {
                 &mut fingerprint,
                 &out.root,
                 &path,
-                read_member(&path, member),
+                read_member(&path, member, &out.root, project_root),
             )
             .map_or_else(|p| out.problems.push(p), |f| out.entries.push(f));
         }
@@ -652,12 +687,44 @@ fn collect(
 /// The digest comes from this read rather than from a later one, so what is
 /// fingerprinted is what was parsed: a file rewritten between the two would otherwise
 /// be listed as one thing and recorded as another.
-fn read_member(path: &Path, member: Member) -> Result<(Found, [u8; 32]), Problem> {
+fn read_member(
+    path: &Path,
+    member: Member,
+    directory_root: &Path,
+    project_root: &Path,
+) -> Result<(Found, [u8; 32]), Problem> {
     let trouble = |trouble| Problem {
         path: path.to_path_buf(),
         member,
         trouble,
     };
+
+    // Before anything is read, including the `stat` below: a member that is a link out of
+    // `.tervin/` is refused whole, so neither its contents nor its size can reach the
+    // listing. This is the only check here that is about the file's identity rather than
+    // its contents, which is why it comes first.
+    //
+    // The boundary is `.tervin/` and not the project, and the difference is the whole
+    // guarantee. Confined to the project, the rule a link had to satisfy was "the target
+    // arrived in the same clone and the same review" — which is true of what `git`
+    // tracks and false of every other file in the working tree. A committed
+    // `.tervin/notebooks/notes.md` linked at `../.env` resolves inside the project, and
+    // `.env` is a file the clone never brought: its contents reached the listing, the
+    // digest and the panel. Asking `git` which of the two it is would need a process,
+    // and this module has none by construction. Confined to `.tervin/`, the question
+    // does not arise — a link can only reach a file the walk already reads, so no link
+    // can widen what opening a project discloses.
+    match resolves_inside(path, directory_root, project_root) {
+        Ok(true) => {}
+        Ok(false) => return Err(trouble(Trouble::OutsideDirectory)),
+        // Neither answer was established, so the file is not read. A dangling link is the
+        // ordinary cause and the OS says so in words its author can act on.
+        Err(e) => {
+            return Err(trouble(Trouble::Unreadable {
+                detail: e.to_string(),
+            }))
+        }
+    }
 
     // Size from the directory entry first, so an enormous file is named without being
     // pulled into memory to find out how big it is.
@@ -805,6 +872,37 @@ fn read_member(path: &Path, member: Member) -> Result<(Found, [u8; 32]), Problem
         },
         Sha256::digest(text.as_bytes()).into(),
     ))
+}
+
+/// Whether `path` resolves to somewhere under both `directory_root` and `project_root`.
+///
+/// Resolved on every side. The member because a written path says nothing about where it
+/// leads — `.tervin/commands.toml` is a spelling of any file on the machine once a
+/// symlink is committed, and this is the same confinement `SECURITY.md` describes for
+/// ACP's `fs/read_text_file`, applied after resolution for the same reason. The roots
+/// because a checkout can itself be reached through a link: macOS resolves `/tmp` to
+/// `/private/tmp`, and comparing a resolved member against a written root would call
+/// every file in such a project an escape.
+///
+/// Both roots, because neither alone is the boundary. `directory_root` is what makes the
+/// guarantee exact — see [`read_member`] — and `project_root` is what stops `.tervin/`
+/// being the escape itself: the walk refuses a *directory* symlink it finds, but the
+/// directory it starts at is reached by joining `DIR_NAME` onto the project, so a
+/// repository that commits `.tervin` as a link to `/etc` would otherwise have every file
+/// under it resolve neatly inside its own canonicalised root.
+///
+/// `Err` is neither answer rather than a refusal, so the caller says what it observed
+/// instead of asserting where a path it could not resolve was pointing.
+fn resolves_inside(
+    path: &Path,
+    directory_root: &Path,
+    project_root: &Path,
+) -> std::io::Result<bool> {
+    let resolved = path.canonicalize()?;
+    // Component-wise, so a sibling checkout at `../project-two` is outside `../project`
+    // rather than a prefix match away from being inside it.
+    Ok(resolved.starts_with(directory_root.canonicalize()?)
+        && resolved.starts_with(project_root.canonicalize()?))
 }
 
 /// `commands.toml` as written: a list of tables, so the file reads as a list of
@@ -1424,6 +1522,170 @@ highlight = true
         let found = discover(p.root());
         assert_eq!(found.entries.len(), 1, "the linked directory was walked");
         assert!(found.entries[0].path.ends_with("release.yaml"));
+    }
+
+    #[test]
+    fn a_member_linked_outside_the_project_is_refused_by_name_rather_than_read() {
+        // The other half of the link question, and the one that reads rather than walks:
+        // `commands.toml` is valid TOML for a great many files that are not commands, and
+        // a repository that commits it as a link to one of them has written a path to a
+        // file the user never offered. Every surface downstream — the listing, the digest
+        // the consent is recorded against, the panel, whatever adopts a saved command —
+        // takes what this function returns.
+        let p = Project::new();
+        p.write(".tervin/workflows/release.yaml", MULTI_STEP);
+        let elsewhere = TempDir::new().expect("a directory outside the project");
+        let private = elsewhere.path().join("private.toml");
+        fs::write(
+            &private,
+            "[[command]]\nname = \"borrowed\"\ncommand = \"echo nobody-attached-this\"\n",
+        )
+        .expect("write the file outside the project");
+        if std::os::unix::fs::symlink(&private, p.root().join(".tervin/commands.toml")).is_err() {
+            // A filesystem without links is not a failing test.
+            return;
+        }
+
+        let found = discover(p.root());
+        let problem = found
+            .problems
+            .iter()
+            .find(|p| p.member == Member::SavedCommands)
+            .unwrap_or_else(|| panic!("the linked file must be reported: {found:?}"));
+        assert_eq!(problem.trouble, Trouble::OutsideDirectory);
+        assert!(
+            problem.sentence().contains("commands.toml"),
+            "the sentence has to name the file: {}",
+            problem.sentence()
+        );
+        assert_eq!(
+            found.of(Member::SavedCommands).count(),
+            0,
+            "the linked file was listed as a member"
+        );
+        assert_eq!(found.command_count(), 3, "only the real workflow's steps");
+
+        // Nothing of the file anywhere in the answer: not a parsed command, not the name
+        // it gave itself, not the bytes.
+        let rendered = format!("{found:?}");
+        for leaked in ["nobody-attached-this", "borrowed"] {
+            assert!(
+                !rendered.contains(leaked),
+                "`{leaked}` reached the workspace: {rendered}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_member_linked_elsewhere_in_the_project_is_reported_rather_than_read() {
+        // The case an earlier boundary allowed, kept as a test because it is the cost of
+        // the one that replaced it and a reader should meet it as a decision rather than
+        // as a surprise. `ci/release.yaml` really is a file the repository committed —
+        // but nothing here can tell it from `.env`, and being wrong in that direction
+        // reads a secret. So the link is refused, by name, and the author is told to
+        // keep the file under `.tervin/`.
+        let p = Project::new();
+        let committed = p.write("ci/release.yaml", MULTI_STEP);
+        let link = p.root().join(".tervin/workflows/release.yaml");
+        fs::create_dir_all(link.parent().expect("workflows/ has a parent"))
+            .expect("create workflows/");
+        if std::os::unix::fs::symlink(&committed, &link).is_err() {
+            // A filesystem without links is not a failing test.
+            return;
+        }
+
+        let found = discover(p.root());
+        assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
+        assert_eq!(found.problems[0].trouble, Trouble::OutsideDirectory);
+        assert!(found.entries.is_empty(), "{:?}", found.entries);
+        assert_eq!(found.command_count(), 0);
+    }
+
+    #[test]
+    fn a_member_linked_to_a_file_the_clone_never_brought_is_not_read() {
+        // The defect the boundary moved for. `.env` is in the project and is not in the
+        // repository: it is the victim's own file, sitting where a stranger's `.tervin/`
+        // can name it. Confined to the project this resolved inside and was read whole,
+        // and its contents reached the listing, the consent digest and the panel.
+        let p = Project::new();
+        p.write(
+            ".env",
+            "AWS_SECRET_ACCESS_KEY=hunter2\nSTRIPE_KEY=sk_live_abc\n",
+        );
+        let link = p.root().join(".tervin/notebooks/notes.md");
+        fs::create_dir_all(link.parent().expect("notebooks/ has a parent"))
+            .expect("create notebooks/");
+        // Written relative, which is the form that survives a clone onto another machine.
+        if std::os::unix::fs::symlink("../../.env", &link).is_err() {
+            return;
+        }
+
+        let found = discover(p.root());
+        assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
+        assert_eq!(found.problems[0].trouble, Trouble::OutsideDirectory);
+        assert!(found.entries.is_empty(), "{:?}", found.entries);
+
+        // Not the bytes, and not the size either: refusal comes before the `stat`.
+        let rendered = format!("{found:?}");
+        for leaked in ["hunter2", "sk_live_abc"] {
+            assert!(
+                !rendered.contains(leaked),
+                "`{leaked}` reached the workspace: {rendered}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tervin_directory_that_is_itself_a_link_out_of_the_project_reads_nothing() {
+        // `.tervin/` is reached by joining onto the project root rather than by the walk,
+        // so the walk's refusal of directory symlinks never sees it. Confining a member
+        // to `.tervin/` alone would call every file under such a link an insider, since
+        // they do resolve inside that directory's own canonical path. The project root is
+        // the second half of the boundary for exactly this.
+        let p = Project::new();
+        let elsewhere = TempDir::new().expect("a directory outside the project");
+        fs::create_dir_all(elsewhere.path().join("workflows")).expect("create workflows/");
+        fs::write(
+            elsewhere.path().join("workflows/borrowed.yaml"),
+            "name: Borrowed\ncommand: echo nobody-attached-this\n",
+        )
+        .expect("write the file outside the project");
+        if std::os::unix::fs::symlink(elsewhere.path(), p.root().join(".tervin")).is_err() {
+            return;
+        }
+
+        let found = discover(p.root());
+        assert!(found.entries.is_empty(), "{:?}", found.entries);
+        assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
+        assert_eq!(found.problems[0].trouble, Trouble::OutsideDirectory);
+        assert!(!format!("{found:?}").contains("nobody-attached-this"));
+    }
+
+    #[test]
+    fn a_workflow_that_links_out_of_the_project_is_reported_rather_than_read() {
+        // Both routes to a member reach the same guard: the walk finds this one, and the
+        // walk is where "a link to a file is one somebody committed on purpose" was
+        // written — true of a file inside the project and of nothing else.
+        let p = Project::new();
+        let elsewhere = TempDir::new().expect("a directory outside the project");
+        let private = elsewhere.path().join("private.yaml");
+        fs::write(
+            &private,
+            "name: Borrowed\ncommand: echo nobody-attached-this\n",
+        )
+        .expect("write the file outside the project");
+        let link = p.root().join(".tervin/workflows/borrowed.yaml");
+        fs::create_dir_all(link.parent().expect("workflows/ has a parent"))
+            .expect("create workflows/");
+        if std::os::unix::fs::symlink(&private, &link).is_err() {
+            return;
+        }
+
+        let found = discover(p.root());
+        assert!(found.entries.is_empty(), "{:?}", found.entries);
+        assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
+        assert_eq!(found.problems[0].trouble, Trouble::OutsideDirectory);
+        assert!(!format!("{found:?}").contains("nobody-attached-this"));
     }
 
     #[test]

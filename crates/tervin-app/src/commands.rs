@@ -10002,6 +10002,72 @@ mod tests {
         }
 
         #[test]
+        fn a_safe_head_does_not_hide_a_dangerous_tail_from_a_trigger() {
+            // A trigger's `Run` action is one string, and a shell will happily take two
+            // commands in it. The eye lands on the head, so this is the shape a hostile
+            // or careless `.tervin/triggers.toml` takes: something innocuous, `&&`, and
+            // the thing that actually matters. The line reaches the gate whole —
+            // `steprunner` puts the whole string to `rules_evaluate`, this function
+            // hands the whole string to `RulesEngine::evaluate` — and the split that
+            // makes the tail visible is `classify::split_segments`, four crates away.
+            // Remove it and this returns `Allow`, and the trigger runs `rm -rf /` with
+            // nobody present for the sheet that was never raised.
+            let (rules, store) = gate();
+            let result = evaluate_action(
+                &rules,
+                &store,
+                &aliases(),
+                "echo done && rm -rf /",
+                "/Users/dev/proj",
+                Some("Build finished"),
+            );
+
+            let request = match &result.decision {
+                Decision::RequireApproval { request } => request,
+                other => panic!("a compound line's dangerous tail was not gated: {other:?}"),
+            };
+            // No default rule matches either half by pattern — `default_rules` names
+            // sudo, force push, hard reset, clean, publish and ssh-keygen — so the
+            // classifier is the only thing that can have held this, and it held it on
+            // the tail.
+            assert_eq!(request.risk.level, tervin_core::RiskLevel::Critical);
+            assert!(request
+                .risk
+                .categories
+                .contains(&tervin_core::RiskCategory::Destructive));
+            assert_eq!(request.actor, "trigger “Build finished”");
+            // The sheet shows what will run, which is both commands. A request naming
+            // only the head would be asking about something else.
+            assert_eq!(request.action, "echo done && rm -rf /");
+
+            let audit = store.recent_audit(10).expect("reading the audit");
+            let requested = audit
+                .iter()
+                .find(|r| r.phase == "requested")
+                .expect("the trigger's request was not recorded");
+            assert_eq!(requested.action, "echo done && rm -rf /");
+
+            // The contrast that makes the assertions above load-bearing rather than
+            // incidental: the head on its own runs unasked. `classify` is
+            // `assess(&split_segments(command))`, so a `split_segments` that stopped
+            // splitting would read the whole line as this `echo` with three odd
+            // arguments and reach exactly this decision for it.
+            let head = evaluate_action(
+                &rules,
+                &store,
+                &aliases(),
+                "echo done",
+                "/Users/dev/proj",
+                Some("Build finished"),
+            );
+            assert!(
+                matches!(head.decision, Decision::Allow { .. }),
+                "{:?}",
+                head.decision
+            );
+        }
+
+        #[test]
         fn a_command_the_user_put_to_the_gate_writes_no_row_of_its_own() {
             // The asymmetry is deliberate rather than an omission. A person asking is
             // present for the answer and sees it on screen; `rules_resolve` records what

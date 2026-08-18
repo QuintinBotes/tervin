@@ -74,10 +74,16 @@ function backend(): void {
  * The pane starts its shell from a pair of frame callbacks and xterm re-schedules its
  * write buffer while it has work left, so this drains the timer queue rather than
  * waiting a duration. A ceiling, not an expectation.
+ *
+ * `until` makes `ticks` a deadline instead of a duration: the wait ends on the turn the
+ * condition first holds. A caller whose evidence expires needs that — see [`ring`].
  */
-async function settle(ticks = 6): Promise<void> {
+async function settle(ticks = 6, until?: () => boolean): Promise<void> {
   await act(async () => {
-    for (let i = 0; i < ticks; i++) await new Promise((resolve) => setTimeout(resolve, 1));
+    for (let i = 0; i < ticks; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      if (until?.()) return;
+    }
   });
 }
 
@@ -94,18 +100,48 @@ async function panesReady(count: number): Promise<void> {
 }
 
 /** Output from a pane's shell, byte for byte as the PTY delivers it. */
-async function output(cwd: string, text: string): Promise<void> {
+async function output(cwd: string, text: string, until?: () => boolean): Promise<void> {
   const write = outputs.get(cwd);
   if (!write) throw new Error(`no pane spawned in ${cwd}`);
   await act(async () => {
     write(new TextEncoder().encode(text));
   });
-  await settle();
+  // Sixty turns rather than six, and it costs nothing when the bell is seen: `until`
+  // returns the moment the mark is on screen, so the extra budget is only ever spent by
+  // a machine that needed it or by the one test where nothing is meant to appear.
+  await settle(until ? 60 : 6, until);
 }
 
-/** A program ringing, inside a line of ordinary output. */
+/**
+ * Either mark a bell can leave: the ringing pane's border, or its tab's dot.
+ *
+ * Read from the document rather than from the store, because these are what the
+ * assertions read. A signal taken from the store could be true a render before the DOM
+ * agreed, and the wait would end one flush too early.
+ */
+function bellShowing(): boolean {
+  return document.querySelector('.terminal-surface[data-bell], [role="tab"] .dot-amber') !== null;
+}
+
+/**
+ * A program ringing, inside a line of ordinary output.
+ *
+ * The wait ends when the bell is *visible* rather than after a fixed number of turns,
+ * and that is about the border mark rather than about speed. `TerminalPane` removes it
+ * `BELL_PULSE_MS` — 180 — after `onBell` fires, so any fixed budget is a budget the
+ * pulse can expire inside: six turns of `setTimeout(1)` cost a few milliseconds on an
+ * idle machine and can cost more than 180 of them on one running the rest of this suite
+ * in parallel, at which point the caller asserts on a mark that has already been taken
+ * off and reads it as a bell that never rang. Ending on the signal bounds that gap at
+ * one turn however loaded the machine is, and it lengthens the deadline for the write to
+ * be parsed at the same time, which is the same race from the other side.
+ *
+ * Nothing appearing is an answer rather than a failure: the visual bell can be switched
+ * off, and `leaves_the_border_and_the_tab_unmarked` rings with it off and asserts that
+ * neither mark is ever raised. That case spends the whole budget and then says so.
+ */
 async function ring(cwd: string): Promise<void> {
-  await output(cwd, `waiting for input${BEL}\r\n`);
+  await output(cwd, `waiting for input${BEL}\r\n`, bellShowing);
 }
 
 /** The directory `App`'s own `makePane` gives a fresh pane when nothing is known. */

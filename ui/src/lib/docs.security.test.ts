@@ -30,11 +30,24 @@
  * asserts the parser's refusals against the parser. What SECURITY.md says about the
  * scheme is prose about those refusals, and pinning it here would be a second opinion on
  * a claim whose evidence is in one place already.
+ *
+ * ## What the final sweep added, and why it is checked here rather than only by name
+ *
+ * The sweep wrote three kinds of sentence into the document, and each fails differently.
+ * A *confirmation* — the permission bridge is upgraded only by evidence, a restore never
+ * claims a live process — is worth nothing without the test that observed it, and
+ * `docs.evidence.test.ts` only asks whether a cited name exists *somewhere*. What it
+ * cannot ask is whether the citation is still beside the claim it was evidence for, so
+ * [`CONFIRMATIONS`] pins each name to the section that makes the claim and to the file
+ * that defines it. A *finding* — the two defects this sweep closed — is a claim about
+ * code that changed, so the code is read back. And a *gap* is the entry that rots
+ * quietest of all: it describes a thing that is still true, and the day it stops being
+ * true nothing complains, so both new ones are held to the source they point at.
  */
 
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { extname, join } from "node:path";
 
 const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
 
@@ -104,6 +117,168 @@ const NUMERAL: Record<number, string> = {
 const LOCAL_SURFACE = flow(section("## Local attack surface"));
 const KNOWN_GAPS = section("## Known gaps");
 
+/**
+ * One bolded or `###` passage of an already-flowed section, from its opening to the
+ * next one.
+ *
+ * The document's paragraphs each open with a bolded sentence, so a passage is
+ * addressable without giving it a heading of its own. Asserting on the whole section
+ * would let a sentence about the remote install pass because the words happen to appear
+ * three paragraphs away, under the daemon.
+ */
+function passage(text: string, from: string, to: string): string {
+  const start = text.indexOf(from);
+  expect(start, `SECURITY.md no longer has a passage opening "${from}"`).toBeGreaterThan(-1);
+  const rest = text.slice(start);
+  const end = rest.indexOf(to);
+  return end === -1 ? rest : rest.slice(0, end);
+}
+
+/**
+ * Every `.ts`/`.tsx` file under `ui/src`, as absolute paths.
+ *
+ * Used for one claim only — that no React element in this product is given an HTML
+ * string — which is a property of the whole tree rather than of the two files that
+ * would be the obvious places to look.
+ */
+function uiSources(dir: string = join(REPO, "ui", "src"), found: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) uiSources(path, found);
+    else if ([".ts", ".tsx"].includes(extname(entry.name))) found.push(path);
+  }
+  return found;
+}
+
+/**
+ * A claim the document makes, the test that observed it, and where each lives.
+ *
+ * These are the confirmations spec 13 asked for in writing. A confirmation is the one
+ * kind of sentence in this file that is *only* as good as its citation: "a capability is
+ * upgraded by evidence" reads identically whether or not anything checks it, which is
+ * exactly the shape the honesty rule exists to catch.
+ *
+ * `where` is pinned as well as `test`, because a test name that drifts into the wrong
+ * section is a reader sent to evidence for a different claim — and `source` is pinned
+ * because `docs.evidence.test.ts` asks only whether the name exists somewhere in the
+ * repository, which a test moved between crates still satisfies while every sentence
+ * naming its old home has silently become wrong about where to look.
+ */
+const CONFIRMATIONS: { where: string; claim: string; test: string; source: string }[] = [
+  {
+    where: "## The permission gates, precisely",
+    claim: "A capability is upgraded by evidence",
+    test: "the_permission_bridge_is_advertised_as_partial_until_proven",
+    source: "crates/agent-runtime/src/claude/mod.rs",
+  },
+  {
+    where: "## The permission gates, precisely",
+    claim: "Every capability a runtime declares absent says why",
+    test: "every_capability_a_runtime_declares_absent_says_why",
+    source: "crates/tervin-app/tests/capability_surface.rs",
+  },
+  {
+    // The walk's two escape hatches, pinned beside it. Both fail open in the same
+    // direction — an adapter family dropped from the registry, or a field added to
+    // `Capabilities` and not to the enumeration — and either leaves the claim above
+    // reading exactly as it does now while covering less than it says.
+    where: "## The permission gates, precisely",
+    claim: "Every capability a runtime declares absent says why",
+    test: "the_capability_walk_covers_every_adapter_the_app_registers",
+    source: "crates/tervin-app/tests/capability_surface.rs",
+  },
+  {
+    where: "## The permission gates, precisely",
+    claim: "Every capability a runtime declares absent says why",
+    test: "the_capability_panel_lists_every_field_the_type_declares",
+    source: "crates/tervin-core/src/capability.rs",
+  },
+  {
+    where: "## The permission gates, precisely",
+    claim: "`bypassPermissions` is not offered",
+    test: "bypass_permissions_is_not_an_offered_mode",
+    source: "crates/agent-runtime/src/claude/mod.rs",
+  },
+  {
+    where: "## The permission gates, precisely",
+    claim: "`bypassPermissions` is not offered",
+    test: "a_bypass_mode_the_agent_advertises_is_never_offered_and_never_set",
+    source: "crates/agent-runtime/tests/acp_session.rs",
+  },
+  {
+    where: "## The permission gates, precisely",
+    claim: "Tervin only ever tightens",
+    test: "tervin_never_returns_allow_so_it_can_only_tighten",
+    source: "crates/agent-runtime/src/claude/hooks.rs",
+  },
+  {
+    where: "## Data handling",
+    claim: "Nothing leaves your machine that you did not attach",
+    test: "every_outbound_network_call_site_is_named_and_justified",
+    source: "crates/tervin-app/tests/nothing_leaves_this_machine.rs",
+  },
+  {
+    where: "## Data handling",
+    claim: "Nothing leaves your machine that you did not attach",
+    test: "the_security_document_enumerates_exactly_the_call_sites_this_test_declares",
+    source: "crates/tervin-app/tests/nothing_leaves_this_machine.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "A pane says its session is live only where a supervisor handed that pane back",
+    test: "no_pane_looks_live_after_its_supervisor_goes",
+    source: "crates/tervin-app/tests/daemon_failure_modes.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "A pane says its session is live only where a supervisor handed that pane back",
+    test: "a_supervisor_that_went_before_anyone_was_watching_is_still_reported",
+    source: "crates/tervin-app/tests/daemon_failure_modes.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "the socket is 0600 in a 0700 directory",
+    test: "a_daemon_socket_is_owner_only_in_an_owner_only_directory",
+    source: "crates/terminal-core/tests/daemon_server.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "the socket is 0600 in a 0700 directory",
+    test: "everything_a_daemon_leaves_on_disk_is_readable_only_by_its_owner",
+    source: "crates/tervin-app/tests/daemon_lifecycle.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "the daemon log is 0600 however old it is",
+    test: "a_log_left_by_an_earlier_build_is_narrowed_rather_than_inherited",
+    source: "crates/tervin-app/src/daemon.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "a hostile `.tervin/` is listed and nothing in it happens",
+    test: "a_hostile_tervin_directory_is_listed_and_none_of_it_happens",
+    source: "crates/block-engine/tests/hostile_workspace_dir.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "a backtracking pattern does not hang the matcher",
+    test: "a_pattern_that_would_hang_a_backtracking_engine_finishes_on_the_hottest_path",
+    source: "crates/block-engine/src/trigger.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "the install is shown before it is sent",
+    test: "the_line_typed_into_a_pane_decodes_to_the_script_that_was_shown",
+    source: "crates/shell-integration/src/remote.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "nothing of this machine goes with the install",
+    test: "no_generated_script_carries_a_path_from_this_machine",
+    source: "crates/shell-integration/src/remote.rs",
+  },
+];
+
 describe("SECURITY.md against the code it describes", () => {
   it("the_bounds_stated_for_a_cloned_tervin_directory_are_the_ones_the_walk_enforces", () => {
     const members = constant(WORKSPACE_DIR, "MAX_MEMBERS");
@@ -172,6 +347,152 @@ describe("SECURITY.md against the code it describes", () => {
     // document may not be the one place that rounds it up to a feature.
     expect(read("ui/src/lib/triggers.ts")).toContain("(not performed)");
     expect(triggers).toContain("performed nowhere in this build");
+  });
+
+  it("the_remote_install_is_described_as_shown_in_full_before_anything_is_sent", () => {
+    const remote = passage(
+      LOCAL_SURFACE,
+      "**Installing that hook on the machine at the other end of a pane.**",
+      "**Alias enumeration**",
+    );
+
+    // The command that renders it. Named in the document because "Tervin connects to
+    // nothing" is otherwise a promise about code nobody can find, and it is a `pub fn`
+    // rather than a `pub async fn`: this command has no I/O to await.
+    expect(remote).toContain("`remote_integration_plan`");
+    const commands = read("crates/tervin-app/src/commands.rs");
+    expect(commands).toContain("pub fn remote_integration_plan(");
+    expect(
+      commands,
+      "remote_integration_plan became async, which is what an install that reaches the " +
+        "far side would look like. SECURITY.md says Tervin renders the script and never " +
+        "connects to run it.",
+    ).not.toContain("pub async fn remote_integration_plan(");
+
+    // Shown and sent are the same string, which is the whole of the consent: the sheet
+    // renders `install_script` and the button submits `install_text`, and Rust asserts
+    // one decodes to the other. Two renderings of an install are two chances to
+    // describe different ones.
+    const sheet = read("ui/src/components/RemoteIntegration.tsx");
+    expect(sheet).toContain("plan.install_script");
+    expect(sheet).toContain("plan.install_text");
+
+    // And the thing a reader would otherwise conclude from all of this: that declining
+    // means nothing crosses the connection. It does not — the marker is sent to every
+    // SSH host, which the document explains one section up and repeats here because
+    // this is where somebody decides.
+    expect(
+      remote,
+      "the remote-install passage does not say that LC_TERVIN is sent to a host Tervin " +
+        "never installed anything on. An offer described without it reads as the thing " +
+        "that decides what leaves this machine, and it is not.",
+    ).toContain("`LC_TERVIN=1`");
+  });
+
+  it("the_markdown_viewer_has_no_html_string_for_a_sanitiser_to_have_missed", () => {
+    // The claim is an absence, so it is checked as one across the whole tree rather
+    // than in the two files anybody would think to look at. A `dangerouslySetInnerHTML=`
+    // anywhere in `ui/src` makes the sentence in SECURITY.md false, and the failure
+    // would otherwise be an XSS in the process holding the user's terminal.
+    // This file is excluded from its own scan, because it has to write the string out
+    // in order to look for it. Nothing else is: a second test asserting the absence
+    // would be a second place to keep in step, and the one place that legitimately
+    // spells it is here.
+    const here = new URL(import.meta.url).pathname;
+    const withHtml = uiSources().filter(
+      (path) => path !== here && readFileSync(path, "utf8").includes("dangerouslySetInnerHTML="),
+    );
+    expect(
+      withHtml,
+      `A component is handed an HTML string. SECURITY.md says a document from a clone ` +
+        `renders through a tree of plain values with no HTML anywhere on the path, ` +
+        `which is what removes the class rather than filtering instances of it.`,
+    ).toEqual([]);
+
+    expect(LOCAL_SURFACE).toContain("`dangerouslySetInnerHTML` is not called");
+    expect(read("ui/src/lib/markdown.ts")).toContain("no HTML string");
+  });
+
+  it("the_two_findings_this_sweep_records_name_the_code_that_closed_them", () => {
+    const found = passage(LOCAL_SURFACE, "### What the final sweep found", "## Why unsigned");
+
+    // A `.tervin/` member is confined to `.tervin/` after resolution. The refusal is its
+    // own variant so that it is reported by name rather than folded into "unreadable",
+    // and all four halves are named: the link out of the project, the link at a file the
+    // clone never brought, the in-project link this boundary gives up, and `.tervin/`
+    // itself being the link.
+    expect(read("crates/block-engine/src/workspace_dir.rs")).toContain("OutsideDirectory");
+    expect(found).toContain("`fs/read_text_file`");
+    for (const test of [
+      "a_member_linked_outside_the_project_is_refused_by_name_rather_than_read",
+      "a_member_linked_to_a_file_the_clone_never_brought_is_not_read",
+      "a_member_linked_elsewhere_in_the_project_is_reported_rather_than_read",
+      "a_tervin_directory_that_is_itself_a_link_out_of_the_project_reads_nothing",
+    ]) {
+      expect(found).toContain(test);
+    }
+
+    // An Allow rule is held to every segment the classifier would judge separately.
+    // Deny and RequireApproval deliberately still match the whole line, so the guard is
+    // named beside the fix: narrowing those would be this change in reverse.
+    expect(read("crates/rules-engine/src/policy.rs")).toContain("fn covers_everything_that_runs");
+    expect(found).toContain("an_allow_rule_matching_the_head_does_not_pass_the_tail_it_never_read");
+    expect(found).toContain("a_tightening_rule_still_reads_a_line_it_is_not_at_the_front_of");
+    expect(found).toContain("a_safe_head_does_not_hide_a_dangerous_tail_from_a_trigger");
+  });
+
+  it("the_gaps_this_sweep_added_still_describe_the_code_they_point_at", () => {
+    // A gap is the entry that rots quietest: it describes something that is true today,
+    // and the day it stops being true nothing complains. So each is read back.
+
+    // One regex path is not the `regex` crate's. The contrast the entry draws is
+    // asserted on both sides, because a gap that says "unlike everywhere else" is only
+    // a gap while everywhere else is still the other way.
+    expect(read("ui/src/components/SearchOverlay.tsx")).toContain("new RegExp(");
+    expect(read("crates/block-engine/src/trigger.rs")).toContain(".size_limit(");
+    expect(KNOWN_GAPS).toContain("SearchOverlay.tsx");
+    expect(KNOWN_GAPS).toContain("`new RegExp`");
+
+    // And the smaller half of the same entry: a rule's pattern is compiled inside the
+    // match rather than once when the rule is loaded.
+    expect(read("crates/rules-engine/src/policy.rs")).toContain("regex::Regex::new(pattern)");
+    expect(KNOWN_GAPS).toContain("`Pattern::Regex`");
+
+    // The advisories `pnpm audit --prod` does not read. The entry does not restate the
+    // five — a list in two places is a list that disagrees — so what is pinned is that
+    // the page it sends the reader to still holds them, and that the lane still narrows
+    // its subject rather than its threshold.
+    expect(KNOWN_GAPS).toContain("`pnpm audit --prod`");
+    expect(KNOWN_GAPS).toContain("`docs/TESTING.md` §2");
+    const testing = read("docs/TESTING.md");
+    for (const advisory of ["GHSA-jmr9-qjv8-65gv", "GHSA-2v37-7h3g-55p8"]) {
+      expect(
+        testing,
+        `SECURITY.md sends a reader to docs/TESTING.md for the advisories the audit ` +
+          `step does not read, and ${advisory} is no longer named there.`,
+      ).toContain(advisory);
+    }
+    expect(read(".github/workflows/ci.yml")).toContain("pnpm audit --prod");
+  });
+
+  it("each_confirmation_names_a_test_beside_the_claim_it_backs", () => {
+    const missing: string[] = [];
+    for (const { where, claim, test, source } of CONFIRMATIONS) {
+      if (!flow(section(where)).includes(test)) missing.push(`${where} → ${claim} → ${test}`);
+      if (!read(source).includes(`fn ${test}(`)) missing.push(`${source} → ${test}`);
+    }
+
+    expect(
+      missing,
+      `A confirmation in SECURITY.md has lost the test that observed it, or the test ` +
+        `has moved and the document still points at its old home. Every line here is a ` +
+        `claim spec 13 asked to be backed by evidence rather than by review, and a ` +
+        `sentence with nothing behind it reads exactly like one with something behind ` +
+        `it — which is the failure the honesty rule is about.`,
+    ).toEqual([]);
+
+    // Without this, a table emptied by a bad edit would pass by checking nothing.
+    expect(CONFIRMATIONS.length).toBeGreaterThanOrEqual(15);
   });
 
   it("every_known_gap_says_what_would_close_it", () => {

@@ -372,6 +372,25 @@ This is not a mocked suite, which is why it is worth running:
   stated rather than left to be found:** a call assembled at runtime is invisible to a
   scan of shapes, and an agent is a separate program that opens its own connection to its
   own provider.
+- **`SECURITY.md` read back against the code it describes**
+  (`ui/src/lib/docs.security.test.ts`, in the vitest half because that is where the
+  runner is, not because it is about the UI). A threat model is read by somebody
+  deciding whether to run this on a machine they care about, and every way it can be
+  wrong is silent: a bound that moved, a citation left behind by a rename, a gap that
+  quietly stopped being one. So the numbers are read out of the Rust rather than
+  restated — the `.tervin/` walk's caps, the daemon's socket modes, its replay buffer
+  and its two timeouts — and three further shapes are held beside them. Each
+  *confirmation* the final sweep owed is pinned to the section that makes the claim and
+  to the file that defines its test, which is what `docs.evidence.test.ts` beside it
+  cannot ask: that check knows whether a cited name exists somewhere, not whether it is
+  still next to the sentence it was evidence for. Each of the two defects that sweep
+  closed is checked against the code that closed it. And each *gap* is checked against
+  the code it points at, including both sides of the contrast the search-overlay entry
+  draws — `new RegExp` in the overlay, Tervin's own size caps on the trigger scanner —
+  because an entry saying "unlike everywhere else" stops being true when everywhere else
+  changes. **What none of it reads is prose for meaning.** A section that has become
+  misleading while keeping its numbers, its citations and its headings passes here, and
+  the only thing that catches it is somebody reading the document.
 
 ### The application itself, mounted in jsdom
 
@@ -431,6 +450,118 @@ against the assembled application through ACP, which needs no account and theref
 actually gets run. What stays exclusive to this one is the *hook* route: Claude Code
 decides its own permissions and Tervin reaches it through `PreToolUse`, so nothing about
 that mechanism is exercised by the ACP path.
+
+### The supply-chain lane
+
+Three checks over the dependency graph rather than over this repository's code. They are
+CI steps rather than tests on purpose: what they read is a published advisory database,
+so they can go red on a commit that changed nothing, and a test that does that is a test
+people delete.
+
+```sh
+cargo install --locked cargo-audit cargo-deny   # once; `--locked` so the auditor itself is fixed
+cargo audit
+cargo deny check
+pnpm audit --prod
+```
+
+`.github/workflows/ci.yml` runs the first two at the end of the `rust` job, where the
+warm `rust-cache` already holds the installed binaries, and the third at the end of the
+`ui` job. `ui/src/lib/ci.supplychain.test.ts` asserts all three are wired — and asserts
+only that. Whether they *pass* is decided by running them, which is what this section
+records having done.
+
+**`cargo audit` exits 0**, over the 596 crates in `Cargo.lock`, against a database of
+1216 advisories. No vulnerability. It also prints seventeen warnings, which are not
+failures and are not being treated as one:
+
+- Ten gtk-rs GTK3 binding crates (`atk`, `atk-sys`, `gdk`, `gdk-sys`, `gdkwayland-sys`,
+  `gdkx11`, `gdkx11-sys`, `gtk`, `gtk-sys`, `gtk3-macros`), all unmaintained, plus one
+  unsoundness in `glib` 0.18.5 — `RUSTSEC-2024-0429`, an `Iterator` impl. Every one of
+  these is Tauri's **Linux** backend. macOS is the only platform Tervin is built for, and
+  `cargo tree -i glib@0.18.5` on this machine prints nothing at all: they are in the
+  lockfile and in no binary that ships.
+- `proc-macro-error`, unmaintained, reached through `glib-macros` — so the same Linux
+  stack again, and it takes `cargo tree --target all` to see that.
+- Five `unic-*` crates, unmaintained, reached through `urlpattern` under `tauri-utils`.
+  These are the only five of the seventeen that compile into a macOS build at all.
+
+None of those can be closed from this repository — each one closes when Tauri releases
+against a newer dependency, and every advisory says "no safe upgrade is available" — and
+none is a vulnerability. That is exactly why none of them is in `deny.toml`'s `ignore`
+list: an ignore entry is a permanent decision written down as a temporary one, and these
+are somebody else's version bump. They are warnings in a log a reader can see, which is
+the honest shape for a fact nobody here can act on.
+
+**`cargo deny check` exits 0** on all four of its checks — advisories, bans, licences,
+sources — with 51 warnings: 42 duplicate-version entries and 9 wildcard ones, both
+described below. `deny.toml` carries the reasoning for every entry it contains. Three of
+those decisions are the ones to read before changing anything:
+
+- `advisories.unmaintained` is `workspace`, not `all`. It fails on an unmaintained crate
+  this repository's own manifests name, and does not fail on one eight levels down.
+  Setting it to `all` produces exactly the sixteen unmaintained crates listed above as
+  errors, not one of which is reachable from a manifest here. The signal is not lost —
+  `cargo audit`, in the same job, prints all sixteen.
+- The `glib` unsoundness is the other way round, and it is why these are two steps rather
+  than one. `cargo deny check` does not report `RUSTSEC-2024-0429` at all — the word
+  `unsound` does not appear in its output at any setting tried here — while `cargo audit`
+  prints it. Neither tool is a superset of the other, so running only the one with the
+  configuration file would have lost an advisory silently.
+- `bans.multiple-versions` is `warn`, not `deny`. 47 crate names appear at more than one
+  version in this graph, `windows-sys` at five, every one of them transitive and most
+  under Tauri. A `deny` would be a permanently red lane whose only available fix is an
+  ignore list.
+- `bans.wildcards` is `warn` and **should be `deny`**, which is a stated gap. The ten
+  crates in `crates/` depend on each other by path with no version, which cargo-deny
+  reads as `*` — 27 of them. `allow-wildcard-paths` is the documented exemption for that
+  and does not apply, because crates.io forbids a path dependency in a published crate
+  and none of the ten declares `publish = false`. So `deny` today would fail on 27
+  dependencies that cannot be written any other way and on nothing else. What closes it:
+  `publish = false` on the ten member manifests. That is a decision about whether these
+  crates are ever published, which is why it was written down rather than made in the
+  same change as this lane.
+
+The licence allow list is named licence by licence rather than by category — no
+`allow-osi-fsf-free` — and every entry in it is load-bearing: with
+`unused-allowed-license = "deny"` the check still passes, so the list contains no dead
+entries. There is one scoped exception, `webpki-roots`, the Mozilla CA bundle, which is
+data under a data licence (`CDLA-Permissive-2.0`) and the only licence in the graph
+outside the list. Removing `MPL-2.0` from the list rejects five crates and removing the
+exception rejects one, which is how the list was confirmed to be doing work rather than
+being long enough to never fire.
+
+**`pnpm audit --prod` exits 0. `pnpm audit` over the whole tree does not**, and the lane
+runs the first deliberately. That is a decision about the *subject* of the audit, not
+about its threshold, and here is the part being decided:
+
+| Severity | Package | Advisory | Reached through |
+| --- | --- | --- | --- |
+| high | `serialize-javascript` | `GHSA-5c6j-r48x-rmvq` (RCE via `RegExp.flags`) | `@wdio/mocha-framework` → `mocha` |
+| moderate | `serialize-javascript` | `GHSA-qj8w-gfj5-8c6v` (CPU exhaustion) | `@wdio/mocha-framework` → `mocha` |
+| high | `extract-zip` | `GHSA-jmr9-qjv8-65gv` (symlink path traversal) | `@wdio/cli` → `@puppeteer/browsers` |
+| high | `deepmerge-ts` | `GHSA-ggr8-5vv4-36mx` (stack exhaustion) | `@wdio/cli` → `@wdio/config` |
+| high | `nanoid` | `GHSA-2v37-7h3g-55p8` (infinite loop at size zero) | `vite` → `postcss` |
+
+**This is a stated gap, not a clean bill of health.** Four of the five are in the
+WebdriverIO harness that runs the desktop suite, and the fifth is in the build tool. None
+is in `dependencies`, so none is in the bundle a user installs — what ships is the output
+of `vite build`, and `pnpm audit --prod` audits exactly that set and finds nothing. What
+is *not* covered by the green step is a developer's machine or a CI runner running `pnpm
+e2e`: `extract-zip` unpacking a hostile archive, or `mocha` serialising hostile input,
+would be running there with a developer's privileges.
+
+The alternative was `--audit-level=critical` over the whole tree, which would also go
+green — by lowering the bar rather than by naming the subject, and while saying nothing
+about which five advisories were being accepted.
+`the_npm_audit_narrows_its_subject_rather_than_its_threshold` fails if that flag ever
+appears in `ci.yml`, and fails if the step stops pointing at this page. It is a gap in
+`SECURITY.md` as well as a note here, because a lane that goes green over a narrowed
+subject is exactly the shape of a check somebody later reads as a clean bill of health.
+
+Both `cargo audit` and `pnpm audit` need the network. On a machine without it they cannot
+fetch the database and cannot answer; the honest report from such a run is that the lane
+was configured and not verified.
 
 ### Benchmarks
 

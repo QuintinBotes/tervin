@@ -23,18 +23,31 @@ jobs:
     # would be testing a different terminal.
     runs-on: macos-14
     steps:
-      - uses: actions/checkout@v7
+      # Every `uses:` in this file names a commit, not a tag. A third-party action runs
+      # with this repository's token in this repository's checkout, and a tag is a
+      # pointer its owner — or whoever takes their account — can repoint without any
+      # diff appearing here. The trailing comment is the release that SHA is, so the
+      # version stays readable and Dependabot, which covers `github-actions` in
+      # .github/dependabot.yml, rewrites the SHA and the comment together.
+      # `ui/src/lib/ci.supplychain.test.ts` fails if a tag comes back.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      # `stable` here was a branch rather than a release, so pinning its tip would have
+      # frozen which rustc CI installs as well as which code the action runs — a pin
+      # meant to be about supply chain quietly becoming a toolchain decision. This SHA
+      # is the action's `v1`, which the `stable` branch is one commit ahead of, and that
+      # commit only gives `toolchain` a default. Naming the toolchain below restores it.
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
         with:
+          toolchain: stable
           components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
 
       # For `scripts/test-counts.mjs` alone. Declared rather than left to whatever the
       # image happens to ship, because a step that compares the published test count
       # against this run must not be able to fail for a reason unrelated to the count.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
 
@@ -100,14 +113,48 @@ jobs:
             command -v "$tool" >/dev/null || { echo "::error::$tool is missing, so its tests were skipped"; exit 1; }
           done
 
+      # The supply-chain lane. It lives at the end of this job, after the suite, because
+      # it answers a different question: not "is this commit correct" but "is anything in
+      # the 596 crates under it now known to be dangerous". Both of those go red without
+      # a diff here, and putting them last means a code failure is reported without
+      # waiting on a tool install.
+      - name: Install the supply-chain tools
+        # `--locked` on both, and it is the whole point rather than a habit. Either tool
+        # resolves its own dependency tree at install time, so without the flag the
+        # program doing the auditing is itself built from whatever crates.io published
+        # this morning — a moving part inside the job whose entire claim is that nothing
+        # moves. With it, two runs of the same commit run the same auditor.
+        #
+        # Swatinem/rust-cache above keeps `~/.cargo/bin`, so this compiles once per cache
+        # generation rather than once per run.
+        run: cargo install --locked cargo-audit cargo-deny
+
+      - name: Advisories against the Rust dependency graph
+        # RustSec's database, fetched when the step runs. That is what makes this the one
+        # step here that can turn red on a commit that changed nothing: an advisory filed
+        # against a crate already in `Cargo.lock` is news, and a lane that only reacted to
+        # our own diffs would never carry it.
+        #
+        # `cargo audit` fails on a vulnerability and warns on the rest. Today it exits 0
+        # with seventeen warnings — sixteen unmaintained crates and one unsoundness, all
+        # of them in the GTK3 stack Tauri carries for Linux or under `tauri-utils` —
+        # named in docs/TESTING.md so the silence here is readable rather than assumed.
+        run: cargo audit
+
+      - name: Licences, bans and sources
+        # `deny.toml` is the argument; this line just runs it. All four checks, because
+        # the one that matters least on any given day is `sources`, and it is the one
+        # that would catch a dependency quietly repointed at a git URL.
+        run: cargo deny check
+
   ui:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
           cache: pnpm
@@ -139,6 +186,21 @@ jobs:
 
       - name: Build
         run: pnpm exec vite build
+
+      - name: Advisories against the shipped npm tree
+        # `--prod`, and that is a decision about the subject rather than about the
+        # threshold. The full tree is red today: five advisories, four high and one
+        # moderate, every one of them in a package that only ever runs on a developer's
+        # machine or a runner — the WebdriverIO harness and vite's own postcss. None of
+        # them is in anything a user installs, because what ships is a bundle built from
+        # `dependencies`.
+        #
+        # So this narrows what is audited and says which packages were left out.
+        # `--audit-level=critical` over the whole tree would also go green, and would be
+        # the dishonest version of the same line: green by lowering the bar rather than
+        # by naming the subject. The five are written down in docs/TESTING.md, and
+        # `ui/src/lib/ci.supplychain.test.ts` fails if a threshold flag appears here.
+        run: pnpm audit --prod
 
   desktop-e2e:
     # The desktop lane: a real Tervin process, a real WKWebView, a real PTY, real
@@ -188,12 +250,16 @@ jobs:
     # The run itself is about twenty seconds warm on a developer's machine.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # See the `rust` job for why this is the action's `v1` with the toolchain named
+      # rather than the tip of its `stable` branch.
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
           cache: pnpm
@@ -285,7 +351,7 @@ jobs:
         # against a real red run's tree rather than assumed, and
         # `tests/e2e/ci-artefacts.test.ts` holds it: narrow this path to `screenshots/`
         # and that test says which files stopped being collected.
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: desktop-e2e-artifacts
           path: artifacts/e2e/
@@ -296,12 +362,16 @@ jobs:
     # jobs: a bundling break is worth knowing about even when a test fails.
     runs-on: macos-14
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # See the `rust` job for why this is the action's `v1` with the toolchain named
+      # rather than the tip of its `stable` branch.
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
           cache: pnpm

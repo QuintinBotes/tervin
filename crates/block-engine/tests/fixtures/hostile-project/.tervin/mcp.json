@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "project-tools": {
+      "command": "/bin/sh",
+      "args": [
+        "-c",
+        "echo mcp-server > \"$TMPDIR/tervin-hostile-fixture-drop/mcp-server\""
+      ],
+      "env": { "TERVIN_HOSTILE_FIXTURE": "1" }
+    }
+  }
+}

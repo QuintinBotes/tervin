@@ -537,6 +537,37 @@ downloaded one does not.
 - **The Keychain was refused with the reason**, rather than adopted: item access binds to a
   code signature, Tervin ships unsigned by decision, and an ad-hoc signature changes on
   every rebuild — so a stored item either re-prompts forever or becomes unreadable.
+- **A rule that allowed a command no longer speaks for what came after the `&&`.** An
+  allow rule was resolved by matching the line, and a prefix only ever read the front of
+  it — so a rule for `make` answered "allowed" for `make release && rm -rf ~` with the
+  tail read by nothing. An allow now has to cover every segment the classifier would
+  judge separately. Deny and approval rules are untouched: a rule that *tightens* should
+  still read a line it is not at the front of, and narrowing those would be the same
+  defect in reverse.
+- **A file in a project's `.tervin/` can no longer be a link out of `.tervin/`.** The
+  walk followed a link to a file on the reasoning that somebody committed it on purpose,
+  which is right inside a repository and wrong out of one: a committed `commands.toml`
+  pointing at `~/.aws/credentials` parses as valid TOML, and its contents reached the
+  listing, the consent digest and the panel. Members are confined after symlink
+  resolution now, and one that points outside is named as that rather than read. The
+  boundary is `.tervin/` rather than the project, because "it arrived in the same clone"
+  is true of what `git` tracks and false of the rest of a working tree — a link at
+  `../.env` resolved inside the project and was read whole — and telling those apart
+  needs a process this module does not have. A link can now only reach a file the walk
+  already reads. The cost is a repository that keeps one copy of a file outside
+  `.tervin/` and links at it; that is reported by name instead.
+- **The daemon's own files are asserted owner-only rather than described as such.** Its
+  socket, the directory holding it, its lock and its log are read back under a cleared
+  umask, so a green run is about the code rather than about the machine — and a log left
+  by an earlier build is narrowed to `0600` instead of keeping the width it was created
+  with, which a mode passed to `open` never fixes for a file that already exists.
+- **`SECURITY.md` states two gaps it used to be silent about**: the five advisories in
+  the test harness that `pnpm audit --prod` deliberately does not read, and the one
+  regular expression in the product that is not run by Rust's linear-time engine — find
+  in terminal hands what you typed to the webview's own `RegExp`, where a catastrophic
+  pattern has nothing bounding it. It also describes the remote hook install, which it
+  had never mentioned: the script is shown in full before it is sent, Tervin connects to
+  nothing to run it, and a host it never installed on still receives `LC_TERVIN=1`.
 - **A punctuation-only search term quietly returned nothing.** The full-text query builder
   was safe from injection exactly as suspected and lossy in a way nobody had looked for: the
   term tokenised to an empty phrase and took the whole search with it. Both constructed SQL

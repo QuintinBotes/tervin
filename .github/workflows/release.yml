@@ -31,18 +31,32 @@ jobs:
       signed: ${{ steps.signing.outputs.signed }}
 
     steps:
-      - uses: actions/checkout@v7
+      # Every `uses:` in this file names a commit, not a tag — and this is the file where
+      # that matters most. A run here holds `contents: write`, the signing secrets, the
+      # tap's deploy key, and an `id-token: write` job that can mint an npm publishing
+      # identity; a third-party action whose tag was repointed would inherit all of it and
+      # ship whatever it liked under this project's name. The trailing comment is the
+      # release the SHA is, so the version stays readable and Dependabot, which covers
+      # `github-actions` in .github/dependabot.yml, rewrites the SHA and the comment
+      # together. `ui/src/lib/ci.supplychain.test.ts` fails if a tag comes back.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      # `stable` here was a branch rather than a release, so pinning its tip would have
+      # frozen which rustc a release is built with as well as which code the action runs.
+      # This SHA is the action's `v1`, which that branch is one commit ahead of, and the
+      # commit only gives `toolchain` a default. Naming the toolchain restores it, and
+      # keeps the pin about the action alone.
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
         with:
+          toolchain: stable
           # A universal binary, so one download works on Apple silicon and Intel.
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
           cache: pnpm
@@ -196,7 +210,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: macos-bundles
           path: target/universal-apple-darwin/release/bundle/dmg/*
@@ -204,7 +218,7 @@ jobs:
 
       - name: GitHub release
         if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
           generate_release_notes: true
           body: |
@@ -268,8 +282,8 @@ jobs:
       id-token: write
       contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           # 22 rather than 20 because OIDC publishing needs Node 22.14 or newer.
           node-version: 22
@@ -425,7 +439,7 @@ jobs:
             echo "skip=1" >> "$GITHUB_ENV"
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.skip != '1'
         with:
           # A real branch: the tag checkout is detached, and this job commits.

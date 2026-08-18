@@ -225,6 +225,11 @@ const PNPM_SUBCOMMANDS = new Set([
   "list",
   "outdated",
   "config",
+  // pnpm's own advisory check, which docs/TESTING.md's supply-chain section runs as
+  // `pnpm audit --prod`. It sits with `outdated` and `why` rather than with the scripts:
+  // there is no `audit` in package.json and there should not be, since wrapping a built-in
+  // in a script of the same name is how a flag gets pinned somewhere nobody reads.
+  "audit",
 ]);
 
 function scriptCalls(text: string, manager: string): { call: string; script: string }[] {

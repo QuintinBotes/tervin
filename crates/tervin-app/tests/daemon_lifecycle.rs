@@ -21,7 +21,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use terminal_core::daemon::server::running_daemon_pid;
+use terminal_core::daemon::server::{lock_path, running_daemon_pid};
 use terminal_core::daemon::{encode_control, ControlMessage, DaemonClient, PROTOCOL_VERSION};
 use terminal_core::{PtyConfig, PtyEvent};
 use tervin_core::PaneId;
@@ -103,6 +103,31 @@ impl Sandbox {
     /// The binary, pointed at this sandbox rather than at the developer's own Tervin.
     fn tervin(&self) -> Command {
         let mut command = Command::new(tervin());
+        self.point_here(&mut command);
+        command
+    }
+
+    /// The same, run by a shell that has cleared the umask first.
+    ///
+    /// For the one test that reads mode bits back. Anything a process does not set
+    /// explicitly comes out as `0666 & ~umask`, so under the usual 022 a file the code
+    /// narrowed to 0600 and one it never narrowed at all are told apart — but under a
+    /// umask of 077 they are not, and a green run on such a machine would be about the
+    /// machine. Cleared in a shell rather than by calling `umask(2)` here, because the
+    /// umask belongs to the whole process and every other test in this file runs
+    /// alongside that one. `$0` carries the binary and `$@` the arguments, so no path
+    /// has to survive quoting.
+    fn tervin_under_a_cleared_umask(&self) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command
+            .arg("-c")
+            .arg("umask 0; exec \"$0\" \"$@\"")
+            .arg(tervin());
+        self.point_here(&mut command);
+        command
+    }
+
+    fn point_here(&self, command: &mut Command) {
         command.env("HOME", &self.home);
         // `dirs` prefers the XDG variables over `$HOME` on Linux, and a socket under
         // the real data directory would be the developer's actual daemon. Removed
@@ -110,7 +135,6 @@ impl Sandbox {
         // throwaway home.
         command.env_remove("XDG_DATA_HOME");
         command.env_remove("XDG_CONFIG_HOME");
-        command
     }
 
     /// Start a daemon by running the binary in its serving mode, wait until it answers,
@@ -577,6 +601,107 @@ fn the_daemon_outlives_the_process_that_spawned_it() {
         running_daemon_pid(&sandbox.socket).is_none(),
         "`daemon stop` returned success while the daemon was still holding its lock"
     );
+}
+
+// ------------------------------------------------------------- what it leaves on disk
+
+/// The mode bits of a path, with the file type stripped off.
+fn mode_of(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .unwrap_or_else(|e| panic!("could not stat {}: {e}", path.display()))
+        .permissions()
+        .mode()
+        & 0o777
+}
+
+/// The log the daemon wrote, found rather than computed.
+///
+/// `paths::runtime_dir` resolves against the home of whatever process asks, and this
+/// process's home is not the sandbox's — recomputing the path here would be this test's
+/// arithmetic rather than the binary's answer, which is the mistake the module docs
+/// describe for the socket. `daemon status` has no line for the log, so it is looked for
+/// under the throwaway home, the only place the binary could have put it.
+fn the_log_under(dir: &Path) -> Option<PathBuf> {
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(found) = the_log_under(&path) {
+                return Some(found);
+            }
+        } else if path.file_name().is_some_and(|name| name == "daemon.log") {
+            return Some(path);
+        }
+    }
+    None
+}
+
+/// Nothing on this socket asks who is connecting. There is no token in the protocol and
+/// no check on the peer, so what stops another account on the machine from opening a
+/// pane as this user — or reading every keystroke of one already open — is the four
+/// numbers below. `SECURITY.md` §"Local attack surface" is where that reasoning is
+/// written down; this is where the shipped binary is observed doing it.
+///
+/// The `terminal-core` half of this asserts the same modes on a `Supervisor` bound in
+/// process. This is the end-to-end form: the paths are the ones `tervin daemon start`
+/// chose, read back off a daemon it left running.
+#[test]
+fn everything_a_daemon_leaves_on_disk_is_readable_only_by_its_owner() {
+    let sandbox = Sandbox::new();
+
+    // `daemon start` rather than a serving run: the log is opened by the command that
+    // spawns the daemon, so `--tervin-daemon` on its own never creates one.
+    let started = sandbox
+        .tervin_under_a_cleared_umask()
+        .args(["daemon", "start"])
+        .output()
+        .expect("could not run `tervin daemon start`");
+    assert!(
+        started.status.success(),
+        "`tervin daemon start` failed: {}",
+        String::from_utf8_lossy(&started.stderr)
+    );
+
+    let daemon = running_daemon_pid(&sandbox.socket)
+        .expect("`daemon start` reported success, so a daemon must hold the lock");
+    // Adopted before the first assertion can panic: this daemon is nobody's child.
+    sandbox.adopt(daemon);
+
+    let dir = sandbox
+        .socket
+        .parent()
+        .expect("a socket always has a directory");
+    let log = the_log_under(&sandbox.home)
+        .unwrap_or_else(|| panic!("the daemon left no log under {}", sandbox.home.display()));
+
+    assert_eq!(
+        mode_of(&sandbox.socket),
+        0o600,
+        "another account can reach the socket every pane's bytes cross"
+    );
+    // Narrowed by the binary rather than inherited: `Sandbox::new` created this
+    // directory itself, at whatever this test's own umask gave it, and `daemon start`
+    // runs `paths::ensure_dirs` over it before serving.
+    assert_eq!(
+        mode_of(dir),
+        0o700,
+        "the directory holding the socket is enterable by other accounts"
+    );
+    assert_eq!(
+        mode_of(&lock_path(&sandbox.socket)),
+        0o600,
+        "the single-instance lock is reachable by other accounts"
+    );
+    assert_eq!(
+        mode_of(&log),
+        0o600,
+        "the log recording when panes were open and what ended them is readable by \
+         other accounts"
+    );
+
+    // The daemon is still the one those paths belong to, rather than one that exited
+    // and left them behind.
+    assert!(still_running(daemon));
 }
 
 // ---------------------------------------------------------------------- how it ends

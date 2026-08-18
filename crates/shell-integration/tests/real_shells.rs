@@ -1295,7 +1295,19 @@ fn nushell_integration_survives_the_users_own_pre_execution_hook() {
                     typed = true;
                     session.write(b"print two\r").expect("could not write");
                 }
-                if typed && text.contains("USERHOOKRAN") {
+                // Both halves, because the user's hook is the one that runs first.
+                // Tervin's is *appended* to `pre_execution`, so `USERHOOKRAN` is printed
+                // before Tervin's own hook emits the command — and leaving on that alone
+                // ends the read with the signal the assertion below wants still in
+                // flight. It survives whenever the two land in one chunk, which is
+                // almost always and is not a property this test controls: a loaded
+                // machine fragments a pty read differently and the meta arrives in the
+                // next one. The deadline above is still the ceiling, so a hook that
+                // genuinely stopped reporting fails here exactly as it did.
+                let reported_yet = signals
+                    .iter()
+                    .any(|s| matches!(s, ShellSignal::Meta { meta } if meta.command.is_some()));
+                if typed && text.contains("USERHOOKRAN") && reported_yet {
                     break;
                 }
             }

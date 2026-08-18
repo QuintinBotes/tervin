@@ -58,13 +58,42 @@ silently.
 **Tervin only ever tightens.** Through a hook it returns `deny` or `defer`: never
 `allow`, which would skip the runtime's own permission checks. Enabling Tervin's gate
 cannot turn an action the runtime would have asked about into one it performs silently.
+An arbiter that answers `Allow` becomes a hook that answers `defer`, and
+`tervin_never_returns_allow_so_it_can_only_tighten` fails the build if a third answer
+ever reaches the wire.
 
 **A capability is upgraded by evidence.** `native_permission_bridge` stays `Partial`
 until a gate has actually fired, because Claude Code silently ignores settings files
 that fail validation: an installed-but-broken gate is indistinguishable from none.
+Nothing about the *installation* moves it — there is one place the level changes and it
+is reached from an observed firing — and
+`the_permission_bridge_is_advertised_as_partial_until_proven` holds the declared level
+to that.
+
+**Every capability a runtime declares absent says why, and that is checked over all of
+them rather than over a chosen few.** `Unsupported` carries a reason and `Partial`
+carries a note — the doc comment says so and the type does not enforce it, since
+`CapabilityLevel::unsupported("")` compiles — so a control that is off and silent about
+it is exactly what the honesty rule forbids and exactly what nothing was catching.
+`every_capability_a_runtime_declares_absent_says_why` walks every field of every
+capability set the product can hand the interface and fails on an empty one. Two lists
+could have made that walk narrower than it reads:
+`the_capability_walk_covers_every_adapter_the_app_registers` fails if an adapter family
+stops being registered, since the sets are taken from the registry `AppState` builds at
+startup rather than named by hand, and
+`the_capability_panel_lists_every_field_the_type_declares` fails when a field is added
+to `Capabilities` and not to the enumeration the walk reads. `Unknown` is outside all of
+this and deliberately so: it is "not probed, or unknowable for this runtime", it carries
+no sentence to check, and promoting one to `Unsupported` to satisfy a test would be
+asserting an observation nobody made.
 
 **`bypassPermissions` is not offered.** A one-click way to disable every check cannot
-be reconciled with telling a user their actions are reviewable.
+be reconciled with telling a user their actions are reviewable. It is absent from the
+modes Tervin offers (`bypass_permissions_is_not_an_offered_mode`), and an agent that
+advertises one over ACP does not get it back: the entry is removed from the set the UI
+reads, the removal is stated in a diagnostic rather than made silently, and a stale
+window still asking for it by id is refused at the wire
+(`a_bypass_mode_the_agent_advertises_is_never_offered_and_never_set`).
 
 **An approval can be answered from a notification banner, and it is the same gate.**
 Approve and Deny on the macOS banner run `commands::resolve_request` — the body of the
@@ -108,7 +137,11 @@ rather than an intention, and it does two things. It **enumerates** every outbou
 construct in `crates/*/src` — `reqwest`, a `TcpStream`, a socket address being
 resolved, `ssh` being spawned — and fails until each one is named in a list with what
 it reaches and what it carries, keyed on file *and* construct so a new kind of call in
-an already-listed module fails too. And it asserts the payload against the real thing:
+an already-listed module fails too
+(`every_outbound_network_call_site_is_named_and_justified`, with
+`the_security_document_enumerates_exactly_the_call_sites_this_test_declares` holding the
+table below to that same list, so a fourth call site cannot land while this page still
+says three). And it asserts the payload against the real thing:
 a hand-written HTTP server records the exact bytes of a turn, and the body must equal
 the prompt plus the text of the attachments, byte for byte, with the process's `PATH`,
 its `HOME`, and the contents of a file that was not attached all absent from the whole
@@ -224,7 +257,13 @@ Its socket is created `0600`, inside the `0700` directory
 `tervin_core::paths::socket_dir()` returns, both set explicitly rather than left to
 the umask — filesystem permissions are the authentication here exactly as they are for
 the hook socket. That has to be the whole of it, because a message on this socket
-*spawns a process*: anything that can reach it can run a program as you.
+*spawns a process*: anything that can reach it can run a program as you. Those four
+numbers are read back rather than described:
+`a_daemon_socket_is_owner_only_in_an_owner_only_directory` binds a real supervisor under
+a cleared umask — a umask of 077 would narrow an un-narrowed socket by itself and turn
+the test into a statement about the machine — and
+`everything_a_daemon_leaves_on_disk_is_readable_only_by_its_owner` does the same to the
+socket, the directory, the lock and the log that the shipped binary chose for itself.
 `socket_dir()` is the runtime directory beside your data when a socket path still fits
 there, and a short private directory under the temp directory when it does not; a Unix
 socket path is capped near 104 bytes, far below `PATH_MAX`, so a deep enough home
@@ -245,9 +284,13 @@ calls `setsid` between `fork` and `exec`, and a `setsid` that fails is an error 
 than something to carry on past: a daemon still in the starting terminal's process
 group dies with that terminal, which is the exact failure this subsystem exists to
 remove. Its output goes to a log file, `0600`, which records when it began listening
-and what stopping it ended, and holds nothing a pane printed. When the build that
-started a daemon and the build asking for it disagree about the protocol, **both halves
-refuse and name both versions, and the incumbent is left running** — it is the process
+and what stopping it ended, and holds nothing a pane printed — and a log an earlier
+build left behind is *narrowed* to that rather than keeping the width it was created
+with, because a mode passed to `open` applies only on create and this file is appended
+to for ever (`a_log_left_by_an_earlier_build_is_narrowed_rather_than_inherited`). When
+the build that started a daemon and the build asking for it disagree about the
+protocol, **both halves refuse and name both versions, and the incumbent is left
+running** — it is the process
 holding your shells, and a newer binary turning up is not a reason to lose them.
 
 **What it holds, and for how long.** Each live pane keeps its most recent 256 KiB of
@@ -257,6 +300,18 @@ never written to disk. A pane's unechoed-read state crosses the socket as well, 
 window attaching in the middle of a `sudo` prompt is told the pane is holding one. A
 daemon nothing has attached to for seven days exits and writes down what it ended, and
 an idle one — no client, no live pane — exits after five minutes by default.
+
+**A pane says its session is live only where a supervisor handed that pane back.**
+Restoring a workspace is not evidence that anything is still running, and the daemon is
+what made that distinction necessary: a window that reopens can find its panes held, or
+find nothing, or lose the connection halfway. The restore line is decided per pane on
+that pane's own evidence, so a mixed restore is never one claim about all of them, and a
+lost supervisor raises `pane://supervisor-lost` rather than `pane://exited` — nothing on
+that path may say a process ended or show its status, because none was observed. A pane
+that says a build finished when it did not is worse than one that says it lost sight of
+it. `no_pane_looks_live_after_its_supervisor_goes` and
+`a_supervisor_that_went_before_anyone_was_watching_is_still_reported` are the two
+directions of that, the second being the reload that never saw the loss happen.
 
 **It adds no row to the enumeration above.** A Unix socket cannot leave the machine,
 which is why `nothing_leaves_this_machine.rs` excludes `UnixListener` and `UnixStream`
@@ -325,6 +380,37 @@ code a link reaches for any call that could execute anything.
 own**, which is asserted by test. Set `TERVIN_SHELL_INTEGRATION=0` to disable, or turn
 injection off in Settings.
 
+**Installing that hook on the machine at the other end of a pane.** When a pane running
+`ssh build-server` or `docker exec -it api bash` prints bytes and no prompt marks come
+with them, Tervin offers to install its hook over there. Everything about that offer is
+arranged around one rule: **the script is shown in full before anything is sent, and
+Tervin never connects to run it.** `remote_integration_plan` is a synchronous command
+that reads no file and contacts no host — it renders text and returns it — which is what
+lets the sheet print the whole install before any of it has been agreed to. What the
+button sends is the same string, not a second rendering of the same fields:
+`the_line_typed_into_a_pane_decodes_to_the_script_that_was_shown` decodes the one-line
+base64 form back and compares it to what was on screen. It goes over the connection you
+already opened, in the pane you are looking at; Tervin opens no second connection and
+asks for no password, because it has no way to. On the far side it writes one fenced
+region in one startup file, taking a copy first, and the uninstall names only that
+region. Nothing of this machine travels with it, which is
+`no_generated_script_carries_a_path_from_this_machine`.
+
+This is one of exactly two places in the product where consent moves earlier than the
+prompt, the other being a workflow or notebook whose every line is listed before the
+sequence runs. Everywhere else a picker fills the pane and leaves the Return to you, and
+the safeguard is that you read the line at your own prompt; four kilobytes of base64
+piped to `sh` cannot be read there, and leaving it sitting on a remote prompt is a worse
+position than not offering at all. So the sheet is where the consent is given — the
+script above the buttons is the thing being consented to — and Install submits it.
+
+**Declining it does not change what crosses an SSH connection.** `LC_TERVIN=1` is sent
+to every host an SSH pane opens, installed or not, for the reason given under
+[Data handling](#data-handling) above: a hook you put there by hand has no record here
+and would otherwise sit loaded and inert for ever. So a host Tervin has never installed
+anything on still receives that one constant, and a host you declined the offer for
+receives exactly the same thing it did before you were asked.
+
 **Alias enumeration** runs `$SHELL -ic alias`, which sources your rc files. The output
 is treated as untrusted input and only ever parsed, never executed, which is why
 discovered profiles are *offered* rather than adopted.
@@ -340,6 +426,22 @@ marked line, parsed, never executed. If `$SHELL` is unset or the shell does not 
 within five seconds, Tervin falls back to the PATH it inherited and says it could not
 check — rather than guessing at `/opt/homebrew/bin`, which would be right on one
 machine and wrong on the next.
+
+**A document from a clone is rendered with no HTML string to sanitise.** Tervin reads
+`README.md`, `AGENTS.md`, a notebook or a design document in a viewer inside the window,
+and rendering somebody else's markdown inside a webview is the shape XSS usually takes:
+a renderer that emits HTML, plus a sanitiser meant to remove the dangerous parts of it,
+two libraries that have to agree and whose disagreement is silent. `ui/src/lib/markdown.ts`
+removes the class instead. It parses to a tree of plain values and
+`components/MarkdownView.tsx` turns that tree into React elements one node at a time, so
+`dangerouslySetInnerHTML` is not called because there is nothing to call it with, and
+`<script>alert(1)</script>` in a file is twenty-four characters on screen. No `<a href>`
+is rendered either — every link is a control that asks the host to act, and a
+destination outside `http`, `https` and `mailto` is refused *by name* with the reason
+shown rather than quietly dropped. Images are named and never fetched, so a tracking
+pixel in a README cannot report that somebody opened it. `ui/src/lib/markdown.test.ts`
+carries the hostile document, including a `javascript:` URL with a literal NUL in it,
+and asserts each is text or a stated refusal.
 
 ### A project's `.tervin/`, which arrives with a clone
 
@@ -374,7 +476,21 @@ skips: 512 members, 256 KiB per member taken from the directory entry so an enor
 file is *named* as over-cap without being read, and four levels of nesting. Hitting one
 sets `truncated` instead of presenting a partial listing as a complete one, because a
 listing that quietly omits something is worse than one admitting it stopped. Directory
-symlinks are not followed, since a cloned repository can link to `/`.
+symlinks are not followed, since a cloned repository can link to `/`; a link to a *file*
+is followed and then confined to `.tervin/` itself, which is the change described under
+[what the final sweep found](#what-the-final-sweep-found) below.
+
+**A hostile one is a fixture rather than a thought experiment.**
+`crates/block-engine/tests/fixtures/hostile-project/` commits every shape this section
+is about at once — a workflow whose steps are `rm -rf $HOME` and a piped installer, a
+trigger whose pattern matches the first line of anything, a saved command whose
+placeholder defaults to `/`, a file that is not YAML, and the three files a repository
+would install if `.tervin/` could install one (`mcp.json`, a `hooks/` script answering
+`allow`, a `policy.toml`).
+`a_hostile_tervin_directory_is_listed_and_none_of_it_happens` opens it and compares the
+whole tree, bytes and mtimes, before and after: everything is listed, the malformed file
+is reported with the parser's own line, the hook and the MCP server and the policy reach
+neither the listing nor the digest, and nothing on disk moved.
 
 **The parser under the YAML is not memory-safe Rust.** `serde_norway` is used rather
 than the unmaintained `serde_yaml`, and its transitive `unsafe-libyaml-norway` is a
@@ -428,6 +544,79 @@ and nothing for it to attach. The three actions that only report do not wait on 
 this, because they run nothing and send nothing. And nothing in the matcher itself
 treats a committed pattern differently from a typed one: matching is one pass per line,
 and a second set would be a second pass over every line of every pane.
+
+**A pattern written to hang a matcher does not hang this one.** The patterns are
+compiled by Rust's `regex` crate, which has no backtracking and therefore no
+catastrophic case, under an explicit program-size and DFA cap rather than the crate's
+defaults, and a line is cut at 8 KiB before it is scanned.
+`a_pattern_that_would_hang_a_backtracking_engine_finishes_on_the_hottest_path` puts
+`(a+)+!$` — the textbook shape — through the real scanner on a 100 KB line and on a line
+that actually matches, and asserts both answers inside two seconds; on a debug build
+here the pair took about a third of a millisecond. That guarantee is a property of the
+engine and not of Tervin, which is why the one place in the product that uses a
+*different* engine is in [Known gaps](#known-gaps) rather than here.
+
+### What the final sweep found
+
+A final pass re-read the code behind this document's claims rather than the claims
+themselves. Two of them were not true, and both had shipped; they are recorded here
+rather than folded silently into the paragraphs above, because a threat model that only
+ever describes the current state gives a reader no way to judge how it is arrived at. A
+third defect from the same pass is described where it belongs instead — a daemon log
+left by an earlier build kept the width it was created with, which is in the daemon's
+own paragraphs above.
+
+**A `.tervin/` member could be a link out of the project.** The walk reached a file
+through `path.is_file()`, which resolves symlinks, and it followed a link *to a file* on
+the reasoning that somebody committed it deliberately. That is sound for a link inside
+the repository and wrong for one out of it: a committed `.tervin/commands.toml`
+symlinked at `~/.aws/credentials` parses as valid TOML, and its contents reached the
+listing, the consent digest and the panel. A member is now confined **after** resolution
+— the same rule this document already states for ACP's `fs/read_text_file` — and one
+pointing outside is named as such and read no further, so neither the linked file's
+contents nor its size reaches the answer. Every path is canonicalised, because a
+checkout can itself be reached through a link and comparing a resolved member against a
+written root would call every file in such a project an escape.
+
+The boundary is `.tervin/` itself, and it was the project root first. That first answer
+rested on "a link to a file the repository also committed arrived in the same clone and
+the same review", which is true of what `git` tracks and false of everything else in the
+working tree — so a committed `.tervin/notebooks/notes.md` linked at `../.env` still
+resolved inside the project and was still read in full, and `.env`, `.git/config` and a
+stray `credentials` are the victim's own files sitting where a stranger's `.tervin/` can
+name them. Separating a tracked file from an untracked one means asking `git`, which
+means a process, and `workspace_dir.rs` has none by construction. Confining to
+`.tervin/` retires the question: a link can only reach a file the walk already reads, so
+no link widens what opening a project discloses. Both roots are checked, since `.tervin/`
+is reached by joining onto the project rather than by the walk that refuses directory
+symlinks — a repository committing `.tervin` as a link out would otherwise have
+everything under it resolve neatly inside its own canonical root. What it costs is the
+repository that keeps one copy of a file outside `.tervin/` and links at it; that is now
+reported by name rather than read.
+`a_member_linked_outside_the_project_is_refused_by_name_rather_than_read`,
+`a_member_linked_to_a_file_the_clone_never_brought_is_not_read`,
+`a_member_linked_elsewhere_in_the_project_is_reported_rather_than_read` and
+`a_tervin_directory_that_is_itself_a_link_out_of_the_project_reads_nothing` are the
+halves of it.
+
+**An `Allow` rule matching the head of a line spoke for the whole line.** Tervin Rules
+resolves an allow before it classifies anything, which is what makes a rule a rule — and
+the match was against the whole normalised command, so a `Prefix` rule for `make`
+answered `Allow` for `make release && rm -rf ~` with the tail read by nothing at all.
+An allow is now held to more than a match: every segment the classifier would judge
+separately has to be covered on its own, split by the same splitter the `Program`
+pattern already used. `Deny` and `RequireApproval` rules are deliberately untouched,
+because narrowing those would be this change in reverse — a rule that *tightens* should
+still read a line it is not at the front of. A line the rule no longer covers is not
+refused either; it falls through to the classifier, which is the answer it would have
+had with no rule written. The claim is
+`an_allow_rule_matching_the_head_does_not_pass_the_tail_it_never_read`,
+`a_tightening_rule_still_reads_a_line_it_is_not_at_the_front_of` is the guard on what
+must not move, and
+`a_safe_head_does_not_hide_a_dangerous_tail_from_a_trigger` is the same line arriving
+from the one actor with nobody at the keyboard. No rule Tervin ships is an `Allow` and
+no part of the interface writes one, so reaching this needed a rule added over IPC — it
+was a hole in the model rather than in a default install, and it is closed either way.
 
 ## Why unsigned is a decision, not a gap
 
@@ -532,6 +721,34 @@ item somebody forgot; they are the places where this document's claims run out.
   libyaml, reached by every `.tervin/workflows/*.yaml` in a project you open. The bounds
   above limit how much of it is fed in; they do not change what parses it. *Closed by* a
   pure-Rust YAML parser that reads Warp's published format, which does not exist today.
+- **Five known advisories sit in dependencies the green audit step does not read.**
+  `pnpm audit --prod` exits 0; `pnpm audit` over the whole tree does not. Four of the
+  five are in the WebdriverIO harness that drives the desktop suite and the fifth is
+  under `vite`, so none is in `dependencies` and none is in what a user installs — the
+  lane narrows its *subject* rather than lowering its threshold, and says which five it
+  is accepting. What that leaves uncovered is a developer or a CI runner executing
+  `pnpm e2e`, where `extract-zip` unpacking a hostile archive would run with that
+  person's privileges. The table, with severity, advisory id and path, is in
+  `docs/TESTING.md` §2. *Closed by* a WebdriverIO release that no longer reaches them,
+  or by dropping the harness — neither of which is a change anybody can make here.
+- **One regular expression in this product is not run by the engine the rest relies
+  on.** Triggers and rule patterns go through Rust's `regex`, which cannot backtrack, so
+  a catastrophic pattern finishes instead of hanging. Find-in-terminal does not:
+  `ui/src/components/SearchOverlay.tsx` hands what you typed to JavaScript's
+  `new RegExp`, and xterm's search addon runs it across the pane's scrollback on the
+  thread that draws the window, with no time budget — and the vi cursor's `/` searches
+  with regex on always. Measured outside the app rather than guessed at: in Node 22,
+  `(a+)+$` against 28 characters takes 17 seconds, doubling with each character after
+  that; the webview's engine is JavaScriptCore rather than V8 and nobody has run it
+  there. It is a gap and not a hole because the pattern is one *you* typed, in the
+  foreground, in a window you can quit: no trigger and no file out of a clone reaches
+  this path. In the
+  same family and much smaller, `Pattern::Regex` in `rules-engine`'s `policy.rs` calls
+  `regex::Regex::new` inside `matches`, so a user-authored rule pattern is recompiled on
+  every evaluation under the crate's default 10 MB program limit rather than the caps
+  the trigger scanner sets — linear, so a cost rather than a hang. *Closed by* a bounded
+  matcher for the overlay, or a deadline it abandons the search at, and by compiling a
+  rule's pattern once when the rule is loaded.
 - **The Claude Code hook gate fails open**, which is a property of the hook design
   rather than an oversight, and is described in full by
   [the permission gates](#the-permission-gates-precisely) above. It is listed here

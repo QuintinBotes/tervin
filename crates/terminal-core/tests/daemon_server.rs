@@ -25,6 +25,7 @@ use terminal_core::daemon::protocol::{
     encode_control, encode_input, ControlMessage, Decoder, Message, PaneStatus, SpawnConfig,
     PROTOCOL_VERSION,
 };
+use terminal_core::daemon::server::lock_path;
 use terminal_core::daemon::{Supervisor, SupervisorError};
 use tervin_core::PaneId;
 
@@ -573,6 +574,78 @@ fn a_message_before_the_handshake_is_refused_rather_than_acted_on() {
         supervisor.pane_ids().is_empty(),
         "a pane was opened for a client that had not stated its protocol version"
     );
+}
+
+/// The mode bits of a path, with the file type stripped off.
+fn mode_of(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .unwrap_or_else(|e| panic!("could not stat {}: {e}", path.display()))
+        .permissions()
+        .mode()
+        & 0o777
+}
+
+/// Set the process umask and hand back what it was.
+///
+/// Held for as long as one `bind` takes and no longer. Every other test in this binary
+/// runs alongside this one and they share the value; the ones that create files create
+/// them in temporary directories and assert nothing about their modes, so a moment of
+/// 0 costs them nothing.
+fn set_umask(mask: libc::mode_t) -> libc::mode_t {
+    // SAFETY: `umask` swaps one integer inside the process and touches nothing else.
+    unsafe { libc::umask(mask) }
+}
+
+/// The socket carries every keystroke and every byte of output of every pane. Its mode
+/// bits, and the mode bits of the directory holding it, are the whole of the daemon's
+/// authentication: there is no token in the protocol and no check on who connected, so
+/// what stops another account on the machine from opening a pane as this user — or
+/// reading one — is that it cannot reach the file. `SECURITY.md` §"Local attack surface"
+/// is where that reasoning is written down; this is where it is observed.
+///
+/// Bound under a cleared umask on purpose. A umask of 077 would narrow a socket nobody
+/// narrowed deliberately to 0700 and a lock file nobody narrowed at all to 0600, so a
+/// green run on such a machine would be about the machine rather than about the code.
+/// With the mask at 0, every number below is one this workspace set.
+#[test]
+fn a_daemon_socket_is_owner_only_in_an_owner_only_directory() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    // Made the way the app makes it — `paths::ensure_socket_dir_for` calls this — rather
+    // than by using the temporary directory itself, whose mode is `tempfile`'s decision
+    // and not a claim this workspace gets to make.
+    let run = dir.path().join("run");
+    tervin_core::paths::create_private_dir(&run).expect("could not create a private directory");
+    let socket = run.join("d.sock");
+
+    let umask = set_umask(0);
+    let supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+    set_umask(umask);
+
+    assert_eq!(
+        mode_of(&socket),
+        0o600,
+        "another account on this machine can reach the socket every pane's bytes cross"
+    );
+    assert_eq!(
+        mode_of(&run),
+        0o700,
+        "the directory is the daemon's authentication and it is not owner-only"
+    );
+    // The lock file names the daemon's pid and is what decides whether a second daemon
+    // may take the socket. Nobody else's to read, and emphatically nobody else's to
+    // write: a lock another account holds is a daemon this user cannot start.
+    assert_eq!(
+        mode_of(&lock_path(&socket)),
+        0o600,
+        "the single-instance lock is reachable by other accounts"
+    );
+
+    // Asserted last, so the modes above are the modes of a socket that is actually
+    // serving rather than of a file that happened to be created.
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+    assert!(supervisor.client_count() >= 1);
 }
 
 #[test]

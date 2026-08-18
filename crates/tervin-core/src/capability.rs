@@ -239,4 +239,57 @@ mod tests {
         let caps = Capabilities::unknown(Tier::Structured);
         assert!(caps.entries().iter().any(|(l, _)| *l == "Concurrent turns"));
     }
+
+    /// The field names a serialised `Capabilities` carries.
+    ///
+    /// Read back off `serde_json` rather than written out here: a hand-written list
+    /// would be a second declaration of the struct, and a second declaration falling
+    /// behind the first is the exact failure this check exists to catch.
+    fn serialised_fields(caps: &Capabilities) -> Vec<String> {
+        let value = serde_json::to_value(caps).expect("Capabilities derives Serialize");
+        let object = value
+            .as_object()
+            .unwrap_or_else(|| panic!("Capabilities no longer serialises as an object: {value}"));
+        object.keys().cloned().collect()
+    }
+
+    #[test]
+    fn the_capability_panel_lists_every_field_the_type_declares() {
+        // `entries()` is the only enumeration of this struct there is: the capability
+        // panel draws from it, and every check that a stated absence carries a reason
+        // walks it. A field added to `Capabilities` and not to `entries()` is therefore
+        // a capability nothing shows and nothing asserts — it fails no build, because
+        // each adapter's struct literal is updated by the compiler's own error and
+        // `entries()` is not.
+        //
+        // Both lists live in this file, which is the one place they can be compared
+        // before either has shipped.
+        let caps = Capabilities::unknown(Tier::Structured);
+        let fields = serialised_fields(&caps);
+        let entries = caps.entries();
+
+        // Counted rather than matched by name: the labels are the prose the panel
+        // prints — "Permission bridge" for `native_permission_bridge`, "Multi-turn
+        // session" for `multi_turn` — so a mapping between the two spellings would be
+        // a third hand-written list with the same failure mode as the second.
+        assert_eq!(
+            fields.len(),
+            entries.len() + 1,
+            "Capabilities serialises {} fields and entries() names {}. `tier` is the \
+             one field that is not a capability, so those numbers differ by exactly \
+             one. Serialised: {fields:?}; named: {:?}",
+            fields.len(),
+            entries.len(),
+            entries.iter().map(|(label, _)| *label).collect::<Vec<_>>(),
+        );
+
+        // The `+ 1` above is an assumption about which field is the odd one out, and an
+        // assumption that stopped holding would make the count agree for the wrong
+        // reason.
+        assert!(
+            fields.iter().any(|field| field == "tier"),
+            "Capabilities no longer serialises a `tier` field, so the count above is \
+             off by one against nothing: {fields:?}"
+        );
+    }
 }

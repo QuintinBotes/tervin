@@ -1291,6 +1291,57 @@ mod tests {
     }
 
     #[test]
+    fn a_pattern_that_would_hang_a_backtracking_engine_finishes_on_the_hottest_path() {
+        // `(a+)+!$` is the textbook catastrophic pattern: the number of ways a run of
+        // `a`s can be divided between the two quantifiers is exponential in its length,
+        // and a backtracking engine tries them all before it can report a run with no
+        // `!` after it as a non-match. Over the 8 KiB this scanner evaluates that is
+        // 2^8192 attempts — which is not "slow", it is a pane that never delivers
+        // another byte, on a path that runs unattended. The cap is no defence either:
+        // 8 KiB is already past any number that finishes.
+        //
+        // Rust's `regex` compiles to an automaton and has no backtracking to do. The
+        // claim here is not that the pattern is refused — a user may write it and it
+        // compiles, as `CompiledTriggers` accepting it below shows — but that it is
+        // *run*, on the path every byte of every pane takes, and answers.
+        let compiled = set(&[r"(a+)+!$"]);
+
+        // The non-match, on a line far past MAX_LINE_BYTES: a minified bundle or a
+        // `cat` of one-line JSON already has this shape, so it is not a line a trigger
+        // author can decline to be handed.
+        let mut miss = "a".repeat(100_000);
+        miss.push('\n');
+        // And the match, where the engine has to cross the whole run rather than
+        // reject it on the last byte. Sized to end one byte inside the cap so the `!`
+        // is within the part the scanner evaluates.
+        let mut hit = "a".repeat(MAX_LINE_BYTES - 2);
+        hit.push_str("!\n");
+
+        let started = Instant::now();
+        let missed = scan_all(&compiled, miss.as_bytes());
+        let matched = scan_all(&compiled, hit.as_bytes());
+        let elapsed = started.elapsed();
+
+        // The answers, not merely that they arrived: a test that only timed the calls
+        // would pass just as happily against a scanner that had stopped looking.
+        assert!(missed.hits.is_empty(), "{:?}", missed.hits);
+        assert_eq!(missed.suppressed, 0);
+        assert_eq!(matched.hits.len(), 1, "{:?}", matched.hits);
+        assert_eq!(matched.hits[0].start, 0);
+        assert_eq!(matched.hits[0].end, MAX_LINE_BYTES - 1);
+
+        // Two seconds for both. Together they measure around 0.3 ms on a debug build
+        // here, so the bound carries three orders of magnitude of headroom — enough
+        // that a loaded machine cannot fail it, and still a finite number, which is
+        // the only property a backtracking engine would miss.
+        const NO_HANG: Duration = Duration::from_secs(2);
+        assert!(
+            elapsed < NO_HANG,
+            "the scanner took {elapsed:?} on a catastrophic pattern"
+        );
+    }
+
+    #[test]
     fn only_the_first_fifty_triggers_compile_and_the_rest_are_named() {
         // The cap is what makes the published throughput a description of the worst
         // set a user can build rather than of a set they might exceed.

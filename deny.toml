@@ -1,0 +1,136 @@
+# What may enter a Tervin build, and what may not.
+#
+# `cargo deny check` runs four checks over the crates in `Cargo.lock` — advisories,
+# bans, licences and sources — and `.github/workflows/ci.yml` runs it in the `rust` job
+# beside `cargo audit`. Both read RustSec and neither is a superset of the other: this
+# one never reported the `glib` unsoundness `cargo audit` prints (RUSTSEC-2024-0429), and
+# `cargo audit` has no opinion about a licence or a git source. They also stay separate
+# steps for the reason the two clippy invocations are separate — a lane that goes red
+# should say which question failed, not that "the supply chain" did.
+#
+# Every entry here carries the crate it exists for and why. A `deny.toml` is a list of
+# exceptions, and an exception nobody can explain is one nobody can ever retire.
+
+[graph]
+# The `e2e` feature registers an embedded WebDriver in `tervin-app` and pulls a
+# dependency with it that no default-feature resolution reaches. CI already compiles
+# that arm in a step of its own — see the clippy step in `ci.yml` — and auditing a graph
+# the desktop suite does not run would be the same blind spot one level down.
+all-features = true
+
+[advisories]
+# No ignore, blanket or otherwise. An advisory filed against a crate already in
+# `Cargo.lock` is news that arrives with no commit here, and the whole value of this
+# check is that it is allowed to go red for that reason. An entry added below must name
+# the advisory id, the crate, and what would let the entry be removed again — an ignore
+# with no exit condition is a permanent decision written as a temporary one.
+ignore = []
+
+# A yanked crate is one its author withdrew from crates.io, usually because it was
+# broken or because it was the version an advisory names. `Cargo.lock` still pins it, so
+# nothing here breaks and nothing here says so either. Failing is the readable answer:
+# the fix is a `cargo update -p <crate>`, and the alternative is a warning in a log
+# nobody opens.
+yanked = "deny"
+
+# "Unmaintained" is a fact about a repository rather than about a defect, and this narrows
+# which of those facts stops a build. `workspace` fails on a crate the workspace names
+# itself — one this repository chose and can change — and does not fail on one that
+# arrives eight levels down.
+#
+# The graph today is why. Sixteen crates carry an unmaintained advisory: ten gtk-rs GTK3
+# bindings plus `proc-macro-error` beneath them, all of which are Tauri's Linux backend and
+# compile on no platform Tervin builds for, and five `unic-*` crates under `urlpattern`
+# under `tauri-utils`. Not one is reachable from a manifest in this repository, every one
+# says "no safe upgrade is available", and each closes when Tauri releases against
+# something newer. `all` would therefore mean sixteen ignore entries that all say the same
+# thing and that nobody would notice going stale — an ignore list is a permanent decision
+# written as a temporary one.
+#
+# They are not thereby unreported. `cargo audit` runs in the same job, prints all sixteen
+# as warnings, and docs/TESTING.md names them, which is the honest place for a fact nobody
+# here can act on: visible, and not pretending to be a gate.
+unmaintained = "workspace"
+
+[licenses]
+# Permissive licences, named one at a time. No category switch: `allow-osi-fsf-free`
+# would be a promise about licences nobody in this repository has read.
+allow = [
+  # The two halves of almost every dual-licensed Rust crate: 258 crates here spell the
+  # pair `MIT OR Apache-2.0` and another 88 spell the same pair reversed or with the
+  # deprecated slash. 155 more are MIT alone and six are Apache-2.0 alone.
+  "MIT",
+  "Apache-2.0",
+  # `rustix`, `linux-raw-sys`, `wasi`, `wit-bindgen` and `target-lexicon`. The last is
+  # Apache-with-exception and nothing else, so this entry is load-bearing rather than
+  # part of an `OR`.
+  "Apache-2.0 WITH LLVM-exception",
+  # `subtle`, `alloc-no-stdlib`, `alloc-stdlib`, and the `AND` half of `brotli` and
+  # `matchit` — both of which require BSD-3-Clause *and* MIT together, so neither is
+  # satisfied by the entries above.
+  "BSD-3-Clause",
+  # `libloading` 0.7, `rustls-webpki`, `untrusted`, and the `AND` half of `ring`. The
+  # TLS stack Tervin uses to reach a local model endpoint is most of this line.
+  "ISC",
+  # The eighteen ICU4X crates — `icu_*`, `zerovec`, `yoke`, `tinystr` and the rest — which
+  # arrive under `idna` under `url`, and the `AND` half of `unicode-ident`.
+  "Unicode-3.0",
+  # `foldhash` outright, and offered by `miniz_oxide`, `raw-window-handle` and
+  # `lru-slab` beside MIT.
+  "Zlib",
+  # `cssparser`, `cssparser-macros`, `selectors`, `dtoa-short` (Servo's CSS parser, which
+  # arrives through Tauri) and `option-ext`. MPL-2.0 is copyleft at file granularity: it
+  # obliges whoever modifies one of those files to publish that file, and obliges nothing
+  # of an application that links the crate unmodified. Tervin modifies none of them.
+  "MPL-2.0",
+]
+
+# Scoped to the one crate rather than added to `allow` above, so a second crate arriving
+# under the same licence is a decision somebody makes rather than one already made.
+[[licenses.exceptions]]
+# The Mozilla CA root bundle: data rather than code, under a data licence, and the only
+# licence in the graph outside the list above. Reached through `rustls`, which is how
+# Tervin's process makes the HTTPS calls `SECURITY.md` enumerates.
+crate = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]
+
+[bans]
+# Warn rather than deny, and the number is the argument: 47 crate names appear at more
+# than one version in this graph, `windows-sys` at five of them. Every one is transitive,
+# most arrive under Tauri, and none can be deduplicated from this repository. Denying
+# would produce a permanently red lane whose only available fix is an ignore list —
+# which is the failure this whole file is meant to avoid. Warning keeps the number
+# visible and keeps it from growing unnoticed.
+multiple-versions = "warn"
+
+# A `*` version requirement takes whatever crates.io publishes next. It is the one
+# dependency shape that changes what builds on a fresh checkout with no diff and no
+# lockfile change of its own, and it is the one this check should be refusing outright.
+#
+# It reports and does not fail, and that is a stated gap rather than a preference. The
+# ten crates here depend on each other by path with no version number, which cargo-deny
+# reads as `*` — 27 of them across the workspace, and none of them the thing this check is
+# about, since a path dependency resolves to the tree in this checkout and there is no
+# registry it could move under. `allow-wildcard-paths` below is the documented exemption
+# for exactly that and it does not apply here, because crates.io forbids path
+# dependencies in a published crate and none of these ten declares `publish = false`. So
+# `deny` today would fail on 27 dependencies that cannot be otherwise and on nothing
+# else.
+#
+# What closes it: `publish = false` on the ten member manifests, after which the
+# exemption applies and this becomes `deny`. That is a decision about whether these
+# crates are ever published, which is a different question from this file's, so it is
+# written down here rather than made here. Until then a *third-party* wildcard shows up
+# as a new entry in a list of nine known ones — findable, and weaker than a failure.
+wildcards = "warn"
+allow-wildcard-paths = true
+
+[sources]
+# crates.io and nothing else. Every non-workspace entry in `Cargo.lock` names this
+# registry today, and this is the check that catches the change that does not look like
+# one: a dependency repointed at a git URL keeps its name, its version and its place in
+# the tree, and the diff is a single line in a manifest.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

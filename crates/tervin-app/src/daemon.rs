@@ -793,19 +793,31 @@ fn log_path() -> PathBuf {
 }
 
 fn open_log() -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let path = log_path();
-    if std::fs::metadata(&path).is_ok_and(|meta| meta.len() > MAX_LOG_BYTES) {
-        std::fs::remove_file(&path)?;
+    open_log_at(&log_path())
+}
+
+/// [`open_log`] as a function of the path, so what it leaves on disk can be tested
+/// without writing into the developer's own runtime directory.
+fn open_log_at(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    if std::fs::metadata(path).is_ok_and(|meta| meta.len() > MAX_LOG_BYTES) {
+        std::fs::remove_file(path)?;
     }
     // 0600 for the same reason the socket beside it is: this file records when panes
     // were open and what ended them, which is nobody else's business on a shared
     // machine. Appended to, so a daemon that fails to start twice leaves both attempts.
-    std::fs::OpenOptions::new()
+    let file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .mode(0o600)
-        .open(&path)
+        .open(path)?;
+    // `mode` applies only when this call creates the file, so a log an earlier build
+    // left behind at a wider umask would keep that width for as long as it exists —
+    // and this one is appended to rather than replaced, so that is for ever. Narrowed
+    // afterwards for the reason `paths::write_private` gives: what decides who can read
+    // a file is the mode it has now, not the mode whoever created it asked for.
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    Ok(file)
 }
 
 /// One line of the daemon's own account of itself.
@@ -1010,5 +1022,39 @@ mod tests {
         // And these are not a serving run at all, so nothing is served and no exit code
         // is claimed for them.
         assert_eq!(serve_from_args(&words(&["daemon", "status"])), None);
+    }
+
+    #[test]
+    fn a_log_left_by_an_earlier_build_is_narrowed_rather_than_inherited() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("could not make a temporary directory");
+        let path = dir.path().join("daemon.log");
+        // What a Tervin built before this function set a mode leaves behind: the file is
+        // there, it is world-readable, and every later run appends to that same file.
+        std::fs::write(&path, "an earlier daemon said this\n").expect("could not write a log");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))
+            .expect("could not widen the log");
+
+        let file = open_log_at(&path).expect("could not open the log");
+        drop(file);
+
+        assert_eq!(
+            std::fs::metadata(&path)
+                .expect("the log must still be there")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600,
+            "a log naming when panes were open and what ended them stayed readable by \
+             every other account on the machine"
+        );
+        // And narrowed rather than replaced. `paths::write_private` truncates, which is
+        // right for a settings file and wrong here: reusing it would take the reason a
+        // daemon exited with it.
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("could not read the log back"),
+            "an earlier daemon said this\n"
+        );
     }
 }
