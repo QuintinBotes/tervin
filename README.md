@@ -19,11 +19,29 @@ you about what they are doing.
 >
 > **v0.1.0 is released, and not every route works.** The tag exists, the release carries a
 > signed-checksum manifest, and the Homebrew cask and formula are updated. The `curl`
-> installer and Homebrew both work today and have been run against the real release.
+> installer was run end to end against that release: it fetched the tarball, matched the
+> checksum the release publishes, and extracted the bundle. **Neither Homebrew route has been
+> run as a route.** Both write into a Homebrew prefix, which needs a machine that can be left
+> changed, so what was checked is what each one points at — and, for the formula, its build
+> steps by hand against the extracted tag. Running them by hand is what found the thing that
+> mattered: the formula's first command was `npm ci`, which installs only from a
+> `package-lock.json`, and no tree this project has tagged carries one — `pnpm-lock.yaml` is
+> the lockfile it ships. From the tag until that was repaired, this route had never built for
+> anybody. `docs/MANUAL-TEST.md` §11 records per route what was observed and what was not.
 >
-> **`npx tervin` does not work yet.** The package is not on the registry: the publish step
-> failed and the route stays documented because the pipeline is written and reviewable, not
-> because it has run. Use `curl` or Homebrew until this line says otherwise.
+> <!-- Deleted by the release that carries this work, not by a tidy-up.
+>      ui/src/design/docs-consistency.test.ts fails if it goes early or stays late. -->
+> **Every route that installs rather than builds delivers v0.1.0, tagged 2026-08-02.** The
+> `curl` installer, both Homebrew routes and the `.dmg` all hand you that build — the
+> Homebrew formula compiles it, from that tag's own source. Each route's mechanism is
+> described accurately below and what arrives is older than most of what this file
+> describes; `CHANGELOG.md` is grouped by area and says which side of that line each entry
+> falls on. To run what is written here, build it: *Building it yourself*, below.
+>
+> **`npx tervin` does not work yet, and not because anything is broken.** The package is
+> not on the registry. Publishing it today would work mechanically and hand you v0.1.0
+> from a route that looked like it succeeded, so it waits for a release carrying the
+> current work. Use `curl` or Homebrew until this line says otherwise.
 >
 > **Nothing here has been used in anger.** The test suite is substantial and the awkward
 > paths are covered deliberately, but a test suite is not a user. Expect to find things
@@ -408,6 +426,18 @@ back carries the old line. Each pane says which of the two it is, because a rest
 some came back and some did not is not one claim about all of them. Tervin never starts
 the daemon for you, and Settings → Environment says which is in force.
 
+`tervin` there is the binary inside the bundle, and **only the Homebrew formula route puts
+it on your `PATH`** — Installing below gives that route, tap first. Every other one leaves
+the command at `Tervin.app/Contents/MacOS/tervin`; the route table answers this per route,
+and the `curl` installer prints the path it just used.
+
+**Everything above is about Tervin as this tree builds it, and no route that installs
+answers that subcommand yet.** The daemon did not exist when v0.1.0 was built, and every
+route below except building from source hands you v0.1.0 — a binary with no `daemon` in it,
+which opens the workspace when handed `daemon start` instead of saying it does not know the
+word. Build from a checkout to run it today; a release carrying this work is what makes the
+bare command true of what arrives.
+
 Saved output is only returned to a pane running the same program, so a local shell's
 history can never reappear inside an SSH session. It ages out on the same retention window
 as agent history and is deleted as soon as you switch the setting off.
@@ -483,8 +513,16 @@ nothing with LaunchServices — and no test in the suite has opened one.
 curl -fsSL https://raw.githubusercontent.com/QuintinBotes/tervin/main/packaging/install.sh | sh
 ```
 
-Or `brew install --formula tervin`. `npx tervin` is written and reviewable but the package
-is not on the registry yet, so it is not offered here until it works.
+Or with Homebrew, where the tap comes first and takes a URL — the Homebrew section below
+says why:
+
+```sh
+brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
+brew install --formula tervin
+```
+
+`npx tervin` is written and reviewable but the package is not on the registry yet, so it
+is not offered here until it works.
 
 These open with **no Gatekeeper dialog at all**, and that is not luck. Tervin is not signed
 with an Apple Developer ID, because that costs $99 a year and this is an open-source project.
@@ -519,8 +557,18 @@ brew install --formula tervin   # compiles locally, nothing to approve
 brew install --cask tervin      # prebuilt, but see below
 ```
 
-Prefer the formula if you have a Rust and Node toolchain: it builds locally, so nothing is
-quarantined and there is nothing to approve. It costs a few minutes.
+Prefer the formula: it builds locally, so nothing is quarantined and there is nothing to
+approve. Homebrew pulls in the toolchain it needs — Rust, Node and pnpm — and then runs
+`pnpm install --frozen-lockfile` against `pnpm-lock.yaml`, the lockfile this repository
+actually ships. It costs a few minutes of compiling.
+
+**It could not build at all until recently, which is worth knowing if you tried it before.**
+The formula's first command was `npm ci`, which installs only from a `package-lock.json` or an
+`npm-shrinkwrap.json` and exits `EUSAGE` when it finds neither — so from the tag onwards this
+route failed on its own first line, for everybody. The `pnpm` above is the repair. What has
+not happened is a run of the route itself: `brew tap` and `brew install` write into a Homebrew
+prefix and need a machine that can be left changed, so what was run is those two build steps
+by hand against the extracted tag.
 
 The cask is prebuilt and faster, but **Homebrew quarantines cask downloads itself**, so macOS
 will ask you to approve it once. Either approve it in System Settings, Privacy & Security, or
@@ -534,19 +582,18 @@ as the code it packages.
 
 Ordered best to worst:
 
-| Route | Gatekeeper prompt? | Notes |
-| --- | --- | --- |
-| `curl … install.sh \| sh` | **No** | Verifies the published checksum and refuses to install without it. Needs nothing but `curl`. |
-| `npx tervin` | — | **Not published yet.** Checksums are baked into the npm package, and it needs Node 20+, but the package is not on the registry so this command does not work today. |
-| `brew install --formula tervin` | **No** | Compiles locally. Needs a Rust and Node toolchain and a few minutes. |
-| Build from source | **No** | Same reason. |
-| `cargo install --git …` | **No** | Same reason. |
-| `brew install --cask tervin` | Yes, once | Homebrew quarantines cask downloads. `--no-quarantine` skips it if you prefer. |
-| `.dmg` from a browser | Yes, once | The worst route, and only there because people expect it. A browser sets quarantine, so macOS shows the unidentified-developer wall. Use one of the rows above instead. |
+| Route | Delivers | Gatekeeper prompt? | `tervin` on `PATH`? | Notes |
+| --- | --- | --- | --- | --- |
+| `curl … install.sh \| sh` | **v0.1.0** | **No** | No — the installer prints the in-bundle path it used | Verifies the published checksum and refuses to install without it. Needs nothing but `curl`. |
+| `npx tervin` | Nothing — the package is not on the registry | — | No — the bundle is cached, and `npx tervin --where` prints where | **Not published yet**, so this command does not work today. Needs Node 20+. The checksum travels inside the package rather than being fetched, and a version that carried none would refuse to install rather than download unverified. |
+| `brew install --formula tervin` | **v0.1.0**, compiled from that tag's source | **No** | **Yes** — the formula writes a `bin/tervin` shim | Compiles locally. Homebrew installs Rust, Node and pnpm to do it, and it takes a few minutes. Its first command was `npm ci` until recently, which no tagged tree can satisfy, so this route had never built; it runs `pnpm install --frozen-lockfile` now. The shim reaches the daemon subcommand — which v0.1.0's binary does not have. |
+| Build from source | Your checkout | **No** | No — `target/release/tervin`, beside the bundle | Same reason. |
+| `brew install --cask tervin` | **v0.1.0** | Yes, once | No — a cask ships the `.app` and this one declares no `binary` | Homebrew quarantines cask downloads. `--no-quarantine` skips it if you prefer. |
+| `.dmg` from a browser | **v0.1.0** | Yes, once | No — you drag the bundle across and nothing else happens | The worst route, and only there because people expect it. A browser sets quarantine, so macOS shows the unidentified-developer wall. Use one of the rows above instead. |
 
 **Tervin will not be signed with an Apple Developer ID.** $99 a year to remove a one-time
 dialog from the two least-recommended rows is not a good trade for an open-source project, and
-five of the seven routes above have no dialog at all. That is not luck: macOS applies
+four of the six routes above have no dialog at all. That is not luck: macOS applies
 `com.apple.quarantine` in the *downloading application* rather than in the kernel, so `curl`
 and Node never set it. The release tooling reports plainly that a build is unsigned rather
 than leaving you to discover it at launch.
@@ -565,13 +612,47 @@ your behalf.
 What a checksum does not give you that a signature would is stated plainly in
 [SECURITY.md](SECURITY.md#why-unsigned-is-a-decision-not-a-gap), rather than left implied.
 
+**One route hands you the `tervin` command, and it is the Homebrew formula.** The
+documentation uses it bare — `tervin daemon start` above, and again in
+[docs/TESTING.md](docs/TESTING.md) — and `brew install --formula tervin` is the only route
+that installs a shim your shell can find. That shim runs the binary inside the bundle for
+`tervin daemon …` and opens the app for everything else, because `open` returns as soon as
+macOS has started the process and would swallow a subcommand's output and its exit status.
+
+Everywhere else the command is that same binary, named in full:
+
+```sh
+/Applications/Tervin.app/Contents/MacOS/tervin daemon start
+```
+
+**On v0.1.0 both of those open a window rather than answering.** That release's binary has no
+`daemon` subcommand — it predates the daemon — so the shim and the path above alike reach a
+binary that starts the workspace, and `daemon` is a word it never reads. The route table's
+`Delivers` column says which routes that covers: every one of them except *Building it
+yourself*.
+
+Nothing Tervin ships writes to `/usr/local/bin` or edits a shell rc file, on any route, so
+the short form is a symlink you make rather than one an installer makes for you. Into a
+directory you own, because `/usr/local/bin` belongs to `root` on a Mac that has never
+installed Intel Homebrew, and needing `sudo` for it would undo the reason these routes are
+recommended:
+
+```sh
+mkdir -p ~/.local/bin
+ln -s /Applications/Tervin.app/Contents/MacOS/tervin ~/.local/bin/tervin
+```
+
+`~/.local/bin` is on `PATH` in some shells and not in others, so `command -v tervin` in a new
+one is the check. The `curl` installer prints the same lines with the prefix it actually used,
+which is `~/Applications` when `/Applications` is not writable.
+
 <a id="building-it-yourself"></a>
 
 ## Building it yourself
 
-Not the only way to run Tervin — the `curl` installer and both Homebrew routes above work
-today — but the only one that runs the code in your checkout rather than the v0.1.0
-release.
+Not the only way to run Tervin — *Installing* above is where the released artefacts are —
+but the only one that runs the code in your checkout rather than the v0.1.0 release, and so
+the only one whose `tervin` answers `daemon`.
 
 Builds with Rust 1.82, the MSRV `Cargo.toml` declares, and Node 20+. Verified on Rust
 1.97.1 and Node 22, which is what CI runs; the lower bounds are declared rather than
@@ -588,6 +669,18 @@ pins the version. Installing with `npm` ignores both and writes a `package-lock.
 beside them, which is the one command here that actually breaks reproducibility; `npm run
 app` and `npx vitest` do work against a pnpm tree. `pnpm typecheck` needs pnpm regardless
 — the script body is `pnpm typecheck:ui && pnpm typecheck:e2e`.
+
+**A binary cargo builds on its own is not a way to run Tervin**, which is worth saying
+because `cargo install --git` is the reflex for a Rust workspace and used to be a row in
+the table above. The window's contents are built by Vite into `ui-dist/`, which is
+generated rather than committed, and `crates/tervin-app/tauri.conf.json` embeds that
+directory into the binary — so the tree cargo clones has no frontend in it and no step that
+would produce one. Cargo's default features leave Tauri in its development shape, where the
+window opens on `http://localhost:5173` and waits for a dev server that is not running; the
+feature that makes it embed the frontend instead fails the build outright on the missing
+directory, and it is the same feature that links the WebDriver plugin a shipped Tervin must
+not carry. `pnpm app:build` is the answer, and the reason is that it builds the frontend
+first.
 
 Run the tests. All of them are real, and none of them mock the thing under test:
 

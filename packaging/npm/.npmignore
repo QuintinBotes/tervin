@@ -2,3 +2,6 @@
 # published package cannot be unpublished cleanly.
 *.tgz
 node_modules/
+# Runs before a publish and has no job inside one. `files` already excludes it; both say so
+# because the cost of being wrong here is a script shipped to everyone who installs.
+check-manifest.js

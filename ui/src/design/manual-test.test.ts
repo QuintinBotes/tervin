@@ -99,6 +99,50 @@ const RELEASE_ITEMS = [
   ...items(" ", BEFORE_DISTRIBUTING),
 ];
 
+/**
+ * One markdown table's rows, header included, as arrays of cell text.
+ *
+ * Split on pipes the table did not escape, because the first cell of both tables read
+ * below is the `curl … \| sh` route and its name contains one. A plain `split("|")`
+ * returns an extra cell for that row alone, which pairs one route with the wrong
+ * columns and leaves every assertion here reading the right words in the wrong place.
+ */
+function tableRows(lines: string[]): string[][] {
+  return lines
+    .filter((line) => line.startsWith("|") && !/^\|[\s|:-]+\|$/.test(line))
+    .map((line) =>
+      line
+        .replace(/^\|/, "")
+        .replace(/\|$/, "")
+        .split(/(?<!\\)\|/)
+        .map((cell) => cell.trim()),
+    );
+}
+
+/**
+ * The lines of the first markdown table in a section.
+ *
+ * §11 holds two: the route table, which every rule below is about, and the digest table that
+ * records each checksum against the artefact it was taken over. `tableRows` reads pipes
+ * wherever it finds them, so without this the digest rows arrive as routes with no "not
+ * observed" cell and the rules fail naming something that is not a route.
+ */
+function firstTable(lines: string[]): string[] {
+  const found: string[] = [];
+  for (const line of lines) {
+    if (line.startsWith("|")) found.push(line);
+    else if (found.length > 0) break;
+  }
+  return found;
+}
+
+/** The route names in a table's first column, header row dropped. */
+function routeNames(lines: string[]): string[] {
+  return tableRows(lines)
+    .slice(1)
+    .map((cells) => cells[0] ?? "");
+}
+
 describe("the manual pass reports its own state", () => {
   it("counts_the_same_boxes_in_the_summary_as_it_holds_in_the_body", () => {
     // Both numbers, from the heading and from the code block that tells a reader to run
@@ -183,6 +227,74 @@ describe("the release checklist tracks the files it is a checklist about", () =>
         `desktop suite runs this tree's own build. A tick here would claim an install ` +
         `route works on the strength of a test that never installed anything.`,
     ).toEqual([]);
+  });
+
+  it("carries_an_evidence_row_for_every_route_the_readme_offers", () => {
+    // Two lists that must not disagree, and the second is the one that decays. README's
+    // table is what a reader picks a route from; §11's is what somebody actually ran.
+    // A route added to README and not here reads as tested when nobody touched it, and a
+    // row here for a route README no longer offers is evidence about nothing. The cells
+    // are compared as written, so the route names stay copyable from one to the other.
+    const readme = read("README.md");
+    const offers = readme.slice(readme.indexOf("### Every route, and what each costs you"));
+    const offered = routeNames(offers.split("\n"));
+    expect(
+      offered.length,
+      "README's route table is gone or was reworded, so there is nothing to hold §11 to",
+    ).toBeGreaterThan(0);
+
+    expect(
+      routeNames(firstTable(BEFORE_DISTRIBUTING)),
+      `§11's evidence table and README's route table name different routes. Every route ` +
+        `the README offers needs a row saying what version it delivered and what was not ` +
+        `observed — a route with no row has not been checked, whatever the README implies ` +
+        `by listing it.`,
+    ).toEqual(offered);
+  });
+
+  it("says_per_route_what_was_not_observed_rather_than_leaving_a_cell_empty", () => {
+    // The column that makes the table honest rather than a scorecard. Every route here
+    // ends somewhere short of a window opening on a machine that has never run Tervin,
+    // and the table is only worth reading if each row says where it stopped. An empty
+    // cell reads as "nothing left", which is the one thing no row can claim.
+    const rows = tableRows(firstTable(BEFORE_DISTRIBUTING)).slice(1);
+    const silent = rows.filter((cells) => (cells[3] ?? "").length === 0);
+    expect(
+      silent.map((cells) => cells[0]),
+      `A route row leaves the "not observed" column empty. Every one of these routes was ` +
+        `driven from a temporary prefix and none of them was launched, so there is always ` +
+        `something left — name it, or the row claims the route is finished.`,
+    ).toEqual([]);
+
+    const unversioned = rows.filter((cells) => (cells[1] ?? "").length === 0);
+    expect(
+      unversioned.map((cells) => cells[0]),
+      `A route row does not say what version arrived. That column is the point of the ` +
+        `table: a route that works mechanically and delivers something months old is a ` +
+        `route described misleadingly.`,
+    ).toEqual([]);
+  });
+
+  it("quotes_the_digests_the_packaging_files_pin_so_a_release_forces_a_re_run", () => {
+    // Anchored on the two files a release rewrites. §11 records the digests it verified
+    // by hand — the cask's DMG and the formula's source tarball — and the moment either
+    // is bumped the recorded evidence is about an artefact nobody downloaded. Holding the
+    // literals against the files makes that a failure rather than a stale paragraph.
+    const evidence = BEFORE_DISTRIBUTING.join("\n");
+    for (const [file, path] of [
+      ["Casks/tervin.rb", "Casks/tervin.rb"],
+      ["Formula/tervin.rb", "Formula/tervin.rb"],
+    ] as const) {
+      const pinned = /^\s*sha256 "([0-9a-f]{64})"/m.exec(read(path));
+      expect(pinned, `${file} no longer pins a sha256 this rule can read`).not.toBeNull();
+      expect(
+        evidence,
+        `§11 records install-route evidence gathered against a different artefact than ` +
+          `${file} now pins. Re-run the route against the new release and record what ` +
+          `arrived; do not edit the digest to match, because the digest is the record of ` +
+          `what was downloaded.`,
+      ).toContain(pinned![1]);
+    }
   });
 
   it("names_the_version_npm_would_publish_today_rather_than_the_2fa_block_that_is_gone", () => {

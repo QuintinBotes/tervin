@@ -13,6 +13,17 @@ VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 echo "Tervin ${VERSION}"
 echo
 
+# The bundle is named from tauri.conf.json and the release is numbered from Cargo.toml, so a
+# bump that moves one and not the other builds Tervin_<old>_universal.dmg for a <new> release
+# — and every checksum printed below would describe it accurately. Refused before the build
+# rather than reported after it, because by then the artefacts exist and look right.
+TAURI_VERSION="$(node -p 'require("./crates/tervin-app/tauri.conf.json").version')"
+if [ "$TAURI_VERSION" != "$VERSION" ]; then
+  echo "crates/tervin-app/tauri.conf.json says ${TAURI_VERSION} and Cargo.toml says ${VERSION}." >&2
+  echo "The .dmg takes its filename and its CFBundleShortVersionString from the first." >&2
+  exit 1
+fi
+
 # A universal binary so one download works on Apple silicon and Intel. Building both
 # and shipping one is the whole reason the cask has per-architecture URLs.
 TARGET="universal-apple-darwin"
@@ -61,12 +72,15 @@ done
 
 echo
 echo "Next:"
-echo "  1. packaging/homebrew/tervin.rb        — version and DMG checksums above"
+echo "  1. packaging/homebrew/tervin.rb         — version and DMG checksums above"
 echo "  2. packaging/homebrew/tervin-formula.rb — source tarball checksum"
-echo "  3. packaging/npm/manifest.json         — version, baseUrl, and the tar.gz checksum"
+echo "  3. packaging/npm/manifest.json          — version, baseUrl, the artifact names, and"
+echo "                                            the tar.gz checksum"
+echo "  4. packaging/npm/package.json           — version, which is what npm publishes under"
 echo
 echo "Then: brew audit --cask --strict packaging/homebrew/tervin.rb"
 echo "      (cd packaging/npm && npm publish --dry-run)"
 echo
-echo "The npm manifest checksum is not optional in practice: without it the installer"
-echo "warns on every run that the download was not verified."
+echo "The npm manifest checksum is not optional: packaging/npm/check-manifest.js runs as"
+echo "prepublishOnly and refuses the publish, and if a version ever reaches a machine"
+echo "without one, bin/tervin.js refuses to install rather than downloading unverified."

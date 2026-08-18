@@ -106,8 +106,12 @@ describe("the repository's own README parses into the document it is", () => {
     // `curl … install.sh \| sh` — an escaped pipe inside a cell. Split naively, this
     // row gains a column and every cell after it moves one to the left.
     const routes = tables[1]!;
-    expect(routes.header.length).toBe(3);
-    for (const row of routes.rows) expect(row.length).toBe(3);
+    // The claim is that no row gained a column, not how many columns the table has. It has
+    // grown one since this was written — `tervin` on PATH? — and a pinned 3 failed here while
+    // the parser was doing exactly the right thing, which is the wrong way round for a test
+    // about a parser.
+    expect(routes.header.length).toBeGreaterThan(2);
+    for (const row of routes.rows) expect(row.length).toBe(routes.header.length);
     const curl = routes.rows.find((row) => inlineText(row[0]!).includes("curl"));
     expect(inlineText(curl![0]!)).toContain("| sh");
   });

@@ -20,12 +20,14 @@ was deliberate and remains the default.
 
 The work is a roadmap of specs in `docs/v1/ORDER.json`, run in the order that file
 gives rather than by filename — `22-token-baseline.md` ran 2nd, `20-design-pass.md`
-ran 21st. All but two have run. The two that have not are
-`docs/v1/specs/13-security-sweep.md` (25th) and `docs/v1/specs/25-install-routes.md`
-(26th), which is why `docs/v1/` is still in the repository: it is the input to the
-work that remains, and deleting the roadmap would delete the specification of the
-next two things to do. `docs/v1/RESUME.md` is the mid-run note the harness kept, and
-it is still how the runner is driven.
+ran 21st. **All twenty-six have run.** The last two were
+`docs/v1/specs/13-security-sweep.md` (25th, `33d0dd4`) and
+`docs/v1/specs/25-install-routes.md` (26th). `docs/v1/` stays in the repository
+anyway: a specification is the argument for the code that came out of it, and the
+arguments are what a reader needs when deciding whether a constraint is still worth
+keeping. `docs/v1/RESUME.md` is the mid-run note the harness kept, written before
+most of that ran and not updated since — read this file first, which is the one kept
+current.
 
 How large the suite is lives in [`test-counts.json`](test-counts.json), generated
 from a real run by `scripts/test-counts.mjs` and checked by CI as a floor. Typed into
@@ -41,9 +43,14 @@ and the phase that does is the last thing before a release.
 | `origin/completion-driver` | **superseded.** The driver shipped on `v1` (`17c889c`, `cc4c106`, `2182819`, `3b79a02`); nothing on that branch is wanted |
 | `origin/linux-ci` (#31) | open and **superseded.** Linux was removed from the road to 1.0 on 2026-08-16 |
 
-`v0.1.0` is released. `curl` and Homebrew work. **`npx tervin` does not** — the
-package is not on the registry. The README says so honestly; keep it that way until
-it is true, and read the release entry under *Next steps* before making it true.
+`v0.1.0` is released. `curl` and Homebrew work, and every route that installs rather
+than builds hands over that build rather than this one — README's status notice says
+so and its route table answers it per row, and a rule in
+`ui/src/design/docs-consistency.test.ts` fails if that paragraph goes before the
+release that catches the routes up, and fails again if it survives it. **`npx tervin`
+does not work** — the package is not on the registry. The README says so honestly;
+keep it that way until it is true, and read the release entry under *Next steps*
+before making it true.
 
 ---
 
@@ -176,24 +183,7 @@ something that has since been built, the entry is gone rather than struck throug
 `CHANGELOG.md` is the record of what happened, and a list of finished work at the
 top of a to-do list is how the last one stopped being read.
 
-### 1. The final security re-sweep — `docs/v1/specs/13-security-sweep.md`
-
-25th in `ORDER.json` and not run. It exists because the roadmap opened three
-surfaces the first hardening pass never saw, and each is safe as designed and
-unsafe as extended: **triggers** are an unattended actor that can run a command and
-start a Thread with output attached; the **daemon** is a long-lived process holding
-every PTY behind a Unix socket that carries every keystroke and every byte of
-output; **`.tervin/`** is a directory read out of a cloned repository. Auditing the
-three together, after they exist, is the point — auditing each at design time
-already happened and is not the same check.
-
-### 2. Every install route in the README actually works — `docs/v1/specs/25-install-routes.md`
-
-26th, and the last. `docs/MANUAL-TEST.md` §11 already carries the rule it enforces:
-install from a real artifact on a machine that has never run Tervin, and *every
-install route in the README works or is not in the README*.
-
-### 3. The release, and only then npm
+### 1. The release, and only then npm
 
 **npm is no longer blocked, and that is not permission to publish.** The 403 this
 document used to record is gone: the owner logged in interactively, `npm whoami`
@@ -208,9 +198,18 @@ without the daemon, the completion driver, Paper Chrome, or any of the defect fi
 in `CHANGELOG.md`. A route that works and delivers something months old is worse
 than the honest absence there is now, because an absence does not pretend. Finish,
 test, cut a release carrying this work, point the package at that release, and only
-then publish. Every one of those steps is the owner's.
+then publish. Every one of those steps is the owner's, and **Publishing** below is
+that sequence with the commands.
 
-### 4. What the build finished and named as unfinished
+What did change in the package: `packaging/npm/manifest.json` shipped
+`"sha256": "REPLACE_ME"` for both architectures, because the workflow fills it in and
+a hand publish does not. It now carries the released `v0.1.0` tarball's real digest,
+`packaging/npm/check-manifest.js` runs as `prepublishOnly` and refuses a publish that
+would ship a placeholder, and `bin/tervin.js` refuses to install rather than warning
+and downloading unverified. That is the honesty rule on the one route where a
+placeholder is invisible until somebody has already installed from it.
+
+### 2. What the build finished and named as unfinished
 
 Each is one thing rather than a project, and each is written down where it happens
 as well as here.
@@ -245,7 +244,7 @@ as well as here.
   under full-workspace load and passes in isolation. An intermittently red suite
   trains people to re-run rather than read.
 
-### 5. Parked, and the user's call to unpark
+### 3. Parked, and the user's call to unpark
 
 - **#16, the UX pass.** The user's verdict was that the interface "does not behave
   well at all", and they chose to finish the roadmap first. Parts of it have since
@@ -257,10 +256,95 @@ as well as here.
   2026-08-16. Its specification is kept whole, because deferring work does not change
   what it describes.
 
-### 6. Needing a person, not a change
+### 4. Needing a person, not a change
 
 The GitHub repository description and topics are still empty. Wording was drafted
 once and left for the owner, because it is public-facing.
+
+---
+
+## Publishing
+
+The npm route is the only one whose last step is an action on the owner's account
+rather than a commit, so it is written down here instead of performed. **Nothing in
+this repository runs any of it**, and `docs/v1/specs/25-install-routes.md` says why:
+publishing before a release exists makes `npx tervin` work mechanically while handing
+the caller the August build.
+
+Steps 1 and 2 are judgement. Steps 3 and 4 are commands, and step 4 is the owner's.
+
+The order is no longer only written here. `packaging/npm/manifest.json` used to carry
+`"sha256": "REPLACE_ME"`, and a publish out of order was refused by that placeholder
+rather than by any decision — filling in the real digest, which had to happen, took the
+obstacle away with it. So `check-manifest.js` now reads `CHANGELOG.md` as well as the two
+files beside it and refuses while this tree still files work no release carries. Step 1
+is what clears it, which is why step 1 is first.
+
+**1. Cut the release that carries this work.** `packaging/release.sh` builds, tests
+and prints every checksum; tagging is what makes `.github/workflows/release.yml`
+upload the assets and `SHA256SUMS.txt` beside them. The npm job in that workflow is
+`needs: build` for this reason — a package pointing at assets that do not exist yet
+is a broken `npx` for however long the gap lasts.
+
+That run is also what retires README's paragraph about what an install route
+delivers. Once the workflow has rewritten `Casks/tervin.rb`, the version there is
+the one the tree is building and `CHANGELOG.md` files that work under the release
+that shipped it, at which point `ui/src/design/docs-consistency.test.ts` stops asking
+for the paragraph and starts failing on it. Delete it, and move the route table's
+`Delivers` column to the new version — that column is not an expiring claim and
+stays.
+
+**2. Point `packaging/npm/` at that release.** Both files, and seven readings
+between them: `package.json`'s `version`, and in `manifest.json` the `version`, the tag inside
+`baseUrl`, each architecture's `file`, and each architecture's `sha256`. The digest is
+published beside the artefact, so read it rather than typing it:
+
+```sh
+V=0.2.0   # the tag that was just released
+curl -fsSL "https://github.com/QuintinBotes/tervin/releases/download/v${V}/SHA256SUMS.txt"
+```
+
+Both architectures take the same universal tarball, so both `sha256` fields carry the
+`Tervin-${V}-macos-universal.tar.gz` line from that file. `pnpm exec vitest run
+ui/src/design/docs-consistency.test.ts` fails if any of those readings disagrees with
+`Cargo.toml` and `crates/tervin-app/tauri.conf.json`.
+
+**3. Rehearse the publish.** This runs `check-manifest.js` and packs the tarball
+without sending it anywhere. Before step 1 it refuses, naming the heading in
+`CHANGELOG.md` that says why, and that refusal is the check rather than an obstacle to
+work around:
+
+```sh
+cd packaging/npm && npm publish --dry-run
+```
+
+It must print four files — `README.md`, `bin/tervin.js`, `manifest.json`,
+`package.json` — and nothing else. `check-manifest.js` is a publish-time guard and
+belongs outside the package; if it appears in that list, `files` or `.npmignore` moved.
+
+**4. Publish, and then make this step never be a hand one again.** This is the owner's
+command and the first one that acts outward:
+
+```sh
+cd packaging/npm && npm publish --access public
+```
+
+Then on npmjs.com, in the `tervin` package settings, add a GitHub Actions trusted
+publisher with repository `QuintinBotes/tervin` and workflow file `release.yml`, and
+retire the fallback secret:
+
+```sh
+gh secret delete NPM_TOKEN --repo QuintinBotes/tervin
+```
+
+The order is forced rather than preferred: npm will not accept a trusted publisher for
+a package that does not exist, so the first publish has to be a hand one and every
+publish after it comes from the workflow, which already requests `id-token: write` for
+the `npm` job alone.
+
+Afterwards, `npx tervin` on a machine that has never run Tervin is the only evidence
+the route delivered anything — `docs/MANUAL-TEST.md` §11 has the box, and it asks for
+the version that starts rather than for an exit code.
 
 ---
 

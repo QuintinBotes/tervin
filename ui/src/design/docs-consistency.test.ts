@@ -21,7 +21,7 @@
  * default, so a guard built on it would be green in CI for a reason unrelated to the
  * truth.
  *
- * The four rules, and what each was written after:
+ * The ten rules, and what each was written after:
  *
  * - **Nobody denies the release, and every status notice names the released version.**
  *   The six-against-three split, plus the half of it a plain grep misses: a denial that
@@ -33,10 +33,52 @@
  *   what you run is the honest thing to write — provided the same paragraph names `pnpm`.
  * - **Every script the documents tell you to run exists.** Free once the manager is fixed,
  *   and it catches the next `pnpm typecheck:everything`.
+ * - **The Homebrew formula builds with the manager the tag ships a lockfile for.** Added
+ *   after `brew install --formula tervin` was found never to have worked: both formulae ran
+ *   `system "npm", "ci"` against a tree carrying `pnpm-lock.yaml` and no `package-lock.json`,
+ *   so npm refused before compiling anything. The manager rule above could not see it —
+ *   `COMMANDS` lists no Ruby, and `npm ci` split across two quoted `system` arguments is not
+ *   the shape a prose pattern looks for. Two blind spots at once is why this is its own rule.
+ * - **The tap comes before the install that needs it.** The owner pasted `brew install
+ *   --formula tervin` from the sentence under README's Installing heading and got "No
+ *   available formula with the name": the `brew tap` that makes the name resolve was thirty
+ *   lines further down. Both commands were present, both were correct, and neither a grep
+ *   nor any rule above can see the one thing wrong with them, which is their order.
+ * - **No route is offered that a fresh clone cannot take.** `cargo install --git …` was a
+ *   row in README's route table for the whole of v0.1.0 and there is no invocation of it
+ *   that produces a working application: the frontend it would have to embed is generated
+ *   into `ui-dist/`, which `.gitignore` lists and `git ls-files` does not, so cargo clones a
+ *   tree with no window in it. The row was removed rather than documented, and this rule is
+ *   what stops it coming back before that changes.
+ * - **One version, in every place the next release is assembled from.** The rule above reads
+ *   the release that *happened*; this one reads the release that has not. `Cargo.toml`,
+ *   `crates/tervin-app/tauri.conf.json` and `packaging/npm/`'s two files each carry it, each
+ *   is edited by hand at a different moment, and each is read by something different — so any
+ *   one of them can go stale while the tree looks deliberate. The `.dmg`'s filename comes from
+ *   `tauri.conf.json` and the release's number from `Cargo.toml`, which is a pair that can
+ *   disagree and produce a v0.2.0 release containing `Tervin_0.1.0_universal.dmg` with every
+ *   check downstream green, because they are all written *from the artefact*. The Version step
+ *   in `.github/workflows/release.yml` now refuses that pair, and the step's own shell is run
+ *   here rather than transcribed.
+ * - **The npm package cannot publish a checksum nobody computed.** `manifest.json` shipped
+ *   `"sha256": "REPLACE_ME"` for both architectures, because the release workflow fills that
+ *   field in from the build — and the *first* publish is by hand, since npm will not accept a
+ *   trusted publisher for a package that does not exist. By hand, the placeholder is what goes
+ *   out, and the launcher installed past it with a warning while two READMEs said the checksum
+ *   travels inside the package. The rule above cannot see it: every version in the file is
+ *   right, and the field that is wrong carries no version at all.
  * - **A published toolchain version says both things.** The declared MSRV and what anything
  *   was actually run on are two different claims and both are legitimate; publishing one
  *   and calling it the other is how "Rust 1.82+" came to stand alone while `docs/TESTING.md`
  *   recorded 1.97.1 four files away.
+ * - **What an install route delivers is said until a release changes the answer.** Every rule
+ *   above is about a route's *mechanism*, and the mechanism was never what was wrong: each one
+ *   works, and each one hands over the first public build. The paragraph that says so is the
+ *   only claim in this file written to be deleted, so it is held to two facts a release moves
+ *   rather than to somebody remembering — `Casks/tervin.rb` against `Cargo.toml`, and the
+ *   entries under `CHANGELOG.md`'s `## Unreleased`. While either says the routes are behind,
+ *   the notice has to carry it and name the released version; once both agree, the same rule
+ *   fails if it survives.
  *
  * The pattern of `test-counts.test.ts` and `manual-test.test.ts` beside this file: read the
  * Markdown, assert a property of it against something in the repository that cannot be
@@ -44,8 +86,18 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 
 /** The repository root, walked up from wherever the suite was started. */
 function repoRoot(): string {
@@ -124,8 +176,8 @@ const COMMANDS = [
  * whose version is bumped *before* a release exists and would ask the notices to announce
  * one that has not happened.
  */
-function releasedVersion(): string {
-  const cask = read("Casks/tervin.rb");
+function releasedVersion(source: Reader = read): string {
+  const cask = source("Casks/tervin.rb");
   const version = /^\s*version\s+"([^"]+)"/m.exec(cask);
   if (!version) throw new Error("Casks/tervin.rb declares no version");
   return version[1]!;
@@ -146,6 +198,393 @@ const DENIALS = [
   /no release yet/i,
   /unreleased/i,
 ];
+
+// ------------------------------------------------- the version the next release will carry
+
+/**
+ * A file's text, so a rule can be run against a tree that is not this one.
+ *
+ * The positive control below bumps one file and asserts the rule goes red. Passing the reader
+ * in is how it does that through the code the rule runs rather than through a copy of it, the
+ * way `cargoInstallOffersIn` takes the text it reads.
+ */
+type Reader = (file: string) => string;
+
+/** One place a version is written down, and what takes it from there. */
+interface VersionSite {
+  file: string;
+  where: string;
+  version: string;
+}
+
+/**
+ * The workspace version, read the way the two scripts that cut a release read it.
+ *
+ * `sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1` is the line in
+ * `.github/workflows/release.yml`'s Version step and in `packaging/release.sh`, so this is the
+ * first line-anchored `version = "…"` and not a TOML parse. The careful parse — find
+ * `[workspace.package]`, then its `version` — would be better TOML and the wrong answer: the
+ * number this rule is about is the one those two will actually take.
+ */
+function workspaceVersion(source: Reader): string {
+  const found = /^version = "([^"]+)"/m.exec(source("Cargo.toml"));
+  if (!found) throw new Error("Cargo.toml has no line-anchored version for release.yml to read");
+  return found[1]!;
+}
+
+/**
+ * Every place in the tree that carries the version the *next* release will publish.
+ *
+ * Two clocks are kept here and this is only one of them. `Casks/tervin.rb` and
+ * `Formula/tervin.rb` describe the release that **happened** — `releasedVersion()` above reads
+ * the cask for exactly that reason, and `the_cask_and_the_formula_describe_the_same_release`
+ * holds those two together. These are the release that has **not** happened yet: each is
+ * edited by hand by somebody preparing one, each is read by a different consumer, and each
+ * looks right on its own while the set disagrees.
+ *
+ * Read as its consumer reads it rather than as a string in a file. `.baseUrl` is not a URL to
+ * this rule, it is the tag `packaging/npm/bin/tervin.js` downloads from; an artifact's `file`
+ * is not a filename, it is the name the release workflow composed out of `V`. Both are places
+ * a version can go stale on its own, and both are inside one JSON file that a rule reading
+ * only `.version` would call agreeing.
+ */
+function versionSites(source: Reader): VersionSite[] {
+  const manifest = JSON.parse(source("packaging/npm/manifest.json")) as {
+    version?: string;
+    baseUrl?: string;
+    artifacts?: Record<string, { file?: string }>;
+  };
+  const tag = /\/releases\/download\/v([^/]+)\//.exec(manifest.baseUrl ?? "");
+  if (!tag) throw new Error("packaging/npm/manifest.json's baseUrl names no release tag");
+
+  const sites: VersionSite[] = [
+    {
+      file: "Cargo.toml",
+      where: "[workspace.package] version",
+      version: workspaceVersion(source),
+    },
+    {
+      file: "crates/tervin-app/tauri.conf.json",
+      where: ".version — the bundle's filename and CFBundleShortVersionString",
+      version: (JSON.parse(source("crates/tervin-app/tauri.conf.json")) as { version?: string })
+        .version!,
+    },
+    {
+      file: "packaging/npm/package.json",
+      where: ".version — what a `npm publish` from this tree would publish",
+      version: (JSON.parse(source("packaging/npm/package.json")) as { version?: string }).version!,
+    },
+    { file: "packaging/npm/manifest.json", where: ".version", version: manifest.version! },
+    {
+      file: "packaging/npm/manifest.json",
+      where: ".baseUrl — the release the launcher downloads from",
+      version: tag[1]!,
+    },
+  ];
+
+  for (const [platform, artifact] of Object.entries(manifest.artifacts ?? {})) {
+    const name = artifact.file ?? "";
+    // The name `.github/workflows/release.yml` composes as `Tervin-${V}-macos-universal.tar.gz`
+    // and uploads. A different shape here is not a stale version, it is an asset that does not
+    // exist, so it throws rather than reporting a disagreement.
+    const found = /^Tervin-(.+)-macos-universal\.tar\.gz$/.exec(name);
+    if (!found) {
+      throw new Error(
+        `packaging/npm/manifest.json's ${platform} artifact is "${name}", which is not the ` +
+          `Tervin-<version>-macos-universal.tar.gz the release workflow uploads`,
+      );
+    }
+    sites.push({
+      file: "packaging/npm/manifest.json",
+      where: `.artifacts["${platform}"].file`,
+      version: found[1]!,
+    });
+  }
+
+  const empty = sites.filter((site) => !site.version);
+  if (empty.length) {
+    throw new Error(`no version at ${empty.map((s) => `${s.file} ${s.where}`).join(", ")}`);
+  }
+  return sites;
+}
+
+/**
+ * What a version that moved in one file and not the others costs, as the instruction.
+ *
+ * A function so the positive control can assert the message names the places that did *not*
+ * move. Told only "these disagree", the next person bumps the one the failure printed first
+ * and runs into the second half of the same release.
+ */
+function versionsDisagreeMessage(sites: VersionSite[]): string {
+  const listed = sites.map((site) => `  ${site.version}  ${site.file}  ${site.where}`).join("\n");
+  return (
+    `The version the next release will carry is written in ${sites.length} places and they no ` +
+    `longer agree:\n${listed}\n\n` +
+    `A release is cut from a tag and .github/workflows/release.yml's Version step compares ` +
+    `that tag against Cargo.toml and crates/tervin-app/tauri.conf.json. Nothing compares it ` +
+    `to packaging/npm/. The bundle takes its filename and its CFBundleShortVersionString from ` +
+    `tauri.conf.json, so a Cargo.toml bumped without it would publish ` +
+    `Tervin_<old>_universal.dmg inside a <new> release and the cask the same run writes would ` +
+    `record that filename as fact — which is why the workflow now refuses that pair rather ` +
+    `than shipping it. packaging/npm/ is the other half and is not refused anywhere: the ` +
+    `publish job rewrites both files from the tag, but the first publish is by hand ` +
+    `(docs/v1/specs/25-install-routes.md §25.4) and takes what is written here, where a stale ` +
+    `baseUrl or artifact name is a 404 at install time rather than a mismatch anyone can see. ` +
+    `packaging/release.sh refuses the first pair before it builds and its closing checklist ` +
+    `names the rest. Move all of them, or none.`
+  );
+}
+
+// ----------------------------------------- what the routes deliver until a release moves
+
+/**
+ * README's status notice: the blockquote under its `status` anchor, flattened.
+ *
+ * The rules below read this rather than the whole file because both of them are about one
+ * paragraph, and the phrase they look for is one `docs/MANUAL-TEST.md` §11 and `CHANGELOG.md`
+ * also use — as a record of what somebody observed on a date, which is a different claim and
+ * must not satisfy or trip a rule about what the README tells a reader today.
+ */
+function statusNotice(source: Reader): string {
+  const text = source("README.md").split("\n");
+  const anchor = text.findIndex((line) => line.includes('<a id="status">'));
+  if (anchor < 0) throw new Error("README.md has no status anchor to find its notice by");
+  const first = text.findIndex((line, index) => index > anchor && line.startsWith(">"));
+  if (first < 0) throw new Error("README.md's status anchor is followed by no blockquote");
+  const body: string[] = [];
+  for (let line = first; line < text.length && text[line]!.startsWith(">"); line += 1) {
+    body.push(text[line]!.replace(/^\s*(?:>\s?)+/, ""));
+  }
+  return body.join(" ").replace(/\s+/g, " ");
+}
+
+/**
+ * The `###` entries under `## Unreleased`, which is this project's own record of work that
+ * no release carries.
+ *
+ * An absent section returns none rather than throwing. That is the state a release produces:
+ * the heading is renamed to the version that shipped it — `docs/MANUAL-TEST.md` §11 and
+ * `ui/src/lib/docs.changelog.test.ts` both describe that move — and the rule below has to
+ * read "nothing pending" from it rather than an error.
+ */
+function unreleasedEntries(source: Reader): string[] {
+  const text = source("CHANGELOG.md");
+  const start = text.indexOf("\n## Unreleased");
+  if (start < 0) return [];
+  const rest = text.slice(start + "\n## Unreleased".length);
+  const end = rest.indexOf("\n## ");
+  const section = end === -1 ? rest : rest.slice(0, end);
+  return section
+    .split("\n")
+    .filter((line) => line.startsWith("### "))
+    .map((line) => line.slice(4).trim());
+}
+
+/**
+ * Why what an install route hands you is behind what this tree builds, or nothing when it
+ * is not.
+ *
+ * Two facts, because a release moves them at two different moments and the paragraph in
+ * README has to survive the gap between them. `Casks/tervin.rb` is rewritten by
+ * `.github/workflows/release.yml` when a release actually happens, so while it names a
+ * version older than the one `Cargo.toml` is building, somebody is part-way through cutting
+ * one and the routes still deliver the old artefact. `## Unreleased` is the other half and
+ * is the one that is true today: the two versions agree at 0.1.0 because nothing has been
+ * bumped yet, and the entries under that heading are the work a downloaded Tervin does not
+ * have. Either alone is enough; both quiet is what "the release carries this work" means.
+ *
+ * The alternative — a hand-set flag saying "yes, stale" — is the thing this rule exists
+ * instead of. A notice deleted by whoever tidies next is exactly how the six status notices
+ * `12-docs-truth.md` counted came to disagree with the tap.
+ */
+function routesAreBehind(source: Reader): string[] {
+  const behind: string[] = [];
+  const released = releasedVersion(source);
+  const building = workspaceVersion(source);
+  if (released !== building) {
+    behind.push(
+      `Casks/tervin.rb installs ${released} and Cargo.toml is building ${building}, so a ` +
+        `release is being prepared and has not happened`,
+    );
+  }
+  const pending = unreleasedEntries(source);
+  if (pending.length) {
+    behind.push(
+      `CHANGELOG.md files ${pending.length} entries under ## Unreleased, which is this ` +
+        `project's own statement that ${released} does not carry them`,
+    );
+  }
+  return behind;
+}
+
+/**
+ * The sentence, as a shape rather than as a marker.
+ *
+ * Pinning the wording is deliberate and is the same trade [`DENIALS`] makes: the phrase is
+ * already the project's, used in `docs/MANUAL-TEST.md` §11 and in `CHANGELOG.md`, and a rule
+ * that accepted any sentence mentioning a version would be satisfied by the notice's first
+ * paragraph, which says the release exists and not what it delivers. The verb is open because
+ * that is the word a rewrite changes; the claim is not.
+ */
+const DELIVERS =
+  /every route that installs rather than builds (?:delivers|installs|hands you) v(\d+\.\d+\.\d+)/i;
+
+/** Where a reader is sent for the one route that does carry what the README describes. */
+const BUILD_SECTION = "Building it yourself";
+
+/** The route table's column for what arrives, keyed the way [`installRoutes`] keys them. */
+const DELIVERS_COLUMN = "delivers";
+
+/** The one row of that table that is not an install: it runs the tree you are standing in. */
+const BUILDS_FROM_THE_TREE = /build from source/i;
+
+/**
+ * What is missing and why it cannot be left out, as the instruction.
+ *
+ * A function so the control can assert a reader is told which fact put the rule in this
+ * branch. Told only "add a sentence", the next person writes one and the release deletes
+ * neither it nor this rule.
+ */
+function staleRouteSentenceMissing(behind: string[], version: string): string {
+  return (
+    `README.md's status notice does not say what an install route hands you, and what it ` +
+    `hands you is behind this tree:\n${behind.map((why) => `  ${why}`).join("\n")}\n\n` +
+    `Every route in README's table except "Build from source" fetches or compiles v${version}: ` +
+    `the \`curl\` installer and the cask download that release's artefacts, and the formula ` +
+    `compiles that tag's own source. Each one works exactly as the README describes it and ` +
+    `hands over a build older than most of the file describing it, which is the honesty rule ` +
+    `applied to distribution — a route that works and delivers something months old is a ` +
+    `route described misleadingly. Write it in the notice, name v${version}, and point at ` +
+    `"${BUILD_SECTION}". Then leave it alone: the release that carries this work is what ` +
+    `deletes it, and this rule fails again if it survives that.`
+  );
+}
+
+/** The other direction: the gap closed and the paragraph describing it did not. */
+function deliveredSentenceOutlivedItsGap(version: string): string {
+  return (
+    `README.md's status notice still says the installable routes deliver an older build ` +
+    `than this tree, and they no longer do: Casks/tervin.rb installs ${version}, Cargo.toml ` +
+    `is building ${version}, and CHANGELOG.md files nothing under ## Unreleased. Delete the ` +
+    `paragraph — it was written to be deleted by exactly this, and a notice that goes on ` +
+    `warning about a gap that closed is the same defect as one that never mentioned it. ` +
+    `README's route table keeps its "${DELIVERS_COLUMN}" column, which stays true across a ` +
+    `release rather than expiring with it.`
+  );
+}
+
+/**
+ * A tree holding only the files a release's version check reads, each version set as asked.
+ *
+ * Scratch rather than the repository, so the refusals below are driven with a disagreement in
+ * place instead of asserted from the text of the check. `package.json` is copied rather than
+ * left out because of `"type": "module"`: how a `node -e` inside either script is parsed
+ * depends on the nearest package.json, and both run with this one above them.
+ */
+function versionTree(inside: string, cargo: string, tauri: string): string {
+  const scratch = mkdtempSync(join(inside, "tree-"));
+  writeFileSync(
+    join(scratch, "Cargo.toml"),
+    read("Cargo.toml").replace(/^version = "[^"]+"/m, `version = "${cargo}"`),
+  );
+  mkdirSync(join(scratch, "crates", "tervin-app"), { recursive: true });
+  writeFileSync(
+    join(scratch, "crates", "tervin-app", "tauri.conf.json"),
+    read("crates/tervin-app/tauri.conf.json").replace(/"version": "[^"]+"/, `"version": "${tauri}"`),
+  );
+  writeFileSync(join(scratch, "package.json"), read("package.json"));
+  return scratch;
+}
+
+/**
+ * `packaging/release.sh`'s version guard: from the line that reads Cargo.toml to the `fi` that
+ * ends the refusal.
+ *
+ * The hand path needs the same check as the workflow and gets no CI run to catch it, so it is
+ * extracted and driven here for the same reason the workflow's step is. Anchored on what the
+ * guard *does* rather than on line numbers, and it throws if what comes back is not a
+ * comparison against tauri.conf.json — an extractor that quietly grabbed the wrong lines would
+ * turn this into a test that passes for no reason.
+ */
+function releaseScriptGuard(): string {
+  const text = lines("packaging/release.sh");
+  const start = text.findIndex((line) => line.startsWith("VERSION="));
+  if (start < 0) throw new Error("packaging/release.sh no longer reads a version from Cargo.toml");
+  const end = text.findIndex((line, index) => index > start && line === "fi");
+  if (end < 0) throw new Error("packaging/release.sh's version guard no longer ends in a bare fi");
+  const guard = text.slice(start, end + 1).join("\n");
+  if (!guard.includes("tauri.conf.json")) {
+    throw new Error(
+      "packaging/release.sh reads a version and then builds without comparing it to " +
+        "crates/tervin-app/tauri.conf.json, which is where the .dmg takes its filename from",
+    );
+  }
+  return guard;
+}
+
+/**
+ * A `run: |` block from the release workflow, dedented into the shell that step executes.
+ *
+ * Extracted rather than transcribed, for the reason `shimFor` extracts the formula's shim: a
+ * copy of a CI step in a test is a claim about a file, and this is the file. YAML comments
+ * above `run:` are not part of the body and are dropped by starting after it.
+ */
+function workflowStep(name: string): string {
+  const text = lines(".github/workflows/release.yml");
+  const start = text.findIndex((line) => line.trim() === `- name: ${name}`);
+  if (start < 0) throw new Error(`.github/workflows/release.yml has no "${name}" step`);
+
+  let run = -1;
+  for (let index = start + 1; index < text.length; index += 1) {
+    if (/^\s*-\s+name:/.test(text[index]!)) break; // The next step, so this one has no body.
+    if (/^\s*run:\s*\|\s*$/.test(text[index]!)) {
+      run = index;
+      break;
+    }
+  }
+  if (run < 0) throw new Error(`the "${name}" step no longer has a \`run: |\` block`);
+
+  const indent = /^\s*/.exec(text[run]!)![0].length;
+  const body: string[] = [];
+  for (let index = run + 1; index < text.length; index += 1) {
+    const line = text[index]!;
+    if (line.trim() === "") {
+      body.push("");
+      continue;
+    }
+    if (/^\s*/.exec(line)![0].length <= indent) break;
+    body.push(line);
+  }
+  const least = Math.min(
+    ...body.filter((line) => line.trim()).map((line) => /^ */.exec(line)![0].length),
+  );
+  return body.map((line) => line.slice(least)).join("\n");
+}
+
+/**
+ * The `sed` the release workflow runs over one of the Homebrew templates, as it stands in the
+ * workflow — expression, continuations and all.
+ *
+ * The templates are what a release is *reviewed* as; the tap files are generated from them by
+ * these two commands. So both halves have to be read out of the repository at once: an
+ * expression that no longer matches its template substitutes nothing and the workflow's own
+ * guard is only half a check — it greps the cask afterwards for `version "${V}"` and never
+ * reads the formula's URL at all.
+ */
+function tapSubstitution(template: string): string {
+  const text = lines(".github/workflows/release.yml");
+  const end = text.findIndex((line) => line.trim() === template);
+  if (end < 0) {
+    throw new Error(`.github/workflows/release.yml no longer substitutes into ${template}`);
+  }
+  let start = end;
+  while (start > 0 && text[start - 1]!.trimEnd().endsWith("\\")) start -= 1;
+  const command = text.slice(start, end + 1).join("\n");
+  if (!/^\s*sed\b/.test(command)) {
+    throw new Error(`${template} is no longer produced by a sed in .github/workflows/release.yml`);
+  }
+  return command;
+}
 
 // ------------------------------------------------------------------ commands
 
@@ -205,6 +644,78 @@ function npmInvocations(text: string): string[] {
     found.push(invocation);
   }
   return found;
+}
+
+// ------------------------------------------------------------------ the formula
+
+/**
+ * The Homebrew formula, which is one file kept in two places.
+ *
+ * The template is what `.github/workflows/release.yml` builds from and the second is what
+ * the tap installs from *today* — regenerated only when a tag is pushed, so a fix applied to
+ * the template alone leaves the broken one in front of every user until the next release.
+ * Both are held to the rules below for that reason.
+ */
+const FORMULAE = ["packaging/homebrew/tervin-formula.rb", "Formula/tervin.rb"];
+
+/**
+ * The lockfiles npm will install from, and which the tagged tree does not carry.
+ *
+ * `git ls-files` and not `existsSync`, because the question is about the **source tarball**:
+ * GitHub generates it from the tag's tree, so an untracked `package-lock.json` left behind by
+ * somebody running npm locally is not in what the formula downloads. Asking the filesystem
+ * would answer a different question and would answer it wrong in exactly the case that
+ * matters.
+ */
+function npmLockfilesTheTagShips(): string[] {
+  const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" })
+    .split("\0")
+    .filter(Boolean);
+  return tracked.filter((path) =>
+    ["package-lock.json", "npm-shrinkwrap.json"].includes(basename(path)),
+  );
+}
+
+/**
+ * Build steps in a formula that reach npm.
+ *
+ * A formula calls `system` with each argument quoted separately — `system "npm", "ci"` — so
+ * the literal `npm ci` never appears and `npmInvocations` above, which reads prose and shell,
+ * finds nothing in either file. This reads the arguments instead, and accepts the shell form
+ * too because `system "npm ci"` is the same defect written the other way.
+ *
+ * `\b` before the name is what keeps `pnpm` out of the results: there is no word boundary
+ * inside `pnpm`, so only npm itself matches.
+ */
+function npmBuildSteps(ruby: string): string[] {
+  const found: string[] = [];
+  for (const line of ruby.split("\n")) {
+    if (/^\s*#/.test(line)) continue; // A comment may name npm; that is how this one explains itself.
+    if (!/\bsystem\b/.test(line)) continue;
+    if (/(["'])\s*\b(?:npm|npx)\b/.test(line)) found.push(line.trim());
+  }
+  return found;
+}
+
+/**
+ * Why a formula may not build with npm, written as the instruction rather than the rule.
+ *
+ * A function rather than a literal so the positive control below can assert that the reason
+ * a reader is given is the missing lockfile. A message that only said "use pnpm" would send
+ * the next person to change the manager back the moment npm looked more familiar.
+ */
+function npmInFormulaMessage(offences: Offence[], manager: string): string {
+  return (
+    `A Homebrew formula builds this repository with npm:\n${report(offences)}\n\n` +
+    `\`git ls-files\` tracks no package-lock.json and no npm-shrinkwrap.json, and the source ` +
+    `tarball the formula downloads is that tree — so \`npm ci\` exits EUSAGE before it ` +
+    `compiles anything ("can only install with an existing package-lock.json or ` +
+    `npm-shrinkwrap.json"), and \`npm install\` would ignore pnpm-lock.yaml and write a ` +
+    `second lockfile beside it. Build with \`${manager} install --frozen-lockfile\`, the ` +
+    `manager \`packageManager\` pins. Both formulae ran \`npm ci\` for the whole of v0.1.0, ` +
+    `which is how the Homebrew route the README recommends first shipped without ever ` +
+    `having built.`
+  );
 }
 
 /**
@@ -269,6 +780,66 @@ function commandText(file: string): string[] {
 }
 
 /**
+ * Fenced languages whose contents somebody pastes.
+ *
+ * `commandText` above reads every fence regardless, which is right for the rules it feeds:
+ * they ask whether a command is *wrong*, and a wrong command is wrong in any fence. The
+ * ordering rule asks something else — which command a reader reaches first — so a ```text
+ * block quoting the failure has to stay out of it, or a transcript of the mistake would
+ * count as the mistake. An undeclared fence is out for the same reason and is the one way a
+ * command could go unread; the positive control below is what notices, by asserting that the
+ * tap and the install are still found where they are supposed to be.
+ */
+const SHELL_FENCES = new Set(["sh", "bash", "zsh", "shell", "console"]);
+
+/**
+ * Every command a document puts in front of a reader, in the order they meet it.
+ *
+ * Fenced blocks *and* inline spans, which is the whole difference from `commandText`: the
+ * install that failed was pasted out of a sentence, so a rule reading only fences would have
+ * found the tap and the install in the right order and passed. A non-Markdown file is read
+ * line by line with its comments dropped — `release.yml` writes its release notes as a block
+ * scalar and `setup-distribution.sh` prints its instructions through a shell function, and
+ * neither has a fence to look for.
+ *
+ * One fragment per line rather than per block, so that an offence names the line to move and
+ * so that "the tap is in the same block" needs no exception written for it: what a reader
+ * pastes first is a line, and a block whose install stands above its own tap is the same
+ * defect one indent further in.
+ */
+function fragmentsOf(text: string, markdown: boolean, file: string): Offence[] {
+  const source = text.split("\n");
+  if (!markdown) {
+    return source
+      .map((line, index) => ({ file, line: index + 1, text: line }))
+      .filter((fragment) => !/^\s*#/.test(fragment.text));
+  }
+
+  const found: Offence[] = [];
+  let fenced: string | undefined;
+  source.forEach((line, index) => {
+    const marker = /^\s*```(\w*)/.exec(line);
+    if (marker) {
+      fenced = fenced === undefined ? marker[1]!.toLowerCase() : undefined;
+      return;
+    }
+    if (fenced !== undefined) {
+      if (SHELL_FENCES.has(fenced)) found.push({ file, line: index + 1, text: line });
+      return;
+    }
+    for (const span of line.matchAll(/`([^`\n]+)`/g)) {
+      found.push({ file, line: index + 1, text: span[1]! });
+    }
+  });
+  if (fenced !== undefined) throw new Error(`${file} has an unclosed fence`);
+  return found;
+}
+
+function commandFragments(file: string): Offence[] {
+  return fragmentsOf(read(file), file.endsWith(".md"), file);
+}
+
+/**
  * The document's paragraphs outside any fenced block.
  *
  * Blank-line delimited rather than line by line, because the sentence that explains why
@@ -317,6 +888,537 @@ function at(file: string, needle: string): number {
 
 function report(offences: Offence[]): string {
   return offences.map((o) => `  ${o.file}:${o.line || "?"}  ${o.text}`).join("\n");
+}
+
+// ------------------------------------------------------------------ the tap
+
+/** Adding this repository as a tap, in either the shortcut form or the two-argument one. */
+const BREW_TAP = /brew tap[ \t]+quintinbotes\/tervin\b/i;
+
+/**
+ * `brew install` of this project: either artefact, and whatever flags precede the name.
+ *
+ * A bare `brew install tervin` matches too, and should — nothing called tervin is in
+ * homebrew-core, so it needs the tap exactly as much as the flagged forms do, and it is what
+ * somebody writes when shortening the line.
+ */
+const BREW_INSTALL = /brew install(?:[ \t]+--[\w-]+)*[ \t]+tervin\b/i;
+
+/** Both at once, so a fragment carrying both is read in the order it carries them. */
+const BREW_EITHER = new RegExp(`${BREW_TAP.source}|${BREW_INSTALL.source}`, "gi");
+
+/** Every `brew install` a reader meets before the first `brew tap`. */
+function installsBeforeTheTap(fragments: Offence[]): Offence[] {
+  const early: Offence[] = [];
+  let tapped = false;
+  for (const fragment of fragments) {
+    for (const found of fragment.text.matchAll(BREW_EITHER)) {
+      if (BREW_TAP.test(found[0])) tapped = true;
+      else if (!tapped) early.push({ ...fragment, text: found[0] });
+    }
+  }
+  return early;
+}
+
+/**
+ * Why the order matters, written as the instruction rather than the rule.
+ *
+ * A function so the positive control can assert that the reason a reader is given is the tap
+ * and not just "reorder these". Told only to move the line, the next person moves the tap
+ * into a footnote and the README is back where it started.
+ */
+function tapOrderMessage(offences: Offence[]): string {
+  return (
+    `A \`brew install\` is offered above the \`brew tap\` that makes the name ` +
+    `resolve:\n${report(offences)}\n\n` +
+    `Nothing called tervin is in homebrew-core, so pasting that first answers "No available ` +
+    `formula with the name" and stops. This repository is its own tap and is not named ` +
+    `homebrew-tervin, so the line a reader has to meet first is the two-argument form:\n\n` +
+    `  brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin\n\n` +
+    `Give the pair as one block wherever the route is first offered, or make the earlier ` +
+    `mention a pointer to the Homebrew section rather than a command. Both halves were ` +
+    `already in README.md when the owner pasted the install from thirty lines above the tap ` +
+    `and watched it fail, which is why the order is a rule and not a preference.`
+  );
+}
+
+// ------------------------------------------------------------------ cargo install
+
+/**
+ * `cargo install` of *this* project, which is the `--git` form as much as the named one.
+ *
+ * README's row was `` `cargo install --git …` `` — an ellipsis, naming neither a URL nor a
+ * package — so a pattern that required the word `tervin` would read straight past the exact
+ * text this rule exists to keep out. In this repository's own documents a `--git` install is
+ * this project by construction; nothing else is fetched from a git remote with cargo.
+ *
+ * `docs/TESTING.md`'s `cargo install --locked cargo-audit cargo-deny` is deliberately not
+ * matched. That installs an auditor from crates.io and has nothing to do with the route:
+ * banning every `cargo install` would ban the supply-chain section for a reason belonging
+ * to the frontend.
+ */
+const CARGO_INSTALL_TERVIN = /cargo install\b[^\n]*?(?:--git\b|\btervin(?:-app)?\b)/i;
+
+/**
+ * Where a document *offers* the route, which is narrower than where it names one.
+ *
+ * Shell fences and table rows, and prose spans deliberately not. README's "Building it
+ * yourself" now explains in as many words why a cargo-built binary is not a way to run
+ * Tervin, and that paragraph has to be able to write the command it is ruling out — the same
+ * allowance `prose_may_name_npm_only_where_it_is_explaining_the_manager_that_replaced_it`
+ * makes for npm. The gap that leaves is an *instruction* written in a sentence, which is
+ * exactly the shape the tap defect had, so it is covered by a second rule rather than by
+ * hoping: a paragraph naming the route has to name `ui-dist` too, which an explanation does
+ * and an instruction does not.
+ *
+ * A non-Markdown file has no fence to look for, so every line but a comment counts: the
+ * release notes `release.yml` writes and the checklist `setup-distribution.sh` prints are
+ * both plain text that a reader pastes from.
+ */
+function routeOffers(text: string, markdown: boolean, file: string): Offence[] {
+  const source = text.split("\n");
+  if (!markdown) {
+    return source
+      .map((line, index) => ({ file, line: index + 1, text: line }))
+      .filter((fragment) => !/^\s*#/.test(fragment.text));
+  }
+
+  const found: Offence[] = [];
+  let fenced: string | undefined;
+  source.forEach((line, index) => {
+    const marker = /^\s*```(\w*)/.exec(line);
+    if (marker) {
+      fenced = fenced === undefined ? marker[1]!.toLowerCase() : undefined;
+      return;
+    }
+    if (fenced !== undefined) {
+      if (SHELL_FENCES.has(fenced)) found.push({ file, line: index + 1, text: line });
+      return;
+    }
+    // A table row is an offer even though nobody pastes the pipes: the route table is the
+    // list a reader picks from, and being in it is the whole of what "offered" means there.
+    if (/^\s*\|/.test(line)) found.push({ file, line: index + 1, text: line });
+  });
+  if (fenced !== undefined) throw new Error(`${file} has an unclosed fence`);
+  return found;
+}
+
+function cargoInstallOffersIn(text: string, markdown: boolean, file: string): Offence[] {
+  return routeOffers(text, markdown, file).filter((fragment) =>
+    CARGO_INSTALL_TERVIN.test(fragment.text),
+  );
+}
+
+function cargoInstallOffers(file: string): Offence[] {
+  return cargoInstallOffersIn(read(file), file.endsWith(".md"), file);
+}
+
+/** Tracked paths under `ui-dist/`, which is what cargo would find in a fresh clone. */
+function trackedFrontend(): string[] {
+  return execFileSync("git", ["ls-files", "-z", "ui-dist"], { cwd: ROOT, encoding: "utf8" })
+    .split("\0")
+    .filter(Boolean);
+}
+
+/**
+ * Why the route cannot be offered, written as the two facts that would make it offerable.
+ *
+ * A function so the positive control can assert that a reader is told about `ui-dist` and
+ * `custom-protocol` rather than told the row is banned. The distinction matters more here
+ * than anywhere else in this file: the route is *not* a bad idea, it is a route whose
+ * missing piece is nameable, and a message that only said "removed on purpose" would leave
+ * the next person to rediscover both halves of why.
+ */
+function cargoInstallMessage(offences: Offence[]): string {
+  return (
+    `A document offers \`cargo install\` as a way to get Tervin:\n${report(offences)}\n\n` +
+    `\`git ls-files ui-dist\` returns nothing — the frontend is built by \`pnpm build\` and ` +
+    `.gitignore lists /ui-dist — while crates/tervin-app/tauri.conf.json sets ` +
+    `\`frontendDist\` to ../../ui-dist. So the tree cargo clones has no window in it and no ` +
+    `step that would build one. With cargo's default features tauri expands ` +
+    `\`generate_context!\` with \`dev = cfg!(not(feature = "custom-protocol"))\` true and ` +
+    `embeds no assets, and the installed binary opens on http://localhost:5173 with nothing ` +
+    `serving it. Turn \`custom-protocol\` on and tauri-codegen panics instead — "The ` +
+    `\`frontendDist\` configuration is set to … but this path doesn't exist" — and the only ` +
+    `feature here that enables it is \`e2e\`, which also links tauri-plugin-wdio-webdriver, ` +
+    `the plugin .github/workflows/release.yml refuses to ship. The row comes back when one ` +
+    `of those two changes: the built frontend is tracked, or the crate builds it itself. ` +
+    `Until then the route is \`pnpm install --frozen-lockfile\` and \`pnpm app:build\`, ` +
+    `under README's "Building it yourself".`
+  );
+}
+
+// ------------------------------------------------------------------ the route table
+
+/** A table row's cells. The lookbehind is for `` `curl … install.sh \| sh` ``, an escaped pipe. */
+function cellsOf(row: string): string[] {
+  return row
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.trim());
+}
+
+/** A header as a key: backticks and case are formatting rather than identity. */
+function columnKey(header: string): string {
+  return header.replace(/`/g, "").trim().toLowerCase();
+}
+
+/**
+ * README's "Every route, and what each costs you" table, one entry per row, keyed by the
+ * header each column carries.
+ *
+ * By name and not by position, because the table gains columns — `tervin` on PATH? was added
+ * between the Gatekeeper answer and the notes — and a rule that read cell 3 would have gone
+ * on passing while reading a different column than the one it was written for.
+ */
+function installRoutes(): Record<string, string>[] {
+  const text = lines("README.md");
+  const header = text.findIndex((line) => /^\|\s*Route\s*\|/.test(line));
+  if (header < 0) throw new Error("README.md no longer has an install-route table");
+  const columns = cellsOf(text[header]!).map(columnKey);
+  const rows: Record<string, string>[] = [];
+  // Two past the header: the row of dashes markdown uses to open a table body.
+  for (let line = header + 2; line < text.length && text[line]!.startsWith("|"); line += 1) {
+    const cells = cellsOf(text[line]!);
+    rows.push(Object.fromEntries(columns.map((name, index) => [name, cells[index] ?? ""])));
+  }
+  return rows;
+}
+
+// ------------------------------------------------------------------ the CLI on PATH
+
+/** Where the command is on every route that installs no shim. */
+const IN_BUNDLE_CLI = "Contents/MacOS/tervin";
+
+/** The column of the route table that answers this question. */
+const PATH_COLUMN = "tervin on path?";
+
+/**
+ * What a shell script prints, and what it runs, told apart.
+ *
+ * The distinction is the whole of the rule rather than a detail of it. `install.sh`'s answer
+ * to "where is the tervin command" is to **print** an `ln -s` and never to run one — the
+ * same refusal that keeps Tervin out of a user's rc files — and a scan of the file whole
+ * finds the symlink either way and cannot say which of the two it found. Heredoc bodies and
+ * the arguments of the script's own output helpers are the printed half; every other
+ * non-comment line is the executed half.
+ */
+function splitShellText(text: string, file: string): { printed: string[]; executed: string[] } {
+  const printed: string[] = [];
+  const executed: string[] = [];
+  let terminator: string | undefined;
+  for (const line of text.split("\n")) {
+    if (terminator !== undefined) {
+      if (line.trim() === terminator) terminator = undefined;
+      else printed.push(line);
+      continue;
+    }
+    if (/^\s*#/.test(line)) continue; // A comment is neither printed nor run.
+    // `<<WORD`, `<<'WORD'` and `<<-WORD`: the quoting decides expansion, not where the body
+    // ends, so all three are read the same way here.
+    const opener = /<<-?\s*(['"]?)([A-Za-z_]\w*)\1/.exec(line);
+    if (opener) {
+      terminator = opener[2]!;
+      executed.push(line);
+      continue;
+    }
+    if (/^\s*(say|warn|die|echo|printf)\b/.test(line)) printed.push(line);
+    else executed.push(line);
+  }
+  if (terminator !== undefined) throw new Error(`${file} has an unterminated heredoc`);
+  return { printed, executed };
+}
+
+function splitShell(file: string): { printed: string[]; executed: string[] } {
+  return splitShellText(read(file), file);
+}
+
+/**
+ * The text a reader of this file is actually shown.
+ *
+ * A comment naming the in-bundle path is not an answer to anyone installing Tervin, so the
+ * rule below reads the printed half of a shell script and the source of a JavaScript file
+ * with its comments dropped. Markdown is all reader-facing and is read whole.
+ *
+ * `//` only at the start of a line: `https://github.com/…` appears inside several of the
+ * strings this file prints, and a comment stripper that did not care where the slashes were
+ * would cut the message in half.
+ */
+function visibleTextOf(text: string, file: string): string {
+  if (file.endsWith(".sh")) return splitShellText(text, file).printed.join("\n");
+  if (!file.endsWith(".js")) return text;
+
+  const found: string[] = [];
+  let block = false;
+  for (const line of text.split("\n")) {
+    if (block) {
+      if (line.includes("*/")) block = false;
+      continue;
+    }
+    if (/^\s*\/\*/.test(line)) {
+      if (!line.includes("*/")) block = true;
+      continue;
+    }
+    if (/^\s*\/\//.test(line)) continue;
+    found.push(line);
+  }
+  return found.join("\n");
+}
+
+function visibleText(file: string): string {
+  return visibleTextOf(read(file), file);
+}
+
+/** A line that actually makes a symlink, as opposed to one that prints the command. */
+const MAKES_A_SYMLINK = /\bln[ \t]+-[a-z]*s/;
+
+/**
+ * The shim a formula writes, resolved against a prefix of our own.
+ *
+ * The shipped text rather than a copy of it, so the test below runs what Homebrew installs.
+ * `#{prefix}` is Homebrew's interpolation and is the only thing substituted; the indent is
+ * stripped the way Ruby's `<<~` strips it, by the smallest indent any non-blank line carries.
+ *
+ * Takes the file because there are two and only one of them is generated. `Formula/tervin.rb`
+ * says "Do not edit: change packaging/homebrew/tervin-formula.rb" in its first line, so the
+ * template is the copy a contributor is sent to and the generated one is what a test that
+ * named a single file would read. Somebody obeying that header could put the one-line `open`
+ * body back and see nothing go red until the next tag regenerated it.
+ */
+function shimFor(file: string, prefix: string): string {
+  const found = /\(bin\/"tervin"\)\.write <<~SH\n([\s\S]*?)\n\s*SH\n/.exec(read(file));
+  if (!found) throw new Error(`${file} no longer writes a bin/tervin heredoc`);
+  const body = found[1]!.split("\n");
+  const indent = Math.min(
+    ...body.filter((line) => line.trim()).map((line) => /^ */.exec(line)![0].length),
+  );
+  return body
+    .map((line) => line.slice(indent))
+    .join("\n")
+    .replace(/#\{prefix\}/g, prefix);
+}
+
+/**
+ * Both cask files, for the reason [`shimFor`] takes a file: `Casks/tervin.rb` is generated
+ * from `packaging/homebrew/tervin.rb` and says so in its first line, so a rule that read only
+ * the generated one would pass on a template that had grown a `binary` stanza and fail one
+ * tag later, in a release.
+ */
+const CASKS = ["packaging/homebrew/tervin.rb", "Casks/tervin.rb"];
+
+/** The `binary` stanzas a cask declares, which is how a cask puts a CLI on `PATH`. */
+function binaryStanzas(cask: string): string[] {
+  return cask
+    .split("\n")
+    .filter((line) => !/^\s*#/.test(line) && /^\s*binary\b/.test(line))
+    .map((line) => line.trim());
+}
+
+/**
+ * Where somebody who took a route that ships no shim goes looking for the command.
+ *
+ * One file per route rather than one central document: nobody who ran the `curl` installer
+ * reads the npm package's README, and the question is asked at the moment the install
+ * finishes. `install.sh` answers it in what it prints, the npm package in its README and its
+ * `--help`, and the README for everyone else.
+ */
+const SAYS_WHERE_THE_CLI_IS = [
+  "README.md",
+  "packaging/install.sh",
+  "packaging/npm/README.md",
+  "packaging/npm/bin/tervin.js",
+];
+
+/**
+ * Why the in-bundle path has to be written down, as the instruction rather than the rule.
+ *
+ * A function so the positive control can assert a reader is told which route is the exception
+ * and where the binary is otherwise. Told only "name the path", the next person names it in a
+ * comment nobody installing Tervin will ever read.
+ */
+function whereTheCliIsMessage(silent: string[]): string {
+  return (
+    `These files never say where the \`tervin\` command is: ${silent.join(", ")}.\n\n` +
+    `README.md, CLAUDE.md, docs/MANUAL-TEST.md §10d and docs/TESTING.md all tell a reader ` +
+    `to run \`tervin daemon start\`, and \`Formula/tervin.rb\` is the only packaging in this ` +
+    `repository that writes a \`bin/tervin\`. A cask declares no \`binary\` stanza, ` +
+    `install.sh moves a bundle and makes no symlink, and the npm launcher hands unknown ` +
+    `arguments to \`open --args\` — so on five of the six routes the command exists and is ` +
+    `not on \`PATH\`. Name it where the person who took that route is standing: ` +
+    `\`${IN_BUNDLE_CLI}\`. Tervin does not write to /usr/local/bin or to an rc file on ` +
+    `anyone's behalf, so saying it is the whole of the fix — the symlink stays the reader's ` +
+    `to make.`
+  );
+}
+
+// ------------------------------------------------------------------ the npm package
+
+/**
+ * A `CHANGELOG.md` in the state a release leaves behind: the heading is there, and nothing is
+ * filed under it.
+ *
+ * `check-manifest.js` reads that file to answer whether the package points at a release that
+ * carries the tree, so a scratch has to answer it too. The fixtures below are each about one
+ * field in the two JSON files, and that answer has to be "the release happened" or every one
+ * of them would be refused for the wrong reason. The repository's own CHANGELOG is driven
+ * separately, by the rule that is about the order.
+ */
+const RELEASE_HAS_HAPPENED = ["# Changelog", "", "## Unreleased", "", "## 0.1.0", ""].join("\n");
+
+/**
+ * `packaging/npm/`, copied somewhere a rule is allowed to break it, inside a repository of its
+ * own.
+ *
+ * The guard below is a script that refuses things, so the only way to know it refuses them is
+ * to hand it a manifest that has gone wrong. Copying the directory means the refusals are
+ * driven through the shipped file rather than through a description of it, and the repository
+ * is never edited to find out.
+ *
+ * A repository rather than a bare directory because the guard reads `../../CHANGELOG.md`: it
+ * refuses a publish while this tree carries work no release does, and a scratch with no
+ * checkout above it is the one case it cannot read that from. The layout is the real one, so
+ * the path the shipped script walks is the path it walks here.
+ */
+function npmScratch(
+  inside: string,
+  spoil: (dir: string) => void,
+  changelog: string = RELEASE_HAS_HAPPENED,
+): string {
+  const scratch = mkdtempSync(join(inside, "repo-"));
+  const pkg = join(scratch, "packaging", "npm");
+  mkdirSync(join(scratch, "packaging"), { recursive: true });
+  cpSync(join(ROOT, "packaging", "npm"), pkg, { recursive: true });
+  writeFileSync(join(scratch, "CHANGELOG.md"), changelog);
+  spoil(pkg);
+  return pkg;
+}
+
+/**
+ * The two files in `packaging/npm/`, in the shape a person preparing a release edits them.
+ *
+ * One type for both because the fields a release touches are split across them — the version is
+ * in each, and which of the two is being read is exactly what goes wrong.
+ */
+interface NpmJson {
+  version?: string;
+  baseUrl?: string;
+  files?: string[];
+  artifacts?: Record<string, { file: string; sha256: string }>;
+}
+
+/** A JSON file inside a scratch package, edited in place the way that person would edit it. */
+function editJson(dir: string, name: string, change: (json: NpmJson) => void): void {
+  const file = join(dir, name);
+  const json = JSON.parse(readFileSync(file, "utf8")) as NpmJson;
+  change(json);
+  writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
+}
+
+/**
+ * Every digest `docs/MANUAL-TEST.md` §11 records, keyed by the artefact it was taken over.
+ *
+ * A table rather than the page, because the question a rule has to ask is "is this the digest
+ * for *this file*" and the page holds three that differ nowhere an eye stops. Rows are read as
+ * `| \`name\` | \`digest\` |`, so a reformat that drops either backticked cell fails the rules
+ * below by recording nothing rather than by matching loosely.
+ */
+function recordedDigests(): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const line of read("docs/MANUAL-TEST.md").split("\n")) {
+    const row = /^\|\s*`([^`]+)`\s*\|\s*`([0-9a-f]{64})`\s*\|/.exec(line);
+    if (row) found.set(row[1]!, row[2]!);
+  }
+  return found;
+}
+
+/** `check-manifest.js` as `npm publish` runs it: from the package directory, exit status and all. */
+function runGuard(dir: string): { status: number; output: string } {
+  const run = spawnSync("node", [join(dir, "check-manifest.js")], { cwd: dir, encoding: "utf8" });
+  return { status: run.status ?? -1, output: `${run.stdout ?? ""}${run.stderr ?? ""}` };
+}
+
+/** One way a hand-prepared manifest goes wrong, and the field the refusal has to name. */
+interface Spoiled {
+  what: string;
+  spoil: (dir: string) => void;
+  names: RegExp;
+}
+
+/**
+ * The five, each of which a `npm publish` would otherwise carry to the registry.
+ *
+ * All five are hand-edit failures rather than build failures: the `npm` job in
+ * `.github/workflows/release.yml` rewrites every one of these fields from the build's own
+ * outputs, so none of them can go wrong in CI. The first publish is the one that is by hand.
+ */
+const SPOILED: Spoiled[] = [
+  {
+    what: "the placeholder the release workflow fills in",
+    spoil: (dir) =>
+      editJson(dir, "manifest.json", (manifest) => {
+        for (const artifact of Object.values(manifest.artifacts ?? {})) {
+          artifact.sha256 = "REPLACE_ME";
+        }
+      }),
+    names: /artifacts\["darwin-arm64"\]\.sha256 is "REPLACE_ME"/,
+  },
+  {
+    what: "a digest pasted in uppercase",
+    spoil: (dir) =>
+      editJson(dir, "manifest.json", (manifest) => {
+        for (const artifact of Object.values(manifest.artifacts ?? {})) {
+          artifact.sha256 = artifact.sha256.toUpperCase();
+        }
+      }),
+    names: /artifacts\["darwin-arm64"\]\.sha256 is "[0-9A-F]{64}"/,
+  },
+  {
+    what: "package.json bumped for the new release and manifest.json left behind",
+    spoil: (dir) => editJson(dir, "package.json", (pkg) => (pkg.version = "9.9.9")),
+    names: /package\.json version is 9\.9\.9 and manifest\.json version is 0\.1\.0/,
+  },
+  {
+    what: "everything moved except the tag the launcher downloads from",
+    spoil: (dir) => {
+      editJson(dir, "package.json", (pkg) => (pkg.version = "9.9.9"));
+      editJson(dir, "manifest.json", (manifest) => {
+        manifest.version = "9.9.9";
+        for (const artifact of Object.values(manifest.artifacts ?? {})) {
+          artifact.file = artifact.file.replace("0.1.0", "9.9.9");
+        }
+      });
+    },
+    names: /baseUrl downloads from tag v0\.1\.0 and this package is version 9\.9\.9/,
+  },
+  {
+    what: "an artifact still named for the previous release",
+    spoil: (dir) =>
+      editJson(dir, "manifest.json", (manifest) => {
+        for (const artifact of Object.values(manifest.artifacts ?? {})) {
+          artifact.file = artifact.file.replace("0.1.0", "0.0.9");
+        }
+      }),
+    names: /artifacts\["darwin-arm64"\]\.file is "Tervin-0\.0\.9-macos-universal\.tar\.gz"/,
+  },
+];
+
+/**
+ * Forcing the platform on the launcher, which decides what it is before it decides anything else.
+ *
+ * `bin/tervin.js` refuses a non-macOS platform in `main` and never reaches the checksum, and the
+ * UI suite runs on `ubuntu-latest`. The platform is the external thing here and the branch under
+ * test is not, so it is the platform that gets replaced — with a `--require` preload, so the
+ * shipped script runs unmodified rather than being re-implemented around the check.
+ */
+function darwinPreload(dir: string): string {
+  const file = join(dir, "as-darwin.js");
+  writeFileSync(
+    file,
+    'Object.defineProperty(process, "platform", { value: "darwin" });\n' +
+      'Object.defineProperty(process, "arch", { value: "arm64" });\n',
+  );
+  return file;
 }
 
 // ------------------------------------------------------------------ the rules
@@ -375,7 +1477,7 @@ describe("the documents agree about the release", () => {
     // the real release. The table below it is the positive control: if the routes ever went
     // away, the sentence would be true again and this rule should stop firing.
     const rows = installRoutes();
-    const offered = rows.filter((row) => !/not published yet/i.test(row.notes));
+    const offered = rows.filter((row) => !/not published yet/i.test(row.notes ?? ""));
     expect(
       offered.length,
       `README.md's install table lists no route that works, so the claim that building ` +
@@ -393,20 +1495,189 @@ describe("the documents agree about the release", () => {
         `${offered.map((r) => `  ${r.route}`).join("\n")}`,
     ).toEqual([]);
   });
+});
 
-  /** README's "Every route, and what each costs you" table, one entry per row. */
-  function installRoutes(): { route: string; notes: string }[] {
-    const text = lines("README.md");
-    const header = text.findIndex((line) => /^\|\s*Route\s*\|/.test(line));
-    expect(header, "README.md no longer has an install-route table").toBeGreaterThan(-1);
-    const rows: { route: string; notes: string }[] = [];
-    // Two past the header: the row of dashes markdown uses to open a table body.
-    for (let line = header + 2; line < text.length && text[line]!.startsWith("|"); line += 1) {
-      const cells = text[line]!.split("|").map((cell) => cell.trim());
-      rows.push({ route: cells[1] ?? "", notes: cells[3] ?? "" });
+describe("one version, in every place the next release is assembled from", () => {
+  it("every_file_the_next_release_takes_a_version_from_carries_the_same_one", () => {
+    const sites = versionSites(read);
+    const distinct = [...new Set(sites.map((site) => site.version))];
+    expect(distinct, versionsDisagreeMessage(sites)).toHaveLength(1);
+  });
+
+  it("the_workspace_package_json_publishes_nothing_so_its_version_is_not_in_that_set", () => {
+    // The fifth 0.1.0 in the tree, and deliberately outside the rule above. npm refuses to
+    // publish a private package, so this number reaches no user and no artefact: forcing a
+    // release to move it would be a rule about tidiness written as one about correctness.
+    // If `private` ever goes, it is publishable, it is named `tervin`, and the exclusion has
+    // to be argued again — which is what this failing here is for.
+    const pkg = JSON.parse(read("package.json")) as { private?: boolean; version?: string };
+    expect(
+      pkg.private,
+      `package.json is no longer private, so its "${pkg.version}" is a version somebody ` +
+        `could publish under the name tervin. It is excluded from ` +
+        `every_file_the_next_release_takes_a_version_from_carries_the_same_one on the ` +
+        `grounds that it publishes nothing; add it to versionSites() or restore private.`,
+    ).toBe(true);
+  });
+
+  it("the_release_workflow_refuses_a_tag_the_bundle_would_not_carry", () => {
+    // The Version step's own shell, run by a real `bash` against scratch trees, because the
+    // hole this closes is one nothing else can see: the step compared the tag to Cargo.toml
+    // alone, and the DMG's filename comes from tauri.conf.json. A bumped Cargo.toml beside a
+    // stale tauri.conf.json would publish a v0.2.0 release containing
+    // Tervin_0.1.0_universal.dmg, and every check downstream — the cask's version, its asset
+    // name — is written from the artefact and would agree with it.
+    const step = workflowStep("Version");
+    const dir = mkdtempSync(join(tmpdir(), "tervin-version-"));
+    try {
+      const script = join(dir, "version.sh");
+      writeFileSync(script, step);
+
+      // `bash -e {0}` is what GitHub runs a `run:` block with, so that is what runs here.
+      const run = (cwd: string, refType: string, refName: string) => {
+        const out = join(dir, "output");
+        writeFileSync(out, "");
+        const result = spawnSync("bash", ["-e", script], {
+          cwd,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            GITHUB_REF_TYPE: refType,
+            GITHUB_REF_NAME: refName,
+            GITHUB_OUTPUT: out,
+          },
+        });
+        return {
+          status: result.status,
+          said: `${result.stdout}${result.stderr}`,
+          wrote: readFileSync(out, "utf8"),
+        };
+      };
+
+      const tree = (cargo: string, tauri: string): string => versionTree(dir, cargo, tauri);
+
+      const agreeing = run(tree("9.9.9", "9.9.9"), "tag", "v9.9.9");
+      expect(agreeing.status, agreeing.said).toBe(0);
+      expect(agreeing.wrote).toContain("version=9.9.9");
+
+      const stale = run(tree("9.9.9", "0.1.0"), "tag", "v9.9.9");
+      expect(
+        stale.status,
+        `The Version step accepted a tag whose bundle would be named from a different ` +
+          `version: Cargo.toml says 9.9.9, crates/tervin-app/tauri.conf.json says 0.1.0, and ` +
+          `the .dmg this run uploads takes its name and its CFBundleShortVersionString from ` +
+          `the second. The release would ship Tervin_0.1.0_universal.dmg inside v9.9.9 and ` +
+          `the cask would record it.`,
+      ).not.toBe(0);
+      expect(stale.said).toContain("::error::");
+      expect(stale.said).toContain("tauri.conf.json");
+
+      // Not only on a tag. `workflow_dispatch` builds the same bundle and takes its version
+      // from Cargo.toml, so the pair has to agree there too or the artefact is misnamed with
+      // no tag to have caught it.
+      const dispatched = run(tree("9.9.9", "0.1.0"), "branch", "main");
+      expect(dispatched.status).not.toBe(0);
+      expect(dispatched.said).toContain("tauri.conf.json");
+
+      // The check this was added beside, which the new one must not shadow.
+      const mistagged = run(tree("9.9.9", "9.9.9"), "tag", "v9.9.8");
+      expect(mistagged.status).not.toBe(0);
+      expect(mistagged.said).toContain("does not match the workspace version");
+
+      // And the tree as it stands, so a step that has stopped being runnable shell fails here
+      // rather than in the release it was needed for.
+      const real = run(ROOT, "branch", "main");
+      expect(real.status, real.said).toBe(0);
+      expect(real.wrote).toContain(`version=${workspaceVersion(read)}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
-    return rows;
-  }
+  });
+
+  it("the_release_script_refuses_to_build_a_bundle_the_release_would_be_misnamed_from", () => {
+    // The same refusal on the hand path, which is the one the first npm publish takes
+    // (docs/v1/specs/25-install-routes.md §25.4) and the one no CI run covers. It matters more
+    // here than in the workflow: `packaging/release.sh` prints the checksums a person then
+    // pastes into the cask and the manifest, so a mis-named bundle is not just built, it is
+    // described accurately and signed off.
+    const guard = releaseScriptGuard();
+    const dir = mkdtempSync(join(tmpdir(), "tervin-release-sh-"));
+    try {
+      const script = join(dir, "guard.sh");
+      writeFileSync(script, guard);
+      const run = (cwd: string) => {
+        const result = spawnSync("bash", [script], { cwd, encoding: "utf8" });
+        return { status: result.status, said: `${result.stdout}${result.stderr}` };
+      };
+
+      const agreeing = run(versionTree(dir, "9.9.9", "9.9.9"));
+      expect(agreeing.status, agreeing.said).toBe(0);
+
+      const stale = run(versionTree(dir, "9.9.9", "0.1.0"));
+      expect(
+        stale.status,
+        `packaging/release.sh built a release from a Cargo.toml saying 9.9.9 and a ` +
+          `tauri.conf.json saying 0.1.0. The .dmg it produces is named from the second and ` +
+          `the checksums it prints for the cask and the npm manifest describe that file, so ` +
+          `nothing downstream disagrees with anything: the release is internally consistent ` +
+          `and carries the wrong build.`,
+      ).not.toBe(0);
+      expect(stale.said).toContain("tauri.conf.json");
+
+      // And the tree as it stands, which is the half that says the guard is not simply always
+      // refusing.
+      expect(run(ROOT).status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the_release_workflow_still_finds_the_lines_it_rewrites_in_both_homebrew_templates", () => {
+    // Real `sed`, the workflow's own expressions, the shipped templates. The placeholder guard
+    // in the workflow catches `REPLACE_WITH_*` surviving; neither version substitution is a
+    // placeholder, so a template reformatted out of `  version "…"` or out of `v0.1.0.tar.gz`
+    // would go on generating a tap that installs the *previous* release, with every check in
+    // that job green. The cask half is grepped afterwards by the workflow; the formula's URL
+    // is checked by nothing, which is the half this test exists for.
+    const substituted = (template: string): string =>
+      execFileSync("sh", ["-c", tapSubstitution(template)], {
+        cwd: ROOT,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          V: "9.9.9",
+          DMG_SHA: "a".repeat(64),
+          DMG_NAME: "Tervin_9.9.9_universal.dmg",
+          SRC_SHA: "b".repeat(64),
+        },
+      });
+
+    const cask = substituted("packaging/homebrew/tervin.rb");
+    expect(
+      cask,
+      `.github/workflows/release.yml substitutes the cask's version with ` +
+        `\`s|^  version ".*"|…|\` and packaging/homebrew/tervin.rb no longer has a line of ` +
+        `that shape, so the generated Casks/tervin.rb would keep the template's version and ` +
+        `install the previous release.`,
+    ).toContain('version "9.9.9"');
+    expect(cask).not.toContain(`version "${releasedVersion()}"`);
+    expect(cask).toContain("Tervin_9.9.9_universal.dmg");
+    expect(cask).not.toContain("REPLACE_WITH");
+
+    const formula = substituted("packaging/homebrew/tervin-formula.rb");
+    expect(
+      formula,
+      `.github/workflows/release.yml substitutes the formula's source tag with ` +
+        `\`s|v[0-9][0-9.]*\\.tar\\.gz|v\${V}.tar.gz|\` and ` +
+        `packaging/homebrew/tervin-formula.rb no longer carries a URL of that shape. The ` +
+        `generated Formula/tervin.rb would build the previous tag, with its checksum ` +
+        `replaced by this release's — so \`brew install --formula\` would fail on a ` +
+        `mismatched SHA rather than on anything a reader could act on. Nothing in that job ` +
+        `greps for this; the cask's version is checked and the formula's URL is not.`,
+    ).toContain("v9.9.9.tar.gz");
+    expect(formula).not.toContain(`v${releasedVersion()}.tar.gz`);
+    expect(formula).not.toContain("REPLACE_WITH");
+  });
 });
 
 describe("the documents install with the package manager the repository pins", () => {
@@ -479,6 +1750,792 @@ describe("the documents install with the package manager the repository pins", (
           `changed and this file was not told.`,
       ).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("the Homebrew formula builds with the manager the tag ships a lockfile for", () => {
+  it("the_tagged_tree_carries_no_lockfile_npm_could_install_from", () => {
+    // The premise the two rules below are argued from, asserted rather than assumed. If a
+    // package-lock.json is ever committed on purpose, this fails first and says so, instead
+    // of leaving the next reader to work out why a formula may not use the manager that
+    // would then work.
+    const shipped = npmLockfilesTheTagShips();
+    expect(
+      shipped,
+      `This repository now tracks an npm lockfile: ${shipped.join(", ")}. The rules below ` +
+        `forbid npm in the Homebrew formulae on the grounds that npm has nothing to install ` +
+        `from, and that ground has moved. Decide which lockfile is authoritative — two is ` +
+        `the state where the formula and \`pnpm install\` build different trees.`,
+    ).toEqual([]);
+  });
+
+  it("neither_formula_installs_with_a_manager_the_source_tarball_has_no_lockfile_for", () => {
+    const manager = pinnedManager();
+    const offences: Offence[] = [];
+    for (const file of FORMULAE) {
+      for (const step of npmBuildSteps(read(file))) {
+        offences.push({ file, line: at(file, step), text: step });
+      }
+    }
+    expect(offences, npmInFormulaMessage(offences, manager)).toEqual([]);
+  });
+
+  it("each_formula_installs_with_the_pinned_manager_and_stops_if_the_lockfile_disagrees", () => {
+    // The negative rule above is satisfied by a formula that installs nothing at all, and by
+    // one that runs `pnpm install` with no `--frozen-lockfile` — which resolves happily
+    // around a lockfile that no longer matches and builds a tree nobody has.
+    const manager = pinnedManager();
+    for (const file of FORMULAE) {
+      const ruby = read(file);
+      expect(
+        ruby,
+        `${file} does not declare ${manager} as a build dependency. Homebrew's ${manager} ` +
+          `formula does not depend on node and node's does not provide ${manager}, so a ` +
+          `formula that installs with one has to name both.`,
+      ).toContain(`depends_on "${manager}" => :build`);
+      expect(
+        ruby,
+        `${file} does not install with \`${manager} install --frozen-lockfile\`. Without the ` +
+          `flag a stale pnpm-lock.yaml is re-resolved during the build rather than reported, ` +
+          `and the formula ships a tree that reproduces nowhere.`,
+      ).toMatch(new RegExp(`system\\s+"${manager}",\\s*"install",\\s*"--frozen-lockfile"`));
+    }
+  });
+});
+
+describe("the tap comes before the install that needs it", () => {
+  /**
+   * Everywhere the Homebrew route is *offered*, which is not everywhere it is named.
+   *
+   * `docs/MANUAL-TEST.md` §11 spells both commands out in the row recording what was
+   * observed of that route and never taps, because it is evidence rather than an
+   * instruction; holding it to this rule would fail it for reporting accurately. The three
+   * here each tell somebody to run the pair: the README, the release notes
+   * `.github/workflows/release.yml` writes, and the checklist `setup-distribution.sh`
+   * prints.
+   */
+  const OFFERS_HOMEBREW = [
+    "README.md",
+    ".github/workflows/release.yml",
+    "packaging/setup-distribution.sh",
+  ];
+
+  it("no_document_offers_a_brew_install_above_the_brew_tap_that_makes_it_resolve", () => {
+    const offences = OFFERS_HOMEBREW.flatMap((file) =>
+      installsBeforeTheTap(commandFragments(file)),
+    );
+    expect(offences, tapOrderMessage(offences)).toEqual([]);
+  });
+
+  it("each_of_those_documents_still_gives_both_halves_of_the_route", () => {
+    // Without this the rule above passes on a document that stopped offering the install
+    // altogether, and — the way it would actually happen — on one whose fences were relabelled
+    // out of `SHELL_FENCES` or whose commands moved into prose, where nothing reads them.
+    for (const file of OFFERS_HOMEBREW) {
+      const fragments = commandFragments(file);
+      expect(
+        fragments.filter((fragment) => BREW_TAP.test(fragment.text)).length,
+        `${file} gives no \`brew tap quintinbotes/tervin\` in a shell block or a code span, ` +
+          `so the rule above reads no tap out of it and every install in it is unordered ` +
+          `rather than ordered.`,
+      ).toBeGreaterThan(0);
+      expect(
+        fragments.filter((fragment) => BREW_INSTALL.test(fragment.text)).length,
+        `${file} gives no \`brew install … tervin\`, so it no longer offers the route this ` +
+          `rule orders and should come off the list rather than pass by having nothing to ` +
+          `check.`,
+      ).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("no route is offered that a fresh clone cannot take", () => {
+  /**
+   * The same three documents the tap rule reads, for the same reason: these are where the
+   * routes are *offered*. `docs/MANUAL-TEST.md` §11 records what `cargo install` did when
+   * somebody ran it and is evidence rather than an instruction, so holding it to this rule
+   * would fail it for keeping the finding that removed the row.
+   */
+  const OFFERS_A_ROUTE = [
+    "README.md",
+    ".github/workflows/release.yml",
+    "packaging/setup-distribution.sh",
+  ];
+
+  it("the_frontend_the_binary_embeds_is_generated_and_absent_from_the_tree_cargo_clones", () => {
+    // The premise the rule below is argued from, asserted rather than assumed — the shape
+    // `the_tagged_tree_carries_no_lockfile_npm_could_install_from` above uses. If the built
+    // frontend is ever committed, or `frontendDist` is pointed at something that survives a
+    // clone, this fails first and says the ground has moved instead of leaving the next
+    // reader to work out why a route they can see working is still banned.
+    const tracked = trackedFrontend();
+    expect(
+      tracked,
+      `ui-dist is tracked now (${tracked.slice(0, 3).join(", ")}…). The rule below removes ` +
+        `\`cargo install --git\` from the README on the grounds that a clone carries no ` +
+        `frontend, and that ground has moved: a cargo build could embed this. Decide ` +
+        `whether the route is offerable again before deleting the rule, and remember the ` +
+        `second half — \`tauri/custom-protocol\` is what makes tauri embed anything at all, ` +
+        `and only the \`e2e\` feature turns it on.`,
+    ).toEqual([]);
+
+    const config = JSON.parse(read("crates/tervin-app/tauri.conf.json"));
+    expect(
+      config.build?.frontendDist,
+      `crates/tervin-app/tauri.conf.json no longer embeds a directory built by pnpm. If ` +
+        `frontendDist became a URL or a file list, what cargo can build changed with it.`,
+    ).toBe("../../ui-dist");
+
+    const manifest = read("crates/tervin-app/Cargo.toml");
+    const enabling = manifest
+      .split("\n")
+      .filter((line) => line.includes("tauri/custom-protocol") && !/^\s*#/.test(line));
+    expect(
+      enabling,
+      `crates/tervin-app/Cargo.toml no longer has exactly one feature enabling ` +
+        `tauri/custom-protocol. The argument for removing the cargo route rests on the one ` +
+        `that does also linking the WebDriver plugin: ${enabling.join(" / ") || "none found"}.`,
+    ).toHaveLength(1);
+    expect(
+      enabling[0],
+      `The feature that enables tauri/custom-protocol no longer pulls the WebDriver plugin ` +
+        `with it, so a cargo build could turn asset embedding on without shipping a socket ` +
+        `that can script the window. That was half the reason the route came out.`,
+    ).toContain("dep:tauri-plugin-wdio-webdriver");
+  });
+
+  it("no_document_offers_cargo_install_while_the_frontend_it_would_embed_is_untracked", () => {
+    const offences = OFFERS_A_ROUTE.flatMap((file) => cargoInstallOffers(file));
+    expect(offences, cargoInstallMessage(offences)).toEqual([]);
+  });
+
+  it("prose_may_name_the_cargo_route_only_where_it_is_explaining_what_is_missing", () => {
+    // The rule above reads fences and table rows, and the install that cost the owner a
+    // failed Homebrew run was pasted out of a *sentence*. So the same allowance the npm
+    // rules make is anchored the same way: a paragraph that names the route has to name the
+    // directory that is not there, which is what tells an explanation from an instruction.
+    const offences: Offence[] = [];
+    for (const file of OFFERS_A_ROUTE.filter((name) => name.endsWith(".md"))) {
+      for (const paragraph of paragraphs(file)) {
+        if (paragraph.includes("ui-dist")) continue;
+        const found = CARGO_INSTALL_TERVIN.exec(paragraph);
+        if (found) offences.push({ file, line: at(file, found[0]), text: found[0] });
+      }
+    }
+    expect(
+      offences,
+      `A paragraph names \`cargo install\` as a way to get Tervin without naming ui-dist, ` +
+        `so it reads as an instruction rather than as the reason the route came out of the ` +
+        `table:\n${report(offences)}\n\nSay what is missing — the frontend is built into ` +
+        `ui-dist/ and cargo neither clones it nor builds it — or say nothing and leave the ` +
+        `route unmentioned.`,
+    ).toEqual([]);
+  });
+
+  it("the_route_table_the_rule_reads_still_lists_the_routes_that_do_work", () => {
+    // Without this the rule above passes on a README that stopped offering routes at all,
+    // or on one whose table was rewritten into prose where `routeOffers` reads nothing.
+    const rows = routeOffers(read("README.md"), true, "README.md").filter((fragment) =>
+      /brew install|install\.sh/.test(fragment.text),
+    );
+    expect(
+      rows.length,
+      `README.md's route table no longer lists a \`curl\` or Homebrew route in a table row, ` +
+        `so the rule above reads nothing out of it and would pass on a table containing ` +
+        `\`cargo install\` written some other way.`,
+    ).toBeGreaterThan(1);
+  });
+});
+
+describe("the documents say which routes hand you the tervin command", () => {
+  it("the_homebrew_formula_is_the_only_route_that_installs_a_tervin_a_shell_can_find", () => {
+    // The premise the rule below is argued from, read out of the packaging rather than
+    // asserted in prose — the shape `the_tagged_tree_carries_no_lockfile_npm_could_install_from`
+    // uses above. Every one of these is a place a route could start shipping a shim, and if
+    // one ever does, this fails first and names it, so the sentence in four files gets
+    // rewritten instead of quietly outliving the fact it describes.
+    for (const file of FORMULAE) {
+      expect(
+        read(file),
+        `${file} no longer writes a bin/tervin shim, so no route in this repository puts ` +
+          `the command on PATH and the README's route table says one does.`,
+      ).toMatch(/\(bin\/"tervin"\)\.write/);
+    }
+
+    for (const file of CASKS) {
+      const stanzas = binaryStanzas(read(file));
+      expect(
+        stanzas,
+        `${file} now declares a binary stanza:\n  ${stanzas.join("\n  ")}\n\nA cask ` +
+          `with one links a CLI into the Homebrew prefix, so the cask route now hands you ` +
+          `\`tervin\` too and the README's table and the installer's closing message both say ` +
+          `it does not.`,
+      ).toEqual([]);
+    }
+
+    const installer = splitShell("packaging/install.sh");
+    const made = installer.executed.filter((line) => MAKES_A_SYMLINK.test(line));
+    expect(
+      made,
+      `packaging/install.sh now runs a symlink rather than printing one:\n  ` +
+        `${made.join("\n  ")}\n\nIt says in its own header that it never uses sudo and ` +
+        `installs one bundle into one directory; writing into /usr/local/bin on a user's ` +
+        `behalf is the same act as editing an rc file, which Tervin refuses to do. If this ` +
+        `is deliberate, the README's route table and this script's closing message are both ` +
+        `now wrong.`,
+    ).toEqual([]);
+
+    const symlinks = [...read("packaging/npm/bin/tervin.js").matchAll(/\bsymlink\w*\(/g)].map(
+      (found) => found[0]!,
+    );
+    expect(
+      symlinks,
+      `packaging/npm/bin/tervin.js now creates a symlink (${symlinks.join(", ")}). The npm ` +
+        `route's own README says it does not, and \`npx\` discards its install — a link ` +
+        `left on PATH pointing into a cache directory that \`npx tervin --clean\` removes ` +
+        `is worse than no link.`,
+    ).toEqual([]);
+  });
+
+  it("the_shim_answers_a_daemon_subcommand_itself_and_opens_the_app_for_anything_else", () => {
+    // The claim the README's one **Yes** rests on, driven rather than read. A shim that only
+    // ran `open -a … --args` would put `tervin` on PATH and still not run the command every
+    // document spells bare: `open` returns as soon as LaunchServices has started the process,
+    // so `tervin daemon status` through it prints nothing and exits 0 — the worst of the
+    // three answers, and what this repository shipped until this was written.
+    //
+    // Both formulae, and the template first: `Formula/tervin.rb` is generated from it and says
+    // so in its own first line, so the file a contributor is told to edit is the one a rule
+    // reading only the generated copy would never run. A revert there is green until the next
+    // tag regenerates the shim it was written to remove.
+    //
+    // Real `sh` on the real shipped text. `open` is stubbed on PATH because running it would
+    // launch a GUI application and it is not what is under test: the dispatch is, and the
+    // stub is how a test can see which branch a word took.
+    for (const file of FORMULAE) {
+      const dir = mkdtempSync(join(tmpdir(), "tervin-shim-"));
+      try {
+        const macos = join(dir, "Tervin.app", "Contents", "MacOS");
+        mkdirSync(macos, { recursive: true });
+        writeFileSync(join(macos, "tervin"), '#!/bin/sh\necho "inner: $*"\n', { mode: 0o755 });
+        const stubs = join(dir, "stubs");
+        mkdirSync(stubs);
+        writeFileSync(join(stubs, "open"), '#!/bin/sh\necho "open: $*"\n', { mode: 0o755 });
+
+        const shim = join(dir, "tervin");
+        writeFileSync(shim, shimFor(file, dir), { mode: 0o755 });
+        const run = (args: string[]): string =>
+          execFileSync("sh", [shim, ...args], {
+            encoding: "utf8",
+            env: { ...process.env, PATH: `${stubs}:${process.env.PATH ?? ""}` },
+          }).trim();
+
+        expect(run(["daemon", "status"]), `${file}'s shim does not reach the binary`).toBe(
+          "inner: daemon status",
+        );
+        expect(run(["daemon", "start", "--idle-timeout", "10m"])).toBe(
+          "inner: daemon start --idle-timeout 10m",
+        );
+        // Everything else still opens the app, which is the half the shim was written for: a
+        // bundle reached through LaunchServices gets its Info.plist, its icon and a normal
+        // application lifecycle, and the inner Mach-O run straight does not.
+        expect(run([])).toBe(`open: -a ${dir}/Tervin.app --args`);
+        expect(run(["--anything-else"])).toBe(`open: -a ${dir}/Tervin.app --args --anything-else`);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("every_route_that_installs_no_shim_says_where_the_tervin_binary_is", () => {
+    const silent = SAYS_WHERE_THE_CLI_IS.filter(
+      (file) => !visibleText(file).includes(IN_BUNDLE_CLI),
+    );
+    expect(silent, whereTheCliIsMessage(silent)).toEqual([]);
+  });
+
+  it("the_route_table_answers_the_question_per_route_and_only_the_formula_answers_yes", () => {
+    const rows = installRoutes();
+    expect(
+      Object.keys(rows[0] ?? {}),
+      `README.md's route table has no "${PATH_COLUMN}" column, so a reader picking a route ` +
+        `cannot tell which of them leaves them without the command the rest of the ` +
+        `documentation tells them to run.`,
+    ).toContain(PATH_COLUMN);
+
+    // Yes or No per row, and not a dash. "It depends" is the answer that sent somebody to
+    // the terminal to find out, which is the whole thing this column exists to prevent.
+    const answer = /^\*{0,2}(yes|no)\b/i;
+    const unanswered = rows.filter((row) => !answer.test(row[PATH_COLUMN] ?? ""));
+    expect(
+      unanswered.map((row) => row.route),
+      `A route row does not answer whether it puts \`tervin\` on PATH with Yes or No. ` +
+        `Every route either installs a shim or does not, including the one that is not ` +
+        `published yet — an em dash there reads as "unknown", and it is known.`,
+    ).toEqual([]);
+
+    const claims = rows.filter((row) => /^\*{0,2}yes\b/i.test(row[PATH_COLUMN] ?? ""));
+    expect(
+      claims.map((row) => row.route),
+      `The rows claiming to put \`tervin\` on PATH are not the ones that do. ` +
+        `Formula/tervin.rb writes the only \`bin/tervin\` in this repository, so the ` +
+        `formula row is the only Yes; the test above is what holds that to the packaging ` +
+        `rather than to this list.`,
+    ).toEqual(rows.filter((row) => /--formula/.test(row.route ?? "")).map((row) => row.route));
+  });
+});
+
+describe("the README says what an install route delivers, until a release moves it", () => {
+  it("the_readme_names_the_version_the_installable_routes_deliver_while_the_release_is_behind", () => {
+    const behind = routesAreBehind(read);
+    const version = releasedVersion();
+    const found = DELIVERS.exec(statusNotice(read));
+
+    if (behind.length === 0) {
+      // The release carried it. The paragraph is now a claim about a gap that closed, and
+      // a status notice describing a gap that closed is how the last set went wrong.
+      expect(found?.[0] ?? null, deliveredSentenceOutlivedItsGap(version)).toBeNull();
+      return;
+    }
+
+    expect(found?.[0] ?? null, staleRouteSentenceMissing(behind, version)).not.toBeNull();
+    expect(
+      found![1],
+      `README.md's status notice says the installable routes deliver v${found![1]}, and ` +
+        `Casks/tervin.rb installs ${version}. Whichever moved, the notice is describing an ` +
+        `artefact nobody can download. The version a route hands you is the cask's, not ` +
+        `Cargo.toml's — Cargo.toml is what the *next* release will carry.`,
+    ).toBe(version);
+    expect(
+      statusNotice(read),
+      `README.md's status notice says what the installable routes deliver and not where ` +
+        `to get what it describes instead. Name "${BUILD_SECTION}", which is the section ` +
+        `that runs the code in the reader's checkout — a paragraph that only says what is ` +
+        `missing leaves them nothing to do about it.`,
+    ).toContain(BUILD_SECTION);
+  });
+
+  it("the_route_table_says_per_route_what_arrives_and_names_the_release_for_every_install", () => {
+    const rows = installRoutes();
+    const version = releasedVersion();
+
+    // Build from source is the row that delivers the checkout, and the npm row delivers
+    // nothing at all — it is not on the registry, which its notes already say. Everything
+    // else fetches or compiles a pinned artefact, so every one of them names the release.
+    const installs = rows.filter(
+      (row) =>
+        !BUILDS_FROM_THE_TREE.test(row.route ?? "") && !/not published yet/i.test(row.notes ?? ""),
+    );
+    expect(
+      installs.length,
+      `README.md's route table offers no route that installs a released artefact, so this ` +
+        `rule is measuring nothing.`,
+    ).toBeGreaterThan(1);
+
+    expect(
+      Object.keys(rows[0] ?? {}),
+      `README.md's route table has no "${DELIVERS_COLUMN}" column. Gatekeeper, PATH and the ` +
+        `notes all describe the mechanism of a route, and the mechanism was never the thing ` +
+        `that was wrong: every one of them works, and ${installs.length} of them hand over ` +
+        `v${version} however well they work.`,
+    ).toContain(DELIVERS_COLUMN);
+
+    const silent = rows.filter((row) => (row[DELIVERS_COLUMN] ?? "").length === 0);
+    expect(
+      silent.map((row) => row.route),
+      `A route row does not say what arrives. An empty cell reads as "the current one", ` +
+        `which is the assumption this column exists to answer.`,
+    ).toEqual([]);
+
+    const wrong = installs.filter((row) => !(row[DELIVERS_COLUMN] ?? "").includes(`v${version}`));
+    expect(
+      wrong.map((row) => `${row.route} — ${row[DELIVERS_COLUMN]}`),
+      `A route that installs rather than builds does not name v${version}, which is what ` +
+        `Casks/tervin.rb installs and what Formula/tervin.rb compiles:\n` +
+        `${wrong.map((row) => `  ${row.route}`).join("\n")}\n\n` +
+        `A release rewrites both of those files and this column with them. Until it does, ` +
+        `the row is telling a reader the mechanism and leaving them to assume the vintage.`,
+    ).toEqual([]);
+  });
+
+  it("the_cask_that_rule_reads_is_written_by_a_release_rather_than_by_hand", () => {
+    // The premise under `routesAreBehind`. If the cask stopped being generated it would
+    // become a number somebody types, and "the release is behind" would mean nothing more
+    // than "somebody forgot" — which is the state the paragraph is there to make impossible.
+    expect(
+      read(".github/workflows/release.yml"),
+      `.github/workflows/release.yml no longer writes Casks/tervin.rb, so the version the ` +
+        `rules above read is no longer evidence that a release happened.`,
+    ).toContain("> Casks/tervin.rb");
+  });
+});
+
+describe("the npm package cannot publish a checksum nobody computed", () => {
+  it("the_package_this_tree_would_publish_carries_a_digest_for_every_artifact_it_offers", () => {
+    // The positive, and the reason this block exists at all: `packaging/npm/manifest.json`
+    // shipped `"sha256": "REPLACE_ME"` for both architectures for the whole of v0.1.0.
+    // `.github/workflows/release.yml` fills that field in from the build, so nothing was
+    // wrong with the *published* path — but the first publish has to be by hand, because npm
+    // will not accept a trusted publisher for a package that does not exist, and by hand the
+    // placeholder is what goes out.
+    //
+    // The committed files, read by the shipped guard, in a repository where the release has
+    // happened. The one thing this tree is deliberately wrong about is the *order* — the
+    // release carrying this work has not been cut — and that is the rule below rather than
+    // this one, which is about the two files being ready when it is.
+    const dir = mkdtempSync(join(tmpdir(), "tervin-npm-"));
+    try {
+      const { status, output } = runGuard(npmScratch(dir, () => {}));
+      expect(
+        status,
+        `packaging/npm/check-manifest.js refuses the committed manifest:\n\n${output}`,
+      ).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a_publish_is_refused_while_the_changelog_says_no_release_carries_this_tree", () => {
+    // The hazard the real digest created. Before it, `npm publish` from packaging/npm shipped
+    // `"sha256": "REPLACE_ME"` and the guard stopped it — so the reason a hand publish was not
+    // ready was mechanical. With the digest filled in, every field agrees about v0.1.0 and the
+    // publish succeeds, which puts the 2026-08-02 build behind `npx tervin` for everyone: a
+    // route that looks like it worked and hands over a build the tree left months behind, and
+    // a version npm will not let anybody unpublish cleanly.
+    //
+    // Driven against the repository rather than a fixture, because the claim is about what
+    // `cd packaging/npm && npm publish` does today. It flips when a release is cut, and the
+    // other half of the branch is what makes it flip rather than quietly stop measuring.
+    const pending = unreleasedEntries(read);
+    const { status, output } = runGuard(join(ROOT, "packaging", "npm"));
+
+    if (pending.length === 0) {
+      expect(
+        status,
+        `CHANGELOG.md files nothing under ## Unreleased, so the release carrying this tree ` +
+          `has been cut and packaging/npm should be publishable — and it is not:\n\n${output}`,
+      ).toBe(0);
+      return;
+    }
+
+    expect(
+      status,
+      `CHANGELOG.md files ${pending.length} entries under ## Unreleased and ` +
+        `packaging/npm/check-manifest.js lets the publish through. Every field in those two ` +
+        `files can be right about a release this tree has already moved past; that is the ` +
+        `one thing about a hand publish that is not a typo, and docs/HANDOFF.md § Publishing ` +
+        `is prose rather than a gate.`,
+    ).toBe(1);
+    expect(
+      output,
+      `the refusal does not name what has to change, so the reader looks for a bad field ` +
+        `instead of cutting the release:\n\n${output}`,
+    ).toMatch(/## Unreleased/);
+  });
+
+  it("every_way_a_hand_prepared_manifest_goes_wrong_is_refused_and_the_field_named", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tervin-npm-"));
+    try {
+      for (const spoiled of SPOILED) {
+        const { status, output } = runGuard(npmScratch(dir, spoiled.spoil));
+        expect(status, `${spoiled.what} was published without complaint:\n\n${output}`).not.toBe(0);
+        expect(
+          output,
+          `${spoiled.what} is refused, but the refusal does not name the field that is ` +
+            `wrong — and the person reading it is mid-release with two files open:\n\n${output}`,
+        ).toMatch(spoiled.names);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the_guard_runs_at_publish_and_is_not_one_of_the_files_the_package_ships", () => {
+    const pkg = JSON.parse(read("packaging/npm/package.json")) as {
+      scripts?: Record<string, string>;
+      files?: string[];
+    };
+    expect(
+      pkg.scripts?.prepublishOnly ?? "",
+      `packaging/npm/package.json no longer runs check-manifest.js as prepublishOnly, so ` +
+        `nothing stands between \`npm publish\` and the registry. prepublishOnly rather than ` +
+        `prepack because it runs for a publish and for its --dry-run, which is the rehearsal ` +
+        `docs/HANDOFF.md § Publishing has the owner read before the real one.`,
+    ).toMatch(/check-manifest\.js/);
+
+    expect(
+      pkg.files ?? [],
+      `packaging/npm/package.json's files no longer lists manifest.json. bin/tervin.js does ` +
+        `require("../manifest.json") at its first line, so a package published without it ` +
+        `fails on somebody else's machine and nowhere here.`,
+    ).toContain("manifest.json");
+
+    // Both halves, because `files` and `.npmignore` are the two answers npm consults and the
+    // comment at the top of `.npmignore` says why it carries the same rule twice: a published
+    // version cannot be unpublished cleanly.
+    expect(
+      pkg.files ?? [],
+      `packaging/npm/package.json's files now ships check-manifest.js. It runs before a ` +
+        `publish and has no job inside one.`,
+    ).not.toContain("check-manifest.js");
+    expect(
+      read("packaging/npm/.npmignore"),
+      `packaging/npm/.npmignore no longer names check-manifest.js, so only the files ` +
+        `allowlist keeps the guard out of the package.`,
+    ).toMatch(/^check-manifest\.js$/m);
+  });
+
+  it("the_digest_the_package_carries_is_the_one_recorded_against_that_artefacts_name", () => {
+    // A sha256 in this repository is a claim about a file on GitHub, and nothing here can
+    // check it — which is the whole reason the honesty rule distinguishes an observation from
+    // configuration. `docs/MANUAL-TEST.md` §11 is where somebody wrote down fetching the
+    // artefact and running `shasum` over it, so that is what the manifest is held against.
+    //
+    // By name, and this is the half that was missing. §11 records three digests — a source
+    // tarball, a DMG and the tar.gz this package downloads — and asking only whether a digest
+    // appears *anywhere* on that page accepts any of the three in either field here. Pasting
+    // the DMG's is the mistake three lines of a table make easy, and every other guard on the
+    // path agrees with it: `check-manifest.js` sees 64 lowercase hex, `npm publish --dry-run`
+    // sees a valid package, and what reaches the registry dies on every install with "the
+    // download did not match the checksum published with this npm version".
+    const recorded = recordedDigests();
+    const manifest = JSON.parse(read("packaging/npm/manifest.json")) as {
+      artifacts: Record<string, { file: string; sha256: string }>;
+    };
+    const wrong = Object.entries(manifest.artifacts)
+      .filter(([, artifact]) => recorded.get(artifact.file) !== artifact.sha256)
+      .map(
+        ([platform, artifact]) =>
+          `${platform}: ${artifact.file} carries ${artifact.sha256}, and §11 records ` +
+          `${recorded.get(artifact.file) ?? "no digest against that name at all"}`,
+      );
+    expect(
+      wrong,
+      `packaging/npm/manifest.json carries a digest docs/MANUAL-TEST.md does not record ` +
+        `against the file it says it downloads:\n  ${wrong.join("\n  ")}\n\n` +
+        `check-manifest.js can tell a digest from a placeholder and cannot tell a right one ` +
+        `from a wrong one — a wrong one is a package that refuses to install, discovered by ` +
+        `whoever runs \`npx tervin\` first, in a version that cannot be unpublished cleanly. ` +
+        `If you are preparing a release, download the asset, run \`shasum -a 256\` over it, ` +
+        `and put the artefact's name and what came back into §11's table in the same edit ` +
+        `that puts the digest here. A number nobody wrote down observing is configuration.`,
+    ).toEqual([]);
+  });
+
+  it("a_version_with_no_usable_checksum_refuses_to_install_rather_than_fetching_anyway", () => {
+    // What v0.1.0's launcher did with the placeholder above: printed "this package was
+    // published without a checksum, so the download was not verified" and installed it. That
+    // sentence is true and the behaviour is not honest — the package's own README tells the
+    // caller the checksum travels inside it, which is the entire reason npm is the channel
+    // being trusted. So the refusal is driven here, through the shipped script.
+    const dir = mkdtempSync(join(tmpdir(), "tervin-npx-"));
+    try {
+      const pkg = npmScratch(dir, (scratch) =>
+        editJson(scratch, "manifest.json", (manifest) => {
+          for (const artifact of Object.values(manifest.artifacts ?? {})) {
+            artifact.sha256 = "REPLACE_ME";
+          }
+        }),
+      );
+      const home = join(dir, "home");
+      mkdirSync(home);
+      const run = spawnSync("node", ["--require", darwinPreload(dir), join(pkg, "bin/tervin.js")], {
+        encoding: "utf8",
+        env: { ...process.env, HOME: home },
+      });
+
+      expect(run.status, `the launcher installed from a package with no checksum in it`).toBe(1);
+      expect(
+        run.stderr,
+        `the launcher does not say the package is the thing that is wrong, so the reader ` +
+          `debugs their own machine:\n\n${run.stderr}`,
+      ).toMatch(/carries no checksum for darwin-arm64/);
+      // Nothing under the cache directory, because the refusal is before the download rather
+      // than after it. A launcher that fetches 13 MB and then refuses is honest and rude.
+      expect(
+        existsSync(join(home, "Library")),
+        `the launcher wrote into the cache before refusing, so it downloaded first`,
+      ).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the npm launcher runs the CLI rather than launching the window", () => {
+  /**
+   * A cached bundle whose inner executable echoes its arguments and exits 7.
+   *
+   * 7 rather than 0, because the claim is not only that the binary was reached: `open` returns
+   * as soon as LaunchServices has started the process, so what a shim through it loses is the
+   * subcommand's *status* as much as its output. A stub exiting 0 could not tell the two
+   * apart.
+   */
+  function cachedBundle(home: string, version: string): void {
+    const cache = join(home, "Library", "Caches", "tervin", version);
+    const macos = join(cache, "Tervin.app", "Contents", "MacOS");
+    mkdirSync(macos, { recursive: true });
+    writeFileSync(join(macos, "tervin"), '#!/bin/sh\necho "inner: $*"\nexit 7\n', { mode: 0o755 });
+  }
+
+  /** `open` on PATH, so the branch that should not be taken is visible rather than silent. */
+  function stubbedOpen(dir: string): string {
+    const stubs = join(dir, "stubs");
+    // `recursive` so a second launch in the same directory reuses the stub rather than
+    // throwing EEXIST, which would read as a defect in the launcher.
+    mkdirSync(stubs, { recursive: true });
+    writeFileSync(join(stubs, "open"), '#!/bin/sh\necho "open: $*"\n', { mode: 0o755 });
+    return stubs;
+  }
+
+  function launch(dir: string, pkg: string, home: string, args: string[]) {
+    const script = join(pkg, "bin/tervin.js");
+    return spawnSync("node", ["--require", darwinPreload(dir), script, ...args], {
+      encoding: "utf8",
+      env: { ...process.env, HOME: home, PATH: `${stubbedOpen(dir)}:${process.env.PATH ?? ""}` },
+    });
+  }
+
+  it("a_daemon_subcommand_reaches_the_binary_in_the_bundle_and_exits_with_its_status", () => {
+    // The same defect `Formula/tervin.rb`'s shim was rewritten to remove, one route over.
+    // Every argument this launcher did not recognise went to `open -a … --args`, which returns
+    // as soon as macOS has started the process — so `npx tervin daemon status` printed nothing
+    // and exited 0 about the launch, and `open -a` against an already-running Tervin activates
+    // that process and never delivers the words at all, so `npx tervin daemon start` did
+    // nothing and reported success.
+    //
+    // A version later than the one this package is pinned to, because the release it currently
+    // installs cannot answer the subcommand at all and that refusal is the test below. This
+    // half is the dispatch.
+    const dir = mkdtempSync(join(tmpdir(), "tervin-npx-daemon-"));
+    try {
+      const pkg = npmScratch(dir, (scratch) =>
+        editJson(scratch, "manifest.json", (manifest) => {
+          manifest.version = "9.9.9";
+        }),
+      );
+      const home = join(dir, "home");
+      cachedBundle(home, "9.9.9");
+
+      const run = launch(dir, pkg, home, ["daemon", "status"]);
+      expect(
+        run.stdout.trim(),
+        `the launcher did not reach the binary inside the bundle:\n${run.stdout}${run.stderr}`,
+      ).toBe("inner: daemon status");
+      expect(
+        run.status,
+        `the launcher did not exit with the subcommand's own status, which is the whole ` +
+          `reason \`open\` cannot carry it`,
+      ).toBe(7);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the_version_this_package_installs_is_refused_rather_than_opening_a_window_on_the_terminal", () => {
+    // 0.1.0 predates the daemon: `strings` on its Contents/MacOS/tervin finds the word not
+    // once (docs/MANUAL-TEST.md §11), and `main` there falls through to opening the workspace
+    // for any argument it does not recognise. Running it with stdio inherited would put a GUI
+    // window on the caller's terminal and block it, which is not a better answer than the
+    // silent exit 0 this replaced — so the launcher says which fact makes it impossible.
+    //
+    // The committed manifest, and the other half of the branch is what makes this rule move
+    // when the package is repointed rather than quietly stop measuring.
+    const version = (JSON.parse(read("packaging/npm/manifest.json")) as { version: string }).version;
+    const dir = mkdtempSync(join(tmpdir(), "tervin-npx-daemon-"));
+    try {
+      const pkg = npmScratch(dir, () => {});
+      const home = join(dir, "home");
+
+      if (version !== "0.1.0") {
+        cachedBundle(home, version);
+        expect(
+          launch(dir, pkg, home, ["daemon", "start"]).stdout.trim(),
+          `packaging/npm/ now installs ${version} rather than the release that has no daemon ` +
+            `in it, so the refusal in bin/tervin.js is a branch nothing can reach and should ` +
+            `come out along with the paragraph about it in packaging/npm/README.md.`,
+        ).toBe("inner: daemon start");
+        return;
+      }
+
+      // No cached bundle, deliberately. The refusal is before the download, so this run has
+      // nothing to reach and must still answer — a launcher that fetches 13 MB and then
+      // refuses is honest and rude, which is the trade the checksum refusal beside it makes
+      // the same way.
+      mkdirSync(home);
+      const run = launch(dir, pkg, home, ["daemon", "start"]);
+
+      expect(
+        run.status,
+        `bin/tervin.js ran \`daemon start\` against ${version}, whose binary has no such ` +
+          `subcommand. What that opens is the workspace, on the caller's terminal, with ` +
+          `stdio inherited.`,
+      ).toBe(1);
+      expect(
+        run.stderr,
+        `the refusal does not name the version, so the reader debugs their own machine:` +
+          `\n\n${run.stderr}`,
+      ).toContain(version);
+      expect(
+        existsSync(join(home, "Library")),
+        `the launcher downloaded the bundle before refusing`,
+      ).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("no release page offers the npm route before the package is on the registry", () => {
+  /**
+   * README's own record that `npx tervin` does not work.
+   *
+   * The only place in this repository that fact can live: whether a name exists on a registry
+   * is not something a file here can observe, and `docs/MANUAL-TEST.md` §11 records the 404 as
+   * an observation on a date rather than as the state today. README is not itself held to the
+   * rule below — it is the file making the statement, and its route table answers the question
+   * per row rather than offering the command.
+   */
+  const NPM_UNPUBLISHED = /`npx tervin` does not work yet/i;
+
+  /**
+   * The release notes `.github/workflows/release.yml` writes, which is the page a downloader
+   * actually lands on.
+   *
+   * `docs-consistency.test.ts` already names this file as one of the three where routes are
+   * *offered*, and polices tap order and `cargo install` in it. The route this whole area
+   * agrees does not work was the one nothing there read.
+   */
+  const OFFERS_NPX = ".github/workflows/release.yml";
+
+  /** A line that hands over the command, as opposed to one that mentions the route. */
+  const HANDS_OVER_NPX = /^\s*npx\s+tervin\b/;
+
+  it("the_release_notes_offer_npx_tervin_exactly_while_the_readme_says_it_works", () => {
+    const unpublished = NPM_UNPUBLISHED.test(statusNotice(read));
+    const offers = commandFragments(OFFERS_NPX).filter((fragment) =>
+      HANDS_OVER_NPX.test(fragment.text),
+    );
+
+    if (unpublished) {
+      expect(
+        offers.map((fragment) => `${fragment.file}:${fragment.line}  ${fragment.text.trim()}`),
+        `README.md's status notice says the npm package is not published, and the release ` +
+          `notes hand out \`npx tervin\` anyway. The publish is step 4 of docs/HANDOFF.md ` +
+          `§ Publishing and is deliberately after the release, so for the whole of that gap ` +
+          `the page a downloader lands on offers a command that ends at ` +
+          `\`404 Not Found - GET https://registry.npmjs.org/tervin\` — a route that looks ` +
+          `like it succeeded, which is the failure this area is named after.`,
+      ).toEqual([]);
+      return;
+    }
+
+    expect(
+      offers.length,
+      `README.md's status notice no longer says the npm package is unpublished, so the ` +
+        `release notes should offer \`npx tervin\` again. A route that starts working and ` +
+        `stays out of the release page is the same gap the other way round.`,
+    ).toBeGreaterThan(0);
   });
 });
 
@@ -598,11 +2655,288 @@ describe("the rules catch the contradiction coming back", () => {
     expect(npmInvocations(`${text}\nnpm install`)).toEqual(["npm install"]);
   });
 
+  it("an_npm_ci_pasted_back_into_a_formula_is_caught_and_told_which_lockfile_is_missing", () => {
+    // The exact two lines both formulae carried, and the exact two the older rule reads
+    // straight past: `COMMANDS` lists no Ruby file, and `npm[ \t]+ci` cannot match arguments
+    // that are quoted separately. Restoring either one has to fail.
+    const restored = [
+      '    system "npm", "ci"',
+      '    system "npx", "tauri", "build", "--bundles", "app"',
+    ];
+    for (const step of restored) {
+      // The older rule's pattern on the same line, to show it is not a second opinion:
+      // it reads the arguments as separate quoted strings and finds no command at all.
+      expect(npmInvocations(step)).toEqual([]);
+    }
+    for (const file of FORMULAE) {
+      const ruby = read(file);
+      expect(npmBuildSteps(ruby)).toEqual([]);
+      for (const step of restored) {
+        expect(npmBuildSteps(`${ruby}\n${step}`)).toEqual([step.trim()]);
+      }
+    }
+    // And the replacement is not caught, which is the half a `\bnpm\b` written without the
+    // boundary would get wrong in the direction nobody notices.
+    expect(npmBuildSteps('    system "pnpm", "install", "--frozen-lockfile"')).toEqual([]);
+
+    const offence = { file: "Formula/tervin.rb", line: 25, text: 'system "npm", "ci"' };
+    expect(npmInFormulaMessage([offence], "pnpm")).toContain("package-lock.json");
+  });
+
+  it("an_install_put_back_above_the_tap_is_caught_in_a_span_and_inside_a_block", () => {
+    // The exact shape README.md carried: the install offered in a sentence under the
+    // Installing heading, the tap correct and thirty lines below it. The line number matters
+    // as much as the catch — a reader sent to the block that is already right learns nothing.
+    const asItWas = [
+      "Or `brew install --formula tervin`. `npx tervin` is written and reviewable but the",
+      "package is not on the registry yet.",
+      "",
+      "```sh",
+      "brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin",
+      "brew install --formula tervin",
+      "```",
+    ].join("\n");
+    expect(installsBeforeTheTap(fragmentsOf(asItWas, true, "README.md"))).toEqual([
+      { file: "README.md", line: 1, text: "brew install --formula tervin" },
+    ]);
+
+    // And inside one block, which is why the rule is positional rather than an exemption for
+    // anything sharing a fence with a tap.
+    const upsideDown = [
+      "```sh",
+      "brew install --cask tervin",
+      "brew tap quintinbotes/tervin",
+      "```",
+    ].join("\n");
+    expect(installsBeforeTheTap(fragmentsOf(upsideDown, true, "README.md"))).toEqual([
+      { file: "README.md", line: 2, text: "brew install --cask tervin" },
+    ]);
+
+    // The fixed shape, with the table rows that follow it further down the page: an install
+    // named after the tap has been met is not an offence, or the route could be written once
+    // and never mentioned again.
+    const asItShouldBe = [
+      "```sh",
+      "brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin",
+      "brew install --formula tervin",
+      "```",
+      "",
+      "| `brew install --cask tervin` | Yes, once | Homebrew quarantines cask downloads. |",
+    ].join("\n");
+    expect(installsBeforeTheTap(fragmentsOf(asItShouldBe, true, "README.md"))).toEqual([]);
+
+    // A block quoting the failure is not the failure. `SHELL_FENCES` is what keeps the
+    // transcript out, and it is the kind of thing this spec's own writing-up would add.
+    const quoted = [
+      "```text",
+      "$ brew install --formula tervin",
+      "Error: No available formula with the name \"tervin\"",
+      "```",
+    ].join("\n");
+    expect(fragmentsOf(quoted, true, "README.md")).toEqual([]);
+
+    // `brew install gh`, which setup-distribution.sh tells you to run and which taps nothing.
+    const unrelated = "brew install gh && gh auth login";
+    expect(installsBeforeTheTap(fragmentsOf(unrelated, false, "setup-distribution.sh"))).toEqual(
+      [],
+    );
+
+    const offence = { file: "README.md", line: 486, text: "brew install --formula tervin" };
+    expect(tapOrderMessage([offence])).toContain(
+      "brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin",
+    );
+  });
+
+  it("a_cargo_install_row_put_back_in_the_table_is_caught_and_told_which_two_facts_moved", () => {
+    // The exact row README carried, ellipsis and all — the form that names neither a URL
+    // nor a package, and which any pattern keyed on the word `tervin` reads straight past.
+    const asItWas = [
+      "| Route | Gatekeeper prompt? | Notes |",
+      "| --- | --- | --- |",
+      "| Build from source | **No** | Same reason. |",
+      "| `cargo install --git …` | **No** | Same reason. |",
+    ].join("\n");
+    expect(cargoInstallOffersIn(asItWas, true, "README.md")).toEqual([
+      { file: "README.md", line: 4, text: "| `cargo install --git …` | **No** | Same reason. |" },
+    ]);
+
+    // And in a fence, which is how somebody helpfully "fixes" the ellipsis by writing the
+    // command out. Naming the package is not what was wrong with it.
+    const spelled = [
+      "```sh",
+      "cargo install --git https://github.com/QuintinBotes/tervin tervin-app",
+      "```",
+    ].join("\n");
+    expect(cargoInstallOffersIn(spelled, true, "README.md")).toHaveLength(1);
+
+    // docs/TESTING.md's supply-chain line, which installs an auditor from crates.io. It is
+    // the false positive a blanket `cargo install` rule would produce, and it is not this
+    // route: no `--git`, no tervin.
+    expect(
+      CARGO_INSTALL_TERVIN.test("cargo install --locked cargo-audit cargo-deny   # once"),
+    ).toBe(false);
+
+    // Prose is left alone on purpose: README's build section explains why a cargo-built
+    // binary is not a way to run Tervin, and it cannot do that without writing the command.
+    const explaining = "`cargo install --git` is not among them, because `ui-dist/` is generated.";
+    expect(routeOffers(explaining, true, "README.md")).toEqual([]);
+
+    const offence = { file: "README.md", line: 553, text: "| `cargo install --git …` |" };
+    const message = cargoInstallMessage([offence]);
+    expect(message).toContain("ui-dist");
+    expect(message).toContain("custom-protocol");
+  });
+
+  it("a_route_that_starts_shipping_a_tervin_shim_is_caught_before_the_sentence_outlives_it", () => {
+    // Four files now say the command is inside the bundle on every route but one. That
+    // sentence is true only while exactly one route ships a shim, so each way it could stop
+    // being true has to fail — and the `ln -s` install.sh *prints* must not be read as one it
+    // runs, which is the only reason `splitShellText` tells the two halves apart at all.
+    expect(binaryStanzas(read("Casks/tervin.rb"))).toEqual([]);
+    expect(
+      binaryStanzas('  app "Tervin.app"\n  binary "#{appdir}/Tervin.app/Contents/MacOS/tervin"'),
+    ).toEqual(['binary "#{appdir}/Tervin.app/Contents/MacOS/tervin"']);
+    // A cask that discusses the stanza in a comment has not grown one.
+    expect(binaryStanzas('  # binary "…" — deliberately not declared')).toEqual([]);
+
+    const installer = splitShell("packaging/install.sh");
+    expect(installer.executed.filter((line) => MAKES_A_SYMLINK.test(line))).toEqual([]);
+    expect(installer.printed.filter((line) => MAKES_A_SYMLINK.test(line))).toHaveLength(1);
+
+    // The same script with the symlink actually made, anchored on the line that moves the
+    // bundle — so a rewrite that removed that line fails here rather than turning the control
+    // into a no-op.
+    const anchor = 'mv "$TMP/$APP" "$DEST/$APP"';
+    const withARealSymlink = read("packaging/install.sh").replace(
+      anchor,
+      `${anchor}\nln -s "$DEST/$APP/${IN_BUNDLE_CLI}" /usr/local/bin/tervin`,
+    );
+    expect(
+      splitShellText(withARealSymlink, "packaging/install.sh").executed.filter((line) =>
+        MAKES_A_SYMLINK.test(line),
+      ),
+    ).toHaveLength(1);
+
+    // And a mention in a comment is not an answer, in either language. This is the way the
+    // rule would be satisfied without a reader ever being told anything.
+    expect(visibleTextOf(`// ${IN_BUNDLE_CLI} is where it lives\nmain();`, "bin/x.js")).not.toContain(
+      IN_BUNDLE_CLI,
+    );
+    expect(visibleTextOf(`# it is at ${IN_BUNDLE_CLI}\nsay "installed"`, "x.sh")).not.toContain(
+      IN_BUNDLE_CLI,
+    );
+    // A `//` inside a string is not a comment: half these messages carry a URL.
+    expect(visibleTextOf('  "see https://example.invalid/x",', "bin/x.js")).toContain(
+      "https://example.invalid/x",
+    );
+  });
+
+  it("a_version_bumped_in_one_file_and_not_the_rest_is_caught_and_told_which_stayed", () => {
+    // One at a time, because that is how it happens: each of these is edited by a different
+    // step of preparing a release — the crate version, the bundle, the npm package, the
+    // manifest the launcher downloads by — and the tree looks deliberate after any one of them.
+    const current = workspaceVersion(read);
+    const files = [
+      "Cargo.toml",
+      "crates/tervin-app/tauri.conf.json",
+      "packaging/npm/package.json",
+      "packaging/npm/manifest.json",
+    ];
+    for (const bumped of files) {
+      const scratch: Reader = (file) =>
+        file === bumped ? read(file).split(current).join("9.9.9") : read(file);
+      const sites = versionSites(scratch);
+      expect(
+        [...new Set(sites.map((site) => site.version))],
+        `${bumped} bumped on its own left the rule green`,
+      ).toHaveLength(2);
+
+      // The message has to send the reader to the files that did *not* move, or the next
+      // bump is the second half of the same release.
+      const message = versionsDisagreeMessage(sites);
+      for (const stale of files.filter((file) => file !== bumped)) {
+        expect(message).toContain(stale);
+      }
+    }
+
+    // And inside one file, which is the case a rule with one reading per file would pass.
+    // `packaging/npm/manifest.json` carries the version four times: the field, the tag it
+    // downloads from, and the asset name for each architecture.
+    const partial: Reader = (file) =>
+      file === "packaging/npm/manifest.json"
+        ? read(file).replace(/"version": "[^"]+"/, '"version": "9.9.9"')
+        : read(file);
+    expect([...new Set(versionSites(partial).map((site) => site.version))]).toHaveLength(2);
+
+    // An artifact renamed out of the shape the release workflow uploads is not a stale
+    // version, and saying "they agree" about a filename nobody publishes would be worse than
+    // the disagreement. It throws, and names the shape.
+    const renamed: Reader = (file) =>
+      file === "packaging/npm/manifest.json"
+        ? read(file).replace(/Tervin-[^"]*\.tar\.gz/g, "tervin.tar.gz")
+        : read(file);
+    expect(() => versionSites(renamed)).toThrow(/macos-universal/);
+  });
+
   it("npx_tervin_is_left_alone_because_it_is_an_install_route_and_not_a_toolchain_call", () => {
     // The rule has to tell the README's own route table from a developer command. `npx
     // tervin` is what a reader may one day be told to run; `npx vitest` is what this
     // repository stopped telling them.
     expect(npmInvocations("npx tervin --install")).toEqual([]);
     expect(npmInvocations("npx vitest run")).toEqual(["npx vitest"]);
+  });
+
+  it("the_sentence_about_what_a_route_delivers_is_caught_when_it_goes_before_the_release_does", () => {
+    // The line, not the paragraph: what a tidy-up deletes is the claim, and the sentences
+    // under it read as a note about Homebrew afterwards. Read through the same helpers the
+    // rule runs, so a rewritten `statusNotice` or `DELIVERS` is exercised here too.
+    const tidied: Reader = (file) =>
+      file !== "README.md"
+        ? read(file)
+        : read("README.md")
+            .split("\n")
+            .filter((line) => !DELIVERS.test(line.replace(/^\s*(?:>\s?)+/, "")))
+            .join("\n");
+
+    expect(
+      routesAreBehind(read).length,
+      "nothing is behind this tree, so this control is proving nothing",
+    ).toBeGreaterThan(0);
+    expect(DELIVERS.exec(statusNotice(read))).not.toBeNull();
+    expect(DELIVERS.exec(statusNotice(tidied))).toBeNull();
+
+    // And the reader is told which fact holds the paragraph there, not merely that it is
+    // required — the version half and the changelog half are fixed by different edits.
+    const told = staleRouteSentenceMissing(routesAreBehind(read), releasedVersion());
+    expect(told).toContain("## Unreleased");
+    expect(told).toContain(BUILD_SECTION);
+  });
+
+  it("a_release_that_carries_this_work_makes_the_same_sentence_the_failure", () => {
+    // The tree as it stands after the release this paragraph is waiting for: the version
+    // bumped, the changelog's pending section renamed to the version that shipped it, and
+    // the cask rewritten by .github/workflows/release.yml from the tag.
+    const shipped = "0.2.0";
+    const released: Reader = (file) => {
+      if (file === "Casks/tervin.rb") {
+        return read(file).replace(/^(\s*version\s+)"[^"]+"/m, `$1"${shipped}"`);
+      }
+      if (file === "Cargo.toml") {
+        return read(file).replace(/^version = "[^"]+"/m, `version = "${shipped}"`);
+      }
+      if (file === "CHANGELOG.md") return read(file).replace("\n## Unreleased", `\n## ${shipped}`);
+      return read(file);
+    };
+    expect(releasedVersion(released)).toBe(shipped);
+    expect(routesAreBehind(released)).toEqual([]);
+    // README is untouched, so the paragraph is still there and is now describing nothing.
+    expect(DELIVERS.exec(statusNotice(released))).not.toBeNull();
+
+    // Half a release is still behind, which is the reason two facts are read rather than
+    // one: between the version bump and the tag, the cask still installs the old artefact
+    // and the changelog has already been rolled over.
+    const midway: Reader = (file) => (file === "Casks/tervin.rb" ? read(file) : released(file));
+    expect(routesAreBehind(midway)).toHaveLength(1);
+    expect(routesAreBehind(midway)[0]).toContain("release is being prepared");
   });
 });

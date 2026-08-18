@@ -517,6 +517,179 @@ downloaded one does not.
   than described**, and the status banner no longer says nothing has been tagged: v0.1.0 is
   tagged, and its checksum manifest and Homebrew cask and formula went with it.
 
+### Every install route was run, and `MANUAL-TEST.md` records what each delivered
+
+- **Every route the README offers now has a row saying what version arrived**, in
+  `docs/MANUAL-TEST.md` §11. Not a checkbox: each row is what somebody observed when they
+  ran the route against the real v0.1.0 release, and what they could not observe from a
+  machine that has already run Tervin. **Every route that installs rather than builds
+  delivers 0.1.0** — the mechanism the README describes is accurate and what arrives is
+  the first public build.
+- **`npx tervin` delivers nothing at all**, and that is now written down with the evidence:
+  it ends at a 404, which is the state the README already claims.
+- **`cargo install --git …` is gone from the route table**, because there is no way to run
+  it that produces a working application. The frontend is built by Vite into `ui-dist/`,
+  which `.gitignore` lists and `git ls-files` does not, so a tree cargo clones has no window
+  in it: with default features Tauri compiles in its development shape and the binary opens
+  on `http://localhost:5173`, and with `custom-protocol` on the build panics on the
+  `frontendDist` directory that is not there — a feature this workspace only reaches through
+  `e2e`, which also links the WebDriver plugin a release must not ship. The daemon was the
+  suspect and is innocent: there is one `[[bin]]` and `tervin --tervin-daemon` is it.
+  "Building it yourself" now says why a cargo-built binary is not a way to run Tervin, and a
+  rule in `ui/src/design/docs-consistency.test.ts` fails if the row returns while `ui-dist`
+  is untracked, naming both facts that would have to change first.
+- **`brew install --formula tervin` had never built, and the reason is repaired.** The formula's first
+  command was `npm ci`, and no tree this project has ever tagged carries a
+  `package-lock.json` — `pnpm-lock.yaml` is the lockfile it ships — so npm exited `EUSAGE`
+  before compiling anything, in the tap as well as in the template. Both now run `pnpm
+  install --frozen-lockfile` and `pnpm exec tauri build --bundles app`, which is what
+  `ci.yml` and `release.yml` already ran, and `depends_on "pnpm" => :build` sits beside
+  `node` because Homebrew's pnpm formula does not pull node in. Run by hand against the
+  extracted v0.1.0 tarball from a home directory that had never seen pnpm, both steps
+  finish and produce `Tervin.app` at the path the next line installs from. A rule in
+  `ui/src/design/docs-consistency.test.ts` now reads both formulae and names the missing
+  lockfile if npm comes back; the older npm-versus-pnpm rules could not see this one,
+  because they read no Ruby and because `system "npm", "ci"` never spells `npm ci`.
+- **The tap is offered before the install that needs it.** README's Installing section
+  answered `brew install --formula tervin` thirty lines above the `brew tap` that makes the
+  name resolve, which is how the owner's Homebrew install failed on "No available formula
+  with the name". That sentence is now a two-line block giving the tap and the install in
+  the order they have to be run, and a rule in `ui/src/design/docs-consistency.test.ts`
+  reads the shell blocks and code spans of the README, the release notes `release.yml`
+  writes and the checklist `setup-distribution.sh` prints — in document order — and fails on
+  an install a reader meets first. Both commands were correct before; their order is the one
+  thing about them no grep for either can see.
+- **The cask and the formula do point at the files they claim.** Both checksums were
+  verified by downloading the artefact — the DMG against `Casks/tervin.rb`, the source
+  tarball against `Formula/tervin.rb` — and the release's `SHA256SUMS.txt` covers the first
+  and not the second. A test now holds §11's recorded digests against those two files, so a
+  release makes the evidence fail rather than quietly age.
+- **The daemon cannot go missing from an install**, which was the failure this check was
+  written to catch. `tervin --tervin-daemon` is the app's own binary reached through
+  `current_exe()`, so there is no second executable to ship beside it; the released 0.1.0
+  bundle contains one file in `Contents/MacOS/` and not one occurrence of the word, because
+  the daemon did not exist yet.
+- **The one route that puts `tervin` on `PATH` put a launcher there, not the CLI.** The
+  formula's shim was `exec open -a … --args "$@"`, and `open` returns as soon as macOS has
+  started the process — so `tervin daemon status` through it printed nothing and exited 0,
+  and `tervin daemon start` reported nothing about whether a daemon began. It now execs
+  `Tervin.app/Contents/MacOS/tervin` when the first word is `daemon` and opens the app for
+  everything else, which is the split `main` already makes before any window exists. The
+  test extracts the shipped heredoc, resolves it against a temporary bundle whose executable
+  echoes its arguments, and runs it with a real `sh`; against the old body it reports
+  `open: -a … --args daemon status`, which is the defect as it shipped.
+- **Five of the six routes leave you without `tervin`, and each of them now says so.** The
+  documentation spells the command bare — `tervin daemon start` — and only the Homebrew
+  formula writes a `bin/tervin`. A cask declares no `binary` stanza, the `curl` installer
+  moves a bundle and makes no symlink, and the npm launcher hands unknown arguments to
+  `open --args` and returns, so `npx tervin daemon start` reports nothing about what it did.
+  Nothing here starts writing to `/usr/local/bin` or to an rc file to fix that — Tervin does
+  not edit files a user owns — so the fix is to say it where the person who took that route
+  is standing: the installer's closing message now names the in-bundle path it just created
+  and prints an `ln -s` it deliberately does not run, the README's route table answers the
+  question per route, and the npm package's README and `--help` say the same about its cached
+  bundle. A rule in `ui/src/design/docs-consistency.test.ts` reads the packaging rather than
+  the prose — the formula for its shim, the cask for a `binary` stanza, the installer's
+  executed lines for a symlink it only prints — and fails if a second route starts shipping
+  one, or if the sentence is deleted while none does.
+- **The daemon subcommand does not exist on any version a route installs, and every route
+  that spells it now says so.** `tervin daemon start` is in the README, in `CLAUDE.md` and in
+  `docs/TESTING.md`, and the shim added above reaches the binary that would answer it — but
+  v0.1.0 predates the daemon, its `Contents/MacOS/tervin` does not contain the word, and
+  `main` there falls through to opening the workspace for any argument it does not recognise.
+  So the sentence was true of this tree and false of every artefact anybody can download:
+  paste the path, get a window on your terminal and no daemon. README says it where it first
+  spells the command and again under the in-bundle path; `packaging/install.sh` prints it only
+  when the version it fetched is `0.1.0`; and `packaging/npm/bin/tervin.js` refuses the
+  subcommand rather than running a binary that would open a window with stdio inherited. Each
+  is one version's name rather than a comparison, because 0.1.0 is the only release there is.
+- **`npx tervin daemon …` runs the command instead of reporting a launch.** The launcher had
+  the defect the formula's shim was just rewritten to remove: every unrecognised argument went
+  to `open -a … --args`, so the caller saw no output and an exit status about the launch — and
+  `open -a` against an already-running Tervin activates that process and drops the arguments
+  entirely, so `npx tervin daemon start` did nothing and reported success. It now runs
+  `Contents/MacOS/tervin` for a first word of `daemon` and exits with that command's status,
+  driven in a test against a cached bundle whose executable echoes its arguments and exits 7.
+- **The installer's closing message names a directory the reader can write to.** It printed an
+  `ln -s` into `/usr/local/bin`, which is `root`-owned on any Mac that has never installed
+  Intel Homebrew — `Permission denied`, three paragraphs after the script's own header
+  promises it never uses `sudo`. It now prints `mkdir -p ~/.local/bin` and a link into that,
+  and says `~/.local/bin` is on `PATH` in some shells and not others. Still printed, never run.
+- **A hand publish can no longer point `npx tervin` at a release this tree has moved past.**
+  Filling `packaging/npm/manifest.json` in with the released digest was right and removed the
+  only mechanical obstacle to publishing 0.1.0: `check-manifest.js` passed, `npm publish
+  --dry-run` passed, and the order that stops the hazard existed only in `docs/HANDOFF.md`.
+  The guard now reads `CHANGELOG.md` as well as the two files beside it and refuses while this
+  tree still files work no release carries — the same signal `docs-consistency.test.ts`
+  already computed, moved to where `npm publish` actually passes.
+- **The release notes stop offering a route that 404s.** The page a downloader lands on
+  offered `npx tervin` with no caveat, and the publish is deliberately the step *after* the
+  release, so for the whole of that gap the command ended at
+  `404 Not Found - GET https://registry.npmjs.org/tervin`. The same block claimed the npm
+  package verifies its download against `SHA256SUMS.txt`, which is false by design — its
+  checksums travel inside the published tarball, because fetching them from the same host as
+  the artefact would verify nothing. A rule now ties the offer to README's own record of
+  whether the package is published, in both directions.
+- **Two rules were reading the generated copy of a file contributors are told not to edit.**
+  `Formula/tervin.rb` says "change `packaging/homebrew/tervin-formula.rb`" in its first line,
+  and the test that executes the shim read only the generated one — so a revert in the template
+  stayed green until the next tag regenerated it. The shim is now run out of both, and the
+  cask's `binary` stanza is read out of both cask files for the same reason.
+- **A digest is checked against the artefact it was taken over, not against the page.** The
+  rule holding `packaging/npm/manifest.json` to `docs/MANUAL-TEST.md` accepted any 64-hex
+  string appearing anywhere in that file, and §11 lists three of them three lines apart — so
+  pasting the DMG's digest into the npm manifest passed every guard on the path and produced a
+  package that dies on every install, in a version npm will not let anybody unpublish cleanly.
+  §11 now records each digest in a table beside the file it belongs to, and the rule looks the
+  artefact up by name.
+- **The next release's version is one number, and two scripts refuse to build a release
+  where it is not.** It is written by hand in `Cargo.toml`, `crates/tervin-app/tauri.conf.json`
+  and `packaging/npm/`'s two files — the manifest four times, since its `baseUrl` is the tag
+  the launcher downloads from and each artifact carries the version in its filename — and any
+  one of them can go stale while the tree looks deliberate. The pair that costs the most is
+  silent: the `.dmg` is named from `tauri.conf.json` and the release numbered from
+  `Cargo.toml`, so a bump that moves one would publish `Tervin_0.1.0_universal.dmg` inside a
+  v0.2.0 release with nothing red, because the cask's version and its asset name are both
+  written from the artefact. `.github/workflows/release.yml`'s Version step and
+  `packaging/release.sh` now refuse that pair before building, on a `workflow_dispatch` run
+  as well as on a tag, and a rule in `ui/src/design/docs-consistency.test.ts` holds all seven
+  readings to one number. Neither refusal is transcribed into the test: the step's `run:`
+  block and the script's guard are lifted out of the files themselves and run by a real
+  `bash` against scratch trees whose two versions disagree. The `sed` that generates the
+  Homebrew tap is run the same way against the real templates, because the workflow greps the
+  generated cask for its version afterwards and never reads the generated formula's URL.
+- **A publish by hand would have shipped `"sha256": "REPLACE_ME"`.** The `npm` job in
+  `.github/workflows/release.yml` fills that field in from the build, so the placeholder was
+  invisible on the published path — and the first publish cannot take that path, because npm
+  will not accept a trusted publisher for a package that does not exist yet. `bin/tervin.js`
+  read the placeholder as "published without a checksum", said so, and installed anyway,
+  while `README.md` and the package's own README both told the caller the checksum travels
+  inside the package. `packaging/npm/manifest.json` now carries the released v0.1.0 tarball's
+  digest, read from that release's `SHA256SUMS.txt` and recomputed over the downloaded file;
+  `packaging/npm/check-manifest.js` runs as `prepublishOnly` and refuses a publish whose
+  digest, version, download tag or artifact name has not moved with the release; and the
+  launcher now refuses rather than fetching 13 MB it cannot verify. `npm publish --dry-run`
+  fails on the tree as it stood, naming both architectures' fields, and succeeds on this one
+  with four files in the tarball and the guard not among them. Nothing was published:
+  `docs/HANDOFF.md` § Publishing is that sequence written down for the owner to run.
+- **The README says what an install route hands you, and a rule is what will delete that
+  sentence.** Every route in the table but "Build from source" fetches or compiles v0.1.0:
+  the `curl` installer and the cask download that release's artefacts, and the formula
+  compiles that tag's own source. So each of them works exactly as the README describes it
+  and delivers a build older than most of the file describing it — the mechanism was never
+  the thing that was wrong. The status notice now says that and points at "Building it
+  yourself", and the route table gained a `Delivers` column answering it per row, including
+  the two rows where the answer is not a version. What keeps the paragraph there is not
+  somebody remembering it: `ui/src/design/docs-consistency.test.ts` reads the version in
+  `Casks/tervin.rb`, which only a release rewrites, against the one `Cargo.toml` is
+  building, and the entries still filed under `## Unreleased` here. While either says the
+  routes are behind, deleting the paragraph fails the build; once both agree, keeping it
+  fails the build, and the failure says so in the direction it fired. The `Delivers` column
+  is not an expiring claim and stays.
+- **No box in §11 was ticked, and none can be.** Every row still ends short of a window
+  opening on a machine that has never run Tervin, and the table says so per route rather
+  than once at the top.
+
 ### The webview asks the OS for less, and secrets stop arriving by accident
 
 - **The path grant is gone from the capability surface.** Any frontend path could ask the

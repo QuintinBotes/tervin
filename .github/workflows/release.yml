@@ -69,6 +69,19 @@ jobs:
         # whose artefacts disagree with its tag is worse than no release.
         run: |
           CARGO_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+
+          # The bundle takes its filename and its CFBundleShortVersionString from
+          # tauri.conf.json, not from Cargo.toml, and every later check in this workflow
+          # reads the artefact — so a Cargo.toml bumped without it publishes
+          # Tervin_<old>_universal.dmg inside a <new> release and the cask records the
+          # stale name as fact, with nothing red. Checked before the tag is, because it is
+          # wrong on a workflow_dispatch build too, where there is no tag to catch it.
+          TAURI_VERSION="$(node -p 'require("./crates/tervin-app/tauri.conf.json").version')"
+          if [ "$TAURI_VERSION" != "$CARGO_VERSION" ]; then
+            echo "::error::crates/tervin-app/tauri.conf.json says ${TAURI_VERSION} and Cargo.toml says ${CARGO_VERSION}; the .dmg is named from the first and the release is versioned from the second"
+            exit 1
+          fi
+
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             VERSION="${GITHUB_REF_NAME#v}"
             if [ "$VERSION" != "$CARGO_VERSION" ]; then
@@ -228,21 +241,22 @@ jobs:
             curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/packaging/install.sh | sh
             ```
 
-            Or, if you have Node:
+            The npm route is not offered here. `packaging/npm/` is written and reviewable,
+            and the package is published after this release rather than with it — a page
+            offering `npx tervin` before that lands sends a reader to a 404 that looks
+            like a route. The project README says which routes work as of today.
 
-            ```sh
-            npx tervin
-            ```
-
-            **No Gatekeeper prompt on either route.** macOS applies quarantine in the
-            *downloading application*, and neither `curl` nor Node sets it. The `.dmg`
-            below **is** quarantined if you download it in a browser, and needs approving
-            in System Settings, which is why it is the least recommended option.
+            **No Gatekeeper prompt.** macOS applies quarantine in the *downloading
+            application*, and `curl` does not set it. The `.dmg` below **is** quarantined
+            if you download it in a browser, and needs approving in System Settings, which
+            is why it is the least recommended option.
 
             Tervin is not signed with an Apple Developer ID and will not be, so the
-            checksum is the only thing vouching for a binary. The installer script and the
-            npm package both verify it against `SHA256SUMS.txt` and refuse to install
-            without it.
+            checksum is the only thing vouching for a binary. The installer script fetches
+            `SHA256SUMS.txt` from this release and refuses to install without it. The npm
+            package does not: its checksums travel inside the published tarball, because
+            fetching them from the same host as the artefact would verify nothing, and npm
+            is the channel being trusted there instead.
 
             Building from source is also unquarantined:
 

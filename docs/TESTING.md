@@ -391,6 +391,29 @@ This is not a mocked suite, which is why it is worth running:
   changes. **What none of it reads is prose for meaning.** A section that has become
   misleading while keeping its numbers, its citations and its headings passes here, and
   the only thing that catches it is somebody reading the document.
+- **The version the next release will carry, in the seven places that carry it, and the
+  two scripts that would build it** (`ui/src/design/docs-consistency.test.ts`). The
+  release that *happened* is anchored on `Casks/tervin.rb`, which CI writes; the release
+  that has not happened yet is written by hand in `Cargo.toml`,
+  `crates/tervin-app/tauri.conf.json`, `packaging/npm/package.json` and
+  `packaging/npm/manifest.json` — the last of them four times, since its `baseUrl` is the
+  tag the launcher downloads from and each artifact's `file` carries the version in its
+  name. Any one of them can go stale while the tree looks deliberate, and the pair that
+  costs the most is silent: the `.dmg` is named from `tauri.conf.json` and the release is
+  numbered from `Cargo.toml`, so a bump that moves one publishes
+  `Tervin_0.1.0_universal.dmg` inside a v0.2.0 release with every check downstream green,
+  because the cask's version and its asset name are both written *from the artefact*.
+  Both release paths now refuse that pair before building, and **neither refusal is
+  transcribed into the test**: the Version step's `run:` block is lifted out of
+  `.github/workflows/release.yml` and `packaging/release.sh`'s guard out of the script,
+  and each is run by a real `bash` against scratch trees whose two files disagree. The
+  `sed` that generates the Homebrew tap is run the same way, against the real templates
+  with a version of `9.9.9`, because the workflow greps the generated cask for its
+  version afterwards and never reads the generated formula's URL — a template reformatted
+  out of `  version "…"` or out of `v0.1.0.tar.gz` would otherwise go on generating a tap
+  that installs the previous release. **What none of this reads is a tag**, for the reason
+  the rules above it do not: `actions/checkout` fetches none, so a guard built on one
+  would be green in CI for a reason unrelated to the truth.
 
 ### The application itself, mounted in jsdom
 
