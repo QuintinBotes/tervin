@@ -143,7 +143,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Four, and the shortness is the point. Two of them are the ones spec 19.5's survey
+/// Five, and the shortness is the point. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -151,6 +151,12 @@ struct Site {
 /// a discovery row can be named after what replied rather than after the port. It is a
 /// separate entry rather than a footnote on the row above because this list is keyed on
 /// file and construct, and because what it sends and what it withholds are its own.
+/// The fifth is the update check of spec 30.1, and it is the one deliberate reach past
+/// this machine's own neighbourhood: every other destination here is an address the
+/// user configured or a host from their own `~/.ssh/config`, where `api.github.com` is
+/// Tervin's choice — which is exactly why it is the one site behind a stored consent,
+/// off until given, with `tests/update_check.rs` counting connections to prove the off
+/// state opens none.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/mod.rs",
@@ -208,6 +214,20 @@ const OUTBOUND: &[Site] = &[
                   is the whole of the exception to the promise, it is a constant rather \
                   than anything read from this machine, and `SECURITY.md` states it where \
                   the promise about environment variables is made.",
+    },
+    Site {
+        path: "crates/tervin-app/src/update.rs",
+        constructs: &["reqwest"],
+        reaches: "api.github.com, this repository's releases route, and only once the \
+                  user has turned the check on: the stored consent is read before any \
+                  client is built, so the off state — which is the shipped state — \
+                  opens no socket at all. reqwest's default proxy behaviour applies \
+                  here as it does to the model endpoint above.",
+        carries: "a bare `GET` with no body. The one header beyond reqwest's defaults \
+                  is a User-Agent naming Tervin and its version, which GitHub requires \
+                  of an API caller. The reply becomes a sentence naming both versions \
+                  and the upgrade command; nothing is downloaded, on this path or any \
+                  other.",
     },
 ];
 

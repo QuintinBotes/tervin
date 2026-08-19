@@ -4397,10 +4397,136 @@ it survives the release that catches them up.
 | --- | --- | --- | --- |
 | `curl … install.sh \| sh` | **0.1.0** | `sh packaging/install.sh --version 0.1.0 --prefix <tmp>` ran the real installer against the real release: it fetched `Tervin-0.1.0-macos-universal.tar.gz`, fetched `SHA256SUMS.txt` and matched `21a2871…`, so the checksum path was exercised rather than described. `CFBundleShortVersionString` and `CFBundleVersion` are both `0.1.0`; `lipo -archs` reports `x86_64 arm64`; `xattr -l` reports `com.apple.provenance` and nothing else, which is the claim the README and `install.sh` both make; `codesign -dv` reports adhoc, linker-signed, no team identifier. | The window opening. Needs a macOS account that has never run Tervin — launching a 0.1.0 bundle from here would write into *this* machine's `~/Library/Application Support/tervin`, and a first-run check against a directory that already exists answers nothing. |
 | `npx tervin` | **nothing arrives** | `npx --yes tervin --version`, with the npm cache redirected into the temp prefix, ends at `404 Not Found - GET https://registry.npmjs.org/tervin`. `npm view tervin` gives the same 404, so the name is unclaimed and the package is unpublished. What a publish *would* have shipped was then run rather than read. On the tree as it stood, `npm publish --dry-run` succeeded and packed `"sha256": "REPLACE_ME"` for both architectures — the field `.github/workflows/release.yml` fills in at publish time and a hand publish does not — which `bin/tervin.js` treated as "published without a checksum" and installed past. With `packaging/npm/check-manifest.js` wired as `prepublishOnly` the same command refuses and names both fields; with the real digest in place it succeeded and packed four files — `README.md`, `bin/tervin.js`, `manifest.json`, `package.json` — and not the guard. **That last part no longer holds, and deliberately.** Filling the digest in removed the only mechanical obstacle to publishing `0.1.0`, so the guard now also refuses while `CHANGELOG.md` still files entries no release carries — this project's own statement that the tree has moved past the version in the manifest. Observed by running it: `cd packaging/npm && node ./check-manifest.js` exits 1, names that heading, counted 28 entries under it, and says v0.1.0 is a release this tree has already moved past. The number is what it was that day and is not what the guard turns on — it refuses while *any* entry sits under that heading, so a run today names a larger count and the same refusal. **Not re-run:** `npm publish --dry-run` since that change; what was run is the script the dry run invokes. The digest is the release's own and was taken twice: the release's own `SHA256SUMS.txt` and `shasum -a 256` over the 13,082,500-byte tarball both give `21a287103f9b1e0e836f2fe709321adf17392f67028a1b1687117f9749ffc107`, and `node bin/tervin.js --where` with `HOME` redirected into the temp prefix fetched that tarball, verified it against the committed manifest and extracted a `Tervin.app` reading `CFBundleShortVersionString` `0.1.0`. Nothing was published. | The publish, and therefore everything about the registry copy: whether npm accepts the name, what `npx tervin` fetches, and the version that starts. `--dry-run` packs the tarball the real command would send and stops there, so the route is 404 until the owner runs step 4 of `docs/HANDOFF.md` § Publishing. Also not observed, and unchanged by any of this — the window opening, for the reason the `curl` row gives. |
-| `brew install --formula tervin` | **0.1.0**, and it builds since 25.2 | The formula's `url` — the v0.1.0 source tarball — returns 200, and `shasum -a 256` on it is `837efbe…`, the literal in `Formula/tervin.rb`. Until 25.2 the formula's own first command failed immediately: `npm ci` exits `EUSAGE` because the tag's tree carries `pnpm-lock.yaml` and `Cargo.lock` and no `package-lock.json` (`git ls-tree -r v0.1.0`), so this route had never built for anybody. Both formulae now run `pnpm install --frozen-lockfile` and `pnpm exec tauri build --bundles app`, which is what `ci.yml` and `release.yml` already ran. Both were run by hand against the extracted tag, from an empty `HOME` with `PNPM_HOME` unset — a machine that has never installed pnpm: pnpm self-installed the `10.32.1` that `packageManager` pins, honoured the lockfile, finished in 50.9s, and the build then finished in 17m32s at `target/release/bundle/macos/Tervin.app` — the exact path the formula's next line installs from, with `Contents/MacOS/tervin` executable, which is what its `test do` block asserts, and `CFBundleShortVersionString` `0.1.0`. | `brew tap` and `brew install --formula`, which write into the Homebrew prefix and the Cellar. Needs a machine that can be left changed. What that adds over the steps run here is Homebrew's own build environment: its sandbox, and its `pnpm` formula, which is `11.21.0` today against a `packageManager` pinning `10.32.1`. Also not observed, and unchanged by 25.2 — the window opening, for the reason the `curl` row gives. |
+| `brew install --formula tervin` | **0.1.0**, and it builds since 25.2 | The formula's `url` — the v0.1.0 source tarball — returns 200, and `shasum -a 256` on it is `837efbe…`, the literal in `Formula/tervin.rb`. Until 25.2 the formula's own first command failed immediately: `npm ci` exits `EUSAGE` because the tag's tree carries `pnpm-lock.yaml` and `Cargo.lock` and no `package-lock.json` (`git ls-tree -r v0.1.0`), so this route had never built for anybody. Both formulae now run `pnpm install --frozen-lockfile` and `pnpm exec tauri build --bundles app`, which is what `ci.yml` and `release.yml` already ran. Both were run by hand against the extracted tag, from an empty `HOME` with `PNPM_HOME` unset — a machine that has never installed pnpm: pnpm self-installed the `10.32.1` that `packageManager` pins, honoured the lockfile, finished in 50.9s, and the build then finished in 17m32s at `target/release/bundle/macos/Tervin.app` — the exact path the formula's next line installs from, with `Contents/MacOS/tervin` executable, which is what its `test do` block asserts, and `CFBundleShortVersionString` `0.1.0`. | Run since, and no longer missing: *The formula route, run as a route* below records the 2026-08-19 `brew tap` and `brew install --formula`, Homebrew's sandbox and its pnpm `11.21.0` included — the pinned `10.32.1` won inside it too. Still not observed: the window opening on a machine that has never run Tervin, for the reason the `curl` row gives; the run below launched the binary against a scratch profile on this one. |
 | Build from source | **0.1.0**, because nothing has moved the version | `crates/tervin-app/tauri.conf.json`, `package.json` and `[workspace.package]` in `Cargo.toml` all still read `0.1.0`, so a bundle built from this tree today carries the same `CFBundleShortVersionString` as the release and none of the same code — a version cannot tell the two apart. `cargo build -p tervin-app --bin tervin` succeeds, and `tervin daemon status` answers from that binary. | `pnpm app:build`, and the window. That build is the release candidate and belongs to the release, not to this table. |
 | `brew install --cask tervin` | **0.1.0** | The cask's `url` returns 200, and `shasum -a 256` on the downloaded `Tervin_0.1.0_universal.dmg` is `11e296e…` — the literal in `Casks/tervin.rb` and the same digest the release's own `SHA256SUMS.txt` publishes. The cask points at the file it claims. `ruby -c` parses both cask and formula. | `brew tap` and `brew install --cask`, and the quarantine Homebrew applies itself. Both write into the Homebrew prefix and into `/Applications`. Needs a machine that can be left changed, and the Gatekeeper approval is a dialog a person has to see. |
 | `.dmg` from a browser | **0.1.0** | Mounted read-only (`hdiutil attach -nobrowse -readonly`) and detached: it contains `Tervin.app` and the `/Applications` symlink, `CFBundleShortVersionString` `0.1.0`, `CFBundleIdentifier` `dev.tervin.app`, `lipo -archs` `x86_64 arm64`. | `com.apple.quarantine`, and the unidentified-developer wall. `curl` does not set the attribute and the claim is about a browser, so this needs a browser download and a person to read the dialog. |
+
+### The formula route, run as a route, 2026-08-19
+
+Run on this machine — one that has run Tervin, which is why nothing in this section
+ticks a box above: there is no first-run observation in it. Homebrew 6.0.17, macOS
+26.6.1 (arm64). `HOMEBREW_NO_AUTO_UPDATE`, `HOMEBREW_NO_INSTALL_CLEANUP` and
+`HOMEBREW_NO_ENV_HINTS` were set throughout so the run would change no Homebrew state
+beyond what it had to; everything it did change is accounted for at the end.
+
+- **`brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin`** cloned the
+  real tap: *"Tapped 1 cask and 1 formula (278 files, 6.5MB)"*.
+
+- **`brew install --formula tervin` refused before reading the formula**, in a script
+  and on a real PTY alike, with no prompt in either: *"Error: Refusing to load formula
+  quintinbotes/tervin/tervin from untrusted tap quintinbotes/tervin."* Homebrew 6 gates
+  third-party taps behind `brew trust`, so the tap-and-install pair the documents
+  offered is no longer enough on a current Homebrew. Every offer of the route now
+  carries the trust line, and `ui/src/design/docs-consistency.test.ts` fails on one
+  that drops it.
+
+- **After `brew trust quintinbotes/tervin`, the public route still fails — and later,
+  and more expensively, than the hand run did.** Homebrew installed 25 formulae —
+  node 26.7.0, rust 1.97.1 and their closure, llvm 22.1.8 at 1.9GB installed among
+  them — and then stopped in the formula's own first command: `npm ci`, *"npm error
+  code EUSAGE … The `npm ci` command can only install with an existing
+  package-lock.json or npm-shrinkwrap.json with lockfileVersion >= 1"*. The tap serves
+  `Formula/tervin.rb` as `main` has it, and the pnpm repair recorded above sits on this
+  branch: until it lands on `main`, a user pays the full toolchain download and then
+  fails exactly where the extracted-tag run said they would.
+
+- **The repaired formula was then run through Homebrew itself rather than by hand**:
+  the same tap name pointed at this checkout, trusted, installed. Homebrew poured its
+  pnpm 11.21.0; pnpm read `packageManager`, self-installed the pinned 10.32.1 inside
+  `.brew_home` and re-executed — *"Lockfile is up to date, resolution step is
+  skipped"*, *"Done in 2m 4.7s using pnpm v10.32.1"* — and the formula finished with
+  Homebrew's own summary, *"/opt/homebrew/Cellar/tervin/0.1.0: 10 files, 13.4MB, built
+  in 7 minutes"*, exit 0. The question the row above left open is answered: Homebrew's
+  sandbox changes nothing, and the pinned pnpm wins inside it too.
+
+- **What landed, read back from the prefix.** `brew list --versions tervin` answers
+  `tervin 0.1.0`; `command -v tervin` resolves to `/opt/homebrew/bin/tervin`; the shim
+  on disk is the two-branch body the formula writes, `daemon` exec'ing the keg's inner
+  binary and everything else going through `open`. `CFBundleShortVersionString` is
+  `0.1.0`. `lipo -archs` says `arm64` alone, not the release's universal pair — a local
+  compile is the host's architecture. `xattr` shows `com.apple.provenance` and nothing
+  else: built locally, nothing quarantined, which is this route's whole argument.
+  `strings` on the tag-built binary finds `daemon` zero times, confirming on a compiled
+  tag what the shipped-binary paragraph below records. And nothing appeared in
+  `/Applications` — the formula's comment promised a symlink there, Homebrew links no
+  formula's app bundle, and the comment now says what actually happens.
+
+- **`tervin daemon status` through the shim did what the README's table predicts.**
+  Run with `HOME` pointed into a scratch directory, because a v0.1.0 build must not
+  touch this machine's real profile: the shim exec'd the inner binary, and the binary —
+  which has no `daemon` in it — started the workspace, logged its startup line,
+  bootstrapped a full profile under the scratch `HOME` (`workspace.sqlite3`, the
+  shell-integration files, `agents.toml`, `mcp.json`) and answered nothing until it was
+  killed six seconds later. The shim's `open` branch was not driven: `open` hands the
+  app the login session's environment, so its writes cannot be scoped to a scratch
+  `HOME` on a machine whose real profile has to survive the exercise.
+
+- **Uninstalled, untrusted, untapped.** `brew uninstall tervin` removed the keg and
+  autoremoved 23 of the dependencies on its own; `brew untrust` removed the trust entry
+  — deleting the last entry deletes `~/.homebrew/trust.json` itself — and `brew untap`
+  removed the tap. The run's cached bottles, its cargo cache and its build logs were
+  then removed by name. `brew list --formula --versions`, `brew tap` and the cask list
+  were diffed against listings taken before the run: taps and casks identical, and the
+  one residue is three formulae the machine already had that now carry a second, newer
+  keg beside the old — ca-certificates 2026-08-13, pkgconf 3.0.5, sqlite 3.53.4 —
+  installed as dependencies and left in place, because Homebrew has no
+  uninstall-one-version command and deleting kegs by hand from a machine's own Cellar
+  is not this run's call to make.
+
+### The manual and the completions, emitted by the binary, installed by the formula, 2026-08-19
+
+Run on this machine via the local tap protocol, because the real tap serves `main` and
+delivers these only after the next release regenerates `Formula/tervin.rb` from a tag
+that carries the words. Homebrew 6.0.17, macOS 26.6.1 (arm64). The updated formula —
+the emission step and the three-word shim — was copied into a scratch tap made with
+`brew tap-new`, its `url` pointed at a `file://` tarball of this checkout with a
+locally taken SHA-256, and installed with `HOMEBREW_NO_AUTO_UPDATE`,
+`HOMEBREW_NO_INSTALL_CLEANUP` and `HOMEBREW_NO_ENV_HINTS` set throughout.
+
+- **`brew tap-new` self-trusts what it creates.** No refusal and no `brew trust` step:
+  creating the scratch tap wrote the single entry `quintinbotes/tervin303/tervin` into
+  `~/.homebrew/trust.json` itself. The public route's `brew trust quintinbotes/tervin`
+  line is about a cloned tap and is unaffected.
+- **The downloads failed before the build could start, twice.** ghcr.io closed both
+  long bottle streams — rust 1.97.1 and llvm 22.1.8 — at exactly 80MiB each, with
+  `curl: (92) HTTP/2 stream 1 was not closed cleanly: PROTOCOL_ERROR`, and the install
+  died in `Fetching`. `brew fetch` resumes a partial download, so a retry loop
+  accumulated both bottles in slices before a second `brew install` poured them. A
+  connection that drops long streams pays this on any large formula; it is a property
+  of the network, not of anything in this repository.
+- **The install then delivered the four files.** *"/opt/homebrew/Cellar/tervin/0.1.0:
+  14 files, 17.0MB, built in 12 minutes"*, exit 0. The keg holds
+  `share/man/man1/tervin.1`, `share/zsh/site-functions/_tervin`,
+  `etc/bash_completion.d/tervin` and `share/fish/vendor_completions.d/tervin.fish`,
+  and all four are linked into the prefix.
+- **`man tervin` works.** `man -w tervin` answers
+  `/opt/homebrew/share/man/man1/tervin.1`, and the page renders under the system
+  `man`: `TERVIN(1)`, the synopsis's eight command lines, `--idle-timeout` with the
+  duration grammar spelled out. `command -v tervin` resolves to
+  `/opt/homebrew/bin/tervin`, and the shim's new words answer through it: `tervin man`
+  prints the roff and `tervin completions zsh` the `#compdef` file, both against a
+  scratch `HOME`.
+- **The installed `_tervin` registers in a real zsh.** `zsh -f` with `fpath` led by
+  `/opt/homebrew/share/zsh/site-functions` and `compinit` pointed at a scratch dump
+  file: `${_comps[tervin]}` answers `_tervin`.
+- **`brew test tervin` passes.** The block now also asserts the man page and the three
+  completion files — only when the install emitted them, which is the same guard the
+  install block runs under, so `brew test` on a tag that predates the words asserts
+  nothing about them rather than failing.
+- **Uninstalled, untapped, removed.** `brew uninstall tervin`, `brew autoremove`,
+  `brew untap`; untapping removed the last trust entry and `trust.json` with it, and
+  the leftover `~/.homebrew` lock file and directory were removed by hand.
+  `brew list --formula --versions` after the run is identical to the listing taken
+  before it, the tap list is back to the machine's own two, `man -w tervin` answers
+  "No manual entry", and the run's 43 cached bottles and manifests, its build log
+  under `~/Library/Logs/Homebrew/tervin` and the staging tarball were removed by
+  name. Unlike the route run above, no second kegs were left beside existing formulae.
+
+Not observed here: `man tervin` after an install from the *real* tap, which serves
+`main`'s `Formula/tervin.rb` and builds v0.1.0 — a tree with none of these words, on
+which the formula's guard skips the emission on purpose. That pairing arrives with the
+next release; this section is the evidence the formula half works when it does.
 
 **The daemon does not split across routes, and this is the thing 25.1 was written
 to catch.** `tervin --tervin-daemon <socket>` *is* the app's own binary, dispatched

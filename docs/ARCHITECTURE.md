@@ -1136,6 +1136,58 @@ where a choice makes it real.
 `a_palette_in_a_colour_space_tervin_cannot_convert_is_reported_rather_than_guessed` and
 `terminal_app_is_named_as_a_shortfall_rather_than_left_out` are read from real fixtures.
 
+## The update check is consented, Rust-side, and never a download
+
+`tervin-app/src/update.rs` is one `GET` to the GitHub releases API and the sentence
+composed from its answer — "vX.Y.Z is available, you run vA.B.C" with the upgrade
+command for the route this copy came through. Three decisions shaped it, and each one
+is a boundary rather than a feature.
+
+**The gate is inside the module, not in front of it.** The stored consent —
+off on a fresh install, a Settings toggle to change — is read by `update::check`
+itself before any HTTP client exists, so no caller, including a compromised webview,
+can put a request ahead of the answer. It is in Rust at all because the production
+CSP pins `connect-src` to the app's own origin; loosening that for one request would
+hand every future XSS the same reach, so the one outbound call lives where the
+OUTBOUND enumeration in `tests/nothing_leaves_this_machine.rs` names it, and
+`no_request_leaves_before_consent` counts connections against a real listener to
+prove the off state opens none.
+
+**The route is observed or admitted unknown, never guessed.** A canonical executable
+path through `Cellar/tervin` is evidence of a formula install — spec 30.2 ran that
+route and recorded the layout — so that copy is told `brew upgrade tervin`. Every
+other location proves nothing: the `curl` installer and a dragged `.dmg` both leave a
+bundle in `/Applications`, so the sentence says the route cannot be told and lists
+all three. Two arms, not three, is the honesty rule applied to a path.
+
+**Nothing is downloaded, on any answer.** An unsigned app replacing itself is a
+security decision nobody made, and the module is shaped so it cannot drift into
+making it: there is no code in it that writes a file.
+
+## The CLI surface is one table, and the binary documents itself
+
+`tervin-app/src/cli.rs` holds every word the binary answers before the app starts —
+`daemon start|status|stop`, `man`, `completions zsh|bash|fish` — as one table of
+constants, and everything that speaks about that surface is a function of it: the usage
+text a refusal prints, the roff `tervin man` emits, and the completion scripts for the
+three shells. This is the `SURFACES` lesson one layer down. Four descriptions of the
+same words were four chances to disagree, so the dispatches in `daemon.rs` and `cli.rs`
+match on the table's own constants, and `tests/man_and_completions.rs` holds both
+directions: every table word is fed through the real binary and must be recognised, and
+the dispatch sources are scanned for a word matched as a literal — the route around the
+table — so a verb added to either side alone is a failure that names it.
+
+The manual and the completions are *emitted* by the binary rather than shipped as
+files, because an emitted page cannot describe a build other than the one that wrote
+it. The Homebrew formula runs the freshly built binary during its install step to
+write `man1/tervin.1` and the three completion files into the prefix, guarded on
+`cli.rs` existing in the tree it just compiled: a build of a tag that predates these
+words answers them by opening the workspace, which inside Homebrew's sandbox is a
+hang rather than an error. The other routes print where the files go instead of
+placing them — `install.sh`'s closing message names the in-bundle path and the exact
+commands — because writing into a user's `fpath` or `bashrc` is the same class of act
+as editing an rc file, which Tervin refuses everywhere.
+
 ## The UI
 
 **State that changes per frame does not live in React.** Scrollback lives inside each

@@ -94,6 +94,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -903,6 +904,15 @@ const BREW_TAP = /brew tap[ \t]+quintinbotes\/tervin\b/i;
  * somebody writes when shortening the line.
  */
 const BREW_INSTALL = /brew install(?:[ \t]+--[\w-]+)*[ \t]+tervin\b/i;
+
+/**
+ * Trusting the tap: the whole tap or the formula alone, either of which opens the gate.
+ *
+ * `--formula` first because that is the form the refusal itself prints; the bare form is
+ * what the documents offer, since a reader who trusts the tap is not stopped again at the
+ * cask.
+ */
+const BREW_TRUST = /brew trust[ \t]+(?:--[\w-]+[ \t]+)*quintinbotes\/tervin\b/i;
 
 /** Both at once, so a fragment carrying both is read in the order it carries them. */
 const BREW_EITHER = new RegExp(`${BREW_TAP.source}|${BREW_INSTALL.source}`, "gi");
@@ -1847,6 +1857,37 @@ describe("the tap comes before the install that needs it", () => {
       ).toBeGreaterThan(0);
     }
   });
+
+  it("each_offer_names_the_trust_step_homebrew_gates_third_party_taps_behind", () => {
+    // Observed 2026-08-19 against the real tap on Homebrew 6.0.17: `brew install` from an
+    // untrusted third-party tap refuses outright — on a real PTY too, so an interactive
+    // user is not prompted into consent, they are stopped. "Error: Refusing to load formula
+    // quintinbotes/tervin/tervin from untrusted tap quintinbotes/tervin." A reader given
+    // only the tap-and-install pair meets that dead end on every current Homebrew, which is
+    // the same defect the tap-order rule exists for: both halves were in the document and
+    // the route still failed when pasted. On the 5.x series and older the command does not
+    // exist and the pair alone was enough — which is why the offers present the line as
+    // Homebrew's own gate rather than as Tervin's, and why this rule asks for its presence
+    // before the first install rather than for any particular prose around it.
+    for (const file of OFFERS_HOMEBREW) {
+      const fragments = commandFragments(file);
+      const install = fragments.findIndex((fragment) => BREW_INSTALL.test(fragment.text));
+      const trust = fragments.findIndex((fragment) => BREW_TRUST.test(fragment.text));
+      expect(
+        trust,
+        `${file} offers the Homebrew route without \`brew trust quintinbotes/tervin\`. ` +
+          `Homebrew 6 refuses to load a formula from an untrusted tap, interactively too, ` +
+          `so the offered pair stops at an error naming the missing command. Put the trust ` +
+          `line between the tap and the install wherever the route is offered.`,
+      ).toBeGreaterThanOrEqual(0);
+      expect(
+        trust,
+        `${file} names \`brew trust\` only after its first \`brew install … tervin\`, so a ` +
+          `reader working top to bottom is refused before being told about the gate. Move ` +
+          `the trust line above the first install.`,
+      ).toBeLessThan(install);
+    }
+  });
 });
 
 describe("no route is offered that a fresh clone cannot take", () => {
@@ -2036,6 +2077,12 @@ describe("the documents say which routes hand you the tervin command", () => {
         expect(run(["daemon", "start", "--idle-timeout", "10m"])).toBe(
           "inner: daemon start --idle-timeout 10m",
         );
+        // The other two words `main` answers headless, added by spec 30.3. Through
+        // `open` their output would be swallowed exactly the way `daemon status`'s
+        // was, and the formula's install step runs `man` and `completions` against
+        // the inner binary on the strength of this dispatch.
+        expect(run(["man"])).toBe("inner: man");
+        expect(run(["completions", "zsh"])).toBe("inner: completions zsh");
         // Everything else still opens the app, which is the half the shim was written for: a
         // bundle reached through LaunchServices gets its Info.plist, its icon and a normal
         // application lifecycle, and the inner Mach-O run straight does not.
@@ -2536,6 +2583,408 @@ describe("no release page offers the npm route before the package is on the regi
         `release notes should offer \`npx tervin\` again. A route that starts working and ` +
         `stays out of the release page is the same gap the other way round.`,
     ).toBeGreaterThan(0);
+  });
+});
+
+describe("the npm publish is one guarded command", () => {
+  /**
+   * The four files docs/HANDOFF.md § Publishing requires the tarball to carry, and nothing
+   * else. `check-manifest.js` polices its own absence from `files`; this is the whole list,
+   * which is what the script holds the pack against.
+   */
+  const PROMISED_FILES = ["README.md", "bin/tervin.js", "manifest.json", "package.json"];
+
+  /** The committed manifest, which is what the script's live readings are held against. */
+  function npmManifest(): {
+    version: string;
+    baseUrl: string;
+    artifacts: Record<string, { file: string; sha256: string }>;
+  } {
+    return JSON.parse(read("packaging/npm/manifest.json"));
+  }
+
+  /**
+   * A `SHA256SUMS.txt` in the shape `shasum -a 256` writes and the release publishes, with
+   * a decoy DMG row above the tarball's — the real file carries one, and a match by
+   * anything looser than the artefact's own name would take the first digest on the page.
+   */
+  function publishedSums(rows: Record<string, string>): string {
+    const lines = [`${"1".repeat(64)}  Tervin_9.9.9_universal.dmg`];
+    for (const [file, sha256] of Object.entries(rows)) lines.push(`${sha256}  ${file}`);
+    return `${lines.join("\n")}\n`;
+  }
+
+  /** The committed digests as the release published them, keyed by artefact name. */
+  function releasedRows(): Record<string, string> {
+    const rows: Record<string, string> = {};
+    for (const artifact of Object.values(npmManifest().artifacts)) {
+      rows[artifact.file] = artifact.sha256;
+    }
+    return rows;
+  }
+
+  /**
+   * The repository as `packaging/publish-npm.sh` reads it: the four version-bearing files,
+   * the npm package, the script itself, and a CHANGELOG in the state a release leaves
+   * behind. Built on `versionTree` because the script's second guard is that fixture's own
+   * question — whether Cargo.toml and tauri.conf.json still say what the npm package says —
+   * asked live at publish time, since the owner runs the script outside this suite.
+   */
+  function publishTree(
+    inside: string,
+    cargo: string,
+    tauri: string,
+    spoil: (pkg: string) => void = () => {},
+  ): string {
+    const scratch = versionTree(inside, cargo, tauri);
+    const pkg = join(scratch, "packaging", "npm");
+    mkdirSync(join(scratch, "packaging"), { recursive: true });
+    cpSync(join(ROOT, "packaging", "npm"), pkg, { recursive: true });
+    cpSync(join(ROOT, "packaging", "publish-npm.sh"), join(scratch, "packaging", "publish-npm.sh"));
+    writeFileSync(join(scratch, "CHANGELOG.md"), RELEASE_HAS_HAPPENED);
+    spoil(pkg);
+    return scratch;
+  }
+
+  /**
+   * `curl` and `npm` replaced on PATH — the Version-step test's real-subprocess honesty,
+   * one boundary further out. Those two are the script's only reaches outward (the
+   * release's SHA256SUMS.txt and the registry), and a unit of this suite may touch
+   * neither; everything inside that boundary — bash, node, sed, awk, and the shipped
+   * check-manifest.js — runs real. Each stub logs its arguments, because "refused before
+   * anything was sent" is a claim about calls that must not have happened, and only a log
+   * can distinguish a call that was refused from one that was never made.
+   */
+  function publishStubs(
+    dir: string,
+    answers: { sums: string; whoami: string | null; packed: string[] },
+  ): { path: string; curl: () => string; npm: () => string } {
+    const stubs = join(dir, "stubs");
+    mkdirSync(stubs, { recursive: true });
+    const curlLog = join(dir, "curl.log");
+    const npmLog = join(dir, "npm.log");
+    writeFileSync(join(dir, "sums.txt"), answers.sums);
+    writeFileSync(
+      join(dir, "pack.json"),
+      `${JSON.stringify([{ files: answers.packed.map((path) => ({ path })) }])}\n`,
+    );
+    writeFileSync(
+      join(stubs, "curl"),
+      `#!/bin/sh\necho "$*" >> "${curlLog}"\ncat "${join(dir, "sums.txt")}"\n`,
+      { mode: 0o755 },
+    );
+    // ENEEDAUTH is what a logged-out npm actually says; the stub failing with anything
+    // less real would let the script pass by matching the wrong thing.
+    const whoami =
+      answers.whoami === null
+        ? `echo "npm error code ENEEDAUTH" >&2; exit 1`
+        : `echo "${answers.whoami}"; exit 0`;
+    writeFileSync(
+      join(stubs, "npm"),
+      `#!/bin/sh\n` +
+        `echo "$*" >> "${npmLog}"\n` +
+        `case "$1" in\n` +
+        `  whoami) ${whoami} ;;\n` +
+        `  pack) cat "${join(dir, "pack.json")}"; exit 0 ;;\n` +
+        `  publish) echo "npm notice tervin (stub): $*" >&2; exit 0 ;;\n` +
+        `esac\n` +
+        `echo "npm stub: unhandled $*" >&2\n` +
+        `exit 1\n`,
+      { mode: 0o755 },
+    );
+    const logged = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "");
+    return { path: stubs, curl: () => logged(curlLog), npm: () => logged(npmLog) };
+  }
+
+  /** The script as the owner runs it, exit status and both streams. */
+  function runPublish(tree: string, stubs: { path: string } | null, ...args: string[]) {
+    const run = spawnSync("bash", [join(tree, "packaging", "publish-npm.sh"), ...args], {
+      cwd: tree,
+      encoding: "utf8",
+      env: stubs ? { ...process.env, PATH: `${stubs.path}:${process.env.PATH ?? ""}` } : process.env,
+    });
+    return { status: run.status ?? -1, output: `${run.stdout ?? ""}${run.stderr ?? ""}` };
+  }
+
+  it("the_command_on_this_tree_refuses_today_naming_the_unreleased_entries", () => {
+    // The positive control, and the same flip as the check-manifest rule above: while
+    // CHANGELOG.md files work no release carries, the one publish command must refuse and
+    // must say which fact clears it.
+    const pending = unreleasedEntries(read);
+    if (pending.length > 0) {
+      // No stubs and no scratch. The refusal is check-manifest.js's and arrives before the
+      // script's first reach outward, so a run with the real PATH is safe — and is itself
+      // the evidence that nothing was read or sent first.
+      const run = runPublish(ROOT, null, "--dry-run");
+      expect(
+        run.status,
+        `packaging/publish-npm.sh went past check-manifest.js while CHANGELOG.md files ` +
+          `${pending.length} entries under ## Unreleased — the publish order is exactly ` +
+          `what this command exists to enforce:\n\n${run.output}`,
+      ).not.toBe(0);
+      expect(
+        run.output,
+        `the refusal does not name the heading whose entries block it, so the owner looks ` +
+          `for a bad field instead of cutting the release:\n\n${run.output}`,
+      ).toMatch(/## Unreleased/);
+      return;
+    }
+    // The release has been cut, so the command must now run end to end on this tree. The
+    // stubs answer with the manifest's own digests — the transcription check has nothing
+    // to catch here, and its refusal is driven on a scratch below — so the claim left is
+    // that the script's live readings of this tree's four files agree.
+    const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
+    try {
+      const stubs = publishStubs(dir, {
+        sums: publishedSums(releasedRows()),
+        whoami: "quintinbotes",
+        packed: PROMISED_FILES,
+      });
+      const run = runPublish(ROOT, stubs);
+      expect(
+        run.status,
+        `CHANGELOG.md files nothing under ## Unreleased, so the rehearsal should pass on ` +
+          `this tree — and it does not:\n\n${run.output}`,
+      ).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a_version_that_moved_without_the_npm_package_is_refused_before_anything_is_read_or_sent", () => {
+    // check-manifest.js cannot see this one: package.json and manifest.json agree with
+    // each other about a release the tree has left behind. The script reads Cargo.toml and
+    // tauri.conf.json live because the owner runs it outside the suite that also compares
+    // them, and a check that lives only in a test is prose at publish time.
+    const version = npmManifest().version;
+    const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
+    try {
+      const tree = publishTree(dir, "9.9.9", "9.9.9");
+      const stubs = publishStubs(dir, {
+        sums: publishedSums(releasedRows()),
+        whoami: "quintinbotes",
+        packed: PROMISED_FILES,
+      });
+      const run = runPublish(tree, stubs);
+      expect(
+        run.status,
+        `a tree building 9.9.9 published a package named ${version}:\n\n${run.output}`,
+      ).not.toBe(0);
+      expect(run.output).toMatch(/Cargo\.toml\s+9\.9\.9/);
+      expect(run.output).toMatch(
+        new RegExp(`packaging/npm/package\\.json\\s+${version.replace(/\./g, "\\.")}`),
+      );
+      // Refused before its first reach outward: a guard that reads the release or asks the
+      // registry first has told both about a publish that is not ready.
+      expect(stubs.curl(), `the script read SHA256SUMS.txt before refusing`).toBe("");
+      expect(stubs.npm(), `the script consulted npm before refusing`).toBe("");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a_digest_the_release_never_published_is_refused_with_the_sums_read_from_the_url_the_manifest_names", () => {
+    // 64 lowercase hex, so check-manifest.js's format guard passes and the §11 table rule
+    // above cannot run here — the one thing wrong is the thing this check exists for: a
+    // digest that is valid and describes nothing. HANDOFF says "read it rather than typing
+    // it" about SHA256SUMS.txt; this is that sentence as a refusal.
+    const manifest = npmManifest();
+    const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
+    try {
+      const tree = publishTree(dir, manifest.version, manifest.version, (pkg) =>
+        editJson(pkg, "manifest.json", (spoiled) => {
+          for (const artifact of Object.values(spoiled.artifacts ?? {})) {
+            artifact.sha256 = "f".repeat(64);
+          }
+        }),
+      );
+      const stubs = publishStubs(dir, {
+        sums: publishedSums(releasedRows()),
+        whoami: "quintinbotes",
+        packed: PROMISED_FILES,
+      });
+      const run = runPublish(tree, stubs);
+      const [artifact] = Object.values(manifest.artifacts);
+      expect(
+        run.status,
+        `a digest the release never published went through to the registry — bin/tervin.js ` +
+          `verifies every download against it, so each install fetches and then refuses:` +
+          `\n\n${run.output}`,
+      ).not.toBe(0);
+      expect(run.output).toContain(artifact!.file);
+      expect(run.output).toContain("f".repeat(64));
+      expect(run.output).toContain(artifact!.sha256);
+      // Read, never typed: the sums came from the URL the manifest itself names, and the
+      // registry never heard about the attempt.
+      expect(stubs.curl()).toContain(`${manifest.baseUrl}SHA256SUMS.txt`);
+      expect(stubs.npm(), `the script consulted npm before refusing`).toBe("");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a_publish_with_nobody_logged_in_is_refused_with_the_login_command", () => {
+    // The registry's answer rather than the config's: an expired token still looks logged
+    // in from .npmrc, and a publish that fails after every file check passed leaves the
+    // owner mid-release with npm's own error instead of the next step.
+    const version = npmManifest().version;
+    const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
+    try {
+      const tree = publishTree(dir, version, version);
+      const stubs = publishStubs(dir, {
+        sums: publishedSums(releasedRows()),
+        whoami: null,
+        packed: PROMISED_FILES,
+      });
+      const run = runPublish(tree, stubs);
+      expect(run.status, `nobody is logged in and the script went on:\n\n${run.output}`).not.toBe(0);
+      expect(
+        run.output,
+        `the refusal does not hand over the command that clears it:\n\n${run.output}`,
+      ).toMatch(/npm login/);
+      // The registry was asked who, and nothing else — no pack, no dry-run, no publish.
+      expect(stubs.npm()).toBe("whoami\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a_tarball_that_would_carry_more_than_the_four_promised_files_is_refused_before_the_dry_run", () => {
+    // HANDOFF § Publishing had the owner read four names out of the dry-run's notice text;
+    // this is that reading made mechanical, and the file smuggled in here is the guard
+    // itself — the exact leak `files` and `.npmignore` exist in pair to prevent.
+    const version = npmManifest().version;
+    const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
+    try {
+      const tree = publishTree(dir, version, version);
+      const stubs = publishStubs(dir, {
+        sums: publishedSums(releasedRows()),
+        whoami: "quintinbotes",
+        packed: [...PROMISED_FILES, "check-manifest.js"],
+      });
+      const run = runPublish(tree, stubs);
+      expect(
+        run.status,
+        `npm would pack five files and the script rehearsed anyway:\n\n${run.output}`,
+      ).not.toBe(0);
+      expect(
+        run.output,
+        `the refusal does not show the file that must not ship:\n\n${run.output}`,
+      ).toContain("check-manifest.js");
+      // Refused between the pack listing and the dry-run: the registry never saw a
+      // publish of any spelling.
+      expect(stubs.npm()).toBe("whoami\npack --dry-run --json\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the_bare_command_is_a_rehearsal_that_passes_on_an_agreeing_tree_and_sends_nothing", () => {
+    // The exit criterion of the whole command: with every reading in agreement, no flag
+    // means no send. The stub's log is the evidence — the only publish the registry ever
+    // hears about carries --dry-run, and the real spelling appears nowhere.
+    const version = npmManifest().version;
+    const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
+    try {
+      const tree = publishTree(dir, version, version);
+      const stubs = publishStubs(dir, {
+        sums: publishedSums(releasedRows()),
+        whoami: "quintinbotes",
+        packed: PROMISED_FILES,
+      });
+      const run = runPublish(tree, stubs);
+      expect(run.status, `the rehearsal refused an agreeing tree:\n\n${run.output}`).toBe(0);
+      expect(
+        run.output,
+        `the rehearsal does not say how to do it for real, so the owner reruns it forever`,
+      ).toContain("--for-real");
+      expect(stubs.npm()).toBe("whoami\npack --dry-run --json\npublish --dry-run\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("both_mode_flags_on_one_line_are_refused_rather_than_resolved_by_argument_order", () => {
+    // The failure this refuses is a shell-history one: the rehearsal is recalled and
+    // --for-real appended rather than swapped in, so a line that still reads as a
+    // rehearsal publishes a version npm will not unpublish cleanly. The reverse order is
+    // the same ambiguity pointing the other way — an explicit publish quietly downgraded,
+    // and an owner who believes a release went out. The tree and the stubs are the
+    // agreeing ones the rehearsal passes on, so every guard after the argument loop would
+    // pass: if order decided, the stub's log would carry the real publish.
+    const version = npmManifest().version;
+    const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
+    try {
+      const tree = publishTree(dir, version, version);
+      const stubs = publishStubs(dir, {
+        sums: publishedSums(releasedRows()),
+        whoami: "quintinbotes",
+        packed: PROMISED_FILES,
+      });
+      for (const args of [
+        ["--dry-run", "--for-real"],
+        ["--for-real", "--dry-run"],
+      ]) {
+        const run = runPublish(tree, stubs, ...args);
+        expect(
+          run.status,
+          `${args.join(" ")} was resolved by argument order instead of refused:` +
+            `\n\n${run.output}`,
+        ).toBe(2);
+        expect(
+          run.output,
+          `the refusal does not name both spellings, so the owner cannot see which two ` +
+            `flags disagreed:\n\n${run.output}`,
+        ).toMatch(/--dry-run[\s\S]*--for-real|--for-real[\s\S]*--dry-run/);
+        // Refused inside the argument loop, before check-manifest.js and before either
+        // reach outward: neither the release nor the registry heard about the attempt.
+        expect(stubs.curl(), `the script read SHA256SUMS.txt before refusing`).toBe("");
+        expect(stubs.npm(), `the script consulted npm before refusing`).toBe("");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("nothing_says_the_script_is_unrun_while_this_file_is_the_thing_that_runs_it", () => {
+    // Both the CHANGELOG entry and the script's own header said nothing in the repository
+    // runs it, one line after the sentence describing the tests above that spawn it —
+    // including the run on the real tree with the real PATH. A reader auditing what can
+    // execute a publish command is exactly the reader that claim sends away. The true
+    // claim is narrower and both files now carry it: no automation runs the script, and
+    // nothing runs it with --for-real.
+    const unrun = /[Nn]othing (?:in (?:the|this) repository )?runs (?:it|this script)(?=[.,;]|$)/m;
+    for (const file of ["CHANGELOG.md", "packaging/publish-npm.sh"]) {
+      expect(
+        read(file),
+        `${file} says nothing in the repository runs packaging/publish-npm.sh, and this ` +
+          `file runs it — on scratch trees throughout, and once on the real tree with ` +
+          `the real PATH. Say the narrower thing that is true: no automation runs it, ` +
+          `and nothing runs it with --for-real.`,
+      ).not.toMatch(unrun);
+    }
+  });
+
+  it("the_runbook_hands_the_owner_the_one_command_rather_than_the_sequence_it_replaced", () => {
+    // The script exists so the order in docs/HANDOFF.md § Publishing is enforced rather
+    // than remembered; a runbook that stopped naming it would send the owner back to the
+    // sequence by hand, with every guard above sitting unused beside it.
+    const handoff = read("docs/HANDOFF.md");
+    expect(
+      handoff,
+      `docs/HANDOFF.md § Publishing no longer names packaging/publish-npm.sh, so the ` +
+        `rehearsal and its guards go unrun on the one publish that is by hand.`,
+    ).toContain("packaging/publish-npm.sh");
+    expect(
+      handoff,
+      `docs/HANDOFF.md never says how the real publish is spelled; the bare command is ` +
+        `the rehearsal on purpose, so without --for-real written down the owner is stuck.`,
+    ).toContain("publish-npm.sh --for-real");
+    expect(
+      statSync(join(ROOT, "packaging", "publish-npm.sh")).mode & 0o111,
+      `packaging/publish-npm.sh is not executable, so the command the runbook gives fails ` +
+        `with a permission error on the day it is finally run.`,
+    ).not.toBe(0);
   });
 });
 

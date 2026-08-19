@@ -72,6 +72,7 @@ function environment(completion: api.UndrivableShell | null): api.ShellEnvironme
     notices: [],
     completion,
     supervisor: { kind: "window", socket: null, reason: "No daemon was asked for.", lost: null },
+    version: "0.1.0",
   };
 }
 

@@ -9,6 +9,64 @@ Work done since the first public build. None of it is in a release anyone can in
 v0.1.0 is still the only tag, so everything below is what a build from source has and a
 downloaded one does not.
 
+### The npm publish is one guarded command
+
+- **`packaging/publish-npm.sh` is the publish**, and the bare command is the rehearsal:
+  it runs `check-manifest.js`, reads the four version-bearing files live, compares every
+  digest in `manifest.json` against the release's own `SHA256SUMS.txt` fetched from the
+  URL the manifest names, requires `npm whoami` to answer, and holds the packed file list
+  to exactly the four the package promises — then runs `npm publish --dry-run` and stops.
+  Only `--for-real` sends anything, after rerunning all of it, and it must be the only
+  mode on the line: `--dry-run --for-real` in either order exits 2 rather than letting
+  argument order decide, because a command recalled from history and appended to still
+  reads as the rehearsal it was. Each refusal is driven on scratch trees in
+  `ui/src/design/docs-consistency.test.ts`, with `curl` and `npm` stubbed on `PATH` as
+  the only two reaches outward; on this tree the command refuses today, naming
+  `CHANGELOG.md`'s `## Unreleased` entries, which is the publish order enforced rather
+  than described. `docs/HANDOFF.md` § Publishing steps 3–4 now name the one command.
+  That suite is the only thing in the repository that runs the script — never with
+  `--for-real`, and its one run on the real tree with the real `PATH` is the refusal
+  above, which arrives before the script's first reach outward. No automation runs it at
+  all.
+
+### The binary documents itself: tervin(1) and shell completions
+
+- **`tervin man` and `tervin completions zsh|bash|fish` are new words**, answered like
+  `daemon` before any window exists, and rendered from the same table in
+  `crates/tervin-app/src/cli.rs` the parser matches on — so the manual page, the three
+  completion scripts and the usage text cannot name a word the binary does not answer.
+  `tests/man_and_completions.rs` drives every table word through the real binary, loads
+  the completions in a real zsh, bash and fish, renders the roff under a real `mandoc`,
+  and fails by name when a verb is added to the table or the parser alone. The Homebrew
+  formula installs `man1/tervin.1` and all three completion files by running the freshly
+  built binary during its install step — guarded on the source file that implements the
+  words, because a tag that predates them opens the workspace instead of answering. The
+  `curl` installer prints the same commands with the in-bundle path. The tap delivers
+  these only after the next release regenerates `Formula/tervin.rb` from a tag that
+  carries the words; v0.1.0's binary has none of them.
+
+### The Homebrew formula route was run as a route, and it found two things
+
+- **The public route fails today at `npm ci`, after the whole toolchain download.**
+  `brew tap … && brew install --formula tervin` from the real tap on GitHub, 2026-08-19,
+  Homebrew 6.0.17: the tap cloned, 25 build dependencies poured — node 26.7.0, rust 1.97.1,
+  llvm 22.1.8 at 1.9GB among them — and the build stopped on the formula's own first line
+  with the same `EUSAGE` the extracted-tag run recorded. The tap serves `Formula/tervin.rb`
+  as `main` has it, and the pnpm repair sits on this branch, so the route delivers only
+  after this branch lands on `main`. The same run then proved the repaired formula through
+  Homebrew itself, from the same tap name pointed at this checkout: pnpm honoured the
+  pinned `10.32.1` inside the sandbox, the v0.1.0 tag built in 7 minutes, the `bin/tervin`
+  shim resolved on `PATH`, and `daemon status` through it reached a binary that opened the
+  workspace rather than answering — the exact prediction the README's route table makes
+  for that version. `docs/MANUAL-TEST.md` §11 holds the transcript, and the run was then
+  uninstalled, untapped and diffed clean against a pre-run listing.
+- **Homebrew 6 refuses an untrusted third-party tap outright, with no interactive
+  prompt** — *"Refusing to load formula … from untrusted tap"*, on a real PTY as much as
+  in a script. Every offer of the route — README, the release notes `release.yml` writes,
+  the `setup-distribution.sh` checklist — now carries `brew trust quintinbotes/tervin`
+  between the tap and the install, and a rule in `ui/src/design/docs-consistency.test.ts`
+  fails on an offer without it.
+
 ### A release starts when the version changes, not when a build passes
 
 - **`main` tags itself when the workspace version moves**, and only then.

@@ -23,6 +23,7 @@
 )]
 
 pub mod agent_blocks;
+pub mod cli;
 pub mod commands;
 pub mod config_watch;
 pub mod connection_profiles;
@@ -33,6 +34,7 @@ pub mod pane_agents;
 pub mod state;
 pub mod tasks;
 pub mod trigger_capture;
+pub mod update;
 
 use parking_lot::RwLock;
 use shell_integration::ShellAliases;
@@ -860,6 +862,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::alias_expand,
             commands::settings_get,
             commands::settings_set,
+            commands::update_check,
             commands::color_scheme_set,
             commands::system_appearance,
             commands::macos_status,

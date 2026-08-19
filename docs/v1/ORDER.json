@@ -158,5 +158,15 @@
     "n": 32,
     "file": "32-automation.md",
     "name": "automation"
+  },
+  {
+    "n": 33,
+    "file": "33-docs-sweep.md",
+    "name": "docs-sweep"
+  },
+  {
+    "n": 34,
+    "file": "34-security-review.md",
+    "name": "security-review"
   }
 ]

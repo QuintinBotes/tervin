@@ -18,7 +18,11 @@
 //! The three words a person actually types — `start`, `status`, `stop` — are parsed by
 //! hand. An argument parser is a reasonable dependency for a CLI and this is not one:
 //! the whole grammar is one literal and three alternatives, and a build-time
-//! dependency in the desktop host is a cost paid by every compile of it.
+//! dependency in the desktop host is a cost paid by every compile of it. The words
+//! themselves, their sentences and the usage text live in [`tervin_app::cli`]'s table,
+//! which also renders `tervin(1)` and the completion scripts — the dispatch below
+//! matches on that table's constants so the parser and the documentation cannot name
+//! different words.
 //!
 //! ### Detached on purpose
 //!
@@ -70,6 +74,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use terminal_core::daemon::server::running_daemon_pid;
 use terminal_core::daemon::{ClientError, DaemonClient, Supervisor, PROTOCOL_VERSION};
+use tervin_app::cli::{
+    self, EXIT_FAILED, EXIT_NOT_RUNNING, EXIT_OK, EXIT_USAGE, IDLE_TIMEOUT_FLAG,
+};
 use tervin_core::paths;
 
 /// The flag that turns this process into the daemon.
@@ -156,34 +163,6 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// still a file that opens instantly. It is emptied rather than trimmed: half a line at
 /// the front of a log is worse than a log that starts at a stated moment.
 const MAX_LOG_BYTES: u64 = 1024 * 1024;
-
-/// Nothing was wrong.
-const EXIT_OK: i32 = 0;
-/// The command could not do what was asked, and said why on stderr.
-const EXIT_FAILED: i32 = 1;
-/// The words after `daemon` were not ones this build knows.
-const EXIT_USAGE: i32 = 2;
-/// `status` looked, and nothing is running.
-///
-/// Not a failure — the question was answered — but a separate code so a script can
-/// branch on it without parsing English. 3 is what `systemctl status` returns for the
-/// same answer, and borrowing a convention costs nothing.
-const EXIT_NOT_RUNNING: i32 = 3;
-
-const USAGE: &str = "\
-usage: tervin daemon <start|status|stop>
-
-  start [--idle-timeout <duration>]
-          start a daemon if none is listening, and wait until it answers
-  status  what the running daemon owns, or that nothing is running
-  stop    stop the running daemon; the panes it owns end with it
-
-A <duration> is a whole number of seconds, or a number with a unit: 90s, 10m, 2h. It
-says how long a daemon holding no pane and carrying no client waits before it exits;
-one holding a pane is not idle and is not affected by it.";
-
-/// The option that moves the idle timeout, on `daemon start` and on the daemon itself.
-const IDLE_TIMEOUT_FLAG: &str = "--idle-timeout";
 
 /// Set by the signal handler, read by the supervision loop.
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -300,22 +279,25 @@ fn parse_idle_timeout(text: &str) -> Result<Duration, String> {
 /// available answers.
 pub fn run_subcommand(args: &[String]) -> Option<i32> {
     let (first, rest) = args.split_first()?;
-    if first != "daemon" {
+    if first != cli::WORD_DAEMON {
         return None;
     }
     let socket = socket_path();
+    // The verbs are matched as `cli`'s constants rather than as literals, so this
+    // dispatch and the table `tervin(1)` renders from share one set of words —
+    // `tests/man_and_completions.rs` scans this function for literals to keep it so.
     match rest.first().map(String::as_str) {
-        Some("start") => Some(match idle_timeout_for_start(&rest[1..]) {
+        Some(cli::VERB_START) => Some(match idle_timeout_for_start(&rest[1..]) {
             Ok(idle_timeout) => start(&socket, idle_timeout),
             Err(problem) => {
-                eprintln!("tervin: {problem}\n\n{USAGE}");
+                eprintln!("tervin: {problem}\n\n{}", cli::daemon_usage());
                 EXIT_USAGE
             }
         }),
-        Some("status") if rest.len() == 1 => Some(status(&socket)),
-        Some("stop") if rest.len() == 1 => Some(stop(&socket)),
+        Some(cli::VERB_STATUS) if rest.len() == 1 => Some(status(&socket)),
+        Some(cli::VERB_STOP) if rest.len() == 1 => Some(stop(&socket)),
         _ => {
-            eprintln!("{USAGE}");
+            eprintln!("{}", cli::daemon_usage());
             Some(EXIT_USAGE)
         }
     }

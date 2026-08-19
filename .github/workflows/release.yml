@@ -258,10 +258,13 @@ jobs:
             fetching them from the same host as the artefact would verify nothing, and npm
             is the channel being trusted there instead.
 
-            Building from source is also unquarantined:
+            Building from source is also unquarantined. The `trust` line is Homebrew 6's
+            own gate on third-party taps — older Homebrew does not have the subcommand
+            and never gated the install:
 
             ```sh
             brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
+            brew trust quintinbotes/tervin
             brew install --formula tervin
             ```
 

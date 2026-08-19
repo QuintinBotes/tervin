@@ -109,6 +109,7 @@ function shellEnvironment(over: Partial<api.ShellEnvironment> = {}): api.ShellEn
     notices: [],
     completion: null,
     supervisor: { kind: "window", socket: null, reason: "no daemon was asked for", lost: null },
+    version: "0.1.0",
     ...over,
   };
 }
@@ -1079,13 +1080,19 @@ describe("what first run does not claim", () => {
       "[data-testid='onboarding-privacy-enumerated']",
     );
     expect(enumerated?.textContent).toBe(PRIVACY_ENUMERATED);
-    // Three, named rather than counted: the OUTBOUND list in the Rust test has three
-    // entries and this paragraph is the readable form of it. A summary that said "a few
-    // places" would leave the reader to decide which, which is the opposite of a
+    // Four, named rather than counted: the OUTBOUND list in the Rust test is this
+    // paragraph's evidence, one readable clause per destination. A summary that said "a
+    // few places" would leave the reader to decide which, which is the opposite of a
     // disclosure.
     expect(PRIVACY_ENUMERATED).toContain("model endpoint you configured");
     expect(PRIVACY_ENUMERATED).toContain("when you open a saved connection");
     expect(PRIVACY_ENUMERATED).toContain("whether it is reachable");
+    // The update check is the one destination Tervin chose rather than the user, so
+    // its clause must carry its gate: named as off, with the turning-on in Settings.
+    // `no_request_leaves_before_consent` in crates/tervin-app/tests/update_check.rs is
+    // the test that makes this sentence true rather than hopeful.
+    expect(PRIVACY_ENUMERATED).toContain("releases API");
+    expect(PRIVACY_ENUMERATED).toContain("asks nothing until you turn it on");
     // And the part a reader would otherwise fill in wrongly: the agent's own connection
     // is the agent's, not Tervin's, and Tervin cannot speak for it.
     expect(PRIVACY_ENUMERATED).toContain("talks to its own provider");

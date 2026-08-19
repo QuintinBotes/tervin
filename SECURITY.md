@@ -149,7 +149,7 @@ request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Four, as of this writing, and the test above fails when a fifth appears.
+Five, as of this writing, and the test above fails when a sixth appears.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
@@ -157,6 +157,7 @@ Four, as of this writing, and the test above fails when a fifth appears.
 | `agent-runtime/src/local/identify.rs` | The same host and port as the row above, on a product's own route — `/api/version`, `/api/v1/models`, `/props`, `/info` — rather than under `/v1`, which is the shared dialect and so cannot tell two servers apart. Nothing is asked of an address until its `GET /v1/models` has already answered, so a port that refused, timed out or replied with an error is never sent one of these. | Nothing. Each is a bare `GET` with no body, and deliberately without the bearer token: the key was configured for the model API, not for a route whose semantics Tervin does not know. It runs at discovery, outside any turn, and stops at the first reply that carries the key naming its product. |
 | `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call — it asks a multiplexing master you already started, over that master's local control socket. |
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
+| `tervin-app/src/update.rs` | GitHub's releases API — `api.github.com` — when you press Check now in Settings → About, and only once you have turned the check on there. The switch ships off, and the stored consent is read before any connection is opened, so the off state sends nothing at all. This is the one destination in this table that Tervin chose rather than you, which is why it is the one behind a consent. | A bare `GET` for this repository's latest release, with no body. The one header beyond the defaults is a User-Agent naming Tervin and its own version, which GitHub requires of any API caller. The reply becomes a sentence naming both versions and the upgrade command for the route this copy came through — or all the routes, when that cannot be told. Nothing is ever downloaded for you: an unsigned app replacing itself is a security decision nobody has made, and this check does not make it. |
 
 Two things that enumeration deliberately does not cover, stated rather than left to be
 discovered. **An agent is a separate program.** Tervin spawns Claude Code, an ACP agent

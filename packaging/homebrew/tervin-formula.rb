@@ -41,9 +41,26 @@ class Tervin < Formula
     system "pnpm", "install", "--frozen-lockfile"
     system "pnpm", "exec", "tauri", "build", "--bundles", "app"
 
-    # The bundle goes to the prefix and is symlinked into the Applications directory,
-    # which is how Homebrew expects a formula to ship a .app.
+    # The bundle stays in the prefix and nowhere else. Homebrew links a formula's
+    # binaries, never its app bundles, so nothing appears in /Applications — observed on
+    # the 2026-08-19 run, which found none. The shim reaches the bundle by its keg path.
     prefix.install "target/release/bundle/macos/Tervin.app"
+
+    # The manual and the completion scripts come out of the binary that was just built —
+    # `tervin man` and `tervin completions <shell>` print and exit before any window
+    # exists — so what this installs can never describe a different build than the one
+    # beside it. Guarded on the source file that implements those words rather than on a
+    # version compare: a build of a tag that predates them (v0.1.0) opens the workspace
+    # when handed a word it does not know, and a window in this sandbox is a hang, not
+    # an error. The file existing in the tree that just compiled is the evidence the
+    # words exist in the binary.
+    if (buildpath/"crates/tervin-app/src/cli.rs").exist?
+      tervin = prefix/"Tervin.app/Contents/MacOS/tervin"
+      (man1/"tervin.1").write Utils.safe_popen_read(tervin.to_s, "man")
+      (zsh_completion/"_tervin").write Utils.safe_popen_read(tervin.to_s, "completions", "zsh")
+      (bash_completion/"tervin").write Utils.safe_popen_read(tervin.to_s, "completions", "bash")
+      (fish_completion/"tervin.fish").write Utils.safe_popen_read(tervin.to_s, "completions", "fish")
+    end
 
     # A CLI shim, and this is the only route that installs one — so it has to reach both
     # halves of the binary rather than only the window.
@@ -58,14 +75,18 @@ class Tervin < Formula
     # Info.plist, its icon and a normal application lifecycle, and the inner Mach-O run
     # straight leaves the web view without them.
     #
-    # `daemon` is the whole CLI surface: `daemon::run_subcommand` returns None for any other
-    # first word and `main` falls through to opening the workspace, so a longer case list
-    # here would be a second copy of a decision that already has an owner.
+    # `daemon`, `man` and `completions` are the whole CLI surface: the three first words
+    # `main` answers before any window exists, each declared in the one table in
+    # crates/tervin-app/src/cli.rs that also renders tervin(1) and the completion
+    # scripts. This case list is necessarily a copy of that table's first words — a shim
+    # cannot ask the binary which words it owns without running it — so the repository's
+    # docs-consistency suite drives this heredoc with each of the three and fails the
+    # copy that falls behind.
     (bin/"tervin").write <<~SH
       #!/bin/sh
       case "${1:-}" in
-        daemon) exec "#{prefix}/Tervin.app/Contents/MacOS/tervin" "$@" ;;
-        *)      exec open -a "#{prefix}/Tervin.app" --args "$@" ;;
+        daemon|man|completions) exec "#{prefix}/Tervin.app/Contents/MacOS/tervin" "$@" ;;
+        *) exec open -a "#{prefix}/Tervin.app" --args "$@" ;;
       esac
     SH
     chmod 0755, bin/"tervin"
@@ -94,5 +115,14 @@ class Tervin < Formula
     # `tervin daemon start` can work at all — a shim that lost this branch would leave the
     # command on PATH and unable to answer.
     assert_match "Contents/MacOS/tervin", (bin/"tervin").read
+    # The manual and the completions, asserted only when the install step emitted them —
+    # the same condition the install block runs under, because a tag that predates the
+    # words installs neither and `brew test` on it has nothing to assert about them.
+    if (man1/"tervin.1").exist?
+      assert_match "agent", (man1/"tervin.1").read
+      assert_path_exists zsh_completion/"_tervin"
+      assert_path_exists bash_completion/"tervin"
+      assert_path_exists fish_completion/"tervin.fish"
+    end
   end
 end

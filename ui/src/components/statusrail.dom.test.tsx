@@ -193,6 +193,7 @@ function environment(): api.ShellEnvironment {
     notices: [],
     completion: null,
     supervisor: { kind: "window", socket: null, reason: "No daemon was asked for.", lost: null },
+    version: "0.1.0",
   };
 }
 

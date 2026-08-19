@@ -150,7 +150,7 @@ export const NOT_CARRIED_ACROSS =
  * than the hedge it replaces and a narrower one than the mockup's — which is what having
  * evidence does to a claim.
  *
- * The exceptions are not left implicit: {@link PRIVACY_ENUMERATED} names all three at
+ * The exceptions are not left implicit: {@link PRIVACY_ENUMERATED} names all four at
  * the foot of the dialog, where the mockup's closing line was meant to go.
  */
 export const PRIVACY_LINE =
@@ -161,10 +161,16 @@ export const PRIVACY_LINE =
 /**
  * Where Tervin's own process reaches the network, at the foot of the dialog.
  *
- * Three places, which is the whole list, and each is named rather than summarised —
+ * Four places, which is the whole list, and each is named rather than summarised —
  * "and a few others" is how an enumeration stops being one. The last sentence is the
- * part that keeps this true next year: the Rust test fails on a fourth, so this
+ * part that keeps this true next year: the Rust test fails on a fifth, so this
  * paragraph cannot quietly become a description of an older build.
+ *
+ * The fourth place carries its condition in the same breath, because it is the one
+ * destination in the list Tervin chose rather than the user: the update check ships
+ * off, and no request goes to GitHub until it is turned on in Settings. Stating the
+ * place without the gate would read as a call that simply happens, which is exactly
+ * the claim `no_request_leaves_before_consent` exists to disprove.
  *
  * The agent sentence is here because it is the one a reader would otherwise supply
  * wrongly. Tervin spawns Claude Code, an ACP agent or Codex as a program of its own,
@@ -173,12 +179,14 @@ export const PRIVACY_LINE =
  * Tervin's own enumeration can speak for.
  */
 export const PRIVACY_ENUMERATED =
-  "Tervin opens a network connection in three places, and all three are listed in " +
+  "Tervin opens a network connection in four places, and all four are listed in " +
   "SECURITY.md: a model endpoint you configured, which is an address on this machine " +
   "unless you changed it; an SSH host when you open a saved connection, which is told " +
-  "one thing, that the pane is Tervin; and that host again when you ask whether it is " +
-  "reachable, which sends nothing at all. An agent you run is a separate program and " +
-  "talks to its own provider. A test fails when a fourth place appears.";
+  "one thing, that the pane is Tervin; that host again when you ask whether it is " +
+  "reachable, which sends nothing at all; and GitHub's releases API when you ask for " +
+  "an update check — which ships off, and asks nothing until you turn it on in " +
+  "Settings. An agent you run is a separate program and talks to its own provider. " +
+  "A test fails when a fifth place appears.";
 
 /**
  * The dialog's width, in pixels, as the v3 build draws it.

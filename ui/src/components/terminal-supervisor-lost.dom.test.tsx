@@ -120,6 +120,7 @@ function environment(): api.ShellEnvironment {
     notices: [],
     completion: null,
     supervisor: { ...supervisor },
+    version: "0.1.0",
   };
 }
 

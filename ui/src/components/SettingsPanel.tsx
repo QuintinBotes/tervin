@@ -4016,6 +4016,15 @@ function AboutSection() {
       <div>
         <div className="section-title">Tervin</div>
         <div className="meta">The agent-native terminal workspace.</div>
+        {/* The version, which until spec 30.1 nothing on any screen showed. It is half
+            of what the update check below compares, and it has to be visible without
+            that check being turned on — a user deciding whether to consent deserves to
+            know what they are running first. */}
+        {s.environment?.version && (
+          <div className="meta" data-testid="about-version">
+            Version {s.environment.version}
+          </div>
+        )}
       </div>
       {/* The same claim onboarding closes on, at the same strength, because two screens
           describing the network differently is how one of them ends up out of date.
@@ -4026,17 +4035,19 @@ function AboutSection() {
         <div className="meta col" style={{ gap: "var(--sp-0)" }}>
           <span>Workspace database, Blocks, events, and audit log are stored locally.</span>
           <span>No telemetry. No cloud sync. No account.</span>
-          {/* The exceptions, named rather than implied. Three, and the Rust test above
-              fails when a fourth appears. */}
+          {/* The exceptions, named rather than implied. Four, and the Rust test above
+              fails when a fifth appears. */}
           <span>
-            Tervin itself reaches the network in three places, all listed in SECURITY.md: a
-            model endpoint you configured, an SSH host when you open a saved connection, and
-            that host again when you ask whether it is reachable. An agent you run is a
-            separate program and talks to its own provider.
+            Tervin itself reaches the network in four places, all listed in SECURITY.md: a
+            model endpoint you configured, an SSH host when you open a saved connection,
+            that host again when you ask whether it is reachable, and GitHub&rsquo;s releases
+            API when you ask for an update check — which is off until the switch below is
+            turned on. An agent you run is a separate program and talks to its own provider.
           </span>
           <span className="mono selectable">{s.environment?.home}/.local/share/tervin</span>
         </div>
       </Field>
+      <UpdatesField />
       <Field label="Keyboard" hint="The chords in force. Keyboard, above, has every action and is where they are changed.">
         <div className="meta" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px var(--sp-3)" }}>
           {ABOUT_SHORTCUTS.map((id) => {
@@ -4057,6 +4068,113 @@ function AboutSection() {
         </div>
       </Field>
     </div>
+  );
+}
+
+/**
+ * The update check of spec 30.1: a switch, a button, and a sentence.
+ *
+ * The switch is consent and the button is the action, and they are separate on
+ * purpose: turning the check on does not run one, so agreeing to a capability and
+ * exercising it stay two decisions. Nothing here schedules anything — the only
+ * request this feature ever makes is the one the button press makes.
+ *
+ * The gate this switch feeds is on the Rust side: `update::check` reads the stored
+ * answer before any socket opens, so this component being wrong — or gone — cannot
+ * send anything. What it must still get right is the direction of a failed write:
+ * the box goes back rather than showing a state the database does not hold, the
+ * same repair `MacosSection`'s Touch ID switch makes and for the same reason.
+ */
+function UpdatesField() {
+  const s = useWorkspace();
+  const [consented, setConsented] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [report, setReport] = useState<api.UpdateReport | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  useEffect(() => {
+    void api
+      .settingsGet(api.UPDATE_CHECK_KEY)
+      .then((stored) => setConsented(stored === "true"))
+      // A failed read is never evidence a setting was chosen, and the wrong guess
+      // here is the one that offers to open a socket.
+      .catch(() => setConsented(false));
+  }, []);
+
+  async function setConsentTo(on: boolean) {
+    setConsented(on);
+    try {
+      await api.settingsSet(api.UPDATE_CHECK_KEY, on ? "true" : "false");
+    } catch (e) {
+      setConsented(!on);
+      s.pushNotice(describeError(e));
+    }
+  }
+
+  async function checkNow() {
+    setChecking(true);
+    setFailed(null);
+    try {
+      setReport(await api.updateCheck());
+    } catch (e) {
+      // The Rust side's sentence, verbatim: it says what is unknown and why, which
+      // is the whole difference between a failed check and "you are up to date".
+      setReport(null);
+      setFailed(describeError(e));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return (
+    <Field
+      label="Updates"
+      hint="A check asks GitHub's releases API for the latest version and compares it against this build. Nothing is ever downloaded for you — the answer is a sentence and the command to run."
+    >
+      <Toggle
+        checked={consented}
+        onChange={(on) => void setConsentTo(on)}
+        label="Allow update checks"
+        hint="off: nothing is sent. On: pressing Check now sends one request, naming only Tervin and its version."
+        testId="about-updates-consent"
+      />
+      <div className="row" style={{ gap: "var(--sp-3)" }}>
+        <button
+          className="btn btn-xs"
+          data-testid="about-check-now"
+          // Disabled with the reason beside it rather than silently: the switch above
+          // is the reason, and the row's copy says so. Running the press anyway would
+          // only surface the Rust refusal, which is a worse way to say the same thing.
+          disabled={!consented || checking}
+          title={
+            consented
+              ? "Ask GitHub for the latest release."
+              : "Off until the switch above is on — nothing is asked of GitHub."
+          }
+          onClick={() => void checkNow()}
+        >
+          Check now
+        </button>
+        {checking && <span className="meta">Asking GitHub for the latest release…</span>}
+      </div>
+      {report && (
+        <div className="col" style={{ gap: "var(--sp-1)" }}>
+          <div className="meta" style={{ maxWidth: "76ch" }} data-testid="about-update-result">
+            {report.sentence}
+          </div>
+          {report.upgrade_commands.map((line) => (
+            <div key={line} className="mono selectable" data-testid="about-update-route">
+              {line}
+            </div>
+          ))}
+        </div>
+      )}
+      {failed && (
+        <div className="meta tone-amber" style={{ maxWidth: "76ch" }} data-testid="about-update-failed">
+          {failed}
+        </div>
+      )}
+    </Field>
   );
 }
 

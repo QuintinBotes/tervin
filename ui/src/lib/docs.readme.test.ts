@@ -172,6 +172,27 @@ const SPECS_IN_THE_README: Record<string, RegExp | string> = {
     "written down on 2026-08-18 and not built. A README line for it would describe a " +
     "file explorer nobody can open, which is the fake feature parity this file's own " +
     "promise refuses.",
+  // Slice 30.2 only: the README's status notice and Homebrew section record the
+  // 2026-08-19 run of the formula route and what it found. The rest of the spec — the
+  // update check, the man page and completions, the one-command publish — has not
+  // landed, and each gets its line when it does.
+  "30-reach.md": /run as a route on 2026-08-19/,
+  "31-power-terminal.md":
+    "written down on 2026-08-19 and not built. A README line for it would describe a " +
+    "tmux control mode nobody can attach, which is the fake feature parity this " +
+    "file's own promise refuses.",
+  "32-automation.md":
+    "written down on 2026-08-19 and not built. A README line for it would describe an " +
+    "external control surface nobody can call, which is the fake feature parity this " +
+    "file's own promise refuses.",
+  "33-docs-sweep.md":
+    "written down on 2026-08-19 and not run. A README line for it would claim a " +
+    "documentation pass that has not happened; the sweep is what earns sentences, and " +
+    "it writes them into the files it corrects, not a row about itself.",
+  "34-security-review.md":
+    "written down on 2026-08-19 and not run. A README line for it would claim a review " +
+    "nobody has performed — certainty the copy rules refuse to imply — and SECURITY.md " +
+    "is where its findings land when it runs.",
 };
 
 describe("what the README says about the product", () => {

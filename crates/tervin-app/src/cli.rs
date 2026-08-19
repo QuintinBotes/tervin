@@ -1,0 +1,805 @@
+//! The `tervin` command line, held in one table.
+//!
+//! Four things say what words this binary answers, and until spec 30.3 they were four
+//! chances to disagree: the parser (`daemon.rs` and [`run_subcommand`] below), the
+//! usage text a refusal prints, the `tervin(1)` manual page, and the completion
+//! scripts a shell loads. `SURFACES` in `App.tsx` exists because the palette once
+//! built a copy of that list and fell a member behind; this module is the same lesson
+//! one layer down. Every word, verb and flag lives in [`SURFACE`], the renderers are
+//! functions of it, and the dispatches match against the constants the table is built
+//! from — `tests/man_and_completions.rs` holds both directions to it.
+//!
+//! What stays out of the table on purpose: `--tervin-daemon` and `--tervin-hook`,
+//! which are Tervin talking to itself rather than words anyone is meant to type. A
+//! manual that listed them would be an invitation to hand-run them.
+//!
+//! The renderers are pure — the table in, a `String` out — because the Homebrew
+//! formula runs them against the freshly built binary, headless, inside its build
+//! sandbox. A renderer that read `HOME` or opened anything would make installing the
+//! manual a build step with side effects nobody asked for.
+
+// ------------------------------------------------------------------- the vocabulary
+//
+// Declared as constants and entered into the table below, so the parsers can match on
+// the very identifiers the documentation is rendered from. The one channel this cannot
+// see is a constant declared here and never entered into the table; they sit directly
+// above it so that gap is one screen wide.
+
+/// The word that owns the pseudo-terminal daemon; `daemon.rs` dispatches on it.
+pub const WORD_DAEMON: &str = "daemon";
+pub const VERB_START: &str = "start";
+pub const VERB_STATUS: &str = "status";
+pub const VERB_STOP: &str = "stop";
+
+/// The option that moves the idle timeout, on `daemon start` and on the daemon itself.
+pub const IDLE_TIMEOUT_FLAG: &str = "--idle-timeout";
+
+/// The word that prints the manual page, answered by [`run_subcommand`].
+pub const WORD_MAN: &str = "man";
+/// The word that prints a completion script, answered by [`run_subcommand`].
+pub const WORD_COMPLETIONS: &str = "completions";
+pub const SHELL_ZSH: &str = "zsh";
+pub const SHELL_BASH: &str = "bash";
+pub const SHELL_FISH: &str = "fish";
+
+// -------------------------------------------------------------------- the exit codes
+//
+// Shared by both dispatches and rendered into the manual's EXIT STATUS section, so
+// the page documents the codes the binary actually returns rather than a description
+// of them.
+
+/// Nothing was wrong.
+pub const EXIT_OK: i32 = 0;
+/// The command could not do what was asked, and said why on stderr.
+pub const EXIT_FAILED: i32 = 1;
+/// The words were recognised as Tervin's and refused, with usage on stderr.
+pub const EXIT_USAGE: i32 = 2;
+/// `status` looked, and nothing is running.
+///
+/// Not a failure — the question was answered — but a separate code so a script can
+/// branch on it without parsing English. 3 is what `systemctl status` returns for the
+/// same answer, and borrowing a convention costs nothing.
+pub const EXIT_NOT_RUNNING: i32 = 3;
+
+/// The codes above with the sentence each earns in `tervin(1)`.
+///
+/// A second list of four constants, which the manual test tolerates because it is a
+/// list *of* them: a code added above without a row here leaves the page silent about
+/// a value scripts will meet, and the unit test below counts both sides.
+pub const EXITS: &[(i32, &str)] = &[
+    (EXIT_OK, "nothing was wrong"),
+    (
+        EXIT_FAILED,
+        "the command could not do what was asked, and said why on stderr",
+    ),
+    (
+        EXIT_USAGE,
+        "the words were recognised as Tervin's and refused, with usage on stderr",
+    ),
+    (
+        EXIT_NOT_RUNNING,
+        "daemon status looked, and nothing is running",
+    ),
+];
+
+// ------------------------------------------------------------------------ the table
+
+/// One flag a verb takes, with the grammar of its value spelled out once.
+pub struct FlagSpec {
+    pub flag: &'static str,
+    /// The placeholder the usage line shows, e.g. `<duration>`.
+    pub value: &'static str,
+    /// What the flag decides, as the clause after "It says".
+    pub sentence: &'static str,
+    /// What a well-formed value looks like, as the clause after "A `<value>` is".
+    pub grammar: &'static str,
+}
+
+/// One verb under a word, e.g. `start` under `daemon`.
+pub struct VerbSpec {
+    pub verb: &'static str,
+    pub flags: &'static [FlagSpec],
+    pub sentence: &'static str,
+}
+
+/// One first word the binary answers instead of opening the workspace.
+pub struct WordSpec {
+    pub word: &'static str,
+    pub verbs: &'static [VerbSpec],
+    pub sentence: &'static str,
+}
+
+/// `tervin daemon`, whose dispatch lives in `daemon.rs`.
+pub static DAEMON: WordSpec = WordSpec {
+    word: WORD_DAEMON,
+    sentence: "the process that owns the pseudo-terminals, so panes outlive the window",
+    verbs: &[
+        VerbSpec {
+            verb: VERB_START,
+            flags: &[FlagSpec {
+                flag: IDLE_TIMEOUT_FLAG,
+                value: "<duration>",
+                sentence: "how long a daemon holding no pane and carrying no client waits \
+                           before it exits; one holding a pane is not idle and is not \
+                           affected by it",
+                grammar: "a whole number of seconds, or a number with a unit: 90s, 10m, 2h",
+            }],
+            sentence: "start a daemon if none is listening, and wait until it answers",
+        },
+        VerbSpec {
+            verb: VERB_STATUS,
+            flags: &[],
+            sentence: "what the running daemon owns, or that nothing is running",
+        },
+        VerbSpec {
+            verb: VERB_STOP,
+            flags: &[],
+            sentence: "stop the running daemon; the panes it owns end with it",
+        },
+    ],
+};
+
+/// `tervin man`, answered by [`run_subcommand`].
+pub static MAN: WordSpec = WordSpec {
+    word: WORD_MAN,
+    sentence: "write the tervin(1) manual page, as roff, to stdout",
+    verbs: &[],
+};
+
+/// `tervin completions <shell>`, answered by [`run_subcommand`].
+///
+/// The shells are verbs rather than a value grammar because each is a word the parser
+/// either knows or refuses, exactly like `daemon`'s three — and modelling them the
+/// same way is what lets one renderer document and complete both.
+pub static COMPLETIONS: WordSpec = WordSpec {
+    word: WORD_COMPLETIONS,
+    sentence: "write the completion script for a shell to stdout",
+    verbs: &[
+        VerbSpec {
+            verb: SHELL_ZSH,
+            flags: &[],
+            sentence: "for zsh; save it as a file named _tervin on your fpath",
+        },
+        VerbSpec {
+            verb: SHELL_BASH,
+            flags: &[],
+            sentence: "for bash; source it from your bashrc",
+        },
+        VerbSpec {
+            verb: SHELL_FISH,
+            flags: &[],
+            sentence: "for fish; save it as tervin.fish in your completions directory",
+        },
+    ],
+};
+
+/// Every word the binary answers before the app starts. The one list.
+pub static SURFACE: &[&WordSpec] = &[&DAEMON, &MAN, &COMPLETIONS];
+
+// -------------------------------------------------------------------- the dispatch
+
+/// Handle `tervin man` and `tervin completions <shell>`, or hand the arguments back.
+///
+/// `None` means these were not our words: `daemon` was already answered by
+/// `daemon::run_subcommand`, and anything else opens the workspace, which is the
+/// documented meaning of a bare or unrecognised `tervin`. Extra words after `man` and
+/// a shell this build cannot complete for are refused rather than rounded down, for
+/// the reason `daemon.rs` gives: a word this build does not know is far more likely
+/// to be a typo for one it does than something to carry on past.
+pub fn run_subcommand(args: &[String]) -> Option<i32> {
+    let (first, rest) = args.split_first()?;
+    match first.as_str() {
+        WORD_MAN => Some(if rest.is_empty() {
+            print!("{}", man_page());
+            EXIT_OK
+        } else {
+            eprintln!(
+                "tervin: `{WORD_MAN}` takes nothing after it; the one page covers every \
+                 word\n\n{}",
+                word_usage(&MAN)
+            );
+            EXIT_USAGE
+        }),
+        WORD_COMPLETIONS => Some(match rest {
+            [shell] => match completion(shell) {
+                Ok(script) => {
+                    print!("{script}");
+                    EXIT_OK
+                }
+                Err(refusal) => {
+                    eprintln!("tervin: {refusal}\n\n{}", word_usage(&COMPLETIONS));
+                    EXIT_USAGE
+                }
+            },
+            [] => {
+                eprintln!(
+                    "tervin: `{WORD_COMPLETIONS}` needs a shell after it\n\n{}",
+                    word_usage(&COMPLETIONS)
+                );
+                EXIT_USAGE
+            }
+            [_, extra, ..] => {
+                eprintln!(
+                    "tervin: `{extra}` is not something `{WORD_COMPLETIONS}` takes; one \
+                     shell, nothing else\n\n{}",
+                    word_usage(&COMPLETIONS)
+                );
+                EXIT_USAGE
+            }
+        }),
+        _ => None,
+    }
+}
+
+/// The completion script for one shell, or a refusal naming the shells there are.
+pub fn completion(shell: &str) -> Result<String, String> {
+    match shell {
+        SHELL_ZSH => Ok(zsh_completion()),
+        SHELL_BASH => Ok(bash_completion()),
+        SHELL_FISH => Ok(fish_completion()),
+        other => Err(format!(
+            "`{other}` is not a shell this build can write completions for; it can write {}",
+            join_verbs(&COMPLETIONS, ", ", " or ")
+        )),
+    }
+}
+
+// ------------------------------------------------------------------- the usage text
+
+/// The width usage paragraphs wrap at.
+///
+/// Eighty columns, because usage text is read in a terminal whose width nothing here
+/// can observe, and eighty is the narrowest width a terminal is conventionally
+/// assumed to have — text wrapped to it is never re-wrapped mid-word by a wider one.
+const USAGE_WIDTH: usize = 80;
+
+/// `tervin daemon`'s usage, printed by `daemon.rs` on a refusal.
+pub fn daemon_usage() -> String {
+    word_usage(&DAEMON)
+}
+
+/// The usage text for one word, rendered from its table entry.
+pub fn word_usage(spec: &WordSpec) -> String {
+    let mut text = format!("usage: tervin {}", spec.word);
+    if !spec.verbs.is_empty() {
+        text.push_str(&format!(" <{}>", join_verbs(spec, "|", "|")));
+    }
+    if spec.verbs.is_empty() {
+        return text;
+    }
+    text.push_str("\n\n");
+
+    // Sentences align two columns past the longest verb, the layout the hand-written
+    // text this replaced used; a verb whose flags push past that gets the sentence on
+    // its own line rather than a column that drifts per verb.
+    let width = spec.verbs.iter().map(|v| v.verb.len()).max().unwrap_or(0);
+    let column = 2 + width + 2;
+    for verb in spec.verbs {
+        if verb.flags.is_empty() {
+            text.push_str(&format!("  {:width$}  ", verb.verb));
+        } else {
+            text.push_str(&format!("  {}", verb.verb));
+            for flag in verb.flags {
+                text.push_str(&format!(" [{} {}]", flag.flag, flag.value));
+            }
+            text.push('\n');
+            text.push_str(&" ".repeat(column));
+        }
+        text.push_str(&wrap(verb.sentence, USAGE_WIDTH, column, column));
+        text.push('\n');
+    }
+
+    for verb in spec.verbs {
+        for flag in verb.flags {
+            text.push('\n');
+            let paragraph = format!(
+                "A {} is {}. It says {}.",
+                flag.value, flag.grammar, flag.sentence
+            );
+            text.push_str(&wrap(&paragraph, USAGE_WIDTH, 0, 0));
+            text.push('\n');
+        }
+    }
+    // The paragraphs above end in their own newline; the caller adds none, so the
+    // last one is trimmed to match the verb lines.
+    text.truncate(text.trim_end().len());
+    text
+}
+
+/// Word-wrap for a terminal whose width nothing here can observe.
+///
+/// `taken` is how many columns the caller has already written on the first line —
+/// the aligned verb prefix — and `hang` indents every continuation line, so a
+/// wrapped sentence stays in its column instead of snapping back to the margin.
+fn wrap(text: &str, width: usize, taken: usize, hang: usize) -> String {
+    let mut out = String::new();
+    let mut line_len = taken;
+    let mut fresh = true;
+    for word in text.split_whitespace() {
+        if fresh {
+            out.push_str(word);
+            line_len += word.len();
+            fresh = false;
+        } else if line_len + 1 + word.len() > width {
+            out.push('\n');
+            out.push_str(&" ".repeat(hang));
+            out.push_str(word);
+            line_len = hang + word.len();
+        } else {
+            out.push(' ');
+            out.push_str(word);
+            line_len += 1 + word.len();
+        }
+    }
+    out
+}
+
+fn join_verbs(spec: &WordSpec, separator: &str, last: &str) -> String {
+    let names: Vec<&str> = spec.verbs.iter().map(|v| v.verb).collect();
+    match names.split_last() {
+        Some((tail, rest)) if !rest.is_empty() => {
+            format!("{}{}{}", rest.join(separator), last, tail)
+        }
+        _ => names.join(separator),
+    }
+}
+
+// ------------------------------------------------------------------ the manual page
+
+/// The `tervin(1)` page, as roff the system's `man` renders.
+///
+/// Classic `man(7)` macros rather than `mdoc`, because that is the set both `mandoc`
+/// (macOS) and `groff` (most Linuxes) render identically. Hyphens in flag names are
+/// escaped so a renderer that typesets `-` as a real hyphen cannot break
+/// copy-and-paste of `--idle-timeout`.
+pub fn man_page() -> String {
+    let mut page = String::new();
+    page.push_str(
+        ".\\\" Rendered by `tervin man` from the table in crates/tervin-app/src/cli.rs.\n\
+         .\\\" Not hand-written: the parser and this page are held to that table by test.\n",
+    );
+    page.push_str(&format!(
+        ".TH TERVIN 1 \"\" \"tervin {}\" \"User Commands\"\n",
+        env!("CARGO_PKG_VERSION")
+    ));
+
+    page.push_str(".SH NAME\ntervin \\- agent\\-native terminal workspace\n");
+
+    page.push_str(".SH SYNOPSIS\n.nf\n\\fBtervin\\fR\n");
+    for word in SURFACE {
+        if word.verbs.is_empty() {
+            page.push_str(&format!("\\fBtervin {}\\fR\n", word.word));
+            continue;
+        }
+        for verb in word.verbs {
+            let mut line = format!("\\fBtervin {} {}\\fR", word.word, verb.verb);
+            for flag in verb.flags {
+                line.push_str(&format!(
+                    " [\\fB{}\\fR \\fI{}\\fR]",
+                    roff(flag.flag),
+                    flag.value
+                ));
+            }
+            page.push_str(&line);
+            page.push('\n');
+        }
+    }
+    page.push_str(".fi\n");
+
+    page.push_str(
+        ".SH DESCRIPTION\n\
+         Run bare, \\fBtervin\\fR opens the workspace: a window, not a command line.\n\
+         The words below are answered in the terminal, before any window exists.\n\
+         A misspelt verb under a word this build knows is refused with usage; a first\n\
+         word it does not know opens the workspace, which is what a bare \\fBtervin\\fR\n\
+         asked for.\n",
+    );
+
+    page.push_str(".SH COMMANDS\n");
+    for word in SURFACE {
+        page.push_str(".TP\n");
+        if word.verbs.is_empty() {
+            page.push_str(&format!("\\fB{}\\fR\n", word.word));
+        } else {
+            page.push_str(&format!(
+                "\\fB{}\\fR <{}>\n",
+                word.word,
+                join_verbs(word, "|", "|")
+            ));
+        }
+        page.push_str(&format!("{}\n", roff(word.sentence)));
+
+        if word.verbs.is_empty() {
+            continue;
+        }
+        page.push_str(".RS\n");
+        for verb in word.verbs {
+            page.push_str(".TP\n");
+            let mut line = format!("\\fB{}\\fR", verb.verb);
+            for flag in verb.flags {
+                line.push_str(&format!(
+                    " [\\fB{}\\fR \\fI{}\\fR]",
+                    roff(flag.flag),
+                    flag.value
+                ));
+            }
+            page.push_str(&line);
+            page.push('\n');
+            page.push_str(&format!("{}\n", roff(verb.sentence)));
+            for flag in verb.flags {
+                page.push_str(".RS\n.TP\n");
+                page.push_str(&format!(
+                    "\\fB{}\\fR \\fI{}\\fR\n",
+                    roff(flag.flag),
+                    flag.value
+                ));
+                page.push_str(&format!(
+                    "{}. A {} is {}.\n",
+                    roff(flag.sentence),
+                    flag.value,
+                    roff(flag.grammar)
+                ));
+                page.push_str(".RE\n");
+            }
+        }
+        page.push_str(".RE\n");
+    }
+
+    page.push_str(".SH EXIT STATUS\n");
+    for (code, sentence) in EXITS {
+        page.push_str(&format!(".TP\n.B {code}\n{}\n", roff(sentence)));
+    }
+
+    page.push_str(
+        ".SH SEE ALSO\n\
+         The repository and its documentation:\n\
+         .UR https://github.com/QuintinBotes/tervin\n\
+         .UE\n",
+    );
+    page
+}
+
+/// Escape the characters `man(7)` treats as its own.
+///
+/// Hyphens become `\-` so flags survive typesetting, and a leading `.` or `'` would
+/// turn a sentence into a macro call — none of the table's sentences start with one,
+/// and the unit test on the table's characters is what keeps that true rather than
+/// this function growing a rewrite.
+fn roff(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('-', "\\-")
+}
+
+// -------------------------------------------------------------------- completions
+
+/// The zsh completion function, rendered from the table.
+///
+/// Emitted as a `#compdef` file: dropped on the `fpath` as `_tervin`, `compinit`
+/// registers it without the file ever being sourced by hand.
+fn zsh_completion() -> String {
+    let mut script = String::from(
+        "#compdef tervin\n\
+         # Emitted by `tervin completions zsh`, rendered from the same table as the\n\
+         # parser and tervin(1), so it cannot offer a word the binary does not answer.\n\
+         # Save as a file named _tervin somewhere on your fpath.\n\n\
+         _tervin() {\n\
+         \x20 local curcontext=\"$curcontext\" state line\n\
+         \x20 typeset -A opt_args\n\n\
+         \x20 _arguments -C '1: :->word' '*:: :->rest'\n\n\
+         \x20 case $state in\n\
+         \x20   word)\n\
+         \x20     _values 'tervin command' \\\n",
+    );
+    for (i, word) in SURFACE.iter().enumerate() {
+        let end = if i + 1 == SURFACE.len() {
+            "\n"
+        } else {
+            " \\\n"
+        };
+        script.push_str(&format!("      '{}[{}]'{end}", word.word, word.sentence));
+    }
+    script.push_str("      ;;\n    rest)\n      case ${line[1]} in\n");
+    for word in SURFACE {
+        if word.verbs.is_empty() {
+            continue;
+        }
+        script.push_str(&format!("        {})\n", word.word));
+        script.push_str("          if (( CURRENT == 2 )); then\n");
+        script.push_str(&format!("            _values '{} verb' \\\n", word.word));
+        for (i, verb) in word.verbs.iter().enumerate() {
+            let end = if i + 1 == word.verbs.len() {
+                "\n"
+            } else {
+                " \\\n"
+            };
+            script.push_str(&format!(
+                "              '{}[{}]'{end}",
+                verb.verb, verb.sentence
+            ));
+        }
+        for verb in word.verbs {
+            if verb.flags.is_empty() {
+                continue;
+            }
+            script.push_str(&format!(
+                "          elif [[ ${{line[2]}} == {} ]]; then\n            _arguments",
+                verb.verb
+            ));
+            for flag in verb.flags {
+                script.push_str(&format!(
+                    " '{}[{}]:{}:'",
+                    flag.flag,
+                    flag.sentence,
+                    flag.value.trim_matches(['<', '>'])
+                ));
+            }
+            script.push('\n');
+        }
+        script.push_str("          fi\n          ;;\n");
+    }
+    script.push_str("      esac\n      ;;\n  esac\n}\n\n_tervin \"$@\"\n");
+    script
+}
+
+/// The bash completion script, rendered from the table.
+///
+/// Written for the bash 3.2 macOS ships — no `+=`, no associative arrays — because a
+/// script only newer bashes load is a script most Macs cannot load.
+fn bash_completion() -> String {
+    let words: Vec<&str> = SURFACE.iter().map(|w| w.word).collect();
+    let mut script = format!(
+        "# Emitted by `tervin completions bash`, rendered from the same table as the\n\
+         # parser and tervin(1). Source it from your bashrc, or drop it into a\n\
+         # bash_completion.d directory.\n\n\
+         _tervin() {{\n\
+         \x20 local cur first second\n\
+         \x20 cur=${{COMP_WORDS[COMP_CWORD]}}\n\
+         \x20 first=${{COMP_WORDS[1]}}\n\
+         \x20 second=${{COMP_WORDS[2]}}\n\n\
+         \x20 if [ \"$COMP_CWORD\" -eq 1 ]; then\n\
+         \x20   COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n\
+         \x20   return\n\
+         \x20 fi\n\n\
+         \x20 case $first in\n",
+        words.join(" ")
+    );
+    for word in SURFACE {
+        if word.verbs.is_empty() {
+            continue;
+        }
+        let verbs: Vec<&str> = word.verbs.iter().map(|v| v.verb).collect();
+        script.push_str(&format!(
+            "    {})\n      if [ \"$COMP_CWORD\" -eq 2 ]; then\n        \
+             COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n",
+            word.word,
+            verbs.join(" ")
+        ));
+        for verb in word.verbs {
+            if verb.flags.is_empty() {
+                continue;
+            }
+            let flags: Vec<&str> = verb.flags.iter().map(|f| f.flag).collect();
+            script.push_str(&format!(
+                "      elif [ \"$second\" = {} ]; then\n        \
+                 COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n",
+                verb.verb,
+                flags.join(" ")
+            ));
+        }
+        script.push_str("      fi\n      ;;\n");
+    }
+    script.push_str("  esac\n}\n\ncomplete -F _tervin tervin\n");
+    script
+}
+
+/// The fish completion script, rendered from the table.
+fn fish_completion() -> String {
+    let mut script = String::from(
+        "# Emitted by `tervin completions fish`, rendered from the same table as the\n\
+         # parser and tervin(1). Save as tervin.fish in your completions directory,\n\
+         # usually ~/.config/fish/completions.\n\n\
+         complete -c tervin -f\n",
+    );
+    for word in SURFACE {
+        script.push_str(&format!(
+            "complete -c tervin -n __fish_use_subcommand -a {} -d '{}'\n",
+            word.word, word.sentence
+        ));
+    }
+    for word in SURFACE {
+        if word.verbs.is_empty() {
+            continue;
+        }
+        let verbs: Vec<&str> = word.verbs.iter().map(|v| v.verb).collect();
+        for verb in word.verbs {
+            script.push_str(&format!(
+                "complete -c tervin -n '__fish_seen_subcommand_from {}; and not \
+                 __fish_seen_subcommand_from {}' -a {} -d '{}'\n",
+                word.word,
+                verbs.join(" "),
+                verb.verb,
+                verb.sentence
+            ));
+            for flag in verb.flags {
+                script.push_str(&format!(
+                    "complete -c tervin -n '__fish_seen_subcommand_from {}' -l {} -x -d '{}'\n",
+                    verb.verb,
+                    flag.flag.trim_start_matches('-'),
+                    flag.sentence
+                ));
+            }
+        }
+    }
+    script
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_word_verb_and_flag_the_table_declares_is_in_the_manual_page() {
+        let page = man_page();
+        for word in SURFACE {
+            assert!(
+                page.contains(word.word),
+                "tervin(1) never names `{}`",
+                word.word
+            );
+            assert!(
+                page.contains(&roff(word.sentence)),
+                "tervin(1) drops the sentence for `{}`",
+                word.word
+            );
+            for verb in word.verbs {
+                assert!(
+                    page.contains(verb.verb),
+                    "tervin(1) never names `{} {}`",
+                    word.word,
+                    verb.verb
+                );
+                for flag in verb.flags {
+                    assert!(
+                        page.contains(&roff(flag.flag)),
+                        "tervin(1) never names `{}`",
+                        flag.flag
+                    );
+                    assert!(
+                        page.contains(&roff(flag.grammar)),
+                        "tervin(1) drops the grammar of {}",
+                        flag.value
+                    );
+                }
+            }
+        }
+        for (code, sentence) in EXITS {
+            assert!(
+                page.contains(&format!(".B {code}")) && page.contains(&roff(sentence)),
+                "tervin(1)'s EXIT STATUS is missing {code}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_exit_code_has_a_sentence_in_the_manual() {
+        // The four constants and the four rows are the same list twice on purpose —
+        // see `EXITS` — and this count is what keeps the copies from drifting apart.
+        // A fifth constant without a fifth row leaves scripts meeting a code the page
+        // never mentions.
+        let documented: Vec<i32> = EXITS.iter().map(|(code, _)| *code).collect();
+        assert_eq!(
+            documented,
+            vec![EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_NOT_RUNNING],
+            "the EXIT STATUS table and the exit constants no longer agree"
+        );
+    }
+
+    #[test]
+    fn the_daemon_usage_lists_every_verb_and_the_flag_grammar() {
+        let usage = daemon_usage();
+        assert!(usage.starts_with("usage: tervin daemon <start|status|stop>"));
+        for verb in DAEMON.verbs {
+            assert!(
+                usage.contains(verb.verb),
+                "usage never names `{}`",
+                verb.verb
+            );
+            assert!(
+                usage.contains(verb.sentence.split_whitespace().next().unwrap_or("")),
+                "usage drops the sentence for `{}`",
+                verb.verb
+            );
+        }
+        assert!(usage.contains("[--idle-timeout <duration>]"));
+        assert!(usage.contains("A <duration> is a whole number of seconds"));
+        // Wrapped for a terminal, not emitted as one long line.
+        assert!(
+            usage.lines().all(|line| line.len() <= USAGE_WIDTH),
+            "{usage}"
+        );
+    }
+
+    #[test]
+    fn a_shell_this_build_cannot_complete_for_is_refused_with_the_three_it_can() {
+        let refusal = completion("powershell").expect_err("an unknown shell was accepted");
+        for shell in [SHELL_ZSH, SHELL_BASH, SHELL_FISH] {
+            assert!(refusal.contains(shell), "{refusal}");
+        }
+        for word in COMPLETIONS.verbs {
+            assert!(
+                completion(word.verb).is_ok(),
+                "`{}` is in the table and refused",
+                word.verb
+            );
+        }
+    }
+
+    #[test]
+    fn man_with_a_word_after_it_is_refused_and_other_first_words_are_not_ours() {
+        let words = |args: &[&str]| -> Vec<String> {
+            args.iter().map(|word| (*word).to_string()).collect()
+        };
+        assert_eq!(run_subcommand(&words(&["man", "daemon"])), Some(EXIT_USAGE));
+        assert_eq!(run_subcommand(&words(&["completions"])), Some(EXIT_USAGE));
+        assert_eq!(
+            run_subcommand(&words(&["completions", "zsh", "bash"])),
+            Some(EXIT_USAGE)
+        );
+        assert_eq!(
+            run_subcommand(&words(&["completions", "tcsh"])),
+            Some(EXIT_USAGE)
+        );
+        // Not ours: `daemon` belongs to `daemon.rs` and anything unknown opens the
+        // workspace, which is the documented meaning of an unrecognised first word.
+        assert_eq!(run_subcommand(&words(&["daemon", "status"])), None);
+        assert_eq!(run_subcommand(&words(&["--version"])), None);
+        assert_eq!(run_subcommand(&[]), None);
+    }
+
+    #[test]
+    fn the_tables_sentences_fit_the_quoting_the_scripts_carry_them_in() {
+        // zsh descriptions travel inside `verb[sentence]`, fish's inside single
+        // quotes, and roff sentences must not open with a control character. One
+        // apostrophe in a table sentence would emit a script a shell refuses to
+        // parse, which no renderer here checks at runtime — so the characters are a
+        // property of the table, asserted where the table lives.
+        let mut sentences: Vec<&str> = Vec::new();
+        for word in SURFACE {
+            sentences.push(word.sentence);
+            for verb in word.verbs {
+                sentences.push(verb.sentence);
+                for flag in verb.flags {
+                    sentences.push(flag.sentence);
+                    sentences.push(flag.grammar);
+                }
+            }
+        }
+        for sentence in sentences {
+            for forbidden in ['\'', '[', ']', '\n', '"'] {
+                assert!(
+                    !sentence.contains(forbidden),
+                    "{sentence:?} contains {forbidden:?}, which the completion quoting \
+                     cannot carry"
+                );
+            }
+            assert!(
+                !sentence.starts_with(['.', '\'']),
+                "{sentence:?} would be read as a roff macro"
+            );
+        }
+    }
+
+    #[test]
+    fn the_surface_words_are_the_constants_the_parsers_match_on() {
+        // The bond between the table and the dispatches: `daemon.rs` and
+        // `run_subcommand` above match against these constants, and this asserts the
+        // table is built from the same ones — so a verb entered into either side
+        // alone has no constant to share. The residual channel, a constant declared
+        // beside the table and entered nowhere, is one screen wide by construction.
+        let words: Vec<&str> = SURFACE.iter().map(|w| w.word).collect();
+        assert_eq!(words, vec![WORD_DAEMON, WORD_MAN, WORD_COMPLETIONS]);
+        let daemon_verbs: Vec<&str> = DAEMON.verbs.iter().map(|v| v.verb).collect();
+        assert_eq!(daemon_verbs, vec![VERB_START, VERB_STATUS, VERB_STOP]);
+        let shells: Vec<&str> = COMPLETIONS.verbs.iter().map(|v| v.verb).collect();
+        assert_eq!(shells, vec![SHELL_ZSH, SHELL_BASH, SHELL_FISH]);
+    }
+}

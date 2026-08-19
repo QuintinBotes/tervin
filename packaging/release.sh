@@ -79,7 +79,7 @@ echo "                                            the tar.gz checksum"
 echo "  4. packaging/npm/package.json           — version, which is what npm publishes under"
 echo
 echo "Then: brew audit --cask --strict packaging/homebrew/tervin.rb"
-echo "      (cd packaging/npm && npm publish --dry-run)"
+echo "      packaging/publish-npm.sh   # the rehearsal; --for-real is the publish"
 echo
 echo "The npm manifest checksum is not optional: packaging/npm/check-manifest.js runs as"
 echo "prepublishOnly and refuses the publish, and if a version ever reaches a machine"

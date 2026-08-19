@@ -20,14 +20,17 @@ you about what they are doing.
 > **v0.1.0 is released, and not every route works.** The tag exists, the release carries a
 > signed-checksum manifest, and the Homebrew cask and formula are updated. The `curl`
 > installer was run end to end against that release: it fetched the tarball, matched the
-> checksum the release publishes, and extracted the bundle. **Neither Homebrew route has been
-> run as a route.** Both write into a Homebrew prefix, which needs a machine that can be left
-> changed, so what was checked is what each one points at — and, for the formula, its build
-> steps by hand against the extracted tag. Running them by hand is what found the thing that
-> mattered: the formula's first command was `npm ci`, which installs only from a
-> `package-lock.json`, and no tree this project has tagged carries one — `pnpm-lock.yaml` is
-> the lockfile it ships. From the tag until that was repaired, this route had never built for
-> anybody. `docs/MANUAL-TEST.md` §11 records per route what was observed and what was not.
+> checksum the release publishes, and extracted the bundle. **The formula was run as a route
+> on 2026-08-19** — `brew tap` from GitHub, `brew trust`, `brew install --formula` — and the
+> run proved the repair while finding the gap in front of it. This tree's formula builds:
+> run through Homebrew from a tap pointed at this checkout, it compiled the v0.1.0 tag in
+> 7 minutes and put the app and the `tervin` shim in the prefix. But the public tap serves
+> the formula as `main` has it, whose first command is still `npm ci` — a command that
+> installs only from a `package-lock.json`, which no tagged tree carries — and the install
+> was watched failing exactly there. Until the pnpm repair on this branch reaches `main`,
+> the route a user can reach still fails on its own first line, for everybody. The cask has
+> still not been run as a route. `docs/MANUAL-TEST.md` §11 records per route what was
+> observed and what was not.
 >
 > <!-- Deleted by the release that carries this work, not by a tidy-up.
 >      ui/src/design/docs-consistency.test.ts fails if it goes early or stays late. -->
@@ -111,7 +114,11 @@ demos look good.
   enforced by there being no other way in. Every outbound call in the Rust crates is
   enumerated with what it reaches and what it carries, a test fails when an unlisted
   one appears, and a turn's body is asserted byte for byte against a real endpoint —
-  see [SECURITY.md](SECURITY.md#data-handling).
+  see [SECURITY.md](SECURITY.md#data-handling). The update check is the one call in
+  that enumeration whose destination Tervin chose rather than you, and it ships off:
+  nothing asks GitHub's releases API until you turn the check on in Settings → About,
+  a test counts connections to prove the off state opens none, and nothing is ever
+  downloaded for you either way.
 
 ## Agents
 
@@ -513,11 +520,12 @@ nothing with LaunchServices — and no test in the suite has opened one.
 curl -fsSL https://raw.githubusercontent.com/QuintinBotes/tervin/main/packaging/install.sh | sh
 ```
 
-Or with Homebrew, where the tap comes first and takes a URL — the Homebrew section below
-says why:
+Or with Homebrew, where the tap comes first and takes a URL, and Homebrew 6 asks you to
+trust the tap before it will read a formula from it — the Homebrew section below says why:
 
 ```sh
 brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
+brew trust quintinbotes/tervin
 brew install --formula tervin
 ```
 
@@ -552,23 +560,35 @@ assumption; the two-argument form takes any URL:
 
 ```sh
 brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
+brew trust quintinbotes/tervin  # Homebrew's gate on third-party taps, not Tervin's
 
 brew install --formula tervin   # compiles locally, nothing to approve
 brew install --cask tervin      # prebuilt, but see below
 ```
 
-Prefer the formula: it builds locally, so nothing is quarantined and there is nothing to
-approve. Homebrew pulls in the toolchain it needs — Rust, Node and pnpm — and then runs
-`pnpm install --frozen-lockfile` against `pnpm-lock.yaml`, the lockfile this repository
-actually ships. It costs a few minutes of compiling.
+The `trust` line is new with Homebrew 6, which refuses to load a formula from an
+untrusted tap — at an interactive terminal too, observed on 6.0.17: there is no prompt,
+only a refusal that names the command to run. On older Homebrew the subcommand does not
+exist and the tap-and-install pair alone was enough; if that line errors for you, the
+install was never gated in the first place.
 
-**It could not build at all until recently, which is worth knowing if you tried it before.**
-The formula's first command was `npm ci`, which installs only from a `package-lock.json` or an
-`npm-shrinkwrap.json` and exits `EUSAGE` when it finds neither — so from the tag onwards this
-route failed on its own first line, for everybody. The `pnpm` above is the repair. What has
-not happened is a run of the route itself: `brew tap` and `brew install` write into a Homebrew
-prefix and need a machine that can be left changed, so what was run is those two build steps
-by hand against the extracted tag.
+Prefer the formula: it builds locally, so nothing is quarantined and there is nothing to
+approve. Homebrew pulls in the toolchain it needs — Rust, Node and pnpm, about 2.4GB of it
+with llvm — and then runs `pnpm install --frozen-lockfile` against `pnpm-lock.yaml`, the
+lockfile this repository actually ships. When the route was run, the build itself took
+7 minutes by Homebrew's own summary; the toolchain download is the slower half.
+
+**This route was run as a route on 2026-08-19, and what it proved cuts both ways.** The
+formula as this tree carries it builds: run through Homebrew from a tap pointed at this
+checkout, pnpm honoured the pinned `packageManager`, the v0.1.0 tag compiled, and the
+bundle and its `bin/tervin` shim landed in the prefix — a build that is `arm64` only,
+because a local compile is the host's architecture rather than the release's universal
+pair. But the tap a user reaches serves the formula as `main` has it, whose first command
+is still `npm ci` — it installs only from a `package-lock.json` or an `npm-shrinkwrap.json`
+and exits `EUSAGE` when it finds neither, and no tagged tree carries either — and the same
+run watched the public install fail exactly there, after installing the whole toolchain.
+The `pnpm` above is the repair, and it reaches the public tap when this branch reaches
+`main`; until then this route's first build line is still the one that fails.
 
 The cask is prebuilt and faster, but **Homebrew quarantines cask downloads itself**, so macOS
 will ask you to approve it once. Either approve it in System Settings, Privacy & Security, or
@@ -586,7 +606,7 @@ Ordered best to worst:
 | --- | --- | --- | --- | --- |
 | `curl … install.sh \| sh` | **v0.1.0** | **No** | No — the installer prints the in-bundle path it used | Verifies the published checksum and refuses to install without it. Needs nothing but `curl`. |
 | `npx tervin` | Nothing — the package is not on the registry | — | No — the bundle is cached, and `npx tervin --where` prints where | **Not published yet**, so this command does not work today. Needs Node 20+. The checksum travels inside the package rather than being fetched, and a version that carried none would refuse to install rather than download unverified. |
-| `brew install --formula tervin` | **v0.1.0**, compiled from that tag's source | **No** | **Yes** — the formula writes a `bin/tervin` shim | Compiles locally. Homebrew installs Rust, Node and pnpm to do it, and it takes a few minutes. Its first command was `npm ci` until recently, which no tagged tree can satisfy, so this route had never built; it runs `pnpm install --frozen-lockfile` now. The shim reaches the daemon subcommand — which v0.1.0's binary does not have. |
+| `brew install --formula tervin` | **v0.1.0**, compiled from that tag's source | **No** | **Yes** — the formula writes a `bin/tervin` shim | Compiles locally; run as a route 2026-08-19, the tag built in 7 minutes once Homebrew had installed Rust, Node and pnpm. Homebrew 6 refuses the tap until `brew trust quintinbotes/tervin`. What the public tap serves is `main`'s formula, watched failing at its first command, `npm ci` — the pnpm repair here delivers once it lands on `main`. The shim reaches the daemon subcommand — which v0.1.0's binary does not have. |
 | Build from source | Your checkout | **No** | No — `target/release/tervin`, beside the bundle | Same reason. |
 | `brew install --cask tervin` | **v0.1.0** | Yes, once | No — a cask ships the `.app` and this one declares no `binary` | Homebrew quarantines cask downloads. `--no-quarantine` skips it if you prefer. |
 | `.dmg` from a browser | **v0.1.0** | Yes, once | No — you drag the bundle across and nothing else happens | The worst route, and only there because people expect it. A browser sets quarantine, so macOS shows the unidentified-developer wall. Use one of the rows above instead. |
@@ -616,8 +636,18 @@ What a checksum does not give you that a signature would is stated plainly in
 documentation uses it bare — `tervin daemon start` above, and again in
 [docs/TESTING.md](docs/TESTING.md) — and `brew install --formula tervin` is the only route
 that installs a shim your shell can find. That shim runs the binary inside the bundle for
-`tervin daemon …` and opens the app for everything else, because `open` returns as soon as
-macOS has started the process and would swallow a subcommand's output and its exit status.
+`tervin daemon …`, `tervin man` and `tervin completions …`, and opens the app for
+everything else, because `open` returns as soon as macOS has started the process and would
+swallow a subcommand's output and its exit status.
+
+The formula also installs a `tervin(1)` man page and zsh/bash/fish completions, and the
+binary itself is what writes them: `tervin man` and `tervin completions <shell>` render
+both from the same table the parser reads, so neither can name a word the binary does not
+answer. On every other route those files are yours to place, and the `curl` installer
+prints the exact commands. The tap serves what the last release generated, so the formula
+route delivers the manual and the completions only after the next release regenerates
+`Formula/tervin.rb` from a tag that carries these words — v0.1.0's binary has none of
+them, and the formula skips the step rather than hanging on a build that predates it.
 
 Everywhere else the command is that same binary, named in full:
 
@@ -627,7 +657,9 @@ Everywhere else the command is that same binary, named in full:
 
 **On v0.1.0 both of those open a window rather than answering.** That release's binary has no
 `daemon` subcommand — it predates the daemon — so the shim and the path above alike reach a
-binary that starts the workspace, and `daemon` is a word it never reads. The route table's
+binary that starts the workspace, and `daemon` is a word it never reads. Observed when the
+route was run: handed `daemon status`, the tag-built binary started the workspace against a
+scratch profile and answered nothing until it was killed. The route table's
 `Delivers` column says which routes that covers: every one of them except *Building it
 yourself*.
 

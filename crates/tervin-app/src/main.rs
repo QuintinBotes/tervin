@@ -50,6 +50,15 @@ fn main() {
         std::process::exit(code);
     }
 
+    // `tervin man` and `tervin completions <shell>`, for the same reasons: both write
+    // to stdout and exit. They are also how the packaging installs a manual and
+    // completion scripts that cannot drift from this binary — the Homebrew formula
+    // runs the freshly built executable with these words during its install step, so
+    // this dispatch has to stay ahead of anything that opens a window.
+    if let Some(code) = tervin_app::cli::run_subcommand(&args) {
+        std::process::exit(code);
+    }
+
     if let Err(e) = tervin_app::run() {
         eprintln!("tervin: {e}");
         std::process::exit(1);

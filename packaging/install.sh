@@ -233,24 +233,36 @@ installed:
 
 ~/.local/bin is on PATH in some shells and not in others. "command -v tervin" in a new one is
 the check.
+
+The same binary writes its own manual page and shell completions, so they can never
+describe a build other than the one that emitted them. The Homebrew formula route
+installs them into its prefix; on this route the files are yours to place, from the
+same in-bundle path:
+
+  "$DEST/$APP/Contents/MacOS/tervin" man > tervin.1     # then: man ./tervin.1
+  "$DEST/$APP/Contents/MacOS/tervin" completions zsh    # save as _tervin on your fpath
+  "$DEST/$APP/Contents/MacOS/tervin" completions bash   # source it from your bashrc
+  "$DEST/$APP/Contents/MacOS/tervin" completions fish   # save in ~/.config/fish/completions
 EOF
 
 # Said only for the version it is true of, and named as one version rather than as a
 # comparison: 0.1.0 is the only release there is, so a "$V is older than X" test here would be
 # a version-compare written in POSIX sh to answer a question with a single answer. The daemon
 # did not exist when 0.1.0 was built — `strings` on its Contents/MacOS/tervin finds the word
-# `daemon` not once — and `main` in that binary falls through to opening the workspace for any
-# argument it does not recognise, so handing it `daemon start` opens a window and blocks the
-# terminal instead of reporting an unknown subcommand. Said right under the path it is about,
-# because that path is what a reader has just been handed. The release that carries the daemon
-# deletes this branch, and docs/MANUAL-TEST.md §11 is where the observation is written down.
+# `daemon` not once — and `man` and `completions` arrived later still, with spec 30.3. `main`
+# in that binary falls through to opening the workspace for any argument it does not
+# recognise, so handing it any of the three opens a window and blocks the terminal instead of
+# reporting an unknown subcommand. Said right under the path it is about, because that path
+# is what a reader has just been handed. The release that carries these words deletes this
+# branch, and docs/MANUAL-TEST.md §11 is where the observation is written down.
 if [ "$V" = "0.1.0" ]; then
   cat <<'EOF'
 
-That path cannot answer "tervin daemon start" on this release. The daemon did not exist when
-0.1.0 was built, so the binary has no such subcommand and opens the workspace when handed one
-rather than reporting a word it does not know. The documentation describes it against the
-current source; build from a checkout if you need it before the next release.
+That path cannot answer "tervin daemon start", "tervin man" or "tervin completions" on this
+release. None of those subcommands existed when 0.1.0 was built, so the binary opens the
+workspace when handed one rather than reporting a word it does not know. The documentation
+describes them against the current source; build from a checkout if you need them before the
+next release.
 EOF
 fi
 

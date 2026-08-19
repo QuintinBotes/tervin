@@ -1533,6 +1533,7 @@ describe("CommandHistory", () => {
         // once a shell has actually been asked.
         completion: null,
         supervisor: { kind: "window", socket: null, reason: "No daemon was asked for.", lost: null },
+        version: "0.1.0",
       },
     });
     render(<CommandHistory />);

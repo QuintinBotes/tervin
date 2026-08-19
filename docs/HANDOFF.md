@@ -28,7 +28,7 @@ twenty-six, when the owner asked why only four local endpoints were being looked
 
 **The tail of `ORDER.json` is what has not run**, and none of it came from the
 original plan. `specs/30-reach.md`, `specs/31-power-terminal.md` and
-`specs/32-automation.md` were written on 2026-08-19 from the competitive review's own
+`specs/32-automation.md` — closed by `specs/33-docs-sweep.md` and `specs/34-security-review.md`, the owner's standing docs-and-security finish — were written on 2026-08-19 from the competitive review's own
 priority list (`docs/v1/research/competitive-review.md` §3): the updater and
 distribution, tmux control mode and progress and keybinding depth, then the external
 control surface and the rest. Before them, two specs were written on 2026-08-18 from
@@ -61,11 +61,17 @@ and the phase that does is the last thing before a release.
 | `origin/completion-driver` | **superseded.** The driver shipped on `v1` (`17c889c`, `cc4c106`, `2182819`, `3b79a02`); nothing on that branch is wanted |
 | `origin/linux-ci` (#31) | open and **superseded.** Linux was removed from the road to 1.0 on 2026-08-16 |
 
-`v0.1.0` is released. `curl` and Homebrew work, and every route that installs rather
-than builds hands over that build rather than this one — README's status notice says
-so and its route table answers it per row, and a rule in
+`v0.1.0` is released. `curl` works, and every route that installs rather than builds
+hands over that build rather than this one — README's status notice says so and its
+route table answers it per row, and a rule in
 `ui/src/design/docs-consistency.test.ts` fails if that paragraph goes before the
-release that catches the routes up, and fails again if it survives it. **`npx tervin`
+release that catches the routes up, and fails again if it survives it. **The Homebrew
+formula route was run as a route on 2026-08-19, and it fails for the public today**:
+the tap serves `Formula/tervin.rb` as `main` has it, whose first command is still
+`npm ci`, and the pnpm repair sits on this branch — so landing this branch on `main`
+is what makes that route deliver, and nothing else does. The same run proved the
+repaired formula through Homebrew itself, from a tap pointed at this checkout;
+`docs/MANUAL-TEST.md` §11 holds the transcript. **`npx tervin`
 does not work** — the package is not on the registry. The README says so honestly;
 keep it that way until it is true, and read the release entry under *Next steps*
 before making it true.
@@ -166,6 +172,15 @@ while the same binary found them from a terminal. Resolution lives in
 `tervin-core` for that reason (`2011b33`), and there were three separate `which()`
 implementations that had to move together.
 
+**Homebrew 6 refuses an untrusted third-party tap, and there is no interactive
+prompt.** `brew install` from the tap stops at *"Refusing to load formula … from
+untrusted tap"* on a real PTY exactly as in a script; `brew trust
+quintinbotes/tervin` is the consent, stored in `~/.homebrew/trust.json`. Observed
+on 6.0.17 driving the real tap on 2026-08-19. Every offer of the route now carries
+the trust line, a rule in `ui/src/design/docs-consistency.test.ts` fails if one
+drops it, and older Homebrew — where the subcommand does not exist — never gated
+the install.
+
 ---
 
 ## Two patterns worth knowing
@@ -222,7 +237,10 @@ in `CHANGELOG.md`. A route that works and delivers something months old is worse
 than the honest absence there is now, because an absence does not pretend. Finish,
 test, cut a release carrying this work, point the package at that release, and only
 then publish. Every one of those steps is the owner's, and **Publishing** below is
-that sequence with the commands.
+that sequence with the commands. The landing on `main` that starts it is also what
+repairs the public Homebrew formula route: the tap serves `main`, and `main`'s
+formula still opens with `npm ci` rather than with the pnpm repair this branch
+carries — run as a route on 2026-08-19 and watched failing exactly there.
 
 What did change in the package: `packaging/npm/manifest.json` shipped
 `"sha256": "REPLACE_ME"` for both architectures, because the workflow fills it in and
@@ -332,25 +350,39 @@ Both architectures take the same universal tarball, so both `sha256` fields carr
 ui/src/design/docs-consistency.test.ts` fails if any of those readings disagrees with
 `Cargo.toml` and `crates/tervin-app/tauri.conf.json`.
 
-**3. Rehearse the publish.** This runs `check-manifest.js` and packs the tarball
-without sending it anywhere. Before step 1 it refuses, naming the heading in
-`CHANGELOG.md` that says why, and that refusal is the check rather than an obstacle to
-work around:
+**3. Rehearse the publish.** One command, and the bare spelling is the rehearsal —
+`--dry-run` asks for the same thing by name:
 
 ```sh
-cd packaging/npm && npm publish --dry-run
+packaging/publish-npm.sh
 ```
 
-It must print four files — `README.md`, `bin/tervin.js`, `manifest.json`,
-`package.json` — and nothing else. `check-manifest.js` is a publish-time guard and
-belongs outside the package; if it appears in that list, `files` or `.npmignore` moved.
+It runs every check in order and sends nothing. `check-manifest.js` goes first — before
+step 1 it refuses, naming the heading in `CHANGELOG.md` that says why, and that refusal
+is the check rather than an obstacle to work around — then the four version-bearing
+files are read live (`Cargo.toml`, `crates/tervin-app/tauri.conf.json`, and the two in
+`packaging/npm/`), then every digest in `manifest.json` is compared against the
+release's own `SHA256SUMS.txt`, fetched from the URL the manifest itself names — step
+2's "read it rather than typing it" as a refusal instead of a sentence — then
+`npm whoami` must answer, and finally `npm publish --dry-run` runs with the packed list
+held to exactly `README.md`, `bin/tervin.js`, `manifest.json`, `package.json`.
+`check-manifest.js` is a publish-time guard and belongs outside the package; if it shows
+up in that list, `files` or `.npmignore` moved. Each of those refusals is driven on
+scratch trees by `ui/src/design/docs-consistency.test.ts`, so the guard is tested rather
+than trusted.
 
-**4. Publish, and then make this step never be a hand one again.** This is the owner's
-command and the first one that acts outward:
+**4. Publish, and then make this step never be a hand one again.** The same command
+with the one flag that acts outward, and it is the owner's:
 
 ```sh
-cd packaging/npm && npm publish --access public
+packaging/publish-npm.sh --for-real
 ```
+
+It reruns the whole of step 3 first — the real publish is always behind a passing
+rehearsal — and ends with `npm publish --access public` from `packaging/npm`. Replace
+step 3's spelling rather than appending to it: `--dry-run --for-real` in either order
+exits 2 and sends nothing, because a line recalled from history with a flag added still
+reads as the rehearsal it was.
 
 Then on npmjs.com, in the `tervin` package settings, add a GitHub Actions trusted
 publisher with repository `QuintinBotes/tervin` and workflow file `release.yml`, and
