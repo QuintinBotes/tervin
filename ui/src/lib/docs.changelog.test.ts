@@ -142,6 +142,9 @@ const SPECS_IN_THE_CHANGELOG: Record<string, RegExp | string> = {
   "32-automation.md":
     "written from the review's gaps 4, 6, 7, 8, 10, 11, 12 and not yet built; " +
     "announces nothing until code lands.",
+  "35-zellij.md":
+    "written 2026-08-20 at the owner's request and not yet built; announces nothing " +
+    "until code lands.",
   "33-docs-sweep.md":
     "a documentation pass over the gap programme; corrects entries rather than adding " +
     "one, same rule as 12-docs-truth.",
