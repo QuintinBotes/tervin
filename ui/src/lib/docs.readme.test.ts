@@ -181,6 +181,10 @@ const SPECS_IN_THE_README: Record<string, RegExp | string> = {
     "written down on 2026-08-19 and not built. A README line for it would describe a " +
     "tmux control mode nobody can attach, which is the fake feature parity this " +
     "file's own promise refuses.",
+  "35-zellij.md":
+    "written down on 2026-08-20 and not built. A README line for it would describe " +
+    "zellij verbs and layout import nobody can use yet; the reader is owed nothing " +
+    "until code lands.",
   "32-automation.md":
     "written down on 2026-08-19 and not built. A README line for it would describe an " +
     "external control surface nobody can call, which is the fake feature parity this " +
