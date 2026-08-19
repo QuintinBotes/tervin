@@ -65,6 +65,33 @@ pub enum ShellSignal {
     /// OSC 777;notify;`warp://cli-agent` — a coding agent reporting its own
     /// lifecycle from inside a pane.
     AgentActivity { activity: AgentActivity },
+    /// OSC 9;4 — a program stating its own progress, in ConEmu's taskbar states.
+    ///
+    /// The one signal here that carries a denominator: the sequence itself says
+    /// "out of 100", so the number is the program's and is shown as stated.
+    /// `tervin_core::TaskProgress` deliberately cannot express this — its counts
+    /// have no total — which is why this is its own shape rather than a reuse.
+    Progress { progress: ProgressState },
+}
+
+/// What OSC 9;4 said, one variant per state the sequence defines.
+///
+/// The states that carry no number have no field for one, so nothing downstream
+/// can draw a determinate bar from `Indeterminate` — the honesty rule enforced by
+/// the type rather than by discipline at each call site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum ProgressState {
+    /// st=0 — the program removed its indicator.
+    Clear,
+    /// st=1 — determinate: the program counts itself `percent` of 100 done.
+    Percent { percent: u8 },
+    /// st=2 — the operation failed, at the stated point if the program named one.
+    Error { percent: Option<u8> },
+    /// st=3 — working, and no number exists, so none can be shown for this state.
+    Indeterminate,
+    /// st=4 — paused, at the stated point if the program named one.
+    Paused { percent: Option<u8> },
 }
 
 /// The notification title an agent uses to mark its payload as machine-readable
@@ -189,6 +216,7 @@ pub fn parse(payload: &[u8]) -> Option<ShellSignal> {
         }),
         "7" => parse_osc7(rest),
         "8" => parse_osc8(rest),
+        "9" => parse_osc9(rest),
         "52" => parse_osc52(rest),
         "133" => parse_osc133(rest),
         "777" => parse_osc777(rest),
@@ -294,6 +322,55 @@ fn parse_osc8(rest: &[u8]) -> Option<ShellSignal> {
         .find_map(|kv| kv.strip_prefix("id="))
         .map(|s| s.to_string());
     Some(ShellSignal::Hyperlink { uri, id })
+}
+
+/// `OSC 9 ; 4 ; st ; pr` — ConEmu's taskbar progress.
+///
+/// The `4` is load-bearing: plain `OSC 9 ; text` is a kitty/iTerm2 desktop
+/// notification, so anything but exactly `4` in the sub-command slot — including
+/// notification text that merely begins with a digit — returns `None` and the
+/// sequence stays not-our-business.
+fn parse_osc9(rest: &[u8]) -> Option<ShellSignal> {
+    // Limit 3: the sequence defines no fourth field, so a stray `;` lands in the
+    // percent slot and fails its parse — refused whole rather than half-read.
+    let parts = split_params(rest, 3);
+    if std::str::from_utf8(parts.first()?).ok()? != "4" {
+        return None;
+    }
+    let st = std::str::from_utf8(parts.get(1)?).ok()?;
+
+    // The program's own number, 0–100 because that is the range the sequence
+    // defines. Out of range or non-numeric refuses the whole signal rather than
+    // clamping: a clamped value would be Tervin's number wearing the program's
+    // name. Outer `None` is that refusal; inner `None` is "the program stated no
+    // number", which for the states below that allow it is an answer, not an error.
+    let stated = || -> Option<Option<u8>> {
+        let raw = match parts.get(2) {
+            // Absent and empty are the same statement: no number was made.
+            None | Some([]) => return Some(None),
+            Some(raw) => raw,
+        };
+        let value: u8 = std::str::from_utf8(raw).ok()?.trim().parse().ok()?;
+        (value <= 100).then_some(Some(value))
+    };
+
+    let progress = match st {
+        "0" => ProgressState::Clear,
+        // A determinate claim needs its number: st=1 with none stated has said
+        // nothing a percentage could honestly be drawn from.
+        "1" => ProgressState::Percent {
+            percent: stated()??,
+        },
+        "2" => ProgressState::Error { percent: stated()? },
+        // The sequence defines no number for this state, so none is read even if
+        // one was written: `Indeterminate` has no field a consumer could draw.
+        "3" => ProgressState::Indeterminate,
+        "4" => ProgressState::Paused { percent: stated()? },
+        // A state this build does not model is a later revision of the sequence,
+        // not licence to guess which of the five it meant.
+        _ => return None,
+    };
+    Some(ShellSignal::Progress { progress })
 }
 
 /// `OSC 52 ; selection ; base64`
@@ -740,5 +817,70 @@ mod tests {
     fn osc_777_that_is_not_a_notify_request_is_ignored() {
         assert_eq!(parse(b"777;precmd;something"), None);
         assert_eq!(parse(b"777;notify"), None);
+    }
+
+    /// The `parse(b"9;4;…")` result, unwrapped to the state it carried.
+    fn progress(payload: &[u8]) -> ProgressState {
+        match parse(payload) {
+            Some(ShellSignal::Progress { progress }) => progress,
+            other => panic!("expected a progress signal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_each_conemu_progress_state_with_the_programs_own_number() {
+        assert_eq!(progress(b"9;4;0"), ProgressState::Clear);
+        assert_eq!(
+            progress(b"9;4;1;42"),
+            ProgressState::Percent { percent: 42 }
+        );
+        // The endpoints are numbers a program legitimately states, not edge noise.
+        assert_eq!(progress(b"9;4;1;0"), ProgressState::Percent { percent: 0 });
+        assert_eq!(
+            progress(b"9;4;1;100"),
+            ProgressState::Percent { percent: 100 }
+        );
+        // Error and paused each keep the number only when the program stated one.
+        assert_eq!(
+            progress(b"9;4;2;17"),
+            ProgressState::Error { percent: Some(17) }
+        );
+        assert_eq!(progress(b"9;4;2"), ProgressState::Error { percent: None });
+        assert_eq!(progress(b"9;4;3"), ProgressState::Indeterminate);
+        assert_eq!(
+            progress(b"9;4;4;80"),
+            ProgressState::Paused { percent: Some(80) }
+        );
+        assert_eq!(progress(b"9;4;4"), ProgressState::Paused { percent: None });
+    }
+
+    #[test]
+    fn a_number_the_program_did_not_state_is_refused_rather_than_invented() {
+        // st=1 is a determinate claim; without its number there is nothing honest
+        // to report, and reporting 0 would invent a start nobody stated.
+        assert_eq!(parse(b"9;4;1"), None);
+        assert_eq!(parse(b"9;4;1;"), None);
+        // Out of range is refused, not clamped: 150 shown as 100 would be
+        // Tervin's number wearing the program's name.
+        assert_eq!(parse(b"9;4;1;101"), None);
+        assert_eq!(parse(b"9;4;2;150"), None);
+        assert_eq!(parse(b"9;4;1;-1"), None);
+        assert_eq!(parse(b"9;4;1;abc"), None);
+        // A fourth field is a payload the sequence does not define.
+        assert_eq!(parse(b"9;4;1;42;junk"), None);
+        // And an unmodelled state number is a later revision, not a guess to make.
+        assert_eq!(parse(b"9;4;9;50"), None);
+    }
+
+    #[test]
+    fn plain_osc_9_notification_text_is_not_misparsed_as_progress() {
+        // Bare OSC 9 is kitty's and iTerm2's desktop-notification text. None of it
+        // is Tervin's business — including text that begins with a digit, which is
+        // what a naive prefix check would have turned into a progress bar.
+        assert_eq!(parse(b"9;Build finished"), None);
+        assert_eq!(parse(b"9;42 tests passed"), None);
+        assert_eq!(parse(b"9;4pm reminder"), None);
+        // A notification whose whole text is "4" states no progress either.
+        assert_eq!(parse(b"9;4"), None);
     }
 }

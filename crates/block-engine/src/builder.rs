@@ -620,6 +620,13 @@ impl BlockBuilder {
             // already applied it by the time this arrives, and a Block has nothing to
             // add to it.
             ShellSignal::Hyperlink { .. } => {}
+
+            // Progress is read off the chunk by the host, deliberately not through
+            // here: this consume path pauses on the alternate screen, and a TUI
+            // installer at 42% is exactly who reports progress. A Block records what
+            // ran and what came of it; a percentage mid-flight is current state, not
+            // record.
+            ShellSignal::Progress { .. } => {}
         }
     }
 

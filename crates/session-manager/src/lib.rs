@@ -5,12 +5,17 @@
 //! [`LaunchSpec`] — a program and arguments — which `terminal-core` runs in a PTY.
 //!
 //! The design decision that runs through this module: **attach, do not
-//! reimplement.** Tervin does not speak the SSH protocol, does not implement the
-//! tmux control protocol, and does not manage serial framing. It launches the
-//! user's own `ssh`, `tmux`, and `screen`, which means their config, their
-//! credential helpers, their agent forwarding, and their keybindings all keep
-//! working exactly as they already do. A reimplementation would diverge from
-//! those in ways that are hard to see and worse to debug.
+//! reimplement.** Tervin does not speak the SSH protocol and does not manage serial
+//! framing. It launches the user's own `ssh`, `tmux`, and `screen`, which means
+//! their config, their credential helpers, their agent forwarding, and their
+//! keybindings all keep working exactly as they already do. A reimplementation
+//! would diverge from those in ways that are hard to see and worse to debug.
+//!
+//! [`tmux_control`] is the one deliberate, narrow exception, made knowingly rather
+//! than drifted into: it speaks tmux's control-mode *protocol* — the line format a
+//! `tmux -C` client reads and writes — while still running the user's own tmux
+//! binary against their own server. The protocol is the interface tmux publishes
+//! for exactly this; reimplementing the multiplexer is what stays refused.
 
 // `panic = "abort"` in the release profile means a panic on any thread ends the
 // whole window, so a production panic costs the session rather than one feature.
@@ -35,6 +40,7 @@ pub mod palette;
 pub mod probe;
 pub mod ssh;
 pub mod terminal_profile;
+pub mod tmux_control;
 
 pub use agent::{agent_state, key_status, AgentState, KeyStatus};
 pub use palette::{palettes_in, PaletteImport, PaletteOutcome, PaletteSource};
@@ -44,6 +50,7 @@ pub use terminal_profile::{TerminalLaunch, TerminalProfile, TerminalProfileConfi
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use tervin_core::CapabilityLevel;
 
 /// What a pane is attached to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -806,7 +813,7 @@ impl ConnectionProfile {
 }
 
 /// Everything Tervin can offer to connect to, gathered once.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Connections {
     pub shells: Vec<ShellProfile>,
     pub ssh_hosts: Vec<SshHost>,
@@ -814,6 +821,34 @@ pub struct Connections {
     pub multiplexers: Vec<MultiplexerSession>,
     pub serial: Vec<SerialDevice>,
     pub wsl: Vec<WslDistribution>,
+    /// What attaching a tmux session as native tabs can and cannot do, carried on
+    /// this payload because the row that offers the button is drawn from it. The
+    /// note is stage one's scope in full — see [`tmux_control::capability_for`] —
+    /// and the UI shows it verbatim rather than summarising it into a promise.
+    #[serde(default = "capability_unknown")]
+    pub tmux_control_mode: CapabilityLevel,
+}
+
+/// The deserialisation default for a capability field: nothing was probed.
+fn capability_unknown() -> CapabilityLevel {
+    CapabilityLevel::Unknown
+}
+
+impl Default for Connections {
+    fn default() -> Self {
+        Self {
+            shells: Vec::new(),
+            ssh_hosts: Vec::new(),
+            ssh_warnings: Vec::new(),
+            multiplexers: Vec::new(),
+            serial: Vec::new(),
+            wsl: Vec::new(),
+            // `Unknown` rather than a computed answer: a default is a value nothing
+            // has probed, and claiming either arm from here would be the
+            // upgrade-by-assumption the honesty rule forbids.
+            tmux_control_mode: CapabilityLevel::Unknown,
+        }
+    }
 }
 
 impl Connections {
@@ -827,6 +862,7 @@ impl Connections {
             multiplexers: list_multiplexer_sessions(),
             serial: list_serial_devices(),
             wsl: list_wsl_distributions(),
+            tmux_control_mode: tmux_control::capability(),
         }
     }
 }

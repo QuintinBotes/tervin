@@ -17,6 +17,25 @@
 //! plutil -lint crates/session-manager/tests/fixtures/iterm2.plist
 //! ```
 //!
+//! The `.terminal` fixtures are the exception to "written by hand", deliberately: the
+//! format under test is `NSKeyedArchiver`'s, and an archive written by hand would be a
+//! fixture written to suit the parser. Two are Apple's own stock profiles, extracted
+//! from a real macOS 15 `com.apple.Terminal.plist` (they carry colours, a font and a
+//! name — nothing personal):
+//!
+//! ```sh
+//! plutil -extract 'Window Settings.Clear Dark' xml1 -o terminal-app-clear-dark.terminal …
+//! plutil -extract 'Window Settings.Basic' xml1 -o terminal-app-basic.terminal …
+//! ```
+//!
+//! The other four were produced by the real archiver on the same machine — real
+//! `NSColor` objects through the real `NSKeyedArchiver`, via the ObjC bridge
+//! (`osascript -l JavaScript`, `$.NSKeyedArchiver.archivedDataWithRootObject…`) — one
+//! per decision the decoder has to make: every colour explicitly sRGB, one colour in
+//! Apple's Generic RGB, one dynamic catalog colour, one translucent colour. Each holds
+//! the byte-for-byte output of Apple's encoder, which is what an exported profile
+//! holds.
+//!
 //! The claim running through the whole file: **a palette is either exactly what the
 //! user's terminal shows or it is refused with the reason.** There is no third outcome
 //! where Tervin hands over sixteen approximate colours and calls them theirs.
@@ -280,6 +299,124 @@ fn every_terminal_under_one_home_is_read_and_each_names_its_own_file() {
             PaletteSource::TerminalApp => unreachable!("no Terminal.app in this home"),
         }));
     }
+}
+
+/// Apple's stock "Clear Dark" profile, as the decoder reads it: device-RGB components
+/// times 255, rounded — the byte each channel renders as when macOS treats the
+/// unmanaged colour as sRGB. Computed from the fixture's own `NSRGB` strings by hand
+/// (`plutil -extract`, then round), so the test checks the decoder against the file
+/// rather than against itself.
+const CLEAR_DARK: [&str; 16] = [
+    "#35424c", "#b45648", "#6caa71", "#c4ac62", "#6d96b4", "#bd7bcd", "#7ccbcd", "#dee5eb",
+    "#465c6d", "#df6c5a", "#79be7e", "#e5c872", "#67b5ed", "#d389e5", "#84dde0", "#e5eff5",
+];
+
+#[test]
+fn a_real_terminal_app_profile_yields_sixteen_colours_and_says_they_were_read_as_srgb() {
+    let import =
+        session_manager::palette::read_terminal_file(&fixture("terminal-app-clear-dark.terminal"));
+
+    assert_eq!(import.source, PaletteSource::TerminalApp);
+    // The profile's own name out of the file, which is what the theme built from it
+    // will be called.
+    assert_eq!(import.profile.as_deref(), Some("Clear Dark"));
+    assert_eq!(colors(&import), CLEAR_DARK);
+
+    // Every stock profile stores device RGB — components with no absolute colour space
+    // behind them — so the palette arrives, and arrives saying what reading it got.
+    // Silence here would be claiming an exactness the file cannot promise.
+    let notes = notes(&import);
+    assert_eq!(notes.len(), 1, "unexpected notes: {notes:?}");
+    assert!(notes[0].contains("device RGB"), "{}", notes[0]);
+    assert!(notes[0].contains("sRGB"), "{}", notes[0]);
+}
+
+#[test]
+fn a_terminal_app_colour_stored_as_explicit_srgb_imports_exactly_and_needs_no_note() {
+    let import =
+        session_manager::palette::read_terminal_file(&fixture("terminal-app-srgb.terminal"));
+
+    // The fixture's sixteen NSColors were constructed as sRGB from these very bytes
+    // (`colorWithSRGBRed:green:blue:alpha:` over byte/255), so this is the whole round
+    // trip through Apple's encoder and back.
+    assert_eq!(import.profile.as_deref(), Some("Tomorrow Srgb"));
+    assert_eq!(colors(&import), EXPECTED);
+    assert!(notes(&import).is_empty(), "{:?}", notes(&import));
+}
+
+#[test]
+fn a_terminal_app_colour_in_apples_generic_rgb_is_refused_quoting_the_space() {
+    let import =
+        session_manager::palette::read_terminal_file(&fixture("terminal-app-calibrated.terminal"));
+
+    let reason = refusal(&import);
+    // Which colour, in the file's own vocabulary, and which space, in Apple's: Generic
+    // RGB has a 1.8 gamma, so reading its numbers as sRGB would shift every mid-tone —
+    // this is the named-space refusal, not the unnamed-space note device RGB gets.
+    assert!(reason.contains("ANSIRedColor"), "{reason}");
+    assert!(reason.contains("Generic RGB"), "{reason}");
+    assert!(reason.contains("theme editor"), "{reason}");
+    // None of the fifteen good colours came back either: fifteen is not a palette.
+    assert!(!reason.contains('#'), "{reason}");
+}
+
+#[test]
+fn a_terminal_app_dynamic_colour_is_refused_by_its_own_name() {
+    let import =
+        session_manager::palette::read_terminal_file(&fixture("terminal-app-catalog.terminal"));
+
+    // `textColor` is two colours wearing one name — it changes with the system
+    // appearance — so importing either would freeze an appearance the user did not
+    // choose. The refusal names the colour as Terminal.app's colour panel does, so it
+    // can be found and replaced there.
+    let reason = refusal(&import);
+    assert!(reason.contains("textColor"), "{reason}");
+    assert!(reason.contains("System"), "{reason}");
+}
+
+#[test]
+fn a_translucent_terminal_app_colour_is_refused_naming_its_alpha() {
+    let import =
+        session_manager::palette::read_terminal_file(&fixture("terminal-app-alpha.terminal"));
+
+    // A Tervin theme has no transparency, and flattening a translucent colour onto
+    // either well would manufacture a colour the file does not contain.
+    let reason = refusal(&import);
+    assert!(reason.contains("ANSIGreenColor"), "{reason}");
+    assert!(reason.contains("alpha"), "{reason}");
+}
+
+#[test]
+fn a_terminal_app_profile_that_sets_no_ansi_colours_names_the_first_missing_key() {
+    // Apple's "Basic" — the default profile on most machines — sets no ANSI colours at
+    // all: Terminal.app draws them from its own defaults, which are not in the file.
+    // This is the case that keeps the preferences survey row a refusal, and the reason
+    // has to send the user somewhere useful rather than saying "fewer than sixteen".
+    let import =
+        session_manager::palette::read_terminal_file(&fixture("terminal-app-basic.terminal"));
+
+    let reason = refusal(&import);
+    assert!(reason.contains("ANSIBlackColor"), "{reason}");
+    assert!(reason.contains("defaults"), "{reason}");
+}
+
+#[test]
+fn a_terminal_file_that_is_not_one_says_so_rather_than_guessing() {
+    let home = tempfile::tempdir().expect("a scratch home");
+
+    // A path that stopped existing between the dialog and the read is an answer, not a
+    // skip: unlike the survey readers, the user just chose this file by name.
+    let gone = session_manager::palette::read_terminal_file(&home.path().join("gone.terminal"));
+    assert!(refusal(&gone).contains("not there"), "{}", refusal(&gone));
+
+    let not_a_plist = home.path().join("notes.terminal");
+    std::fs::write(&not_a_plist, "not a property list").expect("wrote the file");
+    let read = session_manager::palette::read_terminal_file(&not_a_plist);
+    assert!(
+        refusal(&read).contains("Export Settings"),
+        "{}",
+        refusal(&read)
+    );
 }
 
 #[test]

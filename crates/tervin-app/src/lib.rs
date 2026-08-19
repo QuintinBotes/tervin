@@ -33,6 +33,7 @@ pub mod onboarding;
 pub mod pane_agents;
 pub mod state;
 pub mod tasks;
+pub mod tmux_cc;
 pub mod trigger_capture;
 pub mod update;
 
@@ -786,6 +787,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::pty_write,
             commands::pty_resize,
             commands::pty_close,
+            // tmux control mode
+            commands::tmux_cc_attach,
+            commands::tmux_cc_open_pane,
+            commands::tmux_cc_detach,
             // blocks
             commands::blocks_query,
             commands::block_get,
@@ -894,6 +899,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::open_path,
             commands::theme_export,
             commands::theme_import,
+            commands::theme_import_terminal,
+            commands::theme_image,
             // history and workflows
             commands::saved_commands,
             commands::saved_command_upsert,

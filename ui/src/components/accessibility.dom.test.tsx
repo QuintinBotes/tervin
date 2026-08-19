@@ -475,6 +475,7 @@ describe("what a screen reader can reach in an overlay", () => {
     ["Notebook", "notebooks", () => useWorkspace.setState({ notebooksOpen: true })],
     ["CommandHistory", "command history", () => useWorkspace.setState({ commandHistoryOpen: true })],
     ["PasteHistory", "paste history", () => useWorkspace.setState({ pasteHistoryOpen: true })],
+    ["UnicodePicker", "the character picker", () => useWorkspace.setState({ unicodePickerOpen: true })],
     ["DirectoryJump", "directory jump", () => useWorkspace.setState({ directoryJumpOpen: true })],
     ["KeyReference", "the keyboard reference", () => useWorkspace.setState({ referenceOpen: true })],
     ["SearchOverlay", "find in pane", () => useWorkspace.setState({ searchOpen: true })],

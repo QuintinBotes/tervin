@@ -946,6 +946,25 @@ mod tests {
     }
 
     #[test]
+    fn a_progress_report_split_between_two_reads_still_carries_the_programs_number() {
+        // OSC 9;4 rides the same tap as the Block markers, so the read boundary
+        // that lands inside its payload is the case the test above pins down. What
+        // earns this its own test is the number: the 42 that comes out has to be
+        // the program's own, whichever read the sequence straddled.
+        let chunk = coalesce(&[b"copying\x1b]9;4", b";1;42\x07"]);
+
+        let (start, end) = first_signal(&chunk);
+        assert_eq!(start, Some(7));
+        assert_eq!(end, chunk.bytes.len());
+        assert_eq!(
+            chunk.signals[0].signal,
+            ShellSignal::Progress {
+                progress: crate::signals::ProgressState::Percent { percent: 42 }
+            }
+        );
+    }
+
+    #[test]
     fn a_marker_split_between_esc_and_its_introducer_still_says_where_it_began() {
         // One byte narrower than the case above and lost the same way: the scanner
         // has seen `ESC` but not yet the `]` that says what kind of sequence it is.

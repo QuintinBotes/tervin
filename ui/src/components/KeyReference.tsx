@@ -29,6 +29,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ACTION_STATUS,
+  customBindingLabel,
   DEFAULT_BINDINGS,
   KEY_CONTEXTS,
   type KeyBinding,
@@ -102,6 +103,7 @@ export function KeyReference() {
     inputRef.current?.focus();
   }, []);
 
+  const customs = s.customKeybindings;
   const rows = useMemo<Row[]>(() => {
     // A stored chord that does not parse is in `Keymap.invalid` rather than compiled,
     // so `keysFor` answers null for it exactly as it does for a deliberately unbound
@@ -113,27 +115,56 @@ export function KeyReference() {
     // the chord it has now.
     const inForce = new Map(keymap.all().map((binding) => [binding.id, binding.keys]));
 
-    return DEFAULT_BINDINGS.map((binding) => {
-      const chord = keymap.keysFor(binding.id);
-      const status = ACTION_STATUS[binding.id];
-      return {
-        binding,
-        keys: inForce.get(binding.id) ?? null,
-        chord,
-        absent:
-          chord !== null
-            ? null
-            : (broken.get(binding.id) ??
-              "Unbound in Settings, under Keyboard. Reset the row there to take the default back."),
-        elsewhere:
-          status === undefined || status.where === "window"
-            ? null
-            : status.where === "component"
-              ? status.note
-              : status.reason,
-      };
-    });
-  }, [keymap]);
+    /** What `ACTION_STATUS` says a row's action reaches, or null for a working one. */
+    const elsewhereFor = (action: string): string | null => {
+      const status = ACTION_STATUS[action];
+      return status === undefined || status.where === "window"
+        ? null
+        : status.where === "component"
+          ? status.note
+          : status.reason;
+    };
+
+    return [
+      ...DEFAULT_BINDINGS.map((binding) => {
+        const chord = keymap.keysFor(binding.id);
+        return {
+          binding,
+          keys: inForce.get(binding.id) ?? null,
+          chord,
+          absent:
+            chord !== null
+              ? null
+              : (broken.get(binding.id) ??
+                "Unbound in Settings, under Keyboard. Reset the row there to take the default back."),
+          elsewhere: elsewhereFor(binding.id),
+        };
+      }),
+      // Bindings the user authored whole, in the scope group they belong to: the sheet
+      // claims to list every binding in force, and a row someone made is the one they
+      // are most likely to come looking for. Chords — sequences included — go through
+      // the same `keysFor`, so the formatting cannot disagree with the stock rows'.
+      ...customs.map((custom) => {
+        const chord = keymap.keysFor(custom.id);
+        return {
+          binding: {
+            id: custom.id,
+            label: customBindingLabel(custom),
+            keys: custom.keys,
+            when: custom.when,
+          },
+          keys: inForce.get(custom.id) ?? null,
+          chord,
+          absent:
+            chord !== null
+              ? null
+              : (broken.get(custom.id) ??
+                "Stored with keys this build cannot read. Settings, under Keyboard, lists it."),
+          elsewhere: elsewhereFor(custom.action),
+        };
+      }),
+    ];
+  }, [keymap, customs]);
 
   const hits = rows.filter((row) => matches(row, query.trim()));
 

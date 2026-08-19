@@ -46,8 +46,10 @@ import {
   type DisclosureLevel,
 } from "./disclosure";
 import {
+  KEY_CONTEXTS,
   keymapFor,
   type BindingOverrides,
+  type CustomBinding,
   type KeyContext,
   type Keymap,
 } from "./keymap";
@@ -187,6 +189,14 @@ export const LAYOUT_MODES: LayoutMode[] = [
   },
 ];
 
+/**
+ * A progress claim currently standing on a pane.
+ *
+ * `clear` is excluded by the type: it is the program withdrawing its claim, and it
+ * lands as the field's removal rather than as a state something could try to draw.
+ */
+export type PaneProgressShown = Exclude<api.PaneProgress, { state: "clear" }>;
+
 /** A pane in the terminal canvas. */
 export interface Pane {
   id: string;
@@ -250,6 +260,17 @@ export interface Pane {
    * a bell that rang before the last quit is not something to come back to.
    */
   bell: boolean;
+  /**
+   * The progress the program in this pane last stated, through OSC 9;4.
+   *
+   * The program's own claim, held only while it stands: set from `pane://progress`,
+   * removed when the program clears it (st=0), on exit, and when this window loses
+   * the supervisor holding the pane — a percentage that outlives its process is a
+   * claim about nothing, and one that outlives Tervin's sight of the process is a
+   * status where none was observed. Deliberately absent from `SavedPane`, for the
+   * reason `bell` is: it describes a process that will not exist after a restart.
+   */
+  progress?: PaneProgressShown;
   /**
    * The program in this pane is reading input it does not echo — a password prompt.
    *
@@ -368,6 +389,17 @@ export interface Pane {
    * mean re-rendering a pane per press.
    */
   noBlocksReason?: string;
+  /**
+   * Set when this pane is one tmux pane of a control-mode attach.
+   *
+   * Its `id` is the backend id the attach minted, so writes and resizes go through
+   * the ordinary `pty_*` commands and the backend routes them to tmux — the pane
+   * needed no write path of its own. Deliberately absent from `SavedPane`: the
+   * connection will not exist after a restart, and a restored copy would be a local
+   * shell wearing a tmux pane's title. The session itself survives under tmux, and
+   * Connections is where it is attached again.
+   */
+  tmuxCc?: { connectionId: string };
 }
 
 /**
@@ -397,6 +429,11 @@ export interface Tab {
   activePaneId: string | null;
   /** Set when one pane is zoomed to fill the tab. */
   zoomedPaneId: string | null;
+  /**
+   * Set when this tab is one tmux window of a control-mode attach, so a
+   * `%window-renamed` can find it and a `%window-close` can end it.
+   */
+  tmuxCc?: { connectionId: string; window: string };
 }
 
 /**
@@ -1491,6 +1528,7 @@ export function overlayOpen(state: WorkspaceState): boolean {
     state.commandHistoryOpen ||
     state.directoryJumpOpen ||
     state.pasteHistoryOpen ||
+    state.unicodePickerOpen ||
     state.completionMenu !== null ||
     state.referenceOpen ||
     state.profileMenuOpen ||
@@ -1736,6 +1774,14 @@ interface WorkspaceState {
    */
   pasteHistoryOpen: boolean;
   /**
+   * The Unicode picker overlay.
+   *
+   * In `overlayOpen` below like the other pickers, for the same reason as paste
+   * history above it: a filter box with a list under it, so a pane still holding the
+   * keyboard would mean what was typed into the box reached the shell instead.
+   */
+  unicodePickerOpen: boolean;
+  /**
    * The command line the completion menu is open for, or null while it is closed.
    *
    * The subject rather than a boolean, and held here rather than in `App`, for the
@@ -1924,6 +1970,26 @@ interface WorkspaceState {
    * `DEFAULT_BINDINGS` on every load instead.
    */
   keybindings: BindingOverrides;
+  /**
+   * Bindings the user authored whole — parameterized actions, two-chord sequences,
+   * per-binding fall-through. Persisted.
+   *
+   * A separate list from `keybindings`, because an override is keyed by the stock
+   * action it changes and these rows have no stock action to be keyed on: "Go to
+   * tab 3" exists only because someone made it, and two of them are two rows.
+   */
+  customKeybindings: CustomBinding[];
+  /**
+   * The first chord of a two-chord sequence, pressed and waiting for its second, or
+   * null.
+   *
+   * In the store rather than in `App`'s handler state because the status rail has to
+   * draw it: the prefix keystroke was consumed on the possibility of a sequence, and a
+   * consumed keystroke that is not visibly held somewhere makes the next key mean
+   * something else for no reason anyone can see — the same argument
+   * `lib/scrollback.ts` makes about its pending `g`.
+   */
+  pendingKeyPrefix: string | null;
   /**
    * The action whose chord the settings editor is waiting for, or null.
    *
@@ -2374,6 +2440,7 @@ interface WorkspaceActions {
   setCommandHistory: (open: boolean) => void;
   setDirectoryJump: (open: boolean) => void;
   setPasteHistory: (open: boolean) => void;
+  setUnicodePicker: (open: boolean) => void;
   /** Open the completion menu on a command line, or close it with null. */
   setCompletionMenu: (subject: CompletionSubject | null) => void;
   setReference: (open: boolean) => void;
@@ -2543,6 +2610,15 @@ interface WorkspaceActions {
    */
   setPaneTitle: (paneId: string, title: string) => void;
   /**
+   * The program in a pane stated its progress, or cleared it, through OSC 9;4.
+   *
+   * `paneId` is the store's, resolved by the pane that saw the event, for the
+   * reason `noteBlockStarted` takes the store's. `null` is the program's own
+   * st=0 — a withdrawal, arriving as removal so a cleared indicator and one that
+   * never existed are the same absence.
+   */
+  setPaneProgress: (paneId: string, progress: PaneProgressShown | null) => void;
+  /**
    * Record, or withdraw, this pane's reason for recording no command boundaries.
    *
    * `null` withdraws it, and only evidence may: the pane calls this with null when a
@@ -2670,6 +2746,17 @@ interface WorkspaceActions {
    * chord it captures, and calls `setKeybinding` if it decides to keep it.
    */
   setRecordingBinding: (id: string | null) => void;
+  /**
+   * Add a binding the user authored whole.
+   *
+   * Validation is the editor's job — the argument, the chord's shape, the conflict
+   * audit all happen where there is a screen to refuse on. Storage is this one's.
+   */
+  addCustomKeybinding: (binding: CustomBinding) => void;
+  /** Remove a user-authored binding. An unknown id writes the same list back. */
+  removeCustomKeybinding: (id: string) => void;
+  /** Hold or release a sequence's first chord. Transient; nothing is written. */
+  setPendingKeyPrefix: (keys: string | null) => void;
   loadAppearance: () => Promise<void>;
 
   refreshEnvironment: () => Promise<void>;
@@ -3053,6 +3140,37 @@ interface WorkspaceActions {
    */
   openConnection: (kind: api.SessionKind, title: string) => Promise<void>;
   /**
+   * tmux control-mode connections this window holds, by connection id.
+   *
+   * What the Connections panel reads to offer Detach on a session that is already
+   * attached as tabs, and what names the session in the sentences `tmuxcc://event`
+   * handlers show. An entry appears when an attach answers and goes when the
+   * stream's `ended` arrives — never before, because the stream is the one thing
+   * that knows.
+   */
+  tmuxConnections: Record<string, { session: string }>;
+  /**
+   * Build the workspace half of a control-mode attach: a tab per tmux window, a
+   * split per pane, in the shape `tmux_cc_attach` reported.
+   *
+   * The split *structure* is honoured — panes sharing a row sit side by side,
+   * others stack — and the exact cell geometry stays tmux's own, which is what the
+   * capability note beside the button says. Every pane record carries the backend
+   * id the attach minted as its own id, so the ordinary write path reaches it with
+   * no translation.
+   */
+  attachTmuxAsTabs: (attached: api.TmuxCcAttached) => void;
+  /**
+   * Apply one `tmuxcc://event` to the workspace.
+   *
+   * A rename follows the tmux window unless the user pinned a name; a close ends
+   * the tab because tmux watched the window end; `ended` marks every mapped pane as
+   * having lost its connection — the supervisor-lost claim, never an exit, because
+   * no exit was observed. A window added mid-session is a stated limit: stage one
+   * builds tabs at attach, and the notice says to detach and attach again.
+   */
+  handleTmuxCcEvent: (event: api.TmuxCcEvent) => void;
+  /**
    * Open a saved connection, the way the row that named it opens it.
    *
    * The spec is the host's from when the list was read, not a fresh one: the surface
@@ -3157,6 +3275,41 @@ const APPEARANCE_KEY = "appearance";
 
 /** Settings key holding the user's changes to the default keybindings. */
 const KEYBINDINGS_KEY = "keybindings";
+
+/** Settings key holding the bindings the user authored whole; see `CustomBinding`. */
+const CUSTOM_KEYBINDINGS_KEY = "keybindings.custom";
+
+/**
+ * A stored user-authored binding, or nothing for a row this build cannot read.
+ *
+ * Row by row for the reason the overrides are read entry by entry: this file can be
+ * edited by hand, and an older or a truncated write would otherwise reach the keymap
+ * as a binding that can neither fire nor be seen. `arg` and `performable` are optional
+ * and kept only in the shape they are written in, so a row that gains a field in a
+ * later release still loads here without carrying values this build would misread.
+ */
+function customBindingFromStored(row: unknown): CustomBinding[] {
+  if (typeof row !== "object" || row === null) return [];
+  const r = row as Record<string, unknown>;
+  if (
+    typeof r.id !== "string" ||
+    typeof r.action !== "string" ||
+    typeof r.keys !== "string" ||
+    !KEY_CONTEXTS.some(([context]) => context === r.when)
+  ) {
+    return [];
+  }
+  return [
+    {
+      id: r.id,
+      action: r.action,
+      keys: r.keys,
+      when: r.when as KeyContext,
+      ...(typeof r.arg === "string" ? { arg: r.arg } : {}),
+      ...(r.performable === true ? { performable: true } : {}),
+    },
+  ];
+}
 
 /**
  * Settings key holding which of the two diff renderings Review draws.
@@ -3549,6 +3702,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   universalSearchOpen: false,
   settingsOpen: false,
   connectionsOpen: false,
+  tmuxConnections: {},
   savedCommandsOpen: false,
   workspaceDirOpen: false,
   // False, and startup does not change that until it has read the settings row. A flow
@@ -3568,6 +3722,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   commandHistoryOpen: false,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
+  unicodePickerOpen: false,
   completionMenu: null,
   referenceOpen: false,
   profileMenuOpen: false,
@@ -3598,6 +3753,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   remoteIntegrationOffer: null,
   remoteIntegrationHosts: [],
   keybindings: {},
+  customKeybindings: [],
+  pendingKeyPrefix: null,
   recordingBinding: null,
   agents: null,
   agentsDiscovery: null,
@@ -3915,6 +4072,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setCommandHistory: (commandHistoryOpen) => set({ commandHistoryOpen }),
   setDirectoryJump: (directoryJumpOpen) => set({ directoryJumpOpen }),
   setPasteHistory: (pasteHistoryOpen) => set({ pasteHistoryOpen }),
+  setUnicodePicker: (unicodePickerOpen) => set({ unicodePickerOpen }),
   setCompletionMenu: (completionMenu) => set({ completionMenu }),
   setReference: (referenceOpen) => set({ referenceOpen }),
   setProfileMenu: (profileMenuOpen) => set({ profileMenuOpen }),
@@ -4495,7 +4653,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // exited]" and the offer to reconnect. Left standing it would be an amber strip,
       // a held broadcast and a skipped session write about a process that no longer
       // exists, and no event that could ever clear them.
-      const { secureInput: _ended, ...rest } = pane;
+      // And so does the progress claim: it was the process's own statement about
+      // work it was doing, and a percentage that outlives the process is a claim
+      // about nothing. There is no clearing event to wait for — the program that
+      // would have sent st=0 is the one that just ended.
+      const { secureInput: _ended, progress: _stated, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, exited: true, exitCode, connecting: false } },
       };
@@ -4514,10 +4676,23 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       if (!pane || pane.supervisorLost === reason) return {};
       // `connecting` goes because the question it stood for has been answered, badly:
       // a pane still waiting for a spawn whose supervisor has gone is waiting for
-      // something that is not coming. Nothing else is touched — see the action's own
-      // documentation for why an exit is not written here.
+      // something that is not coming.
+      //
+      // And the progress claim goes for the reason the running Blocks and the
+      // secure-input mark do on this path: it was the program's own count, arriving on
+      // the connection that has just ended, and this window can no longer see whether it
+      // still stands. A pane saying "nothing above is updating" beside a tab saying
+      // "42%" is a status drawn about a process nobody observed — the one thing this
+      // path may never do. Nor is there a later event that could correct it: the st=0
+      // the program would send lands in an outage, and a replay is deliberately not
+      // scanned for progress (`pane_sink`, live-only by position), so a number left
+      // standing here survives even a successful reattach.
+      //
+      // Nothing else is touched — see the action's own documentation for why an exit is
+      // not written here.
+      const { progress: _unobservable, ...rest } = pane;
       return {
-        panes: { ...s.panes, [paneId]: { ...pane, supervisorLost: reason, connecting: false } },
+        panes: { ...s.panes, [paneId]: { ...rest, supervisorLost: reason, connecting: false } },
       };
     }),
 
@@ -4608,6 +4783,27 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // that did not move is what the guard on `setPaneCwd` exists to avoid.
       if (!pane || pane.oscTitle === next) return {};
       return { panes: { ...s.panes, [paneId]: { ...pane, oscTitle: next } } };
+    }),
+
+  setPaneProgress: (paneId, progress) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane) return {};
+      const next = progress ?? undefined;
+      // A program redraws its bar far more often than it advances it, so the same
+      // number arriving again is the common case; a new object each time would
+      // rerender the strip and the Blocks panel on every redraw.
+      const pct = (p: PaneProgressShown): number | null => ("percent" in p ? p.percent : null);
+      const was = pane.progress;
+      if (was === next) return {};
+      if (was && next && was.state === next.state && pct(was) === pct(next)) return {};
+      if (!next) {
+        // Removed rather than set to nothing, so a pane whose program cleared its
+        // indicator and one whose program never had one are the same object.
+        const { progress: _withdrawn, ...without } = pane;
+        return { panes: { ...s.panes, [paneId]: without } };
+      }
+      return { panes: { ...s.panes, [paneId]: { ...pane, progress: next } } };
     }),
 
   setPaneNoBlocks: (paneId, reason) =>
@@ -4774,6 +4970,26 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   },
 
   setRecordingBinding: (recordingBinding) => set({ recordingBinding }),
+
+  addCustomKeybinding: (binding) => {
+    const customKeybindings = [...get().customKeybindings, binding];
+    set({ customKeybindings });
+    // Best-effort like `setKeybinding`: a settings write must not block a control, and
+    // a failed one costs the binding after a restart rather than the binding now.
+    void api
+      .settingsSet(CUSTOM_KEYBINDINGS_KEY, JSON.stringify(customKeybindings))
+      .catch(() => {});
+  },
+
+  removeCustomKeybinding: (id) => {
+    const customKeybindings = get().customKeybindings.filter((b) => b.id !== id);
+    set({ customKeybindings });
+    void api
+      .settingsSet(CUSTOM_KEYBINDINGS_KEY, JSON.stringify(customKeybindings))
+      .catch(() => {});
+  },
+
+  setPendingKeyPrefix: (pendingKeyPrefix) => set({ pendingKeyPrefix }),
 
   loadAppearance: async () => {
     // Before the appearance record for the same reason the theme registry below is:
@@ -4967,6 +5183,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
             if (typeof keys === "string" || keys === null) keybindings[id] = keys;
           }
           set({ keybindings });
+        }
+      }
+
+      const custom = await api.settingsGet(CUSTOM_KEYBINDINGS_KEY);
+      if (custom) {
+        const parsedCustom: unknown = JSON.parse(custom);
+        // Anything that is not a list is a write this build does not read — the
+        // overrides above reject a non-object for the same reason — and each row is
+        // then judged on its own, so one unreadable row costs one binding.
+        if (Array.isArray(parsedCustom)) {
+          set({ customKeybindings: parsedCustom.flatMap(customBindingFromStored) });
         }
       }
     } catch {
@@ -6006,6 +6233,140 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     );
   },
 
+  attachTmuxAsTabs: (attached) => {
+    const byWindow = new Map<string, api.TmuxCcPane[]>();
+    for (const pane of attached.panes) {
+      byWindow.set(pane.window, [...(byWindow.get(pane.window) ?? []), pane]);
+    }
+
+    const panes: Record<string, Pane> = {};
+    const tabs: Tab[] = [];
+    let activeTabId: string | null = null;
+
+    for (const window of attached.windows) {
+      // Reading order: top to bottom, left to right. tmux's layout string could
+      // reconstruct the exact nesting; stage one deliberately does not parse it, and
+      // the capability note beside the attach button names that limit.
+      const members = [...(byWindow.get(window.id) ?? [])].sort(
+        (a, b) => a.top - b.top || a.left - b.left,
+      );
+      if (members.length === 0) continue;
+
+      let root = leaf(members[0]!.paneId);
+      for (let i = 1; i < members.length; i++) {
+        // Two panes on the same row sit side by side; a pane on a new row stacks
+        // below its predecessor. Structure, not geometry.
+        const direction: SplitDirection =
+          members[i]!.top === members[i - 1]!.top ? "row" : "column";
+        root = splitPane(root, members[i - 1]!.paneId, direction, members[i]!.paneId);
+      }
+
+      for (const member of members) {
+        panes[member.paneId] = {
+          id: member.paneId,
+          title: `${attached.session} · ${window.name}`,
+          cwd: member.path,
+          threadId: null,
+          exited: false,
+          exitCode: null,
+          bell: false,
+          tmuxCc: { connectionId: attached.connectionId },
+          // Said at creation because it will never be said by a signal: nothing
+          // local brackets commands in a pane whose bytes come through tmux, so no
+          // `pane://integration` event will ever arrive to explain the silence.
+          noBlocksReason:
+            "Commands here are not captured as Blocks: this pane's bytes arrive " +
+            "through tmux control mode, which stage one does not bracket.",
+        };
+      }
+
+      const active = members.find((m) => m.active) ?? members[0]!;
+      const tab: Tab = {
+        id: nextTabId(),
+        title: window.name || attached.session,
+        titlePinned: false,
+        root,
+        activePaneId: active.paneId,
+        zoomedPaneId: null,
+        tmuxCc: { connectionId: attached.connectionId, window: window.id },
+      };
+      tabs.push(tab);
+      if (window.active) activeTabId = tab.id;
+    }
+
+    if (tabs.length === 0) {
+      get().pushNotice(
+        `“${attached.session}” has no windows to attach, so nothing was opened.`,
+      );
+      return;
+    }
+
+    set((s) => ({
+      tabs: [...s.tabs, ...tabs],
+      panes: { ...s.panes, ...panes },
+      activeTabId: activeTabId ?? tabs[0]!.id,
+      tmuxConnections: {
+        ...s.tmuxConnections,
+        [attached.connectionId]: { session: attached.session },
+      },
+    }));
+  },
+
+  handleTmuxCcEvent: (event) => {
+    const session = get().tmuxConnections[event.connectionId]?.session ?? "a tmux session";
+    switch (event.kind) {
+      case "windowRenamed":
+        set((s) => ({
+          tabs: s.tabs.map((t) =>
+            t.tmuxCc?.connectionId === event.connectionId &&
+            t.tmuxCc.window === event.window &&
+            // A name the user typed outranks the program's, the same rule OSC
+            // titles follow.
+            !t.titlePinned
+              ? { ...t, title: event.name }
+              : t,
+          ),
+        }));
+        break;
+      case "windowClose": {
+        // An observation, not an inference: tmux watched the window's panes end and
+        // said so, which is what makes closing the tab honest.
+        const tab = get().tabs.find(
+          (t) =>
+            t.tmuxCc?.connectionId === event.connectionId && t.tmuxCc.window === event.window,
+        );
+        if (tab) get().closeTab(tab.id);
+        break;
+      }
+      case "windowAdd":
+        // A stated limit rather than a silent one: stage one builds tabs at attach.
+        get().pushNotice(
+          `tmux added a window to ${session}. It is not shown here — detach and ` +
+            "attach again to see it as a tab.",
+        );
+        break;
+      case "ended": {
+        // Control mode ended; nothing about the processes was observed. Each pane
+        // gets the supervisor-lost claim — the one that gates writes without
+        // claiming an exit — and the strip on it says where to attach again.
+        const reason =
+          "tmux control mode ended" + (event.reason ? ` (${event.reason})` : "") + ".";
+        for (const paneId of event.paneIds) {
+          get().markPaneSupervisorLost(paneId, reason);
+        }
+        set((s) => {
+          const { [event.connectionId]: _gone, ...rest } = s.tmuxConnections;
+          return { tmuxConnections: rest };
+        });
+        get().pushNotice(
+          `Control mode to ${session} ended. The session and everything in it keeps ` +
+            "running under tmux; attach again from Connections.",
+        );
+        break;
+      }
+    }
+  },
+
   pushNotice: (message) =>
     set((s) => (s.notices.includes(message) ? {} : { notices: [...s.notices, message] })),
 
@@ -6208,13 +6569,16 @@ export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
  * React, and here rather than in `App.tsx`, which several of the components that draw
  * a hint would have to import backwards to reach it.
  *
- * Subscribed to the overrides alone, so drawing a hint does not re-render on every
- * unrelated change; `keymapFor` caches on them, so this is the instance `App` resolves
- * keystrokes against and not a second copy that could answer differently. Every chord
- * the interface displays is a `keysFor` lookup through this — a chord written out as a
- * literal keeps its shape after the binding moves, and the hint then names a key that
- * does something else.
+ * Subscribed to the overrides and the user-authored list alone, so drawing a hint does
+ * not re-render on every unrelated change; `keymapFor` caches on the pair, so this is
+ * the instance `App` resolves keystrokes against and not a second copy that could
+ * answer differently. Every chord the interface displays is a `keysFor` lookup through
+ * this — a chord written out as a literal keeps its shape after the binding moves, and
+ * the hint then names a key that does something else.
  */
 export function useKeymap(): Keymap {
-  return keymapFor(useWorkspace((s) => s.keybindings));
+  return keymapFor(
+    useWorkspace((s) => s.keybindings),
+    useWorkspace((s) => s.customKeybindings),
+  );
 }

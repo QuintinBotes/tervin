@@ -143,7 +143,7 @@ use std::time::{Duration, Instant};
 
 use tervin_core::CapabilityLevel;
 
-use crate::help_parse::{fall_back_to_help, HelpParsing};
+use crate::help_parse::{fall_back_to_help, fall_back_to_help_within, HelpParsing, HELP_TIMEOUT};
 use crate::Shell;
 
 /// One thing the shell offered.
@@ -462,6 +462,45 @@ pub fn completions_from(
     help: HelpParsing,
     timeout: Duration,
 ) -> Result<ShellCompletions, CompletionError> {
+    completions_from_within(shell, line, cwd, search_path, help, timeout, HELP_TIMEOUT)
+}
+
+/// [`completions_from`] with both deadlines supplied rather than one supplied and one
+/// reached for.
+///
+/// There are two executions on this path and they are bounded separately — the shell
+/// driver by `timeout`, the program's own `--help` by `help_timeout` — because they are
+/// different questions. [`DEFAULT_TIMEOUT`] is three times a measured `compinit` and one
+/// completion; [`HELP_TIMEOUT`] is two orders of magnitude above a measured `--help`.
+/// Collapsing them would either charge a keystroke for the wrong budget or make one of
+/// the two constants unreachable, so [`completions_from`] keeps passing the shipped pair
+/// and this is the seam for a caller that wants the behaviour without the latency
+/// budget.
+///
+/// That caller is the test suite, and the gap it was left in is the one
+/// [`fall_back_to_help_within`] was added to close — closed halfway, because the only
+/// way in from outside this crate still hard-coded the second deadline.
+/// `turning_the_setting_on_is_what_runs_the_program` asks whether the setting is what
+/// runs the program, which is a claim about a gate and not about a clock; on a machine
+/// running fifty-odd test binaries at once it failed three different ways for the same
+/// reason — the shell driver timed out, or the help run was killed before `/bin/sh` had
+/// written anything (reading as "the probe was not executed"), or it was killed after
+/// that and before the text arrived (reading as an empty answer). All three are the
+/// interactive budget charged to a claim that was never about latency.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "both deadlines are inputs to the answer, and collapsing either into a \
+              struct would hide which execution it bounds"
+)]
+pub fn completions_from_within(
+    shell: &CompletionShell,
+    line: &str,
+    cwd: &Path,
+    search_path: &str,
+    help: HelpParsing,
+    timeout: Duration,
+    help_timeout: Duration,
+) -> Result<ShellCompletions, CompletionError> {
     let answer = match shell {
         CompletionShell::Zsh(_) => {
             zsh_completions(line, cwd, search_path, timeout).map(ShellCompletions::observed)
@@ -469,7 +508,14 @@ pub fn completions_from(
         CompletionShell::Bash(_) => bash_completions(line, cwd, search_path, timeout),
         CompletionShell::Fish(_) => fish_completions(line, cwd, search_path, timeout),
     }?;
-    Ok(fall_back_to_help(answer, line, cwd, search_path, help))
+    Ok(fall_back_to_help_within(
+        answer,
+        line,
+        cwd,
+        search_path,
+        help,
+        help_timeout,
+    ))
 }
 
 /// What a shell there is no driver for answers, and what `--help` may add to it.

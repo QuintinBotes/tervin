@@ -3,12 +3,18 @@ import {
   ACTION_STATUS,
   DEFAULT_BINDINGS,
   Keymap,
+  PARAMETERIZED_ACTIONS,
+  PERFORMABLE_ACTIONS,
   chordFromEvent,
   formatChord,
   matchesChord,
   mergeBindings,
   parseChord,
+  parseSendText,
+  parseSequence,
   reservedByTerminal,
+  toAccelerator,
+  type CustomBinding,
   type KeyBinding,
 } from "./keymap";
 
@@ -64,6 +70,45 @@ describe("parseChord", () => {
   it("rejects empty input rather than throwing", () => {
     expect(parseChord("")).toBeNull();
     expect(parseChord("   ")).toBeNull();
+  });
+
+  it("a_sequence_handed_to_the_chord_parser_is_refused_rather_than_read_as_its_last_chord", () => {
+    // `mod+k mod+b` split on `+` puts "k mod" in the middle, which reads as a modifier
+    // list containing `mod` — so without the guard the whole sequence parses as the
+    // single chord `mod+b`, and a stored sequence fires on a chord nobody wrote.
+    expect(parseChord("mod+k mod+b")).toBeNull();
+  });
+});
+
+describe("parseSequence", () => {
+  it("two_space_separated_chords_parse_in_order", () => {
+    const chords = parseSequence("mod+k mod+b")!;
+    expect(chords).toHaveLength(2);
+    expect(chords[0]).toEqual({ key: "k", mod: true, shift: false, alt: false, ctrl: false });
+    expect(chords[1]).toEqual({ key: "b", mod: true, shift: false, alt: false, ctrl: false });
+  });
+
+  it("a_single_chord_is_a_sequence_of_one", () => {
+    expect(parseSequence("mod+k")).toEqual([parseChord("mod+k")]);
+  });
+
+  it("three_chords_are_refused_rather_than_truncated", () => {
+    // Truncation would fire a binding on two thirds of what the user wrote.
+    expect(parseSequence("mod+k mod+b mod+c")).toBeNull();
+  });
+
+  it("a_sequence_with_a_broken_half_is_refused_whole", () => {
+    expect(parseSequence("mod+k mod+")).toBeNull();
+    expect(parseSequence("")).toBeNull();
+    expect(parseSequence("   ")).toBeNull();
+  });
+
+  it("the_second_chord_of_a_sequence_may_be_bare", () => {
+    // It is read only while the first chord is pending, so it takes nothing from the
+    // terminal — which is what makes ⌘K-then-B a usable shape at all.
+    const chords = parseSequence("mod+k b")!;
+    expect(chords).toHaveLength(2);
+    expect(chords[1]).toEqual({ key: "b", mod: false, shift: false, alt: false, ctrl: false });
   });
 });
 
@@ -281,6 +326,105 @@ describe("Keymap", () => {
   });
 });
 
+describe("two-chord sequences in the keymap", () => {
+  const table: KeyBinding[] = [
+    { id: "seq.action", label: "Sequence", keys: "mod+y mod+p", when: "global" },
+    { id: "plain", label: "Plain", keys: "mod+j", when: "global" },
+  ];
+
+  it("a_sequence_does_not_fire_on_its_first_chord_alone", () => {
+    // Firing on half of itself is what would make sequences unusable: the prefix is a
+    // question, and `resolve` answering it would spend the keystroke twice.
+    onApple();
+    const map = new Keymap(table);
+    expect(map.resolve(key("y", { meta: true }), "global")).toBeNull();
+    expect(map.resolveBinding(key("y", { meta: true }), "global")).toBeNull();
+    expect(map.invalid).toEqual([]);
+  });
+
+  it("the_first_chord_is_answered_as_a_prefix_and_the_second_completes_the_binding", () => {
+    onApple();
+    const map = new Keymap(table);
+    expect(map.prefixFor(key("y", { meta: true }), "global")).toBe("mod+y");
+    const completed = map.resolveWithPrefix("mod+y", key("p", { meta: true }), "global");
+    expect(completed?.id).toBe("seq.action");
+  });
+
+  it("a_second_key_that_completes_nothing_answers_null_rather_than_a_guess", () => {
+    onApple();
+    const map = new Keymap(table);
+    expect(map.resolveWithPrefix("mod+y", key("x", { meta: true }), "global")).toBeNull();
+    // And a plain binding's chord is not a prefix at all.
+    expect(map.prefixFor(key("j", { meta: true }), "global")).toBeNull();
+  });
+
+  it("a_scoped_sequence_shadows_a_global_one_on_the_same_keys", () => {
+    // The same precedence `resolve` gives lone chords, so a sequence behaves like the
+    // binding it is rather than a special case.
+    onApple();
+    const map = new Keymap([
+      { id: "seq.global", label: "G", keys: "mod+y mod+p", when: "global" },
+      { id: "seq.terminal", label: "T", keys: "mod+y mod+p", when: "terminal" },
+    ]);
+    expect(map.resolveWithPrefix("mod+y", key("p", { meta: true }), "terminal")?.id).toBe(
+      "seq.terminal",
+    );
+    expect(map.resolveWithPrefix("mod+y", key("p", { meta: true }), "composer")?.id).toBe(
+      "seq.global",
+    );
+  });
+
+  it("a_lone_chord_equal_to_a_sequence_prefix_is_reported_as_a_prefix_conflict", () => {
+    // The dispatcher answers lone chords first, so the sequence can never start where
+    // both apply — and which one wins must not be decided in silence.
+    const map = new Keymap([
+      { id: "lone", label: "Lone", keys: "mod+k", when: "global" },
+      { id: "seq", label: "Seq", keys: "mod+k mod+b", when: "terminal" },
+    ]);
+    const prefix = map.conflicts().filter((c) => c.kind === "prefix");
+    expect(prefix).toHaveLength(1);
+    expect(prefix[0]!.ids.sort()).toEqual(["lone", "seq"]);
+    // Reported where the two meet: the sequence is terminal-scoped, so that is where
+    // it is starved.
+    expect(prefix[0]!.context).toBe("terminal");
+    expect(prefix[0]!.keys).toBe("mod+k mod+b");
+  });
+
+  it("two_sequences_sharing_a_prefix_are_not_a_conflict", () => {
+    // Sharing a prefix is what a prefix is for: ⌘K ⌘B and ⌘K ⌘T are a key table.
+    const map = new Keymap([
+      { id: "a", label: "A", keys: "mod+k mod+b", when: "global" },
+      { id: "b", label: "B", keys: "mod+k mod+t", when: "global" },
+    ]);
+    expect(map.conflicts()).toEqual([]);
+  });
+
+  it("identical_sequences_in_one_context_are_an_ordinary_chord_conflict", () => {
+    const map = new Keymap([
+      { id: "a", label: "A", keys: "mod+k mod+b", when: "global" },
+      { id: "b", label: "B", keys: "mod+k mod+b", when: "global" },
+    ]);
+    const chord = map.conflicts().filter((c) => c.kind === "chord");
+    expect(chord).toHaveLength(1);
+    expect(chord[0]!.ids).toEqual(["a", "b"]);
+  });
+
+  it("a_lone_chord_and_a_sequence_in_scopes_that_never_meet_are_left_alone", () => {
+    // Overlay and terminal are never in force together, so nothing is starved.
+    const map = new Keymap([
+      { id: "lone", label: "L", keys: "mod+k", when: "overlay" },
+      { id: "seq", label: "S", keys: "mod+k mod+b", when: "terminal" },
+    ]);
+    expect(map.conflicts()).toEqual([]);
+  });
+
+  it("no_default_chord_is_the_prefix_of_any_default_binding", () => {
+    // The shipped table has no sequences, so any prefix conflict here means a default
+    // gained one without this file hearing about it.
+    expect(new Keymap().conflicts()).toEqual([]);
+  });
+});
+
 describe("formatChord", () => {
   it("renders macOS symbols in the conventional order", () => {
     onApple();
@@ -297,6 +441,23 @@ describe("formatChord", () => {
 
   it("passes an unparseable chord through unchanged", () => {
     expect(formatChord("mod+")).toBe("mod+");
+  });
+
+  it("renders_a_sequence_as_its_chords_in_the_order_they_are_pressed", () => {
+    onApple();
+    expect(formatChord("mod+k mod+b")).toBe("⌘K ⌘B");
+    // A bare second chord is a bare key cap.
+    expect(formatChord("mod+y p")).toBe("⌘Y P");
+    // Unreadable sequences pass through unchanged, like unreadable chords.
+    expect(formatChord("mod+k mod+b mod+c")).toBe("mod+k mod+b mod+c");
+  });
+});
+
+describe("what a sequence cannot be", () => {
+  it("a_sequence_is_refused_as_a_global_hotkey_because_an_os_hotkey_is_one_accelerator", () => {
+    // The operating system registers a single accelerator; there is no second chord to
+    // hand it. A best-guess registration of the prefix would be a hotkey nobody chose.
+    expect(toAccelerator("mod+k mod+b")).toBeNull();
   });
 });
 
@@ -384,6 +545,46 @@ describe("mergeBindings", () => {
 
     expect(conflicts).toHaveLength(1);
     expect(conflicts[0]!.ids.sort()).toEqual(["palette.open", "search.open"]);
+  });
+
+  it("a_user_authored_binding_joins_the_merge_without_touching_the_stock_table", () => {
+    const custom: CustomBinding = {
+      id: "custom-1",
+      action: "tab.goto",
+      arg: "3",
+      keys: "mod+alt+3",
+      when: "global",
+    };
+    const { bindings, orphans } = mergeBindings({}, [custom]);
+
+    const row = bindings.find((b) => b.id === "custom-1")!;
+    // The action travels apart from the id, which is the whole reason the second list
+    // exists: `runAction` has no case for a generated id.
+    expect(row.action).toBe("tab.goto");
+    expect(row.arg).toBe("3");
+    // The label carries the argument, so a list of bindings reads as what each does.
+    expect(row.label).toBe("Go to tab 3");
+    // Not an orphan: orphans are stock overrides whose action left the table.
+    expect(orphans).toEqual([]);
+    expect(bindings).toHaveLength(DEFAULT_BINDINGS.length + 1);
+    for (const original of DEFAULT_BINDINGS) {
+      expect(bindings.find((b) => b.id === original.id)).toEqual(original);
+    }
+  });
+
+  it("a_stock_override_may_hold_a_sequence_and_the_keymap_reads_it", () => {
+    // `BindingOverrides` stayed a map of strings on purpose, and a sequence is a
+    // string: a hand-edited settings row is a first-class way to get one.
+    onApple();
+    const { bindings } = mergeBindings({ "palette.open": "mod+y mod+p" });
+    const map = new Keymap(bindings);
+
+    expect(map.invalid).toEqual([]);
+    expect(map.resolve(key("y", { meta: true }), "global")).toBeNull();
+    expect(map.resolveWithPrefix("mod+y", key("p", { meta: true }), "global")?.id).toBe(
+      "palette.open",
+    );
+    expect(map.keysFor("palette.open")).toBe("⌘Y ⌘P");
   });
 });
 
@@ -570,6 +771,47 @@ describe("reservedByTerminal", () => {
 });
 
 /**
+ * The one reading of a `terminal.sendText` argument.
+ *
+ * These are claims about the enumeration: each listed escape becomes exactly its
+ * character, and everything outside the list is a refusal in words rather than a
+ * guess or a pass-through. What the resulting text does at a pane is
+ * `app.sendtext.dom.test.tsx`'s claim, made at the `ptyWrite` boundary.
+ */
+describe("parseSendText", () => {
+  it("each_enumerated_escape_becomes_exactly_its_character_and_nothing_is_appended", () => {
+    expect(parseSendText("echo hi")).toEqual({ text: "echo hi" });
+    // A carriage return lands only where the author wrote one, and only there.
+    expect(parseSendText("echo hi\\r")).toEqual({ text: "echo hi\r" });
+    expect(parseSendText("\\x1b[A")).toEqual({ text: "\x1b[A" });
+    expect(parseSendText("a\\\\b\\n\\t\\u00e9")).toEqual({ text: "a\\b\n\té" });
+    // `\x` at the top of its range, beside the same value written as `\u`.
+    expect(parseSendText("\\x7f\\u007f")).toEqual({ text: "\x7f\x7f" });
+  });
+
+  it("an_escape_outside_the_enumeration_is_refused_in_words_not_guessed_at", () => {
+    for (const arg of ["echo \\q", "half \\x1", "\\xg7", "trail\\", "\\u12e", "\\ud800"]) {
+      expect(parseSendText(arg), arg).toHaveProperty("refusal");
+    }
+    // The refusal names the escape it is about, so the fix is in the sentence.
+    const unknown = parseSendText("echo \\q") as { refusal: string };
+    expect(unknown.refusal).toContain("\\q");
+  });
+
+  it("a_byte_the_row_could_not_show_is_refused_toward_its_visible_spelling", () => {
+    // The binding is listed under a label quoting the argument, so every accepted
+    // byte needs a spelling that survives being read there.
+    expect(parseSendText("")).toHaveProperty("refusal");
+    expect(parseSendText(" ls")).toHaveProperty("refusal");
+    expect(parseSendText("ls ")).toHaveProperty("refusal");
+    expect(parseSendText("a\tb")).toHaveProperty("refusal");
+    // `\x85` in a JS string is a code point, and its UTF-8 is the two bytes C2 85 —
+    // more bytes than the one the argument shows, which is why the range stops at 7F.
+    expect(parseSendText("\\x85")).toHaveProperty("refusal");
+  });
+});
+
+/**
  * The map that stops a list of chords from reading as a list of features.
  *
  * These are the structural claims — that the map and the table describe the same set
@@ -594,8 +836,26 @@ describe("ACTION_STATUS", () => {
   it("a_status_for_an_action_that_is_no_longer_bound_is_reported_rather_than_left_behind", () => {
     // The other direction. A stale entry is not harmless: it is the record of a
     // decision about an action nobody can press, and it will be read as current.
-    const bound = new Set(DEFAULT_BINDINGS.map((b) => b.id));
+    // Parameterized actions count as bound — no default row carries them, but a
+    // user-authored binding can, which is exactly as pressable.
+    const bound = new Set([
+      ...DEFAULT_BINDINGS.map((b) => b.id),
+      ...PARAMETERIZED_ACTIONS.map((a) => a.id),
+    ]);
     expect(Object.keys(ACTION_STATUS).filter((id) => !bound.has(id))).toEqual([]);
+  });
+
+  it("every_parameterized_action_has_a_status_and_every_performable_action_is_dispatched", () => {
+    // A catalog entry with no status would be drawn by the composer with nothing said
+    // about it, which is the silence this map exists to end.
+    for (const action of PARAMETERIZED_ACTIONS) {
+      expect(ACTION_STATUS[action.id], `${action.id} has no ACTION_STATUS entry`).toBeDefined();
+    }
+    // The performable set is a claim that dispatch answers "did anything happen",
+    // which only an action the window handler dispatches can answer at all.
+    for (const id of PERFORMABLE_ACTIONS) {
+      expect(ACTION_STATUS[id]?.where, `${id} is performable but not dispatched`).toBe("window");
+    }
   });
 
   it("an_action_that_reaches_nothing_carries_the_sentence_a_row_shows_instead_of_a_chord", () => {

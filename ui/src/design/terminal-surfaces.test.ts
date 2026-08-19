@@ -440,7 +440,9 @@ describe("what the restyled surfaces are no longer allowed to write", () => {
     // declaring one would inherit `static` and fall out of the pane's stack entirely.
     const pane = SOURCES.find((s) => s.name === "components/TerminalPane.tsx")!.text;
     const bars = [...pane.matchAll(/className="(?:row )?well-strip(?: well-mark)?"/g)];
-    expect(bars.length, "the well's bars have been renamed or removed").toBe(7);
+    // Seven from the slice that moved them, plus the control-mode-ended strip tmux
+    // control mode added — a pane-scoped claim like the rest, and positioned like them.
+    expect(bars.length, "the well's bars have been renamed or removed").toBe(8);
     for (const bar of bars) {
       // The style object opens within a few lines of the class in every one of them.
       const following = pane.slice(bar.index!, bar.index! + 700);

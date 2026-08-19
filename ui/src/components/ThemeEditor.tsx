@@ -47,10 +47,12 @@ import {
   isThemeId,
   paletteFileText,
   paletteFromDraft,
+  paletteFromImportedPalette,
   readPaletteFile,
   themeIdFromName,
   type PaletteDraft,
 } from "../design/theme-file";
+import { ansiFromImage } from "../design/theme-image";
 import { WCAG, contrastGroups, wcagLevel, type ContrastPair } from "../design/contrast";
 
 /**
@@ -146,10 +148,17 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
         const picked = await open({
           multiple: false,
           directory: false,
-          filters: [{ name: "Theme", extensions: ["json"] }],
+          // Two formats through one button, told apart by extension below: Tervin's
+          // own JSON export, and a profile exported from Terminal.app — which is the
+          // route the palette survey's Terminal.app row points at, so it has to exist.
+          filters: [{ name: "Theme", extensions: ["json", "terminal"] }],
         });
         // Null is the dialog being dismissed, which is not an error and gets no message.
         if (typeof picked !== "string") return;
+        if (picked.toLowerCase().endsWith(".terminal")) {
+          await importTerminalFile(picked);
+          return;
+        }
         const read = readPaletteFile(await api.themeImport(picked));
         if ("problem" in read) {
           setMessage(read.problem);
@@ -162,6 +171,67 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           // in the form, and the person who wrote it is the one who will look for it.
           `${read.carried ? `${read.carried} ` : ""}Loaded ${read.palette.name} from ` +
             `${picked}. Nothing is saved until you save it.`,
+        );
+      } catch (e) {
+        setMessage(describeError(e));
+      }
+    })();
+  };
+
+  const importTerminalFile = async (picked: string) => {
+    const read = await api.themeImportTerminal(picked);
+    if (read.outcome.state === "refused") {
+      // An answer, not an error: "this palette is in Generic RGB" is something the
+      // user acts on, and it arrives in the same message line every import speaks in.
+      setMessage(read.outcome.reason);
+      return;
+    }
+    // The same seam the onboarding survey imports through, so the two routes cannot
+    // read the same sixteen colours into different palettes. Only the sixteen come
+    // across; the foreground and cursor stay the draft's, and the built palette's own
+    // note says so.
+    const built = paletteFromImportedPalette(
+      {
+        source: read.display_name,
+        path: read.path,
+        profile: read.profile,
+        colors: read.outcome.colors,
+      },
+      base,
+    );
+    if ("problem" in built) {
+      setMessage(built.problem);
+      return;
+    }
+    setDraft(draftFrom(built.palette));
+    const notes = read.outcome.notes?.length ? `${read.outcome.notes.join(" ")} ` : "";
+    setMessage(
+      `${notes}Loaded the sixteen ANSI colours from ${picked}. Nothing is saved until ` +
+        `you save it.`,
+    );
+  };
+
+  const generateFromImage = () => {
+    void (async () => {
+      try {
+        const picked = await open({
+          multiple: false,
+          directory: false,
+          filters: [{ name: "Image", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp"] }],
+        });
+        if (typeof picked !== "string") return;
+        const image = await api.themeImage(picked);
+        // Decoded here because only the webview has an image decoder; the host handed
+        // over bytes it size-capped and never parsed. The canvas is scaled down first —
+        // the generator samples hues, and 12 million pixels say nothing 65 thousand do
+        // not.
+        const ansi = ansiFromImage(await decodeOnCanvas(`data:${image.mime};base64,${image.base64}`));
+        setMessage(null);
+        setDraft((d) => ({ ...d, ansi: { ...ansi } }));
+        setMessage(
+          `Sixteen colours generated from ${picked} — the image's own hues where it ` +
+            `has them, raised only as far as legibility on the well requires. The ` +
+            `foreground and cursor are unchanged. Nothing is saved until you save it.`,
         );
       } catch (e) {
         setMessage(describeError(e));
@@ -308,6 +378,9 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
         <button className="btn" data-testid="theme-import" onClick={importFromFile}>
           Import from a file…
         </button>
+        <button className="btn" data-testid="theme-generate" onClick={generateFromImage}>
+          Generate from an image…
+        </button>
         <div className="grow" />
         {editing &&
           (confirmingDelete ? (
@@ -333,6 +406,47 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
       </div>
     </div>
   );
+}
+
+/**
+ * The most pixels the palette generator reads from an image.
+ *
+ * 256 on the long edge, because the generator averages hues over bands of the wheel
+ * and a thumbnail carries the same averages a 48-megapixel original does — while
+ * `getImageData` on the original would hold ~48 MB of RGBA in the webview for a
+ * one-off read.
+ */
+const GENERATOR_EDGE = 256;
+
+/**
+ * Decode an image on a canvas, scaled down, into the pixels the generator reads.
+ *
+ * A canvas because it is the only image decoder on this side of the boundary — the
+ * host handed over bytes it size-capped and never parsed — and jsdom has none at all,
+ * which is why the generator itself takes pixels rather than a URL and is tested
+ * against a real decoded PNG in `design/theme-image.test.ts`.
+ */
+async function decodeOnCanvas(url: string): Promise<{
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+}> {
+  const image = new Image();
+  await new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error("The file could not be decoded as an image."));
+    image.src = url;
+  });
+  const scale = Math.min(1, GENERATOR_EDGE / Math.max(image.width, image.height));
+  const width = Math.max(1, Math.round(image.width * scale));
+  const height = Math.max(1, Math.round(image.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("The canvas could not be created, so nothing was generated.");
+  context.drawImage(image, 0, 0, width, height);
+  return { width, height, data: context.getImageData(0, 0, width, height).data };
 }
 
 /**

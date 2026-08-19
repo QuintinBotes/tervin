@@ -1021,6 +1021,11 @@ pub struct AppState {
     /// Block it anchors to only reaches the database when that command ends. See
     /// [`crate::trigger_capture`].
     pub captures: crate::trigger_capture::PendingCaptures,
+    /// Live tmux control-mode connections, and the map from the pane ids they minted
+    /// to the tmux panes behind them. [`AppState::pane_write`] and its siblings ask
+    /// here before the PTY registry, which is what lets a control-mode pane share the
+    /// UI's ordinary write path. See [`crate::tmux_cc`].
+    pub tmux_cc: crate::tmux_cc::TmuxCc,
 }
 
 impl AppState {
@@ -1193,6 +1198,7 @@ impl AppState {
             project_triggers: RwLock::new(Arc::new(project_triggers)),
             project_consent: Mutex::new(None),
             captures: crate::trigger_capture::PendingCaptures::default(),
+            tmux_cc: crate::tmux_cc::TmuxCc::new(),
         });
 
         // Build the file index off the startup path: walking a large project takes
@@ -1296,6 +1302,40 @@ impl AppState {
 
     pub fn project_root(&self) -> PathBuf {
         self.project_root.lock().clone()
+    }
+
+    /// The single door for pane input: tmux control-mode panes first, then whoever
+    /// owns the PTYs.
+    ///
+    /// The order matters and the router lives here rather than in either registry,
+    /// because neither may know the other exists: the PTY registry holds concrete
+    /// sessions this process (or the daemon) spawned, and a control-mode pane has no
+    /// PTY on this machine at all — its id resolves only in [`crate::tmux_cc`]. One
+    /// method means one place the precedence is decided, instead of three commands
+    /// each deciding it again.
+    pub fn pane_write(&self, pane_id: &PaneId, data: &[u8]) -> anyhow::Result<()> {
+        if let Some(result) = self.tmux_cc.write(pane_id.as_str(), data) {
+            return Ok(result?);
+        }
+        Ok(self.terminals.write(pane_id, data)?)
+    }
+
+    /// See [`AppState::pane_write`] for why the control-mode host is asked first.
+    pub fn pane_resize(&self, pane_id: &PaneId, cols: u16, rows: u16) -> anyhow::Result<()> {
+        if let Some(result) = self.tmux_cc.resize(pane_id.as_str(), cols, rows) {
+            return Ok(result?);
+        }
+        Ok(self.terminals.resize(pane_id, cols, rows)?)
+    }
+
+    /// See [`AppState::pane_write`] for why the control-mode host is asked first.
+    /// Closing a control-mode pane unmaps it and deliberately kills nothing — the
+    /// session is tmux's, and it keeps running for the next attach.
+    pub fn pane_close(&self, pane_id: &PaneId) -> anyhow::Result<()> {
+        if self.tmux_cc.close(pane_id.as_str()) {
+            return Ok(());
+        }
+        Ok(self.terminals.close(pane_id)?)
     }
 
     /// The directories outside the open project that path-taking commands accept.

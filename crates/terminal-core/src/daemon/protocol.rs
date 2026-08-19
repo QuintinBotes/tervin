@@ -55,7 +55,11 @@ use tervin_core::PaneId;
 /// app that kept talking to it would gate nothing while a pane read a password and
 /// have no way to know — a security gate missing in silence, which is worse than a
 /// refusal that says the daemon is from another build.
-pub const PROTOCOL_VERSION: u32 = 2;
+/// 3 adds [`ShellSignal::Progress`] to the chunk metadata. `ShellSignal` is
+/// tag-dispatched, so an older app handed a newer daemon's frame would fail to
+/// parse the whole chunk — every signal and offset in it, not just the one it does
+/// not know — and the pane it feeds would go quiet mid-stream.
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// A frame carrying one [`PtyChunk`] of output, daemon to app.
 const KIND_OUTPUT: u8 = 1;

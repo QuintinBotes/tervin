@@ -35,7 +35,7 @@ mod help_parse {
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
-    use shell_integration::completion::{completions_from, CompletionShell, DEFAULT_TIMEOUT};
+    use shell_integration::completion::{completions_from_within, CompletionShell};
     use shell_integration::help_parse::{HelpOutcome, HELP_TIMEOUT};
     use shell_integration::{
         fall_back_to_help, fall_back_to_help_within, help_completions, parse_help, HelpParsing,
@@ -259,6 +259,23 @@ mod help_parse {
     /// `UNDER_LOAD` now, which is what leaves the cap as the only thing that can have
     /// produced an answer.
     ///
+    /// The two tests that drive a real zsh take it as well, and for a longer chain of
+    /// the same reason. `complete` below asks the shipped entry point, so there are two
+    /// executions between the keystroke and the claim — the pty'd zsh under
+    /// [`DEFAULT_TIMEOUT`](shell_integration::completion::DEFAULT_TIMEOUT), then the
+    /// probe under [`HELP_TIMEOUT`] — and under a full-workspace run either can expire.
+    /// `turning_the_setting_on_is_what_runs_the_program` failed three separate ways from
+    /// that one cause: the shell driver timing out, which surfaced as
+    /// `driving zsh … failed`; the probe killed before `/bin/sh` had written its argv,
+    /// which reads as *the probe was not executed* and so accuses the gate of the
+    /// opposite of what it did; and the probe killed after that and before its help
+    /// arrived, which reads as an empty answer. None of the three is a claim this test
+    /// makes. It asks whether turning the setting on is what runs the program, and that
+    /// is a question about a gate rather than about a clock, so both deadlines are the
+    /// bound-on-a-hang kind here — which is what
+    /// [`completions_from_within`](shell_integration::completion::completions_from_within)
+    /// exists to let a caller say.
+    ///
     /// What still takes [`HELP_TIMEOUT`] is
     /// `a_line_that_is_not_asking_about_a_flag_runs_nothing`, and that one is safe under
     /// any load because it is refused before anything is spawned — the deadline it is
@@ -283,17 +300,22 @@ mod help_parse {
     /// probe, so compsys falls through to completing filenames — and in an empty
     /// directory there are none, which is the "your shell had nothing for this line"
     /// state the fallback exists for.
+    ///
+    /// Both deadlines are [`UNDER_LOAD`] rather than the shipped pair, and the constant
+    /// says why: what is being asked of this path is which of two gates decided, not how
+    /// long either took.
     fn complete(probe: &Probe, line: &str, cwd: &Path, help: HelpParsing) -> ShellCompletions {
         let Some(zsh) = zsh() else {
             unreachable!("callers check for zsh first")
         };
-        completions_from(
+        completions_from_within(
             &CompletionShell::Zsh(zsh),
             line,
             cwd,
             &probe.search_path(),
             help,
-            DEFAULT_TIMEOUT,
+            UNDER_LOAD,
+            UNDER_LOAD,
         )
         .unwrap_or_else(|e| panic!("driving zsh for {line:?} failed: {e}"))
     }

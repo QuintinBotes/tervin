@@ -30,6 +30,7 @@ import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { SettingsPanel } from "./SettingsPanel";
 import { PaletteEditor } from "./ThemeEditor";
 import {
+  ANSI_ORDER,
   GRAPHITE_CHROME_ID,
   PALETTES,
   findChrome,
@@ -441,6 +442,90 @@ describe("exporting and re-importing", () => {
     await waitFor(() => expect(chooseFile).toHaveBeenCalled());
     expect(imported).not.toHaveBeenCalled();
     expect(view.queryByTestId("theme-message")).toBeNull();
+  });
+});
+
+describe("importing a Terminal.app export through the same button", () => {
+  /** A read outcome in the shape `theme_import_terminal` answers with. */
+  function terminalRead(): Awaited<ReturnType<typeof api.themeImportTerminal>> {
+    const source = findPalette("nocturne");
+    return {
+      source: "terminal_app",
+      display_name: "Terminal.app",
+      path: "~/Desktop/Clear Dark.terminal",
+      profile: "Clear Dark",
+      outcome: {
+        state: "read",
+        colors: ANSI_ORDER.map((slot) => source.ansi[slot]),
+        notes: [
+          "This profile stores its colours in the display's own colour space (device " +
+            "RGB) rather than naming one, so they were read as sRGB.",
+        ],
+      },
+    };
+  }
+
+  it("routes a .terminal path to the Terminal.app reader and loads the sixteen into the draft", async () => {
+    chooseFile.mockResolvedValue("/Users/dev/Desktop/Clear Dark.terminal");
+    const read = vi.spyOn(api, "themeImportTerminal").mockResolvedValue(terminalRead());
+    const json = vi.spyOn(api, "themeImport");
+
+    const view = openEditor();
+    fireEvent.click(view.getByTestId("theme-import"));
+
+    // The route is by extension: the JSON reader must never see this file, whose
+    // colours are archived NSColor objects it would refuse as "not a theme".
+    await waitFor(() => expect(read).toHaveBeenCalledWith("/Users/dev/Desktop/Clear Dark.terminal"));
+    expect(json).not.toHaveBeenCalled();
+
+    // The sixteen are in the form, named for where they came from; the foreground is
+    // still the base's, because a .terminal profile has no equivalent that survives
+    // the move and a guessed foreground is a terminal you cannot read.
+    await waitFor(() =>
+      expect((view.getByTestId("theme-name") as HTMLInputElement).value).toBe(
+        "Terminal.app · Clear Dark",
+      ),
+    );
+    const nocturne = findPalette("nocturne");
+    expect((view.getByTestId("theme-colour-red") as HTMLInputElement).value).toBe(
+      nocturne.ansi.red,
+    );
+    expect((view.getByTestId("theme-colour-brightWhite") as HTMLInputElement).value).toBe(
+      nocturne.ansi.brightWhite,
+    );
+
+    // The note travels: a palette read as sRGB out of device RGB must say so where the
+    // user decides whether to keep it — and nothing is saved until they do.
+    const message = view.getByTestId("theme-message").textContent ?? "";
+    expect(message).toContain("device RGB");
+    expect(message).toContain("Nothing is saved");
+    expect(useWorkspace.getState().customPalettes).toEqual([]);
+  });
+
+  it("shows a Terminal.app refusal as the answer it is and leaves the draft alone", async () => {
+    chooseFile.mockResolvedValue("/Users/dev/Desktop/Old Theme.terminal");
+    vi.spyOn(api, "themeImportTerminal").mockResolvedValue({
+      source: "terminal_app",
+      display_name: "Terminal.app",
+      path: "~/Desktop/Old Theme.terminal",
+      outcome: {
+        state: "refused",
+        reason:
+          "Terminal.app's `ANSIRedColor` is stored in NSCalibratedRGBColorSpace — " +
+          "Apple's Generic RGB. It can be entered by hand in the theme editor.",
+      },
+    });
+
+    const view = openEditor();
+    const before = (view.getByTestId("theme-colour-red") as HTMLInputElement).value;
+    fireEvent.click(view.getByTestId("theme-import"));
+
+    // The refusal is the message — a sentence the user acts on — not a thrown error,
+    // and not a half-loaded palette: the draft holds exactly what it held.
+    await waitFor(() =>
+      expect(view.getByTestId("theme-message").textContent).toContain("Generic RGB"),
+    );
+    expect((view.getByTestId("theme-colour-red") as HTMLInputElement).value).toBe(before);
   });
 });
 

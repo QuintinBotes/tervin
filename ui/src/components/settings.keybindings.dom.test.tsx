@@ -37,7 +37,7 @@ import {
   setWindowWidth,
 } from "../app.harness";
 import * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
+import { useWorkspace, type Pane } from "../lib/store";
 import { formatChord } from "../lib/keymap";
 
 /** Settings written, by key, most recent last. */
@@ -387,5 +387,241 @@ describe("resetting a binding", () => {
     expect(about.textContent).not.toContain("Toggle Agents surface");
     // ⌘I was the literal, and it is bound to nothing at all.
     expect(about.textContent).not.toContain(formatChord("mod+i"));
+  });
+});
+
+/** The pane fields a tab needs to exist; everything else is optional. */
+function barePane(id: string): Pane {
+  return {
+    id,
+    title: "Shell",
+    cwd: "/tmp",
+    threadId: null,
+    exited: false,
+    exitCode: null,
+    bell: false,
+  };
+}
+
+/** A second tab beside the one the app opened with, with the first left active. */
+function secondTab(): void {
+  act(() => {
+    const s = useWorkspace.getState();
+    const tabId = s.addTab();
+    s.addPane(barePane(`pane-${tabId}`), tabId);
+    s.setActiveTab(s.tabs[0]!.id);
+  });
+}
+
+describe("bindings the user authors whole", () => {
+  it("a_sequence_binding_recorded_in_settings_round_trips_to_dispatch", async () => {
+    // The spec's own exit for sequences: Settings → stored → keymap → dispatch, with
+    // nothing seeded — the sequence exists only because it was recorded here.
+    const view = await keyboardSection();
+
+    fireEvent.change(view.getByTestId("keybinding-custom-action"), {
+      target: { value: "palette.open" },
+    });
+    fireEvent.click(view.getByTestId("keybinding-custom-two"));
+    fireEvent.click(view.getByTestId("keybinding-custom-record"));
+    pressKey(document.body, "y", { meta: true });
+
+    // The half-recorded sequence is on screen rather than a silent wait for a second
+    // chord that the person may not know is expected.
+    expect(view.getByTestId("keybinding-custom-recording").textContent).toContain(
+      formatChord("mod+y"),
+    );
+
+    pressKey(document.body, "p", { meta: true });
+    expect(view.getByTestId("keybinding-custom-keys").textContent).toBe(
+      formatChord("mod+y mod+p"),
+    );
+
+    fireEvent.click(view.getByTestId("keybinding-custom-add"));
+
+    // Stored as one row carrying the sequence, under its own key: the stock overrides
+    // are untouched.
+    const rows = JSON.parse(written("keybindings.custom") ?? "[]") as {
+      action: string;
+      keys: string;
+    }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.action).toBe("palette.open");
+    expect(rows[0]!.keys).toBe("mod+y mod+p");
+    expect(written("keybindings")).toBeUndefined();
+
+    // And in force: the first chord alone opens nothing, the pair opens the palette.
+    fireEvent.click(view.getByTestId("settings-close-button"));
+    pressKey(document.body, "y", { meta: true });
+    expect(useWorkspace.getState().paletteOpen).toBe(false);
+    pressKey(document.body, "p", { meta: true });
+    expect(useWorkspace.getState().paletteOpen).toBe(true);
+  });
+
+  it("a_parameterized_binding_recorded_in_settings_goes_to_the_tab_it_names", async () => {
+    // The spec's other exit: an argument-carrying binding, made in Settings, dispatched
+    // by its chord.
+    const view = await keyboardSection();
+    secondTab();
+
+    // "Go to a tab by its position" is the composer's opening selection; it needs its
+    // argument and its chord. A letter chord, because the recorder reads the physical
+    // key from `event.code` and the harness's `pressKey` only synthesises codes for
+    // letters — which keys the recorder accepts is `keymap.test.ts`'s claim.
+    fireEvent.change(view.getByTestId("keybinding-custom-arg"), { target: { value: "2" } });
+    fireEvent.click(view.getByTestId("keybinding-custom-record"));
+    pressKey(document.body, "g", { meta: true, alt: true });
+    expect(view.getByTestId("keybinding-custom-keys").textContent).toBe(
+      formatChord("mod+alt+g"),
+    );
+
+    fireEvent.click(view.getByTestId("keybinding-custom-add"));
+
+    const rows = JSON.parse(written("keybindings.custom") ?? "[]") as {
+      id: string;
+      action: string;
+      arg: string;
+    }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.action).toBe("tab.goto");
+    expect(rows[0]!.arg).toBe("2");
+    // The row's label carries the argument, so the list reads as what each row does.
+    expect(view.getByTestId(`keybinding-custom-${rows[0]!.id}`).textContent).toContain(
+      "Go to tab 2",
+    );
+
+    fireEvent.click(view.getByTestId("settings-close-button"));
+    pressKey(document.body, "g", { meta: true, alt: true });
+    const s = useWorkspace.getState();
+    expect(s.activeTabId).toBe(s.tabs[1]!.id);
+  });
+
+  it("an_argument_that_is_not_a_position_is_refused_in_words_and_nothing_is_stored", async () => {
+    const view = await keyboardSection();
+
+    fireEvent.change(view.getByTestId("keybinding-custom-arg"), { target: { value: "two" } });
+    fireEvent.click(view.getByTestId("keybinding-custom-record"));
+    pressKey(document.body, "g", { meta: true, alt: true });
+    fireEvent.click(view.getByTestId("keybinding-custom-add"));
+
+    expect(view.getByTestId("keybinding-custom-note").textContent).toContain("whole number");
+    expect(written("keybindings.custom")).toBeUndefined();
+    expect(useWorkspace.getState().customKeybindings).toEqual([]);
+  });
+
+  it("a_send_text_argument_with_an_unknown_escape_is_refused_in_words_and_nothing_is_stored", async () => {
+    // The same door as the tab position above, for the other parameterized action:
+    // `parseSendText` enumerates its escapes, so `\q` is refused by name here rather
+    // than stored and guessed at on every press for years.
+    const view = await keyboardSection();
+
+    fireEvent.change(view.getByTestId("keybinding-custom-action"), {
+      target: { value: "terminal.sendText" },
+    });
+    fireEvent.change(view.getByTestId("keybinding-custom-arg"), {
+      target: { value: "echo \\q" },
+    });
+    fireEvent.click(view.getByTestId("keybinding-custom-record"));
+    pressKey(document.body, "g", { meta: true, alt: true });
+    fireEvent.click(view.getByTestId("keybinding-custom-add"));
+
+    expect(view.getByTestId("keybinding-custom-note").textContent).toContain("\\q");
+    expect(written("keybindings.custom")).toBeUndefined();
+    expect(useWorkspace.getState().customKeybindings).toEqual([]);
+  });
+
+  it("keys_another_binding_holds_are_refused_and_the_rival_is_named", async () => {
+    const view = await keyboardSection();
+
+    fireEvent.change(view.getByTestId("keybinding-custom-action"), {
+      target: { value: "explorer.toggle" },
+    });
+    fireEvent.click(view.getByTestId("keybinding-custom-record"));
+    pressKey(document.body, "k", { meta: true });
+    fireEvent.click(view.getByTestId("keybinding-custom-add"));
+
+    const note = view.getByTestId("keybinding-custom-note");
+    expect(note.textContent).toContain("Command palette");
+    expect(note.textContent).toContain("nothing was stored");
+    expect(written("keybindings.custom")).toBeUndefined();
+  });
+
+  it("a_sequence_whose_prefix_a_lone_chord_shadows_is_refused_with_the_reason", async () => {
+    // ⌘K is the palette globally and Clear terminal in a pane, so a sequence starting
+    // with it could never begin anywhere. Storing it anyway would be a binding that
+    // silently never fires, decided by resolution order.
+    const view = await keyboardSection();
+
+    fireEvent.change(view.getByTestId("keybinding-custom-action"), {
+      target: { value: "explorer.toggle" },
+    });
+    fireEvent.click(view.getByTestId("keybinding-custom-two"));
+    fireEvent.click(view.getByTestId("keybinding-custom-record"));
+    pressKey(document.body, "k", { meta: true });
+    pressKey(document.body, "b");
+    fireEvent.click(view.getByTestId("keybinding-custom-add"));
+
+    const note = view.getByTestId("keybinding-custom-note");
+    expect(note.textContent).toContain("Command palette");
+    expect(note.textContent).toContain("would never fire");
+    expect(written("keybindings.custom")).toBeUndefined();
+  });
+
+  it("a_bare_first_chord_is_refused_and_a_bare_second_chord_is_allowed", async () => {
+    // The first chord is consumed from the terminal like any binding's; the second is
+    // read only while the first is pending, so it takes nothing from anything.
+    const view = await keyboardSection();
+
+    fireEvent.click(view.getByTestId("keybinding-custom-two"));
+    fireEvent.click(view.getByTestId("keybinding-custom-record"));
+    pressKey(document.body, "q");
+    expect(view.getByTestId("keybinding-custom-note").textContent).toContain(
+      "no modifier is ordinary typing",
+    );
+    expect(view.queryByTestId("keybinding-custom-keys")).toBeNull();
+
+    fireEvent.click(view.getByTestId("keybinding-custom-record"));
+    pressKey(document.body, "y", { meta: true });
+    pressKey(document.body, "b");
+    expect(view.getByTestId("keybinding-custom-keys").textContent).toBe(
+      formatChord("mod+y b"),
+    );
+  });
+
+  it("fall_through_is_offered_only_for_actions_that_can_answer_it", async () => {
+    const view = await keyboardSection();
+
+    // "Go to a tab by its position" reports when the position is empty, so the flag
+    // is real for it.
+    expect(view.queryByTestId("keybinding-custom-performable")).not.toBeNull();
+
+    // The palette always opens; a fall-through flag on it would be a control that
+    // changes nothing, so there is no control.
+    fireEvent.change(view.getByTestId("keybinding-custom-action"), {
+      target: { value: "palette.open" },
+    });
+    expect(view.queryByTestId("keybinding-custom-performable")).toBeNull();
+  });
+
+  it("removing_a_row_stops_its_keys_and_writes_the_list_without_it", async () => {
+    stored["keybindings.custom"] = JSON.stringify([
+      { id: "c-gone", action: "palette.open", keys: "mod+y mod+p", when: "global" },
+    ]);
+    const view = await keyboardSection();
+
+    expect(view.getByTestId("keybinding-custom-chord-c-gone").textContent).toBe(
+      formatChord("mod+y mod+p"),
+    );
+    fireEvent.click(view.getByTestId("keybinding-custom-remove-c-gone"));
+
+    expect(written("keybindings.custom")).toBe("[]");
+    expect(view.queryByTestId("keybinding-custom-c-gone")).toBeNull();
+
+    // The keys are dead, not merely unlisted: the first chord is no longer a prefix,
+    // so it is not consumed while it waits for a second key that means nothing now.
+    fireEvent.click(view.getByTestId("settings-close-button"));
+    const press = pressKey(document.body, "y", { meta: true });
+    expect(press.reachedTarget).toBe(true);
+    expect(useWorkspace.getState().pendingKeyPrefix).toBeNull();
   });
 });

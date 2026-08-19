@@ -795,8 +795,11 @@ describe("while first run is up", () => {
           path: "~/Library/Preferences/com.apple.Terminal.plist",
           outcome: {
             state: "refused",
+            // The shape of the real TERMINAL_APP_REASON in session-manager's palette.rs,
+            // shortened: the preferences file is refused, and the reason names the route
+            // that works — a .terminal export through the theme editor.
             reason:
-              "Terminal.app stores its colours as archived NSColor objects, which Tervin has no decoder for. The sixteen can be entered by hand in the theme editor.",
+              "Terminal.app keeps its colours as archived NSColor objects inside a preferences file that carries every profile on this machine, so Tervin did not read it. Export the profile and import the .terminal file in the theme editor.",
           },
         },
         {

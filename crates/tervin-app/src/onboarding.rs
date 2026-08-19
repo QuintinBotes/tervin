@@ -37,9 +37,10 @@
 //! carrying the font across without them moves someone's prompt onto a palette that is
 //! not theirs — and this survey passes them through unchanged, refusals and all. A
 //! palette that came back refused is *in* the answer with its reason: a colour space
-//! Tervin cannot convert from, or Terminal.app, whose colours are archived `NSColor`
-//! objects Tervin has no decoder for. Nothing here adopts one. The palette is offered,
-//! and the theme registry in the UI is where a user's choice makes it real.
+//! Tervin cannot convert from, or Terminal.app's preferences file, which the reason
+//! redirects to the theme editor's `.terminal` import instead of reading here. Nothing
+//! here adopts one. The palette is offered, and the theme registry in the UI is where
+//! a user's choice makes it real.
 //!
 //! **What this does not read, said here rather than left to be discovered.** The iTerm2
 //! and Terminal.app keymaps the mockup also lists: nothing here reads them, and nothing

@@ -42,6 +42,13 @@ fn shell_integration_markers_survive_the_socket() {
 }
 
 #[test]
+fn a_programs_own_progress_number_survives_the_socket() {
+    // Protocol 3 exists for this variant; passing here is what "the new signal
+    // survives the chunk-metadata framing" means in practice.
+    harness::claims::a_programs_own_progress_number_survives_the_round_trip(&Daemon::start());
+}
+
+#[test]
 fn an_osc_52_write_becomes_a_request_and_an_osc_52_read_gets_no_answer_through_the_socket() {
     harness::claims::an_osc_52_write_becomes_a_request_and_an_osc_52_read_gets_no_answer(
         &Daemon::start(),

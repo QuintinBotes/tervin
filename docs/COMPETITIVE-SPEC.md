@@ -72,7 +72,7 @@ dropping it, and it is a timeline row rather than a filtered one. Tervin never a
 **Not present, and worth saying:** no Linux or Windows build (Linux deferred by decision on
 2026-08-16, §3.1), no signing (§5, a decision rather than a gap), no kitty keyboard or
 graphics protocol, no scripting API, no plugin system, no team or sync features, no instant
-replay, no tmux control mode (§3.4), no floating panes (§3.9), no layout file that reopens
+replay, no floating panes (§3.9), no layout file that reopens
 a workspace — a committed one is listed and opens nothing (§3.10) — no attach from a second
 window or machine (§3.8, declined), no cross-machine history sync (§4.5), and no MCP server
 over Tervin's own store (§4.7).
@@ -125,8 +125,9 @@ X" questions from experienced users.
 **Gaps worth closing:**
 
 - **tmux control mode (`tmux -CC`).** Remote tmux windows render as *native* tabs and
-  splits. Nobody else has this. Tervin can attach to tmux but only as a normal pane.
-  **§3.4: high value, moderate work.**
+  splits. Nobody else has this. **Built, stage one** — attach, window→tab and pane→split
+  mapping, input/output, detach and reattach; what is not covered is in the capability
+  note. **§3.4 has what shipped and what remains.**
 - **Triggers.** Regex on output firing actions: highlight, notify, run a command, capture.
   **Built** — this was the extension point Tervin lacked entirely, and §3.5 has what shipped
   and which of the five actions is accepted and performed nowhere.
@@ -169,7 +170,11 @@ half-answered rather than missing: appearance is not a file at all — it is SQL
 live-previewing UI, so there is nothing there to reload — while the three files Tervin does
 keep on disk, `agents.toml`, `terminals.toml` and `mcp.json`, are watched and re-read on
 change, and a file that stops parsing is reported without discarding the configuration in
-use.
+use. The keybinding surface — Ghostty's deepest non-renderer advantage, 85 bindable
+actions measured hands-on — is now mostly answered rather than missing: sequences,
+argument-carrying actions, fall-through and bind-to-bytes are built, and §3.11 accounts
+for the rest item by item, including the one (keyboard selection) where the direction of
+the gap reverses on inspection.
 
 ### kitty: the protocol author
 
@@ -462,17 +467,27 @@ is no annoyance here to fix quietly, and building it would put a second file on 
 machine under a consent given for something else.
 
 ### 3.4 tmux control mode
-`P2. Not built.` Nothing in the tree speaks control mode: `crates/session-manager` attaches
-to tmux as a pane and nothing more. This is the largest parity gap left with a named
-competitor.
+`P2. Partly built.` Stage one shipped. `crates/session-manager/src/tmux_control.rs`
+speaks the control-mode protocol — `%begin`/`%end`/`%error` envelopes, octal-escaped
+`%output` decoded at byte level, the window notifications, `send-keys -H` so input
+survives tmux's own parser — over pipes to the user's own tmux binary, exercised against
+a real tmux 3.7c on a private socket in `crates/session-manager/tests/tmux_control.rs`.
+`crates/tervin-app/src/tmux_cc.rs` maps it onto the workspace: a tmux window becomes a
+tab, a pane becomes a split (structure honoured, exact geometry left to tmux), each pane
+is minted a Tervin pane id and written to through the ordinary `pty_write` door — proven
+in `crates/tervin-app/tests/tmux_control_mode.rs` — and "Attach as tabs" sits on the
+Connections row beside the capability note that states all of this verbatim.
 
-Render a remote tmux session's windows and panes as native Tervin tabs and splits, as
-iTerm2 does with `tmux -CC`. Requires speaking tmux's control-mode protocol and mapping it
-onto the existing pane tree, which is already a tree of the right shape. Flow control matters:
-iTerm2 needed tmux 3.2 to avoid excessive buffering.
+What stage one deliberately does not do, stated in the note the UI shows: creating or
+moving tmux windows from Tervin, Block capture in control-mode panes, exact split
+geometry, zellij, and flow control beyond pipe backpressure (iTerm2 needed tmux 3.2's
+pause mode for that; a stage that streams several busy panes for hours should take it up).
+On `%exit` or EOF the panes state that control mode ended and nothing more — the session
+keeps running under tmux, so no exit is claimed; that is the `pane://supervisor-lost`
+honesty pattern applied to a stream.
 
-*Why it is worth it:* it makes Tervin the best client for the multiplexer people already run,
-rather than asking them to abandon it.
+*Why it was worth it:* it makes Tervin a real client for the multiplexer people already
+run, rather than asking them to abandon it.
 
 ### 3.5 Triggers
 `P2. Built, with one action refused.` **What is met:** regex over output firing an action,
@@ -843,6 +858,73 @@ so a repository can describe the workspace for working on it: three panes, the r
 directories, the dev server already running. Add an exportable layout, and read one from
 `.tervin/layout.toml` if a project has one, with consent before anything runs.
 
+### 3.11 Keybinding depth
+`P2. Partly built: four of the review's five items are, and the fifth is half an
+inversion, half a refusal with its trigger written down.` The review measured this gap
+hands-on against Ghostty 1.3.1 through the bundle path — 85 bindable actions, 93 default
+keybinds — and named five things Tervin's then 52 nullary, single-chord action ids could
+not express: parameterized actions, key sequences and per-binding fall-through (built,
+`ui/src/lib/keymap.ts`), bind-to-bytes (built, the same table's `terminal.sendText`,
+asserted byte-for-byte at the write boundary in `ui/src/app.sendtext.dom.test.tsx`), and
+keyboard selection, whose modal half already existed in `ui/src/lib/scrollback.ts` and
+turns out to be ahead of Ghostty's on the one axis the claim was about.
+
+**Parameterized actions, two-chord sequences and per-binding fall-through are built**
+(spec 31.3). A binding's `keys` may be a two-chord sequence (`⌘Y ⌘P`), with the pending
+first chord shown on the status rail and a second key that completes nothing reaching the
+program — the load-bearing invariant, kept on both halves. An action may carry an argument
+(`tab.goto` with a position, Ghostty's `goto_tab:N`), authored in Settings → Keyboard's
+composer with the argument refused in words when it cannot be one. Fall-through is
+Ghostty's `performable:` prefix with an honesty constraint Ghostty does not impose: the
+flag is offered only for the actions in `PERFORMABLE_ACTIONS`, the ones whose dispatch can
+actually answer "did anything happen" at the moment of the keystroke, so it is never a
+control that changes nothing. Two is the sequence ceiling where Ghostty chains further;
+nobody has asked for a third chord, and the ceiling is a documented constant rather than a
+shape change.
+
+**Bind-to-bytes is built** (spec 31.6): `terminal.sendText`, Ghostty's `text:`, which
+Ghostty's own defaults use (its ⌘→ is `text:\x05`). The argument is written with an
+*enumerated* escape set — `\\`, `\r`, `\n`, `\t`, `\xHH` up to 7F, `\uXXXX` — and
+everything outside the list is refused in a sentence at composition time and again at
+dispatch. Ghostty's docs for `text:` say "this is currently not validated" and that a bad
+escape surfaces only in logs; the enumeration exists to rule that outcome out, a binding
+that sends almost what its row says. Two more properties are deliberate. The bytes cross
+the same single write door every picker uses (`writeToPane`), and **no carriage return is
+ever appended**: `steprunner.ts` remains the only code in `ui/src` that appends one, so a
+send-text binding that submits is one whose author wrote the `\r` themselves — consent
+given in the binding. And every accepted byte has a visible spelling in the row's label:
+a literal control character or an edge space is refused toward its escaped form, because
+what the row shows is the whole of what fires. `csi:` and `esc:` are not separate actions;
+both are spellable inside the one escape set (`\x1b[` is CSI).
+
+**Keyboard selection inverts on inspection, and the half that remains is refused with its
+trigger written down.** The review's phrase was "keyboard selection actions", from
+Ghostty's `adjust_selection`. Read hands-on, Ghostty's own documentation for that action
+carries a warning: it *cannot create a selection* and "does nothing when there currently
+isn't one" — every keyboard selection in Ghostty begins with the mouse. Tervin's vi-mode
+scrollback (§3.6, `ui/src/lib/scrollback.ts`, pinned by
+`terminal-scrollback-vi.dom.test.tsx`) starts, extends and yanks a selection without the
+mouse at all: `v` and `V` for character- and line-wise selection, word motions, `/` search
+over the buffer. So on "select from the keyboard", the direction of the gap is the reverse
+of what the one-line claim implied. What Ghostty has that Tervin lacks is the *non-modal*
+half: its default ⇧arrows extend a selection the mouse began, without entering any mode.
+That is not built, for two reasons that are decisions rather than gaps. The one user path
+it serves is refining a mouse-made selection without re-dragging — and the modal mode
+cannot adopt a mouse selection, so the path is real but narrow: the hand that made the
+selection is already on the mouse. And the cost is exactly the invariant this product
+keeps: ⇧arrows are real keystrokes TUIs read, and Ghostty's defaults bind them
+unprefixed, meaning default Ghostty consumes ⇧↑ even when the action does nothing —
+silent consumption, the thing `performable` exists here to avoid. If a real user states
+the refine-without-redrag path, the shape is already known: a parameterized, performable
+catalog action reading xterm's own selection, on the same table 31.3 built. Until then
+the honest sentence is: modal keyboard selection exists and is tested; non-modal
+adjustment of a mouse selection does not, on purpose.
+
+Still absent from the review's wider hands-on list, and not claimed: logical
+copy/paste triggers, layout-vs-physical digit binds, scrollback/screen/selection export
+as bindable actions, guard toggles (`toggle_readonly`), and machine-readable keybind
+introspection. Each is a candidate for a later slice, none is refused.
+
 ---
 
 ## 4. Beyond parity: the agentic specification
@@ -1186,10 +1268,10 @@ opt-in, with stage 3 declined and the reasoning written down (§3.8). Parallel T
 with worktree isolation (§4.1). These were the two that were said to change what Tervin
 *is*, and they did.
 
-**"Alongside: parity polish"** landed apart from one item: Blocks over SSH (§3.3, never yet
+**"Alongside: parity polish"** has now landed in full: Blocks over SSH (§3.3, never yet
 run against a real host or a real container), triggers (§3.5), `.tervin/` as a committed
-workspace (§4.4), and the §3.6 items. **tmux control mode (§3.4) did not**, and it is the
-only piece of that band still outstanding.
+workspace (§4.4), the §3.6 items, and — last of the band — tmux control mode (§3.4),
+stage one, with its remaining scope stated in the capability note.
 
 ### What is left, in the order it is worth doing
 
@@ -1197,8 +1279,9 @@ only piece of that band still outstanding.
    directions, with import from a cloud agent's PR being the part nobody else has (§4.3),
    and local models as real actors rather than answerers (§4.6). These are the two P1 items
    with nothing behind them, and §4.3 is the one that changes the argument.
-2. **tmux control mode** (§3.4): the last parity gap against a named competitor that is
-   neither built nor refused.
+2. **tmux control mode, past stage one** (§3.4): stage one is built, so what remains
+   is the stated remainder — creating and moving windows from Tervin, exact split
+   geometry, and tmux 3.2's pause mode for flow control.
 3. **What the build finished and named as unfinished**, each one thing rather than a
    project: nobody has run a Block over a real SSH connection or into a real container
    (§3.3); the renderer comparison has one competitor of the four it names (§3.7); the

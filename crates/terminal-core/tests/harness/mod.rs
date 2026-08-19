@@ -20,7 +20,9 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use terminal_core::daemon::{DaemonClient, Supervisor};
-use terminal_core::{PrivateMode, PtyChunk, PtyConfig, PtyEvent, PtySession, ShellSignal};
+use terminal_core::{
+    PrivateMode, ProgressState, PtyChunk, PtyConfig, PtyEvent, PtySession, ShellSignal,
+};
 use tervin_core::PaneId;
 
 /// How long to wait for a real program to say something.
@@ -529,6 +531,57 @@ pub mod claims {
                 );
             }
         }
+    }
+
+    /// OSC 9;4, ConEmu's progress sequence, from a real program in a real PTY.
+    ///
+    /// The 42 asserted is the program's own number passed through untouched —
+    /// nothing here derives, clamps or invents one. The indeterminate state
+    /// arrives with no number at all, because none exists, and the clear arrives
+    /// as its own state rather than as silence. Through the socket this is also
+    /// the claim protocol 3 was bumped for: the new signal variant survives the
+    /// chunk-metadata framing.
+    pub fn a_programs_own_progress_number_survives_the_round_trip(transport: &dyn Transport) {
+        let script = format!(
+            concat!(
+                r#"printf '\033]9;4;1;42\007';"#,
+                r#"printf '\033]9;4;3\007';"#,
+                r#"printf '\033]9;4;0\007';"#,
+                "echo {}\n",
+            ),
+            only_in_output("PROGRESS-DONE"),
+        );
+        let pane = run(transport, "/bin/sh", &[], &[&script], |text| {
+            text.contains("PROGRESS-DONE")
+        });
+
+        assert!(
+            pane.plain().contains("PROGRESS-DONE"),
+            "{}: the script never ran, so nothing reported progress:\n{:?}",
+            pane.transport,
+            pane.text
+        );
+        let reported: Vec<ProgressState> = pane
+            .signals
+            .iter()
+            .filter_map(|s| match s {
+                ShellSignal::Progress { progress } => Some(*progress),
+                _ => None,
+            })
+            .collect();
+        // In order, because a clear overtaking the number it clears would leave
+        // the UI holding a percentage the program had already withdrawn.
+        assert_eq!(
+            reported,
+            vec![
+                ProgressState::Percent { percent: 42 },
+                ProgressState::Indeterminate,
+                ProgressState::Clear,
+            ],
+            "{}: the program's own states did not survive the round trip: {:?}",
+            pane.transport,
+            pane.signals
+        );
     }
 
     /// Both halves of OSC 52 in one real stream.

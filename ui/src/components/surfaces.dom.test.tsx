@@ -1308,6 +1308,7 @@ describe("ConnectionsPanel reachability", () => {
         multiplexers: [],
         serial: [],
         wsl: [],
+        tmux_control_mode: { level: "unknown" },
       },
     });
   }
@@ -1671,6 +1672,7 @@ describe("ConnectionsPanel", () => {
         ],
         serial: [{ path: "/dev/tty.usbmodem1101", label: "USB modem" }],
         wsl: [],
+        tmux_control_mode: { level: "unknown" },
       },
     });
     const { container } = render(<ConnectionsPanel />);
@@ -1706,6 +1708,7 @@ describe("ConnectionsPanel", () => {
         multiplexers: [],
         serial: [],
         wsl: [],
+        tmux_control_mode: { level: "unknown" },
       },
     });
     const { container } = render(<ConnectionsPanel />);
@@ -1738,6 +1741,7 @@ describe("ConnectionsPanel", () => {
         multiplexers: [],
         serial: [],
         wsl: [],
+        tmux_control_mode: { level: "unknown" },
       },
     });
     const { container } = render(<ConnectionsPanel />);

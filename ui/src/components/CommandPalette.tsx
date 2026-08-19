@@ -279,7 +279,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
   // Ten of them were literals, and two disagreed with the keymap the day this was
   // written — "⌘⇧I" in an order `formatChord` never emits, and a Zoom hint naming a
   // chord that does not zoom.
-  const keymap = keymapFor(s.keybindings);
+  const keymap = keymapFor(s.keybindings, s.customKeybindings);
 
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = [];

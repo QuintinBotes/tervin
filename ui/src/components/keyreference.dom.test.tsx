@@ -251,4 +251,28 @@ describe("the keyboard reference sheet", () => {
     expect(view.queryByTestId("key-reference-row-terminal.clear")).toBeTruthy();
     expect(view.queryByTestId("key-reference-row-palette.open")).toBeNull();
   });
+
+  it("a_binding_the_user_authored_is_listed_in_its_scope_with_its_sequence_formatted", async () => {
+    // The sheet claims to list every binding in force, and a row someone made is the
+    // one they are most likely to come looking for. The chord cell goes through the
+    // same `keysFor` as the stock rows, so a sequence is drawn as it is pressed —
+    // two key caps in order — rather than as one impossible chord.
+    useWorkspace.setState({
+      customKeybindings: [
+        { id: "c-seq", action: "palette.open", keys: "mod+y mod+p", when: "global" },
+      ],
+    });
+    const view = await sheet();
+
+    const row = view.getByTestId("key-reference-row-c-seq");
+    expect(row.textContent).toContain("Command palette");
+    expect(view.getByTestId("key-reference-chord-c-seq").textContent).toBe(
+      formatChord("mod+y mod+p"),
+    );
+    // In the scope group its `when` names, beside the stock rows that share it.
+    expect(
+      view.getByTestId("key-reference-group-global").contains(row),
+      "the user-authored row is not grouped under its own scope",
+    ).toBe(true);
+  });
 });

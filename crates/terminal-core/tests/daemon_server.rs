@@ -552,6 +552,37 @@ fn a_client_speaking_a_different_protocol_version_is_refused_and_told_both_numbe
 }
 
 #[test]
+fn an_app_from_the_protocol_2_release_is_refused_not_half_understood() {
+    // The concrete skew this build creates, not a hypothetical offset: protocol 3
+    // added `ShellSignal::Progress` to the chunk metadata, and a v2 app reading a
+    // v3 daemon's frames would fail to parse whole chunks the moment a program
+    // reported progress — a pane that looks live and goes quiet mid-stream. The
+    // refusal has to land at the handshake, before any pane exists to feed.
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.send(&ControlMessage::Hello { protocol: 2 });
+
+    let controls = client.drain_to_end();
+    let last = controls
+        .last()
+        .unwrap_or_else(|| panic!("the daemon hung up without saying why"));
+    match last {
+        ControlMessage::Refused { reason } => assert!(
+            reason.contains("2") && reason.contains(&PROTOCOL_VERSION.to_string()),
+            "the skew message has to name the old release's version and this one's: {reason}"
+        ),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(
+        supervisor.pane_ids().is_empty(),
+        "a pane was opened for an app from another release"
+    );
+}
+
+#[test]
 fn a_message_before_the_handshake_is_refused_rather_than_acted_on() {
     let dir = TempDir::new().expect("could not make a temporary directory");
     let socket = socket_in(&dir);

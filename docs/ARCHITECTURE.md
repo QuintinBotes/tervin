@@ -833,6 +833,31 @@ config directory with `HOME` pointed somewhere disposable, and asserts the live
 profiles are byte-identical after a malformed save rather than merely that something
 was reported.
 
+### tmux control mode is spoken, not reimplemented
+
+`session-manager/src/tmux_control.rs` is the one deliberate exception to that crate's
+"attach, do not reimplement" rule, and a narrow one. Tervin still runs the user's own
+`tmux` binary — their config, their keybindings, their server — but speaks the
+control-mode protocol (`tmux -C`) to it over pipes instead of rendering its screen into
+a single pane, which is what lets a tmux window become a Tervin tab and a tmux pane a
+Tervin split. The protocol is implemented; the multiplexer is not. What stage one covers
+and what it does not is stated once, in the module's own `capability_for`, and shown to
+the user verbatim. The wire format was established against a real tmux rather than from
+documentation, which is why the module reads the stream as bytes and never as `String`
+lines: `%output` octal-escapes bytes below 0x20 and the backslash, and everything else —
+including raw non-UTF-8 — passes through untouched.
+
+`tervin-app/src/tmux_cc.rs` is the other half of the same decision, and it exists so the
+boundary above could stay where it is: `session-manager` speaks the protocol and knows
+nothing about panes or tabs, and `tmux_cc` owns the live connections and the maps between
+tmux's names and Tervin's — each tmux pane is minted a `PaneId` at attach, and
+`AppState::pane_write`/`pane_resize`/`pane_close` ask this host *before* the PTY registry,
+which is what lets a control-mode pane share the ordinary `pty_write` door instead of
+growing a write path of its own. The router lives in `AppState` rather than in either
+registry because neither may know the other exists. When the stream ends, the panes are
+told control mode ended and nothing more — the `pane://supervisor-lost` honesty pattern,
+because no process was observed exiting.
+
 ### A saved connection is stored, and a row this version cannot read survives the write
 
 `session-manager`'s discovery keeps nothing: `Connections::discover` re-reads

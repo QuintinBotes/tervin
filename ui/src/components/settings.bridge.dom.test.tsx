@@ -472,6 +472,7 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
         multiplexers: [],
         serial: [],
         wsl: [],
+        tmux_control_mode: { level: "unknown" },
       },
       layouts: { configurations: [], unreadable: [] },
     });

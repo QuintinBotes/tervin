@@ -27,7 +27,7 @@ import {
   resetWorkspace,
   setWindowWidth,
 } from "../app.harness";
-import { useWorkspace } from "./store";
+import { useWorkspace, type Pane } from "./store";
 import { keymapFor } from "./keymap";
 
 /** Settings written, by key, most recent last. */
@@ -176,6 +176,275 @@ describe("loading bindings at startup", () => {
     // A truncated write, or a file someone edited into a list. Startup continues on
     // `DEFAULT_BINDINGS` rather than on half a keymap.
     expect(useWorkspace.getState().keybindings).toEqual({});
+  });
+});
+
+/** The pane fields a tab needs to exist; everything else is optional. */
+function barePane(id: string): Pane {
+  return {
+    id,
+    title: "Shell",
+    cwd: "/tmp",
+    threadId: null,
+    exited: false,
+    exitCode: null,
+    bell: false,
+  };
+}
+
+/** A second tab beside the one the app opened with, with the first left active. */
+async function secondTab(): Promise<void> {
+  await act(async () => {
+    const s = useWorkspace.getState();
+    const tabId = s.addTab();
+    s.addPane(barePane(`pane-${tabId}`), tabId);
+    s.setActiveTab(s.tabs[0]!.id);
+  });
+}
+
+/** Where a keystroke in a pane lands: xterm reads the terminal's input from it. */
+function paneInput(container: HTMLElement): Element {
+  const input = container.querySelector(".terminal-surface .xterm-helper-textarea");
+  if (!input) throw new Error("no pane rendered, so there is no terminal to test against");
+  return input;
+}
+
+describe("two-chord sequences at the window handler", () => {
+  const sequence = JSON.stringify([
+    { id: "c-seq", action: "palette.open", keys: "mod+y mod+p", when: "global" },
+  ]);
+
+  // First run answered, so the presses below happen in the context each name claims:
+  // with the onboarding overlay up, every keystroke resolves in `overlay` instead.
+  beforeEach(() => {
+    stored.onboarding = "seen";
+  });
+
+  it("a_stored_sequence_dispatches_after_both_chords_and_the_held_prefix_is_visible", async () => {
+    stored["keybindings.custom"] = sequence;
+    const { container } = await mountApp();
+
+    const first = pressKey(document.body, "y", { meta: true });
+    // Consumed on the possibility of a sequence, and nothing has fired yet.
+    expect(first.reachedTarget).toBe(false);
+    expect(useWorkspace.getState().paletteOpen).toBe(false);
+    // The wait is on screen, not a silent half-second: the rail holds the prefix.
+    expect(useWorkspace.getState().pendingKeyPrefix).toBe("mod+y");
+    const rail = container.querySelector('[data-testid="rail-key-prefix"]');
+    expect(rail?.textContent).toContain("pending");
+
+    const second = pressKey(document.body, "p", { meta: true });
+    expect(second.reachedTarget).toBe(false);
+    expect(useWorkspace.getState().paletteOpen).toBe(true);
+    // Settled, so the rail slot is gone with it.
+    expect(useWorkspace.getState().pendingKeyPrefix).toBeNull();
+    expect(container.querySelector('[data-testid="rail-key-prefix"]')).toBeNull();
+  });
+
+  it("the_second_key_of_a_broken_sequence_reaches_the_terminal", async () => {
+    // The load-bearing invariant, on the key most at risk of being swallowed: the
+    // prefix consumed a keystroke, and the key that completes nothing must not be
+    // consumed as well.
+    stored["keybindings.custom"] = sequence;
+    const { container } = await mountApp();
+    const input = paneInput(container);
+
+    expect(pressKey(input, "y", { meta: true }).reachedTarget).toBe(false);
+    const broken = pressKey(input, "x", { meta: true });
+    expect(broken.reachedTarget).toBe(true);
+    expect(useWorkspace.getState().pendingKeyPrefix).toBeNull();
+    expect(useWorkspace.getState().paletteOpen).toBe(false);
+  });
+
+  it("escape_lets_go_of_a_pending_prefix_and_is_consumed_doing_it", async () => {
+    stored["keybindings.custom"] = sequence;
+    const { container } = await mountApp();
+    const input = paneInput(container);
+
+    expect(pressKey(input, "y", { meta: true }).reachedTarget).toBe(false);
+    // The cancel is consumed: an Escape that also reached the pane would be a
+    // keystroke nobody meant to type into whatever is running there.
+    expect(pressKey(input, "Escape").reachedTarget).toBe(false);
+    expect(useWorkspace.getState().pendingKeyPrefix).toBeNull();
+
+    // With nothing pending, Escape is the shell's again.
+    expect(pressKey(input, "Escape").reachedTarget).toBe(true);
+  });
+
+  it("holding_the_prefix_chord_past_the_repeat_delay_does_not_spend_it", async () => {
+    // A press held for half a second is a normal deliberate one, and past the OS
+    // repeat delay it arrives as several keydowns rather than one. Read as second
+    // chords they settle the sequence against itself, and the `p` that follows then
+    // fires nothing — a binding that works when typed briskly and not when typed
+    // carefully, which reads as the binding being broken.
+    stored["keybindings.custom"] = sequence;
+    const { container } = await mountApp();
+    const input = paneInput(container);
+
+    expect(pressKey(input, "y", { meta: true }).reachedTarget).toBe(false);
+    for (let held = 0; held < 3; held++) {
+      // Consumed, not merely ignored: the first press of this key was consumed, and a
+      // repeat that reached the pane would type a chord the window had already taken.
+      // With `ctrl+a` as the prefix — readline's own start-of-line — that is a 0x01 in
+      // the shell for every repeat the hand paid for.
+      expect(pressKey(input, "y", { meta: true, repeat: true }).reachedTarget).toBe(false);
+      expect(useWorkspace.getState().pendingKeyPrefix).toBe("mod+y");
+    }
+
+    expect(pressKey(input, "p", { meta: true }).reachedTarget).toBe(false);
+    expect(useWorkspace.getState().paletteOpen).toBe(true);
+    expect(useWorkspace.getState().pendingKeyPrefix).toBeNull();
+  });
+
+  it("a_repeat_of_a_different_key_still_settles_the_pending_prefix", async () => {
+    // The guard above is about the prefix chord alone. A held key that is not it is a
+    // second chord like any other — it completes the sequence or it breaks it and
+    // reaches the program, and a guard reading every repeat as "still the first press"
+    // would swallow a held key for as long as the prefix stood.
+    stored["keybindings.custom"] = sequence;
+    const { container } = await mountApp();
+    const input = paneInput(container);
+
+    expect(pressKey(input, "y", { meta: true }).reachedTarget).toBe(false);
+    expect(pressKey(input, "x", { meta: true, repeat: true }).reachedTarget).toBe(true);
+    expect(useWorkspace.getState().pendingKeyPrefix).toBeNull();
+  });
+
+  it("a_modifier_pressed_between_the_two_chords_does_not_spend_the_prefix", async () => {
+    // ⌘Y then ⌘P arrives as `y`, `Meta`, `p` when the hand re-presses Command between
+    // them, which is how sequences are typed at normal speed.
+    stored["keybindings.custom"] = sequence;
+    await mountApp();
+
+    pressKey(document.body, "y", { meta: true });
+    pressKey(document.body, "Meta", { meta: true });
+    expect(useWorkspace.getState().pendingKeyPrefix).toBe("mod+y");
+
+    pressKey(document.body, "p", { meta: true });
+    expect(useWorkspace.getState().paletteOpen).toBe(true);
+  });
+});
+
+describe("parameterized bindings at the window handler", () => {
+  // See the sequences describe: the press must happen in the context its name claims.
+  beforeEach(() => {
+    stored.onboarding = "seen";
+  });
+
+  it("a_stored_parameterized_binding_goes_to_the_tab_it_names", async () => {
+    stored["keybindings.custom"] = JSON.stringify([
+      { id: "c-goto", action: "tab.goto", arg: "2", keys: "mod+alt+2", when: "global" },
+    ]);
+    await mountApp();
+    await secondTab();
+
+    const press = pressKey(document.body, "2", { meta: true, alt: true });
+    expect(press.reachedTarget).toBe(false);
+    const s = useWorkspace.getState();
+    expect(s.activeTabId).toBe(s.tabs[1]!.id);
+  });
+});
+
+describe("per-binding fall-through", () => {
+  // See the sequences describe: the press must happen in the context its name claims.
+  beforeEach(() => {
+    stored.onboarding = "seen";
+  });
+
+  it("a_performable_binding_lets_the_key_through_when_the_tab_it_names_is_absent", async () => {
+    stored["keybindings.custom"] = JSON.stringify([
+      {
+        id: "c-perf",
+        action: "tab.goto",
+        arg: "9",
+        keys: "mod+alt+9",
+        when: "global",
+        performable: true,
+      },
+    ]);
+    const { container } = await mountApp();
+    const input = paneInput(container);
+
+    const noticesBefore = useWorkspace.getState().notices.length;
+    const press = pressKey(input, "9", { meta: true, alt: true });
+
+    // The key visibly reached the program, and nothing is also said about it: a
+    // notice claiming the chord did nothing would describe a keystroke the user
+    // just watched land.
+    expect(press.reachedTarget).toBe(true);
+    expect(useWorkspace.getState().notices.length).toBe(noticesBefore);
+    expect(useWorkspace.getState().activeTabId).toBe(useWorkspace.getState().tabs[0]!.id);
+  });
+
+  it("the_same_binding_without_the_flag_consumes_the_key_and_says_why", async () => {
+    stored["keybindings.custom"] = JSON.stringify([
+      { id: "c-stock", action: "tab.goto", arg: "9", keys: "mod+alt+9", when: "global" },
+    ]);
+    const { container } = await mountApp();
+    const input = paneInput(container);
+
+    const press = pressKey(input, "9", { meta: true, alt: true });
+    expect(press.reachedTarget).toBe(false);
+    expect(useWorkspace.getState().notices.at(-1) ?? "").toContain("no tab 9");
+  });
+
+  it("a_stock_no_op_still_consumes_its_chord_rather_than_leaking_it_to_the_pane", async () => {
+    // The other half of the flag's meaning: nothing changed for the stock table. One
+    // tab, so moving it later has nothing to do — and ⌥⌘→ stays consumed, because a
+    // bound chord that sometimes reached the shell would send an arrow into whatever
+    // is running there.
+    const { container } = await mountApp();
+    const input = paneInput(container);
+
+    expect(useWorkspace.getState().tabs).toHaveLength(1);
+    expect(pressKey(input, "ArrowRight", { meta: true, alt: true }).reachedTarget).toBe(false);
+  });
+});
+
+describe("loading user-authored bindings at startup", () => {
+  it("a_row_this_build_cannot_read_is_left_out_and_the_readable_rows_are_kept", async () => {
+    stored["keybindings.custom"] = JSON.stringify([
+      { id: "good", action: "palette.open", keys: "mod+y mod+p", when: "global" },
+      { id: 7, action: "tab.goto", keys: "mod+alt+2", when: "global" },
+      { id: "bad-when", action: "tab.goto", keys: "mod+alt+2", when: "everywhere" },
+      "not even an object",
+    ]);
+
+    await act(async () => {
+      await useWorkspace.getState().loadAppearance();
+    });
+
+    expect(useWorkspace.getState().customKeybindings.map((b) => b.id)).toEqual(["good"]);
+  });
+
+  it("a_write_that_is_not_a_list_leaves_the_authored_bindings_alone", async () => {
+    stored["keybindings.custom"] = '{"id":"x"}';
+
+    await act(async () => {
+      await useWorkspace.getState().loadAppearance();
+    });
+
+    expect(useWorkspace.getState().customKeybindings).toEqual([]);
+  });
+
+  it("adding_writes_the_whole_list_and_removing_writes_it_without_the_row", async () => {
+    await act(async () => {
+      useWorkspace.getState().addCustomKeybinding({
+        id: "c9",
+        action: "tab.goto",
+        arg: "2",
+        keys: "mod+alt+2",
+        when: "global",
+      });
+    });
+    expect(written("keybindings.custom")).toBe(
+      '[{"id":"c9","action":"tab.goto","arg":"2","keys":"mod+alt+2","when":"global"}]',
+    );
+
+    await act(async () => {
+      useWorkspace.getState().removeCustomKeybinding("c9");
+    });
+    expect(written("keybindings.custom")).toBe("[]");
   });
 });
 

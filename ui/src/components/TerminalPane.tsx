@@ -725,12 +725,20 @@ export function currentLine(paneId: string): string | null {
  * another, so pressing Return is the user's. The single exception is `lib/steprunner.ts`,
  * which appends the carriage return itself, and its header carries the argument for why
  * a sequence consented to in full is a different act from a line left on a prompt.
+ * A `terminal.sendText` binding is not a second exception: its bytes cross here exactly
+ * as authored, and a carriage return among them is one the user wrote into the binding —
+ * neither this function nor its dispatch appends one.
+ *
+ * Answers whether the bytes were handed to a session, which is what a performable
+ * binding's dispatch needs: false is a pane with no reachable shell, and it is knowable
+ * here and now rather than moments later.
  */
-export function writeToPane(paneId: string, text: string): void {
+export function writeToPane(paneId: string, text: string): boolean {
   const handles = handlesByPane.get(paneId);
   const target = handles && writableBackendId(handles);
-  if (!target) return;
+  if (!target) return false;
   void api.ptyWrite(target, new TextEncoder().encode(text));
+  return true;
 }
 
 /**
@@ -1203,6 +1211,32 @@ export function supervisorLostBanner(reason: string): string {
     ) +
     "\x1b[?25l"
   );
+}
+
+/**
+ * What a tmux control-mode pane says when its stream ends.
+ *
+ * The same claim shape as {@link supervisorLostBanner} and for the same reason:
+ * this window stopped seeing the session, and that is all that happened. The one
+ * difference is what the reader can do about it — a tmux session is deliberately
+ * still there, so the note says where to attach again rather than offering to look
+ * for something this window can name.
+ */
+export function controlModeEndedBanner(reason: string): string {
+  return (
+    `\r\n${paneNote(reason)}` +
+    paneNote(
+      "nothing above is updating; the session and everything in it keeps running " +
+        "under tmux, and Connections is where it is attached again",
+    ) +
+    "\x1b[?25l"
+  );
+}
+
+/** The character grid a pane is drawn at right now, or null when it has no terminal. */
+export function paneGrid(paneId: string): { cols: number; rows: number } | null {
+  const handles = handlesByPane.get(paneId);
+  return handles ? { cols: handles.term.cols, rows: handles.term.rows } : null;
 }
 
 /** What is written above a replay the pane asked for after losing its supervisor. */
@@ -1962,6 +1996,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const exitCode = useWorkspace((s) => s.panes[paneId]?.exitCode ?? null);
   const connecting = useWorkspace((s) => s.panes[paneId]?.connecting ?? false);
   const supervisorLost = useWorkspace((s) => s.panes[paneId]?.supervisorLost ?? null);
+  // Whether this pane is one tmux pane of a control-mode attach, which changes what
+  // losing the stream *offers* — the session is deliberately still there under tmux,
+  // so the strip points at Connections instead of offering to look for a session
+  // this window can name.
+  const isTmuxCc = useWorkspace((s) => Boolean(s.panes[paneId]?.tmuxCc));
   /**
    * What this pane's broadcast mark says, or null when this pane is not in a broadcast.
    *
@@ -2013,6 +2052,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const markPaneSecureInput = useWorkspace((s) => s.markPaneSecureInput);
   const setPaneCwd = useWorkspace((s) => s.setPaneCwd);
   const setPaneTitle = useWorkspace((s) => s.setPaneTitle);
+  const setPaneProgress = useWorkspace((s) => s.setPaneProgress);
   const noteLogLine = useWorkspace((s) => s.noteLogLine);
   const noteBlockStarted = useWorkspace((s) => s.noteBlockStarted);
   const clearRunningBlocks = useWorkspace((s) => s.clearRunningBlocks);
@@ -2768,9 +2808,45 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      * reads from; not starting at all would leave a pane detached in its first two frames
      * with no shell forever.
      */
+    /**
+     * Bind a tmux control-mode pane: the capture of its current screen arrives
+     * first on the same channel as everything after it, so there is no history to
+     * restore and no supervisor to ask — the two steps `startPane` runs for every
+     * other pane. The backend id is the pane's own id, minted by the attach, which
+     * is what lets the ordinary write and resize paths reach tmux unchanged.
+     */
+    const startTmuxCc = () => {
+      void api
+        .tmuxCcOpenPane(paneId, (bytes) => {
+          if (!handles.disposed) term.write(bytes);
+        })
+        .then(() => {
+          if (handles.disposed) return;
+          handles.backendPaneId = paneId;
+          setPaneBackend(paneId, paneId);
+          markPaneRunning(paneId);
+          // The grid this window is drawing at, which tmux has not been told: the
+          // attach stated a client size before this pane's terminal existed. Sent
+          // through the ordinary resize path, which routes it to `resize-pane` —
+          // advisory, because the layout is tmux's own.
+          void api.ptyResize(paneId, term.cols, term.rows);
+        })
+        .catch((e) => {
+          term.writeln(`\x1b[31mCould not open this tmux pane: ${String(e)}\x1b[0m`);
+        });
+    };
+
     const startPane = () => {
       if (handles.disposed || handles.started) return;
       handles.started = true;
+      // A control-mode pane first: it has no saved scrollback to restore and no
+      // supervisor to attach to — its opening screen is the capture tmux takes on
+      // the stream, and asking the daemon about an id it never issued would be a
+      // round trip to hear "no such pane".
+      if (useWorkspace.getState().panes[paneId]?.tmuxCc) {
+        startTmuxCc();
+        return;
+      }
       // The attach comes first, and it decides whether the rest happens at all. A
       // pane that took its old session back has its history from the supervisor —
       // the bytes that session actually wrote, ending where the daemon says they do
@@ -3117,6 +3193,17 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       },
     );
 
+    // The program in this pane stating its own progress, through OSC 9;4.
+    //
+    // Here for the reason spelled out above `pane://cwd`, which is the only reason:
+    // the payload names the pane by the backend's id and the store keys panes by
+    // the UI's, and this component is the one place that holds both. `clear` is the
+    // program withdrawing its claim, so it lands as removal rather than as a state.
+    const progressUnlisten = api.on<api.PaneProgressEvent>("pane://progress", (payload) => {
+      if (payload.paneId !== handles.backendPaneId) return;
+      setPaneProgress(paneId, payload.progress.state === "clear" ? null : payload.progress);
+    });
+
     /**
      * How long a stored command waits for a prompt to be typed at.
      *
@@ -3333,6 +3420,23 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       },
     );
 
+    // The same kind of loss arriving from a tmux control-mode stream instead of a
+    // supervisor socket, and the same discipline: the write gate first, no exit
+    // claimed, running Blocks and the secure-input mark withdrawn because the
+    // stream they arrived on has ended. The store hears this event too and sets the
+    // pane's record; this handler owns what only the mount can — the handle that
+    // gates keystrokes, and the terminal the banner is written into.
+    const tmuxCcUnlisten = api.on<api.TmuxCcEvent>("tmuxcc://event", (event) => {
+      if (handles.disposed || event.kind !== "ended") return;
+      if (!handles.backendPaneId || !event.paneIds.includes(handles.backendPaneId)) return;
+      const reason =
+        "tmux control mode ended" + (event.reason ? ` (${event.reason})` : "") + ".";
+      handles.supervisorLost = reason;
+      clearRunningBlocks(paneId);
+      markPaneSecureInput(paneId, false);
+      term.write(controlModeEndedBanner(reason));
+    });
+
     // A pane that arrived here already scrolled — into the middle of a build log, say —
     // has a header and a distance to draw, and this component's state starts empty.
     // Computed once rather than waiting for a scroll that may never come.
@@ -3392,6 +3496,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       void cwdUnlisten.then((un) => un());
       void integrationUnlisten.then((un) => un());
       void titleUnlisten.then((un) => un());
+      void progressUnlisten.then((un) => un());
       // Synchronous, unlike the IPC subscriptions around it: a parser handler belongs to
       // the terminal, and a pane being moved keeps its terminal. Disposing it here is
       // what stops a re-mount from stacking a second handler on the same instance.
@@ -3405,6 +3510,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       void secureInputUnlisten.then((un) => un());
       void exitUnlisten.then((un) => un());
       void supervisorUnlisten.then((un) => un());
+      void tmuxCcUnlisten.then((un) => un());
 
       if (moving) {
         // Nothing below runs, and each line of it is a reason the naive version of this
@@ -3760,7 +3866,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         both have watched its command exit and have lost sight of it, and the sentence
         that claims an exit is the wrong one whenever this is set.
       */}
-      {supervisorLost && (
+      {supervisorLost && isTmuxCc && <ControlModeEndedStrip reason={supervisorLost} />}
+      {supervisorLost && !isTmuxCc && (
         <SupervisorLostStrip
           reason={supervisorLost}
           connecting={connecting}
@@ -4211,6 +4318,50 @@ function ConnectionStrip({
  * somebody starts a daemon in another window, and a pane that pulsed at them the whole
  * time would be a pane they learn to stop reading.
  */
+/**
+ * What a tmux control-mode pane wears when its stream has ended.
+ *
+ * The claim is the supervisor-lost one — this window stopped seeing the session,
+ * nothing exited — but the offer differs, because the session's continued existence
+ * is tmux's whole design rather than a hope: the way back is another attach, and
+ * Connections is where that lives.
+ */
+function ControlModeEndedStrip({ reason }: { reason: string }) {
+  const setConnections = useWorkspace((s) => s.setConnections);
+  return (
+    <div
+      className="row well-strip"
+      data-testid="control-mode-ended"
+      // The same geometry as `SupervisorLostStrip`, for the same reason: along the
+      // bottom, over the output rather than pushing it.
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 6,
+        gap: "var(--sp-4)",
+        padding: "var(--sp-3) var(--sp-4)",
+        borderTop: "1px solid var(--tervin-well-hairline)",
+      }}
+      role="status"
+    >
+      <span className="dot dot-amber" aria-hidden="true" />
+      <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
+        <span style={{ fontSize: "var(--text-control)" }}>Control mode ended</span>
+        <span className="meta" style={{ textWrap: "pretty" }}>
+          {`${reason} Nothing above is updating. The session and everything in it keeps ` +
+            "running under tmux, so nothing is reported as exited; attach again from " +
+            "Connections."}
+        </span>
+      </div>
+      <button className="btn btn-xs" onClick={() => setConnections(true)}>
+        Connections
+      </button>
+    </div>
+  );
+}
+
 function SupervisorLostStrip({
   reason,
   connecting,

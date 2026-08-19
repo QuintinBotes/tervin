@@ -105,6 +105,12 @@ export function resetWorkspace(): void {
     // An override left behind by one test would decide which chords the next one
     // resolves, and it would do it from a file the next test never mentions.
     keybindings: {},
+    // The user-authored list, for the same reason as the overrides above it.
+    customKeybindings: [],
+    // A prefix left pending would hand the next test's first keystroke to the
+    // sequence machinery instead of the keymap, and it would do it from a chord that
+    // test never pressed.
+    pendingKeyPrefix: null,
     // A recording left open swallows every key `App` would otherwise resolve, so one
     // escaping a test would make the next test's chords do nothing at all.
     recordingBinding: null,
@@ -254,7 +260,18 @@ export function pressKey(
   // made of — Ctrl-A, Ctrl-E, Ctrl-K, Ctrl-W are readline, not Tervin — so a claim
   // about which keys the terminal keeps cannot be made without it, and `matchesChord`
   // treats it as a modifier of its own on macOS rather than as the primary one.
-  mods: { meta?: boolean; shift?: boolean; alt?: boolean; ctrl?: boolean } = {},
+  // `repeat` is not a modifier but belongs with them: it is the other thing the
+  // browser says about *how* a key was pressed rather than about which one. The OS
+  // sets it on every keydown a held key produces after its repeat delay, and a
+  // handler that reads a held key as a second press is a real defect — a pending
+  // chord prefix used to be spent on one.
+  mods: {
+    meta?: boolean;
+    shift?: boolean;
+    alt?: boolean;
+    ctrl?: boolean;
+    repeat?: boolean;
+  } = {},
 ): { reachedTarget: boolean } {
   const event = new KeyboardEvent("keydown", {
     key,
@@ -265,6 +282,7 @@ export function pressKey(
     shiftKey: mods.shift ?? false,
     altKey: mods.alt ?? false,
     ctrlKey: mods.ctrl ?? false,
+    repeat: mods.repeat ?? false,
     bubbles: true,
     cancelable: true,
   });

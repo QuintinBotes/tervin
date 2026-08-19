@@ -102,6 +102,7 @@ beforeEach(() => {
       multiplexers: [],
       serial: [],
       wsl: [],
+      tmux_control_mode: { level: "unknown" },
     },
   });
 });

@@ -57,6 +57,10 @@ import {
   ACTION_STATUS,
   formatChord,
   keymapFor,
+  matchesChord,
+  parseChord,
+  parseSendText,
+  type KeyBinding,
   type KeyContext,
   type Keymap,
 } from "./lib/keymap";
@@ -71,6 +75,7 @@ import {
   serialisePane,
   stepPaneAccess,
   toggleScrollback,
+  writeToPane,
 } from "./components/TerminalPane";
 import { livePorts } from "./lib/steprunner";
 import {
@@ -97,8 +102,9 @@ import { KeyReference } from "./components/KeyReference";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { AgentDeck } from "./components/AgentDeck";
 // The tab strip's finished marker and a Block's own row have to agree about what
-// "failed" looks like, so they read the status through the same function.
-import { toneForStatus } from "./components/BlocksPanel";
+// "failed" looks like, so they read the status through the same function — and the
+// same for a program's OSC 9;4 progress, whose wording the strip must not re-derive.
+import { progressLabel, progressTitle, toneForStatus } from "./components/BlocksPanel";
 import { PlanSurface } from "./components/PlanSurface";
 import { DebugSurface } from "./components/DebugSurface";
 import { TasksSurface } from "./components/TasksSurface";
@@ -114,6 +120,7 @@ import { Workflows } from "./components/Workflows";
 import { MarkdownView } from "./components/MarkdownView";
 import { CommandHistory } from "./components/CommandHistory";
 import { PasteHistory } from "./components/PasteHistory";
+import { UnicodePicker } from "./components/UnicodePicker";
 import { DirectoryJump } from "./components/DirectoryJump";
 import { CompletionMenu } from "./components/CompletionMenu";
 import { GitPanel } from "./components/GitPanel";
@@ -503,6 +510,12 @@ export default function App() {
       api.on<{ threadId: string; state: api.ThreadState }>("thread://state", (p) =>
         store().setThreadState(p.threadId, p.state),
       ),
+      // What the tmux side of a control-mode attach did on its own: a rename follows
+      // the window, a close ends the tab, and the stream ending marks every mapped
+      // pane as having lost its connection — never as exited, because no exit was
+      // observed. The pane's own mount handles the half only it can: the write gate
+      // and the banner in the terminal.
+      api.on<api.TmuxCcEvent>("tmuxcc://event", (event) => store().handleTmuxCcEvent(event)),
       // A `tervin://` link, or "Open in Tervin" from the Services submenu. The host has
       // already refused everything a link is not allowed to cause, and this is what is
       // left: the window catching up with a project that has already changed underneath
@@ -671,11 +684,14 @@ export default function App() {
     };
   }, []);
 
-  // Rebuilt when the user's overrides change and not otherwise. `keymapFor` caches on
-  // the overrides themselves, so the palette and the reference sheet resolve against
-  // this same instance; the memo is what keeps this component from serialising them on
-  // every render, and `App` renders on every store change.
-  const keymap = useMemo(() => keymapFor(s.keybindings), [s.keybindings]);
+  // Rebuilt when the user's overrides or authored bindings change and not otherwise.
+  // `keymapFor` caches on the pair themselves, so the palette and the reference sheet
+  // resolve against this same instance; the memo is what keeps this component from
+  // serialising them on every render, and `App` renders on every store change.
+  const keymap = useMemo(
+    () => keymapFor(s.keybindings, s.customKeybindings),
+    [s.keybindings, s.customKeybindings],
+  );
 
   const onKeyDown = useCallback(
     (e: KeyboardEvent) => {
@@ -717,16 +733,76 @@ export default function App() {
       // actually resolve in.
       const context = keyContextFor(e.target as Element | null, store);
 
+      // The second half of a two-chord sequence, when a first half is pending. The
+      // prefix keystroke was consumed on the possibility of a sequence; this key
+      // settles it one way or the other, and the rail slot holding the prefix goes
+      // away with the answer.
+      const pending = store.pendingKeyPrefix;
+      if (pending !== null) {
+        // A modifier alone is the prefix still being held down, not the second chord:
+        // ⌘K then ⌘B arrives as `k`, `Meta`, `b` when the hand re-presses Command
+        // between them, and spending the prefix on the `Meta` would break every
+        // sequence typed at normal speed.
+        if (/^(Shift|Control|Alt|Meta|CapsLock)/.test(e.code)) return;
+        // And the prefix chord *held* is the same press too. Past the OS repeat delay
+        // — about 400 ms, which a deliberate press reaches — the key repeats, and each
+        // repeat is a keydown with the same code. Read as a second chord it settles the
+        // sequence against itself: the prefix is dropped, nothing completes, and the `x`
+        // the user goes on to press fires no binding. The repeat then falls through
+        // unconsumed as well, so a ctrl-based prefix types real control bytes into the
+        // shell — keystrokes the first press was consumed on the promise of. Consumed
+        // rather than merely ignored for that second reason: the press this belongs to
+        // already called `preventDefault`, and half a press cannot reach the program.
+        const held = parseChord(pending);
+        if (e.repeat && held && matchesChord(e, held)) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        store.setPendingKeyPrefix(null);
+        // Bare Escape is the deliberate way out, so it is consumed rather than sent
+        // on: a cancel that also reached the program would type an Escape nobody
+        // meant. Modified Escape chords are still real second chords.
+        if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        const completed = keymap.resolveWithPrefix(pending, e, context);
+        if (completed && dispatchBinding(completed, pane)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        // A key that completes no sequence falls through to the program — the
+        // load-bearing invariant, kept on the second key as much as the first — and
+        // is deliberately not re-offered to `resolveBinding`: a broken sequence
+        // aborting into some other action would fire a binding nobody meant to press.
+        return;
+      }
+
       // Copy and paste are among the chords this answers `null` for: they are the
       // platform's, and `keymap.ts` says why. There were two special cases here for
       // them, which resolved a binding and then declined to act on it — a longer way of
       // arriving where an unbound chord already arrives.
-      const action = keymap.resolve(e, context);
-      if (!action) return;
+      const hit = keymap.resolveBinding(e, context);
+      if (hit) {
+        // Only a handled action consumes the key. Anything else falls through to
+        // the program in the pane, which is what keeps vim and emacs usable.
+        if (dispatchBinding(hit, pane)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        return;
+      }
 
-      // Only a handled action consumes the key. Anything else falls through to
-      // the program in the pane, which is what keeps vim and emacs usable.
-      if (runAction(action, pane)) {
+      // No lone binding answered; a sequence may begin here. The chord is consumed on
+      // that possibility — `Keymap.conflicts` reports a prefix that a lone chord
+      // shadows for exactly this reason — and the rail shows the held prefix, so the
+      // wait is never a silent half-second (`scrollback.ts` makes the same promise
+      // about its pending `g`).
+      const prefix = keymap.prefixFor(e, context);
+      if (prefix !== null) {
+        store.setPendingKeyPrefix(prefix);
         e.preventDefault();
         e.stopPropagation();
       }
@@ -872,6 +948,7 @@ export default function App() {
       {s.markdownFile !== null && <MarkdownView />}
       {s.commandHistoryOpen && <CommandHistory />}
       {s.pasteHistoryOpen && <PasteHistory />}
+      {s.unicodePickerOpen && <UnicodePicker />}
       {s.directoryJumpOpen && <DirectoryJump />}
       {s.completionMenu && <CompletionMenu subject={s.completionMenu} />}
       {s.referenceOpen && <KeyReference />}
@@ -2176,6 +2253,8 @@ export function TabStrip({
         // One per tab: the marker has one slot, and with a split the first pane to report
         // is as good an answer as any — both are in the tab the user is being sent to.
         const finished = panes.map((id) => s.finishedBlocks[id]).find(Boolean);
+        // The same one-slot argument, for a program's OSC 9;4 progress.
+        const progress = panes.map((id) => s.panes[id]?.progress).find(Boolean);
         const shown = tabDisplayTitle(tab, s.panes);
 
         // The field replaces the tab rather than sitting inside it. A `<button>` may
@@ -2419,6 +2498,15 @@ export function TabStrip({
             {panes.length > 1 && (
               <span className="dim tabular" title={`${panes.length} panes`}>
                 ·{panes.length}
+              </span>
+            )}
+            {/* The program's own progress, via OSC 9;4, worded by the same function
+                the Block row uses so the two cannot disagree about one program. Text
+                only, never a bar: `indeterminate` carries no number, and a bar drawn
+                without one would be an invention. */}
+            {progress && (
+              <span className="dim tabular" title={progressTitle(progress)}>
+                {progressLabel(progress)}
               </span>
             )}
             {/* A span rather than a button, because the tab is already a button and a
@@ -2679,9 +2767,11 @@ function KeyHintBar({ keymap }: { keymap: Keymap }) {
   // with no entry is one nobody has said anything about — `keymap.test.ts` requires an
   // entry per binding, so that is unreachable in a green tree — and the honest answer
   // for an action whose fate is unrecorded is not to claim it works.
+  // `binding.action ?? binding.id` because a user-authored binding's id is generated
+  // and says nothing about dispatch; what the map records is the action it carries.
   const listed = keymap
     .activeIn(context)
-    .filter((binding) => ACTION_STATUS[binding.id]?.where === "window");
+    .filter((binding) => ACTION_STATUS[binding.action ?? binding.id]?.where === "window");
 
   // At least one, so the narrowest possible window shows a hint and a count rather
   // than a count alone.
@@ -3094,6 +3184,21 @@ export function StatusRail() {
           } go to all of them. Panes in other tabs are unaffected.`}
         >
           broadcast
+        </span>
+      )}
+
+      {/* The held first half of a two-chord sequence. On the rail for the reason
+          scrollback's pending `g` is on the pane strip: the keystroke was consumed and
+          visibly did nothing, so the wait has to be on screen or the next key means
+          something else for no reason anyone can see. Amber like broadcast — a state
+          worth noticing, not an error. */}
+      {s.pendingKeyPrefix && (
+        <span
+          className="truncate tone-amber"
+          data-testid="rail-key-prefix"
+          title={`${formatChord(s.pendingKeyPrefix)} starts a two-chord sequence. The next chord completes it; Escape lets go of it; any other key goes to the program in the pane.`}
+        >
+          {formatChord(s.pendingKeyPrefix)} pending
         </span>
       )}
 
@@ -3627,6 +3732,22 @@ function requestCloseTab(tabId: string): void {
 }
 
 /**
+ * What dispatching an action did.
+ *
+ * Three answers rather than a bool, because two callers need two different halves.
+ * `held` is a keystroke consumed with nothing done — ⌘W with no pane — which a stock
+ * binding treats exactly as `done`: the chord is bound, and letting it through would
+ * send it into whatever is running. A performable binding reads `held` as its cue to
+ * let the key fall through instead, which is the flag's whole meaning. `unhandled` is
+ * a keystroke that was never Tervin's.
+ *
+ * Only the actions in `PERFORMABLE_ACTIONS` ever answer `held`; the rest answer `done`
+ * for their no-op branches as they always did, because most cannot say cheaply whether
+ * anything happened and a guessed `held` would drop keystrokes into the shell.
+ */
+export type ActionOutcome = "done" | "held" | "unhandled";
+
+/**
  * Run a keymap action.
  *
  * Returns whether it was handled. An unhandled action falls through to the
@@ -3639,7 +3760,37 @@ function requestCloseTab(tabId: string): void {
  * differently from the way ⌘W closes one, and the bool is what the palette reads to
  * tell a decline from a done thing, exactly as the window handler does.
  */
-export function runAction(action: string, pane: string | null): boolean {
+export function runAction(action: string, pane: string | null, arg?: string): boolean {
+  return dispatchAction(action, pane, arg, false) !== "unhandled";
+}
+
+/**
+ * Dispatch a resolved binding and say whether its keystroke is consumed.
+ *
+ * A stock binding consumes whenever the action is handled at all — `runAction`'s
+ * contract, unchanged. A performable one consumes only when something happened.
+ */
+function dispatchBinding(binding: KeyBinding, pane: string | null): boolean {
+  const performable = binding.performable === true;
+  const outcome = dispatchAction(binding.action ?? binding.id, pane, binding.arg, performable);
+  return performable ? outcome === "done" : outcome !== "unhandled";
+}
+
+/**
+ * The one dispatcher, distinguishing `held` where a performable binding can ask.
+ *
+ * `performable` is passed in rather than read back out of the binding, because the
+ * no-op branches use it to stay quiet: their notices exist to explain a consumed
+ * keystroke that visibly did nothing, and under a performable binding the keystroke
+ * visibly reaches the program instead — a sentence claiming nothing happened would be
+ * describing a key the user just watched land.
+ */
+export function dispatchAction(
+  action: string,
+  pane: string | null,
+  arg: string | undefined,
+  performable: boolean,
+): ActionOutcome {
   const s = useWorkspace.getState();
 
   switch (action) {
@@ -3647,67 +3798,127 @@ export function runAction(action: string, pane: string | null): boolean {
     case "tab.new":
       s.setSurface("terminal");
       s.addPane(makePane());
-      return true;
+      return "done";
     case "pane.split.right":
       s.setSurface("terminal");
       s.splitFocusedPane("row", makePane());
-      return true;
+      return "done";
     case "pane.split.down":
       s.setSurface("terminal");
       s.splitFocusedPane("column", makePane());
-      return true;
-    // Handled with nothing to close as well, because there is no shell to hand ⌘W to
-    // either — and then it says so. The bool here answers "was the keystroke consumed",
-    // never "did anything happen", and the palette offers this as a row: a row somebody
-    // read and pressed that changes nothing and says nothing is the silent disabled
-    // control `docs/DESIGN.md` rejects by name.
+      return "done";
+    // Held with nothing to close as well, because there is no shell to hand ⌘W to
+    // either — and then, for a stock binding, it says so. The consumed keystroke
+    // answers "was there a binding", never "did anything happen", and the palette
+    // offers this as a row: a row somebody read and pressed that changes nothing and
+    // says nothing is the silent disabled control `docs/DESIGN.md` rejects by name.
+    // `held` is what lets a performable binding choose the other trade.
     case "pane.close":
-      if (pane) s.removePane(pane);
-      else s.pushNotice("No pane is focused, so there is none to close.");
-      return true;
+      if (pane) {
+        s.removePane(pane);
+        return "done";
+      }
+      if (!performable) s.pushNotice("No pane is focused, so there is none to close.");
+      return "held";
     // The tab and everything in it, which ⌘W above cannot express: it removes one pane,
-    // and a tab with panes left keeps them. Handled even when there is no tab to close,
+    // and a tab with panes left keeps them. Held even when there is no tab to close,
     // and saying so for the same reason ⌘W says it.
     case "tab.close":
-      if (s.activeTabId) requestCloseTab(s.activeTabId);
-      else s.pushNotice("No tab is open, so there is none to close.");
-      return true;
+      if (s.activeTabId) {
+        requestCloseTab(s.activeTabId);
+        return "done";
+      }
+      if (!performable) s.pushNotice("No tab is open, so there is none to close.");
+      return "held";
     // The tab moves and the selection stays on it, so pressing ⌘⌥→ three times moves one
     // tab three places. Acting on the tab at the new index instead would move a different
     // tab on every press, which looks like a shuffle rather than a move.
     //
-    // Handled at either end as well, for the reason ⇧⌘W is handled with no tab: the chord
+    // Held at either end as well, for the reason ⇧⌘W is held with no tab: the chord
     // is bound, and a bound chord that sometimes reaches the shell instead sends ⌘⌥→ into
-    // whatever is running there, which is not a better answer than doing nothing.
+    // whatever is running there, which is not a better answer than doing nothing. No
+    // notice at the ends — the strip is on screen and the tab visibly staying put is
+    // the whole answer — so `performable` decides nothing extra here.
     case "tab.move.prev":
     case "tab.move.next": {
       const index = s.tabs.findIndex((t) => t.id === s.activeTabId);
-      if (index >= 0) {
-        s.moveTab(s.tabs[index]!.id, index + (action === "tab.move.next" ? 1 : -1));
+      const target = index + (action === "tab.move.next" ? 1 : -1);
+      if (index < 0 || target < 0 || target >= s.tabs.length) return "held";
+      s.moveTab(s.tabs[index]!.id, target);
+      return "done";
+    }
+    // The tab at a position on the strip, counted from 1 in strip order — the argument
+    // a user-authored binding carries, since no stock row could name one. The surfaces
+    // own ⌘1–7, so without this no tab has a numbered chord at all.
+    case "tab.goto": {
+      const position = Number(arg);
+      const tab = Number.isInteger(position) && position >= 1 ? s.tabs[position - 1] : undefined;
+      if (!tab) {
+        if (!performable) {
+          s.pushNotice(
+            `There is no tab ${arg ?? ""} to go to — the strip has ${s.tabs.length}.`,
+          );
+        }
+        return "held";
       }
-      return true;
+      // The strip lives on the terminal surface, so arriving switches there — ⌘F's
+      // reasoning one row up: a tab brought forward where nobody is looking is an
+      // answer nobody can see. A tab that is already active still answers `done`,
+      // because the state the binding names is in force and on screen.
+      s.setSurface("terminal");
+      s.setActiveTab(tab.id);
+      return "done";
+    }
+    // The other argument-carrying case: the bytes a binding authored, sent through
+    // `writeToPane` — the same single door every picker submits through. Nothing here
+    // appends a carriage return; a binding that submits is one whose author wrote the
+    // \r themselves, consent given in the binding, and `steprunner.ts` stays the only
+    // thing in ui/src that adds one.
+    case "terminal.sendText": {
+      const reading = parseSendText(arg ?? "");
+      if ("refusal" in reading) {
+        // The composer refuses this before it is stored, but a stored row can be
+        // edited by hand — and a chord that consumed a keystroke over an unreadable
+        // argument in silence would be the control DESIGN.md rejects by name.
+        if (!performable) s.pushNotice(reading.refusal);
+        return "held";
+      }
+      if (!pane || !writeToPane(pane, reading.text)) {
+        if (!performable) {
+          s.pushNotice(
+            pane === null
+              ? "No pane is focused, so there is nowhere to send the text."
+              : "The focused pane has no shell this window can reach, so nothing was sent.",
+          );
+        }
+        return "held";
+      }
+      // The pane the bytes just landed in is put on screen, for the reason ⌘T
+      // switches: text written where nobody is looking is an answer nobody can see.
+      s.setSurface("terminal");
+      return "done";
     }
     case "pane.focus.next":
       s.focusAdjacentPane(true);
-      return true;
+      return "done";
     case "pane.focus.prev":
       s.focusAdjacentPane(false);
-      return true;
+      return "done";
     case "pane.swap":
       s.swapFocusedPane();
-      return true;
+      return "done";
     case "pane.zoom":
       s.toggleZoom();
-      return true;
+      return "done";
     case "pane.duplicate": {
       const current = pane ? s.panes[pane] : undefined;
       // Nothing focused is nothing to duplicate, and the alternative — a fresh shell in
       // the project root — is ⌘T wearing this chord's name. Declined rather than done
       // silently; with no pane there is no program the key could have reached anyway,
       // so falling through costs nothing.
-      if (!current) return false;
+      if (!current) return "unhandled";
       s.splitFocusedPane("row", duplicateOf(current));
-      return true;
+      return "done";
     }
     // The pane keeps its shell, its scrollback and its Blocks; only where it is drawn
     // changes. Handled even when the store declines — it declines by saying why, and a
@@ -3715,7 +3926,7 @@ export function runAction(action: string, pane: string | null): boolean {
     // running there.
     case "pane.detach":
       if (pane) s.detachPane(pane);
-      return true;
+      return "done";
 
     // Deselects rather than creating anything. A Thread exists once it is started
     // with a prompt, so this puts the composer back into the state where sending
@@ -3724,25 +3935,25 @@ export function runAction(action: string, pane: string | null): boolean {
     case "thread.new":
       s.startNewThread();
       s.setSurface("agents");
-      return true;
+      return "done";
 
     case "palette.open":
       s.setPalette(true);
-      return true;
+      return "done";
     case "search.open":
       s.setSurface("terminal");
       s.setSearch(true);
-      return true;
+      return "done";
     // No surface switch, unlike ⌘F above, and the difference is the whole distinction
     // between the two: find-in-terminal acts on a pane, so it has to put that pane on
     // screen first. This searches what was stored, from wherever you are, and moving the
     // workspace to open it would throw away the thing you were looking at.
     case "search.everywhere":
       s.setUniversalSearch(true);
-      return true;
+      return "done";
     case "keybindings.reference":
       s.setReference(true);
-      return true;
+      return "done";
     case "overlay.close": {
       // Answered before anything is closed. `s` is the snapshot `runAction` took and
       // zustand replaces the state object rather than mutating it, so the setters below
@@ -3768,6 +3979,8 @@ export function runAction(action: string, pane: string | null): boolean {
       // `window` in capture and consumes the key, so an Escape branch inside the
       // overlay's own filter box would never be reached.
       s.setPasteHistory(false);
+      // The Unicode picker, for exactly the reason paste history is here.
+      s.setUnicodePicker(false);
       // Workflows, for the same reason and with one of its own: its first screen is a
       // list with no text field in it, so there is nothing else Escape could reach.
       // Closing it does not stop a run — a step already submitted is running in a shell
@@ -3809,50 +4022,57 @@ export function runAction(action: string, pane: string | null): boolean {
       // "never": a key pressed to get a sheet off the screen is not an answer about a
       // machine, and recording one would be putting words in someone's mouth.
       s.answerRemoteIntegration("later", null);
-      return true;
+      return "done";
     }
 
     case "settings.open":
       s.setSettings(true);
-      return true;
+      return "done";
 
     case "surface.terminal":
       s.setSurface("terminal");
-      return true;
+      return "done";
     case "surface.plan":
       s.setSurface("plan");
-      return true;
+      return "done";
     case "surface.agents":
       s.setSurface("agents");
-      return true;
+      return "done";
     case "surface.review":
       s.setSurface("review");
-      return true;
+      return "done";
     case "surface.debug":
       s.setSurface("debug");
-      return true;
+      return "done";
     case "surface.tasks":
       s.setSurface("tasks");
-      return true;
+      return "done";
     case "surface.history":
       s.setSurface("history");
-      return true;
+      return "done";
     case "commands.history":
       s.setCommandHistory(true);
-      return true;
+      return "done";
     case "commands.saved":
       s.setSavedCommands(true);
-      return true;
+      return "done";
     // Opened whether or not the list is on and whether or not it has anything in it. The
     // overlay says which of those it is; a chord that quietly did nothing would leave a
     // user pressing it again, and the case worth hearing about — the setting is off, so
     // nothing is being kept — is exactly the one where nothing appears.
     case "paste.history":
       s.setPasteHistory(true);
-      return true;
+      return "done";
+    // Opened with or without a pane, and the accept path is what says when there is
+    // nowhere to type: the picker is also for *reading* what a character is called,
+    // and a chord that silently did nothing with no pane focused would be the silent
+    // disabled control `docs/DESIGN.md` rejects.
+    case "unicode.picker":
+      s.setUnicodePicker(true);
+      return "done";
     case "directory.jump":
       s.setDirectoryJump(true);
-      return true;
+      return "done";
     // The command line is read here rather than in the menu, and read *now*: the menu
     // answers a question about what was on the prompt when the key was pressed, and a
     // byte arriving from the shell a moment later must not change it underneath.
@@ -3863,7 +4083,7 @@ export function runAction(action: string, pane: string | null): boolean {
     // exactly the panes where the reason is worth hearing is the silent disabled
     // control `docs/DESIGN.md` rejects by name.
     case "completion.open": {
-      if (!pane) return false;
+      if (!pane) return "unhandled";
       s.setCompletionMenu({
         paneId: pane,
         line: currentLine(pane),
@@ -3871,19 +4091,19 @@ export function runAction(action: string, pane: string | null): boolean {
         // branches of the repository it was asked from.
         cwd: s.panes[pane]?.cwd ?? null,
       });
-      return true;
+      return "done";
     }
     case "connections.open":
       // Previously switched surface, which quietly meant the Connections panel — SSH
       // hosts, tmux sessions, serial ports — was written and never reachable.
       s.setConnections(true);
-      return true;
+      return "done";
     // Handled either way, including on the surface where it refuses: the store says
     // why, and a chord that fell through instead would send ⌘B into whatever is running
     // in the pane on exactly the surface where the user was told nothing.
     case "inspector.toggle":
       s.toggleInspector();
-      return true;
+      return "done";
     // The column is drawn inside the terminal surface, so revealing it starts by
     // putting that surface on screen — ⌘F's reasoning one zone over: a column arriving
     // where nobody is looking is an answer nobody can see. Hiding it switches nothing,
@@ -3892,7 +4112,7 @@ export function runAction(action: string, pane: string | null): boolean {
       const visible = s.appearance.explorerVisible;
       if (!visible) s.setSurface("terminal");
       s.setAppearance({ explorerVisible: !visible });
-      return true;
+      return "done";
     }
     // Handled whatever the store decides, including the refusal. The chord's whole job
     // while the mode is on is to switch it off, and one that sometimes fell through to
@@ -3906,7 +4126,7 @@ export function runAction(action: string, pane: string | null): boolean {
       // nothing: the panes it covered have stopped being special.
       if (!s.broadcast) s.setSurface("terminal");
       s.toggleBroadcast();
-      return true;
+      return "done";
 
     case "agent.stop":
       // Both halves say something, and the failing half used to say nothing at all.
@@ -3930,7 +4150,7 @@ export function runAction(action: string, pane: string | null): boolean {
       // pressed and change nothing is the silent disabled control `docs/DESIGN.md`
       // rejects, and pressing one is deliberate in a way a stray chord is not.
       else s.pushNotice("No Thread is selected, so there is no turn to interrupt.");
-      return true;
+      return "done";
     // `agent.approve` is deliberately absent, and `ACTION_STATUS` carries the sentence
     // a row shows instead of a chord. It switched surface here — under an approval
     // sheet that is already covering the screen whenever there is a request to answer —
@@ -3940,20 +4160,20 @@ export function runAction(action: string, pane: string | null): boolean {
       // The menu the key cap is drawn in, not Settings. Toggled rather than opened, so
       // the chord that summons it also dismisses it.
       s.setProfileMenu(!s.profileMenuOpen);
-      return true;
+      return "done";
 
     // A toggle, because the chord is a way out of the mode as well as the way in — the
     // other being Escape. Handled either way, including the refusal: the pane says why it
     // declined, and a chord that fell through to the shell instead would send ⇧⌘Space
     // into whatever is running there.
     case "scrollback.vi": {
-      if (!pane) return false;
+      if (!pane) return "unhandled";
       const outcome = toggleScrollback(pane);
       // Said rather than left as nothing happening. The alternate screen is the case that
       // matters: `vim` is running, the chord looks broken, and the reason is that there is
       // no scrollback there to move a cursor over.
       if (outcome.kind === "refused") s.pushNotice(outcome.reason);
-      return true;
+      return "done";
     }
 
     // Both act on one pane's buffer, and both are handled with no pane for the reason
@@ -3963,11 +4183,11 @@ export function runAction(action: string, pane: string | null): boolean {
     case "terminal.clear":
       if (pane) clearPane(pane);
       else s.pushNotice("No pane is focused, so there is no terminal to clear.");
-      return true;
+      return "done";
     case "terminal.selectAll":
       if (pane) selectAllInPane(pane);
       else s.pushNotice("No pane is focused, so there is no terminal to select in.");
-      return true;
+      return "done";
     // Movement between recorded command starts, not a scroll of a fixed distance.
     // These used to move ten lines, which is navigation only for as long as no command
     // prints more than ten lines — and a pane with no shell integration has no command
@@ -3983,7 +4203,7 @@ export function runAction(action: string, pane: string | null): boolean {
         // pane itself raises below. Left silent, this was the one case where the answer
         // came from having no pane at all and the surface said nothing about it.
         s.pushNotice("No pane is focused, so there are no command boundaries to move between.");
-        return true;
+        return "done";
       }
       const outcome = goToBlock(pane, action === "block.next");
       if (outcome.kind === "no-integration") {
@@ -3996,22 +4216,22 @@ export function runAction(action: string, pane: string | null): boolean {
         );
       }
       // `at-end` says nothing: the first or last command is already on screen.
-      return true;
+      return "done";
     }
 
     case "terminal.zoomIn":
       s.setAppearance({ fontSize: Math.min(s.appearance.fontSize + 1, 32) });
-      return true;
+      return "done";
     case "terminal.zoomOut":
       s.setAppearance({ fontSize: Math.max(s.appearance.fontSize - 1, 9) });
-      return true;
+      return "done";
     case "terminal.zoomReset":
       s.setAppearance({ fontSize: 13 });
-      return true;
+      return "done";
 
     default:
       // Unhandled: the keystroke belongs to whatever is running.
-      return false;
+      return "unhandled";
   }
 }
 

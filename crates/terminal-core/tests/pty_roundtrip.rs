@@ -277,6 +277,11 @@ fn shell_integration_markers_survive_the_round_trip() {
 }
 
 #[test]
+fn a_programs_own_progress_number_survives_the_round_trip() {
+    harness::claims::a_programs_own_progress_number_survives_the_round_trip(&InProcess);
+}
+
+#[test]
 fn a_bell_byte_reaches_the_renderer_untouched() {
     // The bell is the one control character Tervin deliberately does not act on here.
     // Everything else the tap recognises — OSC 133, OSC 7, OSC 0/2, OSC 52 — is lifted

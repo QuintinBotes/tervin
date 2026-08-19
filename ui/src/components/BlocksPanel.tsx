@@ -12,7 +12,13 @@
 
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import * as api from "../lib/api";
-import { describeError, noteClipboardText, useWorkspace, type RunningBlock } from "../lib/store";
+import {
+  describeError,
+  noteClipboardText,
+  useWorkspace,
+  type PaneProgressShown,
+  type RunningBlock,
+} from "../lib/store";
 import { Shortcut } from "./Shortcut";
 import { writeToPane } from "./TerminalPane";
 
@@ -377,6 +383,18 @@ function RunningRow({ running }: { running: RunningBlock }) {
         {pane && (
           <span className="chip truncate" title={pane.cwd} style={{ maxWidth: 180 }}>
             {pane.cwd.split("/").filter(Boolean).pop() ?? pane.cwd}
+          </span>
+        )}
+        {/* The program's own progress, when the pane's program has stated one. It is
+            the pane's rather than this Block's — OSC 9;4 names no command — but a
+            pane runs one command at a time and this row is that command. */}
+        {pane?.progress && (
+          <span
+            className="mono dim tabular"
+            title={progressTitle(pane.progress)}
+            style={{ whiteSpace: "nowrap", flex: "0 0 auto", fontSize: "var(--text-meta)" }}
+          >
+            {progressLabel(pane.progress)}
           </span>
         )}
         <span
@@ -1168,6 +1186,47 @@ function AnnotationLine({
  */
 function countOf(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+/**
+ * What a pane's OSC 9;4 progress reads as, wherever it is shown.
+ *
+ * One function for the running Block row and the tab, so the two cannot disagree
+ * about the same program. The rules are the honesty rule applied to a number:
+ * a percentage appears only when the program stated one, `indeterminate` is
+ * activity with no number — nothing determinate may be drawn from a state that
+ * carries none — and an error says it is one. No bar is drawn anywhere: the word
+ * or the number is the whole rendering.
+ */
+export function progressLabel(progress: PaneProgressShown): string {
+  switch (progress.state) {
+    case "percent":
+      return `${progress.percent}%`;
+    case "error":
+      return progress.percent === null ? "error" : `error · ${progress.percent}%`;
+    case "paused":
+      return progress.percent === null ? "paused" : `paused · ${progress.percent}%`;
+    case "indeterminate":
+      return "working";
+  }
+}
+
+/** The fuller sentence for a tooltip, always attributing the claim to the program. */
+export function progressTitle(progress: PaneProgressShown): string {
+  switch (progress.state) {
+    case "percent":
+      return `The program reports ${progress.percent}% done, by its own count`;
+    case "error":
+      return progress.percent === null
+        ? "The program reports its operation failed"
+        : `The program reports its operation failed at ${progress.percent}%`;
+    case "paused":
+      return progress.percent === null
+        ? "The program reports it is paused"
+        : `The program reports it is paused at ${progress.percent}%`;
+    case "indeterminate":
+      return "The program reports activity and stated no amount, so no percentage can be shown";
+  }
 }
 
 export function toneForStatus(status: api.BlockStatus): string {

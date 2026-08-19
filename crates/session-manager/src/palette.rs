@@ -33,11 +33,19 @@
 //!
 //! ## What is not, said here rather than left to be discovered
 //!
-//! **Terminal.app is named and not read.** Its plist stores each colour as an archived
-//! `NSColor` object rather than as three numbers, which is a different job from the
-//! three above and not a smaller one. A machine that has it gets a
-//! [`PaletteOutcome::Refused`] saying so, because a source that is silently missing
-//! reads as a source that was checked and found empty.
+//! **Terminal.app's preferences are named and not read.** Its plist stores each colour
+//! as an archived `NSColor` object rather than as three numbers, and the file carries
+//! every profile and window arrangement on the machine — while the default profile on
+//! most machines sets no ANSI colours at all, so a survey row would nearly always
+//! refuse with "fewer than sixteen". A machine that has the file gets a
+//! [`PaletteOutcome::Refused`] pointing at the route that does work: a profile exported
+//! from Terminal.app is one profile in the same archived-NSColor format, and
+//! [`read_terminal_file`] reads the sixteen colours out of it. The colour-space rule
+//! above holds there too, with one case of its own: Terminal.app's stock profiles store
+//! their colours in *device RGB*, which names no absolute colour space at all, so those
+//! are read as sRGB with a note — the same answer an iTerm2 profile that names no space
+//! gets — where Apple's Generic RGB, a named space that is not sRGB, is refused exactly
+//! as Display P3 is.
 //!
 //! **Only the sixteen.** A terminal also stores a background, a foreground and a cursor
 //! colour, and none of the three is read here. A Tervin theme's chrome is fourteen
@@ -86,16 +94,22 @@ const ITERM2_PROFILES: &str = "New Bookmarks";
 /// The colour space Tervin can take a palette from, spelled as iTerm2 spells it.
 const SRGB: &str = "sRGB";
 
-/// Why Terminal.app is listed and not imported.
+/// Why Terminal.app's preferences are listed and not imported.
 ///
 /// A sentence rather than an absence, because "Tervin did not offer Terminal.app" and
 /// "Tervin found nothing in Terminal.app" look identical on a screen and only one of
 /// them is true. It names what the user can do instead, which the honesty rule requires
-/// of anything that reports something as unsupported.
-const TERMINAL_APP_REASON: &str = "Terminal.app stores each of its colours as an \
-     archived NSColor object rather than as numbers, and Tervin has no decoder for that \
-     format, so it did not read them. The sixteen colours can be entered by hand in the \
-     theme editor.";
+/// of anything that reports something as unsupported — and what to do instead is a real
+/// route now: [`read_terminal_file`] decodes the archived NSColor objects, so the only
+/// thing this refusal is about is the preferences file itself, which carries every
+/// profile and window arrangement on the machine while its default profile usually sets
+/// no ANSI colours at all.
+const TERMINAL_APP_REASON: &str = "Terminal.app keeps its colours as archived NSColor \
+     objects inside a preferences file that carries every profile on this machine, and \
+     the default profile usually sets no ANSI colours at all, so Tervin did not read \
+     it. Export the profile from Terminal.app (Shell \u{2192} Export Settings\u{2026}) \
+     and import the .terminal file in the theme editor, which reads the sixteen \
+     colours out of it.";
 
 /// The eight colour names Alacritty uses in both of its palette tables, in ANSI order.
 const ALACRITTY_NAMES: [&str; 8] = [
@@ -233,7 +247,8 @@ fn first_readable(
     paths.iter().find_map(|p| read(p))
 }
 
-/// Terminal.app: found, named, and not read.
+/// Terminal.app's preferences: found, named, and not read. [`read_terminal_file`] is
+/// the route that works, and the reason says so.
 fn terminal_app(path: &Path) -> Option<PaletteImport> {
     path.is_file().then(|| PaletteImport {
         source: PaletteSource::TerminalApp,
@@ -244,6 +259,359 @@ fn terminal_app(path: &Path) -> Option<PaletteImport> {
             reason: TERMINAL_APP_REASON.to_string(),
         },
     })
+}
+
+/// The sixteen keys a Terminal.app profile stores its ANSI colours under, in ANSI
+/// order: eight normal, then eight bright, matching every other reader in this module.
+const TERMINAL_APP_ANSI_KEYS: [&str; 16] = [
+    "ANSIBlackColor",
+    "ANSIRedColor",
+    "ANSIGreenColor",
+    "ANSIYellowColor",
+    "ANSIBlueColor",
+    "ANSIMagentaColor",
+    "ANSICyanColor",
+    "ANSIWhiteColor",
+    "ANSIBrightBlackColor",
+    "ANSIBrightRedColor",
+    "ANSIBrightGreenColor",
+    "ANSIBrightYellowColor",
+    "ANSIBrightBlueColor",
+    "ANSIBrightMagentaColor",
+    "ANSIBrightCyanColor",
+    "ANSIBrightWhiteColor",
+];
+
+/// Read the palette out of a `.terminal` file — one profile, exported from Terminal.app
+/// with Shell → Export Settings….
+///
+/// Unlike the three survey readers this always answers: the caller hands it a file the
+/// user chose in a dialog, so "not there" is not a terminal they do not use, it is a
+/// path that stopped existing between the dialog and the read — a thing to say, not to
+/// skip.
+///
+/// Each colour is an `NSColor` archived with `NSKeyedArchiver`, and the colour-space
+/// rule is the module's, applied to the three forms Terminal.app actually writes:
+///
+/// - **Explicit sRGB** (a custom colour space naming sRGB) imports exactly.
+/// - **Device RGB** — what every stock profile on a current macOS uses — names no
+///   absolute colour space at all: the components are whatever the display makes of
+///   them. Read as sRGB with a note, the same answer an iTerm2 profile that names no
+///   space gets, because on a colour-managed macOS unmanaged content is treated as
+///   sRGB and that is what was on screen.
+/// - **Apple's Generic RGB** (`NSCalibratedRGBColorSpace`) *is* a named space, with a
+///   1.8 gamma sRGB does not have, so it is refused by name exactly as Display P3 is:
+///   converting it takes colour management Tervin does not do.
+///
+/// A catalog colour — `textColor`, one of the dynamic colours that change with the
+/// system appearance — is refused by its own name: it is two colours wearing one name,
+/// and importing either would freeze an appearance the user did not choose.
+pub fn read_terminal_file(path: &Path) -> PaletteImport {
+    let refuse = |reason: String| refused(PaletteSource::TerminalApp, path, reason);
+
+    let bytes = match read_capped(path) {
+        FileRead::Absent => {
+            return refuse(format!(
+                "{} is not there to read. Nothing was imported.",
+                tervin_core::paths::abbreviate(path)
+            ))
+        }
+        FileRead::Problem(reason) => return refuse(reason),
+        FileRead::Bytes(bytes) => bytes,
+    };
+
+    // Terminal.app exports XML, but `plist` reads the binary form too — a file that has
+    // been through a tool that rewrote it is still the same profile.
+    let root = match plist::Value::from_reader(Cursor::new(bytes)) {
+        Ok(value) => value,
+        Err(e) => {
+            return refuse(format!(
+                "{} could not be read as a property list: {e}. A .terminal file is one \
+                 profile exported from Terminal.app with Shell \u{2192} Export \
+                 Settings\u{2026}. Nothing was imported.",
+                tervin_core::paths::abbreviate(path)
+            ))
+        }
+    };
+    let Some(profile) = root.as_dictionary() else {
+        return refuse(
+            "This file is a property list but not a profile: a .terminal file is one \
+             dictionary of settings, and this is not a dictionary. Nothing was imported."
+                .to_string(),
+        );
+    };
+
+    let name = profile
+        .get("name")
+        .and_then(plist::Value::as_string)
+        .map(str::to_string);
+
+    let mut slots: [Option<String>; 16] = std::array::from_fn(|_| None);
+    let mut device_rgb = false;
+    for (slot, key) in slots.iter_mut().zip(TERMINAL_APP_ANSI_KEYS) {
+        let Some(data) = profile.get(key).and_then(as_data) else {
+            // The same shape as iTerm2's missing-colour refusal, with the reason this
+            // one is common said out loud: Terminal.app leaves a colour the user never
+            // touched out of the file entirely and draws it from its own defaults,
+            // which this file does not carry.
+            return refuse(format!(
+                "This profile does not set `{key}`, so it has fewer than sixteen ANSI \
+                 colours and none were imported. Terminal.app draws an unset colour \
+                 from its own defaults, which are not in this file; a palette missing \
+                 one colour leaves the terminal drawing that one from a theme that is \
+                 not yours."
+            ));
+        };
+        match archived_nscolor(data) {
+            Ok(ArchivedColor::Srgb(channels)) => *slot = Some(hex(channels)),
+            Ok(ArchivedColor::DeviceRgb(channels)) => {
+                device_rgb = true;
+                *slot = Some(hex(channels));
+            }
+            Err(reason) => return refuse(format!("Terminal.app's `{key}` {reason}")),
+        }
+    }
+
+    let mut notes = Vec::new();
+    if device_rgb {
+        notes.push(
+            "This profile stores its colours in the display's own colour space (device \
+             RGB) rather than naming one, so they were read as sRGB — which is how an \
+             unmanaged colour is shown on a modern Mac. If your display profile is not \
+             sRGB they will be close rather than exact."
+                .to_string(),
+        );
+    }
+
+    let outcome = match all_sixteen(slots) {
+        Ok(colors) => PaletteOutcome::Read { colors, notes },
+        // Unreachable — the loop above returns at the first empty slot — and spelled as
+        // a sentence rather than unwrapped because this crate forbids an unwrap in a
+        // release build.
+        Err(index) => PaletteOutcome::Refused {
+            reason: format!("Tervin read no colour for ANSI {index}."),
+        },
+    };
+
+    PaletteImport {
+        source: PaletteSource::TerminalApp,
+        display_name: PaletteSource::TerminalApp.display_name().to_string(),
+        path: tervin_core::paths::abbreviate(path),
+        profile: name,
+        outcome,
+    }
+}
+
+/// One decoded `NSColor`, in the only two forms this module will turn into hex.
+///
+/// Everything else — a named non-sRGB space, a catalog colour, a translucent one — is
+/// an `Err` carrying the sentence, because each of those is a colour Tervin would have
+/// to alter to import, and an altered colour presented as the user's is the lie this
+/// module exists to not tell.
+enum ArchivedColor {
+    /// Explicitly sRGB: exact.
+    Srgb([f64; 3]),
+    /// Device RGB: no absolute space named. The caller notes the reading.
+    DeviceRgb([f64; 3]),
+}
+
+/// The `NSColorSpace` integers `NSColor` archives itself with. Not public API, but
+/// stable since the format is what every `.terminal` file ever exported is written in;
+/// the fixtures were produced by the real `NSKeyedArchiver` on macOS 15 and pin it.
+mod nscolorspace {
+    pub const CALIBRATED_RGB: u64 = 1;
+    pub const DEVICE_RGB: u64 = 2;
+    pub const CALIBRATED_WHITE: u64 = 3;
+    pub const DEVICE_WHITE: u64 = 4;
+    pub const DEVICE_CMYK: u64 = 5;
+    pub const CATALOG: u64 = 6;
+}
+
+/// Decode one archived `NSColor` out of the bytes a Terminal.app profile stores.
+///
+/// An `NSKeyedArchiver` archive is a small plist: `$objects` is a flat array, `$top`
+/// points at the root by index, and references between objects are `Uid`s into the
+/// array. The colour object carries `NSColorSpace` (an integer naming the legacy
+/// space), `NSRGB` (NUL-terminated ASCII components), and — when the colour was made
+/// in a real colour space — `NSCustomColorSpace` pointing at an `NSColorSpace` object
+/// plus `NSComponents` holding the components in *that* space. The `NSRGB` beside a
+/// custom space is a converted fallback for old readers, and reading it would be
+/// importing a conversion while claiming exactness, so the custom form reads
+/// `NSComponents` only.
+fn archived_nscolor(data: &[u8]) -> Result<ArchivedColor, String> {
+    let archive = plist::Value::from_reader(Cursor::new(data))
+        .map_err(|e| format!("is not an archived colour Tervin can read ({e})."))?;
+    let archive = archive
+        .as_dictionary()
+        .ok_or("is not an archived colour Tervin can read.")?;
+    let objects = archive
+        .get("$objects")
+        .and_then(plist::Value::as_array)
+        .ok_or("is not an NSKeyedArchiver archive, so no colour was read from it.")?;
+
+    let deref = |value: &plist::Value| -> Option<usize> {
+        match value {
+            plist::Value::Uid(uid) => Some(uid.get() as usize),
+            _ => None,
+        }
+    };
+
+    let root = archive
+        .get("$top")
+        .and_then(plist::Value::as_dictionary)
+        .and_then(|top| top.get("root"))
+        .and_then(deref)
+        .and_then(|index| objects.get(index))
+        .and_then(plist::Value::as_dictionary)
+        .ok_or("holds no colour object where the archive says one is.")?;
+
+    // A string an object refers to by Uid — the catalog names live this way.
+    let string_object = |key: &str| -> Option<String> {
+        root.get(key)
+            .and_then(deref)
+            .and_then(|index| objects.get(index))
+            .and_then(plist::Value::as_string)
+            .map(str::to_string)
+    };
+
+    let space = root
+        .get("NSColorSpace")
+        .and_then(plist::Value::as_unsigned_integer)
+        .ok_or("names no colour space at all, so Tervin cannot say what its numbers mean.")?;
+
+    if space == nscolorspace::CATALOG {
+        let catalog = string_object("NSCatalogName").unwrap_or_else(|| "unknown".to_string());
+        let name = string_object("NSColorName").unwrap_or_else(|| "unnamed".to_string());
+        return Err(format!(
+            "is the dynamic colour \"{name}\" from the {catalog} catalog, which is a \
+             different colour in light and dark appearance. Tervin did not import it \
+             rather than freeze one of the two and call it yours; pick a fixed colour \
+             in Terminal.app, or enter one by hand in the theme editor."
+        ));
+    }
+
+    // The custom-space form: the true components live in NSComponents, in the space the
+    // NSCustomColorSpace object names.
+    if let Some(custom) = root
+        .get("NSCustomColorSpace")
+        .and_then(deref)
+        .and_then(|index| objects.get(index))
+        .and_then(plist::Value::as_dictionary)
+    {
+        // AppKit has written the id under both names across releases; the value
+        // vocabulary is the same. 7 is sRGB — pinned by a fixture the real archiver
+        // wrote — and the other ids here were observed the same way.
+        let id = ["NSID", "NSSpaceID"]
+            .iter()
+            .find_map(|key| custom.get(key).and_then(plist::Value::as_unsigned_integer));
+        return match id {
+            Some(7) => Ok(ArchivedColor::Srgb(rgb_components(root, "NSComponents")?)),
+            other => {
+                let named = match other {
+                    Some(8) => "Adobe RGB (1998)".to_string(),
+                    Some(12) => "Display P3".to_string(),
+                    Some(14) => "extended sRGB".to_string(),
+                    Some(id) => format!("a colour space Tervin does not know (id {id})"),
+                    None => "a colour space the file does not name".to_string(),
+                };
+                Err(format!(
+                    "is stored in {named}. Tervin's themes are sRGB, and converting \
+                     between colour spaces takes colour management Tervin does not do — \
+                     so it was not imported rather than imported as a different colour. \
+                     It can be entered by hand in the theme editor."
+                ))
+            }
+        };
+    }
+
+    match space {
+        nscolorspace::DEVICE_RGB => Ok(ArchivedColor::DeviceRgb(rgb_components(root, "NSRGB")?)),
+        nscolorspace::CALIBRATED_RGB => Err(
+            "is stored in NSCalibratedRGBColorSpace — Apple's Generic RGB, whose 1.8 \
+             gamma sRGB does not have. Tervin's themes are sRGB, and converting between \
+             colour spaces takes colour management Tervin does not do — so it was not \
+             imported rather than imported as a different colour. It can be entered by \
+             hand in the theme editor."
+                .to_string(),
+        ),
+        nscolorspace::CALIBRATED_WHITE | nscolorspace::DEVICE_WHITE => Err(
+            "is a greyscale colour, and turning one grey number into three sRGB \
+             channels is a conversion Tervin does not do. It can be entered by hand in \
+             the theme editor."
+                .to_string(),
+        ),
+        nscolorspace::DEVICE_CMYK => Err(
+            "is a CMYK colour, and converting CMYK to sRGB takes colour management \
+             Tervin does not do. It can be entered by hand in the theme editor."
+                .to_string(),
+        ),
+        other => Err(format!(
+            "names a colour space Tervin does not know (NSColorSpace {other}), so \
+             Tervin cannot say what its numbers mean and did not import it."
+        )),
+    }
+}
+
+/// Three channels out of an `NSColor`'s ASCII component field.
+///
+/// The field is `"0.8 0.4 0.2"` with an optional fourth alpha component and a
+/// trailing NUL. Alpha other than 1 is refused rather than dropped: a Tervin theme has
+/// no transparency, and a translucent colour flattened onto an unknown background is a
+/// colour the user has never seen.
+fn rgb_components(root: &plist::Dictionary, key: &str) -> Result<[f64; 3], String> {
+    let data = root.get(key).and_then(as_data).ok_or_else(|| {
+        format!("carries no `{key}` components, so it is not a colour Tervin can read.")
+    })?;
+    let text = std::str::from_utf8(data)
+        .map_err(|_| format!("has `{key}` components that are not text."))?
+        .trim_end_matches('\0');
+
+    let mut values = Vec::with_capacity(4);
+    for part in text.split_ascii_whitespace() {
+        let value: f64 = part
+            .parse()
+            .map_err(|_| format!("has a component Tervin cannot read as a number: `{part}`."))?;
+        values.push(value);
+    }
+    let channels: [f64; 3] = match values.as_slice() {
+        [r, g, b] => [*r, *g, *b],
+        // Alpha exactly 1 is an opaque colour that happens to say so.
+        [r, g, b, a] if *a == 1.0 => [*r, *g, *b],
+        [_, _, _, a] => {
+            return Err(format!(
+                "has an alpha of {a}. A Tervin theme has no transparency, so a \
+                 translucent colour was not imported rather than flattened onto a \
+                 background you have not chosen."
+            ))
+        }
+        other => {
+            return Err(format!(
+                "has {} components where an RGB colour has three.",
+                other.len()
+            ))
+        }
+    };
+    for value in channels {
+        if !(0.0..=1.0).contains(&value) {
+            // The same refusal iTerm2's extended-sRGB components get, for the same
+            // reason: clamping hands back a colour the user has never seen.
+            return Err(format!(
+                "has a component of {value} — outside the 0 to 1 range, so the colour \
+                 is outside sRGB. Tervin did not import it rather than clamp it to a \
+                 colour you have not chosen."
+            ));
+        }
+    }
+    Ok(channels)
+}
+
+/// `plist::Value::as_data`, spelled here because the crate exposes the variant and not
+/// the accessor in the version this workspace pins.
+fn as_data(value: &plist::Value) -> Option<&[u8]> {
+    match value {
+        plist::Value::Data(data) => Some(data.as_slice()),
+        _ => None,
+    }
 }
 
 /// Read the palette out of iTerm2's preferences.

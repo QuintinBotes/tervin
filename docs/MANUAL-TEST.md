@@ -14,10 +14,10 @@ usually a real Claude account, a real remote host, or a judgement only a person
 can make. Where every box in a section has the same reason it is stated once,
 under the heading, rather than repeated on each line.
 
-## Status of this pass: 9 of 748 done
+## Status of this pass: 9 of 765 done
 
 Stated here rather than left to be discovered by counting, because the number changes
-what the rest of this page means. **739 boxes are unticked.** Nine are ticked, and those
+what the rest of this page means. **756 boxes are unticked.** Nine are ticked, and those
 nine are the *(automated)* ones the desktop suite covers — so **no box on this page has
 been ticked by a person looking at a screen.**
 
@@ -26,7 +26,7 @@ checklist this long:
 
 ```sh
 grep -c '^- \[x\]' docs/MANUAL-TEST.md    # 9
-grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 739
+grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 756
 ```
 
 What that leaves unproven is not evenly spread. These are the exit criteria of shipped
@@ -1046,6 +1046,71 @@ caught either.
       the explorer, the inspector and an 80-column well do not fit in 1100px together.
       Switch the explorer off again and the inspector comes back. Repeat with **Tab bar
       position: left**, which takes 168px in the same place.
+
+## 1j. A program reporting its own progress (OSC 9;4)
+
+*Largely automated.* `signals.rs` unit tests parse the five ConEmu states and refuse an
+out-of-range or unstated number rather than inventing one; a real `/bin/sh` in a real PTY
+round-trips the sequence in `pty_roundtrip.rs` and again through the daemon socket in
+`daemon_client.rs`, which is what protocol 3 was bumped for; `app.progress.dom.test.tsx`
+shows the program's 42% on the tab and the running Block row, no number for the
+indeterminate state, and nothing for a pane the event does not name. What no automated
+lane crosses is the Tauri event bridge from the pane sink to a real window, which the dom
+lane mocks — so the items below are that bridge, by eye.
+
+- [ ] In a pane, run
+      `sh -c 'for i in 5 25 50 75 100; do printf "\033]9;4;1;%s\007" $i; sleep 1; done; printf "\033]9;4;0\007"'`
+      and switch to another tab while it runs. The first tab's label grows a percentage
+      that ticks up through the program's own numbers, and it vanishes when the loop
+      clears it at the end. On the History surface while it runs, the running Block row
+      shows the same number as the tab — the two read one function and cannot disagree.
+- [ ] `printf '\033]9;4;3\007'` — the tab reads `working`, and there is no number and no
+      bar anywhere, because the program stated none and nothing determinate can be drawn
+      from a state that carries none. `printf '\033]9;4;0\007'` takes it back down.
+- [ ] The notification form other terminals use the bare number for:
+      `printf '\033]9;42 tests passed\007'`. No progress appears anywhere — plain OSC 9
+      is kitty's and iTerm2's desktop-notification text, and text that begins with a
+      digit must not become a bar.
+- [ ] `printf '\033]9;4;1;250\007'` — nothing appears. 250 of 100 is refused rather than
+      clamped, because 100% shown here would be Tervin's number wearing the program's.
+- [ ] The alternate screen, which pauses Block capture and must not pause this:
+      `sh -c 'printf "\033[?1049h"; printf "\033]9;4;1;42\007"; sleep 3; printf "\033[?1049l"; printf "\033]9;4;0\007"'`.
+      The tab shows 42% while the screen is taken over — a TUI installer is exactly who
+      reports progress — and the clear on the way out removes it.
+
+## 1k. tmux as native tabs (control mode)
+
+*Largely automated, against a real tmux.* `session-manager/tests/tmux_control.rs` drives
+the machine's own tmux 3.7c on a private socket: an attach round-trips windows and panes,
+octal-escaped `%output` decodes to the bytes a real `printf` wrote (ESC, backslash, tab,
+CR LF, raw UTF-8), `send-keys -H` input demonstrably reaches a real shell, and a detach is
+reported with the same windows found on reattach. `tervin-app/tests/tmux_control_mode.rs`
+proves the mapping — a Tervin pane id per tmux pane, capture-then-live on an opened pane's
+channel, input routed by Tervin id, `ended` carrying no exit claim — and
+`tmuxcc.dom.test.tsx` plus `tmuxcc.store.test.ts` pin the panel and the tab building. What
+no automated lane crosses is a real window drawing it all at once, so the items below are
+that, by eye. They need a tmux session of your own: `tmux new -d -s work; tmux
+new-window -t work; tmux split-window -h -t work:1`.
+
+- [ ] Connections (⇧⌘O) shows the `work` row with **Attach as tabs** beside the ordinary
+      attach, under a paragraph stating what stage one covers and does not — the
+      capability note verbatim, naming the tmux version the tests exercised.
+- [ ] Attach as tabs opens two tabs named after the tmux windows, the second split in
+      two; typing in each split reaches its own tmux pane (run `tty` in both and compare),
+      and output streams live in all of them at once.
+- [ ] The pane's opening screen is what the tmux pane already showed, not a blank
+      prompt — run `echo marker` in tmux from another terminal before attaching.
+- [ ] `tmux rename-window -t work:1 renamed` from another terminal renames the tab; a tab
+      you renamed yourself keeps your name.
+- [ ] `tmux kill-window -t work:1` from another terminal closes that tab and only that
+      tab, because tmux watched the window end.
+- [ ] Detach (the row's button, or `tmux detach-client -a` from outside): every attached
+      pane states that control mode ended and that nothing was observed to exit, the
+      strip points at Connections, and typing in the pane sends nothing. Attach as tabs
+      again: the same windows come back with whatever was running still running — the
+      spec's exit criterion, seen once with your own eyes.
+- [ ] Close one split with ⌘W while attached, then look at tmux from another terminal:
+      the tmux pane is still there. Closing a Tervin pane unmaps it and kills nothing.
 
 ## 2. Blocks
 
@@ -2774,6 +2839,31 @@ Settings → Appearance → **New palette**.
       asserted, the process restart is not.*
 - [ ] **Import from a file…** and pick the file you exported. It loads into the
       editor and nothing is saved until you save it.
+- [ ] **Import a Terminal.app profile.** In Terminal.app: Settings → Profiles, pick a
+      profile that sets its ANSI colours — the stock **Clear Dark** does, **Basic**
+      does not — then export it (the gear under the profile list → Export…) and pick
+      the `.terminal` file through the same **Import from a file…** button. The
+      sixteen land in the form, the palette is named `Terminal.app · <profile>`, and
+      the message says the colours were read as sRGB out of device RGB. That note is
+      not noise: Terminal.app names no absolute colour space, and the sentence is the
+      difference between offering the palette and overclaiming it. *The decoder runs
+      against committed real exports in `palette_import.rs`; what is left here is the
+      round trip through Terminal.app's own Export menu on this machine, today.*
+- [ ] Export **Basic** the same way and import it. The refusal names
+      `ANSIBlackColor` and says Terminal.app draws unset colours from defaults the
+      file does not carry — an answer in the message line, not an error.
+- [ ] **Generate from an image…** with a photograph. The sixteen slots fill from the
+      image's own hues — its reds land in the red slot — the preview repaints, the
+      contrast report raises no warning, and nothing is saved until you save it.
+      *`theme-image.test.ts` holds the generator to that against a real decoded PNG;
+      what no automated lane crosses is the webview's own canvas decode, which is
+      this box.*
+- [ ] Generate from a nearly monochrome image — a screenshot of a grey window. Every
+      chromatic slot is still recognisably its colour (red is red, green is green)
+      and still readable on the well, because a slot the image cannot fill falls back
+      to its role's hue rather than to grey.
+- [ ] Point Generate at something that is not an image — a `.mov`, a PDF. It is
+      refused with the list of formats it reads, not silently ignored.
 - [ ] If you have a theme file exported by a build from before spec 20.4, import that
       too. It loads, its sixteen colours and its foreground come across, and the
       message says its chrome colours were dropped and why. A silent load here would

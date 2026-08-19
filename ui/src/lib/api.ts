@@ -1351,6 +1351,35 @@ export interface PaneSecureInput {
   active: boolean;
 }
 
+/**
+ * What OSC 9;4 said — ConEmu's taskbar-progress sequence, `ProgressState` in Rust.
+ *
+ * The number is always the program's own, out of the 100 the sequence itself
+ * defines; Tervin passes it through and derives nothing. The states without a
+ * `percent` field have none to give: nothing determinate may be drawn from
+ * `indeterminate`, and `error` and `paused` carry a number only when the program
+ * stated one.
+ */
+export type PaneProgress =
+  | { state: "clear" }
+  | { state: "percent"; percent: number }
+  | { state: "error"; percent: number | null }
+  | { state: "indeterminate" }
+  | { state: "paused"; percent: number | null };
+
+/**
+ * `pane://progress` — a program in this pane stating its own progress.
+ *
+ * Named by the pane id `pty_spawn` returned, so this is filtered inside
+ * `TerminalPane` like `pane://cwd`. Live output only: a replayed buffer never
+ * produces one, because the process whose number it was has already moved on —
+ * or gone.
+ */
+export interface PaneProgressEvent {
+  paneId: string;
+  progress: PaneProgress;
+}
+
 export const ptyWrite = (paneId: string, data: Uint8Array) =>
   invoke<void>("pty_write", { paneId, data: Array.from(data) });
 
@@ -3189,6 +3218,33 @@ export const themeExport = (theme: string) => invoke<string>("theme_export", { t
  */
 export const themeImport = (path: string) => invoke<string>("theme_import", { path });
 
+/**
+ * Read the sixteen ANSI colours out of a `.terminal` file exported from Terminal.app.
+ *
+ * The same reader the onboarding palette survey uses, so the two cannot come to read
+ * the same file differently. A refusal — a colour in Generic RGB, a profile that sets
+ * no ANSI colours — arrives as data in `outcome`, because it is an answer the editor
+ * shows and the user acts on, not a failure of the call. No byte of the file itself
+ * ever comes back: sixteen `#rrggbb` strings or a sentence.
+ */
+export const themeImportTerminal = (path: string) =>
+  invoke<PaletteImport>("theme_import_terminal", { path });
+
+/** An image the user chose, ready to become a `data:` URL for a canvas to decode. */
+export interface ThemeImage {
+  mime: string;
+  base64: string;
+}
+
+/**
+ * Read an image the user chose, for palette generation.
+ *
+ * The webview cannot read a path itself, so the bytes cross the boundary once, whole,
+ * bounded by an extension table and a size cap on the host side. Decoding happens here
+ * on a canvas — the host has no image decoder and does not pretend to.
+ */
+export const themeImage = (path: string) => invoke<ThemeImage>("theme_image", { path });
+
 // ------------------------------------------------------------ connections
 
 export interface ShellProfile {
@@ -3291,6 +3347,12 @@ export interface Connections {
   multiplexers: MultiplexerSession[];
   serial: SerialDevice[];
   wsl: WslDistribution[];
+  /**
+   * What attaching a tmux session as native tabs can and cannot do, stated by the
+   * backend from what its tests exercised. The note is shown verbatim beside the
+   * button it gates — never summarised into a promise.
+   */
+  tmux_control_mode: CapabilityLevel;
 }
 
 /** What a pane can be attached to. Mirrors `session_manager::SessionKind`. */
@@ -3311,6 +3373,91 @@ export interface LaunchSpec {
 }
 
 export const connections = () => invoke<Connections>("connections");
+
+// ---------------------------------------------------------------- tmux control mode
+
+/** A tmux window as an attach reports it — one Tervin tab. */
+export interface TmuxCcWindow {
+  id: string;
+  name: string;
+  active: boolean;
+}
+
+/**
+ * A tmux pane as an attach reports it — one Tervin split. `paneId` is the backend
+ * id Tervin minted for it; every write, resize and close names that id through the
+ * same `pty_*` commands ordinary panes use, and the backend routes it to tmux.
+ */
+export interface TmuxCcPane {
+  paneId: string;
+  tmuxId: string;
+  window: string;
+  active: boolean;
+  width: number;
+  height: number;
+  left: number;
+  top: number;
+  /** The pane's directory as the tmux server reported it at attach. */
+  path: string;
+}
+
+export interface TmuxCcAttached {
+  connectionId: string;
+  session: string;
+  windows: TmuxCcWindow[];
+  panes: TmuxCcPane[];
+}
+
+/**
+ * Something the tmux side did on its own, delivered on `tmuxcc://event`.
+ *
+ * `ended` deliberately has no field an exit status could ride in: the control-mode
+ * stream stopping says nothing about the processes in the session, which keep
+ * running under the tmux server.
+ */
+export type TmuxCcEvent =
+  | { kind: "windowAdd"; connectionId: string; window: string }
+  | { kind: "windowClose"; connectionId: string; window: string; paneIds: string[] }
+  | { kind: "windowRenamed"; connectionId: string; window: string; name: string }
+  | { kind: "ended"; connectionId: string; reason: string | null; paneIds: string[] };
+
+/**
+ * Attach a tmux session in control mode: a tab per window, a split per pane.
+ *
+ * `cols`/`rows` state this client's size to tmux, whose layout stays its own —
+ * stage one honours the split structure, not the exact geometry, and the
+ * capability note on {@link Connections.tmux_control_mode} says so.
+ */
+export const tmuxCcAttach = (session: string, cols: number, rows: number) =>
+  invoke<TmuxCcAttached>("tmux_cc_attach", { session, cols, rows });
+
+/**
+ * Bind where one control-mode pane's bytes go. The first thing the channel carries
+ * is the pane's current screen, then the live stream — raw bytes both, exactly as
+ * `ptySpawn`'s output channel is.
+ */
+export async function tmuxCcOpenPane(
+  paneId: string,
+  onOutput: (bytes: Uint8Array) => void,
+): Promise<void> {
+  const channel = new Channel<ArrayBuffer | number[]>();
+  channel.onmessage = (message) => {
+    onOutput(
+      message instanceof ArrayBuffer
+        ? new Uint8Array(message)
+        : Uint8Array.from(message as number[]),
+    );
+  };
+  return invoke<void>("tmux_cc_open_pane", { paneId, onOutput: channel });
+}
+
+/**
+ * Detach one control-mode connection. The session keeps running under tmux; the
+ * `ended` event follows on the stream itself, so the panes hear about it the same
+ * way they would if the server had hung up.
+ */
+export const tmuxCcDetach = (connectionId: string) =>
+  invoke<void>("tmux_cc_detach", { connectionId });
 
 export const connectionLaunchSpec = (kind: SessionKind, cwd?: string) =>
   invoke<LaunchSpec>("connection_launch_spec", { kind, cwd: cwd ?? null });

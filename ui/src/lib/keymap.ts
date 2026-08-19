@@ -27,6 +27,12 @@
  * things in different places. `Escape` closes an overlay when one is open and
  * must otherwise reach the shell, where it is a real keystroke that programs
  * depend on.
+ *
+ * A binding's `keys` may also be a two-chord sequence (`mod+k mod+b`), and a binding
+ * may be user-authored whole rather than an override of a stock row — carrying an
+ * action, an argument, and a fall-through flag of its own. Both extend the table
+ * format, not the dispatch idiom: a sequence is two `Chord`s where a binding had one,
+ * and a `CustomBinding` becomes an ordinary `KeyBinding` in `mergeBindings`.
  */
 
 export type KeyContext =
@@ -43,10 +49,55 @@ export interface KeyBinding {
   id: string;
   /** Human label, shown in the reference sheet. */
   label: string;
-  /** Chord, e.g. `mod+shift+p`. */
+  /** Chord, e.g. `mod+shift+p` — or a two-chord sequence, e.g. `mod+k mod+b`. */
   keys: string;
   /** Where the binding applies. `global` matches everywhere. */
   when: KeyContext;
+  /**
+   * The action dispatched when this binding fires. Absent on every stock row, where
+   * the id is the action. A user-authored binding needs the two apart: its id is
+   * generated when the row is created, and `runAction` has no case for a generated id.
+   */
+  action?: string;
+  /** The argument a parameterized action receives, exactly as the user wrote it. */
+  arg?: string;
+  /**
+   * Let the key fall through to the program when the action reports that nothing
+   * happened. Carried only by user-authored rows, off by default — `CustomBinding`
+   * has the argument for why — and answered only by the actions in
+   * `PERFORMABLE_ACTIONS`.
+   */
+  performable?: boolean;
+}
+
+/**
+ * A binding the user authored whole, as Settings stores it.
+ *
+ * A second list rather than more entries in `BindingOverrides`, because an override is
+ * keyed by the stock action it changes and these rows have no stock action to be keyed
+ * on: "Go to tab 3" exists only because someone made it, and two of them are two rows.
+ */
+export interface CustomBinding {
+  /** Generated when the row is created. Never a stock action id. */
+  id: string;
+  /** The action dispatched — a stock id `runAction` answers, or a parameterized one. */
+  action: string;
+  /** The parameterized action's argument, as typed. Absent for a stock action. */
+  arg?: string;
+  /** A chord or a two-chord sequence, in the form `parseSequence` reads. */
+  keys: string;
+  when: KeyContext;
+  /**
+   * Fall through to the program when the action reports nothing happened.
+   *
+   * Off by default everywhere, because it inverts a promise the stock table keeps on
+   * purpose: a bound chord that sometimes reaches the shell sends the keystroke into
+   * whatever is running there, and `runAction`'s no-op cases consume for exactly that
+   * reason. Someone who sets this has chosen the other trade for one binding they can
+   * see. Only the actions in `PERFORMABLE_ACTIONS` answer the flag — on any other
+   * action it changes nothing, and the editor offers it only where it works.
+   */
+  performable?: boolean;
 }
 
 /**
@@ -140,6 +191,10 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // it is unclaimed both here and by macOS — ⌘H hides the application and Hide Others is
   // ⌥⌘H, so the shifted pair belongs to whatever is in front.
   { id: "paste.history", label: "Paste history", keys: "mod+shift+h", when: "global" },
+  // ⇧⌘U for Unicode. Unclaimed by the other bindings and by macOS, and deliberately not
+  // ⌃⌘Space: that is the system character viewer's own chord, and taking it would put
+  // two different pickers behind one keystroke depending on which window is in front.
+  { id: "unicode.picker", label: "Insert a character", keys: "mod+shift+u", when: "global" },
   { id: "search.next", label: "Find next", keys: "mod+g", when: "global" },
   { id: "search.prev", label: "Find previous", keys: "mod+shift+g", when: "global" },
   // ⌘/ because a shortcut list is what ⌘/ opens in almost everything that has one, and
@@ -344,7 +399,10 @@ export type ActionStatus =
    */
   | { where: "none"; reason: string };
 
-/** The status of every id in `DEFAULT_BINDINGS`, and of no other id. */
+/**
+ * The status of every id in `DEFAULT_BINDINGS` and every id in
+ * `PARAMETERIZED_ACTIONS`, and of no other id.
+ */
 export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.new": { where: "window" },
   "pane.split.right": { where: "window" },
@@ -367,6 +425,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "directory.jump": { where: "window" },
   "commands.history": { where: "window" },
   "paste.history": { where: "window" },
+  "unicode.picker": { where: "window" },
   "search.next": {
     where: "none",
     reason:
@@ -443,7 +502,228 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "completion.open": { where: "window" },
   "block.prev": { where: "window" },
   "block.next": { where: "window" },
+  // Parameterized: no default row binds it, and it is dispatched with the argument a
+  // user-authored binding carries. In this map because the map is what everything
+  // trusts about dispatchability, and an entry here is pressed in tests like any other.
+  "tab.goto": { where: "window" },
+  // Parameterized like `tab.goto` above it, dispatched with the bytes its binding
+  // authored. They go through `writeToPane` — the pickers' single door — and nothing
+  // on the way appends a carriage return to them.
+  "terminal.sendText": { where: "window" },
 };
+
+/**
+ * An action that takes an argument, so a binding can carry a value no stock row could.
+ *
+ * A catalog rather than a convention, because each entry is a claim that `runAction`
+ * dispatches the id: `ACTION_STATUS` carries a row per entry, and the dispatch is
+ * exercised in tests by pressing a binding that carries an argument.
+ */
+export interface ParameterizedAction {
+  id: string;
+  /** What the picker calls the action, before any argument exists. */
+  name: string;
+  /** The label for a binding carrying `arg`, shown wherever that binding is listed. */
+  label: (arg: string) => string;
+  /** What the argument field asks for, shown as its hint. */
+  argHint: string;
+  /** Why an argument cannot be used, or null when it can be. */
+  refuseArg: (arg: string) => string | null;
+}
+
+/**
+ * A send-text argument, read: the text whose UTF-8 encoding is what the binding
+ * sends, or the sentence saying why the argument cannot be one.
+ */
+export type SendTextReading = { text: string } | { refusal: string };
+
+/**
+ * Read a `terminal.sendText` argument into the text its binding will send.
+ *
+ * An enumerated unescaper, and the enumeration is the design: the argument is typed
+ * once and fires for years, so every spelling it accepts is listed here and anything
+ * else is refused in a sentence rather than guessed at or passed along. Ghostty ships
+ * the same feature with "this is currently not validated" in its own docs — a bad
+ * escape surfaces only in logs — and that is the outcome the refusals exist to avoid:
+ * a binding that sends almost what its row says.
+ *
+ * The same rule bans bytes the row cannot show. The binding is listed under a label
+ * that quotes this argument, so a byte with no visible spelling there — a literal
+ * control character, a space at either end — is refused in favour of its escaped
+ * form. What the row shows is the whole of what fires.
+ *
+ * `\xHH` stops at 7F on purpose. In a JS string it names a code *point*, so `\x85`
+ * would cross the wire as the two UTF-8 bytes C2 85 wearing a one-byte name; below
+ * 80 the code point and the byte are the same thing, which covers every control
+ * byte this escape exists for (`\x1b`, `\x05`) without ever sending more bytes than
+ * the argument shows.
+ */
+export function parseSendText(arg: string): SendTextReading {
+  if (arg === "") {
+    return { refusal: "There is nothing to send. Write the text, escapes included." };
+  }
+  if (arg !== arg.trim()) {
+    return {
+      refusal:
+        "A space at either end would be invisible in the binding's label. Write \\x20 " +
+        "where an edge space is meant, so the row shows what it sends.",
+    };
+  }
+  let text = "";
+  for (let i = 0; i < arg.length; i++) {
+    const ch = arg[i]!;
+    const code = ch.charCodeAt(0);
+    if (code < 0x20 || code === 0x7f) {
+      return {
+        refusal:
+          "The text holds a literal control character, which the binding's label " +
+          "cannot show. Write it as \\r, \\n, \\t or \\xHH instead.",
+      };
+    }
+    if (ch !== "\\") {
+      text += ch;
+      continue;
+    }
+    const next = arg[i + 1];
+    switch (next) {
+      case "\\":
+        text += "\\";
+        i += 1;
+        continue;
+      case "r":
+        text += "\r";
+        i += 1;
+        continue;
+      case "n":
+        text += "\n";
+        i += 1;
+        continue;
+      case "t":
+        text += "\t";
+        i += 1;
+        continue;
+      case "x": {
+        const hex = arg.slice(i + 2, i + 4);
+        if (!/^[0-9a-fA-F]{2}$/.test(hex)) {
+          return { refusal: "\\x needs two hex digits, as in \\x1b." };
+        }
+        const value = parseInt(hex, 16);
+        if (value > 0x7f) {
+          return {
+            refusal:
+              `\\x${hex} is past the one-byte range this escape covers (00–7F). ` +
+              "For a code point above it write \\uXXXX, or the character itself.",
+          };
+        }
+        text += String.fromCharCode(value);
+        i += 3;
+        continue;
+      }
+      case "u": {
+        const hex = arg.slice(i + 2, i + 6);
+        if (!/^[0-9a-fA-F]{4}$/.test(hex)) {
+          return { refusal: "\\u needs four hex digits, as in \\u00e9." };
+        }
+        const value = parseInt(hex, 16);
+        // A lone surrogate has no UTF-8 encoding, so `TextEncoder` would substitute
+        // U+FFFD — bytes the argument never named.
+        if (value >= 0xd800 && value <= 0xdfff) {
+          return {
+            refusal:
+              `\\u${hex} is half of a surrogate pair, which no UTF-8 byte sequence ` +
+              "can carry alone. Write the character itself.",
+          };
+        }
+        text += String.fromCharCode(value);
+        i += 5;
+        continue;
+      }
+      default:
+        return {
+          refusal:
+            next === undefined
+              ? "The text ends in a lone backslash. Write \\\\ for a literal one."
+              : `\\${next} is not an escape this field reads. The whole list: \\\\, ` +
+                "\\r, \\n, \\t, \\xHH and \\uXXXX.",
+        };
+    }
+  }
+  return { text };
+}
+
+export const PARAMETERIZED_ACTIONS: ParameterizedAction[] = [
+  {
+    // Ghostty's `goto_tab:N`, wanted here for a hole of Tervin's own: ⌘1–7 belong to
+    // the surfaces, so without this no tab has a numbered chord at all and the only
+    // keyboard route along the strip is ⌥⌘arrow one step at a time.
+    id: "tab.goto",
+    name: "Go to a tab by its position",
+    label: (arg) => `Go to tab ${arg}`,
+    argHint: "The tab's position on the strip, counted from 1.",
+    refuseArg: (arg) => {
+      // A position rather than a title, because titles move — a rename or a restart
+      // would leave the binding matching nothing, a chord that quietly died. No upper
+      // bound: how many tabs exist changes by the minute, and the dispatch says when
+      // the position is empty.
+      if (!/^[0-9]+$/.test(arg.trim()) || Number(arg.trim()) < 1) {
+        return "The argument is a tab position: a whole number, counted from 1.";
+      }
+      return null;
+    },
+  },
+  {
+    // Ghostty's `text:` — the byte-emitting half of the review's gap 9, and used by
+    // Ghostty's own defaults (its ⌘→ is `text:\x05`), which is what makes it parity
+    // rather than a curiosity. The argument is stored as typed, escapes visible, and
+    // `parseSendText` is its one reading — shared by this refusal and the dispatch,
+    // so what the composer accepts and what the chord sends cannot drift apart. No
+    // carriage return is ever appended: a binding that submits carries its own \r,
+    // consent given by the author in the binding itself, and `steprunner.ts` stays
+    // the only thing in ui/src that appends one.
+    id: "terminal.sendText",
+    name: "Send text to the pane",
+    label: (arg) => `Send “${arg}”`,
+    argHint:
+      "The text as it will be sent, every byte visible: literal characters plus \\\\, " +
+      "\\r, \\n, \\t, \\xHH (00–7F) and \\uXXXX. Nothing is appended — a binding meant " +
+      "to press Return ends in \\r.",
+    refuseArg: (arg) => {
+      const reading = parseSendText(arg);
+      return "refusal" in reading ? reading.refusal : null;
+    },
+  },
+];
+
+/**
+ * The actions whose dispatch distinguishes "done" from "consumed with nothing to do",
+ * which is the answer a performable binding needs.
+ *
+ * A set rather than a flag on every action, because most actions cannot give that
+ * answer honestly: `inspector.toggle` always does something, and whether
+ * `completion.open` found anything is the menu's answer, moments later. Each entry is
+ * a claim about a `runAction` case — that its no-op branch reports itself — and the
+ * editor offers fall-through only for these, so the flag is never a control that
+ * changes nothing.
+ */
+export const PERFORMABLE_ACTIONS: ReadonlySet<string> = new Set([
+  "pane.close",
+  "tab.close",
+  "tab.move.prev",
+  "tab.move.next",
+  "tab.goto",
+  // `writeToPane` answers whether the bytes were handed to a session, so "nothing
+  // was sent" is knowable at dispatch time rather than moments later.
+  "terminal.sendText",
+]);
+
+/** A user-authored binding's label, from the catalog or the stock table. */
+export function customBindingLabel(binding: CustomBinding): string {
+  const parameterized = PARAMETERIZED_ACTIONS.find((a) => a.id === binding.action);
+  if (parameterized) return parameterized.label(binding.arg ?? "");
+  // The raw action id as the last resort, which is what a row whose action this build
+  // does not know has to say — a prettier name would be claiming to recognise it.
+  return DEFAULT_BINDINGS.find((b) => b.id === binding.action)?.label ?? binding.action;
+}
 
 /**
  * Apply a user's overrides to the defaults.
@@ -457,8 +737,16 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
  * since it was stored — comes back in `orphans` instead of being dropped. Dropping it
  * would throw away a chord the user chose without ever saying so; settings can show
  * them and let the user decide.
+ *
+ * User-authored bindings join after the stock table, carrying their action apart from
+ * their id. After rather than before, because `resolve` walks in table order: a custom
+ * binding that silently outranked a stock one on the same chord would be the
+ * list-order decision `conflicts()` exists to surface instead.
  */
-export function mergeBindings(overrides: BindingOverrides): {
+export function mergeBindings(
+  overrides: BindingOverrides,
+  custom: CustomBinding[] = [],
+): {
   bindings: KeyBinding[];
   orphans: string[];
 } {
@@ -473,6 +761,18 @@ export function mergeBindings(overrides: BindingOverrides): {
     // old chord and the key reaches the terminal again.
     if (keys === null) continue;
     bindings.push({ ...binding, keys });
+  }
+
+  for (const row of custom) {
+    bindings.push({
+      id: row.id,
+      label: customBindingLabel(row),
+      keys: row.keys,
+      when: row.when,
+      action: row.action,
+      arg: row.arg,
+      performable: row.performable === true,
+    });
   }
 
   const known = new Set(DEFAULT_BINDINGS.map((b) => b.id));
@@ -494,6 +794,12 @@ export function parseChord(chord: string): Chord | null {
     .map((p) => p.trim())
     .filter(Boolean);
   if (parts.length === 0) return null;
+
+  // A part with a space inside it is a sequence handed to the chord parser. Without
+  // this, `mod+k mod+b` splits on `+` into ["mod", "k mod", "b"], the stray middle part
+  // reads as a modifier list containing "mod", and the whole sequence quietly parses as
+  // the single chord `mod+b` — a different binding from the one that was written.
+  if (parts.some((p) => /\s/.test(p))) return null;
 
   const key = parts[parts.length - 1]!;
   const modifiers = parts.slice(0, -1);
@@ -529,6 +835,34 @@ function normaliseKey(key: string): string {
     pgdn: "pagedown",
   };
   return aliases[key] ?? key;
+}
+
+/**
+ * Parse a binding's `keys` into the chords it fires on: one, or two in order.
+ *
+ * Space-separated, because `+` joins a chord's own parts and a chord's key can never
+ * be a space (`parseChord` writes the space bar as the word `space`), so whitespace is
+ * the one separator no chord can contain.
+ *
+ * Two is the ceiling rather than an arbitrary start. The pending prefix is one visible
+ * unit of state — the status rail shows it, Escape cancels it — and every further
+ * chord would be another position in a state machine with nothing on screen to say
+ * where it stands. Ghostty's key tables go deeper; nothing here needs to until
+ * someone does, and then this is the function that learns to count.
+ *
+ * Returns `null` for anything else — three chords, a part that does not parse — for
+ * the reason `parseChord` does: a typo should disable one binding, not break startup.
+ */
+export function parseSequence(keys: string): Chord[] | null {
+  const parts = keys.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0 || parts.length > 2) return null;
+  const chords: Chord[] = [];
+  for (const part of parts) {
+    const chord = parseChord(part);
+    if (!chord) return null;
+    chords.push(chord);
+  }
+  return chords;
 }
 
 /** Whether a keyboard event matches a chord. */
@@ -985,20 +1319,39 @@ export function sameChord(a: Chord, b: Chord): boolean {
   return chordIdentity(a) === chordIdentity(b);
 }
 
+/** A compiled binding: `chords` holds one entry for a plain chord, two for a sequence. */
+interface Compiled {
+  binding: KeyBinding;
+  chords: Chord[];
+}
+
+/**
+ * What makes two bindings' keys the same keys: each chord's identity, in order. One
+ * chord and a sequence starting with it are different identities on purpose — that
+ * pair is not "the same chord twice", it is the prefix relation `conflicts()` reports
+ * under its own kind.
+ */
+function sequenceIdentity(chords: Chord[]): string {
+  return chords.map(chordIdentity).join(" ");
+}
+
 /** A resolved keymap: bindings compiled once, matched many times. */
 export class Keymap {
-  private compiled: { binding: KeyBinding; chord: Chord }[] = [];
+  private compiled: Compiled[] = [];
   /** Bindings that failed to parse, surfaced in settings rather than swallowed. */
   readonly invalid: { binding: KeyBinding; reason: string }[] = [];
 
   constructor(bindings: KeyBinding[] = DEFAULT_BINDINGS) {
     for (const binding of bindings) {
-      const chord = parseChord(binding.keys);
-      if (!chord) {
-        this.invalid.push({ binding, reason: `“${binding.keys}” is not a valid chord.` });
+      const chords = parseSequence(binding.keys);
+      if (!chords) {
+        this.invalid.push({
+          binding,
+          reason: `“${binding.keys}” is not a valid chord or two-chord sequence.`,
+        });
         continue;
       }
-      this.compiled.push({ binding, chord });
+      this.compiled.push({ binding, chords });
     }
   }
 
@@ -1010,15 +1363,66 @@ export class Keymap {
    * clears the terminal but opens the palette everywhere else.
    */
   resolve(event: KeyboardEvent, context: KeyContext): string | null {
-    const scoped = this.compiled.find(
-      (c) => c.binding.when === context && matchesChord(event, c.chord),
-    );
-    if (scoped) return scoped.binding.id;
+    return this.resolveBinding(event, context)?.id ?? null;
+  }
 
-    const global = this.compiled.find(
-      (c) => c.binding.when === "global" && matchesChord(event, c.chord),
-    );
-    return global?.binding.id ?? null;
+  /**
+   * The whole binding rather than its id, for the dispatcher: a user-authored
+   * binding's id is generated, and what `runAction` needs is the `action`, the `arg`
+   * and the `performable` flag riding beside it. `resolve` above answers through this,
+   * so the two cannot disagree about which binding a keystroke is.
+   *
+   * Sequences are deliberately not matched here. Their first chord is a question
+   * (`prefixFor`), and their second means something only while a prefix is pending
+   * (`resolveWithPrefix`) — a sequence answering a lone keystroke would be a sequence
+   * firing on half of itself.
+   */
+  resolveBinding(event: KeyboardEvent, context: KeyContext): KeyBinding | null {
+    const single = (c: Compiled) => c.chords.length === 1 && matchesChord(event, c.chords[0]!);
+    const scoped = this.compiled.find((c) => c.binding.when === context && single(c));
+    if (scoped) return scoped.binding;
+
+    const global = this.compiled.find((c) => c.binding.when === "global" && single(c));
+    return global?.binding ?? null;
+  }
+
+  /**
+   * The sequence prefix this event begins, or null when it begins none.
+   *
+   * Asked only after `resolveBinding` found nothing, and that order is a decision: a
+   * single-chord binding outranks a sequence sharing its chord, because the
+   * alternative holds every such keystroke hostage to a second key that may never
+   * come. The pair is reported by `conflicts()` rather than left to the order alone.
+   *
+   * The prefix comes back as it is written (`mod+k`), because it is about to become
+   * visible state: the status rail formats it for the eye, and `resolveWithPrefix`
+   * parses it back for the match.
+   */
+  prefixFor(event: KeyboardEvent, context: KeyContext): string | null {
+    const begins = (c: Compiled) => c.chords.length === 2 && matchesChord(event, c.chords[0]!);
+    const hit =
+      this.compiled.find((c) => c.binding.when === context && begins(c)) ??
+      this.compiled.find((c) => c.binding.when === "global" && begins(c));
+    return hit ? hit.binding.keys.trim().split(/\s+/)[0]! : null;
+  }
+
+  /**
+   * The binding a second keystroke completes, or null for a broken sequence.
+   *
+   * Null is an answer the caller acts on, not a failure: the keystroke reaches the
+   * program, which is the load-bearing invariant kept on the second key as much as the
+   * first. The prefix consumed one keystroke on the possibility of a sequence, and the
+   * possibility is now settled either way.
+   */
+  resolveWithPrefix(prefix: string, event: KeyboardEvent, context: KeyContext): KeyBinding | null {
+    const first = parseChord(prefix);
+    if (!first) return null;
+    const completes = (c: Compiled) =>
+      c.chords.length === 2 && sameChord(c.chords[0]!, first) && matchesChord(event, c.chords[1]!);
+    const hit =
+      this.compiled.find((c) => c.binding.when === context && completes(c)) ??
+      this.compiled.find((c) => c.binding.when === "global" && completes(c));
+    return hit?.binding ?? null;
   }
 
   /** Every binding, for the reference sheet and settings. */
@@ -1047,9 +1451,9 @@ export class Keymap {
     // In `global` the two halves are the same list, and concatenating would double it.
     if (context === "global") return scoped.map((c) => c.binding);
 
-    const taken = new Set(scoped.map((c) => chordIdentity(c.chord)));
+    const taken = new Set(scoped.map((c) => sequenceIdentity(c.chords)));
     const globals = this.compiled.filter(
-      (c) => c.binding.when === "global" && !taken.has(chordIdentity(c.chord)),
+      (c) => c.binding.when === "global" && !taken.has(sequenceIdentity(c.chords)),
     );
     return [...scoped, ...globals].map((c) => c.binding);
   }
@@ -1061,26 +1465,62 @@ export class Keymap {
   }
 
   /**
-   * Bindings that collide: the same chord in the same context.
+   * Bindings that collide, in two kinds.
    *
-   * Reported rather than silently resolved, because which one wins would
-   * otherwise depend on list order, which a user cannot see.
+   * `chord`: the same keys in the same context. Reported rather than silently
+   * resolved, because which one wins would otherwise depend on list order, which a
+   * user cannot see.
+   *
+   * `prefix`: a single-chord binding equal to a sequence's first chord, anywhere the
+   * two can meet — the same context, or either side global. The dispatcher answers
+   * lone chords before it considers prefixes (`prefixFor` says why), so the sequence
+   * can never start where both apply; unreported, that would be resolution order
+   * deciding in silence, which is the same defect the first kind is reported for. Two
+   * sequences sharing a prefix are not a conflict — that is what a prefix is for — and
+   * the same chord in two scopes that never meet is the shadowing mechanism, not a
+   * mistake.
    */
-  conflicts(): { keys: string; context: KeyContext; ids: string[] }[] {
+  conflicts(): { keys: string; context: KeyContext; ids: string[]; kind: "chord" | "prefix" }[] {
     const groups = new Map<string, KeyBinding[]>();
-    for (const { binding, chord } of this.compiled) {
-      const key = `${binding.when}::${chordIdentity(chord)}`;
+    for (const { binding, chords } of this.compiled) {
+      const key = `${binding.when}::${sequenceIdentity(chords)}`;
       const list = groups.get(key) ?? [];
       list.push(binding);
       groups.set(key, list);
     }
-    return [...groups.values()]
-      .filter((list) => list.length > 1)
-      .map((list) => ({
-        keys: list[0]!.keys,
-        context: list[0]!.when,
-        ids: list.map((b) => b.id),
-      }));
+    const out: { keys: string; context: KeyContext; ids: string[]; kind: "chord" | "prefix" }[] =
+      [...groups.values()]
+        .filter((list) => list.length > 1)
+        .map((list) => ({
+          keys: list[0]!.keys,
+          context: list[0]!.when,
+          ids: list.map((b) => b.id),
+          kind: "chord" as const,
+        }));
+
+    const singles = this.compiled.filter((c) => c.chords.length === 1);
+    const sequences = this.compiled.filter((c) => c.chords.length === 2);
+    for (const seq of sequences) {
+      for (const single of singles) {
+        const meet =
+          single.binding.when === seq.binding.when ||
+          single.binding.when === "global" ||
+          seq.binding.when === "global";
+        if (!meet || !sameChord(single.chords[0]!, seq.chords[0]!)) continue;
+        out.push({
+          // The sequence's keys, because the sequence is the half that dies: the row
+          // reporting this has to name the thing that will never fire.
+          keys: seq.binding.keys,
+          // The context the two actually meet in. With both global that is `global`;
+          // otherwise it is whichever side is scoped, which is where the collision is
+          // lived rather than where either row happens to be written.
+          context: seq.binding.when === "global" ? single.binding.when : seq.binding.when,
+          ids: [single.binding.id, seq.binding.id],
+          kind: "prefix",
+        });
+      }
+    }
+    return out;
   }
 }
 
@@ -1110,18 +1550,35 @@ let lastKeymap: { key: string; keymap: Keymap } | null = null;
  * not dropped by being ignored here — they stay in the stored overrides, and settings
  * asks `mergeBindings` for them directly — but a keymap has nothing to bind them to.
  */
-export function keymapFor(overrides: BindingOverrides): Keymap {
-  const key = JSON.stringify(overrides);
+export function keymapFor(overrides: BindingOverrides, custom: CustomBinding[] = []): Keymap {
+  const key = JSON.stringify([overrides, custom]);
   if (lastKeymap?.key === key) return lastKeymap.keymap;
 
-  const { bindings } = mergeBindings(overrides);
+  const { bindings } = mergeBindings(overrides, custom);
   const keymap = new Keymap(bindings);
   lastKeymap = { key, keymap };
   return keymap;
 }
 
-/** Render a chord for display: `mod+shift+p` becomes `⇧⌘P` on macOS. */
+/**
+ * Render a chord for display: `mod+shift+p` becomes `⇧⌘P` on macOS. A two-chord
+ * sequence is its chords formatted one at a time — `mod+k mod+b` is `⌘K ⌘B` — because
+ * that is how the sequence is pressed, and a joined `⌘K⌘B` reads as one impossible
+ * chord.
+ */
 export function formatChord(chord: string): string {
+  const trimmed = chord.trim();
+  if (/\s/.test(trimmed)) {
+    // Unparseable sequences pass through unchanged like unparseable chords, so a
+    // stored value this build cannot read is at least shown as itself.
+    return parseSequence(trimmed) === null
+      ? chord
+      : trimmed
+          .split(/\s+/)
+          .map((part) => formatChord(part))
+          .join(" ");
+  }
+
   const parsed = parseChord(chord);
   if (!parsed) return chord;
 

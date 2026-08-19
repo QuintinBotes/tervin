@@ -244,6 +244,30 @@ describe("A pane whose supervisor went away", () => {
     expect(pane?.backendId).toBe(BACKEND);
   });
 
+  it("withdraws_the_percentage_the_program_stated_before_the_connection_went", async () => {
+    await aRunningPane();
+    // The program's own OSC 9;4, delivered the way the host delivers it rather than
+    // written into the store: a percentage on a tab is the one part of this failure the
+    // user reads at a glance, and it is drawn from the pane record this event fills.
+    const progress = listeners.get("pane://progress");
+    if (!progress) throw new Error("the pane never subscribed to pane://progress");
+    progress({
+      paneId: BACKEND,
+      progress: { state: "percent", percent: 42 },
+    } satisfies api.PaneProgressEvent);
+    await waitFor(() => expect(useWorkspace.getState().panes[PANE]?.progress).toBeDefined());
+
+    await theSupervisorGoes();
+
+    // Gone, and it has to go here because nothing later can take it back: the st=0 the
+    // program would send lands in the outage, and the replay a reattach delivers is
+    // deliberately not scanned for progress. Left standing, a tab reading "42%" sits
+    // beside a pane reading "nothing above is updating" — a status about a process this
+    // window stopped seeing, which is the one claim this path may not make.
+    expect(useWorkspace.getState().panes[PANE]?.progress).toBeUndefined();
+    expect(document.body.textContent).toContain("nothing above is updating");
+  });
+
   it("stops_sending_what_is_typed_into_it_down_a_connection_that_has_ended", async () => {
     await aRunningPane();
     writeToPane(PANE, "before");

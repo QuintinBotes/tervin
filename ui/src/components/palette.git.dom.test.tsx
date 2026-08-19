@@ -184,6 +184,7 @@ function connections(hosts: api.SshHostInfo[] = SSH_HOSTS): api.Connections {
     multiplexers: [],
     serial: [],
     wsl: [],
+    tmux_control_mode: { level: "unknown" },
   };
 }
 

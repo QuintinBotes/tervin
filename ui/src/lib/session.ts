@@ -198,6 +198,8 @@ export interface SnapshotSource {
       remote?: boolean;
       backendId?: string;
       threadId: string | null;
+      /** Present on a tmux control-mode pane, which a snapshot never keeps. */
+      tmuxCc?: { connectionId: string };
     }
   >;
 }
@@ -218,8 +220,12 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       const pane = state.panes[id];
       // A pane hosting an agent Tervin launched is not restorable: the session is
       // gone, and reopening it as a bare shell would be a different thing wearing its
-      // title. Those Threads are on disk and reachable from History instead.
-      return pane && !pane.threadId;
+      // title. Those Threads are on disk and reachable from History instead. A tmux
+      // control-mode pane is excluded for the same shape of reason — its connection
+      // dies with this process while the session lives on under tmux, so the honest
+      // restore is the Connections row it can be attached from, not a local shell
+      // wearing its title.
+      return pane && !pane.threadId && !pane.tmuxCc;
     });
     if (ids.length === 0) continue;
 

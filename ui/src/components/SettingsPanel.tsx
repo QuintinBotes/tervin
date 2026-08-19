@@ -33,7 +33,7 @@ import { restoreClaim } from "../lib/session";
 // without the name — one table rather than two that can disagree about which runtime
 // sits on which rung.
 import { tierLabel, tierRung } from "../lib/threadstate";
-import { attachedRenderers } from "./TerminalPane";
+import { SCROLLBACK_SEARCH_LINES, attachedRenderers } from "./TerminalPane";
 import {
   forceRenderer,
   pinnedRenderer,
@@ -50,16 +50,22 @@ import {
   DEFAULT_BINDINGS,
   KEY_CONTEXTS,
   Keymap,
+  PARAMETERIZED_ACTIONS,
+  PERFORMABLE_ACTIONS,
   chordFromAccelerator,
   chordFromEvent,
+  customBindingLabel,
   formatChord,
   mergeBindings,
   parseChord,
+  parseSequence,
   refusedAsGlobalHotkey,
   reservedByTerminal,
   sameChord,
   toAccelerator,
   type BindingOverrides,
+  type CustomBinding,
+  type KeyContext,
 } from "../lib/keymap";
 
 type Section =
@@ -464,6 +470,34 @@ function ChromeChoice() {
     </Field>
   );
 }
+
+/**
+ * The least scrollback the slider offers.
+ *
+ * One verbose command — a test run, a package install — routinely prints hundreds of
+ * rows, and a buffer smaller than that has discarded the start of the very output
+ * somebody scrolled up to read. A thousand rows is about forty screenfuls at the
+ * default grid, which keeps "scroll up" an answer rather than a stub.
+ */
+export const SCROLLBACK_MIN = 1_000;
+
+/**
+ * The most scrollback the slider offers.
+ *
+ * The cost is renderer memory, per pane, for the pane's lifetime: xterm stores three
+ * 32-bit words per cell, so an 80-column row is just under a kilobyte and a pane that
+ * fills this ceiling holds on the order of ninety megabytes — multiplied by every open
+ * pane, and Find in terminal walks all of it. Output that matters past this scale is
+ * the Block index's job: it is on disk, the same query searches it, and it does not
+ * grow the window.
+ */
+export const SCROLLBACK_MAX = 100_000;
+
+/**
+ * The slider moves in whole thousands. Adjacent rows are indistinguishable in use at
+ * this scale, and a stop that is always a round number can be read off and remembered.
+ */
+export const SCROLLBACK_STEP = 1_000;
 
 function AppearanceSection() {
   const s = useWorkspace();
@@ -906,6 +940,28 @@ function AppearanceSection() {
         />
       </div>
 
+      {/* Spec 31.4. The field is older than the control: every pane already reads
+          `appearance.scrollback` when its terminal is built and again on every
+          appearance change, so this row is the missing way to set what was until now
+          only a stored default. It applies to every pane at once, live ones included —
+          xterm trims a live buffer the moment the option drops. The bounds carry their
+          reasoning at their declarations above. */}
+      <Field
+        label={`Scrollback · ${a.scrollback.toLocaleString()} lines`}
+        hint={`Rows each pane keeps past the top of the screen, held in memory for the pane's lifetime — the cost is per pane, and Find in terminal reads the whole buffer, so both grow with it. Search across panes reads the most recent ${SCROLLBACK_SEARCH_LINES.toLocaleString()} rows of each whatever this says; older output is what the Block index keeps, and the same query searches that too.`}
+      >
+        <input
+          type="range"
+          min={SCROLLBACK_MIN}
+          max={SCROLLBACK_MAX}
+          step={SCROLLBACK_STEP}
+          value={a.scrollback}
+          data-testid="scrollback-lines"
+          aria-label="Scrollback lines per pane"
+          onChange={(e) => s.setAppearance({ scrollback: Number(e.target.value) })}
+        />
+      </Field>
+
       <Field
         label="Ligatures in the interface"
         hint="Applies to Tervin's own monospaced text — Blocks, diffs, command lines in the Deck and the palette. It does not reach the terminal grid, which xterm draws one cell at a time with no ligature shaping; that stays unligated whatever this says."
@@ -1253,24 +1309,34 @@ function RendererField() {
 }
 
 /** The action that would collide with `keys`, or nothing. */
-function collidingWith(id: string, keys: string, overrides: BindingOverrides): string[] {
+function collidingWith(
+  id: string,
+  keys: string,
+  overrides: BindingOverrides,
+  custom: CustomBinding[],
+): string[] {
   const next: BindingOverrides = { ...overrides, [id]: keys };
   // The whole map audited, rather than a lookup written here. `Keymap.conflicts()`
   // already knows that a collision is per context and per *parsed* chord — that
-  // `mod+k` and `cmd+K` are one chord — and a second answer to that question would be
+  // `mod+k` and `cmd+K` are one chord, and that a lone chord equal to a sequence's
+  // first chord starves the sequence — and a second answer to that question would be
   // free to disagree with the one `resolve` actually uses.
   //
   // Built directly rather than through `keymapFor`, whose one-entry cache holds the
   // keymap the application is running on; a prospective set is not that.
-  const group = new Keymap(mergeBindings(next).bindings)
+  const groups = new Keymap(mergeBindings(next, custom).bindings)
     .conflicts()
-    .find((conflict) => conflict.ids.includes(id));
-  return group ? group.ids.filter((other) => other !== id) : [];
+    .filter((conflict) => conflict.ids.includes(id));
+  return [...new Set(groups.flatMap((group) => group.ids.filter((other) => other !== id)))];
 }
 
 /** An action's label, for a sentence about a binding the user did not go looking for. */
 function labelFor(id: string): string {
-  return DEFAULT_BINDINGS.find((b) => b.id === id)?.label ?? id;
+  const stock = DEFAULT_BINDINGS.find((b) => b.id === id)?.label;
+  if (stock) return stock;
+  // A rival can be user-authored now, and its generated id says nothing to anyone.
+  const custom = useWorkspace.getState().customKeybindings.find((b) => b.id === id);
+  return custom ? customBindingLabel(custom) : id;
 }
 
 /**
@@ -1368,7 +1434,11 @@ function GlobalHotkeyField() {
       if (accelerator === null) return;
 
       stop();
-      const shadowed = shadowedByGlobalHotkey(chord, useWorkspace.getState().keybindings);
+      const shadowed = shadowedByGlobalHotkey(
+        chord,
+        useWorkspace.getState().keybindings,
+        useWorkspace.getState().customKeybindings,
+      );
       void api
         .hotkeySet(accelerator)
         .then((next) => {
@@ -1507,13 +1577,20 @@ function GlobalHotkeyField() {
  * The comparison is still `keymap.ts`'s own, through `sameChord`, so this cannot decide
  * two chords are different when `resolve` would treat them as one.
  */
-function shadowedByGlobalHotkey(chord: string, overrides: BindingOverrides): string[] {
+function shadowedByGlobalHotkey(
+  chord: string,
+  overrides: BindingOverrides,
+  custom: CustomBinding[],
+): string[] {
   const parsed = parseChord(chord);
   if (!parsed) return [];
-  return mergeBindings(overrides)
+  return mergeBindings(overrides, custom)
     .bindings.filter((binding) => {
-      const bound = parseChord(binding.keys);
-      return bound !== null && sameChord(bound, parsed);
+      // The first chord is the one the operating system would swallow. For a sequence
+      // that is its prefix — and a sequence whose prefix never arrives is dead whole,
+      // so it belongs in this list as much as a plain chord does.
+      const bound = parseSequence(binding.keys);
+      return bound !== null && sameChord(bound[0]!, parsed);
     })
     .map((binding) => binding.id);
 }
@@ -1533,6 +1610,360 @@ interface PendingConflict {
   rivals: string[];
   /** `reservedByTerminal`'s warning, carried through so taking the chord still shows it. */
   warning: string | null;
+}
+
+/**
+ * What `recordingBinding` holds while the user-authored composer is recording. Not an
+ * action id, for the reason `HOTKEY_RECORDING` is not one: the row being recorded for
+ * does not exist yet. The same field, because `App`'s handler has one switch.
+ */
+const CUSTOM_RECORDING = "custom.keybinding";
+
+/**
+ * The stock actions a user-authored binding may dispatch. Filtered on `ACTION_STATUS`
+ * for the reason the hint bar filters on it: offering `search.next` here would store a
+ * binding to nothing and call it a control.
+ */
+const AUTHORABLE_STOCK = DEFAULT_BINDINGS.filter(
+  (binding) => ACTION_STATUS[binding.id]?.where === "window",
+);
+
+/**
+ * Bindings the user authors whole: an action — parameterized or stock — on a chord or
+ * a two-chord sequence, optionally falling through when nothing happened.
+ *
+ * Three decisions worth writing down.
+ *
+ * **The sequence recorder is explicit, not inferred.** A recorder that waited after
+ * the first chord to see whether a second was coming would be a silent timeout, and
+ * the stock rows commit on the first chord by contract — so whether one or two chords
+ * are recorded is a checkbox read before recording starts, and the pending first chord
+ * is printed while the second is awaited.
+ *
+ * **The first chord answers to `reservedByTerminal`; the second may be bare.** The
+ * first is consumed from the terminal like any binding's chord. The second is read
+ * only while the prefix is pending, so it takes nothing from anything — except bare
+ * Escape, which is the cancel here exactly as it is in the window handler, so a
+ * sequence ending in it could never fire and cannot be recorded.
+ *
+ * **A conflict refuses rather than offering to take.** The stock recorder's "Take it"
+ * unbinds the loser, a decision between two rows that both exist. Here the row does
+ * not exist yet, and both honest resolutions — pick other keys, or go rebind the
+ * rival — are a sentence away rather than a button.
+ */
+function CustomBindingsField() {
+  const s = useWorkspace();
+  const [action, setAction] = useState(PARAMETERIZED_ACTIONS[0]!.id);
+  const [arg, setArg] = useState("");
+  const [when, setWhen] = useState<KeyContext>("global");
+  const [twoChord, setTwoChord] = useState(false);
+  const [keys, setKeys] = useState<string | null>(null);
+  const [firstChord, setFirstChord] = useState<string | null>(null);
+  const [performable, setPerformable] = useState(false);
+  const [note, setNote] = useState<{ tone: "refused" | "taken"; text: string } | null>(null);
+
+  const recording = s.recordingBinding === CUSTOM_RECORDING;
+  const parameterized = PARAMETERIZED_ACTIONS.find((a) => a.id === action) ?? null;
+  const canFallThrough = PERFORMABLE_ACTIONS.has(action);
+
+  // The composer's own capture, mounted only while its recording is on — the same
+  // arrangement as the stock rows' recorder, `stopImmediatePropagation` included; the
+  // argument lives on that capture and holds unchanged here.
+  useEffect(() => {
+    if (!recording) return;
+    const stop = () => useWorkspace.getState().setRecordingBinding(null);
+
+    const capture = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+
+      const chord = chordFromEvent(event);
+      // A modifier held on its own is the start of a chord and not one yet.
+      if (chord === null) return;
+      // Bare Escape leaves, whichever half was being recorded.
+      if (chord === "escape") {
+        setFirstChord(null);
+        stop();
+        return;
+      }
+      const parsed = parseChord(chord);
+      // `chordFromEvent` writes chords `parseChord` reads, so this does not happen;
+      // waiting for another key is the harmless answer if it ever does.
+      if (!parsed) return;
+
+      if (firstChord === null) {
+        const reserved = reservedByTerminal(parsed, when);
+        if (reserved && "refused" in reserved) {
+          setNote({ tone: "refused", text: reserved.refused });
+          stop();
+          return;
+        }
+        setNote(reserved ? { tone: "taken", text: reserved.warning } : null);
+        if (!twoChord) {
+          setKeys(chord);
+          stop();
+          return;
+        }
+        setFirstChord(chord);
+        return;
+      }
+
+      setKeys(`${firstChord} ${chord}`);
+      setFirstChord(null);
+      stop();
+    };
+
+    window.addEventListener("keydown", capture, { capture: true });
+    return () => window.removeEventListener("keydown", capture, { capture: true });
+  }, [recording, twoChord, firstChord, when]);
+
+  const add = () => {
+    const store = useWorkspace.getState();
+    if (parameterized) {
+      const refusedArg = parameterized.refuseArg(arg);
+      if (refusedArg) {
+        setNote({ tone: "refused", text: refusedArg });
+        return;
+      }
+    }
+    if (keys === null) {
+      setNote({
+        tone: "refused",
+        text: "Record a chord or a sequence first — the binding has nothing to fire on.",
+      });
+      return;
+    }
+    // Re-judged with the scope as it stands now: the chord was judged when it was
+    // recorded, and the scope select may have moved since.
+    const first = parseSequence(keys)?.[0];
+    const reserved = first ? reservedByTerminal(first, when) : null;
+    if (reserved && "refused" in reserved) {
+      setNote({ tone: "refused", text: reserved.refused });
+      setKeys(null);
+      return;
+    }
+
+    const candidate: CustomBinding = {
+      id: crypto.randomUUID(),
+      action,
+      keys,
+      when,
+      ...(parameterized ? { arg: arg.trim() } : {}),
+      ...(performable && canFallThrough ? { performable: true } : {}),
+    };
+    // The same audit the stock recorder runs, including the prefix kind: a lone chord
+    // that equals a sequence's first chord starves the sequence, whichever of the two
+    // this row is.
+    const conflicts = new Keymap(
+      mergeBindings(store.keybindings, [...store.customKeybindings, candidate]).bindings,
+    )
+      .conflicts()
+      .filter((group) => group.ids.includes(candidate.id));
+    if (conflicts.length > 0) {
+      const rivals = [
+        ...new Set(conflicts.flatMap((g) => g.ids.filter((other) => other !== candidate.id))),
+      ].map(labelFor);
+      const prefixKind = conflicts.some((g) => g.kind === "prefix");
+      setNote({
+        tone: "refused",
+        text: prefixKind
+          ? `${formatChord(keys)} collides with ${rivals.join(" and ")}: a lone chord answers ` +
+            `before a sequence starting with the same chord can begin, so one of the two ` +
+            `would never fire. Nothing was stored — record different keys, or rebind the ` +
+            `other action first.`
+          : `${formatChord(keys)} is already ${rivals.join(" and ")}. Two bindings on the ` +
+            `same keys in one scope resolve by list order, which is not something you can ` +
+            `see, so nothing was stored. Record different keys, or rebind that action first.`,
+      });
+      return;
+    }
+
+    store.addCustomKeybinding(candidate);
+    setKeys(null);
+    setArg("");
+    setPerformable(false);
+    setNote(null);
+  };
+
+  return (
+    <Field
+      label="Your bindings"
+      hint="Bindings you author whole: an action on a chord or a two-chord sequence. A sequence's first chord is held and shown on the status rail until the second arrives; Escape lets go of it, and a second key that completes nothing goes to the program. Fall-through is offered only for actions that can answer whether anything happened."
+    >
+      <div className="field-list">
+        {s.customKeybindings.map((binding) => (
+          <div
+            key={binding.id}
+            className="row"
+            data-testid={`keybinding-custom-${binding.id}`}
+            style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "flex-start" }}
+          >
+            <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
+              <div className="row" style={{ gap: "var(--sp-2)" }}>
+                <span style={{ width: ACTION_COLUMN, flex: "none" }}>
+                  {customBindingLabel(binding)}
+                </span>
+                <kbd data-testid={`keybinding-custom-chord-${binding.id}`}>
+                  {formatChord(binding.keys)}
+                </kbd>
+                <span className="meta">
+                  {KEY_CONTEXTS.find(([id]) => id === binding.when)?.[1] ?? binding.when}
+                </span>
+              </div>
+              {binding.performable && (
+                <div className="meta">
+                  Falls through to the program when there is nothing for it to do.
+                </div>
+              )}
+              {ACTION_STATUS[binding.action]?.where !== "window" && (
+                <div className="meta tone-amber" style={{ textWrap: "pretty" }}>
+                  {binding.action} is not an action this build dispatches, so these keys do
+                  nothing. Removing the row changes only what is stored.
+                </div>
+              )}
+            </div>
+            <button
+              className="btn"
+              data-testid={`keybinding-custom-remove-${binding.id}`}
+              onClick={() => useWorkspace.getState().removeCustomKeybinding(binding.id)}
+            >
+              Remove
+            </button>
+          </div>
+        ))}
+
+        <div
+          className="col"
+          data-testid="keybinding-custom-composer"
+          style={{ padding: "var(--sp-2)", gap: "var(--sp-2)" }}
+        >
+          <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
+            <select
+              data-testid="keybinding-custom-action"
+              aria-label="Action"
+              value={action}
+              onChange={(e) => {
+                setAction(e.target.value);
+                // The flag belongs to the action that was showing when it was ticked;
+                // carrying it to one that cannot answer it would store a decoration.
+                setPerformable(false);
+                setNote(null);
+              }}
+            >
+              {PARAMETERIZED_ACTIONS.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.name}
+                </option>
+              ))}
+              {AUTHORABLE_STOCK.map((binding) => (
+                <option key={binding.id} value={binding.id}>
+                  {binding.label}
+                </option>
+              ))}
+            </select>
+            {parameterized && (
+              <input
+                data-testid="keybinding-custom-arg"
+                aria-label="Argument"
+                value={arg}
+                onChange={(e) => setArg(e.target.value)}
+                spellCheck={false}
+                style={{ width: "8ch" }}
+              />
+            )}
+            <select
+              data-testid="keybinding-custom-when"
+              aria-label="Scope"
+              value={when}
+              onChange={(e) => {
+                setWhen(e.target.value as KeyContext);
+                setNote(null);
+              }}
+            >
+              {KEY_CONTEXTS.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+          {parameterized && <div className="meta">{parameterized.argHint}</div>}
+
+          <div className="row" style={{ gap: "var(--sp-3)", flexWrap: "wrap", alignItems: "center" }}>
+            <label className="row" style={{ gap: "var(--sp-1)", alignItems: "center" }}>
+              <input
+                type="checkbox"
+                data-testid="keybinding-custom-two"
+                checked={twoChord}
+                onChange={(e) => {
+                  setTwoChord(e.target.checked);
+                  // Recorded keys are one shape or the other; a chord kept across the
+                  // switch would be stored as the sequence it is not.
+                  setKeys(null);
+                  setFirstChord(null);
+                }}
+              />
+              Two-chord sequence
+            </label>
+            {canFallThrough && (
+              <label className="row" style={{ gap: "var(--sp-1)", alignItems: "center" }}>
+                <input
+                  type="checkbox"
+                  data-testid="keybinding-custom-performable"
+                  checked={performable}
+                  onChange={(e) => setPerformable(e.target.checked)}
+                />
+                Fall through when there is nothing to do
+              </label>
+            )}
+            <button
+              className="btn"
+              data-testid="keybinding-custom-record"
+              onClick={() => {
+                const store = useWorkspace.getState();
+                if (recording) {
+                  setFirstChord(null);
+                  store.setRecordingBinding(null);
+                  return;
+                }
+                setNote(null);
+                setKeys(null);
+                setFirstChord(null);
+                store.setRecordingBinding(CUSTOM_RECORDING);
+              }}
+            >
+              {recording ? "Cancel" : twoChord ? "Record sequence" : "Record chord"}
+            </button>
+            {keys !== null && <kbd data-testid="keybinding-custom-keys">{formatChord(keys)}</kbd>}
+            <button className="btn btn-primary" data-testid="keybinding-custom-add" onClick={add}>
+              Add binding
+            </button>
+          </div>
+
+          {recording && (
+            <div className="meta" data-testid="keybinding-custom-recording">
+              {firstChord === null
+                ? twoChord
+                  ? "Press the first chord of the sequence. Escape cancels."
+                  : "Press the chord. Escape cancels."
+                : `${formatChord(firstChord)} pending — press the second chord. It may be a ` +
+                  `bare key, which is read only while the first is held. Escape cancels.`}
+            </div>
+          )}
+
+          {note && (
+            <div
+              className={`meta ${note.tone === "refused" ? "tone-red" : "tone-amber"}`}
+              data-testid="keybinding-custom-note"
+              style={{ textWrap: "pretty" }}
+            >
+              {note.text}
+            </div>
+          )}
+        </div>
+      </div>
+    </Field>
+  );
 }
 
 /**
@@ -1596,10 +2027,11 @@ function KeysSection() {
     const binding = DEFAULT_BINDINGS.find((b) => b.id === recording);
     // A recording with nothing listening for it is a workspace with no keyboard, so an
     // id nothing answers ends the recording rather than leaving it open. The global
-    // hotkey field shares this field — `App`'s handler has one switch and both recorders
-    // need it off — and answers its own value, so that one is left alone here.
+    // hotkey field and the user-authored composer share this field — `App`'s handler
+    // has one switch and all three recorders need it off — and each answers its own
+    // value, so those two are left alone here.
     if (!binding) {
-      if (recording !== HOTKEY_RECORDING) stop();
+      if (recording !== HOTKEY_RECORDING && recording !== CUSTOM_RECORDING) stop();
       return;
     }
 
@@ -1639,7 +2071,12 @@ function KeysSection() {
       }
       const warning = reserved?.warning ?? null;
 
-      const rivals = collidingWith(binding.id, chord, useWorkspace.getState().keybindings);
+      const rivals = collidingWith(
+        binding.id,
+        chord,
+        useWorkspace.getState().keybindings,
+        useWorkspace.getState().customKeybindings,
+      );
       if (rivals.length > 0) {
         setNote(null);
         setPending({ id: binding.id, keys: chord, rivals, warning });
@@ -1829,6 +2266,8 @@ function KeysSection() {
           </div>
         </Field>
       ))}
+
+      <CustomBindingsField />
 
       {orphans.length > 0 && (
         <Field

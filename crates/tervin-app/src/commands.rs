@@ -183,6 +183,16 @@
 //!   the path would be — see [`read_theme_file`]. Its sibling [`theme_export`] takes no
 //!   path at all: the directory is Tervin's own and the file name is the theme's id,
 //!   which must be a file name before anything is written.
+//! - [`theme_import_terminal`] — the same dialog and the same bound one format over:
+//!   the file is read by `session_manager::palette::read_terminal_file`, which is
+//!   size-capped and answers with sixteen `#rrggbb` strings or a refusal sentence.
+//!   No byte of the file itself ever crosses back.
+//! - [`theme_image`] — the image the user chose for palette generation, read whole and
+//!   returned whole, which is why this one carries its own bounds where the two above
+//!   lean on a parse: the extension has to be one the webview can decode and the size
+//!   is capped at `MAX_THEME_IMAGE`. The webview it returns to could not read the
+//!   path itself — that is the point of the command — and what it does with the bytes
+//!   is draw them on a canvas it already owns.
 //! - [`workflow_export`] and [`notebook_export`] — `destination` is where the user chose
 //!   to put a file in the save dialog, which is anywhere they keep files; an export that
 //!   could only write inside the project is not an export. Unlike [`theme_import`] this
@@ -223,7 +233,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
-use terminal_core::{PtyConfig, PtyEvent};
+use terminal_core::{PtyConfig, PtyEvent, ShellSignal};
 use tervin_core::{BlockId, PaneId, SessionId, ThreadId, Timestamp};
 
 /// Errors crossing the IPC boundary, rendered as a plain message for the UI.
@@ -478,6 +488,28 @@ fn pane_sink(
             // Colour-scheme handling before the Block engine, because it is not a Block
             // concern: it is the terminal answering a question the program asked.
             answer_color_scheme(&state, &chunk);
+
+            // A program stating its own progress, OSC 9;4. Read off the chunk here
+            // rather than routed through the Block engine, because the alternate
+            // screen pauses Block capture and a TUI installer at 42% is exactly who
+            // sends these. Live-only by position — replayed bytes returned above — so
+            // a number from a run that already ended is never re-announced. Only the
+            // last state in the chunk travels: the earlier ones were superseded
+            // within the same flush, and this is current state, not history. JSON is
+            // fine here — this is a parsed signal, not terminal bytes.
+            let last_progress = chunk.signals.iter().rev().find_map(|s| match &s.signal {
+                ShellSignal::Progress { progress } => Some(progress),
+                _ => None,
+            });
+            if let Some(progress) = last_progress {
+                let _ = app.emit(
+                    "pane://progress",
+                    serde_json::json!({
+                        "paneId": chunk.pane_id.as_str(),
+                        "progress": progress,
+                    }),
+                );
+            }
 
             // `133;B` is deliberately *not* announced here. It says the shell has drawn
             // a prompt and is reading, and what the UI wants from it is a column — which
@@ -1561,12 +1593,14 @@ fn integration_payload_with(
 
 /// Send user input to a pane.
 ///
-/// Deliberately synchronous: this is on the keystroke path.
+/// Deliberately synchronous: this is on the keystroke path. Routed through
+/// [`AppState::pane_write`], the single door that asks the tmux control-mode host
+/// before the PTY registry — which is why a control-mode pane needed no write path
+/// of its own in the UI.
 #[tauri::command]
 pub fn pty_write(state: State<'_, Arc<AppState>>, pane_id: String, data: Vec<u8>) -> Result<()> {
     state
-        .terminals
-        .write(&PaneId::from_external(pane_id), &data)
+        .pane_write(&PaneId::from_external(pane_id), &data)
         .map_err(|e| CommandError::new("pty_write", e))
 }
 
@@ -1578,8 +1612,7 @@ pub fn pty_resize(
     rows: u16,
 ) -> Result<()> {
     state
-        .terminals
-        .resize(&PaneId::from_external(pane_id), cols, rows)
+        .pane_resize(&PaneId::from_external(pane_id), cols, rows)
         .map_err(|e| CommandError::new("pty_resize", e))
 }
 
@@ -1588,9 +1621,84 @@ pub fn pty_close(state: State<'_, Arc<AppState>>, pane_id: String) -> Result<()>
     let id = PaneId::from_external(pane_id);
     state.panes.write().remove(&id);
     state
-        .terminals
-        .close(&id)
+        .pane_close(&id)
         .map_err(|e| CommandError::new("pty_close", e))
+}
+
+// ============================================================ tmux control mode
+
+/// Attach to a tmux session in control mode: a tab per window, a split per pane.
+///
+/// Returns the whole mapping in one payload so the UI builds the layout from a
+/// single consistent read. On the blocking pool because an attach is a round trip
+/// to the tmux server, with a ten-second ceiling behind it.
+#[tauri::command]
+pub async fn tmux_cc_attach(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    session: String,
+    cols: u16,
+    rows: u16,
+) -> Result<crate::tmux_cc::AttachedSession> {
+    let state = state.inner().clone();
+    blocking(move || {
+        // Everything the tmux side does on its own — a window renamed, a window
+        // closed, the stream ending — crosses to the window as one event whose
+        // payload names its kind. JSON is fine here: these are parsed protocol
+        // facts, never terminal bytes, which travel on the per-pane channel.
+        let events: crate::tmux_cc::CcEventSink = Arc::new(move |event| {
+            let _ = app.emit("tmuxcc://event", &event);
+        });
+        state
+            .tmux_cc
+            .attach(&session, cols, rows, events)
+            .map_err(|e| CommandError::new("tmux_cc_attach", e))
+    })
+    .await
+}
+
+/// Bind where one control-mode pane's bytes go.
+///
+/// The first thing the channel receives is the pane's current screen (a
+/// `capture-pane` taken on the stream, so nothing between it and the live output is
+/// lost or doubled), then the live bytes. Raw on the channel, exactly as
+/// `pty_spawn`'s output is: terminal bytes never become JSON.
+#[tauri::command]
+pub async fn tmux_cc_open_pane(
+    state: State<'_, Arc<AppState>>,
+    pane_id: String,
+    on_output: Channel<InvokeResponseBody>,
+) -> Result<()> {
+    let state = state.inner().clone();
+    blocking(move || {
+        let sink: crate::tmux_cc::ByteSink = Arc::new(move |bytes: &[u8]| {
+            let _ = on_output.send(InvokeResponseBody::Raw(bytes.to_vec()));
+        });
+        match state.tmux_cc.open_pane(&pane_id, sink) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(CommandError::new(
+                "tmux_cc_open_pane",
+                "this pane is not part of a live control-mode connection",
+            )),
+            Err(e) => Err(CommandError::new("tmux_cc_open_pane", e)),
+        }
+    })
+    .await
+}
+
+/// Detach one control-mode connection. The session and everything in it keeps
+/// running under the tmux server; the panes hear about it through the `ended`
+/// event, which follows on the stream itself.
+#[tauri::command]
+pub async fn tmux_cc_detach(state: State<'_, Arc<AppState>>, connection_id: String) -> Result<()> {
+    let state = state.inner().clone();
+    blocking(move || {
+        state
+            .tmux_cc
+            .detach(&connection_id)
+            .map_err(|e| CommandError::new("tmux_cc_detach", e))
+    })
+    .await
 }
 
 // ============================================================ blocks
@@ -8494,6 +8602,122 @@ pub async fn theme_import(path: String) -> Result<String> {
     blocking(move || read_theme_file(Path::new(&path))).await
 }
 
+/// Read the sixteen ANSI colours out of a `.terminal` file exported from Terminal.app.
+///
+/// The whole read is `session_manager`'s: the same size cap and the same colour-space
+/// rules the onboarding palette survey lives by, so the theme editor and the survey
+/// cannot come to read the same file differently. A refusal comes back as data rather
+/// than as a command error, because it is an answer the editor shows — "this palette is
+/// in Generic RGB" is something the user acts on, not a failure of the command.
+#[tauri::command]
+pub async fn theme_import_terminal(path: String) -> Result<session_manager::PaletteImport> {
+    blocking(move || {
+        Ok(session_manager::palette::read_terminal_file(Path::new(
+            &path,
+        )))
+    })
+    .await
+}
+
+/// The most of an image the palette generator will read.
+///
+/// 24 MiB, because the biggest thing anyone reasonably points this at is a photograph
+/// straight off a modern phone — a 48-megapixel HEIC re-saved as JPEG sits well under
+/// 20 — and the bytes cross the IPC boundary base64-encoded, so the cap is also a bound
+/// on a ~32 MiB message. A file over it is far more likely to be a video or a RAW than
+/// a picture somebody wants a colour scheme from, and the refusal says so.
+const MAX_THEME_IMAGE: u64 = 24 << 20;
+
+/// What the palette generator gets back: the image, ready to become a data URL.
+#[derive(Debug, Serialize)]
+pub struct ThemeImage {
+    /// The MIME type the extension declared, for the data URL.
+    pub mime: String,
+    /// The file, base64-encoded.
+    pub base64: String,
+}
+
+/// The body of [`theme_image`], reachable by a test the way [`read_theme_file`] is:
+/// the bounds are the whole of the security argument, and a bound only a
+/// `#[tauri::command]` could reach is one no test can drive.
+fn read_theme_image(path: &Path) -> Result<ThemeImage> {
+    // The formats a WKWebView decodes natively. HEIC is deliberately absent even
+    // though macOS could: WebKit's support for it is per-version, and a button that
+    // works on one machine and silently fails on another is the control DESIGN.md
+    // rejects — the refusal names the formats instead.
+    let mime = match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("bmp") => "image/bmp",
+        _ => {
+            return Err(CommandError::new(
+                "not_an_image",
+                format!(
+                    "{} is not an image Tervin can read for a palette. It reads \
+                     .png, .jpg, .jpeg, .gif, .webp and .bmp.",
+                    path.display()
+                ),
+            ))
+        }
+    };
+    let metadata = std::fs::metadata(path).map_err(|e| {
+        CommandError::new(
+            "no_such_path",
+            format!("{} cannot be read: {e}", path.display()),
+        )
+    })?;
+    if !metadata.is_file() {
+        return Err(CommandError::new(
+            "not_an_image",
+            format!("{} is not a file.", path.display()),
+        ));
+    }
+    if metadata.len() > MAX_THEME_IMAGE {
+        return Err(CommandError::new(
+            "not_an_image",
+            format!(
+                "{} is {} bytes, which is larger than the {} MiB Tervin will read \
+                 for a palette. A photograph fits; this is probably not one.",
+                path.display(),
+                metadata.len(),
+                MAX_THEME_IMAGE >> 20
+            ),
+        ));
+    }
+    let bytes = std::fs::read(path).map_err(|e| {
+        CommandError::new(
+            "not_an_image",
+            format!("{} could not be read: {e}", path.display()),
+        )
+    })?;
+    use base64::Engine as _;
+    Ok(ThemeImage {
+        mime: mime.to_string(),
+        base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+    })
+}
+
+/// Read an image the user chose, for palette generation.
+///
+/// The webview cannot read a path itself, which is the point of the boundary — so the
+/// bytes cross it once, whole, and the webview decodes them on a canvas it already
+/// owns. The bound is the extension table and [`MAX_THEME_IMAGE`]: unlike
+/// [`theme_import`] there is no parse on this side to narrow what comes back, because
+/// the only decoder for a JPEG here is the webview's, so the honest statement is that
+/// this returns the file the user picked when its name and size say "image" and
+/// refuses it otherwise.
+#[tauri::command]
+pub async fn theme_image(path: String) -> Result<ThemeImage> {
+    blocking(move || read_theme_image(Path::new(&path))).await
+}
+
 // ======================================================== universal search
 //
 // One query, every store Tervin keeps, each answer labelled by where it came from.
@@ -11859,6 +12083,39 @@ mod tests {
             "the refusal should say what the limit is: {}",
             error.message
         );
+    }
+
+    #[test]
+    fn an_image_for_palette_generation_is_bounded_by_extension_and_size() {
+        let dir = tempfile::TempDir::new().unwrap();
+
+        // Not an image by its own name: refused with the format list, and no byte of
+        // the file crosses back — pointed at a secret, this must answer with the path
+        // and never the contents.
+        let secret = scratch(&dir).join("id_ed25519");
+        std::fs::write(&secret, "PRIVATE KEY MATERIAL").unwrap();
+        let error = read_theme_image(&secret).expect_err("a non-image was returned");
+        assert_eq!(error.code, "not_an_image", "{}", error.message);
+        assert!(error.message.contains(".png"), "{}", error.message);
+        assert!(!error.message.contains("PRIVATE"), "{}", error.message);
+
+        // One byte over the cap: the size decides, not the contents.
+        let huge = scratch(&dir).join("huge.png");
+        let file = std::fs::File::create(&huge).unwrap();
+        file.set_len(MAX_THEME_IMAGE + 1).unwrap();
+        drop(file);
+        let error = read_theme_image(&huge).expect_err("an oversized file was read");
+        assert_eq!(error.code, "not_an_image", "{}", error.message);
+        assert!(error.message.contains("MiB"), "{}", error.message);
+
+        // A small file with an image's name comes back whole, base64-encoded, with the
+        // MIME its extension declared — the webview's decoder is what says whether it
+        // really is one, and these bytes deliberately are not.
+        let small = scratch(&dir).join("photo.jpeg");
+        std::fs::write(&small, [0xff, 0xd8, 0xff]).unwrap();
+        let image = read_theme_image(&small).expect("a small image was refused");
+        assert_eq!(image.mime, "image/jpeg");
+        assert_eq!(image.base64, "/9j/");
     }
 
     #[test]

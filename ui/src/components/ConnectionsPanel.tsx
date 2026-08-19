@@ -39,6 +39,7 @@ import * as api from "../lib/api";
 import { fromWorkspace, unavailableProfiles, type LaunchConfiguration } from "../lib/layouts";
 import type { SavedPane } from "../lib/session";
 import { describeError, useWorkspace } from "../lib/store";
+import { paneGrid } from "./TerminalPane";
 import { Shortcut } from "./Shortcut";
 
 /** A connection being named, before it is saved. */
@@ -163,6 +164,31 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
     const before = paneCount();
     try {
       await s.openConnection(kind, title);
+    } finally {
+      setBusy(false);
+    }
+    revealPane(before);
+  }
+
+  /**
+   * Attach a tmux session in control mode: a tab per window, a split per pane.
+   *
+   * The size stated to tmux is the active pane's real grid when one exists — the
+   * closest measurement this window has of what it is about to draw into. 80×24 is
+   * the fallback because it is tmux's own sizing when no client states anything, so
+   * a window with no pane yet changes nothing rather than inventing a size.
+   */
+  async function attachAsTabs(session: string) {
+    setBusy(true);
+    const before = paneCount();
+    try {
+      const state = useWorkspace.getState();
+      const activePane = state.tabs.find((t) => t.id === state.activeTabId)?.activePaneId;
+      const grid = (activePane && paneGrid(activePane)) || { cols: 80, rows: 24 };
+      const attached = await api.tmuxCcAttach(session, grid.cols, grid.rows);
+      s.attachTmuxAsTabs(attached);
+    } catch (e) {
+      s.pushNotice(describeError(e));
     } finally {
       setBusy(false);
     }
@@ -437,40 +463,105 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         )}
       </Group>
 
-      {c.multiplexers.length > 0 && (
+      {/* The group is drawn for a session to attach to, and also for a reason there is
+          none. `unsupported` is the answer where tmux did not resolve — and the same
+          resolution decides whether `list-sessions` was ever run, so that answer always
+          arrives with an empty tmux list. Gating the group on the list alone is what
+          made the sentence below unreachable: the machine it was written for is exactly
+          the machine with no rows to hang it on. */}
+      {(c.multiplexers.length > 0 || c.tmux_control_mode?.level === "unsupported") && (
         <Group
           label="tmux and zellij"
           hint="Existing sessions. Attaching reuses the session rather than starting a new one."
         >
-          {c.multiplexers.map((session) => (
-            <Row
-              key={`${session.program}:${session.name}`}
-              title={session.name}
-              detail={`${session.program}${session.detail ? ` · ${session.detail}` : ""}`}
-              trailing={session.attached ? <span className="chip chip-teal">attached</span> : undefined}
-              preview={preview[`mux:${session.program}:${session.name}`]}
-              onHover={() =>
-                void showPreview(`mux:${session.program}:${session.name}`, {
-                  kind: "multiplexer",
-                  program: session.program,
-                  session: session.name,
-                })
-              }
-              onOpen={() =>
-                void open(
-                  { kind: "multiplexer", program: session.program, session: session.name },
-                  session.name,
-                )
-              }
-              onName={() =>
-                void startNaming(
-                  { kind: "multiplexer", program: session.program, session: session.name },
-                  session.name,
-                )
-              }
-              disabled={busy}
-            />
-          ))}
+          {/* The scope of "Attach as tabs", in the backend's own words and shown in
+              full: the note is what the tests exercised, and summarising it into a
+              promise is exactly what the honesty rule forbids. */}
+          {c.tmux_control_mode?.level === "partial" && (
+            <div className="meta" data-testid="tmux-cc-note" style={{ padding: "var(--sp-2) var(--sp-6)", textWrap: "pretty" }}>
+              {c.tmux_control_mode.note}
+            </div>
+          )}
+          {/* And the other half of the same sentence: why there is no button, and — on
+              the machine whose login shell would not answer — why the list above it may
+              be short. Not conditioned on a tmux row, because there can never be one
+              here; conditioning it on that is how a stated absence became a silent one
+              for every user who has this state. */}
+          {c.tmux_control_mode?.level === "unsupported" && (
+            <div className="meta" data-testid="tmux-cc-note" style={{ padding: "var(--sp-2) var(--sp-6)", textWrap: "pretty" }}>
+              {c.tmux_control_mode.reason}
+            </div>
+          )}
+          {c.multiplexers.map((session) => {
+            const live = Object.entries(s.tmuxConnections).find(
+              ([, held]) => held.session === session.name,
+            );
+            return (
+              <Row
+                key={`${session.program}:${session.name}`}
+                title={session.name}
+                detail={`${session.program}${session.detail ? ` · ${session.detail}` : ""}`}
+                trailing={
+                  <>
+                    {session.attached ? <span className="chip chip-teal">attached</span> : undefined}
+                    {session.program === "tmux" &&
+                      c.tmux_control_mode?.level === "partial" &&
+                      !live && (
+                        <button
+                          className="btn btn-xs btn-ghost"
+                          data-testid={`tmux-cc-attach-${session.name}`}
+                          title="Attach in control mode: a tab per tmux window, a split per pane. The note above says what that covers."
+                          onClick={(e) => {
+                            // The row itself opens the session as one pane; this is
+                            // a different action on the same row and must not do both.
+                            e.stopPropagation();
+                            void attachAsTabs(session.name);
+                          }}
+                        >
+                          Attach as tabs
+                        </button>
+                      )}
+                    {session.program === "tmux" && live && (
+                      <button
+                        className="btn btn-xs btn-ghost"
+                        data-testid={`tmux-cc-detach-${session.name}`}
+                        title="Detach this window's control-mode connection. The session and everything in it keeps running under tmux."
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void api
+                            .tmuxCcDetach(live[0])
+                            .catch((err) => s.pushNotice(describeError(err)));
+                        }}
+                      >
+                        Detach
+                      </button>
+                    )}
+                  </>
+                }
+                preview={preview[`mux:${session.program}:${session.name}`]}
+                onHover={() =>
+                  void showPreview(`mux:${session.program}:${session.name}`, {
+                    kind: "multiplexer",
+                    program: session.program,
+                    session: session.name,
+                  })
+                }
+                onOpen={() =>
+                  void open(
+                    { kind: "multiplexer", program: session.program, session: session.name },
+                    session.name,
+                  )
+                }
+                onName={() =>
+                  void startNaming(
+                    { kind: "multiplexer", program: session.program, session: session.name },
+                    session.name,
+                  )
+                }
+                disabled={busy}
+              />
+            );
+          })}
         </Group>
       )}
 
