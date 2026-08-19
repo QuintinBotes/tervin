@@ -33,10 +33,28 @@ existing data-driven keymap — this extends the table format, not the dispatch 
 the bound reasoned in a comment as the style rules require. *Exit:* the control
 round-trips and the pane consumes the change.
 
-### 31.5 — Unicode input picker and `.terminal` profile import
-The two remaining installable minor items with no refusal. `.terminal` import joins the
-existing palette-import machinery in `session-manager`. *Exit:* a real `.terminal` file
-from this machine's Terminal.app imports; the picker inserts at the cursor.
+### 31.5 — Unicode input picker, `.terminal` import, theme generation
+The remaining installable minor items with no refusal. `.terminal` import joins the
+existing palette-import machinery in `session-manager`; theme generation derives a
+`TerminalPalette` from a chosen image the way Warp does, subject to the contrast rules
+the design doc pins (the well stays chrome-owned and darkest). *Exit:* a real
+`.terminal` file from this machine's Terminal.app imports; the picker inserts at the
+cursor; a generated palette passes the same contrast checks the shipped ones do.
+
+### 31.6 — The other two keybinding items, established before built
+The review's gap 9 names five items; 31.3 covers three. The remaining two first need
+facts: **keyboard selection** may already exist as vi-mode scrollback
+(`TerminalPane.tsx`, spec 08 "scrollback you can move a cursor over") — establish what
+Ghostty has that it lacks before building anything; **bind-to-bytes** (a chord emitting
+a byte sequence) extends the same table 31.3 extends. *Exit:* either each ships with a
+test, or the capability/docs state precisely what exists and what does not.
+
+### Not in this spec, with reasons
+Telnet and portable mode are excluded: telnet is legacy surface the SSH stack does not
+share, and portable mode contradicts how a macOS `.app` resolves its own support
+directory. If either matters to a real user it becomes its own spec with that user's
+case in it. The review's gap 14 (an embeddable engine) and gap 5 (platform reach) are
+owner decisions, recorded in the roadmap rather than smuggled into a slice.
 
 ## Verification
 ```sh
