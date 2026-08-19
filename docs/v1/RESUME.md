@@ -55,8 +55,10 @@ history rather than status — `ORDER.json` and `HANDOFF.md` say what has run si
 
 **Read [`../HANDOFF.md`](../HANDOFF.md) before this section**, because it is the document
 that is kept current and this one is not. The roadmap's tail is
-`specs/28-thread-truth.md` and `specs/29-explorer-and-notifications.md` — both added
-long after the rest, from the owner running the built app rather than from the original
+the gap-closing programme written from `research/competitive-review.md` §3 —
+`specs/30-reach.md`, `specs/31-power-terminal.md` and `specs/32-automation.md` — which
+followed `specs/28-thread-truth.md` and `specs/29-explorer-and-notifications.md`, the
+two the owner's first real session produced. None of the tail came from the original
 plan, which is why their numbers sit past everything else in
 [`ORDER.json`](ORDER.json). Whether they have run is a question `HANDOFF.md` answers and
 this file deliberately does not. `docs/v1/` stays in the repository either way — a

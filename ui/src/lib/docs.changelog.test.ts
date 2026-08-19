@@ -128,6 +128,20 @@ const SPECS_IN_THE_CHANGELOG: Record<string, RegExp | string> = {
     "explorer nobody can open and notification rows that still say Partly, which is " +
     "the one thing Unreleased must never do — it is read as the list of what is coming " +
     "in the next build, not of what somebody has planned.",
+  // The three below are the competitive review's gap-closing programme, written
+  // 2026-08-19 and not yet run. Same rule as 29 before it was built: Unreleased is
+  // read as what the next build holds, and announcing an updater, tmux control mode
+  // or a control surface nobody can invoke would be exactly the fake parity the
+  // review exists to prevent. Their entries arrive with their commits.
+  "30-reach.md":
+    "written from the review's gaps 1, 2 and 15 and not yet built; announces nothing " +
+    "until code lands.",
+  "31-power-terminal.md":
+    "written from the review's gaps 3, 9, 13 and 15 and not yet built; announces " +
+    "nothing until code lands.",
+  "32-automation.md":
+    "written from the review's gaps 4, 6, 7, 8, 10, 11, 12 and not yet built; " +
+    "announces nothing until code lands.",
 };
 
 /**

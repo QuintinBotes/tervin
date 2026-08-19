@@ -26,8 +26,13 @@ those were `docs/v1/specs/13-security-sweep.md` (25th, `33d0dd4`),
 `docs/v1/specs/27-local-runtimes.md` (27th, added to the roadmap after the first
 twenty-six, when the owner asked why only four local endpoints were being looked for).
 
-**The two that have not run are the tail of `ORDER.json`**, and neither came from the
-original plan: both were written on 2026-08-18 from the owner running the built app.
+**The tail of `ORDER.json` is what has not run**, and none of it came from the
+original plan. `specs/30-reach.md`, `specs/31-power-terminal.md` and
+`specs/32-automation.md` were written on 2026-08-19 from the competitive review's own
+priority list (`docs/v1/research/competitive-review.md` §3): the updater and
+distribution, tmux control mode and progress and keybinding depth, then the external
+control surface and the rest. Before them, two specs were written on 2026-08-18 from
+the owner running the built app.
 `docs/v1/specs/28-thread-truth.md` is four defects in what the agent surfaces claim —
 a Plan surface that could not fill, a handoff that vanished, a reasoning toggle that
 did nothing, and the chrome swatches in Settings. `docs/v1/specs/29-explorer-and-notifications.md`

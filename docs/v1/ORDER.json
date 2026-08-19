@@ -143,5 +143,20 @@
     "n": 29,
     "file": "29-explorer-and-notifications.md",
     "name": "explorer-notifications"
+  },
+  {
+    "n": 30,
+    "file": "30-reach.md",
+    "name": "reach"
+  },
+  {
+    "n": 31,
+    "file": "31-power-terminal.md",
+    "name": "power-terminal"
+  },
+  {
+    "n": 32,
+    "file": "32-automation.md",
+    "name": "automation"
   }
 ]
