@@ -167,7 +167,11 @@ export function FileExplorer() {
             )}
             {!showIgnored && (
               <>
-                Entries git ignores are withheld, and <strong>Ignored</strong> above
+                {/* "may be" rather than "are": outside a repository the host marks
+                    nothing ignored, and this sentence shows exactly where an empty
+                    non-repo directory would otherwise promise a reveal that cannot
+                    happen. The dotfiles sentence beside it hedges the same way. */}
+                Entries git ignores may be withheld, and <strong>Ignored</strong> above
                 lists them.{" "}
               </>
             )}

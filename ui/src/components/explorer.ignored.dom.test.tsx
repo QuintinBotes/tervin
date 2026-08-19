@@ -4,8 +4,10 @@
  * The explorer's gitignore half, mounted, against a listing that carries what git
  * forgets.
  *
- * The host reports `ignored` rather than filtering (commands.rs marks it from the same
- * walker completion uses), so which entries a person sees is decided here, in the
+ * The host reports `ignored` rather than filtering (commands.rs asks git's own rules
+ * through a dedicated matcher — deliberately *not* the completion walker, which honours
+ * `.ignore` files and ignores outside repositories, two claims git itself never makes;
+ * two Rust tests hold the difference), so which entries a person sees is decided here, in the
  * component — and a decision made in the component is proved in the DOM, not in the
  * listing. Two claims: an ignored entry stays off screen until the header's Ignored
  * control asks for it, and comes back in the quieter ink when it does; and selecting a

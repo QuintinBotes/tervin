@@ -645,7 +645,7 @@ it is drawn.
 
 What is left is what jsdom cannot answer, plus the round trip through a restart. The
 suite presses a synthetic `/`, so it never exercises a layout where the printed slash
-sits somewhere else; and it lays nothing out, so it cannot say whether forty-nine rows
+sits somewhere else; and it lays nothing out, so it cannot say whether fifty-two rows
 in one scroll region are readable.
 
 - [ ] Press ⌘/ with a pane focused. The sheet opens and the pane stops receiving

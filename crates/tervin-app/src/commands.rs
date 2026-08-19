@@ -5095,9 +5095,11 @@ pub struct DirEntry {
     /// facts: `.gitignore` itself is the first true and not the second.
     ///
     /// Only git's rules, and only when a repository contains the entry. A `.ignore`
-    /// file is ripgrep's convention and marks nothing here, and false is also what an
-    /// entry whose type could not be read gets: this field is a claim, so it says
-    /// nothing rather than guessing.
+    /// file is ripgrep's convention and marks nothing here. When an entry's type could
+    /// not be read, only the directory *bit* degrades to false — a directory-only rule
+    /// like `target/` then under-claims, but a name rule like `secret.env` still
+    /// matches and still marks it. The refusal to guess is per-question, not
+    /// per-field.
     pub ignored: bool,
     /// True when this is a symlink, because following one silently is how a file tree
     /// ends up walking in circles.
