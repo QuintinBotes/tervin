@@ -164,6 +164,12 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // named. A user who rebound it keeps their chord in `mergeBindings`' orphan list
   // rather than having it silently dropped, and Settings offers to remove it.
   { id: "inspector.toggle", label: "Toggle context inspector", keys: "mod+b", when: "global" },
+  // ⇧⌘E, which is where VS Code puts its file tree, so it is the chord a hand tries
+  // before opening the reference sheet. Unclaimed by the other fifty-one bindings and
+  // by macOS; ⌘E is completion, whose `terminal` scope means the shifted pair takes
+  // nothing from it. The column predates this row — it was reachable only through
+  // Settings → Appearance, a mouse route to chrome in a keyboard-first product.
+  { id: "explorer.toggle", label: "Toggle file explorer", keys: "mod+shift+e", when: "global" },
   { id: "settings.open", label: "Settings", keys: "mod+,", when: "global" },
 
   // Surfaces, numbered in the order the switcher shows them.
@@ -227,11 +233,11 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // time and the same reason as Saved commands and the directory picker: zsh and fish
   // completion is better than anything Tervin would write for arbitrary commands, and
   // taking Tab would replace something good with something worse. ⌘E is unclaimed by the
-  // other forty-eight bindings, and `terminal` scope keeps it from shadowing anything
+  // other fifty-one bindings, and `terminal` scope keeps it from shadowing anything
   // outside a pane — there is nothing to complete anywhere else.
   { id: "completion.open", label: "Complete this command", keys: "mod+e", when: "terminal" },
   // ⌥⌘B beside ⌘B and ⇧⌘B, which are the two other things `b` does here — and unclaimed
-  // by the other forty-eight bindings, which ⇧⌘B is not. `global` rather than `terminal`
+  // by the other fifty-one bindings, which ⇧⌘B is not. `global` rather than `terminal`
   // for the reason ⌘⇧↵ is: switching the mode off is the thing a user wants most while
   // it is on, and a scope that required a focused pane would drop the chord exactly when
   // an overlay or another surface had taken focus with the mode still running.
@@ -248,7 +254,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // an editor that has to warn about every one. The module comment has the full argument;
   // the composer's vim mode is the same arrangement one pane over.
   //
-  // ⇧⌘Space is unclaimed by the other forty-eight bindings, and `terminal` scope is
+  // ⇧⌘Space is unclaimed by the other fifty-one bindings, and `terminal` scope is
   // right for it in a way it is not for ⌥⌘B: this mode belongs to one pane's buffer, and
   // there is nothing for it to do anywhere else.
   {
@@ -304,7 +310,7 @@ export const KEY_CONTEXTS: [KeyContext, string, string][] = [
  * case for it, the bool comes back false and the key reaches the pane. That is the
  * right behaviour and it is invisible in a list — five of the ids above reach nothing
  * through the keymap, in one way or another. An editor or a reference sheet that drew
- * all forty-nine rows identically would be claiming a working shortcut for each, which
+ * all fifty-two rows identically would be claiming a working shortcut for each, which
  * is the fake feature parity `docs/DESIGN.md` rejects, arrived at by rendering rather
  * than by writing a false sentence.
  *
@@ -377,6 +383,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "keybindings.reference": { where: "window" },
   "overlay.close": { where: "window" },
   "inspector.toggle": { where: "window" },
+  "explorer.toggle": { where: "window" },
   "input.broadcast": { where: "window" },
   "scrollback.vi": { where: "window" },
   "settings.open": { where: "window" },

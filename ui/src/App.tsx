@@ -1173,6 +1173,7 @@ function ExplorerColumn() {
     <>
       {!onLeft && handle}
       <div
+        data-testid="explorer-column"
         style={{
           width,
           flex: "none",
@@ -3632,8 +3633,8 @@ function requestCloseTab(tabId: string): void {
  * program in the pane, which is what keeps vim, emacs and readline working.
  *
  * Exported for the palette, which offers a row for every bound action it does not
- * already have an entry of its own for — nineteen of them, from Close pane to Vi-mode
- * scrollback, which until now existed only as chords. The row calls this rather than
+ * already have an entry of its own for — twenty-one of them, from Close pane to Next
+ * block, which until now existed only as chords. The row calls this rather than
  * repeating the branch beside it: a second dispatcher would be free to close a pane
  * differently from the way ⌘W closes one, and the bool is what the palette reads to
  * tell a decline from a done thing, exactly as the window handler does.
@@ -3883,6 +3884,16 @@ export function runAction(action: string, pane: string | null): boolean {
     case "inspector.toggle":
       s.toggleInspector();
       return true;
+    // The column is drawn inside the terminal surface, so revealing it starts by
+    // putting that surface on screen — ⌘F's reasoning one zone over: a column arriving
+    // where nobody is looking is an answer nobody can see. Hiding it switches nothing,
+    // the way switching broadcast off below moves nothing: there is no arrival to show.
+    case "explorer.toggle": {
+      const visible = s.appearance.explorerVisible;
+      if (!visible) s.setSurface("terminal");
+      s.setAppearance({ explorerVisible: !visible });
+      return true;
+    }
     // Handled whatever the store decides, including the refusal. The chord's whole job
     // while the mode is on is to switch it off, and one that sometimes fell through to
     // the shell instead would send ⌥⌘B into whatever is running there — in every pane at

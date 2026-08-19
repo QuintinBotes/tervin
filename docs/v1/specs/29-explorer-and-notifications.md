@@ -36,8 +36,26 @@ and what to expect, so their next `pnpm app:build` upgrades the level on evidenc
 Genuinely missing code gets built: Time Sensitive needs the interruption-level
 entitlement and the API call, gated behind the same observed-working rule.
 
-*Exit:* every row is either implemented+documented-for-observation or built; no row's
-label claims more than was observed. The capability walk stays green.
+**Established, 2026-08-19 — Time Sensitive is not missing code.** The "first establish
+per row" step was run and this row came back a third way the brief did not anticipate:
+neither unimplemented nor implemented-but-unobserved, but *unreachable*. Setting
+`UNNotificationInterruptionLevel.timeSensitive` needs the
+`com.apple.developer.usernotifications.time-sensitive` entitlement, Apple issues that
+only against a paid Developer provisioning profile, and SECURITY.md records unsigned as
+a decision rather than a gap. So the API call could be written and could never be
+observed working — and the honesty rule forbids upgrading the row on the strength of
+code that exists, which is the same mistake as upgrading it on the strength of
+configuration. Writing it would leave a permanently dead call whose only effect is to
+make the row look closer than it is. The row therefore stays `Absent`, and its reason
+names both the entitlement and the signing that gates it;
+`tests/macos_capabilities.rs::the_time_sensitive_row_names_code_signing_as_what_it_would_take`
+holds it there. `notify_focus_filter` is absent for the same reason and has the same
+guard. **If Tervin is ever signed, both rows become buildable and this paragraph is the
+thing to revisit.**
+
+*Exit:* every row is either implemented+documented-for-observation, built, or recorded
+above as gated on something other than code; no row's label claims more than was
+observed. The capability walk stays green.
 
 ## Verification
 

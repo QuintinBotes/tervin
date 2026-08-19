@@ -43,6 +43,7 @@ pub use fuzzy::{rank, score, Match};
 
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -440,6 +441,128 @@ fn walk_bounded(root: &Path, max_entries: usize, max_depth: usize) -> Snapshot {
     }
 }
 
+/// Git's own ignore rules, asked one child at a time about one directory.
+///
+/// This is the explorer's question — which rows of a directory listing should
+/// say "ignored" — and it is answered by ripgrep's matcher rather than a
+/// hand-rolled one, because the module header's argument about how intricate
+/// gitignore semantics are applies to a file tree exactly as it does to
+/// completion. What is deliberate is which of that crate's two doors it comes
+/// through: the walker enumerates what is *not* ignored, so a listing built by
+/// diffing against it answers "does git ignore this" with "was this name
+/// missing from a second enumeration" — and the three paragraphs below are the
+/// three ways those two come apart. The matcher answers the one that was asked.
+///
+/// **Only git's own files are consulted.** `.ignore` is ripgrep's convention
+/// and git has never read one, so a rule out of it marking a row "ignored" is a
+/// statement about git that git does not make — and outside a repository it
+/// makes it anyway, because `require_git` gates git's rules and not that file's.
+/// The index walk still honours `.ignore`; it is fighting completion noise and
+/// claims nothing about git, so the two answering differently is the point
+/// rather than a defect.
+///
+/// **The matcher is rooted at the repository**, not at the directory being
+/// listed, because a rule matches the path it names: `target/` matches `target`
+/// and not `target/debug`. Rooted at the repository, the descent finds `target`
+/// excluded and stops there, which is git's own rule — nothing under a
+/// directory git excludes can be re-included. Rooted at `target`, every child
+/// of it read as tracked.
+///
+/// **Absence is never the evidence.** Each child is asked about by name, so a
+/// child whose type could not be read, and a child created after a walk had
+/// already gone past, are no longer indistinguishable from a child git
+/// excludes. An unanswerable question is `false`: this is only ever a claim
+/// that something *was* observed.
+///
+/// Hidden is the caller's separate fact, read off the filename. `.gitignore`
+/// and `.git` are both hidden and neither is ignored, and folding the two
+/// together would badge every dot-file as forgotten by git.
+pub struct GitIgnores {
+    /// `None` when no repository contains the directory. Where there is no git
+    /// there is nothing to ask and nothing is claimed, whatever `.gitignore`
+    /// files happen to be lying around.
+    matcher: Option<ignore::IncrementalIgnore>,
+    /// The listed directory relative to the repository root, so each child is
+    /// asked about under the path git would name it by.
+    prefix: PathBuf,
+}
+
+impl GitIgnores {
+    /// Load the rules that apply to the children of `dir`.
+    pub fn for_directory(dir: &Path) -> Self {
+        let nothing = || GitIgnores {
+            matcher: None,
+            prefix: PathBuf::new(),
+        };
+        // Canonical on both sides or the prefix will not strip. A project
+        // reached through a symlink is the ordinary case on macOS, where
+        // `/tmp` is one and every temporary directory a test makes is under it.
+        let Ok(dir) = dir.canonicalize() else {
+            return nothing();
+        };
+        let Some(repo) = repository_root(&dir) else {
+            return nothing();
+        };
+        let Ok(prefix) = dir.strip_prefix(&repo) else {
+            return nothing();
+        };
+
+        let matcher = ignore::WalkBuilder::new(&repo)
+            // Hidden filtering off: it is the caller's own fact, and answering
+            // it here would return one bool for two questions.
+            .hidden(false)
+            .git_ignore(true)
+            .git_global(true)
+            .git_exclude(true)
+            .parents(true)
+            // `.ignore` is ripgrep's, not git's. See the type's doc comment.
+            .ignore(false)
+            .follow_links(false)
+            // No depth cap: the matcher applies one to the path it is handed,
+            // and these paths are relative to the repository rather than to the
+            // directory being listed, so any cap would start reporting "too
+            // deep" as "ignored".
+            .build_matchers()
+            .into_iter()
+            .next();
+
+        GitIgnores {
+            matcher,
+            prefix: prefix.to_path_buf(),
+        }
+    }
+
+    /// True only where git's rules were observed to exclude `name`.
+    ///
+    /// `is_dir` is the child's own type with no symlink followed, which is how
+    /// git reads it — `target/` does not match a link that points at a
+    /// directory. A type that could not be read should arrive as `false`, which
+    /// under-claims, the one direction this answer is allowed to be wrong in.
+    pub fn ignores(&mut self, name: &OsStr, is_dir: bool) -> bool {
+        let Some(matcher) = self.matcher.as_mut() else {
+            return false;
+        };
+        matcher.matched(self.prefix.join(name), is_dir).is_ignore()
+    }
+}
+
+/// The repository containing `dir`, found the way git finds one.
+///
+/// `.git` is a directory in a clone and a file in a linked worktree, so its
+/// existence rather than its type is the test. Only `.git` counts: a `.jj`
+/// repository with no git inside it is not one git has any rules about, and
+/// what this module reports is read as a statement about git.
+fn repository_root(dir: &Path) -> Option<PathBuf> {
+    let mut at = Some(dir);
+    while let Some(current) = at {
+        if current.join(".git").exists() {
+            return Some(current.to_path_buf());
+        }
+        at = current.parent();
+    }
+    None
+}
+
 /// Split composer input at the `@` that starts a path reference.
 ///
 /// Returns the byte index of the `@` and the query after it, so the caller can
@@ -474,6 +597,8 @@ pub fn at_path_query(input: &str, cursor: usize) -> Option<(usize, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
+    use std::ffi::OsString;
 
     /// A project tree containing the things that normally pollute an index.
     fn project() -> tempfile::TempDir {
@@ -853,6 +978,243 @@ mod tests {
             snapshot.truncated,
             "a depth-capped walk returned an index that claims to be complete"
         );
+    }
+
+    // --------------------------------------------- gitignore, one directory
+
+    /// `git init`, or `None` when there is no git to run — in which case the
+    /// caller returns early: the behaviour inside a repository is the thing
+    /// under test, and it cannot be observed without one.
+    fn git_init(dir: &Path) -> Option<()> {
+        match std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(dir)
+            .status()
+        {
+            Ok(status) => {
+                assert!(status.success(), "git init failed in {}", dir.display());
+                Some(())
+            }
+            Err(_) => None,
+        }
+    }
+
+    /// Whether git itself calls `path` ignored, asked of the real binary.
+    ///
+    /// The claim under test is "git ignores this", so the second opinion is
+    /// git's own. `check-ignore` exits 0 for an ignored path and 1 for one it
+    /// tracks or could track; anything else is git failing to answer, and the
+    /// caller must not read a verdict into it.
+    fn git_says_ignored(repo: &Path, path: &Path) -> Option<bool> {
+        let status = std::process::Command::new("git")
+            .args(["check-ignore", "--quiet"])
+            .arg(path)
+            .current_dir(repo)
+            .status()
+            .ok()?;
+        match status.code() {
+            Some(0) => Some(true),
+            Some(1) => Some(false),
+            _ => None,
+        }
+    }
+
+    /// Ask about a directory's children by name, the way the explorer does.
+    fn ignored_children(dir: &Path) -> HashSet<OsString> {
+        let mut rules = GitIgnores::for_directory(dir);
+        let Ok(read) = std::fs::read_dir(dir) else {
+            return HashSet::new();
+        };
+        read.flatten()
+            .filter(|item| {
+                let is_dir = item.file_type().is_ok_and(|t| t.is_dir());
+                rules.ignores(&item.file_name(), is_dir)
+            })
+            .map(|item| item.file_name())
+            .collect()
+    }
+
+    #[test]
+    fn a_gitignored_directory_is_reported_ignored_and_a_tracked_one_is_not() {
+        // The explorer's question: which of a directory's rows should say
+        // "ignored". `project()` carries the real noise and a real .gitignore.
+        let dir = project();
+        if git_init(dir.path()).is_none() {
+            return;
+        }
+
+        let ignored = ignored_children(dir.path());
+        for name in ["target", "node_modules", "build"] {
+            assert!(
+                ignored.contains(OsStr::new(name)),
+                "{name} is gitignored and read as tracked"
+            );
+        }
+        for name in ["src", "ui", "docs", "Cargo.toml", "README.md"] {
+            assert!(
+                !ignored.contains(OsStr::new(name)),
+                "{name} is not ignored and was reported as gitignored"
+            );
+        }
+    }
+
+    #[test]
+    fn a_dotfile_is_not_ignored_because_hidden_and_ignored_are_separate_facts() {
+        // The caller already reads hidden off the filename; collapsing the two
+        // facts here would badge every dotfile as gitignored.
+        let dir = project();
+        if git_init(dir.path()).is_none() {
+            return;
+        }
+
+        let ignored = ignored_children(dir.path());
+        // Hidden but not ignored.
+        assert!(
+            !ignored.contains(OsStr::new(".gitignore")),
+            ".gitignore is hidden, not ignored, and must not read as gitignored"
+        );
+        // Hidden and ignored — `project()`'s .gitignore names `.env.local`.
+        assert!(
+            ignored.contains(OsStr::new(".env.local")),
+            ".env.local is gitignored and read as tracked"
+        );
+    }
+
+    #[test]
+    fn outside_a_git_repository_a_gitignore_marks_nothing() {
+        // `project()` writes a .gitignore but no repository exists around it.
+        // The index honours the file anyway — `require_git(false)`, against
+        // completion noise — but this answer claims that *git* ignores
+        // something, and with no repository git ignores nothing.
+        let dir = project();
+        assert!(
+            ignored_children(dir.path()).is_empty(),
+            "something read as gitignored outside any git repository"
+        );
+    }
+
+    #[test]
+    fn a_ripgrep_ignore_file_marks_nothing_because_git_never_reads_one() {
+        // `.ignore` is ripgrep's convention. A rule out of it excluding a row
+        // is a claim about git that git does not make, and the walker that used
+        // to answer this made it both inside a repository and outside one,
+        // where `require_git` gates git's rules and not that file's.
+        let dir = tempfile::tempdir().unwrap();
+        if git_init(dir.path()).is_none() {
+            return;
+        }
+        std::fs::write(dir.path().join(".ignore"), "vendor/\n").unwrap();
+        std::fs::create_dir_all(dir.path().join("vendor")).unwrap();
+        // Content, so git's own answer is about a directory a clone carries
+        // rather than about one git would not record either way.
+        std::fs::write(dir.path().join("vendor/lib.rs"), b"x").unwrap();
+
+        assert_eq!(
+            git_says_ignored(dir.path(), &dir.path().join("vendor")),
+            Some(false),
+            "the premise moved: git now reads .ignore files"
+        );
+        assert!(
+            !ignored_children(dir.path()).contains(OsStr::new("vendor")),
+            "a .ignore rule made the tree say git ignores a directory git tracks"
+        );
+    }
+
+    #[test]
+    fn every_child_of_an_ignored_directory_is_ignored_too() {
+        // git's rule: nothing under an excluded directory can be re-included,
+        // and `git check-ignore` says so for each of these. A matcher rooted at
+        // the directory being listed cannot see it, because the pattern
+        // `target/` matches `target` and not `target/debug`.
+        let dir = tempfile::tempdir().unwrap();
+        if git_init(dir.path()).is_none() {
+            return;
+        }
+        std::fs::write(dir.path().join(".gitignore"), "target/\n").unwrap();
+        std::fs::create_dir_all(dir.path().join("target/debug")).unwrap();
+        std::fs::write(dir.path().join("target/CACHEDIR.TAG"), b"x").unwrap();
+
+        for child in ["debug", "CACHEDIR.TAG"] {
+            assert_eq!(
+                git_says_ignored(dir.path(), &dir.path().join("target").join(child)),
+                Some(true),
+                "the premise moved: git no longer ignores {child} inside an ignored directory"
+            );
+        }
+
+        let ignored = ignored_children(&dir.path().join("target"));
+        for child in ["debug", "CACHEDIR.TAG"] {
+            assert!(
+                ignored.contains(OsStr::new(child)),
+                "{child} lives inside an ignored directory and read as tracked"
+            );
+        }
+    }
+
+    #[test]
+    fn the_git_directory_itself_reads_as_hidden_not_ignored() {
+        // No .gitignore names `.git`, and git does not report it ignored
+        // either. If this fails, the fix is not to let a directory no
+        // .gitignore mentions read as gitignored.
+        let dir = project();
+        if git_init(dir.path()).is_none() {
+            return;
+        }
+        assert!(
+            !ignored_children(dir.path()).contains(OsStr::new(".git")),
+            ".git read as gitignored"
+        );
+    }
+
+    #[test]
+    fn a_parent_directorys_gitignore_applies_when_listing_a_subdirectory() {
+        // The explorer asks one directory at a time, so most calls are rooted
+        // below the .gitignore doing the work; rooting the matcher at the
+        // repository is what carries a root rule down to a subdirectory.
+        let dir = tempfile::tempdir().unwrap();
+        if git_init(dir.path()).is_none() {
+            return;
+        }
+        std::fs::write(dir.path().join(".gitignore"), "generated/\n").unwrap();
+        std::fs::create_dir_all(dir.path().join("src/generated")).unwrap();
+        std::fs::write(dir.path().join("src/generated/out.rs"), b"x").unwrap();
+        std::fs::write(dir.path().join("src/main.rs"), b"x").unwrap();
+
+        let ignored = ignored_children(&dir.path().join("src"));
+        assert!(
+            ignored.contains(OsStr::new("generated")),
+            "a rule from the parent .gitignore was not applied one level down"
+        );
+        assert!(!ignored.contains(OsStr::new("main.rs")));
+    }
+
+    #[test]
+    fn a_name_that_is_not_on_disk_is_not_reported_ignored() {
+        // The shape this replaced diffed a listing against a walk, so a child
+        // the walk never yielded — one it could not stat, one created while it
+        // was running — arrived as ignored. Asking by name cannot do that: a
+        // name with no rule against it answers false whether or not anything is
+        // there. The rule that does exist still answers, so the two are told
+        // apart rather than both being false for the same uninformative reason.
+        let dir = tempfile::tempdir().unwrap();
+        if git_init(dir.path()).is_none() {
+            return;
+        }
+        std::fs::write(dir.path().join(".gitignore"), "target/\n").unwrap();
+
+        let mut rules = GitIgnores::for_directory(dir.path());
+        assert!(!rules.ignores(OsStr::new("appeared-mid-walk.rs"), false));
+        assert!(!rules.ignores(OsStr::new("unreadable"), false));
+        assert!(rules.ignores(OsStr::new("target"), true));
+    }
+
+    #[test]
+    fn a_directory_that_is_not_there_marks_nothing() {
+        // Nothing claimed rather than an error: the caller has a listing to
+        // produce either way, and a path that cannot be canonicalised is not
+        // evidence that git ignores anything.
+        let mut rules = GitIgnores::for_directory(Path::new("/nonexistent/tervin/project"));
+        assert!(!rules.ignores(OsStr::new("src"), true));
     }
 
     // ------------------------------------------------------------ @ parsing

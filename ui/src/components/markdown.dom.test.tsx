@@ -337,10 +337,15 @@ describe("what the panel does when the host will not read a file", () => {
 });
 
 describe("the file explorer's route into the viewer", () => {
-  const ENTRIES: api.DirEntry[] = [
-    { name: "README.md", path: "/repo/README.md", is_dir: false, hidden: false, symlink: false },
-    { name: "Cargo.toml", path: "/repo/Cargo.toml", is_dir: false, hidden: false, symlink: false },
-  ];
+  const file = (name: string): api.DirEntry => ({
+    name,
+    path: `/repo/${name}`,
+    is_dir: false,
+    hidden: false,
+    ignored: false,
+    symlink: false,
+  });
+  const ENTRIES: api.DirEntry[] = [file("README.md"), file("Cargo.toml")];
 
   beforeEach(() => {
     vi.spyOn(api, "fsListDir").mockResolvedValue(ENTRIES);

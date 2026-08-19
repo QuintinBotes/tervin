@@ -441,3 +441,59 @@ describe("starting a Thread from the keyboard", () => {
     expect(useWorkspace.getState().surface).toBe("agents");
   });
 });
+/**
+ * ⇧⌘E, which is what makes the explorer column chrome rather than a Settings row.
+ *
+ * Like the ⇧⌘T block above, these assert on what the chord *made*. The column has
+ * existed since the first commit, defaulted off, and was reachable only through
+ * Settings → Appearance — a mouse route to a piece of workspace chrome, in a product
+ * whose own keymap comment says a keyboard-first product where some action is
+ * mouse-only is not keyboard-first. The claim is the whole route: the keystroke is
+ * consumed, the column is on screen, and the same chord puts it away.
+ */
+describe("the explorer column from the keyboard", () => {
+  it("the_explorer_column_is_reachable_from_the_keyboard", async () => {
+    const { container } = await mountApp();
+    expect(useWorkspace.getState().appearance.explorerVisible).toBe(false);
+    expect(container.querySelector('[data-testid="explorer-column"]')).toBeNull();
+
+    // From inside a pane, which is where the keyboard usually is: a global chord is
+    // resolved there too when no terminal binding matches it.
+    const shown = pressKey(paneInput(container), "e", { meta: true, shift: true });
+
+    expect(shown.reachedTarget).toBe(false);
+    expect(useWorkspace.getState().appearance.explorerVisible).toBe(true);
+    expect(container.querySelector('[data-testid="explorer-column"]')).toBeTruthy();
+
+    // A toggle rather than a one-shot: the second press is the way back.
+    const hidden = pressKey(paneInput(container), "e", { meta: true, shift: true });
+
+    expect(hidden.reachedTarget).toBe(false);
+    expect(useWorkspace.getState().appearance.explorerVisible).toBe(false);
+    expect(container.querySelector('[data-testid="explorer-column"]')).toBeNull();
+  });
+
+  it("showing_the_column_from_another_surface_puts_the_terminal_surface_on_screen", async () => {
+    // The column is drawn inside the terminal surface, so a reveal from anywhere else
+    // would otherwise flip a setting and show nothing — the silent control
+    // `docs/DESIGN.md` rejects, reached by keyboard. Hiding is asymmetric the way
+    // switching broadcast off is: the preference flips wherever you are, and there is
+    // no arrival to show, so nobody is yanked off the surface they were reading.
+    const { container } = await mountApp();
+    act(() => useWorkspace.getState().setSurface("agents"));
+
+    const shown = pressKey(document.body, "e", { meta: true, shift: true });
+
+    expect(shown.reachedTarget).toBe(false);
+    expect(useWorkspace.getState().surface).toBe("terminal");
+    expect(useWorkspace.getState().appearance.explorerVisible).toBe(true);
+    expect(container.querySelector('[data-testid="explorer-column"]')).toBeTruthy();
+
+    act(() => useWorkspace.getState().setSurface("agents"));
+    const hidden = pressKey(document.body, "e", { meta: true, shift: true });
+
+    expect(hidden.reachedTarget).toBe(false);
+    expect(useWorkspace.getState().appearance.explorerVisible).toBe(false);
+    expect(useWorkspace.getState().surface).toBe("agents");
+  });
+});

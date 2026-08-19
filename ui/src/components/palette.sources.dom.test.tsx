@@ -42,7 +42,7 @@ import { runAction, SURFACES } from "../App";
 import * as api from "../lib/api";
 import { fromWorkspace } from "../lib/layouts";
 import { leaf } from "../lib/panes";
-import { ACTION_STATUS, DEFAULT_BINDINGS } from "../lib/keymap";
+import { ACTION_STATUS, DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { useWorkspace, type Pane } from "../lib/store";
 
 /** A pane record with nothing in it but the fields every pane has. */
@@ -356,6 +356,30 @@ describe("the palette sources that read state the workspace already holds", () =
     // the way a second dispatcher would.
     expect(Object.keys(useWorkspace.getState().panes)).toHaveLength(1);
     expect(useWorkspace.getState().panes[closing!]).toBeUndefined();
+  });
+
+  it("the_explorer_row_shows_the_column_rather_than_flipping_a_setting_nobody_can_see", async () => {
+    // That the row exists follows from the binding existing — the keyboard rows are
+    // enumerated from `DEFAULT_BINDINGS` — so the half worth pressing is what it does
+    // from the wrong surface. The column is drawn inside the terminal surface, and the
+    // row dispatches through `runAction`, which switches there first: activated from
+    // Agents, a dispatcher that only wrote `explorerVisible` would leave the screen
+    // exactly as it was.
+    const view = await mountApp();
+    act(() => useWorkspace.getState().setSurface("agents"));
+    expect(useWorkspace.getState().appearance.explorerVisible).toBe(false);
+
+    search(view, "Toggle file explorer");
+    const row = rowLabelled(view, "Toggle file explorer");
+    expect(row.category).toBe("Keyboard");
+    expect(row.hint).toBe(formatChord("mod+shift+e"));
+
+    const at = paletteRows(view).findIndex((r) => r.label === "Toggle file explorer");
+    fireEvent.click(view.getAllByTestId("palette-result")[at]!);
+
+    expect(useWorkspace.getState().appearance.explorerVisible).toBe(true);
+    expect(useWorkspace.getState().surface).toBe("terminal");
+    expect(document.querySelector('[data-testid="explorer-column"]')).toBeTruthy();
   });
 
   it("a_keyboard_row_with_nothing_to_act_on_says_so_rather_than_doing_nothing", async () => {

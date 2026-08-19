@@ -14,10 +14,10 @@ usually a real Claude account, a real remote host, or a judgement only a person
 can make. Where every box in a section has the same reason it is stated once,
 under the heading, rather than repeated on each line.
 
-## Status of this pass: 9 of 745 done
+## Status of this pass: 9 of 748 done
 
 Stated here rather than left to be discovered by counting, because the number changes
-what the rest of this page means. **736 boxes are unticked.** Nine are ticked, and those
+what the rest of this page means. **739 boxes are unticked.** Nine are ticked, and those
 nine are the *(automated)* ones the desktop suite covers — so **no box on this page has
 been ticked by a person looking at a screen.**
 
@@ -26,7 +26,7 @@ checklist this long:
 
 ```sh
 grep -c '^- \[x\]' docs/MANUAL-TEST.md    # 9
-grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 736
+grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 739
 ```
 
 What that leaves unproven is not evenly spread. These are the exit criteria of shipped
@@ -1312,14 +1312,34 @@ and the keyboard.*
 
 ## 3. File explorer
 
-*Not automated, and not for a reason of principle: nobody has written it yet.
-The tree, the file view and the refresh behaviour all cross IPC and could be
-driven from the desktop lane.*
+*Not automated from the desktop lane, and not for a reason of principle: nobody
+has written it yet. The tree, the file view and the refresh behaviour all cross
+IPC and could be driven from there. Each half is unit-tested on its own side —
+the ignore rules against real `git init` repositories in `crates/file-index`,
+the withholding in `ui/src/components/explorer.ignored.dom.test.tsx`, and the
+per-directory read, the children cache and the collapse in
+`ui/src/components/explorer.expand.dom.test.tsx`, which answers `fsListDir` per
+path rather than with one listing. So what is left below is the joint: both
+halves meeting over IPC in a running window, against a repository nobody wrote
+for the test, and a colour only an eye can judge.*
 
 - [ ] The tree shows the testbed, including `src/` and `docs/`.
 - [ ] Clicking a file types its path into the focused pane. It does not open
       anything — that is the behaviour, not a gap.
-- [ ] `.gitignore`d paths (`__pycache__`) are handled the way you intend.
+- [ ] Clicking `src/` opens it and reads only that directory: the triangle turns
+      down, its files appear one level in, and nothing below any other directory
+      moves. Clicking it again closes it and takes everything under it — not
+      just its own children — off screen.
+- [ ] `__pycache__/` is on disk — §1's `python3 -m unittest` put it there — and
+      the tree does not list it: entries git ignores are withheld until asked
+      for.
+- [ ] **Ignored** in the header lists it, drawn quieter than its tracked
+      neighbours, and pressing the button again withholds it. The choice
+      survives a relaunch the way Dotfiles does.
+- [ ] Point a window at a repository with a heavyweight ignore file — Tervin's
+      own checkout will do, and this is the one place its size is the point —
+      and the tree stays readable: `target/` and `node_modules/` are absent
+      until **Ignored** asks for them.
 - [ ] Files changed outside Tervin appear without a manual refresh, or refresh
       does what you expect.
 - [ ] `scratch.txt` (untracked) and `src/inventory.py` (modified) are both

@@ -597,6 +597,7 @@ Keyboard first:
 |---|---|
 | `⌘K` | Command palette |
 | `⌘B` | Context inspector |
+| `⌘⇧E` | Toggle file explorer |
 | `⌘⇧P` | Agent profile |
 | `⌘D` | Split right |
 | `⌘.` | Interrupt the current turn |

@@ -5089,6 +5089,16 @@ pub struct DirEntry {
     /// True for a dot-file. Reported rather than filtered, so the explorer can offer
     /// to show them without a second round trip.
     pub hidden: bool,
+    /// True where git's own ignore rules were observed to exclude it — `hidden`'s
+    /// reasoning, one field down: reported rather than filtered, so the explorer can
+    /// offer to show them without a second round trip. Hidden and ignored are separate
+    /// facts: `.gitignore` itself is the first true and not the second.
+    ///
+    /// Only git's rules, and only when a repository contains the entry. A `.ignore`
+    /// file is ripgrep's convention and marks nothing here, and false is also what an
+    /// entry whose type could not be read gets: this field is a claim, so it says
+    /// nothing rather than guessing.
+    pub ignored: bool,
     /// True when this is a symlink, because following one silently is how a file tree
     /// ends up walking in circles.
     pub symlink: bool,
@@ -5132,12 +5142,19 @@ pub fn list_project_directory(
     let read = std::fs::read_dir(&target)
         .map_err(|e| CommandError::new("read_dir", format!("{}: {e}", target.display())))?;
 
+    // Asked per child of git's own rules, by the matcher the file index carries, so
+    // the flag is a claim about something observed rather than about a name missing
+    // from a second listing. Outside a repository nothing is claimed and every entry
+    // reads unignored.
+    let mut ignores = file_index::GitIgnores::for_directory(&target);
+
     let mut entries: Vec<DirEntry> = Vec::new();
     for item in read.flatten() {
         if entries.len() >= MAX_ENTRIES {
             break;
         }
-        let name = item.file_name().to_string_lossy().to_string();
+        let file_name = item.file_name();
+        let name = file_name.to_string_lossy().to_string();
         // `file_type` does not follow symlinks, which is what is wanted: a link to
         // a directory should be marked, not silently descended into.
         let file_type = item.file_type().ok();
@@ -5150,6 +5167,11 @@ pub fn list_project_directory(
         };
         entries.push(DirEntry {
             hidden: name.starts_with('.'),
+            // The unresolved type, not `is_dir`: git reads a symlink as a file
+            // whatever it points at, so a rule written `target/` does not hide a link
+            // named `target`. A type that could not be read arrives as false, which
+            // asks the question in the direction that under-claims.
+            ignored: ignores.ignores(&file_name, file_type.is_some_and(|t| t.is_dir())),
             path: item.path().display().to_string(),
             name,
             is_dir,
@@ -10465,6 +10487,32 @@ mod tests {
         entries.iter().map(|e| e.name.as_str()).collect()
     }
 
+    /// `git init`, or `None` when there is no git to run — in which case the caller
+    /// returns early: what a listing says inside a repository cannot be observed
+    /// without one.
+    fn git_init(dir: &Path) -> Option<()> {
+        match std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(dir)
+            .status()
+        {
+            Ok(status) => {
+                assert!(status.success(), "git init failed in {}", dir.display());
+                Some(())
+            }
+            Err(_) => None,
+        }
+    }
+
+    /// One entry by name, which a test about per-entry flags needs where [`names`]
+    /// answers for the listing as a whole.
+    fn entry<'a>(entries: &'a [DirEntry], name: &str) -> &'a DirEntry {
+        entries
+            .iter()
+            .find(|e| e.name == name)
+            .unwrap_or_else(|| panic!("{name} is not in the listing: {:?}", names(entries)))
+    }
+
     #[test]
     fn listing_a_directory_outside_the_project_is_refused_rather_than_returning_its_contents() {
         let project_dir = tempfile::tempdir().unwrap();
@@ -10535,6 +10583,130 @@ mod tests {
         let src = project.join("src").display().to_string();
         let nested = list_project_directory(Some(src), &project, NO_WORKTREES).unwrap();
         assert_eq!(names(&nested), vec!["main.rs"]);
+    }
+
+    #[test]
+    fn an_entry_gitignore_hides_is_reported_as_ignored_rather_than_dropped() {
+        // Dropping it server-side would make the tree lie about what is on disk, and
+        // would leave the explorer's "show ignored" toggle nothing to show.
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        if git_init(&project).is_none() {
+            return;
+        }
+        std::fs::write(project.join(".gitignore"), "target/\nsecret.env\n").unwrap();
+        touch(&project.join("target").join("debug").join("app"));
+        touch(&project.join("secret.env"));
+        touch(&project.join("src").join("main.rs"));
+        touch(&project.join("Cargo.toml"));
+
+        let root = list_project_directory(None, &project, NO_WORKTREES).unwrap();
+
+        // Still listed — the flag is the whole point of not filtering. `.git` is in
+        // the listing too, because this command reports rather than curates.
+        assert_eq!(
+            names(&root),
+            vec![
+                ".git",
+                "src",
+                "target",
+                ".gitignore",
+                "Cargo.toml",
+                "secret.env"
+            ]
+        );
+        assert!(entry(&root, "target").ignored, "target/ is gitignored");
+        assert!(
+            entry(&root, "secret.env").ignored,
+            "secret.env is gitignored"
+        );
+        for kept in ["src", "Cargo.toml"] {
+            assert!(!entry(&root, kept).ignored, "{kept} is not ignored");
+        }
+        // Hidden and ignored are separate facts: `.gitignore` is a dot-file git
+        // tracks, and collapsing the two would badge every dot-file as ignored.
+        let dotfile = entry(&root, ".gitignore");
+        assert!(dotfile.hidden && !dotfile.ignored);
+        // `.git` reads the same way — hidden, not ignored — which is the walker fact
+        // `file-index` guards on its own side of the seam.
+        let git_dir = entry(&root, ".git");
+        assert!(git_dir.hidden && !git_dir.ignored);
+    }
+
+    #[test]
+    fn every_entry_inside_an_ignored_directory_is_reported_ignored() {
+        // Expanding `target/` used to draw every child in the tracked ink, because the
+        // rule `target/` matches `target` and not `target/debug`. git's own semantics
+        // are that nothing under an excluded directory can be re-included, so a
+        // listing rooted inside one is ignored the whole way down.
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        if git_init(&project).is_none() {
+            return;
+        }
+        std::fs::write(project.join(".gitignore"), "target/\n").unwrap();
+        touch(&project.join("target").join("debug").join("app"));
+        touch(&project.join("target").join("CACHEDIR.TAG"));
+
+        let target = project.join("target").display().to_string();
+        let inside = list_project_directory(Some(target), &project, NO_WORKTREES).unwrap();
+
+        assert_eq!(names(&inside), vec!["debug", "CACHEDIR.TAG"]);
+        for e in &inside {
+            assert!(
+                e.ignored,
+                "{} is inside an ignored directory and read as tracked",
+                e.name
+            );
+        }
+    }
+
+    #[test]
+    fn a_ripgrep_ignore_file_does_not_make_the_listing_claim_git_ignores_anything() {
+        // `.ignore` is ripgrep's convention and git has never read one. A row drawn in
+        // the "git forgets this" ink because of it — and withheld from the default
+        // tree — is a statement about git that git does not make.
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        if git_init(&project).is_none() {
+            return;
+        }
+        std::fs::write(project.join(".ignore"), "vendor/\n").unwrap();
+        touch(&project.join("vendor").join("lib.rs"));
+        touch(&project.join("src").join("main.rs"));
+
+        let root = list_project_directory(None, &project, NO_WORKTREES).unwrap();
+
+        for e in &root {
+            assert!(
+                !e.ignored,
+                "{} read as gitignored on the strength of a .ignore file",
+                e.name
+            );
+        }
+    }
+
+    #[test]
+    fn outside_a_git_repository_no_listing_entry_reads_as_ignored() {
+        // A `.gitignore` with no repository around it is a claim git never makes.
+        // `GitIgnores` has nothing to ask where there is no repository; the test holds
+        // the seam between the two crates in place.
+        let project_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        std::fs::write(project.join(".gitignore"), "target/\n").unwrap();
+        touch(&project.join("target").join("debug").join("app"));
+        touch(&project.join("src").join("main.rs"));
+
+        let root = list_project_directory(None, &project, NO_WORKTREES).unwrap();
+
+        assert_eq!(names(&root), vec!["src", "target", ".gitignore"]);
+        for e in &root {
+            assert!(
+                !e.ignored,
+                "{} read as gitignored outside any repository",
+                e.name
+            );
+        }
     }
 
     #[test]

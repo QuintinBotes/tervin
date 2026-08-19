@@ -852,8 +852,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       });
     }
 
-    // Every bound action the rows above do not already offer: twenty-four of them today,
-    // from Close pane to Vi-mode scrollback, which existed only as chords. Nineteen the
+    // Every bound action the rows above do not already offer: twenty-six of them today,
+    // from Close pane to Next block, which existed only as chords. Twenty-one the
     // window dispatches, and five that carry a sentence where a chord would go.
     //
     // Enumerated from `DEFAULT_BINDINGS` and resolved through the keymap, which is the

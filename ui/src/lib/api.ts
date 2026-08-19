@@ -1484,6 +1484,17 @@ export interface DirEntry {
   path: string;
   is_dir: boolean;
   hidden: boolean;
+  /**
+   * True where git's own ignore rules were observed to exclude it. Reported rather
+   * than filtered, `hidden`'s reasoning one field down: the explorer can offer to show
+   * these without a second round trip. Separate facts — `.gitignore` itself is hidden
+   * and not ignored.
+   *
+   * Only git's rules, and only inside a repository. A `.ignore` file is ripgrep's
+   * convention and marks nothing, and an entry the host could not read the type of is
+   * false as well: this is a claim, so it says nothing rather than guessing.
+   */
+  ignored: boolean;
   symlink: boolean;
 }
 

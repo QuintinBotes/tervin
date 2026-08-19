@@ -41,6 +41,7 @@ interface Node {
 export function FileExplorer() {
   const s = useWorkspace();
   const showHidden = s.appearance.explorerShowHidden;
+  const showIgnored = s.appearance.explorerShowIgnored;
   const root = s.environment?.project_root ?? null;
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -107,6 +108,7 @@ export function FileExplorer() {
   const walk = (key: string, depth: number) => {
     for (const entry of children[key] ?? []) {
       if (entry.hidden && !showHidden) continue;
+      if (entry.ignored && !showIgnored) continue;
       rows.push({ entry, depth });
       if (entry.is_dir && expanded.has(entry.path)) {
         walk(entry.path, depth + 1);
@@ -128,6 +130,13 @@ export function FileExplorer() {
           onClick={() => s.setAppearance({ explorerShowHidden: !showHidden })}
         >
           {showHidden ? "Hide dotfiles" : "Dotfiles"}
+        </button>
+        <button
+          className="btn btn-xs btn-ghost"
+          title={showIgnored ? "Hide gitignored entries" : "Show gitignored entries"}
+          onClick={() => s.setAppearance({ explorerShowIgnored: !showIgnored })}
+        >
+          {showIgnored ? "Hide ignored" : "Ignored"}
         </button>
         <button
           className="btn btn-xs btn-ghost"
@@ -154,6 +163,12 @@ export function FileExplorer() {
               <>
                 This directory may hold only dot-files, and <strong>Dotfiles</strong>{" "}
                 above lists them.{" "}
+              </>
+            )}
+            {!showIgnored && (
+              <>
+                Entries git ignores are withheld, and <strong>Ignored</strong> above
+                lists them.{" "}
               </>
             )}
             <Shortcut action="pane.new" otherwise="New pane in the command palette" />{" "}
@@ -212,7 +227,14 @@ export function FileExplorer() {
                 style={{
                   fontSize: "var(--text-meta)",
                   // Directories read first; files are the quieter half of a tree.
-                  color: entry.is_dir ? "var(--tervin-ink)" : "var(--tervin-ink-2)",
+                  // An ignored entry is quieter than either, directory or not: it is
+                  // on screen because it was asked for, and the ink says "git forgets
+                  // this" without a badge saying it louder.
+                  color: entry.ignored
+                    ? "var(--tervin-muted)"
+                    : entry.is_dir
+                      ? "var(--tervin-ink)"
+                      : "var(--tervin-ink-2)",
                   fontStyle: entry.symlink ? "italic" : undefined,
                 }}
               >

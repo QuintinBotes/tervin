@@ -983,6 +983,14 @@ export interface Appearance {
   /** Show dot-files in the explorer. */
   explorerShowHidden: boolean;
   /**
+   * Show gitignored entries in the explorer.
+   *
+   * Off by default for the same reason the listing withholds them: a tree that opens
+   * on `target/` and `node_modules/` buries the files the person came to find under
+   * the ones git already agreed to forget.
+   */
+  explorerShowIgnored: boolean;
+  /**
    * What the tab strip's `+` does.
    *
    * It used to add a pane, which split the view and made the tab look renamed. Now it
@@ -1177,6 +1185,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   explorerVisible: false,
   explorerSide: "left",
   explorerShowHidden: false,
+  explorerShowIgnored: false,
   newButtonAction: "tab",
   keyHints: false,
   restoreSession: true,

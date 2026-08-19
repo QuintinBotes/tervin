@@ -199,17 +199,18 @@ pub fn status_on(platform: Platform, observed_appearance: Option<&str>) -> Macos
 /// The five Notification Center rows.
 ///
 /// Each carries its own reason or note rather than sharing one, and after slice 18.1b
-/// they no longer share a level either. Two are `Partial`: Tervin posts them, and the
-/// caveat is the same for both — [`notify::post`] refuses to call into Notification
+/// they no longer share a level either. Three are `Partial`: Tervin posts them, and the
+/// caveat is the same for all three — [`notify::post`] refuses to call into Notification
 /// Center from a process with no application bundle, so delivery is observable from the
 /// built `Tervin.app` and from nothing a test or `tauri dev` can run. That is the
 /// honesty rule as written: `Supported` is earned by an observation, and the only
-/// observation available is the manual one `docs/MANUAL-TEST.md` records.
+/// observation available is the manual one `docs/MANUAL-TEST.md` records — which is why,
+/// after slice 29.4, each note ends by naming its section: §8b for the approval banner,
+/// §9g for the two reports.
 ///
-/// The other three are stated absences, and each is absent for its own reason rather
-/// than for the module's. The approval banner needs actions Tervin has not built; the
-/// last two would still be absent if every banner in the group worked, because both are
-/// gated on code signing rather than on code.
+/// The other two are stated absences, each for its own reason rather than the module's,
+/// and both would still be absent if every banner in the group worked: they are gated
+/// on code signing rather than on code.
 fn notification_rows() -> Vec<MacosRow> {
     vec![
         MacosRow::caveated(
@@ -227,7 +228,8 @@ fn notification_rows() -> Vec<MacosRow> {
              macOS gives a process with no application bundle no notification centre at all, \
              which is `pnpm app` and every test binary. What a test can hold is the decision \
              itself, and it does: the audit row a button writes is compared against the \
-             sheet's, field by field.",
+             sheet's, field by field. `docs/MANUAL-TEST.md` §8b holds the walk that \
+             observes this from the built app.",
         ),
         MacosRow::caveated(
             "notify_thread_end",
@@ -239,7 +241,8 @@ fn notification_rows() -> Vec<MacosRow> {
              application bundle no notification centre at all, which is `tauri dev` and every \
              test binary, and Tervin posts nothing there rather than appearing to. The banner \
              carries no buttons — reading it is not answering it, and a Thread waiting on you \
-             still needs Tervin brought forward.",
+             still needs Tervin brought forward. `docs/MANUAL-TEST.md` §9g holds the walk \
+             that observes this from the built app.",
         ),
         MacosRow::caveated(
             "notify_long_command",
@@ -251,7 +254,9 @@ fn notification_rows() -> Vec<MacosRow> {
              at. Delivery is observed from the built Tervin.app only: macOS gives a process \
              with no application bundle no notification centre at all, which is `tauri dev` \
              and every test binary. Whether a banner then appears is decided by your Focus \
-             and per-app notification settings, which Tervin does not read.",
+             and per-app notification settings, which Tervin does not read. \
+             `docs/MANUAL-TEST.md` §9g holds the walk that observes this from the built \
+             app.",
         ),
         MacosRow::absent(
             "notify_time_sensitive",
@@ -2844,6 +2849,46 @@ mod tests {
         // same source on every platform, which is why the rest of the claims can be
         // asserted from one machine.
         assert_eq!(macos_status(None).on_macos, cfg!(target_os = "macos"));
+    }
+
+    /// A `Partial` in this group is upgraded by a person running the built app through
+    /// a written walk, and slice 29.4 exists because the notes said everything about
+    /// why the level was `Partial` and nothing about where that walk is written. The
+    /// sentence naming the section is the deliverable, so it is held here: a note that
+    /// stops naming its walk has gone back to telling the owner only that somebody
+    /// should observe something, somewhere.
+    #[test]
+    fn each_partly_notification_row_names_the_manual_walk_that_upgrades_it() {
+        // The banner that asks a question is walked beside the gate it answers; the two
+        // that report are walked together. Keyed by id rather than swept, because which
+        // section is named is the claim — three rows all citing §9g would pass a sweep
+        // for "some section" while sending the owner to a walk with no Approve button
+        // in it.
+        for (id, section) in [
+            ("notify_approval", "§8b"),
+            ("notify_thread_end", "§9g"),
+            ("notify_long_command", "§9g"),
+        ] {
+            let status = status_on(Platform::Macos, None);
+            let row = status
+                .groups
+                .iter()
+                .flat_map(|g| g.rows.iter())
+                .find(|r| r.id == id)
+                .unwrap_or_else(|| panic!("the notification group has no row `{id}`"));
+            let CapabilityLevel::Partial { note } = &row.level else {
+                panic!(
+                    "row `{id}` is no longer `Partial`, so this test's claim is stale: \
+                     if the level moved on an observation, move the walk's name into \
+                     whatever text the new level carries, or retire it with the level"
+                );
+            };
+            assert!(
+                note.contains("docs/MANUAL-TEST.md") && note.contains(section),
+                "row `{id}` does not name `docs/MANUAL-TEST.md` {section}, the walk \
+                 that would upgrade it: {note}"
+            );
+        }
     }
 
     /// The two identifiers Tervin did not choose, checked against the ones it did not
