@@ -24,6 +24,20 @@ toml = "1.1.4"
 # and a document shape typed in Rust would be a promise about a file another
 # application writes.
 plist = { version = "1.10.0", default-features = false }
+# Only for the sshd fixture below; the crate proper never creates directories.
+tempfile = { version = "3", optional = true }
+
+[features]
+# A real throwaway `sshd` for tests that need a genuine far side — Blocks over
+# ssh in `tervin-app`, the SSH-depth slices here. A feature rather than a test
+# module so other crates can dev-depend on the one fixture instead of each
+# standing up an sshd of its own.
+sshd-fixture = ["dep:tempfile"]
 
 [dev-dependencies]
 tempfile = "3"
+# The crate's own integration tests need the sshd fixture, and cargo has no
+# dev-only features: a dev-dependency on ourselves with the feature on is the
+# supported way to give the tests what the feature gate keeps optional for
+# every other consumer.
+session-manager = { path = ".", features = ["sshd-fixture"] }

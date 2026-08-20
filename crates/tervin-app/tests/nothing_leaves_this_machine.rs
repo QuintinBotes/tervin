@@ -124,6 +124,12 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          so a network client named in one is a call site even though nothing in this \
          process opens the socket.",
     ),
+    (
+        "locate(\"ssh\")",
+        "resolving ssh in order to spawn it directly — the forward manager's child is \
+         `Command::new` on this answer, so the resolution is the scannable shape the \
+         spawn itself does not have.",
+    ),
 ];
 
 /// One module that reaches the network, what it reaches, and what it carries.
@@ -157,6 +163,15 @@ struct Site {
 /// Tervin's choice — which is exactly why it is the one site behind a stored consent,
 /// off until given, with `tests/update_check.rs` counting connections to prove the off
 /// state opens none.
+///
+/// The sixth is spec 32.5's forward manager, which spawns the user's own `ssh` for a
+/// host's declared forwards: the same reachability as a pane running `ssh`, on the
+/// same explicit per-host click, held here as a child process instead of on a pty.
+/// The seventh is not the product at all — the sshd test fixture of spec 32.3, which
+/// binds loopback and probes it, compiled only behind a cargo feature that nothing but
+/// dev-dependencies enables. It is declared rather than exempted because this sweep
+/// reads source text, not feature graphs, and an exemption clever enough to verify
+/// "dev-only" would be more machinery than one honest row.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/mod.rs",
@@ -228,6 +243,32 @@ const OUTBOUND: &[Site] = &[
                   of an API caller. The reply becomes a sentence naming both versions \
                   and the upgrade command; nothing is downloaded, on this path or any \
                   other.",
+    },
+    Site {
+        path: "crates/tervin-app/src/connection_profiles.rs",
+        constructs: &["locate(\"ssh\")"],
+        reaches: "the host behind one of the user's own `~/.ssh/config` stanzas, on an \
+                  explicit per-host click on that stanza's declared forwards. The child \
+                  is the user's own ssh running `ssh -N -o ExitOnForwardFailure=yes \
+                  <alias>` — the invocation the control previews, argued in \
+                  `session_manager::ssh::forward_args`.",
+        carries: "nothing of Tervin's. `-N` runs no remote command, and unlike a pane \
+                  the spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What \
+                  moves through the connection afterwards is the traffic the user's own \
+                  programs put through the forwarded ports.",
+    },
+    Site {
+        path: "crates/session-manager/src/sshd_fixture.rs",
+        constructs: &["TcpListener", "TcpStream"],
+        reaches: "nowhere off this machine, and nothing in a shipped build: this is the \
+                  throwaway sshd the test suite stands up, compiled only behind the \
+                  `sshd-fixture` cargo feature, which only dev-dependencies enable. The \
+                  `TcpListener` is the free-port probe and the daemon it hands the port \
+                  to listens on `127.0.0.1`; the `TcpStream` is the startup wait asking \
+                  that same loopback port whether the daemon is ready.",
+        carries: "nothing. The connections through it are the test suite's own ssh \
+                  sessions, made and torn down inside one test run, authenticated by a \
+                  key that exists for minutes inside a TempDir.",
     },
 ];
 

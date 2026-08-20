@@ -107,7 +107,10 @@ objc2 = "0.6.4"
 # `default-features = false` and named features rather than the default set: the default
 # pulls `objc2-core-location` in behind `UNLocationNotificationTrigger`, and a terminal
 # has no business linking CoreLocation.
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSError", "NSSet", "NSString", "NSURL"] }
+# `NSScriptCommand` and `NSDictionary` are slice 32.2's: the AppleScript verbs arrive
+# as command objects whose arguments are a dictionary, and both classes were already in
+# the linked Foundation — this names them, it does not add a framework.
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSDictionary", "NSError", "NSScriptCommand", "NSSet", "NSString", "NSURL"] }
 # The Services menu of slice 18.5b. `NSApplication` is where `setServicesProvider:`
 # lives, `NSResponder` is the header the services category hangs off, and `NSPasteboard`
 # is how the folder Finder was pointing at arrives. Nothing here draws anything: Tervin's
@@ -148,5 +151,8 @@ tauri-build = { version = "2.6.3", features = ["codegen"] }
 # Real transcript files on disk: the reader follows a file the agent is writing,
 # which is not something an in-memory fixture can reproduce.
 tempfile = "3.27.0"
+# The throwaway sshd for `tests/blocks_over_ssh.rs`. The feature only adds the
+# fixture module; the crate is already a regular dependency above.
+session-manager = { workspace = true, features = ["sshd-fixture"] }
 # The shell hook base64-encodes the command; a Block test has to do the same.
 base64.workspace = true

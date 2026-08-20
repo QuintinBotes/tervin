@@ -1037,14 +1037,18 @@ So the section exists, in `tervin-app/src/macos.rs`, and every row carries a
 `CapabilityLevel` instead of a toggle. The type is what makes that more than a
 convention: `Unsupported` cannot be constructed without a reason and `Partial` cannot be
 constructed without a note, so a row added here has to say what it does not do and where
-the thing is instead. Twenty rows against the mockup's nineteen, and both differences are
-deliberate. "Shortcuts.app and URL scheme" is *split*, because one is blocked by code
-signing for ever and the other is a bundle declaration with a security constraint
-attached, and a single reason covering both would be true of neither; that is the
-twentieth row. "Screen Time and Sleep" is *renamed* to what the row actually describes —
-Screen Time is parental controls and has no bearing on whether a build finishes.
+the thing is instead. Twenty-one rows against the mockup's nineteen, and the three
+differences are deliberate. "Shortcuts.app and URL scheme" is *split*, because one is
+blocked by code signing for ever and the other is a bundle declaration with a security
+constraint attached, and a single reason covering both would be true of neither; that is
+the twentieth row. "Screen Time and Sleep" is *renamed* to what the row actually
+describes — Screen Time is parental controls and has no bearing on whether a build
+finishes. And "AppleScript" answers no mockup switch at all: slice 32.2's scripting
+dictionary is a surface other processes can drive, and a table that did not state it
+would be hiding a capability rather than declining to draw a switch; that is the
+twenty-first row.
 `the_section_answers_every_switch_the_mockup_drew_and_names_each_difference` holds the
-count, so a third difference has to be argued for before it can land.
+count, so a fourth difference has to be argued for before it can land.
 
 The table is declarative, and one row is not: following the system light/dark setting is
 `Supported` only once this window has answered the question. That is the honest split,
@@ -1192,15 +1196,33 @@ making it: there is no code in it that writes a file.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts —
-`daemon start|status|stop`, `man`, `completions zsh|bash|fish` — as one table of
-constants, and everything that speaks about that surface is a function of it: the usage
-text a refusal prints, the roff `tervin man` emits, and the completion scripts for the
-three shells. This is the `SURFACES` lesson one layer down. Four descriptions of the
-same words were four chances to disagree, so the dispatches in `daemon.rs` and `cli.rs`
-match on the table's own constants, and `tests/man_and_completions.rs` holds both
-directions: every table word is fed through the real binary and must be recognised, and
-the dispatch sources are scanned for a word matched as a literal — the route around the
-table — so a verb added to either side alone is a failure that names it.
+`daemon start|status|stop`, `ctl list-panes|send-text|read-block|open-tab`, `man`,
+`completions zsh|bash|fish` — as one table of constants, and everything that speaks
+about that surface is a function of it: the usage text a refusal prints, the roff
+`tervin man` emits, and the completion scripts for the three shells. This is the
+`SURFACES` lesson one layer down. Four descriptions of the same words were four chances
+to disagree, so the dispatches in `daemon.rs`, `ctl.rs` and `cli.rs` match on the
+table's own constants, and `tests/man_and_completions.rs` holds both directions: every
+table word is fed through the real binary and must be recognised, and the dispatch
+sources are scanned for a word matched as a literal — the route around the table — so a
+verb added to either side alone is a failure that names it.
+
+`tervin-app/src/ctl.rs` is the external control surface, and it holds both ends of the
+wire on purpose: the socket server the window runs, and the `tervin ctl` client the
+table above documents, so the verb constants that spell the words are the ones both
+ends use. The decision that produced the module is the gate: Tervin could be driven by
+agents inside it and by nothing outside it, and the deliberate opening is off by
+default (off means no socket file, not a socket that says no), 0600 in the 0700 socket
+directory, `send-text` filling a prompt without ever running it — a payload carrying
+its own return, or any other control character, is refused whole — and `--submit`
+evaluated by the real `RulesEngine` as its own external actor, framed so the audit
+table can never attribute a script's command to the user or an agent. An allowed
+command is written after a kill-line, because the gate reads one line and the audit
+records that line: without it the shell runs the allowed command appended to whatever
+was already at the prompt, and the record names something that never ran. An approval it would need is resolved as a refusal
+rather than left pending, because the caller is a script that will not be there when a
+person answers. `tests/external_control.rs` drives all of it, client included, over the
+real socket against real `/bin/sh` PTYs.
 
 The manual and the completions are *emitted* by the binary rather than shipped as
 files, because an emitted page cannot describe a build other than the one that wrote
@@ -1323,6 +1345,10 @@ The rule: **test against the real thing, or say plainly that you did not.**
 
 - Real PTYs with real `vim`, `less`, `zsh`, `/bin/sh`.
 - Real temporary Git repositories, not a mocked porcelain parser.
+- A real `sshd` for Blocks over SSH: `session-manager/src/sshd_fixture.rs` stands one
+  up on loopback with throwaway keys in a `TempDir`, feature-gated and killed on
+  `Drop`, and a machine that cannot run it skips rather than failing — the remote
+  integration is proven against the real protocol or not claimed.
 - A real Python ACP agent over a real pipe: 15 scenarios including permission denial.
 - A hand-written HTTP server with real chunked SSE for the model adapter, because a
   framework would tidy up exactly the awkward framing that breaks parsers.

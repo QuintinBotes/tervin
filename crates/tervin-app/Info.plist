@@ -57,6 +57,25 @@
 	  nothing at all. `crates/tervin-app/tests/url_scheme.rs` holds every string below
 	  against the code that answers it.
 	-->
+	<!--
+	  AppleScript, slice 32.2. Two keys and both are needed: `NSAppleScriptEnabled` is
+	  what makes macOS deliver Apple events to this process at all, and
+	  `OSAScriptingDefinition` names the terminology file — `Tervin.sdef`, which reaches
+	  the bundle's Resources/ through `bundle.resources` in tauri.conf.json, exactly as
+	  this plist reaches the bundle through the bundler's merge.
+
+	  The dictionary is deliberately small: `new tab`, `run workflow` and three
+	  read-only properties, with no `do script` and nothing settable. What each verb may
+	  do is decided in `crates/tervin-app/src/macos.rs` and `src/ctl.rs` — the same
+	  containment rule and audit rows as `tervin ctl` — and
+	  `crates/tervin-app/tests/scripting_dictionary.rs` holds this file, the sdef and
+	  the registered handlers against each other.
+	-->
+	<key>NSAppleScriptEnabled</key>
+	<true/>
+	<key>OSAScriptingDefinition</key>
+	<string>Tervin.sdef</string>
+
 	<key>NSServices</key>
 	<array>
 		<dict>

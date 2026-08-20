@@ -427,6 +427,8 @@ pub async fn pty_spawn(
         PaneState {
             builder,
             thread_id: request.thread_id.clone().map(ThreadId::from_external),
+            title: None,
+            exited: false,
             supervisor_lost: None,
         },
     );
@@ -544,7 +546,13 @@ fn pane_sink(
         }
         PtyEvent::Exited { pane_id, exit_code } => {
             let events = match state.panes.write().get_mut(&pane_id) {
-                Some(pane) => pane.builder.on_session_end(exit_code),
+                Some(pane) => {
+                    // The record stays — the scrollback is still being read — so the
+                    // exit is written onto it. `list-panes` on the control socket is
+                    // what reads this back.
+                    pane.exited = true;
+                    pane.builder.on_session_end(exit_code)
+                }
                 None => Vec::new(),
             };
             handle_block_events(&state, &app, events);
@@ -648,6 +656,11 @@ pub async fn pty_attach(
         PaneState {
             builder,
             thread_id: None,
+            // No title and no exit: the shell has been running since before this
+            // process started, so neither has been observed by it yet. The next
+            // OSC 0/2 fills the title in.
+            title: None,
+            exited: false,
             // A pane taken back is a pane this window can see again, so whatever was
             // recorded about losing it is over. Written by replacing the record rather
             // than by clearing a field, because everything else about the pane — the
@@ -1234,6 +1247,13 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 //
                 // Already de-duplicated by the builder, so one of these is one real
                 // change rather than another prompt redraw.
+                //
+                // Kept on the pane record as well, for the one reader that is not the
+                // tab strip: `list-panes` on the control socket answers from the host.
+                // Same event, so the two views cannot disagree.
+                if let Some(pane) = state.panes.write().get_mut(&pane_id) {
+                    pane.title = Some(title.clone());
+                }
                 let _ = app.emit(
                     "pane://title",
                     serde_json::json!({ "paneId": pane_id.as_str(), "title": title }),
@@ -4692,6 +4712,51 @@ pub async fn connection_profile_delete(
     .await
 }
 
+/// Start the ssh connection that carries a host's declared forwards.
+///
+/// A user's click on a row the panel drew from their own config — the same consent
+/// as opening the host in a pane, so it takes the same path as [`connections`]:
+/// no gate, one spawn, and the reply claims only what `try_wait` observed. The
+/// invocation is `session_manager::ssh::forward_args` — argued there — with the
+/// program resolved through `tervin_core::binaries` like every other spawn.
+#[tauri::command]
+pub async fn ssh_forward_start(alias: String) -> Result<crate::connection_profiles::ForwardRun> {
+    blocking(move || {
+        crate::connection_profiles::forward_start(&alias)
+            .map_err(|e| CommandError::new("forward", e))
+    })
+    .await
+}
+
+/// Stop a forward connection: kill the child, reap it, report what was observed.
+#[tauri::command]
+pub async fn ssh_forward_stop(alias: String) -> Result<crate::connection_profiles::ForwardRun> {
+    blocking(move || {
+        crate::connection_profiles::forward_stop(&alias)
+            .map_err(|e| CommandError::new("forward", e))
+    })
+    .await
+}
+
+/// Every forward connection this process holds, each observed at answer time.
+///
+/// Synchronous and cheap — `try_wait` per child, no filesystem — so the panel can
+/// poll it while anything is running without occupying the blocking pool.
+#[tauri::command]
+pub fn ssh_forwards_status() -> Vec<crate::connection_profiles::ForwardRun> {
+    crate::connection_profiles::forwards_status()
+}
+
+/// What the file explorer can claim about SFTP, declared where the panel reads it.
+///
+/// The declaration lives in Rust rather than in the component so the note is a
+/// `CapabilityLevel::Partial`, which cannot exist without one — see
+/// `connection_profiles::sftp_capability` for the argument.
+#[tauri::command]
+pub fn sftp_capability() -> tervin_core::CapabilityLevel {
+    crate::connection_profiles::sftp_capability()
+}
+
 #[tauri::command]
 pub async fn shell_integration_install(shell: Shell) -> Result<shell_integration::InstallOutcome> {
     let dir = tervin_core::paths::shell_dir();
@@ -5498,6 +5563,38 @@ pub async fn settings_set(
 ) -> Result<()> {
     let store = state.store.clone();
     blocking(move || store.kv_set(&key, &value).map_err(CommandError::from)).await
+}
+
+/// The external control socket as it stands: whether a listener is running, and where.
+///
+/// From the running process rather than the settings table, for the reason
+/// [`hotkey_status`] reads registration rather than the stored chord: the table holds
+/// what the user chose, this holds what is true, and a bind that failed is exactly
+/// where the two part company.
+#[tauri::command]
+pub fn ctl_status(state: State<'_, Arc<AppState>>) -> crate::ctl::CtlStatus {
+    crate::ctl::status(&state)
+}
+
+/// Turn the external control socket on or off, live.
+///
+/// On is a real listener before the setting says so, off is no socket file before the
+/// setting says so — `ctl::apply` owns that ordering. Everything the socket can then
+/// do is decided in `crate::ctl`, and the wiring here is deliberately the same
+/// `CtlDeps::for_state` the startup path uses, so a socket enabled from Settings and
+/// one restored at launch cannot behave differently.
+#[tauri::command]
+pub async fn ctl_set(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    enabled: bool,
+) -> Result<crate::ctl::CtlStatus> {
+    let state = Arc::clone(&state);
+    blocking(move || {
+        let deps = crate::ctl::CtlDeps::for_state(&state, crate::ctl::open_tab_emitter(app));
+        crate::ctl::apply(&state, deps, enabled).map_err(|e| CommandError::new("ctl", e))
+    })
+    .await
 }
 
 /// Ask GitHub for the latest release, if — and only if — the user said Tervin may.
@@ -8269,7 +8366,7 @@ fn decide_and_open(
 /// Both roots are canonicalised first. On macOS a temporary directory is reached
 /// through `/var`, which is a symlink to `/private/var`, so a prefix test against the
 /// unresolved form reports "outside" for a path that is plainly inside.
-fn contained_by(path: &Path, project_root: &Path, home: Option<&Path>) -> bool {
+pub(crate) fn contained_by(path: &Path, project_root: &Path, home: Option<&Path>) -> bool {
     [Some(project_root), home]
         .into_iter()
         .flatten()

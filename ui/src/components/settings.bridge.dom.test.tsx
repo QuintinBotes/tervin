@@ -197,6 +197,9 @@ beforeEach(() => {
   vi.spyOn(api, "eventRawPayload").mockResolvedValue(null);
   vi.spyOn(api, "sshKeyStatus").mockResolvedValue([]);
   vi.spyOn(api, "connectionProfiles").mockResolvedValue({ profiles: [], unreadable: [] });
+  // What a fresh profile answers: nothing is listening. Off by default is one of the
+  // claims under test below, so the stub is the backend's honest default, not a blank.
+  vi.spyOn(api, "ctlStatus").mockResolvedValue({ listening: false, socket: null });
 });
 
 afterEach(cleanup);
@@ -406,6 +409,55 @@ describe("the adapters and what they carry", () => {
     expect(view.queryAllByTestId("bridge-mcp-server")).toEqual([]);
     expect(view.container.textContent).toContain("each session reads");
     expect(view.container.textContent).toContain("required nowhere");
+  });
+});
+
+describe("external control, off by default and switched in Bridge", () => {
+  it("renders_the_toggle_off_by_default_with_the_copy_naming_the_gate", async () => {
+    const view = await section("bridge");
+
+    const toggle = view.getByTestId("ctl-toggle") as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    // No socket path is shown while nothing listens: a path would be a claim that
+    // something is there to connect to.
+    expect(view.queryByTestId("ctl-socket")).toBeNull();
+
+    // The copy is the consent surface, so it has to say what turning it on exposes
+    // and that a submitted command is gated — before the box is ever ticked.
+    const text = view.getByTestId("settings-dialog").textContent ?? "";
+    expect(text).toContain("Off by default");
+    expect(text).toContain("tervin ctl");
+    expect(text).toContain("Tervin Rules");
+    expect(text).toContain("audit log");
+    expect(text).toContain("Anything running as your user can reach the socket");
+  });
+
+  it("flips_the_setting_through_the_host_and_draws_what_the_host_answered", async () => {
+    // The stub behaves as `ctl_set` does: the answer is the state that now exists,
+    // socket path exactly when listening. What the real toggle does to a real socket
+    // is `crates/tervin-app/tests/external_control.rs`; this half is that the checkbox
+    // is drawn from the answer rather than from the click.
+    vi.spyOn(api, "ctlSet").mockImplementation(async (enabled: boolean) => ({
+      listening: enabled,
+      socket: enabled ? "/Users/dev/Library/Application Support/tervin/sock/ctl.sock" : null,
+    }));
+
+    const view = await section("bridge");
+    fireEvent.click(view.getByTestId("ctl-toggle"));
+    await waitFor(() =>
+      expect((view.getByTestId("ctl-toggle") as HTMLInputElement).checked).toBe(true),
+    );
+    expect(api.ctlSet).toHaveBeenCalledWith(true);
+    // Where the socket is, shown only while it exists — the one fact a script author
+    // needs and the one the panel may not invent.
+    expect(view.getByTestId("ctl-socket").textContent).toContain("ctl.sock");
+
+    fireEvent.click(view.getByTestId("ctl-toggle"));
+    await waitFor(() =>
+      expect((view.getByTestId("ctl-toggle") as HTMLInputElement).checked).toBe(false),
+    );
+    expect(api.ctlSet).toHaveBeenLastCalledWith(false);
+    expect(view.queryByTestId("ctl-socket")).toBeNull();
   });
 });
 

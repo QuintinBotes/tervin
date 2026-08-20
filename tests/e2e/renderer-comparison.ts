@@ -14,7 +14,15 @@
  * every row in the published table is `bash`'s own `%R` for one `cat` of one corpus.
  *
  * This file holds the arithmetic and the file layout so they can be tested without a
- * window — see `renderer-comparison.test.ts`. Nothing here launches anything.
+ * window — see `renderer-comparison.test.ts`. Nothing here launches anything. It is
+ * also runnable directly, as the aggregation step:
+ *
+ *     pnpm exec tsx tests/e2e/renderer-comparison.ts --aggregate
+ *
+ * which is what turns the launches both halves have *appended* into the medians the
+ * published table quotes. PERFORMANCE.md used to say its across-launch columns were
+ * "collected by running the pair of commands five times and reading the files off",
+ * with no command in the tree able to regenerate them; this command is that fix.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -23,11 +31,33 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-/** Where both halves of the comparison leave their results. */
-export const comparisonDir = path.join(repoRoot, "artifacts", "renderer-comparison");
+/**
+ * Where both halves of the comparison leave their results.
+ *
+ * The same override the script honours, because `--aggregate` reads what the sweep
+ * wrote: two halves honouring two different variables would aggregate an empty
+ * directory and call it a result.
+ */
+export const comparisonDir =
+  process.env.TERVIN_RENDERER_OUT ?? path.join(repoRoot, "artifacts", "renderer-comparison");
 
-/** What Tervin's half writes, beside the competitors' `competitors.json`. */
+/**
+ * What Tervin's half writes, beside the competitors' files: every launch collected so
+ * far and the aggregate over them, `{ launches: [...], aggregate: {...} }`.
+ */
 export const tervinResultFile = path.join(comparisonDir, "tervin.json");
+
+/**
+ * Where the competitors' half appends one line per sweep.
+ *
+ * JSON Lines rather than a JSON array, because the writer is a shell script: appending
+ * a line is one `>>`, while inserting into an array it wrote earlier means parsing
+ * JSON in bash. Each line is the whole `competitors.json` object of one sweep.
+ */
+export const competitorLaunchesFile = path.join(comparisonDir, "competitors.launches.jsonl");
+
+/** Where `--aggregate` writes the medians across every collected launch, both halves. */
+export const aggregateFile = path.join(comparisonDir, "aggregate.json");
 
 /** The corpus every row is measured against, in bytes. Kept in step with the script. */
 export const CORPUS_BYTES = 16_000_000;
@@ -91,17 +121,51 @@ export function mibPerSecond(seconds: number, bytes = CORPUS_BYTES): number {
   return bytes / seconds / (1024 * 1024);
 }
 
-/** Resident set of a process in KiB, or null when it is not running. */
-export function residentKib(pid: number): number | null {
+/** One process of the window: its resident set, and which executable it is. */
+export interface ProcessSample {
+  pid: number;
+  /**
+   * The executable's basename, from `ps -o comm=`. This is what lets the published
+   * memory row be *read off each process* rather than inferred: the WebKit XPC
+   * services name themselves — `com.apple.WebKit.WebContent`, `.GPU`, `.Networking` —
+   * so "which helper costs what" is an observation, not a claim about what a
+   * WKWebView is made of.
+   */
+  command: string;
+  kib: number;
+}
+
+/**
+ * The resident set of each process that answered, by name.
+ *
+ * One `ps` for the whole list rather than one per pid, because the two samples bracket
+ * a window that is settling: the narrower the sampling moment, the less the processes
+ * can drift apart inside it. A pid that has exited is simply absent from the answer —
+ * `ps` prints no row for it — which is the honest form: a missing process is visible
+ * as a missing row, never as a silent zero folded into a total.
+ */
+export function residentProcesses(pids: number[]): ProcessSample[] {
+  if (pids.length === 0) return [];
+  let raw: string;
   try {
-    const raw = execFileSync("/bin/ps", ["-o", "rss=", "-p", String(pid)], {
+    raw = execFileSync("/bin/ps", ["-o", "pid=,rss=,comm=", "-p", pids.join(",")], {
       encoding: "utf8",
-    }).trim();
-    const kib = Number(raw);
-    return Number.isFinite(kib) ? kib : null;
+    });
   } catch {
-    return null;
+    // Every pid already gone: `ps` exits non-zero rather than printing nothing.
+    return [];
   }
+  const samples: ProcessSample[] = [];
+  for (const line of raw.split("\n")) {
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (!match) continue;
+    samples.push({
+      pid: Number(match[1]),
+      command: path.basename(match[3]!.trim()),
+      kib: Number(match[2]),
+    });
+  }
+  return samples;
 }
 
 /**
@@ -112,19 +176,14 @@ export function residentKib(pid: number): number | null {
  * and a WebKit helper that has already exited would otherwise silently lower the
  * figure rather than showing up as a missing process.
  */
-export function residentTotalKib(pids: number[]): { kib: number; counted: number } {
-  let kib = 0;
-  let counted = 0;
-  for (const pid of pids) {
-    const one = residentKib(pid);
-    if (one === null) continue;
-    kib += one;
-    counted += 1;
-  }
-  return { kib, counted };
+export function residentTotalKib(samples: ProcessSample[]): { kib: number; counted: number } {
+  return {
+    kib: samples.reduce((total, sample) => total + sample.kib, 0),
+    counted: samples.length,
+  };
 }
 
-/** What Tervin's half of the table records. */
+/** What Tervin's half of the table records, once per launch. */
 export interface TervinMeasurement {
   measured_at: string;
   machine: string;
@@ -143,9 +202,343 @@ export interface TervinMeasurement {
   idle_rss_kib: number;
   loaded_rss_kib: number;
   processes: number;
+  /**
+   * Every process the window is made of, sampled twice: once against a window that has
+   * drawn a prompt and nothing else, once while the runner still holds its scrollback
+   * full. Two lists rather than one joined table, because they are two moments — the
+   * page process routinely exists at the second sample and not the first, and a join
+   * would have to invent a row for it.
+   */
+  idle_processes: ProcessSample[];
+  loaded_processes: ProcessSample[];
 }
 
-export function writeTervinResult(result: TervinMeasurement): void {
-  fs.mkdirSync(comparisonDir, { recursive: true });
-  fs.writeFileSync(tervinResultFile, `${JSON.stringify(result, null, 2)}\n`);
+/** The medians across every launch collected so far — what the published table quotes. */
+export interface TervinAggregate {
+  launches: number;
+  /** Median of all rounds pooled across launches: five launches of five is 25. */
+  median_seconds: number;
+  mib_per_second: number;
+  /** Each launch's own median throughput, min to max: the spread, quoted beside the median. */
+  mib_per_second_across_launches: [number, number];
+  idle_rss_kib_median: number;
+  loaded_rss_kib_median: number;
+  loaded_rss_kib_across_launches: [number, number];
+  /**
+   * Median resident set per process *name*, idle and loaded. Two processes sharing a
+   * name inside one launch are summed before the median — they are one role's cost —
+   * and `launches` says how many launches the name appeared in, because a helper that
+   * only exists under load must not read as one that was always there.
+   */
+  per_process: {
+    command: string;
+    launches: number;
+    idle_kib_median: number | null;
+    loaded_kib_median: number | null;
+  }[];
+}
+
+/** Group one launch's samples by executable name, summing duplicates. */
+function kibByCommand(samples: ProcessSample[]): Map<string, number> {
+  const grouped = new Map<string, number>();
+  for (const sample of samples) {
+    grouped.set(sample.command, (grouped.get(sample.command) ?? 0) + sample.kib);
+  }
+  return grouped;
+}
+
+export function aggregateTervin(launches: TervinMeasurement[]): TervinAggregate {
+  if (launches.length === 0) throw new Error("no launches to aggregate");
+
+  const pooledRounds = launches.flatMap((launch) => launch.rounds);
+  const pooledMedian = median(pooledRounds);
+  const perLaunchThroughput = launches.map((launch) => launch.mib_per_second);
+  const loadedTotals = launches.map((launch) => launch.loaded_rss_kib);
+
+  const names = new Set<string>();
+  for (const launch of launches) {
+    for (const sample of [...launch.idle_processes, ...launch.loaded_processes]) {
+      names.add(sample.command);
+    }
+  }
+  const perProcess = [...names].sort().map((command) => {
+    const idle = launches
+      .map((launch) => kibByCommand(launch.idle_processes).get(command))
+      .filter((kib): kib is number => kib !== undefined);
+    const loaded = launches
+      .map((launch) => kibByCommand(launch.loaded_processes).get(command))
+      .filter((kib): kib is number => kib !== undefined);
+    return {
+      command,
+      launches: Math.max(idle.length, loaded.length),
+      idle_kib_median: idle.length > 0 ? median(idle) : null,
+      loaded_kib_median: loaded.length > 0 ? median(loaded) : null,
+    };
+  });
+
+  return {
+    launches: launches.length,
+    median_seconds: pooledMedian,
+    mib_per_second: Number(mibPerSecond(pooledMedian).toFixed(1)),
+    mib_per_second_across_launches: [
+      Math.min(...perLaunchThroughput),
+      Math.max(...perLaunchThroughput),
+    ],
+    idle_rss_kib_median: median(launches.map((launch) => launch.idle_rss_kib)),
+    loaded_rss_kib_median: median(loadedTotals),
+    loaded_rss_kib_across_launches: [Math.min(...loadedTotals), Math.max(...loadedTotals)],
+    per_process: perProcess,
+  };
+}
+
+/** The shape `tervin.json` holds on disk. */
+export interface TervinResultFile {
+  launches: TervinMeasurement[];
+  aggregate: TervinAggregate;
+}
+
+/** The collected launches, or none — a missing or old-shape file is an empty start. */
+export function readTervinLaunches(file = tervinResultFile): TervinMeasurement[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return [];
+  }
+  if (typeof parsed !== "object" || parsed === null) return [];
+  const launches = (parsed as { launches?: unknown }).launches;
+  // A file from before this shape existed held one launch as a bare object, without
+  // the per-process samples the aggregate is for. Starting over rather than adopting
+  // it: an aggregate over launches that half-carry a field would report a median of
+  // the ones that have it while appearing to describe them all.
+  return Array.isArray(launches) ? (launches as TervinMeasurement[]) : [];
+}
+
+/**
+ * Append one launch and rewrite the aggregate over everything collected so far.
+ *
+ * Appends rather than overwrites — this is the fix PERFORMANCE.md named as missing
+ * when its across-launch columns had to be collected by hand. Five launches are five
+ * calls here, whether they came from five invocations of the harness or one invocation
+ * asked for five.
+ */
+export function appendTervinLaunch(
+  result: TervinMeasurement,
+  file = tervinResultFile,
+): TervinResultFile {
+  const launches = [...readTervinLaunches(file), result];
+  const contents: TervinResultFile = { launches, aggregate: aggregateTervin(launches) };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(contents, null, 2)}\n`);
+  return contents;
+}
+
+// --------------------------------------------------------------- competitors' half
+
+/** One terminal's row inside one sweep of `scripts/renderer-comparison.sh`. */
+interface CompetitorRow {
+  terminal: string;
+  kind: string;
+  status: "measured" | "unmeasured";
+  reason?: string;
+  median_seconds?: number;
+  mib_per_second?: number;
+  idle_rss_kib?: number;
+  loaded_rss_kib?: number;
+  /** The rounds as the script recorded them, space-separated seconds. */
+  rounds?: string;
+  processes?: number;
+}
+
+/** One whole sweep, as the script appends it: one line of the JSONL file. */
+interface CompetitorSweep {
+  measured_at: string;
+  terminals: CompetitorRow[];
+}
+
+/** The medians across every collected sweep, per terminal. */
+export interface CompetitorAggregate {
+  terminal: string;
+  /** Sweeps in which this terminal produced numbers, out of all collected. */
+  measured_launches: number;
+  launches: number;
+  median_seconds: number | null;
+  mib_per_second: number | null;
+  mib_per_second_across_launches: [number, number] | null;
+  idle_rss_kib_median: number | null;
+  loaded_rss_kib_median: number | null;
+  loaded_rss_kib_across_launches: [number, number] | null;
+  /** The reasons the unmeasured sweeps gave, deduplicated — never silently dropped. */
+  unmeasured_reasons: string[];
+}
+
+/** Parse the JSONL the script appends. A line that is not JSON is reported, not skipped silently. */
+export function readCompetitorSweeps(
+  file = competitorLaunchesFile,
+): { sweeps: CompetitorSweep[]; badLines: number[] } {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(file, "utf8");
+  } catch {
+    return { sweeps: [], badLines: [] };
+  }
+  const sweeps: CompetitorSweep[] = [];
+  const badLines: number[] = [];
+  raw.split("\n").forEach((line, index) => {
+    if (!line.trim()) return;
+    try {
+      const parsed = JSON.parse(line) as CompetitorSweep;
+      if (Array.isArray(parsed.terminals)) sweeps.push(parsed);
+      else badLines.push(index + 1);
+    } catch {
+      badLines.push(index + 1);
+    }
+  });
+  return { sweeps, badLines };
+}
+
+export function aggregateCompetitors(sweeps: CompetitorSweep[]): CompetitorAggregate[] {
+  const names = new Set<string>();
+  for (const sweep of sweeps) for (const row of sweep.terminals) names.add(row.terminal);
+
+  return [...names].sort().map((terminal) => {
+    const rows = sweeps.flatMap((sweep) =>
+      sweep.terminals.filter((row) => row.terminal === terminal),
+    );
+    const measured = rows.filter((row) => row.status === "measured");
+    const pooledRounds = measured.flatMap((row) => roundsFrom((row.rounds ?? "").split(" ").join("\n")));
+    const perLaunch = measured
+      .map((row) => row.mib_per_second)
+      .filter((v): v is number => typeof v === "number");
+    const loaded = measured
+      .map((row) => row.loaded_rss_kib)
+      .filter((v): v is number => typeof v === "number");
+    const idle = measured
+      .map((row) => row.idle_rss_kib)
+      .filter((v): v is number => typeof v === "number");
+    const pooledMedian = pooledRounds.length > 0 ? median(pooledRounds) : null;
+    return {
+      terminal,
+      measured_launches: measured.length,
+      launches: rows.length,
+      median_seconds: pooledMedian,
+      mib_per_second: pooledMedian !== null ? Number(mibPerSecond(pooledMedian).toFixed(1)) : null,
+      mib_per_second_across_launches:
+        perLaunch.length > 0 ? [Math.min(...perLaunch), Math.max(...perLaunch)] : null,
+      idle_rss_kib_median: idle.length > 0 ? median(idle) : null,
+      loaded_rss_kib_median: loaded.length > 0 ? median(loaded) : null,
+      loaded_rss_kib_across_launches:
+        loaded.length > 0 ? [Math.min(...loaded), Math.max(...loaded)] : null,
+      unmeasured_reasons: [
+        ...new Set(
+          rows
+            .filter((row) => row.status === "unmeasured")
+            .map((row) => row.reason ?? "no reason recorded"),
+        ),
+      ],
+    };
+  });
+}
+
+// --------------------------------------------------------------- the aggregate step
+
+const mib = (kib: number) => (kib / 1024).toFixed(0);
+
+/**
+ * Regenerate the aggregate from everything both halves have appended, write it beside
+ * them, and say what it is made of. This is the command PERFORMANCE.md points at.
+ */
+export function runAggregate(
+  out: (line: string) => void = console.log,
+  files = {
+    tervin: tervinResultFile,
+    competitors: competitorLaunchesFile,
+    aggregate: aggregateFile,
+  },
+): number {
+  const tervinLaunches = readTervinLaunches(files.tervin);
+  const { sweeps, badLines } = readCompetitorSweeps(files.competitors);
+  for (const line of badLines) {
+    out(`competitors.launches.jsonl line ${line} is not a sweep and was not counted`);
+  }
+  if (tervinLaunches.length === 0 && sweeps.length === 0) {
+    out(`nothing to aggregate: no launches in ${files.tervin}`);
+    out(`and no sweeps in ${files.competitors}`);
+    return 1;
+  }
+
+  const tervin = tervinLaunches.length > 0 ? aggregateTervin(tervinLaunches) : null;
+  const competitors = sweeps.length > 0 ? aggregateCompetitors(sweeps) : null;
+
+  fs.mkdirSync(path.dirname(files.aggregate), { recursive: true });
+  fs.writeFileSync(
+    files.aggregate,
+    `${JSON.stringify(
+      { generated_at: new Date().toISOString(), tervin, competitors },
+      null,
+      2,
+    )}\n`,
+  );
+
+  if (tervin) {
+    // Rewritten as well as reported, so `tervin.json` never carries an aggregate that
+    // disagrees with the launches sitting next to it in the same file.
+    fs.writeFileSync(
+      files.tervin,
+      `${JSON.stringify({ launches: tervinLaunches, aggregate: tervin }, null, 2)}\n`,
+    );
+    const pooled = tervinLaunches.reduce((count, launch) => count + launch.rounds.length, 0);
+    out(`Tervin, ${tervin.launches} launch(es), median of ${pooled} rounds pooled:`);
+    out(
+      `  ${tervin.median_seconds}s  ${tervin.mib_per_second} MiB/s  ` +
+        `(per-launch medians ${tervin.mib_per_second_across_launches[0]}–${tervin.mib_per_second_across_launches[1]})`,
+    );
+    out(
+      `  idle ${mib(tervin.idle_rss_kib_median)} MiB, loaded ${mib(tervin.loaded_rss_kib_median)} MiB ` +
+        `(loaded across launches ${mib(tervin.loaded_rss_kib_across_launches[0])}–${mib(
+          tervin.loaded_rss_kib_across_launches[1],
+        )})`,
+    );
+    for (const proc of tervin.per_process) {
+      const idle = proc.idle_kib_median !== null ? `${mib(proc.idle_kib_median)} MiB` : "—";
+      const loaded = proc.loaded_kib_median !== null ? `${mib(proc.loaded_kib_median)} MiB` : "—";
+      out(`    ${proc.command}: idle ${idle}, loaded ${loaded} (${proc.launches} launch(es))`);
+    }
+  } else {
+    out(`no Tervin launches collected yet (${files.tervin})`);
+  }
+
+  if (!competitors) {
+    // Stated rather than skipped: a reader aggregating only Tervin's half should be
+    // told the other half is absent, not left to notice the missing rows.
+    out(`no competitor sweeps collected yet (${files.competitors})`);
+  } else {
+    out(`competitors, ${sweeps.length} sweep(s):`);
+    for (const row of competitors) {
+      if (row.median_seconds === null) {
+        out(`  ${row.terminal}: unmeasured in all ${row.launches} sweep(s) — ${row.unmeasured_reasons.join("; ")}`);
+        continue;
+      }
+      out(
+        `  ${row.terminal}: ${row.median_seconds}s ${row.mib_per_second} MiB/s, ` +
+          `idle ${mib(row.idle_rss_kib_median!)} MiB, loaded ${mib(row.loaded_rss_kib_median!)} MiB ` +
+          `(${row.measured_launches}/${row.launches} sweeps measured)`,
+      );
+    }
+  }
+
+  out(`written: ${files.aggregate}`);
+  return 0;
+}
+
+// Runnable directly — `pnpm exec tsx tests/e2e/renderer-comparison.ts --aggregate` —
+// and inert under vitest and wdio, which import it. The argv check is what separates
+// the two: only a direct invocation has this file as its entry script.
+const entry = process.argv[1] ? path.resolve(process.argv[1]) : null;
+if (entry === fileURLToPath(import.meta.url)) {
+  if (process.argv[2] === "--aggregate") {
+    process.exit(runAggregate());
+  }
+  console.error("usage: tsx tests/e2e/renderer-comparison.ts --aggregate");
+  process.exit(2);
 }

@@ -34,7 +34,7 @@
  * the plural of the same idea would be a second place to look.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import * as api from "../lib/api";
 import { fromWorkspace, unavailableProfiles, type LaunchConfiguration } from "../lib/layouts";
 import type { SavedPane } from "../lib/session";
@@ -81,6 +81,82 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
   // question. So it runs when the panel opens, and the answer is worth having before a
   // connection stops to ask for a passphrase.
   const [keys, setKeys] = useState<Record<string, api.KeyStatus>>({});
+  // What the explorer can claim about SFTP, in the backend's own words. Null until the
+  // declaration arrives; a failed read leaves the base hint alone, because the only way
+  // this read fails is IPC itself being broken, which every list here already shows.
+  const [sftp, setSftp] = useState<api.CapabilityLevel | null>(null);
+  // The machines Blocks have actually been recorded on — History's own vocabulary. Read
+  // so the history link on a host row is drawn only where clicking it lands on rows;
+  // a link that opened History filtered to a host with nothing under it would read as
+  // History being broken rather than as this host being unvisited.
+  const [blockHosts, setBlockHosts] = useState<string[]>([]);
+  // Each managed forward connection's process, by alias, as the host last observed it.
+  // Never assumed: rows are drawn from this answer alone, so a chip cannot outlive the
+  // process it describes by more than one poll.
+  const [forwardRuns, setForwardRuns] = useState<Record<string, api.ForwardRun>>({});
+
+  async function refreshForwards() {
+    try {
+      const rows = await api.sshForwardsStatus();
+      setForwardRuns(Object.fromEntries(rows.map((run) => [run.alias, run])));
+    } catch {
+      // The registry is in-process, so a failed read is IPC itself being broken —
+      // the state every other group on this panel is already failing loudly in.
+    }
+  }
+
+  useEffect(() => {
+    api.sftpCapability().then(setSftp).catch(() => {});
+    // Empty on a fresh profile, which is ordinary and simply draws no links.
+    api.blockHostsAll().then(setBlockHosts).catch(() => {});
+    void refreshForwards();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Poll only while a connection is running: an exit must appear without a click.
+  // Two seconds because the poll is one try_wait per child — far below anything that
+  // could cost — and fast enough that a tunnel that died is amber before the user has
+  // typed the command that needed it.
+  useEffect(() => {
+    if (!Object.values(forwardRuns).some((run) => run.state.state === "running")) return;
+    const handle = setInterval(() => void refreshForwards(), 2000);
+    return () => clearInterval(handle);
+  }, [forwardRuns]);
+
+  async function startForwards(alias: string) {
+    try {
+      const run = await api.sshForwardStart(alias);
+      setForwardRuns((prev) => ({ ...prev, [alias]: run }));
+    } catch (e) {
+      s.pushNotice(describeError(e));
+    }
+  }
+
+  async function stopForwards(alias: string) {
+    try {
+      await api.sshForwardStop(alias);
+    } catch (e) {
+      s.pushNotice(describeError(e));
+    } finally {
+      // Whatever the stop said, the rows are re-read rather than edited in place:
+      // the registry is the one holder of the truth about these children.
+      void refreshForwards();
+    }
+  }
+
+  /**
+   * Land on History filtered to this host's own commands.
+   *
+   * Whichever surface this panel is layered over gets out of the way first: History
+   * is behind both the Settings dialog and the ⇧⌘O overlay, and navigating under a
+   * modal would be the app doing something and not showing it.
+   */
+  function openHostHistory(recordedName: string) {
+    s.setHistoryHost(recordedName);
+    s.setSurface("history");
+    if (editing) s.setSettings(false);
+    s.setConnections(false);
+  }
 
   async function check(alias: string) {
     setChecking(alias);
@@ -403,53 +479,87 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         // in ~/.ssh/config" — a heading reporting a list's emptiness, above a band with
         // nothing in it, which left the group saying the same thing twice once the list
         // learned to say it itself. The hint is what the group is; the row below is what
-        // to do about it being empty.
-        hint="Read from ~/.ssh/config. Tervin launches your own ssh, so jump hosts and agent forwarding work as configured."
+        // to do about it being empty. The SFTP sentence is appended in the backend's own
+        // words — a `CapabilityLevel::Partial` whose note cannot be dropped without the
+        // type noticing — because the explorer showing no remote files is otherwise an
+        // absence a reader has to guess about.
+        hint={`Read from ~/.ssh/config. Tervin launches your own ssh, so jump hosts and agent forwarding work as configured.${
+          sftp?.level === "partial" ? ` ${sftp.note}` : ""
+        }`}
       >
         {c.ssh_warnings.map((warning) => (
           <div key={warning} className="meta tone-amber" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
             {warning}
           </div>
         ))}
-        {c.ssh_hosts.map((host) => (
-          <Row
-            key={host.alias}
-            title={host.alias}
-            detail={sshDetail(host)}
-            trailing={
-              <>
-                {host.proxy_jump && (
-                  <span className="chip" title={`Jumps via ${host.proxy_jump}`}>
-                    via {host.proxy_jump}
-                  </span>
-                )}
-                {host.identity_file && (
-                  <span className="chip" title={`Uses ${host.identity_file}`}>
-                    key
-                  </span>
-                )}
-                <KeyChip state={keys[host.alias]} />
-                <ReachabilityChip alias={host.alias} state={reach[host.alias]} />
-                <button
-                  className="btn btn-xs btn-ghost"
-                  title="Check whether this host answers on its SSH port"
-                  disabled={checking === host.alias}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void check(host.alias);
-                  }}
-                >
-                  {checking === host.alias ? "checking…" : "check"}
-                </button>
-              </>
-            }
-            preview={preview[`ssh:${host.alias}`]}
-            onHover={() => void showPreview(`ssh:${host.alias}`, { kind: "ssh", alias: host.alias })}
-            onOpen={() => void open({ kind: "ssh", alias: host.alias }, host.alias)}
-            onName={() => void startNaming({ kind: "ssh", alias: host.alias }, host.alias)}
-            disabled={busy}
-          />
-        ))}
+        {c.ssh_hosts.map((host) => {
+          const forwards = declaredForwards(host);
+          const recordedName = recordedHostFor(host, blockHosts);
+          return (
+            <Fragment key={host.alias}>
+              <Row
+                title={host.alias}
+                detail={sshDetail(host)}
+                trailing={
+                  <>
+                    {host.proxy_jump && (
+                      <span className="chip" title={`Jumps via ${host.proxy_jump}`}>
+                        via {host.proxy_jump}
+                      </span>
+                    )}
+                    {host.identity_file && (
+                      <span className="chip" title={`Uses ${host.identity_file}`}>
+                        key
+                      </span>
+                    )}
+                    <KeyChip state={keys[host.alias]} />
+                    <ReachabilityChip alias={host.alias} state={reach[host.alias]} />
+                    {recordedName && (
+                      <button
+                        className="btn btn-xs btn-ghost"
+                        title={`Commands recorded on ${recordedName}, in History`}
+                        onClick={(e) => {
+                          // The row itself opens a connection; this navigates instead
+                          // and must not do both.
+                          e.stopPropagation();
+                          openHostHistory(recordedName);
+                        }}
+                      >
+                        history
+                      </button>
+                    )}
+                    <button
+                      className="btn btn-xs btn-ghost"
+                      title="Check whether this host answers on its SSH port"
+                      disabled={checking === host.alias}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void check(host.alias);
+                      }}
+                    >
+                      {checking === host.alias ? "checking…" : "check"}
+                    </button>
+                  </>
+                }
+                preview={preview[`ssh:${host.alias}`]}
+                onHover={() => void showPreview(`ssh:${host.alias}`, { kind: "ssh", alias: host.alias })}
+                onOpen={() => void open({ kind: "ssh", alias: host.alias }, host.alias)}
+                onName={() => void startNaming({ kind: "ssh", alias: host.alias }, host.alias)}
+                disabled={busy}
+              />
+              {forwards.length > 0 && (
+                <HostForwards
+                  alias={host.alias}
+                  forwards={forwards}
+                  run={forwardRuns[host.alias]}
+                  busy={busy}
+                  onStart={() => void startForwards(host.alias)}
+                  onStop={() => void stopForwards(host.alias)}
+                />
+              )}
+            </Fragment>
+          );
+        })}
         {/* No chord and no button, and that is the honest answer rather than a missing
             one: a host is a stanza somebody writes in a file Tervin never edits. So the
             sentence names the file and the shape of an entry, which is what a reader can
@@ -1074,6 +1184,131 @@ function NameEditor({
       <span className="mono meta truncate" title={`Runs: ${naming.preview}`}>
         Runs: {naming.preview}
       </span>
+    </div>
+  );
+}
+
+/** One forward declaration, labelled with the config's own keyword. */
+interface DeclaredForward {
+  keyword: "LocalForward" | "RemoteForward" | "DynamicForward";
+  spec: string;
+}
+
+/**
+ * The forwards a stanza declares, in the order and words the config uses.
+ *
+ * The keywords are ssh_config's rather than friendlier labels, because the line
+ * shown here is the line the user (or their ops team) wrote, and a paraphrase is
+ * one more thing to resolve against the file when a port is not answering.
+ */
+function declaredForwards(host: api.SshHostInfo): DeclaredForward[] {
+  return [
+    ...(host.local_forwards ?? []).map((spec): DeclaredForward => ({ keyword: "LocalForward", spec })),
+    ...(host.remote_forwards ?? []).map((spec): DeclaredForward => ({ keyword: "RemoteForward", spec })),
+    ...(host.dynamic_forwards ?? []).map((spec): DeclaredForward => ({ keyword: "DynamicForward", spec })),
+  ];
+}
+
+/**
+ * The name Blocks were recorded under for this stanza, when there are any.
+ *
+ * A Block's host is whatever OSC 7 reported from the far side, so it is matched
+ * against both names the stanza has — the alias and the `HostName` — and matched
+ * exactly: a fuzzier join would file one machine's commands under another. The
+ * history link is drawn only when this answers, on `KeyChip`'s principle — a
+ * control appears when it has something to show, and a link that landed on a
+ * host-filtered list with nothing under it would read as History being broken
+ * rather than as this host being unvisited.
+ */
+function recordedHostFor(host: api.SshHostInfo, recorded: string[]): string | null {
+  return recorded.find((name) => name === host.alias || name === host.hostname) ?? null;
+}
+
+/**
+ * A stanza's declared forwards, and the connection that carries them.
+ *
+ * One control for the stanza rather than one per line, because that is the
+ * capability ssh actually offers from config: `ssh -N <alias>` opens every
+ * declared forward on one connection, and per-line switches would claim a
+ * selectivity the invocation does not have.
+ *
+ * The state line is the process's, never the tunnel's, and it is drawn from the
+ * last status answer alone: "running" is the backend's `try_wait` having said
+ * nothing at that moment, and an exit is shown in ssh's own words. The
+ * `ExitOnForwardFailure` in the invocation is what lets "running" mean the
+ * forwards came up rather than merely that a process exists.
+ *
+ * `busy` is the panel's own flag and not this row's: these two buttons go dim while a
+ * *connection* is opening somewhere else in the panel, exactly as every other row does,
+ * and neither changes its label for it. `docs/INDICATION.md` §5 records that rather than
+ * treating it as a gap — the pair is listed there in its own row so the inventory's count
+ * and the grep's agree.
+ */
+function HostForwards({
+  alias,
+  forwards,
+  run,
+  busy,
+  onStart,
+  onStop,
+}: {
+  alias: string;
+  forwards: DeclaredForward[];
+  run: api.ForwardRun | undefined;
+  busy: boolean;
+  onStart: () => void;
+  onStop: () => void;
+}) {
+  const state = run?.state;
+  return (
+    <div
+      className="col"
+      data-testid={`forwards-${alias}`}
+      style={{
+        alignItems: "stretch",
+        gap: "var(--sp-1)",
+        padding: "var(--sp-2) var(--sp-6) var(--sp-3)",
+        borderBottom: "1px solid var(--tervin-line)",
+      }}
+    >
+      {forwards.map((forward) => (
+        <span key={`${forward.keyword} ${forward.spec}`} className="mono meta" style={{ textAlign: "left" }}>
+          {forward.keyword} {forward.spec}
+        </span>
+      ))}
+      {state?.state === "exited" && (
+        // ssh's own words, verbatim: "Permission denied (publickey)." is actionable
+        // where a paraphrase chosen here would not be.
+        <span className="meta tone-amber" style={{ textWrap: "pretty" }}>
+          ssh {state.detail}
+        </span>
+      )}
+      <div className="row">
+        <span className="meta grow" style={{ textAlign: "left", textWrap: "pretty" }}>
+          {state?.state === "running"
+            ? `ssh is running (pid ${state.pid}). Stop kills that process; the forwards go with it.`
+            : "Start opens one ssh connection carrying every forward declared above."}
+        </span>
+        {state?.state === "running" ? (
+          <button
+            className="btn btn-xs"
+            title={`Stops the ssh process carrying ${alias}'s forwards`}
+            onClick={onStop}
+            disabled={busy}
+          >
+            Stop
+          </button>
+        ) : (
+          <button
+            className="btn btn-xs"
+            title={`Runs: ssh -N -o ExitOnForwardFailure=yes ${alias}`}
+            onClick={onStart}
+            disabled={busy}
+          >
+            Start forwards
+          </button>
+        )}
+      </div>
     </div>
   );
 }

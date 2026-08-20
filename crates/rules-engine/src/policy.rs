@@ -239,6 +239,35 @@ impl ActionContext {
             enforceable: true,
         }
     }
+
+    /// A process outside Tervin asking over the control socket.
+    ///
+    /// The fourth actor. `tool` is whatever the caller said it was — a socket cannot
+    /// prove who connected to it, only that the connecting process runs as this user —
+    /// so the name is rendered into the actor here, inside a fixed frame, for the same
+    /// reason [`ActionContext::trigger`]'s is: a caller free to write its own actor
+    /// string could put `user` or `claude-code` in an audit row describing a command
+    /// neither had anything to do with. `external tool “user”` reads as exactly the
+    /// self-report it is.
+    ///
+    /// `enforceable` is true for the reason the trigger route's is: what would run the
+    /// command is Tervin writing bytes at a prompt, so a denial means the bytes are not
+    /// written. No `thread_id`: a socket call has no conversation, so `Task` scope is
+    /// not offered.
+    pub fn external(tool: &str, cwd: impl Into<String>) -> Self {
+        let tool = tool.trim();
+        Self {
+            cwd: cwd.into(),
+            host: "local".to_string(),
+            thread_id: None,
+            actor: if tool.is_empty() {
+                "an unnamed external tool".to_string()
+            } else {
+                format!("external tool “{tool}”")
+            },
+            enforceable: true,
+        }
+    }
 }
 
 /// The engine's verdict on an action.
@@ -1055,6 +1084,42 @@ mod tests {
         let ctx = ActionContext::trigger("   ", "/p");
         let req = require(e.evaluate("sudo ls", ActionKind::Command, &ctx));
         assert_eq!(req.actor, "an unnamed trigger");
+    }
+
+    #[test]
+    fn an_external_tool_is_named_as_the_actor_and_its_request_is_still_interceptable() {
+        // The socket cannot prove who connected, so the self-reported name travels
+        // inside a fixed frame — and `interceptable` stays true, because a denial
+        // means Tervin never writes the bytes.
+        let e = engine();
+        let ctx = ActionContext::external("kitty-script", "/Users/dev/proj");
+        let req = require(e.evaluate("rm -rf /", ActionKind::Command, &ctx));
+
+        assert_eq!(req.actor, "external tool “kitty-script”");
+        assert!(req.interceptable);
+        assert!(req.risk.enforceable);
+        // No conversation, so no task scope for an approval to last the length of.
+        assert!(req.thread_id.is_none());
+        assert!(!req
+            .available_scopes
+            .iter()
+            .any(|s| matches!(s, ApprovalScope::Task { .. })));
+    }
+
+    #[test]
+    fn an_external_tool_cannot_write_its_own_actor_string() {
+        // A caller announcing itself as `user` must read as the self-report it is,
+        // not as the person at the keyboard — the audit table is the whole record of
+        // who asked for what, and this boundary is the one place a process outside
+        // Tervin gets to put words into it.
+        let e = engine();
+        let ctx = ActionContext::external("user", "/p");
+        let req = require(e.evaluate("sudo ls", ActionKind::Command, &ctx));
+        assert_eq!(req.actor, "external tool “user”");
+
+        let unnamed = ActionContext::external("   ", "/p");
+        let req = require(e.evaluate("sudo ls", ActionKind::Command, &unnamed));
+        assert_eq!(req.actor, "an unnamed external tool");
     }
 
     #[test]

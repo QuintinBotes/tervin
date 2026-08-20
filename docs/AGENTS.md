@@ -538,3 +538,41 @@ timeline as `context.attached`, so the transcript records what was shared.
 
 This holds for local endpoints too. They feel safe, which is exactly what makes the
 shortcut tempting.
+
+## Driving Tervin from outside
+
+`tervin ctl` is the scripting surface: four verbs over a local socket that a running
+Tervin serves only while Settings → Bridge → External control is on. It is off by
+default, and off means there is no socket — not a socket that answers no.
+
+```sh
+tervin ctl list-panes
+tervin ctl read-block <block-id>
+tervin ctl send-text --pane <pane-id> "cargo test --workspace"
+tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
+tervin ctl open-tab [<directory>]
+```
+
+Each success prints the server's one JSON line on stdout; a refusal goes to stderr
+with exit 1, and no socket at all is exit 3 with a sentence saying how to turn it on.
+`open-tab` is held to the same containment rule as a `tervin://` link: inside the open
+project or your home, nothing else.
+
+`send-text` fills the prompt and does not run it — the rule every picker in the window
+follows, held one layer down: a text carrying its own return is refused whole, never
+trimmed, and so is one carrying any other control character, because a return is not
+the only byte that runs a line — `0x0F` is accept-line in both bash and zsh.
+`--submit` is the one way outside text runs. The allowed command is written after a
+kill-line, so what the shell runs is the line the rules read rather than that line
+appended to whatever was sitting at the prompt; and it goes through Tervin Rules
+as its own actor — not you, not an agent, but `external tool “tervin ctl”` — so the
+audit log can never attribute a script's command to a person. A rule that denies it
+actually denies it: the bytes never reach the pane. A command that would need an
+approval is refused outright rather than left waiting on a sheet the script cannot
+see, and the refusal says to run it in Tervin or add a rule that allows it.
+
+The gate is the differentiator, not an apology. kitty exposes 39 remote-control verbs
+on the contract that anything reaching the socket may do anything; Tervin's contract
+is that an outside command is evaluated, attributable and audited exactly like a
+trigger's. If the gate is in your way, the honest fix is a rule that allows the
+command — written down, reviewable, in the audit trail — not a wider socket.

@@ -56,8 +56,28 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
   const [thisProject, setThisProject] = useState(false);
   const [tag, setTag] = useState<string | null>(null);
   const [tags, setTags] = useState<string[]>([]);
-  const [host, setHost] = useState<string | null>(null);
+  // A host handed across by the Connections panel's history link, or null. Read as the
+  // filter's starting value — the link is a cross-navigation, and a filter kept in local
+  // state would otherwise mount empty and show everyone's commands under a click that
+  // promised one machine's.
+  const [host, setHost] = useState<string | null>(() => useWorkspace.getState().historyHost);
   const [hosts, setHosts] = useState<string[]>([]);
+
+  // Consumed, not merely read: leaving History and coming back should arrive unfiltered
+  // rather than resurrecting a choice the user already walked away from.
+  //
+  // On every arrival rather than only the first, and that is the whole of it. The
+  // ⇧⌘O overlay layers over any surface, History included, so the panel's history link
+  // is regularly pressed while this component is already mounted — and a mount-only read
+  // made both halves of that click no-ops: the overlay closed, the filter did not move,
+  // and the host stayed in the store until some later mount, days and a different task
+  // away, opened History pre-filtered to a machine nobody had asked about.
+  useEffect(() => {
+    const handed = s.historyHost;
+    if (handed === null) return;
+    setHost(handed);
+    useWorkspace.getState().setHistoryHost(null);
+  }, [s.historyHost]);
 
   const blockCount = s.blocks.length;
   const runningCount = Object.keys(s.runningBlocks).length;

@@ -27,6 +27,7 @@ pub mod cli;
 pub mod commands;
 pub mod config_watch;
 pub mod connection_profiles;
+pub mod ctl;
 pub mod hotkey;
 pub mod macos;
 pub mod onboarding;
@@ -646,6 +647,105 @@ fn install_services_menu(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
     }
 }
 
+/// Answer the scripting dictionary.
+///
+/// Slice 32.2, and thin the way [`install_services_menu`] is thin: nothing is decided
+/// here. `new tab` is [`ctl::open_tab`] — the verb `tervin ctl` serves — reached over a
+/// different transport, so the containment rule, the audit rows and the "handed to the
+/// window" epistemics are one implementation rather than two agreeing for now. `run
+/// workflow` resolves the name against the project's real `.tervin/` in
+/// [`macos::scripting::workflow_named`], writes the same two audit rows every external
+/// verb writes, and asks the window for the consent surface; the sentence it returns to
+/// the script claims asking and nothing more, because asking is all this function
+/// observed. Both act as the external tool the audit names — never the user, never an
+/// agent.
+///
+/// A refusal to install is logged and nothing else, for [`install_approval_banner`]'s
+/// reason: a process with no application bundle — development, every test binary — has
+/// `NSAppleScriptEnabled` declared nowhere, so no Apple event will arrive to answer.
+fn install_scripting(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
+    use macos::scripting;
+
+    // The same deps the socket serves with, built the same way. `open_tab_emitter`
+    // rather than a scripting-specific path, so a tab asked for by AppleScript and a
+    // tab asked for over the socket are indistinguishable past this point.
+    let deps = ctl::CtlDeps::for_state(state, ctl::open_tab_emitter(app.clone()));
+
+    let tab_deps = deps.clone();
+    let workflow_deps = deps.clone();
+    let workflow_app = app.clone();
+    let workflow_state = Arc::clone(state);
+    let count_state = Arc::clone(state);
+    let root_state = Arc::clone(state);
+
+    let installed = scripting::install(scripting::Deps {
+        new_tab: Arc::new(move |cwd| {
+            let reply = ctl::open_tab(&tab_deps, cwd, scripting::TOOL);
+            if reply["ok"].as_bool() == Some(true) {
+                Ok(())
+            } else {
+                // `error` is always set on a refusal; the fallback is for a reply
+                // shape this crate no longer writes, not a case that occurs.
+                Err(reply["error"]
+                    .as_str()
+                    .unwrap_or("The tab could not be opened.")
+                    .to_string())
+            }
+        }),
+        run_workflow: Arc::new(move |name| {
+            let root = workflow_state.project_root();
+            let ctx =
+                rules_engine::ActionContext::external(scripting::TOOL, root.display().to_string());
+            match scripting::workflow_named(&root, name) {
+                Err(reason) => {
+                    ctl::audit(
+                        &workflow_deps,
+                        &ctx.actor,
+                        &format!("run-workflow {name}"),
+                        "denied",
+                        &reason,
+                    );
+                    Err(reason)
+                }
+                Ok(found) => {
+                    ctl::audit(
+                        &workflow_deps,
+                        &ctx.actor,
+                        &format!("run-workflow {}", found.path),
+                        "allowed",
+                        "Asked the window to open the workflow's consent surface.",
+                    );
+                    // Dropped rather than logged when the window is gone: the only
+                    // failure an emit has is that there is nothing left to tell.
+                    let _ = workflow_app.emit(
+                        scripting::RUN_WORKFLOW_EVENT,
+                        serde_json::json!({ "name": found.name, "path": found.path }),
+                    );
+                    Ok(format!(
+                        "Asked the window to open the consent surface for “{}”. \
+                         Nothing was run.",
+                        found.name
+                    ))
+                }
+            }
+        }),
+        pane_count: Arc::new(move || count_state.ctl_pane_rows().len()),
+        project_root: Arc::new(move || root_state.project_root().display().to_string()),
+    });
+
+    match installed {
+        scripting::Installed::Ready => {
+            tracing::info!(
+                "the scripting dictionary is answered: `new tab`, `run workflow`, three \
+                 read-only properties"
+            );
+        }
+        scripting::Installed::NotAttempted(why) => {
+            tracing::debug!("no AppleScript handlers: {why}")
+        }
+    }
+}
+
 /// Build and run the desktop application.
 pub fn run() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -705,6 +805,8 @@ pub fn run() -> anyhow::Result<()> {
     let supervisor_state = Arc::clone(&state);
     let link_state = Arc::clone(&state);
     let services_state = Arc::clone(&state);
+    let scripting_state = Arc::clone(&state);
+    let ctl_state = Arc::clone(&state);
 
     let app = builder
         .plugin(tauri_plugin_opener::init())
@@ -739,6 +841,12 @@ pub fn run() -> anyhow::Result<()> {
             // provider set later than that is a first invocation that opens nothing.
             install_services_menu(&handle, &services_state);
 
+            // And for the Services provider's reason one more time: `osascript` can be
+            // what launched this process, and macOS delivers the pending Apple event as
+            // soon as the application finishes launching. Handlers registered later
+            // than that answer the second script and lose the first.
+            install_scripting(&handle, &scripting_state);
+
             // Registered here rather than beside `Terminals::connect`, because there is
             // nowhere to send the news until Tauri has a handle. A window that lost its
             // supervisor between those two points is still told: `on_disconnect` runs a
@@ -763,6 +871,27 @@ pub fn run() -> anyhow::Result<()> {
                 // there is nothing left to tell.
                 let _ = task_handle.emit(tasks::TASK_EVENT, task);
             });
+
+            // The external control socket, exactly when the stored setting says on —
+            // which a fresh profile never does. Started here rather than in
+            // `AppState::with_terminals` because `open-tab` needs a window to hand
+            // its event to, and because a constructor that bound a socket would open
+            // one behind every test that builds state.
+            let ctl_deps =
+                ctl::CtlDeps::for_state(&ctl_state, ctl::open_tab_emitter(handle.clone()));
+            match ctl::start_if_enabled(&ctl_state, ctl_deps) {
+                Ok(true) => tracing::info!(
+                    "external control socket serving on {}",
+                    ctl::socket_path().display()
+                ),
+                Ok(false) => {}
+                // The setting says on and the socket is not there: the one state the
+                // stored row must not silently claim, so the user is told.
+                Err(e) => ctl_state.notice(format!(
+                    "The external control socket could not be started: {e}. The \
+                     setting is still on; toggle it in Settings to try again."
+                )),
+            }
 
             config_watch::spawn(
                 watch_state,
@@ -867,6 +996,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::alias_expand,
             commands::settings_get,
             commands::settings_set,
+            commands::ctl_status,
+            commands::ctl_set,
             commands::update_check,
             commands::color_scheme_set,
             commands::system_appearance,
@@ -920,6 +1051,10 @@ pub fn run() -> anyhow::Result<()> {
             commands::terminal_profile_launch_spec,
             commands::ssh_probe,
             commands::ssh_key_status,
+            commands::ssh_forward_start,
+            commands::ssh_forward_stop,
+            commands::ssh_forwards_status,
+            commands::sftp_capability,
         ])
         // Built rather than run, so the event loop's own events can be answered. There
         // is exactly one Tervin answers — a `tervin://` link — and it cannot be reached
@@ -932,6 +1067,18 @@ pub fn run() -> anyhow::Result<()> {
     app.run(move |app, event| {
         for url in opened_urls(&event) {
             open_link(app, &link_state, url);
+        }
+        // The children this process started and nothing else will reap. `ssh -N` is
+        // the only one: PTYs die with their session, the daemon is deliberately
+        // outlived, and a forward is neither — it is a tunnel the user asked this
+        // window for, and a window that is gone can no longer be asked to stop it.
+        // Here rather than in a `Drop` because the registry is process-global and the
+        // run loop is the only thing that observes the process ending at all.
+        if matches!(event, tauri::RunEvent::Exit) {
+            let ended = connection_profiles::forwards_stop_all();
+            if ended > 0 {
+                tracing::info!("stopped {ended} ssh forward connection(s) on the way out");
+            }
         }
     });
 

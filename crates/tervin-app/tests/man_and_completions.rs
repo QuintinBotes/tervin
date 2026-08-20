@@ -131,6 +131,40 @@ fn the_man_page_and_the_parser_cannot_disagree() {
             ),
         }
     }
+    for verb in cli::CTL.verbs {
+        match verb.verb {
+            // Recognised and answered about the socket: with no Tervin serving one in
+            // this scratch home, a well-formed ask reaches the connect and comes back
+            // as the enable-it sentence — which proves the verb passed the parser
+            // without this test having to serve a window. The sentence has to name
+            // both possibilities and point at the switch, because a missing socket
+            // and a switched-off one are the same absent file from outside.
+            "list-panes" | "open-tab" => {
+                let ran = run(home.path(), &["ctl", verb.verb]);
+                assert_eq!(ran.code, Some(cli::EXIT_NOT_RUNNING), "{}", ran.stderr);
+                assert!(ran.stderr.contains("not running"), "{}", ran.stderr);
+                assert!(ran.stderr.contains("external control"), "{}", ran.stderr);
+                assert!(ran.stderr.contains("Settings"), "{}", ran.stderr);
+            }
+            // Recognition proven by each verb's own argument refusal, the way `daemon
+            // start` is proven by the duration refusal: the sentence names the missing
+            // part, so the words got exactly as far as that verb's grammar.
+            "send-text" => {
+                let ran = run(home.path(), &["ctl", "send-text", "hello"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("--pane"), "{}", ran.stderr);
+            }
+            "read-block" => {
+                let ran = run(home.path(), &["ctl", "read-block"]);
+                assert_eq!(ran.code, Some(cli::EXIT_USAGE), "{}", ran.stderr);
+                assert!(ran.stderr.contains("Block id"), "{}", ran.stderr);
+            }
+            added => panic!(
+                "`ctl {added}` is in the table and this test has no probe for it; \
+                 decide what proves the parser accepts it without side effects"
+            ),
+        }
+    }
     for shell in cli::COMPLETIONS.verbs {
         let ran = run(home.path(), &["completions", shell.verb]);
         assert_eq!(ran.code, Some(cli::EXIT_OK), "{}", ran.stderr);
@@ -159,6 +193,13 @@ fn the_man_page_and_the_parser_cannot_disagree() {
             unknown_shell.stderr
         );
     }
+    let unknown_ctl = run(home.path(), &["ctl", "condense"]);
+    assert_eq!(unknown_ctl.code, Some(cli::EXIT_USAGE));
+    assert!(
+        unknown_ctl.stderr.contains("usage: tervin ctl"),
+        "{}",
+        unknown_ctl.stderr
+    );
 
     // Direction two cannot be closed by probing — no probe enumerates every string a
     // match arm could hide — so the dispatches themselves are scanned: a verb matched
@@ -176,6 +217,12 @@ fn the_man_page_and_the_parser_cannot_disagree() {
         (
             "cli.rs",
             include_str!("../src/cli.rs"),
+            "pub fn run_subcommand",
+            "\" =>",
+        ),
+        (
+            "ctl.rs",
+            include_str!("../src/ctl.rs"),
             "pub fn run_subcommand",
             "\" =>",
         ),

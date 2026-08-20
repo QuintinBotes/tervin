@@ -554,6 +554,28 @@ export default function App() {
           }
         })();
       }),
+      // `tervin ctl open-tab`, validated before it was emitted: the host held the
+      // directory to the same containment rule a `tervin://project` link passes, and
+      // null is "the window chooses", which `makePane` answers with its default. The
+      // surface moves for the reason `addNew` gives — a tab created behind another
+      // surface reads as the verb having done nothing — and the user consented to
+      // exactly this when they turned the socket on in Bridge.
+      api.on<{ cwd: string | null }>(api.CTL_OPEN_TAB_EVENT, (p) => {
+        const s = store();
+        s.setSurface("terminal");
+        s.addTab();
+        s.addPane(makePane(p.cwd ?? undefined));
+      }),
+      // AppleScript's `run workflow`, which is the dictionary's answer to Terminal.app's
+      // `do script`: a script may ask for the surface where a committed sequence is read,
+      // and may not run one. The host resolved the name and wrote its audit rows before
+      // emitting; what is left here is the opening, and it is the same act the command
+      // palette's workflow rows perform — `setWorkflowsOpen` with a focus, taken by
+      // `Workflows.tsx` once its listing has been read. One route, so there is no second
+      // one that could quietly acquire a Return.
+      api.on<{ name: string; path: string }>(api.SCRIPTING_RUN_WORKFLOW_EVENT, (p) => {
+        store().setWorkflowsOpen(true, p.path);
+      }),
       // An agent someone started in a pane. Arrives before that Thread's events,
       // which are dropped for a Thread the UI has not been told about.
       api.on<api.ObservedThread>("thread://observed", (thread) => store().observeThread(thread)),

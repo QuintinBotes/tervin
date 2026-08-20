@@ -26,17 +26,30 @@ use terminal_core::{PtyConfig, PtyError, PtyEvent, TerminalRegistry};
 use tervin_core::{PaneId, ThreadId};
 
 /// Per-pane bookkeeping the terminal layer does not own.
-///
-/// A pane's title is deliberately not here. It was, written at spawn from a field no
-/// caller ever set and read by nothing, so it described a pane's title in the sense
-/// that "Shell" describes every pane. The title a pane actually wears comes from
-/// OSC 0/2 and belongs to the tab strip that draws it; it reaches the UI as
-/// `pane://title` and is not mirrored here, because a second copy that nothing reads
-/// is the thing that was wrong with the first one.
 pub struct PaneState {
     pub builder: BlockBuilder,
     /// Set when this pane hosts an agent rather than a user shell.
     pub thread_id: Option<ThreadId>,
+    /// The last title the program announced (OSC 0/2), if it announced one.
+    ///
+    /// This field was here once before, written at spawn from a value no caller ever
+    /// set and read by nothing, and it was removed for exactly that. It is back
+    /// because it now has a reader that is not the tab strip: `list-panes` on the
+    /// control socket answers from the host, and the host is otherwise the one place
+    /// the title never reaches. Written only from the builder's own de-duplicated
+    /// `TitleChanged` — the same event the UI draws — so the two views cannot say
+    /// different things. `None` means no program has announced one, which is an
+    /// answer, not a blank to fill with the launch command.
+    pub title: Option<String>,
+    /// True once this process watched the pane's child exit.
+    ///
+    /// The pane record outlives the exit on purpose — the scrollback and the open
+    /// Block are still being read — so "is it in the registry" stopped being the
+    /// answer to "is it running" the day reattach landed. An observation, never an
+    /// inference: set only from `PtyEvent::Exited`, which is the supervisor reporting
+    /// a wait() it performed. A pane whose supervisor went away keeps `false` and
+    /// sets `supervisor_lost` instead, because no exit was observed there.
+    pub exited: bool,
     /// Why this window can no longer reach the supervisor holding this pane.
     ///
     /// Deliberately not an exit, and deliberately kept rather than answered by removing
@@ -1026,6 +1039,14 @@ pub struct AppState {
     /// here before the PTY registry, which is what lets a control-mode pane share the
     /// UI's ordinary write path. See [`crate::tmux_cc`].
     pub tmux_cc: crate::tmux_cc::TmuxCc,
+    /// The external control socket's listener, while one is running.
+    ///
+    /// `None` is the shipped default and the whole of the off state: no listener, no
+    /// socket file, nothing for another process to connect to. Held here rather than
+    /// derived from the stored setting because the two can differ — a bind that
+    /// failed, a toggle mid-session — and "is the socket live" has to be answered
+    /// from what is actually running. See [`crate::ctl`].
+    pub ctl: Mutex<Option<crate::ctl::CtlServer>>,
 }
 
 impl AppState {
@@ -1199,6 +1220,10 @@ impl AppState {
             project_consent: Mutex::new(None),
             captures: crate::trigger_capture::PendingCaptures::default(),
             tmux_cc: crate::tmux_cc::TmuxCc::new(),
+            // Off until something reads the stored setting and starts one — which is
+            // `crate::run` and the Settings toggle, never this constructor. A test
+            // building state must not open a socket another process could write to.
+            ctl: Mutex::new(None),
         });
 
         // Build the file index off the startup path: walking a large project takes
@@ -1336,6 +1361,34 @@ impl AppState {
             return Ok(());
         }
         Ok(self.terminals.close(pane_id)?)
+    }
+
+    /// The pane registry as `list-panes` on the control socket reports it.
+    ///
+    /// One row per record, each field an observation this process actually made:
+    /// the cwd is the builder's (OSC 7 or the spawn request), the title is the last
+    /// OSC 0/2 or absent, and `alive` is three-valued because the facts are —
+    /// `Some(true)` is a child whose exit would have been delivered here and has not
+    /// been, `Some(false)` is an exit this process watched, and `None` is a pane
+    /// whose supervisor went away, about which nothing was observed and nothing is
+    /// claimed. Collected under one read of the lock so a row is never half of two
+    /// moments.
+    pub fn ctl_pane_rows(&self) -> Vec<crate::ctl::PaneRow> {
+        self.panes
+            .read()
+            .iter()
+            .map(|(id, pane)| crate::ctl::PaneRow {
+                id: id.to_string(),
+                title: pane.title.clone(),
+                cwd: pane.builder.cwd().to_string(),
+                alive: if pane.supervisor_lost.is_some() {
+                    None
+                } else {
+                    Some(!pane.exited)
+                },
+                supervisor_lost: pane.supervisor_lost.clone(),
+            })
+            .collect()
     }
 
     /// The directories outside the open project that path-taking commands accept.
@@ -1605,6 +1658,15 @@ pub const LAST_PROJECT_KEY: &str = "last_project_root";
 /// rule: they arrive with `git clone` and need consent before anything they name can
 /// run. This key holds only what the user wrote on this machine.
 pub const TRIGGERS_KEY: &str = "triggers.global";
+
+/// Whether the external control socket is served. Settings-table row, `"on"` to serve.
+///
+/// An absent row is off: the socket is a way for any process running as this user to
+/// put text at a prompt, so it exists only after the user has said so, and a fresh
+/// profile has said nothing. Everything the row can say beyond `"on"` — `"off"`, a
+/// value from a later version this build cannot read — is also off, because the open
+/// state is the one that must never be reached by accident.
+pub const CTL_KEY: &str = "ctl.enabled";
 
 /// The trigger set in force: what compiled, and what did not.
 ///

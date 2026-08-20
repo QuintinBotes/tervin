@@ -75,12 +75,16 @@ import {
   type IViewportRange,
 } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
-import { SearchAddon } from "@xterm/addon-search";
+// Type only, on purpose: the search addon's code arrives through a dynamic `import()`
+// the first time a search is opened, so a pane that is never searched never pays for
+// it. The image addon is the same one step further — even its type appears only in the
+// gate below, which loads it on the first image-bearing sequence. Making either import
+// a value again would silently put both back into every pane's mount.
+import type { SearchAddon } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { CanvasAddon } from "@xterm/addon-canvas";
-import { ImageAddon } from "@xterm/addon-image";
 import "@xterm/xterm/css/xterm.css";
 
 import * as api from "../lib/api";
@@ -128,9 +132,19 @@ interface Props {
 interface Handles {
   term: Terminal;
   fit: FitAddon;
-  search: SearchAddon;
+  /**
+   * Null until the first search touches this pane. The addon is attached by
+   * `searchAddonFor`, from a module that is only fetched once a search opens —
+   * see the lazy-addons section below.
+   */
+  search: SearchAddon | null;
   /** Turns the live buffer back into terminal output, for session restore. */
   serialize: SerializeAddon;
+  /**
+   * The pane's write path for PTY bytes, and the image addon's keeper: it watches for
+   * the first sixel or iTerm2 image introducer and only then loads the addon.
+   */
+  images: ImageAddonGate;
   /**
    * One entry per command start, in the order they were recorded.
    *
@@ -441,6 +455,310 @@ function safeFit(handles: Handles, host: HTMLElement): boolean {
   }
 }
 
+// ------------------------------------------------------------- lazy addons
+//
+// Two of xterm's addons used to be constructed at every pane's mount and belong to
+// features most panes never use: search, which needs an overlay somebody opened, and
+// inline images, which need a program that emits sixel or iTerm2's protocol. Both are
+// now fetched with a dynamic `import()` at first use and attached per pane on demand.
+// `SerializeAddon` deliberately is not — see the comment at its `loadAddon` — and the
+// renderer addons cannot be: one of them is the pane's own first paint.
+//
+// docs/PERFORMANCE.md carries the before/after this bought, measured per process.
+
+/**
+ * The search addon's constructor, once its module has arrived. Module-level rather
+ * than per pane because the code is one copy however many panes search; each pane
+ * still gets its own instance, attached in `searchAddonFor`.
+ */
+let searchAddonCtor: (typeof import("@xterm/addon-search"))["SearchAddon"] | null = null;
+let searchAddonLoad: Promise<void> | null = null;
+
+/**
+ * Start fetching the search addon, idempotently.
+ *
+ * Called when a search *opens* — the ⌘F overlay or the scrollback mode's `/` — which
+ * is a keystroke or more before the first query can exist. That gap is what makes the
+ * lazy load invisible: by the time `searchInPane` needs the constructor, it is there.
+ */
+function loadSearchAddon(): Promise<void> {
+  searchAddonLoad ??= import("@xterm/addon-search").then(
+    (module) => {
+      searchAddonCtor = module.SearchAddon;
+    },
+    () => {
+      // A failed fetch is not a verdict on the next one. Cleared so the next search
+      // open tries again instead of remembering a transient failure for ever.
+      searchAddonLoad = null;
+    },
+  );
+  return searchAddonLoad;
+}
+
+// The overlay's open flag is the earliest signal a search is coming. Subscribed at
+// module level rather than in the component, because every pane shares one module and
+// the fetch should start once, on the flag's edge, whichever pane is active.
+useWorkspace.subscribe((state, previous) => {
+  if (state.searchOpen && !previous.searchOpen) void loadSearchAddon();
+});
+
+/**
+ * This pane's search addon, attaching it if the module is here, or null.
+ *
+ * Null means "not yet": the module fetch has been kicked and the caller should answer
+ * as it would for no match. `searchInPane` is synchronous all the way to the keymap,
+ * so waiting is not an option — and does not need to be, because the open-triggers
+ * above start the fetch before a query can be typed.
+ */
+function searchAddonFor(handles: Handles): SearchAddon | null {
+  if (handles.disposed) return null;
+  if (!handles.search) {
+    if (!searchAddonCtor) {
+      void loadSearchAddon();
+      return null;
+    }
+    const addon = new searchAddonCtor();
+    handles.term.loadAddon(addon);
+    handles.search = addon;
+  }
+  return handles.search;
+}
+
+/** Where the image addon stands for one pane. Every value is an observation. */
+export type ImageAddonState =
+  /** The DOM renderer is drawing this pane; the addon is skipped outright. */
+  | "off"
+  /** Watching the byte stream; no image-bearing sequence has arrived. */
+  | "idle"
+  /** An introducer arrived; the module is being fetched and bytes are held. */
+  | "loading"
+  /** The addon is attached and images render. */
+  | "attached"
+  /** The load or attach failed; output flows, images do not. */
+  | "failed";
+
+/** One fetch of the module for the whole window, however many panes trigger it. */
+let imageAddonModule: Promise<typeof import("@xterm/addon-image")> | null = null;
+
+const ESC = 0x1b;
+
+/**
+ * The iTerm2 inline-image introducer after its ESC: `]1337;File=`. OSC 1337 also
+ * carries SetUserVar and friends, which is why the match runs through `File=` instead
+ * of stopping at the number.
+ */
+const IIP_INTRO = [0x5d, 0x31, 0x33, 0x33, 0x37, 0x3b, 0x46, 0x69, 0x6c, 0x65, 0x3d];
+
+/**
+ * The most bytes the gate will withhold as a *possible* introducer still arriving.
+ *
+ * A chunk can end mid-introducer — the same boundary problem the OSC scanner in
+ * terminal-core guards against, one level up — and those bytes must be withheld, not
+ * written: xterm resolves a sequence's handlers when the sequence starts, so letting
+ * `ESC P 0;` into the parser and loading the addon when the `q` arrives would attach
+ * the addon one sequence too late and lose the image that asked for it. Sixteen
+ * covers the eleven-byte iTerm2 prefix and any sixel introducer a real encoder emits;
+ * a parameter run long enough to defeat it is written through, and the cost of losing
+ * that wager is one undetected image, never lost or reordered bytes.
+ */
+const INTRO_CARRY = 16;
+
+const isSixelParam = (byte: number) => (byte >= 0x30 && byte <= 0x39) || byte === 0x3b;
+
+/** Whether `buf` contains a complete sixel or iTerm2 image introducer. */
+function hasImageIntro(buf: Uint8Array): boolean {
+  let i = buf.indexOf(ESC);
+  while (i !== -1 && i + 1 < buf.length) {
+    const next = buf[i + 1];
+    if (next === 0x50 /* P — DCS */) {
+      // Sixel is parameters then a bare `q`. The other DCS strings a program sends —
+      // vim's DECRQSS startup queries, XTGETTCAP — put an intermediate (`$`, `+`)
+      // before their final byte, and tmux passthrough opens with `t`, so requiring
+      // digits-or-semicolons-then-q keeps all of them from paying for the addon.
+      let j = i + 2;
+      while (j < buf.length && isSixelParam(buf[j]!)) j += 1;
+      if (j < buf.length && buf[j] === 0x71 /* q */) return true;
+    } else if (next === 0x5d /* ] — OSC */) {
+      let k = 1;
+      while (k < IIP_INTRO.length && i + 1 + k < buf.length && buf[i + 1 + k] === IIP_INTRO[k]) {
+        k += 1;
+      }
+      if (k === IIP_INTRO.length) return true;
+    }
+    i = buf.indexOf(ESC, i + 1);
+  }
+  return false;
+}
+
+/**
+ * Where an *unfinished possible* introducer starts in `buf`'s tail, or `buf.length`.
+ *
+ * "Possible" is exact: a bare ESC at the very end, `ESC P` with its parameters running
+ * off the end and no final byte yet, or a strict prefix of the iTerm2 `]1337;File=`
+ * that the chunk ends inside. Each needs the next read to decide, so each is withheld
+ * rather than written. Anything already decided — a DCS whose final byte arrived and
+ * is not `q`, an OSC that diverged from `File=` — is not ambiguous and flows through;
+ * the shell's own `133;` prompt marks diverge at their fourth byte and are only ever
+ * delayed by one read when a chunk ends exactly inside one.
+ */
+function ambiguousTailStart(buf: Uint8Array): number {
+  for (let p = Math.max(0, buf.length - INTRO_CARRY); p < buf.length; p += 1) {
+    if (buf[p] !== ESC) continue;
+    if (p + 1 === buf.length) return p;
+    const next = buf[p + 1];
+    if (next === 0x50 /* P */) {
+      let j = p + 2;
+      while (j < buf.length && isSixelParam(buf[j]!)) j += 1;
+      if (j === buf.length) return p;
+    } else if (next === 0x5d /* ] */) {
+      let k = 1;
+      while (k < IIP_INTRO.length && p + 1 + k < buf.length && buf[p + 1 + k] === IIP_INTRO[k]) {
+        k += 1;
+      }
+      if (k < IIP_INTRO.length && p + 1 + k === buf.length) return p;
+    }
+  }
+  return buf.length;
+}
+
+/**
+ * The pane's write path for PTY bytes, loading the image addon on first evidence.
+ *
+ * The addon used to be constructed at mount for every non-DOM pane, which made every
+ * pane carry it for the panes that would ever see an image. The parser cannot be the
+ * trigger — xterm resolves a sequence's handlers when the sequence *starts*, so a
+ * handler that loaded the addon mid-sequence would lose the image that asked for it.
+ * The write path can be: the introducer is spotted before the bytes reach the parser,
+ * the chunk and everything after it are held while the module is fetched, and the
+ * flush replays them in order — so the first image renders, through an addon that did
+ * not exist when its bytes arrived. A read that ends *inside* a possible introducer
+ * is withheld at the ambiguous suffix until the next read decides it, for the same
+ * reason: written through, its sequence would already own its handlers.
+ *
+ * The costs, stated: until an image arrives each chunk is scanned (a native
+ * `indexOf` for ESC, a byte or two of comparison per hit, and a copy only on the
+ * read after an ambiguous tail), and during the one fetch Tervin's own banner
+ * writes — which go straight to `term.write` — could land ahead of held program
+ * bytes. The fetch is one microtask once the module is cached, and banners mark
+ * session boundaries, not program output.
+ *
+ * Exported for its tests, which drive it with a real `Terminal` and real sequences —
+ * the mounted-app path can only ever exercise the `off` arm, because jsdom pins the
+ * DOM renderer.
+ */
+export class ImageAddonGate {
+  state: ImageAddonState;
+  private held: Uint8Array[] = [];
+  /**
+   * Bytes withheld because the last read ended inside a possible introducer. At most
+   * `INTRO_CARRY` of them, and they are genuinely unwritten — the next read decides
+   * whether they open an image or were ordinary output that happened to end in ESC.
+   */
+  private pending: Uint8Array | null = null;
+  private disposed = false;
+
+  constructor(
+    private readonly term: Terminal,
+    allowed: boolean,
+  ) {
+    // The DOM renderer gets no addon and therefore no scan: same decision, same
+    // reason as before the gate existed — no canvas to composite into, and the
+    // likely crash suspect if the pane got to `dom` by falling back.
+    this.state = allowed ? "idle" : "off";
+  }
+
+  write(bytes: Uint8Array): void {
+    if (this.state === "loading") {
+      this.held.push(bytes);
+      return;
+    }
+    if (this.state !== "idle") {
+      this.term.write(bytes);
+      return;
+    }
+
+    // Rejoin whatever the last read withheld, so an introducer split across reads is
+    // one introducer here. The copy only happens on the read after an ambiguous tail,
+    // which ordinary output almost never produces.
+    let buf = bytes;
+    if (this.pending) {
+      buf = new Uint8Array(this.pending.length + bytes.length);
+      buf.set(this.pending);
+      buf.set(bytes, this.pending.length);
+      this.pending = null;
+    }
+
+    if (hasImageIntro(buf)) {
+      this.state = "loading";
+      this.held.push(buf);
+      void this.attach();
+      return;
+    }
+
+    const holdFrom = ambiguousTailStart(buf);
+    if (holdFrom === buf.length) {
+      this.term.write(buf);
+      return;
+    }
+    this.term.write(buf.subarray(0, holdFrom));
+    // `slice`, not `subarray`: the withheld bytes outlive this call, and the caller
+    // owns the buffer they view.
+    this.pending = buf.slice(holdFrom);
+  }
+
+  /** Drop what is held and let a late-resolving fetch fall through harmlessly. */
+  dispose(): void {
+    this.disposed = true;
+    this.held = [];
+    this.pending = null;
+  }
+
+  private async attach(): Promise<void> {
+    let attached = false;
+    try {
+      imageAddonModule ??= import("@xterm/addon-image");
+      const { ImageAddon } = await imageAddonModule;
+      if (!this.disposed) {
+        this.term.loadAddon(
+          new ImageAddon({
+            // Bounded, because a program can emit images faster than they are
+            // scrolled away and this is a per-pane cost.
+            storageLimit: 48,
+            enableSizeReports: true,
+            sixelSupport: true,
+            iipSupport: true,
+          }),
+        );
+        attached = true;
+      }
+    } catch {
+      // Images are additive; a failure here must not stop the pane's output. The
+      // state remembers it so the stream is not re-scanned for a module that is not
+      // coming — and so nothing anywhere claims images work in this pane.
+    }
+    this.state = attached ? "attached" : "failed";
+    // In order, whatever happened: these bytes are the program's output and the
+    // introducer that started the fetch is at the front of them.
+    const held = this.held;
+    this.held = [];
+    if (!this.disposed) {
+      for (const chunk of held) this.term.write(chunk);
+    }
+  }
+}
+
+/**
+ * What the lazy addons have actually done for one pane.
+ *
+ * For the tests that hold the laziness to its word — a claim like "not loaded until
+ * first use" needs somewhere to read "not loaded" from that is not a mock.
+ */
+export function paneLazyAddons(paneId: string): { search: boolean; images: ImageAddonState } | null {
+  const handles = handlesByPane.get(paneId);
+  if (!handles) return null;
+  return { search: handles.search !== null, images: handles.images.state };
+}
+
 // ------------------------------------------------------------ pane commands
 // Exposed as functions rather than context, so the palette and keymap can drive
 // a pane without the component tree needing to know about them.
@@ -459,6 +777,12 @@ export function searchInPane(
 ): boolean {
   const handles = handlesByPane.get(paneId);
   if (!handles || !query) return false;
+  // Null while the addon's module is still arriving, which reads as "no match yet" —
+  // the same answer an in-progress regex gets below, and honestly so: no search has
+  // been made. The overlay re-runs on every keystroke and the fetch was started when
+  // the search opened, so in practice the constructor beats the first character.
+  const search = searchAddonFor(handles);
+  if (!search) return false;
   const opts = {
     regex: options.regex ?? false,
     caseSensitive: options.caseSensitive ?? false,
@@ -479,9 +803,7 @@ export function searchInPane(
     },
   };
   try {
-    return forward
-      ? handles.search.findNext(query, opts)
-      : handles.search.findPrevious(query, opts);
+    return forward ? search.findNext(query, opts) : search.findPrevious(query, opts);
   } catch {
     // An in-progress regex such as `[` is a parse error, not a failure worth
     // surfacing — the user is still typing.
@@ -490,7 +812,8 @@ export function searchInPane(
 }
 
 export function clearSearch(paneId: string): void {
-  handlesByPane.get(paneId)?.search.clearDecorations();
+  // `?.` on the addon too: a pane that was never searched has no decorations to clear.
+  handlesByPane.get(paneId)?.search?.clearDecorations();
 }
 
 /**
@@ -1513,7 +1836,9 @@ function exitScrollback(paneId: string): void {
   mode.anchor?.dispose();
   if (!handles.disposed) {
     handles.term.clearSelection();
-    handles.search.clearDecorations();
+    // Optional because a mode entered and left without ever searching never attached
+    // the addon — there is nothing to have decorated.
+    handles.search?.clearDecorations();
   }
   handles.onScrollback?.(null);
 }
@@ -1579,6 +1904,9 @@ export function scrollbackKey(paneId: string, event: KeyboardEvent): boolean {
       showScrollback(handles, step.state);
       return true;
     case "search":
+      // The pattern field is opening: fetch the search addon now, while the pattern is
+      // still being typed, so `Enter` runs against a module that has already arrived.
+      void loadSearchAddon();
       mode.searching = true;
       mode.missed = null;
       showScrollback(handles, step.state);
@@ -1588,6 +1916,7 @@ export function scrollbackKey(paneId: string, event: KeyboardEvent): boolean {
       // different state from a pattern that matched nothing — no search has been made —
       // and the answer to it is the question the key was asking to repeat.
       if (step.state.query === null) {
+        void loadSearchAddon();
         mode.missed = null;
         mode.searching = true;
         showScrollback(handles, step.state);
@@ -1809,6 +2138,25 @@ function runScrollbackPattern(paneId: string, query: string): void {
   if (!handles || !mode) return;
   if (!query) {
     closeScrollbackPattern(paneId);
+    return;
+  }
+
+  // The search addon's module is normally here long before Enter — `/` starts the
+  // fetch and a pattern takes longer to type than the fetch takes to land — but
+  // "normally" is not the contract. If Enter wins that race, the search waits for the
+  // module instead of reporting a miss it never looked for: the pattern was consented
+  // to by Enter, and the field is still open, so applying it a few milliseconds later
+  // answers the same question. The mode being left meanwhile makes the answer stale,
+  // so it is dropped rather than applied to a mode that is gone.
+  if (!searchAddonCtor) {
+    void loadSearchAddon().then(() => {
+      // One retry per Enter, and only if the module actually arrived: a fetch that
+      // failed leaves the field open for the next Enter to ask again, rather than
+      // this press looping against a broken fetch.
+      if (searchAddonCtor && handles.scrollback === mode && mode.searching) {
+        runScrollbackPattern(paneId, query);
+      }
+    });
     return;
   }
 
@@ -2196,9 +2544,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       });
 
       const fit = new FitAddon();
-      const search = new SearchAddon();
       term.loadAddon(fit);
-      term.loadAddon(search);
+      // Eager, unlike search and images, because its one caller cannot wait:
+      // `serialisePane` answers synchronously inside the session save, and the save's
+      // last chance to run is a `pagehide` the process may not outlive. A serializer
+      // fetched on first use would answer null for exactly the save that matters —
+      // the pane's history would be quietly absent from the restore. Its cost is
+      // measured rather than removed: docs/PERFORMANCE.md, the memory table.
       const serialize = new SerializeAddon();
       term.loadAddon(serialize);
       // Unicode 11 widths: without it, CJK and emoji misalign the whole grid.
@@ -2220,23 +2572,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // calls would read as two independent decisions to anyone changing either.
       const { mode: rendererMode, reason: rendererReason } = chooseRenderer();
 
-      // Sixel and iTerm2 inline images. Skipped on the DOM renderer, where the
-      // addon has no canvas to composite into and is the likely crash suspect
-      // anyway if we got here by falling back.
-      try {
-        if (rendererMode !== "dom") term.loadAddon(
-          new ImageAddon({
-            // Bounded, because a program can emit images faster than they are
-            // scrolled away and this is a per-pane cost.
-            storageLimit: 48,
-            enableSizeReports: true,
-            sixelSupport: true,
-            iipSupport: true,
-          }),
-        );
-      } catch {
-        // Images are additive; a failure here must not stop the pane opening.
-      }
+      // Sixel and iTerm2 inline images, through a gate instead of an addon built at
+      // mount: the addon loads on the first image-bearing sequence this pane's PTY
+      // actually produces, and the DOM-renderer skip is the gate's `off` state — the
+      // same decision, for the same reason, taken from the same `rendererMode` answer.
+      const images = new ImageAddonGate(term, rendererMode !== "dom");
 
       // A host element must contain exactly one terminal.
       //
@@ -2302,8 +2642,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       handles = {
         term,
         fit,
-        search,
+        // Attached by the first search to touch this pane; see the lazy-addons section.
+        search: null,
         serialize,
+        images,
         // One marker per command start, so the viewport can be mapped back to a command —
         // by the sticky header below and by ⌘↑/⌘↓ from outside.
         marks: [],
@@ -2593,7 +2935,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           sessionId,
           pane?.cwd ?? cwd ?? null,
           (bytes) => {
-            if (!handles.disposed) term.write(bytes);
+            if (!handles.disposed) handles.images.write(bytes);
           },
           // The boundary, on the same channel as the bytes and therefore after all of
           // them. This is the only line the user gets that says which half of the
@@ -2720,7 +3062,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           thread_id: threadId,
         },
         (bytes) => {
-          if (!handles.disposed) term.write(bytes);
+          if (!handles.disposed) handles.images.write(bytes);
         },
       )
       .then((response) => {
@@ -2818,7 +3160,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     const startTmuxCc = () => {
       void api
         .tmuxCcOpenPane(paneId, (bytes) => {
-          if (!handles.disposed) term.write(bytes);
+          if (!handles.disposed) handles.images.write(bytes);
         })
         .then(() => {
           if (handles.disposed) return;
@@ -3528,6 +3870,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       }
 
       handles.disposed = true;
+      // Held image-gate bytes go with the pane: an addon fetch resolving after this
+      // must find nothing to write into a disposed terminal.
+      handles.images.dispose();
       // The mark has nothing left to protect once the pane is gone.
       endPaneMove(paneId);
       if (handles.backendPaneId) void api.ptyClose(handles.backendPaneId).catch(() => {});

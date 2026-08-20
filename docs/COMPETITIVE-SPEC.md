@@ -62,6 +62,10 @@ triggers — is listed on open and runs nothing until its bytes are consented to
 integration: an approval answered from a Notification Center banner through the same
 decision path, Touch ID in front of High and Critical approvals and off until turned on, a
 menu bar deck, a Dock badge, and a `tervin://` handler with two verbs that are both nouns.
+Outside the window, `tervin ctl` — four verbs over a local socket, off by default, a fill
+that never runs and a `--submit` evaluated by Tervin Rules as its own named actor — and an
+AppleScript dictionary of two commands and three read-only properties, no `do script`,
+behind the same gate and the same audit.
 
 **Honesty machinery.** `CapabilityLevel::{Supported, Partial, Unsupported, Unknown}` with a
 reason on every absence. `exit_code_reported` so a derived exit status is never shown as a
@@ -71,7 +75,8 @@ dropping it, and it is a timeline row rather than a filtered one. Tervin never a
 
 **Not present, and worth saying:** no Linux or Windows build (Linux deferred by decision on
 2026-08-16, §3.1), no signing (§5, a decision rather than a gap), no kitty keyboard or
-graphics protocol, no scripting API, no plugin system, no team or sync features, no instant
+graphics protocol, no plugin API — declined, §5, with the argument in
+`docs/EXTENSIBILITY.md` — no team or sync features, no instant
 replay, no floating panes (§3.9), no layout file that reopens
 a workspace — a committed one is listed and opens nothing (§3.10) — no attach from a second
 window or machine (§3.8, declined), no cross-machine history sync (§4.5), and no MCP server
@@ -95,6 +100,7 @@ specific matters more than being reassuring.
 | **Cross-platform** | GA on macOS, Linux (X11 and Wayland) and Windows, including ARM64. | **Open, and deferred by decision.** §3.1. |
 | **CLI flag completion** | Subcommand and flag completion for hundreds of CLIs, no plugin needed. | **Closed differently.** Tervin asks your shell rather than shipping a corpus, so a command nothing has a completion for still has none. §3.2. |
 | **Blocks over SSH** | Shell integration, blocks and AI survive an SSH hop and subshells (`nvm`, venv, `docker exec`, `kubectl exec`). | **Closed, and unobserved end to end.** §3.3. |
+| **Universal Input** | One box that reads a line and decides for itself whether it is a command or a prompt. | **Closed differently.** One composer, two explicit routes (Agent \| Terminal, ⌘I), and no intent detection: a misroute either executes prose or ships a command line to an agent, and both are consent failures in a product whose gate is the point. The decision is [docs/UNIVERSAL-INPUT.md](UNIVERSAL-INPUT.md). |
 | **Notebook blocks** | A command, its output and prose, shared as a link with execution context. | Partly. §4.4. |
 | **Team features** | SAML SSO, zero data retention, shared rules. | **Deliberately not.** §5. |
 | **Multi-cursor input** | The prompt editor has multi-cursor. | **Deliberately not.** §3.6. |
@@ -182,7 +188,9 @@ Originated the kitty graphics and keyboard protocols, now adopted by Ghostty, We
 others. Python "kittens" as an extension system. Built-in tiling layouts. Broadcast input to
 all panes. An SSH kitten that copies terminfo to the remote host automatically.
 
-**Gaps:** the two protocols and a scriptable extension system. Broadcast input is built,
+**Gaps:** the two protocols and a scriptable extension system. The protocols were already
+refused with the renderer (§5); the extension system's absence now has its reason on
+record too — `docs/EXTENSIBILITY.md`, and the sentence in §5. Broadcast input is built,
 in the narrower shape §3.6 records. The
 terminfo-copying SSH trick quietly fixes one of the most common remote annoyances and was on
 this list until §3.3 asked what it would fix here: kitty needs it because it advertises
@@ -410,12 +418,15 @@ compsys groups aliases onto one row, so rows and flags are different numbers. Do
 a count.
 
 ### 3.3 Blocks and shell integration across SSH and subshells
-`P1. Built, and never run against a real host.` **What is met:** all three parts of *Approach*
-exist — `crates/shell-integration/src/remote.rs` and its `remote_install.rs` tests, driven
-against real zsh, fish and nushell prompts and a real filesystem (`ba1198f`). **What is
-not:** no test opens an SSH connection or starts a container, so *a real remote Block
-carrying a real remote name* is the one claim here with nothing behind it, and
-`docs/MANUAL-TEST.md` §2 is where the box for it sits unticked.
+`P1. Built, and proven against a real sshd — a foreign host and a container still are not.`
+**What is met:** all three parts of *Approach* exist — `crates/shell-integration/src/remote.rs`
+and its `remote_install.rs` tests, driven against real zsh, fish and nushell prompts and a real
+filesystem (`ba1198f`) — and the join between them is now automated:
+`crates/tervin-app/tests/blocks_over_ssh.rs` stands up a throwaway `sshd` on a loopback port,
+installs the hook with the real script, and closes Blocks over the connection carrying the far
+side's own exit code and the host its hook reported. **What is not:** the far side of that test
+is this machine wearing a different port. No test has reached a genuinely foreign host or
+started a container, and `docs/MANUAL-TEST.md` §2 is where those boxes sit unticked.
 
 Today a Block needs Tervin's hook, which lives on the local machine. Warp survives an
 SSH hop, `nvm`, a venv, `docker exec` and `kubectl exec`. This is the difference between
@@ -443,10 +454,13 @@ only once there are two hosts to choose between, since one machine has nothing t
 `ui/src/app.remote-install.dom.test.tsx` drives the offer, the three answers and the memory;
 `crates/shell-integration/tests/remote_install.rs` runs the script against a real filesystem
 and types the line at real zsh, fish and nushell prompts; the host vocabulary, the filter and
-the threshold are driven over a real SQLite store and a real DOM. **Nobody has run the join**:
-no test opens an SSH connection or starts a container, so *that a real remote Block carries a
-real remote name* is the one claim here with nothing behind it, and the end-to-end box in
-`docs/MANUAL-TEST.md` §2 is unticked.
+the threshold are driven over a real SQLite store and a real DOM. **The join is now run too**:
+`crates/tervin-app/tests/blocks_over_ssh.rs` opens a real SSH connection to a throwaway `sshd`
+and Blocks close over it with the far side's exit code and reported host — though the name in
+those Blocks is one the test seeds, because a loopback far side's true hostname is this
+machine's own and the scanner rightly folds that into "local". *That a genuinely foreign
+host's real name lands in a real Block*, and anything in a container, is still only the
+end-to-end box in `docs/MANUAL-TEST.md` §2, unticked.
 
 **Two assumptions in *Approach* turned out to be wrong, and the code says so.** Subshell
 entry is not detectable from OSC 7 — entering SSH or a container emits no OSC 7 and no OSC
@@ -1225,6 +1239,13 @@ Naming these matters as much as the roadmap, because each is a plausible request
   subscriptions with no account. `.tervin/` in git covers real team needs.
 - **A proprietary agent.** The ecosystem has enough. Tervin's value is being the best host for
   the ones that exist, including ones written after it.
+- **A plugin API, for its in-process half.** Code loaded into the process stands behind
+  the permission gate rather than in front of it — it does not ask the Rules engine, it
+  acts — and a plugin that draws its own pixels can present a watched action as a gated
+  one, which the honesty rule cannot survive. Extension here is data the gate can
+  evaluate (`.tervin/`, triggers) or a process on the far side of `tervin ctl`'s socket,
+  attributable and audited. The sandboxed out-of-process shape is not built either;
+  `docs/EXTENSIBILITY.md` is the decision, and the bar any revisit has to clear.
 - **Answering `allow` on a runtime's behalf.** Already refused, and permanently.
 - **Storing credentials.** Already refused: the SSH work surfaces whether a key is loaded
   rather than holding a passphrase. The same applies to API keys: reference the keychain, do
@@ -1268,8 +1289,9 @@ opt-in, with stage 3 declined and the reasoning written down (§3.8). Parallel T
 with worktree isolation (§4.1). These were the two that were said to change what Tervin
 *is*, and they did.
 
-**"Alongside: parity polish"** has now landed in full: Blocks over SSH (§3.3, never yet
-run against a real host or a real container), triggers (§3.5), `.tervin/` as a committed
+**"Alongside: parity polish"** has now landed in full: Blocks over SSH (§3.3, proven
+against a real loopback sshd; a foreign host and a real container still are not), triggers
+(§3.5), `.tervin/` as a committed
 workspace (§4.4), the §3.6 items, and — last of the band — tmux control mode (§3.4),
 stage one, with its remaining scope stated in the capability note.
 
@@ -1283,8 +1305,9 @@ stage one, with its remaining scope stated in the capability note.
    is the stated remainder — creating and moving windows from Tervin, exact split
    geometry, and tmux 3.2's pause mode for flow control.
 3. **What the build finished and named as unfinished**, each one thing rather than a
-   project: nobody has run a Block over a real SSH connection or into a real container
-   (§3.3); the renderer comparison has one competitor of the four it names (§3.7); the
+   project: a Block has run over a real SSH connection to a loopback sshd, but never to a
+   genuinely foreign host or into a real container (§3.3); the renderer comparison has one
+   competitor of the four it names (§3.7); the
    daemon's seven-day cap has never been reached by a running daemon (§3.8); the Deck has
    no cost column and no diff links its Block (§4.1); `.tervin/commands.toml` and
    `layouts/*.json` are listed and adopted by nothing (§4.4).
@@ -1295,7 +1318,8 @@ stage one, with its remaining scope stated in the capability note.
 **Declined, and not waiting on effort:** attaching one pane from a second window or machine
 (§3.8), a native renderer rewrite and the kitty protocols (§3.7), multi-cursor in the
 composer, window opacity and background blur, and a note on scrollback no Block owns
-(§3.6), plus everything in §5. Each of those is a decision with its reasoning beside it, so
+(§3.6), a plugin API in its in-process form (§5, decided in `docs/EXTENSIBILITY.md`),
+plus everything in §5. Each of those is a decision with its reasoning beside it, so
 finding one of them attractive again means arguing with the reasoning rather than
 rediscovering the idea.
 

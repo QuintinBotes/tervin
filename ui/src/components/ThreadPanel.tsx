@@ -32,6 +32,14 @@ import { borderForKind, deckGroup, threadStatus } from "../lib/threadstate";
 import { placementNote } from "../lib/placement";
 import { PathComplete } from "./PathComplete";
 import { Shortcut } from "./Shortcut";
+import { writeToPane } from "./TerminalPane";
+
+/**
+ * Where the composer's next send goes. Two values and no third: an "auto" arm would be
+ * the merged-box routing docs/UNIVERSAL-INPUT.md decides against, where a guess about
+ * intent either executes prose or ships a command line to an agent.
+ */
+export type ComposerRoute = "agent" | "terminal";
 
 /**
  * How deep the Thread's own title sits.
@@ -73,6 +81,17 @@ export function ThreadPanel() {
    * it — work in progress that is not committed, and therefore is in no worktree.
    */
   const [shareWorktree, setShareWorktree] = useState(false);
+  /**
+   * Where the next send goes — the user's own setting, and nothing else's.
+   *
+   * Component state, so it rests at Agent every time the composer is built, and that
+   * is a decision rather than a shortcut (docs/UNIVERSAL-INPUT.md): a route remembered
+   * across surfaces or restarts is a claim about intent the user stated some other
+   * day, and the failure it invites is muscle-memory ⌘⏎ against a destination chosen
+   * last week. Nothing reads the text to move this — a heuristic here may change
+   * pixels at most, never the route — and today none ships at all.
+   */
+  const [route, setRoute] = useState<ComposerRoute>("agent");
   const editMode = s.appearance.composerMode;
   // A session someone started in a pane. Tervin observes it and cannot drive it, so
   // there is nothing for a composer to do.
@@ -106,11 +125,32 @@ export function ThreadPanel() {
   const [pathSelected, setPathSelected] = useState(0);
   const [pathCount, setPathCount] = useState(0);
 
-  /** Re-evaluate whether the caret sits inside an `@path` reference. */
-  const syncPathQuery = useCallback((value: string, cursor: number) => {
-    const found = api.atPathQuery(value, cursor);
-    setPathQuery(found);
-    setPathSelected(0);
+  /**
+   * Re-evaluate whether the caret sits inside an `@path` reference.
+   *
+   * Only on the agent route. `@` is the composer's attachment vocabulary, and a fill
+   * sends every byte as written — a picker offering to complete `@src/…` into a shell
+   * line would be offering to write a literal `@` in front of a path the shell then
+   * cannot find.
+   */
+  const syncPathQuery = useCallback(
+    (value: string, cursor: number) => {
+      const found = route === "agent" ? api.atPathQuery(value, cursor) : null;
+      setPathQuery(found);
+      setPathSelected(0);
+    },
+    [route],
+  );
+
+  /**
+   * The one thing that moves the route: the user's own click, or their ⌘I below.
+   *
+   * The `@` picker closes with the switch because its offer is agent vocabulary — the
+   * argument on `syncPathQuery` — and an open one would complete into the wrong world.
+   */
+  const chooseRoute = useCallback((next: ComposerRoute) => {
+    setRoute(next);
+    setPathQuery(null);
   }, []);
 
   /** Replace the `@…` span with the chosen path. */
@@ -406,9 +446,68 @@ export function ThreadPanel() {
     return [...s.stagedAttachments, ...referenced.map((path) => ({ kind: "file", path }))];
   }
 
+  /**
+   * The terminal route's whole send: fill the focused pane's prompt, run nothing.
+   *
+   * `writeToPane` is the same single door every picker submits through, and nothing
+   * here appends a carriage return — the Return is the user's, pressed at a prompt
+   * where the line can be read, which is the safeguard the picker rule is made of.
+   * docs/UNIVERSAL-INPUT.md is the decision this implements, clause for clause.
+   */
+  function fillPane(text: string) {
+    // Several lines are refused whole, never trimmed to fit: a newline written to a
+    // pane runs the line before it, so a multi-line fill would be a run — the exact
+    // thing this route promises not to do. `tervin ctl send-text` refuses the same
+    // bytes for the same reason.
+    if (/[\r\n]/.test(text)) {
+      s.pushNotice(
+        "The text is several lines, and a pane runs each line a newline ends — so " +
+          "nothing was filled. Send it one line at a time, or route it to the agent.",
+      );
+      return;
+    }
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    const paneId = tab?.activePaneId ?? null;
+    // A pane the window cannot reach is a stated refusal, not a fill that silently
+    // went nowhere.
+    if (!paneId || !writeToPane(paneId, text)) {
+      s.pushNotice(
+        paneId === null
+          ? "No pane is focused, so there is nowhere to fill."
+          : "The focused pane has no shell this window can reach, so nothing was filled.",
+      );
+      return;
+    }
+    setPrompt("");
+    // The filled prompt goes in front of the person who has to read it before
+    // pressing Return — a line written where nobody is looking is consent nobody gave.
+    s.setSurface("terminal");
+  }
+
   async function send() {
     const text = prompt.trim();
-    if (!text || busy) return;
+    if (!text) return;
+
+    // The terminal route sends nothing to any agent and asks no runtime's permission
+    // to fill a prompt: it neither holds nor queues, so it branches before the
+    // turn-in-flight logic below, all of which is about the agent's stdin. Staged
+    // attachments deliberately stay staged — they belong to a prompt, and this is not
+    // one.
+    //
+    // Before `busy` as well, and that is a fix rather than an ordering preference.
+    // `busy` is this component's flag for a call to the host that is in flight —
+    // `threadStart` spawning a process takes seconds — and the button on this route
+    // stays enabled throughout, because its own predicate is an empty box and nothing
+    // else. Gating the fill on `busy` therefore produced the one thing DESIGN.md
+    // rejects outright: a live control that, pressed, did nothing and said nothing.
+    // ⌘⏎ arrives here on the same path, so a check in the button alone would not
+    // have been the fix either.
+    if (route === "terminal") {
+      fillPane(text);
+      return;
+    }
+
+    if (busy) return;
 
     // A turn in flight, on a runtime that says it would refuse a second one. The prompt
     // is held here — by Tervin, where both the holding and the release can be seen —
@@ -780,6 +879,43 @@ export function ThreadPanel() {
         }}
       >
         <div className="row" style={{ marginBottom: "var(--sp-2)", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          {/* Where the next send goes, always on screen and moved only by the user.
+              A pressed pair rather than one cycling button, so both destinations are
+              readable before either is chosen, and the accent pair inline because these
+              labels do not change with the state — `components.test.ts` records this
+              call site with the other copies of Settings' `Choice`. The chords in the
+              titles are literals for the reason ⌘⏎'s is: the composer reads the
+              keystroke itself, so `composer.route` is `component` in ACTION_STATUS and
+              a `keysFor` lookup would print a rebinding that moved nothing. */}
+          <div className="row" role="group" aria-label="Send to" style={{ gap: "var(--sp-1)" }}>
+            <button
+              className="btn btn-xs"
+              data-testid="composer-route-agent"
+              aria-pressed={route === "agent"}
+              onClick={() => chooseRoute("agent")}
+              title="Send the text to the agent as a prompt. ⌘I flips the route."
+              style={{
+                borderColor: route === "agent" ? "var(--tervin-accent)" : undefined,
+                color: route === "agent" ? "var(--tervin-accent)" : undefined,
+              }}
+            >
+              Agent
+            </button>
+            <button
+              className="btn btn-xs"
+              data-testid="composer-route-terminal"
+              aria-pressed={route === "terminal"}
+              onClick={() => chooseRoute("terminal")}
+              title="Fill the focused pane's prompt with the text. It does not run — Return at the prompt runs it. ⌘I flips the route."
+              style={{
+                borderColor: route === "terminal" ? "var(--tervin-accent)" : undefined,
+                color: route === "terminal" ? "var(--tervin-accent)" : undefined,
+              }}
+            >
+              Terminal
+            </button>
+          </div>
+
           {/* Agent profile picker: this is how multiple accounts are switched. */}
           <select
             value={profile?.id ?? ""}
@@ -963,6 +1099,23 @@ export function ThreadPanel() {
                 return;
               }
 
+              // ⌘I or ^I flips the route, read here the way ⌘⏎ is and marked
+              // `component` in ACTION_STATUS for the same reason — so the keystroke
+              // works exactly where the Agent | Terminal control is visible, and
+              // nowhere a text field merely resolves in the composer context. Before
+              // the editing modes below, so vim's bare `i` (no modifier) is untouched
+              // and emacs never sees the chord.
+              if (
+                (stroke.key === "i" || stroke.key === "I") &&
+                (stroke.meta || stroke.ctrl) &&
+                !stroke.alt &&
+                !stroke.shift
+              ) {
+                e.preventDefault();
+                chooseRoute(route === "agent" ? "terminal" : "agent");
+                return;
+              }
+
               if (editMode === "native") return;
 
               const state = {
@@ -1021,9 +1174,11 @@ export function ThreadPanel() {
             // because rebinding it changes nothing, and a `keysFor` lookup would print
             // whatever it had been rebound to and be wrong.
             placeholder={
-              continuesThread
-                ? "Reply to the agent…  @ attaches a file"
-                : "Describe a task. @ attaches a file, ⌘⏎ sends."
+              route === "terminal"
+                ? "Write one line. ⌘⏎ fills the pane's prompt and does not run — Return at the prompt runs it."
+                : continuesThread
+                  ? "Reply to the agent…  @ attaches a file"
+                  : "Describe a task. @ attaches a file, ⌘⏎ sends."
             }
             rows={3}
             style={{ width: "100%", resize: "vertical", fontFamily: "inherit" }}
@@ -1051,8 +1206,11 @@ export function ThreadPanel() {
 
         {/* The refusal is shown next to the control it applies to, before the control is
             reached. A disabled button on its own is a silent no, and so is a Send button
-            that quietly does something other than send. */}
-        {composerNote && (
+            that quietly does something other than send. Agent route only: the sentence
+            says what sending does, and routed at the terminal, sending fills a pane and
+            neither holds nor waits — a note about the agent's turn would be describing
+            a button that is not on screen. */}
+        {route === "agent" && composerNote && (
           <div
             className="meta tone-amber"
             data-testid="thread-turn-limit"
@@ -1110,13 +1268,24 @@ export function ThreadPanel() {
         )}
 
         <div className="row" style={{ marginTop: "var(--sp-2)" }}>
-          <span className="meta truncate grow" data-testid="thread-profile-line">
-            {profile ? `${profile.name} · ${profile.runtime_id}` : "No agent profile configured"}
-            {/* An alias is not what runs. `opus` resolves to whichever model is
-                current, and which one that is decides what the Thread costs, so
-                once the session says what it actually got, that is shown too. */}
-            {modelLine && ` · ${modelLine}`}
-          </span>
+          {route === "terminal" ? (
+            // The picker rule's own sentence, where every picker prints it. It stands
+            // in for the profile line because the profile is not what a fill uses:
+            // naming an agent beside a button that sends to none would be the fake
+            // parity DESIGN.md rejects.
+            <span className="meta truncate grow" data-testid="thread-route-note">
+              Fills the focused pane&rsquo;s prompt; it does not run. Return at the
+              prompt runs it.
+            </span>
+          ) : (
+            <span className="meta truncate grow" data-testid="thread-profile-line">
+              {profile ? `${profile.name} · ${profile.runtime_id}` : "No agent profile configured"}
+              {/* An alias is not what runs. `opus` resolves to whichever model is
+                  current, and which one that is decides what the Thread costs, so
+                  once the session says what it actually got, that is shown too. */}
+              {modelLine && ` · ${modelLine}`}
+            </span>
+          )}
           <button
             className="btn btn-primary"
             data-testid="thread-send"
@@ -1125,20 +1294,30 @@ export function ThreadPanel() {
             // there is now something for it to do. It stays disabled for the runtimes
             // that report a turn in flight without saying they would refuse the prompt:
             // holding a prompt a runtime would have taken is the same silent decision
-            // in the other direction.
-            disabled={busy || (turnActive && !holdsPrompt) || !prompt.trim()}
+            // in the other direction. A fill asks no runtime's permission, so on the
+            // terminal route only an empty box disables it.
+            disabled={
+              route === "terminal"
+                ? !prompt.trim()
+                : busy || (turnActive && !holdsPrompt) || !prompt.trim()
+            }
           >
-            {busy
-              ? "Working…"
-              : holdsPrompt
-                ? // Named for what the click does, not for what it usually does. The
-                  // amber line above says when it leaves and the entry below says it
-                  // is waiting; a button still reading "Send" would be the third
-                  // account and the only wrong one.
-                  "Hold"
-                : continuesThread
-                  ? "Send"
-                  : "Start Thread"}
+            {route === "terminal"
+              ? // Named for what the click does — the one thing this button must
+                // never read here is "Send", which is a claim about a wire this
+                // route deliberately stays off.
+                "Fill the pane"
+              : busy
+                ? "Working…"
+                : holdsPrompt
+                  ? // Named for what the click does, not for what it usually does. The
+                    // amber line above says when it leaves and the entry below says it
+                    // is waiting; a button still reading "Send" would be the third
+                    // account and the only wrong one.
+                    "Hold"
+                  : continuesThread
+                    ? "Send"
+                    : "Start Thread"}
           </button>
         </div>
       </div>

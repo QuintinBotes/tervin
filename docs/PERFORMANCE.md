@@ -633,7 +633,7 @@ script generates into a real pane:
 
 ```sh
 pnpm build && cargo build -p tervin-app --features e2e --release
-TERVIN_E2E_BINARY="$PWD/target/release/tervin" \
+TERVIN_E2E_BINARY="$PWD/target/release/tervin" TERVIN_E2E_LAUNCHES=5 \
   pnpm exec wdio run tests/e2e/wdio.conf.ts --spec tests/e2e/renderer-comparison.e2e.ts
 ```
 
@@ -644,27 +644,36 @@ the `e2e` feature, which compiles a WebDriver server into the binary; nothing el
 drive a pane, and the cost of that server is inside Tervin's numbers rather than
 subtracted from them.
 
-**The two commands above run one launch each, and the tables below are five of them
-aggregated by hand.** Each command does five rounds inside a single launch and reports
-the median of those five: `scripts/renderer-comparison.sh` wipes each terminal's
-directory at the top of `measure_terminal` and rewrites `competitors.json` when it
-finishes, and `writeTervinResult` overwrites `tervin.json`. Nothing in this repository
-takes more than one launch, aggregates across launches, or retains the previous one — so
-the medians of twenty-five and the "across five launches" columns were collected by
-running the pair of commands five times and reading the files off, and **no command in
-the tree regenerates them.** They are quoted because on this path the spread is the
-honest half of the result, and they are labelled this way because a reader who ran the
-commands and got one number would otherwise be comparing it against something the
-commands do not produce.
+**Each command appends every launch it measures, and a command in the tree takes the
+medians.** A launch is five rounds and reports their median; the across-launch columns
+pool what every collected launch recorded. `scripts/renderer-comparison.sh` still
+rewrites `competitors.json` — that file is only ever the *latest* sweep — but appends
+each finished sweep to `competitors.launches.jsonl`, and `--launches 5` runs the whole
+sweep five times over; Tervin's scenario appends each launch to `tervin.json` with the
+resident set of every process recorded by name, and `TERVIN_E2E_LAUNCHES=5` measures
+five launches in one run, restarting the application between them. The medians across
+everything both halves have collected are taken by
 
-What a single launch does produce, so a reader can tell a machine difference from a
-method one: the run left in `artifacts/renderer-comparison/` on the machine above reports
-0.218 s and 70.0 MiB/s for Tervin against 0.363 s and 42.0 MiB/s for Terminal.app, with
-five rounds of 0.227, 0.270, 0.218, 0.168, 0.173. That is one launch sitting inside the
-spreads below, and it is the shape of what one run of the two commands should look like.
-Automating the repetition — a `--launches` flag that appends rather than wipes, and a
-step that takes the median across the collected runs — is the fix that would let this
-section be checked rather than believed, and it has not been written.
+```sh
+./scripts/renderer-comparison.sh --aggregate
+```
+
+which writes `aggregate.json` beside the launches it read. An earlier revision of this
+page had to say that its across-launch columns were collected by running the pair of
+commands five times and reading the files off, with no command in the tree able to
+regenerate them; the appending and the aggregate are that fix, and
+`tests/e2e/renderer-aggregate.test.ts` holds the arithmetic to its claims. The tables
+in this section are still the 2026-08-17 figures collected the old way — left as
+measured rather than remeasured, because a sweep opens a window per terminal on
+somebody's desktop — and the first table the regenerable harness produced end to end
+is the [addon before/after below](#two-addons-now-load-at-first-use-and-what-that-bought).
+
+What a single launch produces, so a reader can tell a machine difference from a method
+one: the launch preserved as `tervin.2026-08-17.single-launch.json` on the machine above
+reports 0.218 s and 70.0 MiB/s for Tervin against 0.363 s and 42.0 MiB/s for
+Terminal.app, with five rounds of 0.227, 0.270, 0.218, 0.168, 0.173. That is one launch
+sitting inside the spreads below, and it is the shape of what one run of the two
+commands should look like.
 
 ### What this method does not measure
 
@@ -764,6 +773,59 @@ scrollback override and the bundled Basic profile sets none either. And a GPU-ba
 terminal keeps its glyph atlas in graphics memory, which does not appear in RSS at all;
 that would matter for the Ghostty row, which is why it matters that there is no Ghostty
 row.
+
+### Two addons now load at first use, and what that bought
+
+Every pane's mount used to construct xterm's search and image addons. Both belong to
+features most panes never touch — search needs an overlay somebody opened, inline images
+need a program that emits sixel or iTerm2's `File=` protocol — so both are now fetched
+with a dynamic `import()` at first use: the search addon when a search opens, the image
+addon when the pane's own byte stream first carries an image introducer.
+`ui/src/components/terminal-lazy-addons.dom.test.tsx` holds the laziness to its word
+against the real modules and a real `Terminal`: a pane that only prints ordinary output
+loads neither, the first use loads the real thing and it works, and the DOM renderer's
+image skip and the 48-image bound survive unchanged. `SerializeAddon` stays eager on
+purpose — the session save reads it synchronously on `pagehide`, the one moment a module
+could not be fetched in time — so its cost is measured below rather than removed.
+
+**Measured 2026-08-19** on the machine above, release builds with the `e2e` feature,
+five launches per side taken in the same sitting with `TERVIN_E2E_LAUNCHES=5` and
+aggregated with `--aggregate` — the first figures in this section that a command in the
+tree regenerates end to end. Medians of five launches, per process, in MiB:
+
+| Process | Idle, before | Idle, after | Loaded, before | Loaded, after |
+| --- | --- | --- | --- | --- |
+| tervin (app) | 119.2 | 119.4 | 122.4 | 124.2 |
+| com.apple.WebKit.WebContent | 102.2 | 99.5 | 258.8 | 273.0 |
+| com.apple.WebKit.GPU | 35.6 | 35.5 | 36.2 | 36.0 |
+| com.apple.WebKit.Networking | 16.3 | 16.2 | 19.0 | 18.7 |
+| **Window total** | **273.2** | **270.6** | **437.7** | **451.9** |
+
+**The addons were never the weight.** What lazy loading bought is a consistent
+~2.5 MiB off the idle page process — 98.2–103.0 MiB across the five before launches
+against 96.1–99.8 after — and 68 KB of minified JavaScript out of the initial bundle.
+The loaded medians moved the other way, +14 MiB, inside spreads that overlap by more
+than the move (251–276 MiB before, 243–291 after), so the honest reading of the loaded
+column is unchanged within noise: after five rounds of the corpus, scrollback owns the
+page process and no addon choice is visible past it. What the table re-confirms is
+what the row above already says — the idle footprint is structural, four processes,
+~120 MiB of app and ~100 MiB of page before anything is printed, and the two addons
+together were about 2.5 per cent of that page process. This is a resident-set
+measurement per process, not a heap profile: instrumenting the WebKit helpers' heaps
+needs entitlements an unsigned build does not have, so where the page process spends
+its ~100 MiB is attributed by what changed between builds, not read out of an
+allocator.
+
+Two cautions on reading this table against the rest of the section. Its columns are
+comparable to *each other*, not to the 2026-08-17 table — a different evening, a
+different working tree, and an attribution that a busy desktop inflates by documented
+design. And the two builds bracket an hour in a shared working tree that other,
+unrelated uncommitted work was landing in, so the app-process column can carry drift
+that is not the addon change; the page-process column is where the addon change lives,
+because that is the process the bundle runs in. The launch records are
+`tervin.before-lazy-addons.json` and `tervin.after-lazy-addons.json` under
+`artifacts/renderer-comparison/` on the measuring machine; the directory is not
+committed.
 
 ### The terminals that could not be measured, and why
 

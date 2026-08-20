@@ -1,0 +1,86 @@
+# Universal Input, decided
+
+One page, as spec 32.4 asked: what a merged input box would claim, what a wrong guess
+costs in this product specifically, and the form that ships instead. The competitive
+review listed Universal Input as a real gap with no refusal on record; this is the
+record. Decided 2026-08-20. The built form is `ThreadPanel.tsx`'s composer, and
+`ui/src/components/universal-input.dom.test.tsx` asserts the clauses below that can be
+asserted.
+
+## What auto-routing would claim
+
+Warp's merged box takes one line of text and decides for itself whether it is a command
+for the shell or a prompt for the agent. Shipping that form claims Tervin can read
+intent from a line of text. It cannot, and neither can anything else: the set of valid
+shell lines and the set of English sentences overlap. `man test`, `time find errors`,
+`watch the build` are each a real command and a plausible fragment of prose, and no
+classifier has a measurable error rate over what users will actually type, because the
+distribution is the users.
+
+## What a wrong guess costs here
+
+A misroute is not a cosmetic error in this product. It fails in two directions, and
+both are consent failures:
+
+- **Prose routed to the shell executes English words as commands.** Tervin Rules gates
+  what *agents* do; a line the user submits at their own prompt is the one thing the
+  product presumes consented. An auto-router that promotes a sentence into that
+  position inherits consent the user never gave — in the one product whose argument is
+  that nothing runs without it.
+- **A command routed to the agent ships text the user did not mean to send.** Command
+  lines carry tokens, header values, paths and hostnames, written for a shell that
+  keeps them local. The honesty rule's last clause — never a code path that sends
+  anything the user did not attach — is exactly the code path an auto-router becomes on
+  the day it guesses wrong.
+
+A detector can be wrong rarely. Here, either failure is unacceptable at any observed
+rate, so the accuracy argument never gets started.
+
+## The form that ships
+
+One composer, two routes, and the user holds the switch.
+
+- **The route is a visible control on the composer** — Agent | Terminal, a pressed pair
+  beside the other composer controls — and the placeholder, the send button's own label
+  and the line beside it all restate the route in force. No send happens whose
+  destination was not on screen.
+- **⌘I flips the route, read by the composer itself** the way ⌘⏎ already is, so the
+  keystroke works exactly where the control is visible and nowhere else. The binding is
+  keymap data (`composer.route`, scoped `composer`) and `ACTION_STATUS` says
+  `component`, which is the table's honest word for "rebinding this row does not move
+  the key".
+- **The route rests at Agent, every time the composer is built** — at launch and on
+  returning to the Agents surface — and is deliberately not persisted: a remembered
+  route is a claim about intent the user stated some other day, and the failure it
+  invites is muscle-memory ⌘⏎ against a destination chosen last week.
+- **Routed at the Agent, nothing changes.** The existing prompt path — gate,
+  attachments, held prompts — is untouched by this decision.
+- **Routed at the Terminal, the picker rule holds.** The text fills the focused pane's
+  prompt through `writeToPane`, the same single door every picker submits through, with
+  nothing appended — no carriage return, ever. The Return is the user's, pressed at a
+  prompt where the line can be read, which is the safeguard the picker rule is made of.
+  The workspace switches to the Terminal surface so the filled prompt is in front of
+  the person who has to read it. Nothing goes to any agent; staged attachments stay
+  staged.
+- **Several lines are refused whole, never trimmed to fit.** A newline written to a
+  pane runs the line before it, so a multi-line fill would be a run — the exact thing
+  this route promises not to do. The refusal says so; `tervin ctl send-text` refuses
+  the same bytes for the same reason.
+- **A pane the window cannot reach is a stated refusal**, not a fill that silently went
+  nowhere.
+
+## Heuristics change pixels, never the route
+
+If a classifier ever ships here, it may at most show a hint — pixels that say "this
+looks like a shell command" — and may never move the route, never submit, and never
+change what a keystroke does. And no hint ships now: a hint with an unmeasured error
+rate teaches trust in exactly the judgment this page refuses to claim. The first hint
+arrives with its measured error rate written next to it, or it does not arrive.
+
+## What this does not claim
+
+This is not Warp's feature and does not pretend to be. Tervin does not read intent from
+text; the absence of detection is the decision, not a gap in it. What the user gets
+instead is one box that can address either destination, with the destination always
+stated and always theirs — which is the version of Universal Input a permission-gated
+product can offer without lying about what it knows.

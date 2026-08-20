@@ -265,8 +265,12 @@ describe("searching", () => {
     fireEvent.keyDown(field!, { key: "Enter", keyCode: 13 });
 
     // The one line in the fixture the pattern matches, found by the search addon and
-    // handed back as a position rather than as a scroll.
-    expect(scrollbackCursor(paneId)).toEqual({ row: ERROR_ROW, col: 0 });
+    // handed back as a position rather than as a scroll. Awaited, not read at once:
+    // the addon's module loads on the first search, and this test presses `/` and
+    // Enter in the same tick — faster than any fingers — so the first Enter can land
+    // before the module has. The product holds the pattern and applies it when the
+    // module arrives, and this reads the settled answer.
+    await waitFor(() => expect(scrollbackCursor(paneId)).toEqual({ row: ERROR_ROW, col: 0 }));
     // The field has closed and the terminal has the keyboard again, so the motions are
     // answerable without a click.
     expect(strip()!.querySelector("input")).toBeNull();
@@ -284,7 +288,10 @@ describe("searching", () => {
     fireEvent.change(field, { target: { value: "nothing here matches" } });
     fireEvent.keyDown(field, { key: "Enter", keyCode: 13 });
 
-    expect(strip()!.textContent).toContain("No match for");
+    // Awaited for the same reason the matching test awaits its cursor: run alone,
+    // this is the first search of the file and the addon's module is still arriving
+    // when Enter lands.
+    await waitFor(() => expect(strip()!.textContent).toContain("No match for"));
     // Still open, because the pattern is still the thing being worked on — and the
     // cursor has not been moved to a match that does not exist.
     expect(strip()!.querySelector("input")).not.toBeNull();

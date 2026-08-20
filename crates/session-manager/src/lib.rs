@@ -39,6 +39,10 @@ pub mod agent;
 pub mod palette;
 pub mod probe;
 pub mod ssh;
+// Test furniture, not product: a real throwaway sshd, feature-gated so that a
+// normal build carries none of it. See the module for why it lives in `src`.
+#[cfg(feature = "sshd-fixture")]
+pub mod sshd_fixture;
 pub mod terminal_profile;
 pub mod tmux_control;
 

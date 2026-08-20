@@ -239,6 +239,8 @@ fn open_pane(state: &Arc<AppState>, pane_id: &PaneId, script: &str) -> Output {
                 state.spill_dir.clone(),
             ),
             thread_id: None,
+            title: None,
+            exited: false,
             supervisor_lost: None,
         },
     );

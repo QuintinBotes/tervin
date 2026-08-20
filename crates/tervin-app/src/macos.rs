@@ -25,13 +25,16 @@
 //! here that does something rather than describes something. Two rows moved with it.
 //! [`dock`] and [`menu_bar`] followed, from 18.2a and 18.3, and each moved one more.
 //!
-//! Twenty rows against the mockup's nineteen, and the two differences are deliberate.
-//! "Shortcuts.app and URL scheme" is split, because the two have nothing in common but a
-//! line in a mockup: one is blocked by code signing for ever and the other is a bundle
-//! declaration with a security constraint attached to it, and a single reason covering
-//! both would be true of neither. "Screen Time and Sleep" is renamed to what the row
-//! actually describes — Screen Time is parental controls and has no bearing on whether a
-//! build finishes.
+//! Twenty-one rows against the mockup's nineteen, and the three differences are
+//! deliberate. "Shortcuts.app and URL scheme" is split, because the two have nothing in
+//! common but a line in a mockup: one is blocked by code signing for ever and the other
+//! is a bundle declaration with a security constraint attached to it, and a single
+//! reason covering both would be true of neither. "Screen Time and Sleep" is renamed to
+//! what the row actually describes — Screen Time is parental controls and has no
+//! bearing on whether a build finishes. And "AppleScript" answers no mockup switch at
+//! all: the scripting dictionary is slice 32.2's, drawn nowhere in the mockup, and a
+//! surface other processes can drive that went unstated here would be a capability this
+//! table hid.
 //!
 //! Later slices upgrade a row by building the thing and re-earning the level. None of
 //! them should add a control here without doing that first.
@@ -555,6 +558,29 @@ fn convention_rows(observed_appearance: Option<&str>) -> Vec<MacosRow> {
              before sending somebody a link: `project` changes the directory Tervin is \
              pointed at, and `thread` opens a conversation already on record without \
              resuming it — a Thread whose session has ended stays ended.",
+        ),
+        MacosRow::caveated(
+            "applescript",
+            "AppleScript",
+            "Drive Tervin from osascript: a tab, a workflow's consent surface, three read-only \
+             facts.",
+            "The built app ships a scripting dictionary with exactly three commands' worth of \
+             surface. `new tab` opens a tab through the same door as `tervin ctl open-tab` — \
+             the same containment rule, so a directory outside the open project and your home \
+             directory is refused, and the same two audit rows, with the actor written as an \
+             external tool rather than as you. `run workflow` names a workflow committed in \
+             `.tervin/` and asks the window to open that workflow's consent surface, where \
+             every line is shown before anything runs; the verb itself runs nothing, and a \
+             name that matches no workflow, or two, is an AppleScript error rather than a \
+             guess. `pane count`, `project root` and `version` read state and can change \
+             none. One half is not claimed, and it is the outer one: nothing in `cargo test` \
+             launches the bundled app, so the dictionary answering `osascript` at all is \
+             docs/MANUAL-TEST.md §9n's walk rather than this build's observation. What happens \
+             once the event is in is not in that gap — `ui/src/app.scripting.dom.test.tsx` \
+             drives the window's listener with the payload the host emits and asserts the \
+             named workflow's consent surface opens on it, and the reply still claims only \
+             that the window was asked, because whether a surface appeared is the window's to \
+             know.",
         ),
         MacosRow::absent(
             "shortcuts",
@@ -2834,6 +2860,561 @@ pub mod services {
             Installed::NotAttempted(
                 "The Services menu is macOS's. Nothing on this platform sends a service \
                  message, so no provider was installed.",
+            )
+        }
+    }
+}
+
+/// AppleScript entry points: three commands' worth of surface, gated like the socket.
+///
+/// Slice 32.2, and the non-refused half of macOS scripting — Shortcuts.app stays a
+/// stated absence because its extension must be code-signed, while a scripting
+/// dictionary is a bundle declaration any app may make. `crates/tervin-app/Tervin.sdef`
+/// declares exactly what this module answers: `new tab`, `run workflow`, and three
+/// read-only properties (`pane count`, `project root`, `version`). Nothing else. There
+/// is deliberately no `do script`, no `write text`, no property that is settable:
+/// Terminal.app's `do script` is the verb this dictionary exists to not have, because a
+/// script running commands in somebody's terminal is exactly what Tervin Rules gates
+/// everywhere else.
+///
+/// **The same doors, not new ones.** `new tab` is handed to [`crate::ctl::open_tab`] —
+/// the verb `tervin ctl` already serves — so the containment rule, the audit rows and
+/// the "handed to the window" epistemics are one implementation. `run workflow` opens a
+/// consent surface and runs nothing itself: `steprunner`'s consent is a surface listing
+/// every line before any is sent, and a verb that submitted around it would be the one
+/// dishonest form of this feature. Both act as `ActionContext::external`'s actor —
+/// the audit reads `external tool “AppleScript”`, never the user, never an agent.
+///
+/// **What arriving proves.** An Apple event is delivered by macOS on behalf of any
+/// process running as this user, so a command here proves what a socket connection
+/// proves and no more. That is why neither verb does more than the socket's own
+/// `open-tab` — and why the reply never claims more than what this process observed.
+///
+/// The wiring is [`crate::install_scripting`] in `lib.rs`; the split between this
+/// module and `platform` is [`notify`]'s: everything that can be decided from a test
+/// binary lives out here, and the Objective-C is behind the `cfg`.
+/// `tests/scripting_dictionary.rs` holds the sdef, `Info.plist`, `tauri.conf.json` and
+/// the constants below against each other, both directions.
+pub mod scripting {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    /// The dictionary's file name, in the bundle's `Resources/`.
+    ///
+    /// Three places must spell it identically: `Info.plist`'s `OSAScriptingDefinition`
+    /// (how macOS finds it), `tauri.conf.json`'s `bundle.resources` (how it gets into
+    /// the bundle at all), and this constant (how the test holds the other two).
+    pub const SDEF_FILE: &str = "Tervin.sdef";
+
+    /// What this transport reports as the asking tool.
+    ///
+    /// The Apple event's sender is not read: it would be a second self-report, and
+    /// pretending to know which script asked would be attribution Tervin cannot back.
+    /// Naming the transport is what `tervin ctl` does for the same reason, and
+    /// [`ActionContext::external`]'s frame keeps even this from reading as the user or
+    /// an agent in the audit table.
+    ///
+    /// [`ActionContext::external`]: rules_engine::ActionContext::external
+    pub const TOOL: &str = "AppleScript";
+
+    /// The verb that opens a tab, spelled as the dictionary spells it.
+    pub const VERB_NEW_TAB: &str = "new tab";
+    /// The Objective-C class registered for [`VERB_NEW_TAB`]. The sdef's
+    /// `cocoa class` attribute names it; a disagreement is a verb that compiles in
+    /// Script Editor and fails at runtime with "the command could not be created".
+    pub const CLASS_NEW_TAB: &str = "TervinNewTabCommand";
+    /// The `cocoa key` the sdef gives `new tab`'s optional directory parameter, which
+    /// is the key it arrives under in the command's evaluated arguments.
+    pub const NEW_TAB_CWD_KEY: &str = "cwd";
+
+    /// The verb that opens a workflow's consent surface, spelled as the dictionary
+    /// spells it.
+    pub const VERB_RUN_WORKFLOW: &str = "run workflow";
+    /// The Objective-C class registered for [`VERB_RUN_WORKFLOW`].
+    pub const CLASS_RUN_WORKFLOW: &str = "TervinRunWorkflowCommand";
+
+    /// Every command the dictionary declares, paired with the class that answers it.
+    ///
+    /// The whole list, so `tests/scripting_dictionary.rs` can hold "the sdef declares
+    /// exactly these" and "each of these is registered" as one claim in each direction
+    /// — a verb in the sdef with no class is a script error at the user, and a class
+    /// with no verb is dead code wearing a capability's name.
+    pub const COMMANDS: [(&str, &str); 2] = [
+        (VERB_NEW_TAB, CLASS_NEW_TAB),
+        (VERB_RUN_WORKFLOW, CLASS_RUN_WORKFLOW),
+    ];
+
+    /// The three read-only properties, each with the KVC key the sdef's `cocoa key`
+    /// names. The getters are added to the application object's own class at install
+    /// time; a key listed here and never added is `osascript` raising
+    /// `NSUnknownKeyScriptError` at the user.
+    pub const PROPERTIES: [(&str, &str); 3] = [
+        ("pane count", KEY_PANE_COUNT),
+        ("project root", KEY_PROJECT_ROOT),
+        ("version", KEY_VERSION),
+    ];
+    pub const KEY_PANE_COUNT: &str = "tervinPaneCount";
+    pub const KEY_PROJECT_ROOT: &str = "tervinProjectRoot";
+    pub const KEY_VERSION: &str = "tervinVersion";
+
+    /// The event `run workflow` hands to the window, carrying
+    /// `{ "name": string, "path": string }` — the path relative to `.tervin/`, which
+    /// is how the Workflows surface names its entries.
+    ///
+    /// Emitted only after the name resolved to exactly one committed workflow, so a
+    /// listener has nothing left to decide about which. **No listener is wired yet**:
+    /// `App.tsx` belongs to a slice running beside this one, so today the verb
+    /// validates, audits and asks, and the window does not answer. The Settings row
+    /// and docs/MANUAL-TEST.md §9n both say so; when the listener lands it is
+    /// `setWorkflowsOpen(true, path)` and nothing else — the consent surface it opens
+    /// already refuses to run anything unconsented.
+    pub const RUN_WORKFLOW_EVENT: &str = "scripting://run-workflow";
+
+    /// Open a tab, or say why not. `Ok` claims only "handed to the window" — the
+    /// same epistemics as the socket's `open-tab` reply.
+    pub type NewTab = Arc<dyn Fn(Option<&str>) -> Result<(), String> + Send + Sync>;
+    /// Ask the window for a workflow's consent surface, or say why not. `Ok` carries
+    /// the sentence the script gets back, which claims asking and never opening.
+    pub type RunWorkflow = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+
+    /// Everything the handlers need, as closures for [`notify`]'s reason one module
+    /// up: the Objective-C below can stay ignorant of `AppState`, and the deciding
+    /// halves are functions a test can call without a bundle.
+    ///
+    /// [`notify`]: super::notify
+    pub struct Deps {
+        pub new_tab: NewTab,
+        pub run_workflow: RunWorkflow,
+        /// How many panes this window is holding right now.
+        pub pane_count: Arc<dyn Fn() -> usize + Send + Sync>,
+        /// The open project's root, as an absolute path.
+        pub project_root: Arc<dyn Fn() -> String + Send + Sync>,
+    }
+
+    /// What happened when Tervin tried to answer its dictionary.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum Installed {
+        /// The command classes are registered and the property getters are in place.
+        Ready,
+        /// Nothing was installed, and the reason, in the language the rows use.
+        NotAttempted(&'static str),
+    }
+
+    /// Register the handlers the dictionary names. Called once, from `setup`.
+    ///
+    /// `NotAttempted` is the ordinary case in development and in every test binary:
+    /// `NSAppleScriptEnabled` lives in the bundle's `Info.plist`, so a process with no
+    /// bundle is never sent an Apple event worth answering, and registering handlers
+    /// for it would be claiming a surface that cannot be reached.
+    pub fn install(deps: Deps) -> Installed {
+        platform::install(deps)
+    }
+
+    /// One committed workflow, named the way the Workflows surface names it.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct FoundWorkflow {
+        pub name: String,
+        /// Relative to `.tervin/`, exactly as the workflow listing's `path` field
+        /// spells it — this is what a listener hands to the Workflows surface.
+        pub path: String,
+    }
+
+    /// How many workflow names a refusal will list before summarising.
+    ///
+    /// The sentence goes back to `osascript` as one error string; eight names is
+    /// enough to correct a typo against, and a `.tervin/` at the discovery cap would
+    /// otherwise put hundreds of names into a dialog box.
+    const NAMED_IN_A_REFUSAL: usize = 8;
+
+    /// Resolve a workflow name against the project's real `.tervin/`, or say
+    /// precisely why not.
+    ///
+    /// Exact match on the name the workflow gives itself, and refusal everywhere
+    /// short of exactly one: no `.tervin/`, no such name, or two files claiming the
+    /// same name — choosing between those would be Tervin deciding which commands the
+    /// script meant, on the strength of directory order. Out here rather than behind
+    /// the `cfg` so `tests/scripting_dictionary.rs` can drive it against a real
+    /// temporary project.
+    pub fn workflow_named(project_root: &Path, name: &str) -> Result<FoundWorkflow, String> {
+        let asked = name.trim();
+        if asked.is_empty() {
+            return Err("A workflow is asked for by its name, and no name was given.".to_string());
+        }
+
+        let found = block_engine::workspace_dir::discover(project_root);
+        if !found.present {
+            return Err(
+                "This project has no .tervin/ directory, so there is no workflow to ask \
+                 for."
+                    .to_string(),
+            );
+        }
+
+        let relative = |path: &Path| {
+            path.strip_prefix(&found.root)
+                .unwrap_or(path)
+                .display()
+                .to_string()
+        };
+
+        let mut names = Vec::new();
+        let mut matches = Vec::new();
+        for entry in &found.entries {
+            let block_engine::Document::Workflow(workflow) = &entry.document else {
+                continue;
+            };
+            if workflow.name == asked {
+                matches.push(FoundWorkflow {
+                    name: workflow.name.clone(),
+                    path: relative(&entry.path),
+                });
+            }
+            names.push(workflow.name.clone());
+        }
+
+        match matches.len() {
+            1 => Ok(matches.remove(0)),
+            0 if names.is_empty() => Err(
+                "This project's .tervin/ holds no workflows, so there is nothing to ask \
+                 for."
+                    .to_string(),
+            ),
+            0 => {
+                let listed = names
+                    .iter()
+                    .take(NAMED_IN_A_REFUSAL)
+                    .map(|n| format!("“{n}”"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let rest = names.len().saturating_sub(NAMED_IN_A_REFUSAL);
+                let and_more = if rest > 0 {
+                    format!(" and {rest} more")
+                } else {
+                    String::new()
+                };
+                Err(format!(
+                    "No workflow named “{asked}” in this project's .tervin/. It holds \
+                     {listed}{and_more}."
+                ))
+            }
+            found_twice => {
+                let paths = matches
+                    .iter()
+                    .map(|m| m.path.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Err(format!(
+                    "{found_twice} workflows in this project are named “{asked}” \
+                     ({paths}), and Tervin will not choose between them. Rename one, or \
+                     run it from the Workflows surface."
+                ))
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    mod platform {
+        use super::{Deps, Installed};
+        use objc2::rc::Retained;
+        use objc2::runtime::{AnyClass, AnyObject, Sel};
+        use objc2::{define_class, sel, ClassType, MainThreadMarker};
+        use objc2_app_kit::NSApplication;
+        use objc2_foundation::{
+            ns_string, NSArgumentsWrongScriptError, NSBundle, NSInteger, NSScriptCommand, NSString,
+        };
+        use std::sync::OnceLock;
+
+        /// Set once by [`install`], before any handler it enables can be reached: the
+        /// getters are added to the application's class after this holds a value, and
+        /// the command classes are registered with the runtime after that. A command
+        /// object macOS builds can therefore never observe the empty state — the
+        /// fallback arms below exist because the type cannot prove that, not because
+        /// the case occurs.
+        static DEPS: OnceLock<Deps> = OnceLock::new();
+
+        /// A script error number of Tervin's own, for a request that was understood
+        /// and refused. Cocoa reserves 0–10 (`NSNoScriptError`…) for the machinery's
+        /// failures; using one of those for a policy refusal would make "outside the
+        /// open project" read as "the command was malformed" in a caller's error
+        /// handler.
+        const REFUSED: NSInteger = 1000;
+
+        /// Whether this process is something macOS will treat as an application —
+        /// the same question `notify::platform::is_bundled` asks, for the same
+        /// reason: only a real bundle has an `Info.plist`, and only that plist's
+        /// `NSAppleScriptEnabled` makes an Apple event arrive here at all.
+        fn is_bundled() -> bool {
+            NSBundle::mainBundle().bundleIdentifier().is_some()
+        }
+
+        /// Refuse the current command, with the number that says which kind of no.
+        ///
+        /// Setting the error string is the whole of the mechanism: `osascript` prints
+        /// it and exits non-zero, which is the stated refusal this surface owes — a
+        /// verb that swallowed its reason would be the silent dead end the design
+        /// rules reject, worn by a script instead of a control.
+        fn refuse(command: &NSScriptCommand, number: NSInteger, reason: &str) {
+            command.setScriptErrorNumber(number);
+            command.setScriptErrorString(Some(&NSString::from_str(reason)));
+        }
+
+        define_class!(
+            /// The object Cocoa scripting builds when `new tab` arrives.
+            ///
+            /// SAFETY:
+            /// - `NSScriptCommand` imposes no subclassing requirements.
+            /// - No ivars and no `Drop`, deliberately: instances are allocated and
+            ///   initialised by the scripting machinery, which never runs
+            ///   `set_ivars`, so state lives in [`DEPS`] instead.
+            #[unsafe(super(NSScriptCommand))]
+            #[name = "TervinNewTabCommand"]
+            struct NewTabCommand;
+
+            impl NewTabCommand {
+                #[unsafe(method_id(performDefaultImplementation))]
+                fn perform(&self) -> Option<Retained<AnyObject>> {
+                    // A delegation, because the macro converts only the method's tail
+                    // expression to Cocoa's return convention: an early `return` inside
+                    // this body would hand the runtime an unconverted value, so the
+                    // returns live in a plain method where `return` means `return`.
+                    self.answer()
+                }
+            }
+        );
+
+        impl NewTabCommand {
+            fn answer(&self) -> Option<Retained<AnyObject>> {
+                let Some(deps) = DEPS.get() else {
+                    refuse(self, REFUSED, "Tervin is still starting.");
+                    return None;
+                };
+
+                // Coerced to text by the sdef's own type before it gets here, so
+                // the downcast failing means a raw Apple event bypassed the
+                // terminology — refused as malformed, not guessed at.
+                let cwd = match self
+                    .evaluatedArguments()
+                    .and_then(|args| args.objectForKey(ns_string!("cwd")))
+                {
+                    None => None,
+                    Some(any) => match any.downcast::<NSString>() {
+                        Ok(text) => Some(text.to_string()),
+                        Err(_) => {
+                            refuse(
+                                self,
+                                NSArgumentsWrongScriptError,
+                                "The directory must be text.",
+                            );
+                            return None;
+                        }
+                    },
+                };
+
+                if let Err(reason) = (deps.new_tab)(cwd.as_deref()) {
+                    refuse(self, REFUSED, &reason);
+                }
+                None
+            }
+        }
+
+        define_class!(
+            /// The object Cocoa scripting builds when `run workflow` arrives.
+            ///
+            /// SAFETY: as `NewTabCommand`'s.
+            #[unsafe(super(NSScriptCommand))]
+            #[name = "TervinRunWorkflowCommand"]
+            struct RunWorkflowCommand;
+
+            impl RunWorkflowCommand {
+                #[unsafe(method_id(performDefaultImplementation))]
+                fn perform(&self) -> Option<Retained<AnyObject>> {
+                    // A delegation, for `NewTabCommand::answer`'s reason.
+                    self.answer()
+                }
+            }
+        );
+
+        impl RunWorkflowCommand {
+            fn answer(&self) -> Option<Retained<AnyObject>> {
+                let Some(deps) = DEPS.get() else {
+                    refuse(self, REFUSED, "Tervin is still starting.");
+                    return None;
+                };
+
+                let name = match self.directParameter().map(|any| any.downcast::<NSString>()) {
+                    Some(Ok(text)) => text.to_string(),
+                    Some(Err(_)) | None => {
+                        refuse(
+                            self,
+                            NSArgumentsWrongScriptError,
+                            "A workflow is asked for by its name, as text.",
+                        );
+                        return None;
+                    }
+                };
+
+                match (deps.run_workflow)(&name) {
+                    // The sentence says what was done — asked, not opened — and
+                    // it is the command's result so the script can read it back.
+                    Ok(sentence) => Some(Retained::into_super(Retained::into_super(
+                        NSString::from_str(&sentence),
+                    ))),
+                    Err(reason) => {
+                        refuse(self, REFUSED, &reason);
+                        None
+                    }
+                }
+            }
+        }
+
+        /// `tervinPaneCount`, on the application object.
+        extern "C-unwind" fn pane_count(_this: *mut AnyObject, _cmd: Sel) -> NSInteger {
+            let Some(deps) = DEPS.get() else { return 0 };
+            // A count past what NSInteger holds cannot occur — it would be one pane
+            // per few bytes of address space — but a wrapped negative would be a lie
+            // where a clamp is merely conservative.
+            NSInteger::try_from((deps.pane_count)()).unwrap_or(NSInteger::MAX)
+        }
+
+        /// `tervinProjectRoot`, on the application object.
+        extern "C-unwind" fn project_root(_this: *mut AnyObject, _cmd: Sel) -> *mut NSString {
+            let root = match DEPS.get() {
+                Some(deps) => (deps.project_root)(),
+                None => String::new(),
+            };
+            Retained::autorelease_return(NSString::from_str(&root))
+        }
+
+        /// `tervinVersion`, on the application object.
+        ///
+        /// Read from the bundle rather than compiled in, because the question a
+        /// script is asking is "which Tervin is this" and `CFBundleShortVersionString`
+        /// is the answer everything else on the machine — Finder, the updater, About —
+        /// already gives. Nil when there is no bundle, which AppleScript reads as
+        /// `missing value`: the honest answer from a process that has no version to
+        /// its name.
+        extern "C-unwind" fn version(_this: *mut AnyObject, _cmd: Sel) -> *mut NSString {
+            match NSBundle::mainBundle()
+                .objectForInfoDictionaryKey(ns_string!("CFBundleShortVersionString"))
+                .and_then(|any| any.downcast::<NSString>().ok())
+            {
+                Some(version) => Retained::autorelease_return(version),
+                None => std::ptr::null_mut(),
+            }
+        }
+
+        /// Add one KVC getter to the application object's own class.
+        ///
+        /// The *runtime* class of the shared application rather than `NSApplication`
+        /// itself, because Tauri's event loop subclasses it — and plain key-value
+        /// coding walks the class the object actually has. Adding a method is enough:
+        /// `NSApplication` forwards scripting keys it does not handle to ordinary
+        /// KVC, which finds a zero-argument method by the key's own name.
+        ///
+        /// # Safety
+        /// `imp` must be a function whose ABI matches `types` — both are written
+        /// beside each other at the two call sites below.
+        unsafe fn add_getter(
+            class: &AnyClass,
+            selector: Sel,
+            imp: objc2::runtime::Imp,
+            types: &core::ffi::CStr,
+        ) -> bool {
+            objc2::ffi::class_addMethod(
+                class as *const AnyClass as *mut AnyClass,
+                selector,
+                imp,
+                types.as_ptr(),
+            )
+            .as_bool()
+        }
+
+        pub(super) fn install(deps: Deps) -> Installed {
+            if !is_bundled() {
+                return Installed::NotAttempted(
+                    "no application bundle, so `NSAppleScriptEnabled` is declared \
+                     nowhere and no Apple event will arrive to answer",
+                );
+            }
+            let Some(mtm) = MainThreadMarker::new() else {
+                return Installed::NotAttempted(
+                    "not on the main thread, which is where the application object \
+                     lives",
+                );
+            };
+            if DEPS.set(deps).is_err() {
+                return Installed::NotAttempted(
+                    "scripting handlers were already installed once in this process",
+                );
+            }
+
+            // The getters first, then the command classes: DEPS is already set above,
+            // so nothing macOS can now reach observes a half-built state.
+            let app = NSApplication::sharedApplication(mtm);
+            let object: &AnyObject = &app;
+            let class = object.class();
+            // Type encodings, written beside the functions they describe: `q@:` is
+            // "returns NSInteger, takes self and _cmd", `@@:` is the same returning
+            // an object. A wrong encoding is memory unsafety at the first `get`, not
+            // a compile error, which is why the pairs live in one place.
+            let added = unsafe {
+                add_getter(
+                    class,
+                    sel!(tervinPaneCount),
+                    std::mem::transmute::<
+                        extern "C-unwind" fn(*mut AnyObject, Sel) -> NSInteger,
+                        objc2::runtime::Imp,
+                    >(pane_count),
+                    c"q@:",
+                ) && add_getter(
+                    class,
+                    sel!(tervinProjectRoot),
+                    std::mem::transmute::<
+                        extern "C-unwind" fn(*mut AnyObject, Sel) -> *mut NSString,
+                        objc2::runtime::Imp,
+                    >(project_root),
+                    c"@@:",
+                ) && add_getter(
+                    class,
+                    sel!(tervinVersion),
+                    std::mem::transmute::<
+                        extern "C-unwind" fn(*mut AnyObject, Sel) -> *mut NSString,
+                        objc2::runtime::Imp,
+                    >(version),
+                    c"@@:",
+                )
+            };
+            if !added {
+                // `class_addMethod` refuses only when the selector already has an
+                // implementation on this class — something else claimed a `tervin…`
+                // key on the application. Answering through it would be answering
+                // through code this module has never read.
+                return Installed::NotAttempted(
+                    "the application class already implements a tervin-prefixed \
+                     scripting key, so the getters were not installed over it",
+                );
+            }
+
+            // Registration is what makes the sdef's `cocoa class` names resolve:
+            // `define_class!` registers with the runtime on first use, and the
+            // scripting machinery looks the names up by string when a command
+            // arrives. Touching each class here is that first use, at setup, before
+            // any event can.
+            let _ = NewTabCommand::class();
+            let _ = RunWorkflowCommand::class();
+
+            Installed::Ready
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    mod platform {
+        use super::{Deps, Installed};
+
+        pub fn install(_deps: Deps) -> Installed {
+            Installed::NotAttempted(
+                "AppleScript is macOS's. Nothing on this platform sends an Apple \
+                 event, so no handler was installed.",
             )
         }
     }

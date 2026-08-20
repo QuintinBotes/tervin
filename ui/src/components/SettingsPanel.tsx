@@ -3489,6 +3489,8 @@ function BridgeSection() {
         </dl>
       </Field>
 
+      <ExternalControl />
+
       <Field
         label="Adapters"
         hint="One row per runtime Tervin recognises, and the MCP support its adapter declares. This column is a claim by the adapter rather than an observation — what was actually observed is in the two lists below."
@@ -3646,6 +3648,81 @@ function BridgeSection() {
 
       <UnclassifiedRuntimes />
     </div>
+  );
+}
+
+/**
+ * The external control socket: the one control on the Bridge tab.
+ *
+ * Off by default, and off means no socket rather than a socket that says no. The gate
+ * is the point of this surface, so the copy leads with what turning it on exposes and
+ * what stands between an outside command and the pane — not with what the feature can
+ * do for you.
+ *
+ * The checkbox is drawn from [`api.CtlStatus.listening`], which the host reads off
+ * what is actually running rather than off the stored setting; flipping it sets the
+ * state to whatever the host answered, so a bind that failed leaves the box unticked
+ * with the error on the rail instead of a tick over a socket that is not there.
+ */
+function ExternalControl() {
+  /** Null until the host answers; no control is drawn from a guess. */
+  const [status, setStatus] = useState<api.CtlStatus | null>(null);
+  /** Why there is no control, when the status read itself failed. */
+  const [problem, setProblem] = useState<string | null>(null);
+  // Guarded by a ref rather than by state for StrictMode, the same shape as
+  // `UnclassifiedRuntimes` above.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    // A failed read is said where the control would be, not on the rail: the rail is
+    // for things that happened, and what happened here is that this field has no
+    // answer to draw — a toggle over an unread state would claim one.
+    api
+      .ctlStatus()
+      .then(setStatus)
+      .catch((e) => setProblem(describeError(e)));
+  }, []);
+
+  async function setEnabled(enabled: boolean) {
+    try {
+      setStatus(await api.ctlSet(enabled));
+    } catch (e) {
+      useWorkspace.getState().pushNotice(describeError(e));
+    }
+  }
+
+  return (
+    <Field
+      label="External control"
+      hint="Off by default. On, Tervin serves a local socket for the tervin ctl command: list panes, read a Block, put text at a prompt, ask for a tab. Text fills the prompt and does not run — the rule every picker follows. A command sent with --submit passes Tervin Rules as its own external actor, one it would need an approval for is refused rather than left waiting, and every ask lands in the audit log either way. Anything running as your user can reach the socket while it is on."
+    >
+      {problem !== null ? (
+        // Written out rather than drawn as a toggle that sets nothing — the silent
+        // disabled control this product refuses.
+        <div className="meta tone-red selectable" data-testid="ctl-problem">
+          {problem}
+        </div>
+      ) : status === null ? (
+        // No control yet: a checkbox drawn before the answer would claim a state
+        // nobody has observed.
+        <div className="meta">Asking whether a listener is running…</div>
+      ) : (
+        <div className="col" style={{ gap: "var(--sp-1)" }}>
+          <Toggle
+            checked={status.listening}
+            onChange={(v) => void setEnabled(v)}
+            label="Serve the control socket"
+            testId="ctl-toggle"
+          />
+          {status.listening && status.socket && (
+            <div className="meta mono selectable" data-testid="ctl-socket">
+              {status.socket}
+            </div>
+          )}
+        </div>
+      )}
+    </Field>
   );
 }
 

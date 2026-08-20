@@ -222,20 +222,23 @@ mod macos_capabilities {
         let rows = rows(&status);
         assert_eq!(
             rows.len(),
-            SWITCHES_IN_THE_MOCKUP + 1,
+            SWITCHES_IN_THE_MOCKUP + 2,
             "the section is {} rows against the mockup's {SWITCHES_IN_THE_MOCKUP}. The \
-             one extra is the Shortcuts/URL-scheme split; a second extra needs its own \
+             two extras are the Shortcuts/URL-scheme split and the AppleScript row the \
+             mockup never drew (slice 32.2 — a scriptable surface the table did not \
+             state would be a hidden capability); a further extra needs its own \
              sentence in the module header and in ARCHITECTURE.md before it lands, and a \
              missing one is a designed switch this build stopped answering: {:?}",
             rows.len(),
             rows.iter().map(|r| r.id).collect::<Vec<_>>()
         );
 
-        // The two differences, held to the rows that are them rather than to the
-        // sentence describing them: one mockup switch became two, and one was renamed to
-        // what it actually does. Both are named in `macos.rs`'s header — a third
-        // difference arriving unnamed is what this catches.
-        for id in ["shortcuts", "url_scheme", "hold_sleep"] {
+        // The three differences, held to the rows that are them rather than to the
+        // sentence describing them: one mockup switch became two, one was renamed to
+        // what it actually does, and one answers no mockup switch at all. All are named
+        // in `macos.rs`'s header — a fourth difference arriving unnamed is what this
+        // catches.
+        for id in ["shortcuts", "url_scheme", "hold_sleep", "applescript"] {
             assert!(
                 rows.iter().any(|r| r.id == id),
                 "row `{id}` is gone, and the count above is only true with it"

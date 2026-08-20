@@ -14,10 +14,10 @@ usually a real Claude account, a real remote host, or a judgement only a person
 can make. Where every box in a section has the same reason it is stated once,
 under the heading, rather than repeated on each line.
 
-## Status of this pass: 9 of 765 done
+## Status of this pass: 9 of 786 done
 
 Stated here rather than left to be discovered by counting, because the number changes
-what the rest of this page means. **756 boxes are unticked.** Nine are ticked, and those
+what the rest of this page means. **777 boxes are unticked.** Nine are ticked, and those
 nine are the *(automated)* ones the desktop suite covers — so **no box on this page has
 been ticked by a person looking at a screen.**
 
@@ -26,7 +26,7 @@ checklist this long:
 
 ```sh
 grep -c '^- \[x\]' docs/MANUAL-TEST.md    # 9
-grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 756
+grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 777
 ```
 
 What that leaves unproven is not evenly spread. These are the exit criteria of shipped
@@ -1215,10 +1215,17 @@ diagnostics, the search results.
 *The offer, the three answers and the memory are automated in jsdom
 (`ui/src/app.remote-install.dom.test.tsx`), and what the install text does is
 automated against a real filesystem and typed at real zsh, fish and nushell
-prompts (`crates/shell-integration/tests/remote_install.rs`). **Nobody has yet
-run this end to end against a real host over a real `ssh`** — the two halves are
-each exercised, the join between them is not. Until this box is ticked, that is
-the honest status of the feature.*
+prompts (`crates/shell-integration/tests/remote_install.rs`). The join between
+the halves is automated too, against a throwaway `sshd` on a loopback port
+(`crates/tervin-app/tests/blocks_over_ssh.rs`,
+`a_block_forms_at_a_prompt_reached_over_a_real_ssh_connection`): the real
+install script places the hook, `LC_TERVIN` crosses through `AcceptEnv`, and
+Blocks close over the real connection with the far side's exit code and the
+host its hook reported. **What nobody has yet run is this against a genuinely
+foreign host** — loopback cannot vary the sshd build, the login chain, the
+latency, or the hostname (the test has to seed one; a real far side would not),
+so the boxes below are what remains manual. Until they are ticked, that is the
+honest status of the feature.*
 
 - [ ] From a pane with a working hook, type `ssh <a host with no Tervin hook>`.
       Within a moment of the remote prompt appearing, a sheet asks whether to
@@ -1300,6 +1307,54 @@ the honest status of the feature.*
       host you were not going to sit on. *Automated as far as the command line
       (`ssh_running_one_remote_command_leaves_the_local_prompt_in_charge`); that a
       real round trip still produces exactly one Block is this box.*
+
+### Port forwards from a host's stanza
+
+*The parser (all three keywords, accumulation across matching blocks), the
+transport (`ssh -L` carrying bytes through a throwaway loopback `sshd` and the
+port closing when the child is killed), and the product's own invocation (a
+`LocalForward` declared in the config, opened by `ssh -N` with no forward flags)
+are automated in `crates/session-manager/src/ssh.rs` and
+`crates/session-manager/tests/real_ssh.rs`; the registry that holds the children
+is proven against real processes in
+`crates/tervin-app/src/connection_profiles.rs`. What is manual is everything a
+loopback cannot vary — a genuinely foreign host, and the two forward kinds the
+automated tests parse and list but do not exercise, which they say plainly.*
+
+- [ ] Declare `LocalForward 8080 localhost:80` under a real host in
+      `~/.ssh/config` and press **Rescan** in Connections. The stanza's row shows
+      the declaration in the config's own words, and **Start forwards** hovers to
+      the exact command: `ssh -N -o ExitOnForwardFailure=yes <alias>`.
+- [ ] Press **Start forwards**. The line says ssh is running with a pid `ps`
+      confirms, and `curl localhost:8080` reaches the far side's service. The row
+      claims the process, not the tunnel: cut the network and within a couple of
+      seconds the row goes amber with ssh's own words instead of staying green.
+- [ ] Press **Stop**. The pid is gone from `ps` and `curl localhost:8080` is
+      refused — the forward died with the process, not with the panel.
+- [ ] Add a `RemoteForward` and a `DynamicForward` to the same stanza: both are
+      listed, and one Start opens all of them on the one connection. Check the
+      remote end for the remote forward and point a SOCKS client at the dynamic
+      port. *Parsed and listed by the automated tests, exercised only here.*
+- [ ] Start forwards on a host whose key the agent does not hold. The child has
+      no terminal to ask on, so it exits, and the row shows ssh's own sentence —
+      not a spinner, and not a running claim.
+- [ ] Start forwards, then **quit Tervin** (⌘Q) rather than pressing Stop. The pid
+      is gone from `ps` and `curl localhost:8080` is refused. Relaunch and press
+      **Start forwards** again: it comes up, rather than dying with "Address
+      already in use". *A tunnel is asked for through a window, and a window that
+      is gone cannot be asked to stop it; the orphan used to hold the ports and
+      make the next launch's Start present a working tunnel as a failed one.
+      `quitting_kills_the_forward_children_rather_than_leaving_them_to_launchd`
+      proves the kill against real children — what is manual is that the run
+      loop's Exit actually arrives when a person presses ⌘Q.*
+- [ ] `ssh` to a hooked host, run two commands, come back to Connections. The
+      host's row now offers **history**, and clicking it lands on History
+      filtered to that machine: its commands only, the host control naming it,
+      and clearing the control bringing everything back.
+- [ ] The SSH hosts hint ends with the SFTP sentence — Tervin launches your own
+      ssh and does not transfer files; use sftp or scp, which obey the same
+      config — and `sftp <alias>` in a pane does work against the same stanza,
+      which is what makes the sentence an instruction rather than an apology.
 
 ### Loading the hook into a second shell in the same pane
 
@@ -2627,6 +2682,37 @@ and receives no answers, by design and without failing.
       *Only an agent's request is posted; the row in Settings → macOS says so. A command
       you typed is answered in a window you are already in.*
 
+## 8c. Driving Tervin from outside
+
+`tervin ctl` — four verbs over a local socket, served only while Settings → **Bridge**
+→ External control is on. The wire, the gate, the audit rows, off-by-default and the
+real binary round-tripping `list-panes` and `send-text` are automated in
+`crates/tervin-app/tests/external_control.rs`, so what is left for a person is the
+window's half: the Settings switch, the pane on screen, and the tab a verb asks for.
+
+- [ ] With the app open on a fresh profile, run `tervin ctl list-panes` from another
+      terminal. Exit code 3, and the sentence names both possibilities — not running,
+      or external control off — and points at Settings. *Off by default means no
+      socket, not a socket that says no; from outside the two are the same absent
+      file, so the sentence must not pretend to know which.*
+- [ ] Settings → **Bridge** → External control. The toggle is off, and the copy above
+      it says what turning it on exposes and that a submitted command passes Tervin
+      Rules — before you tick anything. Turn it on: the socket path appears under the
+      toggle. `tervin ctl list-panes` now prints one JSON line with your panes in it.
+- [ ] `tervin ctl send-text --pane <id> "echo hello"` with that pane on screen. The
+      line appears at the prompt and does not run — the fill rule every picker
+      follows. Press Return yourself and it runs; that keystroke is the consent.
+- [ ] Add a Deny rule for a command, then send it with `--submit`. The command never
+      appears in the pane, the CLI prints the rule's own reason on stderr, and
+      Settings → Tervin Rules → recent decisions shows the ask and the refusal under
+      `external tool “tervin ctl”` — not under your name.
+- [ ] `tervin ctl open-tab` with a directory inside the project: a tab opens there,
+      and the window comes to the terminal surface. With `/`: refused, no tab.
+- [ ] Turn the toggle off. `tervin ctl list-panes` is back to exit 3, and the socket
+      file is gone from the path the panel showed. *Off removes the socket; a path
+      that exists but refuses would read as a broken server rather than a switched-off
+      one.*
+
 ## 9. Plan handoff
 
 *Manual throughout: needs a real Claude account, and the whole point is
@@ -3444,6 +3530,54 @@ check. The whole point of this surface is answering without switching back.
 - [ ] In dark mode, in light mode, and with a strongly tinted desktop wallpaper: **the mark
       is legible in all three.** *It is a template image, so macOS paints it in the menu
       bar's own colour.*
+
+## 9n. AppleScript, which only the built app answers
+
+The dictionary, the plist keys, the bundler's resource list and the handler
+registrations are held against each other in
+`crates/tervin-app/tests/scripting_dictionary.rs`, both directions, and `run workflow`'s
+deciding half runs there against real workflow files on disk. What no `cargo test`
+binary can do is receive an Apple event: `NSAppleScriptEnabled` lives in the bundle's
+`Info.plist` and a test binary has no bundle, so whether `osascript` gets an answer at
+all is this walk, on the built app.
+
+**Build first** (`pnpm app:build`), for the reason §9g gives, and open the built app on
+a project with a committed `.tervin/`. One fact to hold while ticking: the window's half
+of `run workflow` is a listener on `scripting://run-workflow`, and it is asserted in
+`ui/src/app.scripting.dom.test.tsx` against the payload the host emits. So the fourth box
+below is not asking whether that listener works — it is asking whether an Apple event
+reaches this process at all, which is the one link no test binary can stand in for.
+
+- [ ] `osascript -e 'tell application "Tervin" to new tab'`. A tab opens in the window,
+      and Settings › Tervin Rules › recent decisions shows the request and the decision
+      under **external tool “AppleScript”** — not under your name. *An Apple event
+      arrives on behalf of any process running as you; the audit must not launder that
+      into a person.*
+- [ ] `osascript -e 'tell application "Tervin" to new tab in "/"'`. Refused: `osascript`
+      exits non-zero and prints the containment sentence — outside the open project and
+      your home directory — no tab opens, and the denial is in the audit. *The same
+      rule, from the same function, that `tervin ctl open-tab` and a `tervin://` link
+      pass; a scripting route with a looser rule would be the loose rule.*
+- [ ] `new tab in` a directory inside the project: a tab opens there, in that
+      directory.
+- [ ] `osascript -e 'tell application "Tervin" to run workflow "<name>"'` with the name
+      of a committed workflow. The reply is the sentence claiming exactly what
+      happened — asked, and **nothing was run** — and nothing did run: no pane received
+      a line, no Block formed, and the audit's two rows name `run-workflow` with the
+      workflow's path. That workflow's consent surface is open in the window, listing
+      every line. *The reply still claims only asking, and that is what makes it true:
+      whether a surface appeared is the window's to know, not the verb's.*
+- [ ] `run workflow "no such thing"`. The error names the workflows this project
+      actually holds, so the typo is correctable from the message alone. Two files
+      claiming one name is also an error, naming both files — Tervin does not choose.
+- [ ] Read all three properties — `pane count`, `project root`, `version` — and check
+      each against the window: the pane count on screen, the open project, About. Then
+      try to set one: it fails. *Nothing in this dictionary is settable, and `access="r"`
+      is asserted by the suite; this box is macOS agreeing.*
+- [ ] In Script Editor, File → Open Dictionary → Tervin: two commands, three read-only
+      properties, and no `do script`. *Terminal.app's verb is deliberately absent — a
+      script that wants to run a command line goes through `tervin ctl send-text
+      --submit`, where Tervin Rules answers it.*
 
 ## 10. Persistence
 

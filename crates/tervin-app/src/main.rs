@@ -50,6 +50,15 @@ fn main() {
         std::process::exit(code);
     }
 
+    // `tervin ctl <verb>`, the client side of the external control socket. Answered
+    // before the app starts because its whole point is to reach a Tervin that is
+    // already running — a second workspace opening to ask the first one a question is
+    // not what anyone typing `ctl` meant — and a mistyped verb is refused with usage
+    // for the reason a daemon verb is.
+    if let Some(code) = tervin_app::ctl::run_subcommand(&args) {
+        std::process::exit(code);
+    }
+
     // `tervin man` and `tervin completions <shell>`, for the same reasons: both write
     // to stdout and exit. They are also how the packaging installs a manual and
     // completion scripts that cannot drift from this binary — the Homebrew formula

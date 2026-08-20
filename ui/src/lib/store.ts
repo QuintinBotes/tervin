@@ -1637,6 +1637,16 @@ interface WorkspaceState {
    * reading is about this visit, unlike how you were reading it.
    */
   reviewFile: string | null;
+  /**
+   * The host History opens pre-filtered on, or null when nobody handed one over.
+   *
+   * Here for the reason `reviewFile` is: the Connections panel's history link is a
+   * cross-navigation — it chooses a host *and* switches surface — and History keeps
+   * its filter in local state, so the choice has to survive the mount. Consumed
+   * once: History reads it as its filter's starting value and clears it, so leaving
+   * and returning does not resurrect a filter the user already walked away from.
+   */
+  historyHost: string | null;
   paletteOpen: boolean;
   searchOpen: boolean;
   /**
@@ -2352,6 +2362,7 @@ interface WorkspaceActions {
   deferApproval: (requestId: string | null) => void;
   /** Select a changed file on the Review surface, from anywhere. */
   setReviewFile: (path: string | null) => void;
+  setHistoryHost: (host: string | null) => void;
   setPalette: (open: boolean) => void;
   setSearch: (open: boolean) => void;
   setUniversalSearch: (open: boolean) => void;
@@ -3697,6 +3708,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   inspectorForceClosed: false,
   inspectorPin: null,
   reviewFile: null,
+  historyHost: null,
   paletteOpen: false,
   searchOpen: false,
   universalSearchOpen: false,
@@ -3901,6 +3913,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   deferApproval: (deferredApprovalId) => set({ deferredApprovalId }),
 
   setReviewFile: (reviewFile) => set({ reviewFile }),
+  setHistoryHost: (historyHost) => set({ historyHost }),
 
   setPalette: (paletteOpen) => set({ paletteOpen }),
   setSearch: (searchOpen) => set({ searchOpen }),

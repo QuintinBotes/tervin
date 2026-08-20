@@ -267,6 +267,18 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "agent.stop", label: "Interrupt the current turn", keys: "mod+.", when: "global" },
   { id: "agent.mode", label: "Cycle agent mode", keys: "shift+tab", when: "composer" },
   { id: "composer.send", label: "Send to agent", keys: "mod+enter", when: "composer" },
+  // ⌘I is what Warp puts on the same switch, so it is the chord a hand arriving from
+  // there already knows, and it is unclaimed by the other bindings and by macOS here.
+  // Scoped to the composer on purpose: the route is the composer's own state and the
+  // control it moves sits beside the caret, so the keystroke works exactly where the
+  // change can be seen and nowhere else. docs/UNIVERSAL-INPUT.md is the decision this
+  // row is one clause of.
+  {
+    id: "composer.route",
+    label: "Route to agent or terminal",
+    keys: "mod+i",
+    when: "composer",
+  },
 
   // Terminal.
   //
@@ -488,6 +500,13 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
     note:
       "Handled by the Thread composer itself, which reads the keystroke directly; " +
       "rebinding here does not move it. ⌘⏎ and ⌃⏎ both send.",
+  },
+  "composer.route": {
+    where: "component",
+    note:
+      "Handled by the Thread composer itself, which reads the keystroke directly; " +
+      "rebinding here does not move it. ⌘I and ⌃I both flip the route, and the " +
+      "Agent | Terminal control on the composer is the same switch as a click.",
   },
   "terminal.selectAll": { where: "window" },
   "terminal.clear": { where: "window" },

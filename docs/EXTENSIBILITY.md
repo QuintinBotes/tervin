@@ -1,0 +1,119 @@
+# Extensibility, decided
+
+One page, as spec 32.7 asked: what the tree already offers as extension points, what a
+plugin API would add on top of them, what each addition costs permanently, and a
+recommendation. The competitive review listed a plugin/extension API as gap 10 — Hyper,
+Tabby and kitty ship one — with no refusal on record; this is the record. Decided
+2026-08-20, after the `tervin ctl` socket and the AppleScript dictionary landed, so that
+it describes the tree rather than a plan.
+
+## What is already an extension point
+
+The review priced this gap as "every capability must be first-party forever; triggers are
+data, not extensibility." The first half needs a more precise sentence, because behaviour
+already arrives from outside the binary along four routes:
+
+- **Triggers** (COMPETITIVE-SPEC.md §3.5): a regex over every line a pane produces, whose
+  actions are rows of data — notify, capture to the Block, run a command, start a Thread;
+  a fifth value, `highlight`, is accepted, performed nowhere, and says so where it is
+  shown. The `run` action reaches Tervin Rules as an unattended actor whose denial
+  actually denies, a Thread starts only with its own per-trigger opt-in, and a set
+  committed as `.tervin/triggers.toml` matches on open but its acting halves stay off
+  until the directory's bytes are consented to.
+- **`.tervin/`** (COMPETITIVE-SPEC.md §4.4): workflows, notebooks, saved commands and
+  layouts that arrive with `git clone` from whoever wrote them. Consent is recorded over
+  a SHA-256 of the bytes that were shown, every workflow step runs through the gate on
+  the route where a denial genuinely denies, and the crate that parses the directory
+  cannot write or spawn on that path — `no_route_here_writes_or_runs_anything` fails the
+  build if a route appears.
+- **Agents**: any ACP agent over a real pipe, Claude Code, Codex, local models. A new
+  agent is not a plugin — it is a process on the far side of a protocol, which is exactly
+  why the gate can stand between them. The instruction files and MCP config the ecosystem
+  already writes are read where they are (COMPETITIVE-SPEC.md §4.2), not through a
+  Tervin-shaped registry.
+- **Outside code** — the two surfaces this decision waited for. `tervin ctl` is four
+  verbs over a local socket, off by default, and off means there is no socket. A fill
+  never runs; `--submit` is evaluated by the real Rules engine as `external tool
+  "tervin ctl"` — attributable, audited before it is decided, and a denial means the
+  bytes were never written. The AppleScript dictionary is two commands (`new tab`, and
+  `run workflow`, which asks for a consented sequence and whose reply claims asking and
+  nothing more) plus three read-only properties — pane count, project root, version —
+  with no `do script` verb, through the same gate and the same audit as the socket.
+
+Keybindings are data with context scoping. Themes and profiles are data. Workflows read
+Warp's published YAML field for field. So the precise sentence is: what must stay
+first-party is not capability — it is *the process and the pixels*. Everything above
+extends Tervin from outside its process, in a form the Rules engine can evaluate or
+refuse. A plugin API is the request to come inside.
+
+## What a plugin API would add, and what it costs
+
+The one thing the list above does not offer is code running in Tervin's own process, with
+the buffer, the event stream and the interface in reach and no socket in between. That is
+what the phrase means at Hyper — npm packages handed React components, Redux state and
+Electron internals — and at kitty, whose kittens are Python against the terminal's own
+machinery. Each cost below is structural, not a matter of effort:
+
+- **The gate becomes advisory.** A denial from the Rules engine means the bytes were
+  never written, and that claim is checkable because every route to a pane passes one
+  door in a process whose code is all Tervin's. In-process plugin code does not take
+  routes; it stands behind the door. `enforceable` would become an assertion about code
+  Tervin has never seen, and the distinction the product is built on — "I stopped this"
+  against "I watched this" — could no longer be made honestly about anything.
+- **The pixels stop being Tervin's.** A plugin that draws its own interface can render a
+  watched action as an approved one, an observation as a gate, a guess as a certainty.
+  Every interface rule in this repository is enforceable because Tervin draws every
+  pixel. The honesty rule cannot be delegated to the code it exists to bind.
+- **A compatibility contract on every refactor, signed pre-1.0.** The project's own
+  status says local formats are not stable, the schema gains columns as features land,
+  and there is no compatibility to preserve yet — which makes this the best time to
+  replace a decision that is wrong. An API ends that: every name a plugin can reach is
+  frozen the day the first plugin ships, at the exact moment the project says its
+  decisions are still allowed to be wrong. Where `.tervin/` needed a stable committed
+  format it borrowed one that was already a contract — Warp's workflow YAML, `mcp.json`,
+  markdown — precisely to avoid minting a promise this young. A plugin API has nothing
+  to borrow; it *is* the promise.
+- **A supply chain the Rules engine cannot gate.** Tabby's own README endorses an MCP
+  plugin that reads terminal output and drives SSH with no Tabby-side gate — not malice,
+  just the natural end state of an ungated extension point in a terminal. A terminal
+  holds prompts, output, credentials in flight and the approval surface itself, and an
+  installed package in that position is a code path that sends what the user did not
+  attach, one dependency away.
+
+## The competitors, honestly
+
+**Hyper** is the cautionary tale rather than the argument to answer: the API was the
+product, the product stalled, and the plugins froze with it in 2022 — core needs like a
+settings UI were "deferred to plugins by design" and are now deferred to nobody. **Tabby**
+shows the supply-chain cost live, above. **kitty**'s kittens and 39 remote-control verbs
+are coherent because kitty's contract is the opposite of Tervin's — anything reaching the
+surface may do anything — and a design that is right for kitty is the one this product
+exists to refuse. **zellij** ships the serious version, sandboxed WASM, and a sandbox
+genuinely answers the supply-chain cost — but not the other three: sandboxed code still
+draws its own interface, and a sandboxed API is still an API, frozen at whatever shape it
+had the day it shipped. **Warp**, the only true competitor, has no plugin API either; the
+one open discussion has had no team answer since 2021. Same absence, unstated. The
+difference this page buys is a stated one.
+
+## The recommendation
+
+No plugin API. The two halves of that answer have different lifetimes, and saying which
+is which is the point of this page:
+
+- **In-process plugins are refused, permanently.** This is not pre-1.0 caution: the gate
+  and the honesty rule structurally cannot survive arbitrary code inside the process or
+  pixels Tervin did not draw, and no date changes that. The refusal is now an entry in
+  COMPETITIVE-SPEC.md §5, re-affirmable like the others — finding it attractive again
+  means arguing with this page, not rediscovering the idea.
+- **A sandboxed, out-of-process API is no-for-now, not never.** The bar for revisiting,
+  written down so a future argument starts here instead of from scratch: a post-1.0
+  surface somebody is prepared to keep stable; execution outside the process; every
+  action through the same Rules gate as `tervin ctl`, with the same audit attribution;
+  and no plugin-drawn chrome inside Tervin's window. Nothing meets the first condition
+  today, and the burden of proof sits with the API, not with the absence.
+- **Extensibility keeps growing along the channels that keep the gate intact**: more data
+  the gate can evaluate (`.tervin/`, triggers), more verbs on the socket — each added one
+  at a time, because each is a permanent promise, and each gated, audited and
+  attributable — and agents as processes across a protocol. That is not the ecosystem
+  Hyper had. It is the version of extensibility a permission-gated product can offer
+  without lying about what it controls.

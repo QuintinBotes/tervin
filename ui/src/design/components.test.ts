@@ -734,16 +734,16 @@ describe("two things this pass found and did not build, recorded so they are not
     expect(checkboxes.length, "the native checkboxes this would replace").toBeGreaterThan(10);
   });
 
-  it("records_the_seven_call_sites_that_draw_a_pressed_control_inline", () => {
+  it("records_the_nine_call_sites_that_draw_a_pressed_control_inline", () => {
     // The pair `Choice` replaced inside Settings — an accent border and an accent label
-    // on a `.btn` that is one of several — is written inline at seven more call sites in
-    // six other files. A `.btn[aria-pressed="true"]` rule would collapse all eight and
-    // would be wrong: two of the ten `.btn` in the product carrying `aria-pressed` are
-    // toggles whose *label* changes between states, and spec 20.9's rule is that a state
-    // reads as a word. Giving those an outline as well is a second mark for a state the
-    // label already carries.
+    // on a `.btn` that is one of several — is written inline at nine more call sites in
+    // seven other files. A `.btn[aria-pressed="true"]` rule would collapse all ten and
+    // would be wrong: two of the twelve `.btn` in the product carrying `aria-pressed`
+    // are toggles whose *label* changes between states, and spec 20.9's rule is that a
+    // state reads as a word. Giving those an outline as well is a second mark for a
+    // state the label already carries.
     //
-    // So the distinction is real and the sweep is not this slice's: those six files
+    // So the distinction is real and the sweep is not this slice's: those seven files
     // belong to zones 1, 4 and 5 and to three other surfaces. The list is here so the
     // next pass finds it rather than rediscovering it.
     //
@@ -774,8 +774,12 @@ describe("two things this pass found and did not build, recorded so they are not
       "components/HistorySurface.tsx",
       "components/PromptHistory.tsx",
       "components/SearchOverlay.tsx",
-      // `Choice`, the component the other eight are copies of.
+      // `Choice`, the component the other ten are copies of.
       "components/SettingsPanel.tsx",
+      // The composer's Agent | Terminal route pair (spec 32.4): two labels that never
+      // change, so the pressed one is said by the accent pair and not by a word.
+      "components/ThreadPanel.tsx",
+      "components/ThreadPanel.tsx",
       "components/UniversalSearch.tsx",
     ]);
 

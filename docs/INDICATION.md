@@ -71,7 +71,7 @@ node -e '
 
 **Counts, as of 20.1's re-run.** 27 asynchronous store actions · 38 `.catch(() => {})`
 hits, of which 3 are this document's own back-references written into comments, so 35
-live sites · 29 binding-free `catch {}` · 42 `disabled={…}` expressions · 21 timers and
+live sites · 29 binding-free `catch {}` · 44 `disabled={…}` expressions · 21 timers and
 9 `requestAnimationFrame` calls · 391 distinct field names across the exported
 interfaces in `api.ts`.
 
@@ -242,8 +242,8 @@ and the question each row answers is what the flag *shows* while it is set.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-42 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 42 are below, grouped where one component disables several controls on one
+44 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 44 are below, grouped where one component disables several controls on one
 condition — the approval sheet's six buttons are one row here because they are one
 decision. The model is the `thread-turn-limit` row in `ThreadPanel.tsx`: an amber line
 carrying the runtime's own reason verbatim, an entry saying who is holding the prompt,
@@ -287,6 +287,7 @@ what to do with either answer.
 | `SavedCommands` — Save | name or template is empty | as above | present |
 | `ConnectionsPanel` — every row, `Row.disabled` | a connection is opening | §4 | recorded |
 | `ConnectionsPanel` — check | that host is being probed | the label becomes "checking…" | present |
+| `ConnectionsPanel` — Start forwards, Stop | the same panel-wide flag as every other row: a connection is opening | §4. Listed apart from the `Row.disabled` group above only because a reader counting that group against the grep would come up two short — these two are the panel's only controls that act on a process rather than open one, and they are dim on the other rows' condition rather than on one of their own. Neither is dim while the forwards themselves start or stop: that call leaves `busy` alone, and a second press is answered by the registry's own "already running" refusal, which names the pid | recorded — added by spec 32.5 |
 | `Onboarding` — Apply and continue | its own writes are in flight | the label becomes "Applying…", and a `title` saying what is being written. It is the control that writes to Tervin's own settings and to `agents.toml`, and the dialog says so out loud in `NOTHING_CHANGED_YET` rather than leaving it to be inferred from a button | present |
 | `Onboarding` — Install (shell integration) | its own install is running | the label becomes "Installing…", which is the same treatment `SettingsPanel`'s Install carries and for the same reason: the call writes to a file the user owns and then re-reads the whole environment, which is long enough that a button only going dim reads as a click that did not register. A failure is drawn *in the row* rather than pushed to the notice rail, which is under this overlay | present — added by spec 21.7 |
 

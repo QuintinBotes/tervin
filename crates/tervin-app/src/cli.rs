@@ -1,9 +1,9 @@
 //! The `tervin` command line, held in one table.
 //!
 //! Four things say what words this binary answers, and until spec 30.3 they were four
-//! chances to disagree: the parser (`daemon.rs` and [`run_subcommand`] below), the
-//! usage text a refusal prints, the `tervin(1)` manual page, and the completion
-//! scripts a shell loads. `SURFACES` in `App.tsx` exists because the palette once
+//! chances to disagree: the parsers (`daemon.rs`, `ctl.rs` and [`run_subcommand`]
+//! below), the usage text a refusal prints, the `tervin(1)` manual page, and the
+//! completion scripts a shell loads. `SURFACES` in `App.tsx` exists because the palette once
 //! built a copy of that list and fell a member behind; this module is the same lesson
 //! one layer down. Every word, verb and flag lives in [`SURFACE`], the renderers are
 //! functions of it, and the dispatches match against the constants the table is built
@@ -34,6 +34,22 @@ pub const VERB_STOP: &str = "stop";
 /// The option that moves the idle timeout, on `daemon start` and on the daemon itself.
 pub const IDLE_TIMEOUT_FLAG: &str = "--idle-timeout";
 
+/// The word that drives a running Tervin from outside; `ctl.rs` dispatches on it.
+///
+/// Its verbs double as the wire's `verb` field — one spelling for the word a person
+/// types and the word the socket reads, so the client cannot ask for a verb this
+/// page does not render.
+pub const WORD_CTL: &str = "ctl";
+pub const VERB_LIST_PANES: &str = "list-panes";
+pub const VERB_SEND_TEXT: &str = "send-text";
+pub const VERB_READ_BLOCK: &str = "read-block";
+pub const VERB_OPEN_TAB: &str = "open-tab";
+
+/// The pane `ctl send-text` writes into. Required: text with nowhere to go is a typo.
+pub const PANE_FLAG: &str = "--pane";
+/// The switch that turns a fill into one command put to Tervin Rules.
+pub const SUBMIT_FLAG: &str = "--submit";
+
 /// The word that prints the manual page, answered by [`run_subcommand`].
 pub const WORD_MAN: &str = "man";
 /// The word that prints a completion script, answered by [`run_subcommand`].
@@ -54,7 +70,7 @@ pub const EXIT_OK: i32 = 0;
 pub const EXIT_FAILED: i32 = 1;
 /// The words were recognised as Tervin's and refused, with usage on stderr.
 pub const EXIT_USAGE: i32 = 2;
-/// `status` looked, and nothing is running.
+/// `daemon status` looked, or a `ctl` verb asked, and no running Tervin answered.
 ///
 /// Not a failure — the question was answered — but a separate code so a script can
 /// branch on it without parsing English. 3 is what `systemctl status` returns for the
@@ -78,7 +94,7 @@ pub const EXITS: &[(i32, &str)] = &[
     ),
     (
         EXIT_NOT_RUNNING,
-        "daemon status looked, and nothing is running",
+        "daemon status looked, or a ctl verb asked, and no running Tervin answered",
     ),
 ];
 
@@ -87,18 +103,35 @@ pub const EXITS: &[(i32, &str)] = &[
 /// One flag a verb takes, with the grammar of its value spelled out once.
 pub struct FlagSpec {
     pub flag: &'static str,
-    /// The placeholder the usage line shows, e.g. `<duration>`.
+    /// The placeholder the usage line shows, e.g. `<duration>` — or empty for a flag
+    /// that takes no value, which every renderer then writes bare.
     pub value: &'static str,
+    /// Rendered without brackets when true: the verb refuses to run without it.
+    pub required: bool,
     /// What the flag decides, as the clause after "It says".
     pub sentence: &'static str,
     /// What a well-formed value looks like, as the clause after "A `<value>` is".
+    /// Unused — and left empty — when `value` is empty, because a flag with no value
+    /// has no grammar to explain.
     pub grammar: &'static str,
+}
+
+/// One positional a verb takes after its flags, e.g. `<block-id>`.
+///
+/// A placeholder and whether the verb runs without it, nothing more: an operand is
+/// never more than the object of its verb's own sentence, so its meaning lives there.
+pub struct OperandSpec {
+    /// The placeholder the usage line shows, e.g. `<text>`.
+    pub value: &'static str,
+    /// Rendered without brackets when true: the verb refuses to run without it.
+    pub required: bool,
 }
 
 /// One verb under a word, e.g. `start` under `daemon`.
 pub struct VerbSpec {
     pub verb: &'static str,
     pub flags: &'static [FlagSpec],
+    pub operands: &'static [OperandSpec],
     pub sentence: &'static str,
 }
 
@@ -119,22 +152,95 @@ pub static DAEMON: WordSpec = WordSpec {
             flags: &[FlagSpec {
                 flag: IDLE_TIMEOUT_FLAG,
                 value: "<duration>",
+                required: false,
                 sentence: "how long a daemon holding no pane and carrying no client waits \
                            before it exits; one holding a pane is not idle and is not \
                            affected by it",
                 grammar: "a whole number of seconds, or a number with a unit: 90s, 10m, 2h",
             }],
+            operands: &[],
             sentence: "start a daemon if none is listening, and wait until it answers",
         },
         VerbSpec {
             verb: VERB_STATUS,
             flags: &[],
+            operands: &[],
             sentence: "what the running daemon owns, or that nothing is running",
         },
         VerbSpec {
             verb: VERB_STOP,
             flags: &[],
+            operands: &[],
             sentence: "stop the running daemon; the panes it owns end with it",
+        },
+    ],
+};
+
+/// `tervin ctl`, whose dispatch lives in `ctl.rs` beside the socket it speaks to.
+///
+/// The sentences carry the two rules the surface is built on — a fill never runs,
+/// and a submitted command passes Tervin Rules — because the usage text and the
+/// manual are where a script author learns them, not the Settings panel they may
+/// never open.
+pub static CTL: WordSpec = WordSpec {
+    word: WORD_CTL,
+    sentence: "drive a running Tervin from outside; off by default, switched on in \
+               Settings, and a submitted command passes Tervin Rules",
+    verbs: &[
+        VerbSpec {
+            verb: VERB_LIST_PANES,
+            flags: &[],
+            operands: &[],
+            sentence: "list the open panes as JSON, with id, title, cwd and whether \
+                       each is alive",
+        },
+        VerbSpec {
+            verb: VERB_SEND_TEXT,
+            flags: &[
+                FlagSpec {
+                    flag: PANE_FLAG,
+                    value: "<pane-id>",
+                    required: true,
+                    sentence: "which pane the text goes to",
+                    grammar: "an id exactly as list-panes prints it",
+                },
+                FlagSpec {
+                    flag: SUBMIT_FLAG,
+                    value: "",
+                    required: false,
+                    sentence: "the text is one command to run, put to Tervin Rules as \
+                               an external actor; only an allow reaches the pane, and \
+                               it lands on a line cleared first, so what runs is the \
+                               command the rules read",
+                    grammar: "",
+                },
+            ],
+            operands: &[OperandSpec {
+                value: "<text>",
+                required: true,
+            }],
+            sentence: "put text at the prompt of a pane, where it fills and does not \
+                       run; a text carrying a return, or any other control character, \
+                       is refused whole",
+        },
+        VerbSpec {
+            verb: VERB_READ_BLOCK,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<block-id>",
+                required: true,
+            }],
+            sentence: "print one Block as JSON, by its id",
+        },
+        VerbSpec {
+            verb: VERB_OPEN_TAB,
+            flags: &[],
+            operands: &[OperandSpec {
+                value: "<directory>",
+                required: false,
+            }],
+            sentence: "ask the open window for a new tab; the directory must be inside \
+                       the project or your home, and without one the window chooses",
         },
     ],
 };
@@ -158,31 +264,34 @@ pub static COMPLETIONS: WordSpec = WordSpec {
         VerbSpec {
             verb: SHELL_ZSH,
             flags: &[],
+            operands: &[],
             sentence: "for zsh; save it as a file named _tervin on your fpath",
         },
         VerbSpec {
             verb: SHELL_BASH,
             flags: &[],
+            operands: &[],
             sentence: "for bash; source it from your bashrc",
         },
         VerbSpec {
             verb: SHELL_FISH,
             flags: &[],
+            operands: &[],
             sentence: "for fish; save it as tervin.fish in your completions directory",
         },
     ],
 };
 
 /// Every word the binary answers before the app starts. The one list.
-pub static SURFACE: &[&WordSpec] = &[&DAEMON, &MAN, &COMPLETIONS];
+pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MAN, &COMPLETIONS];
 
 // -------------------------------------------------------------------- the dispatch
 
 /// Handle `tervin man` and `tervin completions <shell>`, or hand the arguments back.
 ///
 /// `None` means these were not our words: `daemon` was already answered by
-/// `daemon::run_subcommand`, and anything else opens the workspace, which is the
-/// documented meaning of a bare or unrecognised `tervin`. Extra words after `man` and
+/// `daemon::run_subcommand`, `ctl` by `ctl::run_subcommand`, and anything else opens
+/// the workspace, which is the documented meaning of a bare or unrecognised `tervin`. Extra words after `man` and
 /// a shell this build cannot complete for are refused rather than rounded down, for
 /// the reason `daemon.rs` gives: a word this build does not know is far more likely
 /// to be a typo for one it does than something to carry on past.
@@ -258,6 +367,41 @@ pub fn daemon_usage() -> String {
     word_usage(&DAEMON)
 }
 
+/// `tervin ctl`'s usage, printed by `ctl.rs` on a refusal.
+pub fn ctl_usage() -> String {
+    word_usage(&CTL)
+}
+
+/// The flags and operands after a verb, spelled once for the usage text.
+///
+/// A required part is bare and an optional one is bracketed, so the line itself says
+/// what the parser refuses to run without; a flag with an empty `value` is written
+/// alone, because a placeholder for a value that does not exist would be the line
+/// documenting a grammar the parser does not have.
+fn verb_suffix(verb: &VerbSpec) -> String {
+    let mut suffix = String::new();
+    for flag in verb.flags {
+        let part = if flag.value.is_empty() {
+            flag.flag.to_string()
+        } else {
+            format!("{} {}", flag.flag, flag.value)
+        };
+        if flag.required {
+            suffix.push_str(&format!(" {part}"));
+        } else {
+            suffix.push_str(&format!(" [{part}]"));
+        }
+    }
+    for operand in verb.operands {
+        if operand.required {
+            suffix.push_str(&format!(" {}", operand.value));
+        } else {
+            suffix.push_str(&format!(" [{}]", operand.value));
+        }
+    }
+    suffix
+}
+
 /// The usage text for one word, rendered from its table entry.
 pub fn word_usage(spec: &WordSpec) -> String {
     let mut text = format!("usage: tervin {}", spec.word);
@@ -270,18 +414,16 @@ pub fn word_usage(spec: &WordSpec) -> String {
     text.push_str("\n\n");
 
     // Sentences align two columns past the longest verb, the layout the hand-written
-    // text this replaced used; a verb whose flags push past that gets the sentence on
-    // its own line rather than a column that drifts per verb.
+    // text this replaced used; a verb whose flags or operands push past that gets the
+    // sentence on its own line rather than a column that drifts per verb.
     let width = spec.verbs.iter().map(|v| v.verb.len()).max().unwrap_or(0);
     let column = 2 + width + 2;
     for verb in spec.verbs {
-        if verb.flags.is_empty() {
+        let suffix = verb_suffix(verb);
+        if suffix.is_empty() {
             text.push_str(&format!("  {:width$}  ", verb.verb));
         } else {
-            text.push_str(&format!("  {}", verb.verb));
-            for flag in verb.flags {
-                text.push_str(&format!(" [{} {}]", flag.flag, flag.value));
-            }
+            text.push_str(&format!("  {}{}", verb.verb, suffix));
             text.push('\n');
             text.push_str(&" ".repeat(column));
         }
@@ -292,10 +434,16 @@ pub fn word_usage(spec: &WordSpec) -> String {
     for verb in spec.verbs {
         for flag in verb.flags {
             text.push('\n');
-            let paragraph = format!(
-                "A {} is {}. It says {}.",
-                flag.value, flag.grammar, flag.sentence
-            );
+            // A valueless flag is all switch: there is no grammar to explain, so the
+            // paragraph is only what the flag says.
+            let paragraph = if flag.value.is_empty() {
+                format!("{} says {}.", flag.flag, flag.sentence)
+            } else {
+                format!(
+                    "A {} is {}. It says {}.",
+                    flag.value, flag.grammar, flag.sentence
+                )
+            };
             text.push_str(&wrap(&paragraph, USAGE_WIDTH, 0, 0));
             text.push('\n');
         }
@@ -373,13 +521,7 @@ pub fn man_page() -> String {
         }
         for verb in word.verbs {
             let mut line = format!("\\fBtervin {} {}\\fR", word.word, verb.verb);
-            for flag in verb.flags {
-                line.push_str(&format!(
-                    " [\\fB{}\\fR \\fI{}\\fR]",
-                    roff(flag.flag),
-                    flag.value
-                ));
-            }
+            line.push_str(&roff_suffix(verb));
             page.push_str(&line);
             page.push('\n');
         }
@@ -416,29 +558,29 @@ pub fn man_page() -> String {
         for verb in word.verbs {
             page.push_str(".TP\n");
             let mut line = format!("\\fB{}\\fR", verb.verb);
-            for flag in verb.flags {
-                line.push_str(&format!(
-                    " [\\fB{}\\fR \\fI{}\\fR]",
-                    roff(flag.flag),
-                    flag.value
-                ));
-            }
+            line.push_str(&roff_suffix(verb));
             page.push_str(&line);
             page.push('\n');
             page.push_str(&format!("{}\n", roff(verb.sentence)));
             for flag in verb.flags {
                 page.push_str(".RS\n.TP\n");
-                page.push_str(&format!(
-                    "\\fB{}\\fR \\fI{}\\fR\n",
-                    roff(flag.flag),
-                    flag.value
-                ));
-                page.push_str(&format!(
-                    "{}. A {} is {}.\n",
-                    roff(flag.sentence),
-                    flag.value,
-                    roff(flag.grammar)
-                ));
+                if flag.value.is_empty() {
+                    // No placeholder and no grammar sentence: the flag is all switch.
+                    page.push_str(&format!("\\fB{}\\fR\n", roff(flag.flag)));
+                    page.push_str(&format!("{}.\n", roff(flag.sentence)));
+                } else {
+                    page.push_str(&format!(
+                        "\\fB{}\\fR \\fI{}\\fR\n",
+                        roff(flag.flag),
+                        flag.value
+                    ));
+                    page.push_str(&format!(
+                        "{}. A {} is {}.\n",
+                        roff(flag.sentence),
+                        flag.value,
+                        roff(flag.grammar)
+                    ));
+                }
                 page.push_str(".RE\n");
             }
         }
@@ -457,6 +599,33 @@ pub fn man_page() -> String {
          .UE\n",
     );
     page
+}
+
+/// [`verb_suffix`] in the manual's own markup: flags bold, values italic, optional
+/// parts bracketed — the same shape, so the page and the usage text cannot describe
+/// two different grammars.
+fn roff_suffix(verb: &VerbSpec) -> String {
+    let mut suffix = String::new();
+    for flag in verb.flags {
+        let part = if flag.value.is_empty() {
+            format!("\\fB{}\\fR", roff(flag.flag))
+        } else {
+            format!("\\fB{}\\fR \\fI{}\\fR", roff(flag.flag), flag.value)
+        };
+        if flag.required {
+            suffix.push_str(&format!(" {part}"));
+        } else {
+            suffix.push_str(&format!(" [{part}]"));
+        }
+    }
+    for operand in verb.operands {
+        if operand.required {
+            suffix.push_str(&format!(" \\fI{}\\fR", operand.value));
+        } else {
+            suffix.push_str(&format!(" [\\fI{}\\fR]", operand.value));
+        }
+    }
+    suffix
 }
 
 /// Escape the characters `man(7)` treats as its own.
@@ -525,12 +694,19 @@ fn zsh_completion() -> String {
                 verb.verb
             ));
             for flag in verb.flags {
-                script.push_str(&format!(
-                    " '{}[{}]:{}:'",
-                    flag.flag,
-                    flag.sentence,
-                    flag.value.trim_matches(['<', '>'])
-                ));
+                // A valueless flag gets no message-and-action tail: `--submit` takes
+                // nothing, and offering to complete a value for it would be the script
+                // claiming a grammar the parser does not have.
+                if flag.value.is_empty() {
+                    script.push_str(&format!(" '{}[{}]'", flag.flag, flag.sentence));
+                } else {
+                    script.push_str(&format!(
+                        " '{}[{}]:{}:'",
+                        flag.flag,
+                        flag.sentence,
+                        flag.value.trim_matches(['<', '>'])
+                    ));
+                }
             }
             script.push('\n');
         }
@@ -620,10 +796,13 @@ fn fish_completion() -> String {
                 verb.sentence
             ));
             for flag in verb.flags {
+                // `-x` tells fish the flag takes a value; a valueless flag must not
+                // carry it, or fish waits for a value that never comes.
                 script.push_str(&format!(
-                    "complete -c tervin -n '__fish_seen_subcommand_from {}' -l {} -x -d '{}'\n",
+                    "complete -c tervin -n '__fish_seen_subcommand_from {}' -l {} {}-d '{}'\n",
                     verb.verb,
                     flag.flag.trim_start_matches('-'),
+                    if flag.value.is_empty() { "" } else { "-x " },
                     flag.sentence
                 ));
             }
@@ -796,10 +975,47 @@ mod tests {
         // alone has no constant to share. The residual channel, a constant declared
         // beside the table and entered nowhere, is one screen wide by construction.
         let words: Vec<&str> = SURFACE.iter().map(|w| w.word).collect();
-        assert_eq!(words, vec![WORD_DAEMON, WORD_MAN, WORD_COMPLETIONS]);
+        assert_eq!(
+            words,
+            vec![WORD_DAEMON, WORD_CTL, WORD_MAN, WORD_COMPLETIONS]
+        );
         let daemon_verbs: Vec<&str> = DAEMON.verbs.iter().map(|v| v.verb).collect();
         assert_eq!(daemon_verbs, vec![VERB_START, VERB_STATUS, VERB_STOP]);
+        let ctl_verbs: Vec<&str> = CTL.verbs.iter().map(|v| v.verb).collect();
+        assert_eq!(
+            ctl_verbs,
+            vec![
+                VERB_LIST_PANES,
+                VERB_SEND_TEXT,
+                VERB_READ_BLOCK,
+                VERB_OPEN_TAB
+            ]
+        );
         let shells: Vec<&str> = COMPLETIONS.verbs.iter().map(|v| v.verb).collect();
         assert_eq!(shells, vec![SHELL_ZSH, SHELL_BASH, SHELL_FISH]);
+    }
+
+    #[test]
+    fn the_ctl_usage_brackets_only_what_the_parser_tolerates_being_absent() {
+        let usage = ctl_usage();
+        assert!(
+            usage.starts_with("usage: tervin ctl <list-panes|send-text|read-block|open-tab>"),
+            "{usage}"
+        );
+        // The line is the grammar: required parts bare, optional parts bracketed, and
+        // a valueless flag written alone — a placeholder after `--submit` would be the
+        // page documenting a value the parser refuses.
+        assert!(
+            usage.contains("send-text --pane <pane-id> [--submit] <text>"),
+            "{usage}"
+        );
+        assert!(usage.contains("read-block <block-id>"), "{usage}");
+        assert!(usage.contains("open-tab [<directory>]"), "{usage}");
+        assert!(usage.contains("A <pane-id> is"), "{usage}");
+        assert!(usage.contains("--submit says"), "{usage}");
+        assert!(
+            usage.lines().all(|line| line.len() <= USAGE_WIDTH),
+            "{usage}"
+        );
     }
 }

@@ -1,0 +1,949 @@
+//! The external control socket: `ctl.sock`, off by default, gated when on.
+//!
+//! Slices 32.1a and 32.1b. Tervin can be driven by agents inside it and, until this
+//! module, by nothing outside it. This is the deliberate opening: a Unix socket in the
+//! private socket directory, speaking one JSON object per line, serving four verbs —
+//! list the panes, read a Block, put text at a prompt, ask the window for a tab. The
+//! gate is the differentiator, not an apology: every submitted command passes the same
+//! `RulesEngine` every trigger passes, as its own actor, and lands in the same audit
+//! table — which is what none of the terminals that expose forty ungated verbs can
+//! say about theirs.
+//!
+//! Both ends live here: the server, and at the bottom the `tervin ctl` client the
+//! manual page documents — one file, so the wire has one home and the constants that
+//! spell the verbs are the ones both ends use.
+//!
+//! ## What connecting proves, and what it does not
+//!
+//! The socket directory is 0700 and the socket itself 0600, so a connection proves
+//! the caller runs as this user. It proves nothing else: the `tool` a request names
+//! is a self-report, and [`ActionContext::external`] frames it so it can never read
+//! as the user or an agent in the audit table.
+//!
+//! ## The picker rule, one layer down
+//!
+//! `send-text` fills the prompt and never runs: a payload carrying `\r` or `\n` is
+//! refused whole, never trimmed, because a silently shortened send is the
+//! paste-truncation defect one layer up. That refusal holds for `submit: true` as
+//! well — the gate evaluates one command, so one command is what may be sent, and the
+//! trailing return is appended here after the rules have answered, the way
+//! `steprunner` appends it for a consented sequence. Every *other* control character
+//! is refused with them, because a return is not the only byte that runs a line: a
+//! prompt reads C0 as editing commands, and `0x0F` is accept-line in both bash and
+//! zsh.
+//!
+//! The other half of that promise is what a submit does to the line it lands on. The
+//! gate reads one command and the audit records that command as allowed, so the
+//! command has to be the whole line — [`CLEAR_LINE`] is written first, and it carries
+//! both the reason and the one case it does not cover.
+//!
+//! ## Shape
+//!
+//! Modeled on the Claude Code hook socket in `agent-runtime/src/claude/hooks.rs` —
+//! a `tokio::net::UnixListener`, a bounded read, one task per connection — and not on
+//! the daemon codec, because this surface carries control and never terminal bytes.
+//! [`CtlServer`] takes its dependencies as narrow closures rather than a
+//! `tauri::AppHandle`, so `tests/external_control.rs` serves a real socket without a
+//! webview anywhere in the process.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use block_engine::Store;
+use rules_engine::{ActionContext, ActionKind, ApprovalOutcome, Decision, RulesEngine};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use shell_integration::ShellAliases;
+use tervin_core::BlockId;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+use crate::state::{AppState, CTL_KEY};
+
+/// The socket's file name. `paths::SOCKET_NAME_BUDGET` allows 20 bytes for a name and
+/// its separator; this is 9.
+pub const SOCKET_NAME: &str = "ctl.sock";
+
+/// Where the socket lives when it is served at all.
+pub fn socket_path() -> PathBuf {
+    tervin_core::paths::socket_dir().join(SOCKET_NAME)
+}
+
+/// The event `open-tab` hands to the window, carrying `{ "cwd": string | null }`.
+///
+/// Emitted with a cwd the containment rule has already accepted — the same rule a
+/// `tervin://project` link passes — so the listener has nothing left to decide about
+/// the path. The listener is in `App.tsx`, which opens a tab with a pane in that
+/// directory; the verb's reply still claims only that the request was handed to the
+/// window, because whether a tab appeared is the window's to know.
+pub const OPEN_TAB_EVENT: &str = "ctl://open-tab";
+
+/// Longest request line accepted, in bytes.
+///
+/// A request is a verb and at most one command line, so real ones are hundreds of
+/// bytes; 1 MiB is orders of magnitude past that. The bound exists because anything
+/// running as this user can reach the socket, and an unterminated write must not be
+/// able to grow the buffer without limit — the same reason the hook socket bounds its
+/// reads.
+const MAX_LINE_BYTES: usize = 1024 * 1024;
+
+/// What clears whatever is already at the prompt, written before an allowed command.
+///
+/// The gate evaluates one line and the audit records that line as allowed. Without
+/// this the shell runs it *appended to* whatever was sitting at the prompt — the
+/// user's own half-typed command, or the text an earlier ungated fill put there — and
+/// `rm -rf ~ #` left on the line turns an allowed `ls` into `rm -rf ~ #ls`. The two
+/// audit rows would then name a command that never ran and say nothing about the one
+/// that did, which is the record this whole module exists to be able to trust.
+///
+/// `0x15` is the one byte that discards the line in the default keymap of every shell
+/// Tervin hooks: zsh's `kill-whole-line`, readline's `unix-line-discard` in bash under
+/// both emacs and vi-insert, fish's `backward-kill-line`, PSReadLine's
+/// `BackwardDeleteLine`. Nothing binds it to self-insert, so at a prompt that is
+/// already empty it is a no-op rather than a stray character.
+///
+/// What it does not close, said rather than left to be discovered: readline, fish and
+/// PSReadLine kill *backwards from the cursor*, so text the user typed and then moved
+/// the cursor back into survives after the command. zsh — the login shell on the only
+/// platform this ships on — kills the whole line whatever the cursor is doing. Bytes
+/// this module wrote are always fully covered, because writing them left the cursor at
+/// their end.
+const CLEAR_LINE: u8 = 0x15;
+
+/// What `send-text` answers when the rules hold a command for approval.
+///
+/// The socket is synchronous and its caller is a script: an approval sheet raised for
+/// it would be a pending question whose Approve button runs nothing the asker is
+/// still waiting for. So a hold is a refusal here, said in full — including what to do
+/// instead — rather than a request left dangling.
+const APPROVAL_REFUSAL: &str = "This command requires an approval given in Tervin, and the \
+     control socket has no way to ask for one. Run it in Tervin, or add a rule that \
+     allows it.";
+
+/// One row of `list-panes`. Built by [`AppState::ctl_pane_rows`], which documents why
+/// `alive` has three values.
+#[derive(Debug, Clone, Serialize)]
+pub struct PaneRow {
+    pub id: String,
+    /// The last title the program announced, or absent — never invented.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub cwd: String,
+    /// `true`: no exit observed and one would have been delivered. `false`: this
+    /// process watched the exit. `null`: the supervisor was lost, nothing observed.
+    pub alive: Option<bool>,
+    /// Why nothing is claimed, when `alive` is `null`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supervisor_lost: Option<String>,
+}
+
+/// The single door for pane input — the same one `pty_write` uses.
+pub type PaneDoor = Arc<dyn Fn(&str, &[u8]) -> anyhow::Result<()> + Send + Sync>;
+
+/// Hand a validated `open-tab` to whoever draws tabs. The path has already passed
+/// the containment rule; `None` is "the project root, your choice".
+pub type OpenTab = Arc<dyn Fn(Option<&Path>) + Send + Sync>;
+
+/// Everything the server needs, as the narrowest thing that answers each question.
+///
+/// Closures rather than `Arc<AppState>` so the integration test can serve a real
+/// socket with a recording pane door or a fixed pane list, without a Tauri context.
+/// [`CtlDeps::for_state`] is the one production wiring.
+#[derive(Clone)]
+pub struct CtlDeps {
+    pub store: Arc<Store>,
+    pub rules: Arc<RulesEngine>,
+    /// The alias snapshot at the moment of the request — the risk of `deploy` is the
+    /// risk of what `deploy` expands to, so the gate reads the expansion.
+    pub aliases: Arc<dyn Fn() -> ShellAliases + Send + Sync>,
+    pub panes: Arc<dyn Fn() -> Vec<PaneRow> + Send + Sync>,
+    pub pane_write: PaneDoor,
+    /// For the `open-tab` containment rule, which is per-project.
+    pub project_root: Arc<dyn Fn() -> PathBuf + Send + Sync>,
+    pub open_tab: OpenTab,
+}
+
+impl CtlDeps {
+    /// The production wiring: every closure closes over the one real `AppState`.
+    ///
+    /// `open_tab` stays a parameter because it is the one dependency that needs a
+    /// window — [`open_tab_emitter`] wraps an `AppHandle`, and a test passes a
+    /// recorder instead.
+    pub fn for_state(state: &Arc<AppState>, open_tab: OpenTab) -> Self {
+        let panes = Arc::clone(state);
+        let writer = Arc::clone(state);
+        let root = Arc::clone(state);
+        Self {
+            store: state.store.clone(),
+            rules: state.rules.clone(),
+            aliases: Arc::new(crate::aliases_snapshot),
+            panes: Arc::new(move || panes.ctl_pane_rows()),
+            pane_write: Arc::new(move |pane_id, bytes| {
+                writer.pane_write(&tervin_core::PaneId::from_external(pane_id), bytes)
+            }),
+            project_root: Arc::new(move || root.project_root()),
+            open_tab,
+        }
+    }
+}
+
+/// The `open_tab` closure production uses: emit [`OPEN_TAB_EVENT`] at the window.
+pub fn open_tab_emitter(app: tauri::AppHandle) -> OpenTab {
+    use tauri::Emitter;
+    Arc::new(move |cwd| {
+        // Dropped rather than logged when there is no window: the only failure an
+        // emit has is that there is nothing left to tell.
+        let _ = app.emit(
+            OPEN_TAB_EVENT,
+            json!({ "cwd": cwd.map(|p| p.display().to_string()) }),
+        );
+    })
+}
+
+/// A request line, as the wire carries it.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "verb", rename_all = "kebab-case")]
+enum Request {
+    ListPanes,
+    ReadBlock {
+        block_id: String,
+    },
+    SendText {
+        pane_id: String,
+        text: String,
+        #[serde(default)]
+        submit: bool,
+        /// Who says they are asking. A self-report — see [`ActionContext::external`].
+        #[serde(default)]
+        tool: Option<String>,
+    },
+    OpenTab {
+        #[serde(default)]
+        cwd: Option<String>,
+        #[serde(default)]
+        tool: Option<String>,
+    },
+}
+
+/// What is served: how the socket is reported, and the running listener's handles.
+///
+/// Dropping it stops the listener and removes the socket file, so the off state is
+/// reachable from every exit — a toggle, a failed start further down `run`, the end
+/// of a test.
+pub struct CtlServer {
+    socket: PathBuf,
+    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+    /// Owned rather than borrowed from Tauri's runtime, so a test can run the server
+    /// with no Tauri anywhere in the process, and so stopping the listener can never
+    /// stall a runtime that is also drawing windows.
+    runtime: Option<tokio::runtime::Runtime>,
+}
+
+impl CtlServer {
+    /// Bind the socket and serve until dropped.
+    pub fn start(socket: PathBuf, deps: CtlDeps) -> std::io::Result<Self> {
+        if let Some(dir) = socket.parent() {
+            tervin_core::paths::create_private_dir(dir)?;
+        }
+        // A stale socket from a crashed session would make `bind` fail.
+        let _ = std::fs::remove_file(&socket);
+
+        // One worker: this is a control surface for scripts, not a byte pump, and a
+        // second thread would be capacity for a load that must never exist here.
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("tervin-ctl")
+            .enable_io()
+            .build()?;
+
+        let listener = {
+            let _entered = runtime.enter();
+            tokio::net::UnixListener::bind(&socket)?
+        };
+        set_owner_only(&socket)?;
+
+        let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+        runtime.spawn(async move {
+            loop {
+                let accepted = tokio::select! {
+                    result = listener.accept() => result,
+                    _ = &mut shutdown_rx => break,
+                };
+                let Ok((stream, _)) = accepted else { break };
+                // One task per connection: a slow request must not delay the next
+                // caller's connect.
+                tokio::spawn(serve_connection(stream, deps.clone()));
+            }
+        });
+
+        Ok(Self {
+            socket,
+            shutdown: Some(shutdown_tx),
+            runtime: Some(runtime),
+        })
+    }
+
+    /// Where this server is listening.
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+
+    /// Stop listening and remove the socket file. Dropping does the same; this name
+    /// exists so the toggle reads as what it does.
+    pub fn stop(self) {}
+}
+
+impl Drop for CtlServer {
+    fn drop(&mut self) {
+        if let Some(shutdown) = self.shutdown.take() {
+            let _ = shutdown.send(());
+        }
+        // `shutdown_background` rather than drop-in-place: dropping a runtime blocks
+        // on its tasks, and the toggle runs on a thread that must not wait on a
+        // connection mid-request.
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+        // The file goes last, after nothing is listening behind it: a path that
+        // exists but refuses connections would read as a broken server rather than a
+        // switched-off one.
+        let _ = std::fs::remove_file(&self.socket);
+    }
+}
+
+/// How the toggle and Settings report the surface.
+#[derive(Debug, Clone, Serialize)]
+pub struct CtlStatus {
+    /// Whether a listener is running right now — from what is running, never from
+    /// the stored setting, which is what the user chose rather than what is true.
+    pub listening: bool,
+    /// The socket path, exactly when `listening`.
+    pub socket: Option<String>,
+}
+
+/// The status as the running process knows it.
+pub fn status(state: &Arc<AppState>) -> CtlStatus {
+    let socket = state
+        .ctl
+        .lock()
+        .as_ref()
+        .map(|server| server.socket().display().to_string());
+    CtlStatus {
+        listening: socket.is_some(),
+        socket,
+    }
+}
+
+/// Start or stop the listener to match `enabled`, and record the choice.
+///
+/// The row is written only after the state it describes exists — a bind that failed
+/// leaves the setting saying off, so the stored value can never claim a socket that
+/// is not there. Stopping is the reverse order for the same reason: the listener is
+/// gone before the row says so.
+pub fn apply(state: &Arc<AppState>, deps: CtlDeps, enabled: bool) -> anyhow::Result<CtlStatus> {
+    if enabled {
+        let mut slot = state.ctl.lock();
+        if slot.is_none() {
+            *slot = Some(CtlServer::start(socket_path(), deps)?);
+        }
+        drop(slot);
+        state.store.kv_set(CTL_KEY, "on")?;
+    } else {
+        if let Some(server) = state.ctl.lock().take() {
+            server.stop();
+        }
+        state.store.kv_set(CTL_KEY, "off")?;
+    }
+    Ok(status(state))
+}
+
+/// Start the listener exactly when the stored setting says on. What `crate::run`
+/// calls at startup; returns what it did so the caller can log it.
+pub fn start_if_enabled(state: &Arc<AppState>, deps: CtlDeps) -> anyhow::Result<bool> {
+    let on = state.store.kv_get(CTL_KEY).ok().flatten().as_deref() == Some("on");
+    if !on {
+        return Ok(false);
+    }
+    let mut slot = state.ctl.lock();
+    if slot.is_none() {
+        *slot = Some(CtlServer::start(socket_path(), deps)?);
+    }
+    Ok(true)
+}
+
+/// Answer one connection: a line in, a line out, until the caller hangs up.
+async fn serve_connection(stream: tokio::net::UnixStream, deps: CtlDeps) {
+    let (read, mut write) = stream.into_split();
+    let mut reader = BufReader::new(read);
+    loop {
+        let mut line: Vec<u8> = Vec::new();
+        // Bounded per line, not per connection: `take` caps how much one request may
+        // buffer, and the +1 is how "exactly at the limit" is told from "past it".
+        let mut bounded = (&mut reader).take(MAX_LINE_BYTES as u64 + 1);
+        match bounded.read_until(b'\n', &mut line).await {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        if line.len() > MAX_LINE_BYTES {
+            // The rest of the oversized line is unread, so the framing is lost;
+            // answer and close rather than misread the tail as a next request.
+            let _ = respond(
+                &mut write,
+                &error(format!(
+                    "Tervin refused a request over {} bytes.",
+                    MAX_LINE_BYTES
+                )),
+            )
+            .await;
+            return;
+        }
+
+        let text = String::from_utf8_lossy(&line);
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+
+        let response = match serde_json::from_str::<Request>(text) {
+            Ok(request) => {
+                let deps = deps.clone();
+                // The handlers read SQLite and write to a pty, both blocking; off the
+                // accept loop's worker so a slow disk cannot back up the listener.
+                tokio::task::spawn_blocking(move || handle(request, &deps))
+                    .await
+                    .unwrap_or_else(|_| error("The request could not be handled."))
+            }
+            // Unreadable input is refused by name, never guessed at.
+            Err(e) => error(format!("This is not a request Tervin can read: {e}.")),
+        };
+
+        if respond(&mut write, &response).await.is_err() {
+            return;
+        }
+    }
+}
+
+async fn respond(
+    write: &mut tokio::net::unix::OwnedWriteHalf,
+    response: &Value,
+) -> std::io::Result<()> {
+    // Everything built by `handle` is maps of strings and numbers, which cannot fail
+    // to serialise; the fallback is stated anyway because a silent dropped reply
+    // would leave the caller waiting on a line that never comes.
+    let mut bytes = serde_json::to_vec(response).unwrap_or_else(|_| {
+        br#"{"ok":false,"error":"The response could not be serialised."}"#.to_vec()
+    });
+    bytes.push(b'\n');
+    write.write_all(&bytes).await
+}
+
+fn error(reason: impl Into<String>) -> Value {
+    json!({ "ok": false, "error": reason.into() })
+}
+
+/// Decide and act on one request. Synchronous, tested directly and over the socket.
+fn handle(request: Request, deps: &CtlDeps) -> Value {
+    match request {
+        Request::ListPanes => json!({ "ok": true, "panes": (deps.panes)() }),
+        Request::ReadBlock { block_id } => read_block(deps, &block_id),
+        Request::SendText {
+            pane_id,
+            text,
+            submit,
+            tool,
+        } => send_text(deps, &pane_id, &text, submit, tool.as_deref().unwrap_or("")),
+        Request::OpenTab { cwd, tool } => {
+            open_tab(deps, cwd.as_deref(), tool.as_deref().unwrap_or(""))
+        }
+    }
+}
+
+/// Read-only, so ungated: the Block is already on disk under this user, and a reader
+/// that can connect to the socket can read the database file itself.
+fn read_block(deps: &CtlDeps, block_id: &str) -> Value {
+    match deps.store.get_block(&BlockId::from_external(block_id)) {
+        Ok(Some(block)) => match serde_json::to_value(&block) {
+            Ok(block) => json!({ "ok": true, "block": block }),
+            Err(e) => error(format!("Block {block_id} could not be serialised: {e}.")),
+        },
+        Ok(None) => error(format!("No Block {block_id} in this workspace.")),
+        Err(e) => error(format!("Block {block_id} could not be read: {e}.")),
+    }
+}
+
+/// The two audit rows every mutating verb leaves — the same rows, in the same words,
+/// that `commands::evaluate_action` writes when a trigger asks. An external tool acts
+/// with nobody watching, so without these a refused command would leave no record it
+/// was ever proposed.
+///
+/// `pub(crate)` since slice 32.2: the AppleScript entry points in `macos::scripting`
+/// are external tools by the same definition, and rows written by a second function
+/// would drift from these words the first time either changed.
+pub(crate) fn audit(deps: &CtlDeps, actor: &str, action: &str, verdict: &str, reason: &str) {
+    let _ = deps.store.append_audit(
+        None,
+        actor,
+        action,
+        "requested",
+        None,
+        Some("tervin"),
+        None,
+        None,
+        None,
+    );
+    let _ = deps.store.append_audit(
+        None,
+        "tervin",
+        action,
+        "decided",
+        Some(verdict),
+        Some("tervin"),
+        None,
+        None,
+        Some(reason),
+    );
+}
+
+fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str) -> Value {
+    let Some(pane) = (deps.panes)().into_iter().find(|p| p.id == pane_id) else {
+        return error(format!("No pane {pane_id} in this window."));
+    };
+    // The actor string and the audit rows are the same for both forms: filling a
+    // prompt is putting words at the user's cursor, which is worth a record whether
+    // or not a return follows.
+    let ctx = ActionContext::external(tool, pane.cwd.clone());
+
+    // Refused whole for either form, never trimmed. Without `submit` a return would
+    // turn a fill into a run; with it, the gate evaluated one command, and a payload
+    // carrying its own return would be a second command under the first one's answer.
+    // The one return a submit needs is appended below, after the rules have spoken.
+    if text.contains(['\r', '\n']) {
+        let reason = if submit {
+            "The text carries a return. A submit sends one command; the trailing \
+             return is Tervin's to append after the rules have answered."
+        } else {
+            "The text carries a return, which would run it. Nothing was sent — pass \
+             submit: true to route the command through Tervin Rules instead."
+        };
+        audit(deps, &ctx.actor, text, "denied", reason);
+        return error(reason);
+    }
+
+    // Every other control character, refused for the same reason one layer down: a
+    // prompt's line editor reads C0 as editing commands rather than as text, and a
+    // return is not the only one that runs the line. `0x0F` is the one that made this
+    // a defect rather than a tidiness — `bind -q operate-and-get-next` in bash and
+    // `bindkey ^O` in zsh both answer it, and a real zsh on a pty was observed running
+    // a filled command on it. That is precisely what "fills the prompt and does not
+    // run" says cannot happen, and the audit row for it read "nothing ran".
+    //
+    // The whole class rather than the byte that is known to execute: a list of named
+    // bytes is a list the next keymap falsifies, and nothing legitimate is lost — a
+    // command line is text, and the one control byte a submit needs is the one Tervin
+    // appends itself after the rules have answered. Tab is in the class on purpose: it
+    // does not fill a tab, it asks the shell to complete, and what would be at the
+    // prompt afterwards is the shell's guess rather than what was sent.
+    if let Some(bad) = text.chars().find(|c| c.is_control()) {
+        let reason = format!(
+            "The text carries a control character (U+{:04X}), which a prompt reads as \
+             an editing command rather than as text — Ctrl-O runs the line in bash and \
+             zsh. Nothing was sent.",
+            bad as u32
+        );
+        audit(deps, &ctx.actor, text, "denied", &reason);
+        return error(reason);
+    }
+
+    if !submit {
+        return fill(deps, &ctx, pane_id, text);
+    }
+
+    // The gate reads what would actually run: aliases expanded first, exactly as the
+    // trigger path expands them, because the risk of `deploy` is entirely the risk of
+    // what `deploy` is aliased to.
+    let aliases = (deps.aliases)();
+    let expansion = aliases.expand_command_line(text);
+    let effective = if expansion.changed() {
+        expansion.expanded.as_str()
+    } else {
+        text
+    };
+
+    match deps.rules.evaluate(effective, ActionKind::Command, &ctx) {
+        Decision::Allow { reason, .. } => {
+            // The pane gets the text as sent, not the expansion: the shell applies
+            // its own aliases, and a prompt showing words nobody sent would be a
+            // different line from the one the audit names having assessed. Preceded
+            // by the kill-line so what runs is this command and not this command
+            // concatenated onto whatever was already there — see [`CLEAR_LINE`].
+            let mut bytes = Vec::with_capacity(text.len() + 2);
+            bytes.push(CLEAR_LINE);
+            bytes.extend_from_slice(text.as_bytes());
+            bytes.push(b'\r');
+            match (deps.pane_write)(pane_id, &bytes) {
+                Ok(()) => {
+                    audit(deps, &ctx.actor, effective, "allowed", &reason);
+                    json!({ "ok": true, "submitted": true })
+                }
+                // Allowed and then not delivered is two facts; the reply carries the
+                // second and claims nothing about a command that never arrived.
+                Err(e) => error(format!(
+                    "Tervin Rules allowed the command, but the pane could not be \
+                     written: {e}. Nothing ran."
+                )),
+            }
+        }
+        Decision::Deny { reason, .. } => {
+            audit(deps, &ctx.actor, effective, "denied", &reason);
+            error(reason)
+        }
+        Decision::RequireApproval { request } => {
+            // Resolved immediately rather than left pending: the caller is a script
+            // that will not be there when a person answers, so an entry in the
+            // pending set would be a question whose Approve button runs nothing
+            // anyone is waiting for.
+            let _ = deps.rules.resolve(
+                &request.id,
+                ApprovalOutcome::Deny {
+                    reason: Some(APPROVAL_REFUSAL.to_string()),
+                },
+            );
+            audit(deps, &ctx.actor, effective, "denied", APPROVAL_REFUSAL);
+            error(APPROVAL_REFUSAL)
+        }
+    }
+}
+
+/// The fill half of `send-text`: bytes at the prompt, nothing run.
+///
+/// Ungated by the rules on purpose — the picker rule is that a fill cannot execute,
+/// and the returns that would falsify that were refused above — but still audited,
+/// because words appearing at a prompt with nobody typing is worth a record.
+fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value {
+    match (deps.pane_write)(pane_id, text.as_bytes()) {
+        Ok(()) => {
+            audit(
+                deps,
+                &ctx.actor,
+                text,
+                "allowed",
+                "Filled the prompt without submitting; nothing ran.",
+            );
+            json!({ "ok": true, "submitted": false })
+        }
+        Err(e) => error(format!("The pane could not be written: {e}.")),
+    }
+}
+
+/// Ask the window for a new tab, in a directory the containment rule accepts.
+///
+/// The same rule, from the same function, that a `tervin://project` link passes:
+/// inside the open project or the home directory, canonicalised first so a symlink
+/// out is one case with `..` rather than the one that gets through.
+///
+/// `pub(crate)` since slice 32.2: AppleScript's `new tab` is this verb arriving over
+/// a different transport, and a second validation would be the same rule written
+/// twice — which is how the two would come to disagree.
+pub(crate) fn open_tab(deps: &CtlDeps, cwd: Option<&str>, tool: &str) -> Value {
+    let ctx = ActionContext::external(tool, (deps.project_root)().display().to_string());
+    let validated = match cwd {
+        None => None,
+        Some(cwd) => {
+            let named = cwd.to_string();
+            let resolved = match Path::new(cwd).canonicalize() {
+                Ok(resolved) => resolved,
+                Err(e) => {
+                    let reason = format!("{named} cannot be opened: {e}.");
+                    audit(
+                        deps,
+                        &ctx.actor,
+                        &format!("open-tab {named}"),
+                        "denied",
+                        &reason,
+                    );
+                    return error(reason);
+                }
+            };
+            if !resolved.is_dir() {
+                let reason = format!("{named} is not a directory, and a tab opens in one.");
+                audit(
+                    deps,
+                    &ctx.actor,
+                    &format!("open-tab {named}"),
+                    "denied",
+                    &reason,
+                );
+                return error(reason);
+            }
+            if !crate::commands::contained_by(
+                &resolved,
+                &(deps.project_root)(),
+                dirs::home_dir().as_deref(),
+            ) {
+                let reason = format!(
+                    "{} is outside the open project and your home directory.",
+                    resolved.display()
+                );
+                audit(
+                    deps,
+                    &ctx.actor,
+                    &format!("open-tab {named}"),
+                    "denied",
+                    &reason,
+                );
+                return error(reason);
+            }
+            Some(resolved)
+        }
+    };
+
+    let action = match &validated {
+        Some(dir) => format!("open-tab {}", dir.display()),
+        None => "open-tab".to_string(),
+    };
+    (deps.open_tab)(validated.as_deref());
+    audit(
+        deps,
+        &ctx.actor,
+        &action,
+        "allowed",
+        "Asked the window to open a tab.",
+    );
+    // "Handed to the window" is the whole claim: whether a tab appeared is the
+    // window's to know, and this reply does not pretend to.
+    json!({ "ok": true, "handed_to": "window" })
+}
+
+fn set_owner_only(socket: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))
+}
+
+// ------------------------------------------------------------------ the CLI client
+//
+// `tervin ctl <verb>`: the other end of the socket above. A synchronous
+// `std::os::unix::net::UnixStream` rather than the server's tokio, because this is a
+// process that exists for one request — a runtime for it would be machinery for a
+// concurrency that cannot occur.
+
+/// What `tervin ctl` says when there is nothing to connect to.
+///
+/// One sentence for two states, because they are indistinguishable from outside: the
+/// socket exists only while a running Tervin serves it, so "not running" and
+/// "switched off" are the same absent file. Naming both and pointing at the switch is
+/// the whole of what can honestly be said.
+pub const NOT_SERVING: &str = "Tervin is not running, or external control is off. The two look \
+     the same from here, because the socket exists only while a running Tervin serves it. \
+     Start Tervin, then turn on external control under Settings, in Bridge.";
+
+/// What this client reports as the asking tool.
+///
+/// A self-report, exactly as the socket treats every caller's: the CLI cannot see the
+/// script that invoked it, so the transport names itself rather than inventing a
+/// caller, and [`ActionContext::external`]'s frame keeps even that from reading as
+/// the user or an agent in the audit table.
+const CLI_TOOL: &str = "tervin ctl";
+
+/// How long the client waits to send the line and to read the one-line answer.
+///
+/// Every verb is answered from memory or one SQLite read plus one rules evaluation —
+/// milliseconds, even loaded — so ten seconds is orders of magnitude of headroom, and
+/// reaching it means the server is wedged. A script blocked forever on a wedged
+/// server is strictly worse than one told so.
+const REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Handle `tervin ctl <verb>`, or hand the arguments back.
+///
+/// `None` means the first word was not ours. The verbs are matched as `cli`'s
+/// constants rather than as literals, so this dispatch and the table `tervin(1)`
+/// renders from share one set of words — `tests/man_and_completions.rs` scans this
+/// function for literals to keep it so — and each constant doubles as the wire's
+/// `verb` field, so every request is built from the very word the parser matched.
+pub fn run_subcommand(args: &[String]) -> Option<i32> {
+    let (first, rest) = args.split_first()?;
+    if first != crate::cli::WORD_CTL {
+        return None;
+    }
+    let request = match rest.first().map(String::as_str) {
+        Some(crate::cli::VERB_LIST_PANES) if rest.len() == 1 => {
+            json!({ "verb": crate::cli::VERB_LIST_PANES })
+        }
+        Some(crate::cli::VERB_LIST_PANES) => {
+            return Some(refused(&format!(
+                "`{}` takes nothing after it",
+                crate::cli::VERB_LIST_PANES
+            )));
+        }
+        Some(crate::cli::VERB_READ_BLOCK) if rest.len() == 2 => {
+            json!({ "verb": crate::cli::VERB_READ_BLOCK, "block_id": rest[1] })
+        }
+        Some(crate::cli::VERB_READ_BLOCK) => {
+            return Some(refused(&format!(
+                "`{}` takes one Block id and nothing else",
+                crate::cli::VERB_READ_BLOCK
+            )));
+        }
+        Some(crate::cli::VERB_SEND_TEXT) => match send_text_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
+        Some(crate::cli::VERB_OPEN_TAB) if rest.len() <= 2 => {
+            let mut request = json!({ "verb": crate::cli::VERB_OPEN_TAB, "tool": CLI_TOOL });
+            if let Some(dir) = rest.get(1) {
+                request["cwd"] = json!(dir);
+            }
+            request
+        }
+        Some(crate::cli::VERB_OPEN_TAB) => {
+            return Some(refused(&format!(
+                "`{}` takes at most one directory",
+                crate::cli::VERB_OPEN_TAB
+            )));
+        }
+        _ => {
+            eprintln!("{}", crate::cli::ctl_usage());
+            return Some(crate::cli::EXIT_USAGE);
+        }
+    };
+    Some(call(&request))
+}
+
+/// A refusal with the usage the table renders, shaped as `daemon.rs` shapes one.
+fn refused(problem: &str) -> i32 {
+    eprintln!("tervin: {problem}\n\n{}", crate::cli::ctl_usage());
+    crate::cli::EXIT_USAGE
+}
+
+/// What `ctl send-text`'s remaining words ask for.
+///
+/// Anything unaccounted for is refused by name rather than skipped, for the reason
+/// `daemon.rs` gives about its one option — doubled here, because a skipped word on
+/// this path would be text somebody meant to send or a flag somebody meant to gate.
+fn send_text_request(rest: &[String]) -> Result<Value, String> {
+    let mut pane: Option<&str> = None;
+    let mut submit = false;
+    let mut text: Option<&str> = None;
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == crate::cli::PANE_FLAG {
+            pane = Some(words.next().ok_or_else(|| {
+                format!(
+                    "{} needs a pane id after it, exactly as `{}` prints one",
+                    crate::cli::PANE_FLAG,
+                    crate::cli::VERB_LIST_PANES
+                )
+            })?);
+        } else if word == crate::cli::SUBMIT_FLAG {
+            submit = true;
+        } else if text.is_none() && word.starts_with('-') {
+            // Refused rather than treated as the text: a word shaped like a flag is
+            // far more likely a typo for one this build knows than a line meant for a
+            // prompt, and a typo silently filled into a prompt is words nobody chose.
+            return Err(format!(
+                "`{word}` is not something `{}` takes",
+                crate::cli::VERB_SEND_TEXT
+            ));
+        } else if text.is_none() {
+            text = Some(word);
+        } else {
+            return Err(format!(
+                "`{}` takes one text; quote it so the shell hands it over whole",
+                crate::cli::VERB_SEND_TEXT
+            ));
+        }
+    }
+    let Some(pane) = pane else {
+        return Err(format!(
+            "`{}` needs {} <pane-id>; the ids come from `{}`",
+            crate::cli::VERB_SEND_TEXT,
+            crate::cli::PANE_FLAG,
+            crate::cli::VERB_LIST_PANES
+        ));
+    };
+    let Some(text) = text else {
+        return Err(format!(
+            "`{}` needs the text, as one word; quote it if it has spaces",
+            crate::cli::VERB_SEND_TEXT
+        ));
+    };
+    Ok(json!({
+        "verb": crate::cli::VERB_SEND_TEXT,
+        "pane_id": pane,
+        "text": text,
+        "submit": submit,
+        "tool": CLI_TOOL,
+    }))
+}
+
+/// One request over the socket, and the exit code its answer earns.
+///
+/// `ok: true` prints the server's line verbatim on stdout — it is already the one
+/// JSON line a script parses, and re-serialising it here could only reorder what the
+/// server said. `ok: false` puts the server's reason on stderr, so a pipe never
+/// mistakes a refusal for data.
+fn call(request: &Value) -> i32 {
+    use std::io::{BufRead, BufReader, Write};
+
+    let socket = socket_path();
+    let mut stream = match std::os::unix::net::UnixStream::connect(&socket) {
+        Ok(stream) => stream,
+        // `NotFound` is no socket file; `ConnectionRefused` is a file nothing listens
+        // behind, which a crashed session can leave. Both mean nothing is serving,
+        // and the difference is not the caller's problem.
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            eprintln!("tervin: {NOT_SERVING}");
+            return crate::cli::EXIT_NOT_RUNNING;
+        }
+        Err(e) => {
+            eprintln!("tervin: could not reach {}: {e}", socket.display());
+            return crate::cli::EXIT_FAILED;
+        }
+    };
+    if stream.set_read_timeout(Some(REPLY_TIMEOUT)).is_err()
+        || stream.set_write_timeout(Some(REPLY_TIMEOUT)).is_err()
+    {
+        eprintln!("tervin: could not bound the wait on {}", socket.display());
+        return crate::cli::EXIT_FAILED;
+    }
+
+    let mut line = request.to_string();
+    line.push('\n');
+    if let Err(e) = stream.write_all(line.as_bytes()) {
+        eprintln!("tervin: the request could not be sent: {e}");
+        return crate::cli::EXIT_FAILED;
+    }
+
+    let mut answer = String::new();
+    match BufReader::new(&stream).read_line(&mut answer) {
+        Ok(0) => {
+            eprintln!("tervin: the server hung up without answering");
+            crate::cli::EXIT_FAILED
+        }
+        Err(e) => {
+            eprintln!("tervin: no answer arrived: {e}");
+            crate::cli::EXIT_FAILED
+        }
+        Ok(_) => match serde_json::from_str::<Value>(answer.trim()) {
+            Ok(response) if response.get("ok") == Some(&Value::Bool(true)) => {
+                println!("{}", answer.trim());
+                crate::cli::EXIT_OK
+            }
+            Ok(response) => {
+                let reason = response
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("the server said no and gave no reason");
+                eprintln!("tervin: {reason}");
+                crate::cli::EXIT_FAILED
+            }
+            Err(e) => {
+                eprintln!("tervin: the answer was not readable: {e}");
+                crate::cli::EXIT_FAILED
+            }
+        },
+    }
+}

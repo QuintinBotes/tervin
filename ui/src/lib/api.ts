@@ -3286,7 +3286,50 @@ export interface SshHostInfo {
   request_tty: string | null;
   source_file: string | null;
   is_pattern: boolean;
+  /**
+   * Forward declarations, each as the config wrote it (`"8080 localhost:80"`).
+   *
+   * Accumulated across every matching block, unlike the first-wins scalars above,
+   * because that is ssh's own rule for these keys. Optional only because fixtures
+   * written before the fields existed still have to type-check; the Rust side
+   * always sends all three, empty when the config declares none.
+   */
+  local_forwards?: string[];
+  remote_forwards?: string[];
+  dynamic_forwards?: string[];
 }
+
+/**
+ * One managed forward connection's process, as the host observed it just now.
+ *
+ * Two states and deliberately no third: `running` is `try_wait` having returned
+ * nothing at the moment of the answer, and `exited` carries the status the kernel
+ * reported plus ssh's own last words. There is no "forwards established" state
+ * because ssh does not report one — the invocation carries `ExitOnForwardFailure`
+ * so a connection whose forwards failed becomes an observable exit instead of a
+ * live process claiming a tunnel it does not have.
+ */
+export type ForwardState = { state: "running"; pid: number } | { state: "exited"; detail: string };
+
+export interface ForwardRun {
+  alias: string;
+  state: ForwardState;
+}
+
+/** Start the ssh connection carrying a host's declared forwards: `ssh -N <alias>`. */
+export const sshForwardStart = (alias: string) => invoke<ForwardRun>("ssh_forward_start", { alias });
+
+/** Stop it: the child is killed and reaped, and the answer is what was observed. */
+export const sshForwardStop = (alias: string) => invoke<ForwardRun>("ssh_forward_stop", { alias });
+
+/** Every forward connection this window's process holds, each observed at answer time. */
+export const sshForwardsStatus = () => invoke<ForwardRun[]>("ssh_forwards_status");
+
+/**
+ * What the file explorer can claim about SFTP — declared in Rust so the note is a
+ * `CapabilityLevel::Partial`, which cannot exist without one. Shown verbatim.
+ */
+export const sftpCapability = () => invoke<CapabilityLevel>("sftp_capability");
 
 export interface MultiplexerSession {
   program: "tmux" | "zellij";
@@ -3800,6 +3843,56 @@ export const tasksList = () => invoke<Task[]>("tasks_list");
  * payload cannot end up showing half an update.
  */
 export const TASK_EVENT = "task://changed";
+
+// ------------------------------------------------------- external control
+
+/**
+ * The external control socket as the running process reports it.
+ *
+ * `listening` comes from what is actually running, never from the stored setting —
+ * a bind that failed is exactly where the two part company — and `socket` is the
+ * path exactly when something is listening on it.
+ */
+export interface CtlStatus {
+  listening: boolean;
+  socket: string | null;
+}
+
+/** Whether `tervin ctl` has anything to connect to right now. */
+export const ctlStatus = () => invoke<CtlStatus>("ctl_status");
+
+/**
+ * Turn the external control socket on or off, live.
+ *
+ * The answer is the state that now exists rather than an echo of the request: on is
+ * a real listener before the setting says so, and a bind that failed comes back as
+ * an error with the setting still off.
+ */
+export const ctlSet = (enabled: boolean) => invoke<CtlStatus>("ctl_set", { enabled });
+
+/**
+ * Where a `tervin ctl open-tab` arrives, carrying `{ cwd: string | null }`.
+ *
+ * The host has already held the directory to the same containment rule a
+ * `tervin://project` link passes, so the listener has nothing left to decide about
+ * the path; null is "the window chooses".
+ */
+export const CTL_OPEN_TAB_EVENT = "ctl://open-tab";
+
+/**
+ * Where AppleScript's `run workflow` arrives, carrying `{ name, path }`.
+ *
+ * `path` is relative to `.tervin/` — the spelling the Workflows surface names its own
+ * entries by — because the listener hands it straight to `setWorkflowsOpen`'s focus and
+ * a second spelling would be a row that opens nothing.
+ *
+ * The host resolved the name against the files on disk and refused an unknown or an
+ * ambiguous one before emitting, so what arrives is a workflow that existed a moment
+ * ago. It is still only an *opening*: the surface lists every line and submits nothing
+ * until somebody presses Run, which is the whole reason the dictionary has this verb
+ * instead of `do script`.
+ */
+export const SCRIPTING_RUN_WORKFLOW_EVENT = "scripting://run-workflow";
 
 // -------------------------------------------------------------- ui logging
 

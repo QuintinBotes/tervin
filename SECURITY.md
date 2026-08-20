@@ -149,7 +149,7 @@ request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Five, as of this writing, and the test above fails when a sixth appears.
+Seven, as of this writing, and the test above fails when an eighth appears.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
@@ -158,6 +158,8 @@ Five, as of this writing, and the test above fails when a sixth appears.
 | `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call — it asks a multiplexing master you already started, over that master's local control socket. |
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
 | `tervin-app/src/update.rs` | GitHub's releases API — `api.github.com` — when you press Check now in Settings → About, and only once you have turned the check on there. The switch ships off, and the stored consent is read before any connection is opened, so the off state sends nothing at all. This is the one destination in this table that Tervin chose rather than you, which is why it is the one behind a consent. | A bare `GET` for this repository's latest release, with no body. The one header beyond the defaults is a User-Agent naming Tervin and its own version, which GitHub requires of any API caller. The reply becomes a sentence naming both versions and the upgrade command for the route this copy came through — or all the routes, when that cannot be told. Nothing is ever downloaded for you: an unsigned app replacing itself is a security decision nobody has made, and this check does not make it. |
+| `tervin-app/src/connection_profiles.rs` | The host behind one of your `~/.ssh/config` stanzas, when you press Start on that stanza's declared forwards in Connections. This is your own `ssh`, resolved through the same PATH answer every spawn uses, running `ssh -N -o ExitOnForwardFailure=yes <alias>` — the command the control previews. | Nothing of Tervin's. `-N` runs no remote command, and unlike a pane this spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What moves through the connection afterwards is the traffic your own programs put through the forwarded ports. |
+| `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: this is the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`, and the `TcpStream` beside it is the startup wait asking that same loopback port whether the daemon is ready. | Nothing. The connections through it are the test suite's own ssh sessions, made and torn down inside one test run, authenticated by a key that exists for minutes inside a temporary directory. |
 
 Two things that enumeration deliberately does not cover, stated rather than left to be
 discovered. **An agent is a separate program.** Tervin spawns Claude Code, an ACP agent
