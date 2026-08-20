@@ -187,6 +187,23 @@ on, never permanent and never a chat window, and never at the cost of taking the
 under 80 columns: in a window too narrow for both, it says so and returns when the window
 is wide enough again.
 
+⇧⌘E opens a file explorer beside the panes. It is a column inside the terminal canvas
+rather than a sixth zone, which is why the count above is still five — the same reason a
+rail is refused, applied to something that earns its width by being closable. The tree is
+lazy: a directory is read when you expand it and not before, because a tree that walks a
+repository eagerly spends its first seconds inside `node_modules` drawing nothing.
+Collapsing takes a subtree off screen, reopening replays what was already read, and
+Refresh is what drops the cache — there is no file watching and no auto-reveal, both of
+which make the tree move while you are reading it.
+
+What git ignores is offered rather than hidden: an **Ignored** button beside **Dotfiles**
+draws those rows in the muted ink, and the choice persists. The verdict is git's own
+matcher asked about each child by name, rooted at the repository, which is what makes
+`target/` exclude `target/debug` the way git does rather than the way a pattern read by
+something else would. Anything the matcher cannot read is answered "not ignored" instead
+of guessed at. Clicking a file types its shell-quoted path into the focused pane and runs
+nothing, which is the picker rule unchanged.
+
 What each zone shows is derived rather than written down when something is inserted. One
 function answers what a Thread is doing and whether Tervin can actually stop it, so the
 Deck, the Plan surface, the Thread header and the status rail cannot disagree about the
@@ -250,6 +267,20 @@ one: macOS keeps no clipboard history for an application to read, and Tervin doe
 poll the pasteboard to fake one. It is cleared on quit, by a module with no way to write
 to disk at all.
 
+⇧⌘U opens a curated, size-budgeted table of codepoints and inserts one at the cursor —
+deliberately not the system character viewer's own chord, because taking that would put
+Tervin in front of a control the OS already offers. It writes through the same door every
+picker writes through, and appends no return.
+
+**A program that states its own progress has that number shown, as a number.** OSC 9;4 is
+parsed in the scanner the way everything else there is, non-destructively, and a stated
+percentage reaches the Block's row and the tab as `42%`, with the program named beside it
+as whose count it is. It is never drawn as a filled track: a bar is Tervin's claim at
+Tervin's geometry, and this figure is somebody else's. A percentage outside 0 to 100 is
+refused rather than clamped into looking valid, the error and paused states carry the
+number only when the program gave one, and the indeterminate state carries no field a bar
+could be drawn from at all.
+
 A note can be attached to a Block, and to a range of its output. A Block's output is
 written once and never rewritten, so "lines 2 to 4" still means the same text next month.
 The same anchor does not exist for live scrollback, and storing a row index there anyway
@@ -272,6 +303,32 @@ of chords is not a table of features**: every action records whether anything an
 keystroke, and where nothing does, the sheet prints the reason instead of dropping the
 row.
 
+A binding's keys can be **two chords rather than one** — a prefix and then a second key —
+and a half-typed sequence shows its pending prefix on the status rail. The prefix has to
+be a chord nothing is already bound to on its own: a lone chord answers before a sequence
+starting with the same chord can begin, so one of the two would never fire, and Settings
+refuses the recording by name rather than storing a binding that cannot happen. Two is the
+ceiling rather than an arbitrary start: the pending prefix is one visible unit of state,
+and every further chord would be another position in a state machine with nothing on
+screen saying where it stands. A binding you author can also **carry an argument**, from a
+small catalog of actions that take one: *Go to tab 3* exists because somebody made it, and
+two of them are two rows.
+
+`Send text to the pane` is the one that emits bytes, and its escapes are enumerated rather
+than parsed loosely: literal characters plus `\\`, `\r`, `\n`, `\t`, `\xHH` (00–7F) and
+`\uXXXX`, and anything else is refused in a sentence naming the whole list. A literal
+control character or an edge space is refused too, because the binding is listed under a
+label quoting its argument, and a byte with no visible spelling there would make the row
+show less than what fires. **Nothing on that path appends a carriage return**: a binding
+that submits a line is one whose author typed the `\r` themselves.
+
+A binding you author can also be marked to **fall through to the program** when the action
+reports that nothing happened — so a bound keystroke can still visibly reach whatever is
+running in the pane. It is off by default and offered only for the handful of actions whose
+dispatch can tell "done" from "consumed with nothing to do", because on any other action it
+would be a control that changes nothing. `runAction` still returns a bool and only a handled
+action calls `preventDefault`, which is what keeps `vim` and `emacs` usable.
+
 ## Themes, terminal profiles, and a hotkey the OS answered
 
 Two chromes ship, Paper and Graphite, and the window follows the system light/dark setting
@@ -283,6 +340,23 @@ hand-copied, split into three groups with different thresholds: one AA threshold
 every terminal palette ever published, and a warning that is always on is not a warning.
 It never disables Save. Importing narrows by shape, so pointing it at an SSH key gets an
 error naming the file and never its contents.
+
+**A `.terminal` file imports, and a palette can come from an image.** Import from a file
+takes Tervin's own JSON export and a profile exported from Terminal.app through the same
+button, told apart by extension. The `.terminal` reader decodes the real archived colours
+and answers the colour-space question from the data rather than assuming: explicit sRGB
+imports exactly, device RGB — which is what every stock profile on this machine actually
+stores — reads as sRGB with a note saying so, and generic RGB, catalog colours and
+translucent colours are each refused by name rather than quietly misread. *Generate from
+an image…* quantizes a picture by hue role and then raises lightness until every slot a
+program can pick clears the contrast bar on both chromes' wells; the well itself stays
+chrome-owned and darkest, untouched by the generator.
+
+**Scrollback is a Settings row, and both of its bounds are reasoned.** A floor of 1,000
+rows, because one verbose command already prints hundreds and a buffer smaller than that
+has discarded the start of the output somebody scrolled up to read. A ceiling of 100,000,
+because xterm keeps three 32-bit words per cell, so a pane filling that ceiling holds on
+the order of ninety megabytes — per pane, and Find in terminal walks all of it.
 
 A terminal profile leaves `program` absent for a login shell rather than freezing today's
 `$SHELL`, and arguments named against no program are refused when you save. A launch
@@ -317,9 +391,22 @@ the whole exception to "nothing you did not attach is ever sent": `TERM_PROGRAM`
 survive an `ssh` hop, so a hook installed there would return on its first line for ever.
 `docker exec`, `kubectl exec` and a hand-typed `ssh` are given nothing.
 
-**Nobody has run the join.** No test in the suite opens an SSH connection, and nothing
-starts a container or a cluster. The classification is tested as text, and the install
-against a local filesystem standing in for a remote one.
+A host's `LocalForward`, `RemoteForward` and `DynamicForward` lines are listed under its
+stanza in Connections, in the config's own keywords, with one Start/Stop per stanza — per
+stanza and not per line, because `ssh -N` offers no per-line selectivity for a control to
+claim. Behind the switch is a real child process whose status is read rather than assumed.
+File transfer stays **`Partial`**, and the note is the whole answer: Tervin launches your
+own `ssh` and does not transfer files, so `sftp` or `scp`, which obey the same config, are
+what to use. No transfer path was built without a fixture that could prove one.
+
+**The join is proven on loopback, and no further.** The suite stands up a real `sshd` on a
+probed port, with throwaway keys and config in a temporary directory and the daemon killed
+when the fixture drops, then drives the exact `ssh` argument list Tervin builds through a
+real PTY into a login zsh carrying the real hook — and watches two Blocks close over that
+connection with their real exit codes and the far side's own name on them. A machine
+without `sshd` skips rather than going red. What that does not reach is a genuinely foreign
+host — its own sshd build, its own login chain, real latency — or a container, and
+`docs/MANUAL-TEST.md` is where those two boxes still sit.
 
 ## `cd` knows where you have been
 
@@ -453,6 +540,23 @@ nowhere to put — a plugin pane, a floating pane, a stack — comes back as a s
 naming it rather than as a pane that quietly did not appear, and a file that is not a
 layout is refused in one sentence ending "Nothing was imported."
 
+## Attaching to a `tmux -CC` session
+
+Where zellij has no control-mode protocol, tmux does, and Tervin speaks it. Connections
+attaches to a session in control mode: its windows become tabs and its panes become splits,
+typing reaches the session, output streams back, and detaching leaves everything running
+for the next attach.
+A window rename follows tmux unless you have pinned the tab's title.
+
+This is stage one, the capability is **`Partial`**, and it says which half in its own words
+rather than in a summary of them: *"Not yet: creating or moving tmux windows from Tervin,
+Block capture in control-mode panes, exact split geometry, zellij, and flow control beyond
+pipe backpressure."* Control-mode panes are left out of session-restore snapshots for that
+reason, with the reason recorded. When control mode ends — `%exit`, or the pipe closing —
+the panes are told that and nothing more: no process end was observed, so none is claimed,
+which is the same distinction `pane://supervisor-lost` exists for. All of it was driven
+against the tmux this machine actually runs.
+
 ## It reopens where you left off
 
 Tabs, splits, each pane's directory and its recent output come back on launch. The
@@ -512,6 +616,32 @@ conversation per stdin, `codex exec` takes one turn at a time. A prompt sent int
 session is held in order with that runtime's own reason and a Hold or Cancel, and released
 when the turn ends — never silently dropped.
 
+## One input box, and you hold the switch
+
+The Thread composer addresses two destinations and never guesses between them. An **Agent |
+Terminal** control sits beside the other composer controls, the placeholder and the send
+button's own label both restate the route in force, and ⌘I flips it — read by the composer
+itself, so the keystroke works exactly where the change can be seen and nowhere else. The
+route rests at Agent every time the composer is built, and is deliberately not persisted: a
+remembered route is a claim about intent you stated some other day, and the failure it
+invites is muscle-memory ⌘↵ against a destination chosen last week.
+
+Routed at the Agent, nothing changes. Routed at the Terminal, the text fills the focused
+pane's prompt through the single door every picker writes through, with nothing appended —
+the Return is yours, pressed at a prompt where the line can be read, which is the safeguard
+the picker rule is made of. Several lines are refused whole rather than trimmed to fit,
+because a newline written to a pane runs the line before it, and a pane the window cannot
+reach is a stated refusal rather than a fill that silently went nowhere.
+
+**Nothing routes itself.** Tervin does not read intent from your text, and the absence of
+that detection is the decision rather than a gap in it: prose promoted into a prompt would
+inherit consent nobody gave, and a command guessed into an agent's turn is the rule about
+sending what you did not attach, broken by a heuristic. If a classifier ever ships here it
+may at most show a hint, never move the route and never submit — and it arrives with its
+measured error rate written beside it, or it does not arrive.
+[UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md) is that argument, written down before the box
+was built.
+
 ## Context handoff
 
 Because every Thread is the same event stream, work can move between agents. A
@@ -547,6 +677,43 @@ parser bug has nothing to execute; another verb, a query, a fragment, a `..` and
 character are each refused by name, as is a directory outside the open project and your
 home directory. Links work from the built application only — a development build registers
 nothing with LaunchServices — and no test in the suite has opened one.
+
+## Driving Tervin from outside, through the same gate
+
+**`tervin ctl` is a socket beside the daemon's, and it is off until you turn it on.** Four
+verbs, one JSON object per line: list the panes, read a Block, send text to a prompt, open
+a tab. Settings → Bridge draws its checkbox from the running status alone and prints the
+socket path only while something is listening. The socket directory is `0700` and the
+socket itself `0600`, so a connection proves the caller runs as you — and proves nothing
+else, which is why the tool a request names for itself is recorded as a self-report rather
+than believed. The client is the same binary that answers `daemon`, so what puts `tervin`
+on your `PATH` is the one route named above, and v0.1.0's binary knows neither word.
+
+`send-text` fills the prompt and runs nothing: a payload carrying a return is refused whole
+rather than quietly shortened, because a caller that meant to submit should have to say so,
+and every other control byte goes with it — a prompt reads C0 as editing commands, and
+`0x0F` is accept-line in both bash and zsh. `--submit` is the one verb that runs anything,
+and it reaches Tervin Rules as an **external tool** rather than as you: the audit reads
+`external tool "tervin ctl"`, an allowed line runs, a denied one comes back carrying the
+reason, and a line that would raise an approval sheet resolves denied on the spot instead
+of leaving a request nobody in the window asked about. Both audit rows are written for
+every mutating verb. **The gate is what this surface is for, rather than an apology for
+it** — an outside caller is a named actor in the audit and a line judged before it runs,
+which is the difference between a scripting interface and an ungated one.
+
+**AppleScript gets a dictionary, and it has no `do script`.** `Tervin.sdef` declares a new
+tab, a workflow run and three read-only properties — pane count, project root, version —
+each routed through the same code path, the same containment and the same two audit rows as
+the socket verbs, with the actor rendered as AppleScript. There is deliberately no verb
+that runs a shell command: that is an unattributed, ungated shell, and it is the half of
+macOS scripting this refuses. Running a workflow resolves a name against the project's own
+`.tervin/` — found by exact name, refused by name on a miss, refused rather than chosen
+between when two files claim one name — and it claims only that it asked the window to open
+that workflow's consent surface, because whether a surface appeared is the window's to know
+and not the verb's. The window's half of it is wired and asserted:
+`ui/src/app.scripting.dom.test.tsx` drives the listener with the payload the host emits and
+checks that the named workflow's lines are on screen and that nothing was submitted to get
+them there. The Settings row, the module and the manual script all say that same sentence.
 
 ## Installing
 
@@ -712,6 +879,30 @@ ln -s /Applications/Tervin.app/Contents/MacOS/tervin ~/.local/bin/tervin
 one is the check. The `curl` installer prints the same lines with the prefix it actually used,
 which is `~/Applications` when `/Applications` is not writable.
 
+### Checking for a newer version
+
+Tervin can tell you when a newer release exists, and it is **off until you turn it on**.
+Settings → About carries the version line, the consent toggle, and a **Check now** button
+that is disabled with its reason printed beside it until you consent. Absent means off and
+nothing writes a default row, so "off" and "never asked" stay distinguishable in the
+database while behaving identically.
+
+The refusal lives on the Rust side of the boundary: the check reads that stored answer
+itself, before any HTTP client exists, rather than trusting the window to have asked — the
+toggle is a convenience, and a webview that was buggy or worse cannot reach around the gate.
+The page could not make the call in any case, because the content policy pins outbound
+requests to the app's own origin and loosening it for one request would hand the same reach
+to everything else.
+
+Turned on, it is one `GET` against this repository's latest release, and **nothing is ever
+downloaded**. The sentence it composes names both versions and the upgrade command for the
+route this copy actually came through — Homebrew only when the executable's own path runs
+through a Cellar, and otherwise the plain admission that the route cannot be told, with all
+of them listed. A reply it cannot read is a failed check that names what is unknown, never
+"up to date". There is no code in that module that writes a file at all: an unsigned
+application replacing itself is a security decision nobody made, and the module is shaped so
+it cannot drift into making one.
+
 <a id="building-it-yourself"></a>
 
 ## Building it yourself
@@ -777,6 +968,20 @@ TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime -- the_real_cli_honours_a_refus
 - **[COMPETITIVE-SPEC.md](docs/COMPETITIVE-SPEC.md)**: an in-depth review of every terminal
   people actually use, what Tervin lacks against each, and the specification for what comes
   next. Includes what Tervin should refuse to build.
+- **[COMPONENTS.md](docs/COMPONENTS.md)**: every component and its pinned geometry,
+  including the dialogs the design brief never names.
+- **[INDICATION.md](docs/INDICATION.md)**: what the interface is allowed to say about work
+  in progress, and why there is no progress bar anywhere in it.
+- **[EXTENSIBILITY.md](docs/EXTENSIBILITY.md)**: the plugin question, answered. The four
+  routes that already exist, what the other terminals ship, and why in-process plugins are
+  refused permanently rather than deferred.
+- **[UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md)**: why one composer addresses two
+  destinations and detects neither — the argument, written before the box was built.
+- **[TESTING.md](docs/TESTING.md)** and **[MANUAL-TEST.md](docs/MANUAL-TEST.md)**: what the
+  automated suite proves, what it does not, and the script for the parts only a person can
+  check.
+- **[HANDOFF.md](docs/HANDOFF.md)**: how this repository is worked on across sessions, and
+  what the next person should not have to rediscover.
 
 ## Status
 

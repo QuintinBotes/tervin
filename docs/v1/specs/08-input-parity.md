@@ -22,7 +22,7 @@ xterm.js has no vi mode, so this is Tervin's: a cursor overlay over the buffer, 
 the keymap in a new `scrollback` context. `SearchAddon` already handles regex, case
 sensitivity and whole-word, so `/` reuses it.
 
-*Exit:* `⌘⇧Space` (or a chosen chord) enters the mode, `/error` jumps, `v`+`y` copies.
+*Exit:* `⇧⌘Space` (or a chosen chord) enters the mode, `/error` jumps, `v`+`y` copies.
 `Escape` leaves and the terminal takes the keyboard back.
 
 ### 08.2 — Broadcast input
@@ -48,7 +48,7 @@ and record why rather than overriding it.
 
 ### 08.4 — Paste history
 From iTerm2. The last N clipboard entries, reachable from the palette, inserted rather
-than run — matching `⌘J`, `⌘R` and `⌘⇧S`, where `docs/MANUAL-TEST.md` §4.5 requires
+than run — matching `⌘J`, `⌘R` and `⇧⌘S`, where `docs/MANUAL-TEST.md` §4.5 requires
 "Enter fills the pane and does not run."
 
 Bounded and forgettable: paste history holds whatever was copied, which routinely

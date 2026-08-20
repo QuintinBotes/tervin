@@ -16,6 +16,16 @@
  * *claimed* verified is not. So a tick without the marker fails here, and the failure
  * message says so.
  *
+ * The third claim arrived with the walkthrough at the top of the page: an ordered path
+ * through the book that names every section once, so that a pass can be run without
+ * re-deriving which order the stops go in. A path like that is only worth reading while
+ * it is complete, and the way it stops being complete is the cheapest edit there is —
+ * somebody adds a section and does not add a stop. So the rules below hold the block to
+ * the headings rather than to itself: every `## ` heading is named in it, once, or is
+ * answered for by name in `NOT_A_STOP` with the reason it is not a stop. An omission is
+ * a failure; an exception is an answer, which is the shape `SPECS_IN_THE_CHANGELOG`
+ * already uses in `docs.changelog.test.ts`.
+ *
  * §11 gets four rules of its own. It is the release checklist, so it is the section where
  * an optimistic edit costs the most, and — unlike the rest of the page — most of what it
  * says can be held against a file rather than against another paragraph: what npm would
@@ -390,5 +400,242 @@ describe("the release checklist tracks the files it is a checklist about", () =>
       `the schema box is ticked, and no automated lane can take a decision about what a ` +
         `1.0 promises about stored data`,
     ).toHaveLength(1);
+  });
+});
+
+/**
+ * The two lines that fence the walkthrough, and the block between them flattened to one
+ * line.
+ *
+ * Anchored on the markers rather than on the heading above them, and it throws when
+ * either is missing for the same reason `section()` throws: a scan that comes back empty
+ * passes every rule that reads it, and the way it comes back empty is somebody rewording
+ * the prose around it.
+ *
+ * Flattened because the block wraps at the document's own column and a section's name is
+ * routinely broken across two lines — `§3c Universal search, at speed and\nagainst real
+ * history` is one reference, not two halves of nothing. Every name below is matched as a
+ * literal, so the text it is matched against can hold no line breaks.
+ */
+const WALKTHROUGH_OPENS = "<!-- walkthrough:start -->";
+const WALKTHROUGH_CLOSES = "<!-- walkthrough:end -->";
+
+function walkthroughBlock(): string {
+  const opens = DOC.indexOf(WALKTHROUGH_OPENS);
+  const closes = DOC.indexOf(WALKTHROUGH_CLOSES, opens + 1);
+  if (opens < 0 || closes < 0) {
+    throw new Error(
+      `docs/MANUAL-TEST.md has no ${WALKTHROUGH_OPENS} … ${WALKTHROUGH_CLOSES} pair, so ` +
+        `there is no walkthrough to hold the page to`,
+    );
+  }
+  return DOC.slice(opens + WALKTHROUGH_OPENS.length, closes);
+}
+
+const WALKTHROUGH = walkthroughBlock().replace(/\s+/g, " ").trim();
+
+/** The walkthrough's stops, each as one flattened numbered item. */
+function stops(): string[] {
+  const found: string[] = [];
+  let current: string[] | null = null;
+  for (const line of walkthroughBlock().split("\n")) {
+    if (/^\d+\. /.test(line)) {
+      if (current) found.push(current.join(" "));
+      current = [line];
+    } else if (current) {
+      current.push(line.trim());
+    }
+  }
+  if (current) found.push(current.join(" "));
+  return found.map((stop) => stop.replace(/\s+/g, " ").trim());
+}
+
+/** Every `## ` heading, as the text after the marker. */
+const HEADINGS = LINES.filter((line) => line.startsWith("## ")).map((line) => line.slice(3).trim());
+
+/** The headings that are sections of the book: `## 4d. Notebooks` → `4d` and `Notebooks`. */
+const SECTIONS = HEADINGS.map((heading) => /^(\d[\da-z]*)\.\s+(.*)$/.exec(heading))
+  .filter((match): match is RegExpExecArray => match !== null)
+  .map((match) => ({ label: match[1]!, name: match[2]!, ref: `§${match[1]} ${match[2]}` }));
+
+/**
+ * Every numbered heading at any level, which is what a `§` in the walkthrough may name.
+ *
+ * Two levels rather than one, because §8's approval banner is a `###` inside §8 and the
+ * walkthrough has to be able to say where it is answered. A `##` heading is a stop; a
+ * `###` under one is a place inside a stop, and both are real destinations.
+ */
+const HEADED = new Set(
+  LINES.flatMap((line) => {
+    const match = /^#{2,4}\s+(\d[\da-z]*)\./.exec(line);
+    return match ? [match[1]!] : [];
+  }),
+);
+
+/**
+ * The `## ` headings the walkthrough does not name, and the answer for each.
+ *
+ * Keyed by the start of the heading, because one of them carries a count that moves every
+ * time a box is added and a key that held the whole line would go stale on an edit that
+ * has nothing to do with this rule. A key that matches no heading fails, so an answer
+ * cannot outlive the thing it was answering; a numbered section can never be a key, since
+ * a section of the book is a stop by definition and the walkthrough is the claim that it
+ * is reachable.
+ */
+const NOT_A_STOP: Record<string, string> = {
+  "Status of this pass":
+    "a reading of the page rather than a step on it — it reports how much of the book " +
+    "has been done, which is the one thing a person running the book cannot do by " +
+    "running it",
+  "Before you start":
+    "the two commands that build the window every stop is run in. The walkthrough starts " +
+    "where they leave off and does not repeat them",
+  "The order to run this in":
+    "the walkthrough itself. A path cannot be a stop on the path",
+};
+
+describe("the walkthrough is the whole page and not part of it", () => {
+  it("names_every_section_of_the_page_in_the_walkthrough_exactly_once", () => {
+    // The claim the block makes about itself, held against the headings rather than
+    // against the block. A section added without a stop is the cheap edit this rule
+    // exists for: the walkthrough goes on reading like a complete path while one section
+    // of the book has quietly dropped out of it, and the reader who finds out is the one
+    // running the pass. Names are matched in full, so renaming a section fails here too —
+    // a stop pointing at a heading that has been reworded is a stop pointing at nothing.
+    const missing = SECTIONS.filter(({ ref }) => !WALKTHROUGH.includes(ref)).map(({ ref }) => ref);
+    expect(
+      missing,
+      `A section of this page is named in no stop of the walkthrough. Either give it a ` +
+        `stop — the sections are listed in each stop as \`§<label> <heading text>\`, ` +
+        `copied from the heading — or, if it is genuinely not a step in a pass, add it to ` +
+        `NOT_A_STOP with the reason. Leaving it out silently is what the block was ` +
+        `written to stop.`,
+    ).toEqual([]);
+
+    const twice = SECTIONS.filter(({ ref }) => WALKTHROUGH.split(ref).length > 2).map(
+      ({ ref }) => ref,
+    );
+    expect(
+      twice,
+      `A section is named in two stops. The walkthrough's whole claim is that it touches ` +
+        `every section once — a section in two places is an hour of somebody's evening ` +
+        `spent twice, or two stops each assuming the other did it.`,
+    ).toEqual([]);
+  });
+
+  it("points_at_no_section_this_page_does_not_have", () => {
+    // The other direction, and the one that catches a renumbering. Rule above notices
+    // that §4d is unreferenced; this one notices that the stop is still pointing at the
+    // old label, which is the difference between "add a stop" and "fix the stop you have".
+    const citations = [...WALKTHROUGH.matchAll(/§(\d[\da-z]*)/g)].map((match) => match[1]!);
+    // The floor, derived rather than typed: every `§` in the block is one the scan below
+    // read. A regex that stopped matching would leave `dangling` empty and this rule green
+    // for the one reason it must never be green — having looked at nothing.
+    expect(
+      citations.length,
+      `the scan no longer reads every § in the walkthrough, so the rule below is passing ` +
+        `on the references it happened to see rather than on all of them`,
+    ).toBe((WALKTHROUGH.match(/§/g) ?? []).length);
+
+    const dangling = [...new Set(citations)].filter((label) => !HEADED.has(label));
+    expect(
+      dangling.map((label) => `§${label}`),
+      `The walkthrough sends a reader to a section this page does not have. A renumbered ` +
+        `or deleted section takes every pointer to it with it, and a pointer that resolves ` +
+        `to nothing is worse here than in prose: this block is the only place that claims ` +
+        `to be a complete route through the book.`,
+    ).toEqual([]);
+  });
+
+  it("answers_by_name_for_every_heading_it_leaves_out_and_for_no_heading_that_is_gone", () => {
+    // An exception is an answer and an omission is not. The shape is
+    // `SPECS_IN_THE_CHANGELOG`'s: a reason per exception, checked to still be about
+    // something, so that the list cannot become the place a heading goes to be forgotten.
+    // Numbered sections are the rule above's job and cannot be excused at all, so what is
+    // left here is the front matter: the headings that are on the page without being steps
+    // through it. Every one of them needs an answer, or the block reads as a complete path
+    // over a page that has grown something the path does not cross.
+    const notSections = HEADINGS.filter((heading) => !/^\d[\da-z]*\.\s/.test(heading));
+    const silent = notSections.filter(
+      (heading) => !Object.keys(NOT_A_STOP).some((key) => heading.startsWith(key)),
+    );
+    expect(
+      silent,
+      `A \`## \` heading on this page is neither a numbered section nor answered for in ` +
+        `NOT_A_STOP. If it is a step in a pass, number it and give it a stop; if it is not, ` +
+        `say so there and say why. Being in neither reads as a complete walkthrough over a ` +
+        `page the walkthrough does not cover.`,
+    ).toEqual([]);
+
+    const unreasoned = Object.entries(NOT_A_STOP)
+      .filter(([, reason]) => reason.trim().length === 0)
+      .map(([key]) => key);
+    expect(
+      unreasoned,
+      `A heading is excused from the walkthrough with no reason written beside it, which ` +
+        `is an omission wearing an exception's clothes.`,
+    ).toEqual([]);
+
+    const sections = Object.keys(NOT_A_STOP).filter((key) => /^\d[\da-z]*\./.test(key));
+    expect(
+      sections,
+      `A numbered section of the book is excused from the walkthrough. Sections are what ` +
+        `the walkthrough is a path through — including the two that do not thread, which ` +
+        `are named in it with the reason rather than left out of it.`,
+    ).toEqual([]);
+
+    const stale = Object.keys(NOT_A_STOP).filter(
+      (key) => !HEADINGS.some((heading) => heading.startsWith(key)),
+    );
+    expect(
+      stale,
+      `NOT_A_STOP answers for a heading this page no longer has. Delete the entry: an ` +
+        `answer nobody asked for is the same silence as no answer, one indirection later.`,
+    ).toEqual([]);
+  });
+
+  it("puts_first_the_section_that_says_it_must_come_first_and_last_the_one_that_is_not_a_stop", () => {
+    // The two that do not thread, held to their own sections' reasons rather than to a
+    // sentence typed here. §0 says in as many words that it comes before anything else on
+    // the page, because a profile answers the first-run question once; §11 says it needs
+    // an artefact and a machine, neither of which is the window the rest of the pass runs
+    // in. If either section's reason changes, this fails and the walkthrough gets re-read
+    // rather than going quietly out of date.
+    const walked = stops();
+    expect(walked.length, "the walkthrough has no numbered stops in it").toBeGreaterThan(1);
+
+    expect(
+      section("0").join(" "),
+      `§0 no longer claims the front of the page, so the walkthrough's reason for opening ` +
+        `on it is somebody's memory rather than the section's own words`,
+    ).toContain("Do this before anything else on this page");
+    const first = SECTIONS.find(({ label }) => label === "0")!;
+    expect(
+      walked[0],
+      `The walkthrough's first stop is not §0. A profile writes the \`onboarding\` row the ` +
+        `moment the flow is skipped or finished, so any stop placed before it spends the ` +
+        `only first run that profile has.`,
+    ).toContain(first.ref);
+
+    const errand = section("11").join(" ").replace(/\s+/g, " ");
+    const last = walked[walked.length - 1]!;
+    expect(
+      last,
+      `The walkthrough's last stop is not §11, which is the one section that is not part ` +
+        `of the sitting at all`,
+    ).toContain("§11 Before distributing");
+    for (const clause of ["built, signed or downloaded", "never run Tervin"]) {
+      expect(
+        errand,
+        `§11 no longer gives "${clause}" as the reason its boxes cannot be run from the ` +
+          `window this pass runs in. The walkthrough repeats that reason; re-read both.`,
+      ).toContain(clause);
+      expect(
+        last,
+        `The walkthrough files §11 away without §11's own reason — "${clause}". A stop ` +
+          `that says a section is somebody else's errand and does not say why reads as an ` +
+          `oversight, which is exactly what it is not.`,
+      ).toContain(clause);
+    }
   });
 });

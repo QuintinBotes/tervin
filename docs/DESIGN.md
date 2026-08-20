@@ -597,8 +597,8 @@ Keyboard first:
 |---|---|
 | `⌘K` | Command palette |
 | `⌘B` | Context inspector |
-| `⌘⇧E` | Toggle file explorer |
-| `⌘⇧P` | Agent profile |
+| `⇧⌘E` | Toggle file explorer |
+| `⇧⌘P` | Agent profile |
 | `⌘D` | Split right |
 | `⌘.` | Interrupt the current turn |
 
@@ -608,12 +608,12 @@ history intact. A word that promises more than the key does is the same defect a
 key that does nothing, one size smaller.
 
 **Two rows left this table with spec 20.15, because nothing dispatched them.** It
-published `⌘⇧A` for Approve and `⇧⇥` for Cycle agent mode; both ids are
+published `⇧⌘A` for Approve and `⇧⇥` for Cycle agent mode; both ids are
 `where: "none"` in `ACTION_STATUS`, which is the product's own record of a binding
 that is rebindable in Settings and reaches no handler. A pending request is answered
 where it is shown, because answering it is several decisions rather than one — deny,
 edit and run, or approve once, for this workspace, or for this task — and there is no
-agent mode to cycle, since a Thread runs under an agent profile, which `⌘⇧P` opens. A
+agent mode to cycle, since a Thread runs under an agent profile, which `⇧⌘P` opens. A
 shortcut table in the authoritative design document is exactly where fake feature
 parity does the most damage: it is the first place an implementer looks for what the
 product can do.

@@ -24,11 +24,11 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
   ├── session-manager     shells, terminal profiles, palette import, SSH, tmux/zellij, serial
   ├── rules-engine        risk classification, policy, approvals, audit, the Guided sentence
   └── agent-runtime       the AgentRuntime interface and every adapter
-        └── tervin-app    Tauri host, IPC, application state, macOS integration, onboarding
+        └── tervin-app    Tauri host, IPC, application state, macOS, onboarding, the CLI, ctl, updates, tmux -CC
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 27
+`tervin-core` has no dependencies on the others by design. Everything shared, the 32
 event names, `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to
 the vocabulary is a compile error everywhere it matters rather than a runtime
 mismatch.
@@ -50,9 +50,21 @@ The vocabulary is append-only. Nothing rewrites history: a superseded plan is a 
 `plan.proposed`, never an edit of the old one. A timeline you cannot trust to be a
 record is not worth having.
 
-Two events exist beyond the specified 27. `thread.state` so the UI can render state
-without re-deriving it from every event, and `runtime.unclassified` so an unmodelled
-message is *kept and labelled* rather than dropped or guessed at.
+The vocabulary has grown past the list the product spec named, and this document does
+not say by how much: that list is not held in this repository, so a count of it is a
+number nothing here can check, which is how "27" sat in this paragraph through two
+documentation passes. Two of the names it gained are not an agent's actions at all.
+`thread.state` so the UI can render state without re-deriving it from every event, and
+`runtime.unclassified` so an unmodelled message is *kept and labelled* rather than
+dropped or guessed at.
+
+`reasoning.progress` is another of the added names, and it is a meter rather than a
+message: an estimated token total and the delta that arrived with this report, and no
+text at all, because the runtime feeding it sends none. It is also the one member of the
+vocabulary deliberately left out of `is_notable` — hundreds arrive in an ordinary turn,
+and a heartbeat that raises the Deck or a notification is an alarm with nothing behind
+it. Reasoning a reader can actually read stays on `agent.message` with `is_reasoning`
+set, so a surface that wants the words goes there and never here.
 
 Kept is not enough on its own, and that took a while to learn: the UI filtered
 `runtime.unclassified` out of the timeline, which undid the adapter's work one layer

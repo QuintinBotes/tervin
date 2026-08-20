@@ -20,32 +20,36 @@ was deliberate and remains the default.
 
 The work is a roadmap of specs in `docs/v1/ORDER.json`, run in the order that file
 gives rather than by filename — `22-token-baseline.md` ran 2nd, `20-design-pass.md`
-ran 21st. **Twenty-seven of its twenty-nine entries have run.** The last three of
-those were `docs/v1/specs/13-security-sweep.md` (25th, `33d0dd4`),
-`docs/v1/specs/25-install-routes.md` (26th) and
-`docs/v1/specs/27-local-runtimes.md` (27th, added to the roadmap after the first
-twenty-six, when the owner asked why only four local endpoints were being looked for).
+ran 21st. **How far down that list the work has got is not written here.** A fraction
+was, once; it was true on the afternoon somebody typed it, went six commits stale
+without anyone touching the line, and read as current the whole time. `ORDER.json` is
+the list, `git log` is the record of what has landed against it, and `CHANGELOG.md`
+files the user-visible half of the same work. Ask those rather than a sentence.
 
-**The tail of `ORDER.json` is what has not run**, and none of it came from the
-original plan. `specs/30-reach.md`, `specs/31-power-terminal.md` and
-`specs/32-automation.md` — closed by `specs/33-docs-sweep.md` and `specs/34-security-review.md`, the owner's standing docs-and-security finish — were written on 2026-08-19 from the competitive review's own
-priority list (`docs/v1/research/competitive-review.md` §3): the updater and
-distribution, tmux control mode and progress and keybinding depth, then the external
-control surface and the rest. Before them, two specs were written on 2026-08-18 from
-the owner running the built app.
-`docs/v1/specs/28-thread-truth.md` is four defects in what the agent surfaces claim —
-a Plan surface that could not fill, a handoff that vanished, a reasoning toggle that
-did nothing, and the chrome swatches in Settings. `docs/v1/specs/29-explorer-and-notifications.md`
-is the file explorer sidebar and the Notification Center rows that still read *Partly*.
-Whether either has landed since is `git log`'s answer and not this paragraph's; what
-this paragraph is for is that they exist and are written down.
+**The two entries at the end of `ORDER.json` are what is left**:
+`docs/v1/specs/33-docs-sweep.md` and `docs/v1/specs/34-security-review.md`, the
+owner's standing docs-and-security finish. Everything ahead of them in that file has
+run, and none of that tail came from the original plan.
+`docs/v1/specs/28-thread-truth.md` and
+`docs/v1/specs/29-explorer-and-notifications.md` were written on 2026-08-18 from the
+owner running the built app: four defects in what the agent surfaces claim — a Plan
+surface that could not fill, a handoff that vanished, a reasoning toggle that did
+nothing, the chrome swatches in Settings — then the file explorer sidebar and the
+Notification Center rows that read *Partly*. `docs/v1/specs/30-reach.md`,
+`docs/v1/specs/31-power-terminal.md` and `docs/v1/specs/32-automation.md` followed on
+2026-08-19 from the competitive review's own priority list
+(`docs/v1/research/competitive-review.md` §3): the updater and distribution, tmux
+control mode and progress and keybinding depth, then the external control surface and
+the rest. `docs/v1/specs/35-zellij.md` was written last and runs *before* the two that
+are left rather than after them — its number is an identifier, not a position, which
+is the same trap `22-token-baseline.md` sets at the other end of the file.
 
-`docs/v1/` stays in the repository
-anyway: a specification is the argument for the code that came out of it, and the
-arguments are what a reader needs when deciding whether a constraint is still worth
-keeping. `docs/v1/RESUME.md` is the mid-run note the harness kept, written before
-most of that ran and not updated since — read this file first, which is the one kept
-current.
+`docs/v1/` stays in the repository whether an entry has run or not: a specification is
+the argument for the code that came out of it, and the arguments are what a reader
+needs when deciding whether a constraint is still worth keeping.
+`docs/v1/RESUME.md` is the mid-run note the harness kept, and it is deliberately kept
+only for the parts that do not age — how the harness is driven, the traps, the
+decisions taken. Read this file first, which is the one that carries current state.
 
 How large the suite is lives in [`test-counts.json`](test-counts.json), generated
 from a real run by `scripts/test-counts.mjs` and checked by CI as a floor. Typed into
@@ -100,8 +104,9 @@ about, and the worktree advice with it.
 closed PR cannot be reopened or have its base changed. That is how #34 was lost
 and became #37. Retarget dependent PRs *before* merging their base.
 
-**This repository allows squash merges only.** A branch of sixteen commits lands
-as one, so put the narrative in the PR body — that becomes the commit message.
+**This repository allows squash merges only.** However many commits a branch holds,
+it lands as one, so put the narrative in the PR body — that becomes the commit
+message.
 
 **The ruleset requires up-to-date branches.** Every merge makes the next PR
 `BEHIND`. `gh pr update-branch <n>`, one at a time, then re-arm `--auto`.

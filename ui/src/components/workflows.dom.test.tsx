@@ -134,10 +134,35 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Read before the teardown that would cause the damage, asserted after it, so a leak
+  // still gets cleaned up on its way to failing. A run this file starts and does not
+  // end keeps a `PANE_CHECK_MS` interval running; `cleanup()` takes the pane out from
+  // under it; and the next check reports `pane_lost` into a later test's store, where
+  // it lands as a *finished* run and silently switches off every "a sequence is in
+  // flight" sentence on screen. That is a failure in the test after the one that caused
+  // it, in a file whose subject is starting sequences — so the leak is caught here,
+  // against the test that left it.
+  const leaked = useWorkspace.getState().stepRun;
   cleanup();
   window.localStorage.clear();
   vi.restoreAllMocks();
+  expect(
+    leaked !== null && leaked.outcome === null && leaked.id !== A_ROW_WITH_NO_RUNNER,
+    `This test left a sequence in flight. End it the way a person would — deliver the ` +
+      `Block its step is waiting for, or click Cancel — so that the run reports inside ` +
+      `the test that started it rather than into the next one.`,
+  ).toBe(false);
 });
+
+/**
+ * The one in-flight run in this file that nothing is driving.
+ *
+ * `a_second_sequence_is_refused_while_one_is_still_going` puts it in the store by hand,
+ * because what it is about is a run started before the panel was opened — a row with no
+ * runner behind it, and therefore no interval to outlive the test. Exempted by id rather
+ * than by turning the check off for that test, so the exemption is exactly one row wide.
+ */
+const A_ROW_WITH_NO_RUNNER = "run_started_earlier";
 
 /** The three-step sequence, as `.tervin/workflows/release.yaml` would arrive. */
 const RELEASE: api.WorkflowView = {
@@ -411,6 +436,16 @@ describe("running a committed workflow", () => {
     // The shown text, character for character, inside the framing that makes the line
     // editor take it as one buffer. Nothing in it was rewritten, joined or split.
     expect(written).toEqual([`\x1b[200~${shown}\x1b[201~\r`]);
+
+    // Then end the run this test started, through the product's own Cancel. A sequence
+    // deliberately outlives the panel — that is what the refusal test below is about —
+    // so nothing unmounts it, and a step still waiting keeps `beginBlockWait`'s
+    // `PANE_CHECK_MS` interval alive. Two seconds later, with `cleanup()` having taken
+    // the pane away, that check reports `pane_lost` and writes a *finished* run into
+    // whichever test is running by then: which is how the refusal test lost its banner
+    // in a full suite run and kept it when run alone.
+    fireEvent.click(getByTestId("workflow-cancel"));
+    await settle();
   });
 
   it("a_run_started_from_the_overlay_is_filed_against_the_file_it_came_from", async () => {

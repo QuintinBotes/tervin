@@ -58,6 +58,176 @@ downloaded one does not.
   rather than collapsing the two into an install instruction the user may already have
   followed.
 
+### Tervin can be driven from outside itself, through the same gate as everything inside
+
+- **`tervin ctl` is a socket beside the daemon's, and it is off until you turn it on.**
+  Four verbs, one JSON object per line over `ctl.sock`: list panes, read a Block, send text,
+  open a tab. Send text is a bare fill through the same door every picker uses — it appends
+  nothing, and a return anywhere in the payload is refused whole rather than quietly
+  stripped, because a caller that meant to submit should have to say so. `--submit` is the
+  one verb that runs anything, and it reaches Tervin Rules as an *external tool* rather than
+  as you: the audit reads `external tool "tervin ctl"`, an allowed line runs, a denied one
+  comes back carrying the reason, and a line that would raise an approval sheet resolves
+  denied on the spot instead of leaving a request nobody in the window asked about. Both
+  audit rows are written for every mutating verb. Settings → Bridge draws its checkbox from
+  the running status alone and shows the socket path only while something is listening.
+  `external_control.rs` drives all of it over a real Unix socket against real `/bin/sh`
+  panes — `the_ctl_socket_does_not_exist_until_the_setting_turns_it_on` and
+  `a_denied_submit_is_actually_denied_and_lands_in_the_audit_log` are the two claims worth
+  reading first. The gate is the point of the surface rather than an apology for it.
+- **AppleScript gets a dictionary, and it has no `do script`.** `Tervin.sdef` declares a new
+  tab, a workflow run and three read-only properties, each routed through the same code path,
+  the same containment and the same two audit rows as the socket verbs, with the actor
+  rendered as AppleScript. There is deliberately no verb that runs a shell command: that is
+  an unattributed, ungated shell, and it is the half of macOS scripting this refuses.
+  Running a workflow resolves a name against the project's own `.tervin/` — found by exact
+  name, refused by name on a miss, refused rather than chosen between when two files claim
+  one name — and claims only that it asked the window to open that workflow's consent
+  surface, because whether a surface appeared is the window's to know and not the verb's;
+  the Settings row, the module and the manual script all say that same sentence. The
+  window's half is wired and asserted in `ui/src/app.scripting.dom.test.tsx`, which drives
+  the listener with the payload the host emits and checks the named workflow's lines are on
+  screen with nothing submitted to reach them. `scripting_dictionary.rs` validates the file against Apple's
+  own grammar and cross-checks every verb and property against the Rust registrations in
+  both directions, so a dictionary entry with nothing behind it fails the build.
+- **Blocks over SSH are proven against a real sshd rather than described.** The suite now
+  stands up a real sshd on a probed loopback port, with throwaway keys and config in a
+  temporary directory, killed when the fixture drops; a machine without sshd skips instead
+  of going red. A real PTY then runs the exact `ssh` argument list Tervin builds, into a
+  login zsh carrying the real shell hook, and two Blocks close over that connection with the
+  real exit codes and the far host's own name on them, which is the claim
+  `a_block_forms_at_a_prompt_reached_over_a_real_ssh_connection` makes: the marker crossed a
+  real wire rather than a loopback the scanner correctly folded into "local".
+  What is left for a person is a genuinely foreign host and a container, and
+  `docs/MANUAL-TEST.md` now says that rather than "nobody has run this end to end".
+- **One input box, with the route always visible and never guessed.** The Thread composer
+  carries an Agent and a Terminal setting side by side, resting at Agent on every mount and
+  moved only by you, with ⌘I bound in the composer's own scope through the same keymap as
+  every other binding — the route is the composer's own state, so the key works exactly
+  where the change can be seen and nowhere else. Routed at Terminal it writes to the pane
+  through the pickers' one door, appending nothing, and refuses several lines whole with a
+  stated reason. Nothing routes itself: prose promoted
+  into your prompt would inherit consent nobody gave, and a command guessed into an agent's
+  turn is the rule about sending what you did not attach, broken by a heuristic.
+  `docs/UNIVERSAL-INPUT.md` is that argument written down before the box was built, and the
+  built box matches it. The test watches the byte boundary rather than the screen —
+  `a_line_routed_at_the_terminal_fills_the_prompt_and_never_carries_a_return`.
+- **Port forwards are one control per stanza, and file transfer stays a note.**
+  `LocalForward`, `RemoteForward` and `DynamicForward` now accumulate per host alias rather
+  than taking the first and dropping the rest, one invocation shape is shared by the app and
+  its test, and Connections gains a Start/Stop per stanza — per stanza and not per line,
+  because `ssh -N` offers no per-line selectivity to claim — backed by a real child process
+  whose status is read rather than assumed. Real connections prove it twice: bytes crossing
+  an `-L` tunnel with the port closing when it is killed, and a forward declared only in
+  your config opening with no flag on the command line. File transfer stays **`Partial`**,
+  and its note is the whole answer: Tervin launches your own `ssh` and does not transfer
+  files; use `sftp` or `scp`, which obey the same config. No transfer path was built without
+  a fixture that could prove one.
+- **The memory row was measured before anything was cut, and the number is small.** Two
+  xterm addons — search, and inline images — now load at first use instead of at every
+  pane's mount, and that took a consistent 2.5 MiB off the idle web content process across
+  five launches a side on the same harness, medians 102.2 down to 99.5 MiB, with the loaded
+  medians unchanged inside a spread wider than the move. `docs/PERFORMANCE.md` carries both
+  tables and still says plainly that Tervin loses the memory row to Terminal.app by roughly
+  two to one; the renderer rewrite that would close it stays refused, so that row is the
+  price of the rest of Tervin, paid knowingly.
+- **The plugin question has an answer on record.** `docs/EXTENSIBILITY.md` names the four
+  routes that already exist — gated triggers, a project's own `.tervin/` behind its build
+  guard, agents as ordinary processes, and now the socket and the dictionary above — weighs
+  what the other terminals ship, and lands somewhere rather than nowhere: in-process plugins
+  refused permanently, a sandboxed out-of-process API no-for-now with a written bar for
+  revisiting it, and growth through more gated verbs instead. `docs/COMPETITIVE-SPEC.md`
+  gained the refusal entry that absence had been missing.
+
+### tmux control mode, a program's own progress number, and keys that go two deep
+
+- **Attaching to a `tmux -CC` session renders its windows as tabs and its panes as splits.**
+  Typing reaches the session, output streams back, and detaching leaves everything running
+  for the next attach. This is stage one, the capability is **`Partial`**, and it says which
+  half in its own words rather than in a summary of them: *"Not yet: creating or moving tmux
+  windows from Tervin, Block capture in control-mode panes, exact split geometry, zellij,
+  and flow control beyond pipe backpressure."* A window rename follows tmux unless you have
+  pinned the tab's title, and control-mode panes are left out of session-restore snapshots
+  with the reason recorded. When control mode ends — `%exit`, or the pipe closing — the panes
+  are told that and nothing more: no process end was observed, so none is claimed, which is
+  the distinction `pane://supervisor-lost` already exists for. Driven against the tmux this
+  machine actually runs; an earlier untracked attempt claimed a different version, and
+  running the real one disproved it immediately, because an unquoted format string parses as
+  a tmux comment and the window and pane listings had therefore never worked.
+- **A program's own progress number reaches the Block row and the tab without being
+  flattened.** OSC 9;4 is parsed in the scanner the way everything else there is —
+  non-destructively — and the shape it parses into carries the honesty rule: a stated
+  percentage is kept verbatim and a number outside the range is refused rather than clamped
+  into looking valid, and the indeterminate state carries no field a bar could be drawn from,
+  which is the rule a task's progress already followed. The sub-command has to be exactly
+  four, so the plain OSC 9 notification text other terminals emit keeps parsing as it did. A
+  real PTY drives real emitted sequences. The daemon protocol moved a version for the new
+  chunk metadata, and both directions of a version-skew handshake are tested against a
+  literal older peer.
+- **A keybinding can now be two chords, carry an argument, or emit bytes.** The keymap stays
+  one data table rather than growing a second dispatch idiom: two-chord sequences with a
+  ceiling of two, reasoned where the constant is; a catalog of actions that take an argument;
+  per-binding fall-through, so a bound keystroke can still visibly reach the program in the
+  pane; and your own bindings layered over the stock table. A half-typed sequence shows its
+  pending prefix on the status rail. `runAction` still returns a bool and only a handled
+  action calls `preventDefault`, which is what keeps `vim` and `emacs` usable —
+  `the_second_key_of_a_broken_sequence_reaches_the_terminal` is the pin on it. Emitting bytes
+  is the one new send path, and its unescaper is enumerated: anything outside the enumeration
+  is refused in a sentence, and nothing on that path appends a carriage return, so a binding
+  that submits a line is one whose author typed the return themselves.
+- **Selecting from the keyboard was investigated instead of built twice.** Ghostty's own
+  documentation says its selection action does nothing without a mouse-made selection to
+  extend, and Tervin's modal vi scrollback mode starts, extends and yanks a selection with no
+  mouse involved — so on this row Tervin already does more rather than less. Recorded in
+  `docs/COMPETITIVE-SPEC.md` rather than rebuilt.
+- **Scrollback is a Settings row, with both of its bounds reasoned.** A floor of 1,000 rows,
+  because one verbose command already prints hundreds and a buffer smaller than that has
+  discarded the start of the output somebody scrolled up to read; a ceiling of 100,000,
+  because xterm keeps three 32-bit words per cell, so a pane filling that ceiling holds on
+  the order of ninety megabytes — per pane, and Find in terminal walks all of it.
+  Consumption is proven by behaviour rather than by the setting being stored: a real xterm
+  wired to the real Settings panel through the store is fed a marker row, has the slider
+  dragged to the floor through the DOM, is fed thousands more rows, and the marker provably
+  falls out of the buffer.
+- **A `.terminal` file imports, a Unicode picker inserts at the cursor, and a palette can
+  come from an image.** The `.terminal` reader decodes real archived colours and answers the
+  colour-space question from real data rather than assuming an answer: explicit sRGB imports
+  exactly, device RGB — which is what every stock profile on this machine actually stores —
+  reads as sRGB with a note saying so, and generic RGB, catalog colours and translucent
+  colours are each refused by name rather than silently misread. Six fixtures are committed,
+  two of them real stock profiles. The picker is on ⇧⌘U — deliberately not the system
+  character viewer's own chord, which taking would have put Tervin in front of a control
+  the OS already offers — and is a curated, size-budgeted table of codepoints inserted
+  through the same door as every other fill, with no return appended. Theme generation
+  quantizes an image by hue role and then raises lightness until every slot a program can
+  pick clears the contrast bar on both chromes' wells; the well itself stays chrome-owned
+  and darkest, untouched by the generator.
+
+### Tervin can check whether a newer version exists, once you say it may
+
+- **Off until you turn it on, and the refusal is on the Rust side of the boundary.**
+  Settings → About gains the version line, a consent toggle that is off by default and
+  reverts if the write fails, and a **Check now** button that is disabled with a reason
+  beside it until you consent. The check reads that stored answer itself, before any HTTP
+  client exists, rather than trusting the window to have asked — the toggle is a
+  convenience, and a webview that was buggy or worse cannot reach around the gate. The
+  page could not make the call in any case: the content policy pins outbound requests to
+  the app's own origin, and loosening it for one request would hand the same reach to
+  everything else. Absent means off, and nothing writes a default row, so "off" and "never
+  asked" stay distinguishable in the database while behaving identically. `update_check.rs`
+  stands up a real listener and proves the unconsented state opens no connection at all.
+- **One `GET`, and nothing is ever downloaded.** The check asks this repository's latest
+  release and composes "vX.Y.Z is available, you run vA.B.C" with the upgrade command for
+  the route this copy actually came through — Homebrew only when the executable's own path
+  runs through a Cellar, and otherwise the plain admission that the route cannot be told,
+  with all of them listed. A reply it cannot read is a failed check that names what is
+  unknown, never "up to date". There is no code in that module that writes a file at all: an
+  unsigned application replacing itself is a security decision nobody made, and the module is
+  shaped so it cannot drift into making one. The enumeration of outbound calls names this
+  one and fails the build if the list grows, and onboarding's privacy paragraph adds it as
+  the fourth place Tervin opens a connection — the only destination on that list Tervin
+  chose rather than you, so it is named with its condition in the same breath.
+
 ### The npm publish is one guarded command
 
 - **`packaging/publish-npm.sh` is the publish**, and the bare command is the rehearsal:
@@ -116,6 +286,31 @@ downloaded one does not.
   between the tap and the install, and a rule in `ui/src/design/docs-consistency.test.ts`
   fails on an offer without it.
 
+### A file explorer column, opened by a chord and reading git's own ignore rules
+
+- **⇧⌘E opens and closes the explorer column.** It joins the one binding table, so the
+  command palette and the keyboard reference pick it up rather than each declaring a row of
+  their own. Revealing switches to the terminal surface first — nobody can see a column
+  arrive on a surface they are not looking at — and hiding does not switch, the same
+  asymmetry broadcast already has. Before this the column was reachable only through a
+  Settings checkbox, which is a mouse route to a piece of chrome in a keyboard-first product.
+- **The tree reads git's own ignore rules, and offers you the ignored rows rather than
+  hiding them.** The walk the index does is tuned for completion and is not what `git`
+  answers, so the explorer now asks git's matcher about each child by name, rooted at the
+  repository, which is what makes `target/` exclude `target/debug` the way git does. The
+  verdict travels per entry instead of being filtered away in Rust, so an **Ignored** button
+  beside **Dotfiles** can draw them in the muted ink without a second round trip, and the
+  choice persists. Anything the matcher cannot read is answered "not ignored" rather than
+  guessed at.
+- **A directory is read when you open it.** Expanding reads only the directory you clicked,
+  collapsing takes its whole subtree off screen, reopening replays what was already read
+  rather than reading again, and refresh drops the cache —
+  `expanding_a_directory_reads_that_directory_and_draws_its_children_indented` and the three
+  claims beside it, which the flat-listing test could not exercise and a green suite was
+  therefore not checking.
+- **Selecting a file fills the pane and does not run it**, which is the picker rule
+  unchanged: the explorer writes through the one door and appends no return.
+
 ### A release starts when the version changes, not when a build passes
 
 - **`main` tags itself when the workspace version moves**, and only then.
@@ -148,7 +343,7 @@ downloaded one does not.
   is one people learn to dismiss unread.
 - **Titles come from OSC 0/2**, de-duplicated because zsh rewrites the title before every
   prompt; double-click renames and pins a tab, and clearing the name unpins it.
-- **Reorder with ⌘⌥← / ⌘⌥→ or by dragging**, on all four strip positions. The chords carry
+- **Reorder with ⌥⌘← / ⌥⌘→ or by dragging**, on all four strip positions. The chords carry
   ⌥ because bare ⌘← / ⌘→ are line-start and line-end in every readline shell.
 - **An OSC 52 clipboard read is refused out loud.** It used to look like a sequence Tervin
   had not understood while the program waited for a reply nobody had been told about.
@@ -613,6 +808,14 @@ downloaded one does not.
   all, so **delivery is observed from the built `Tervin.app` alone** and from nothing
   `tauri dev` or a test binary can run. What a test holds is the decision — the audit row a
   banner button writes is compared against the sheet's, field by field.
+- **Two notification rows stay Absent, and now say what it would take.** Marking a
+  permission banner time-sensitive needs an entitlement Apple issues only against a paid
+  developer profile, and Tervin is unsigned by decision rather than by omission — so the
+  call could be written and could never be observed working, which is the same mistake as
+  upgrading a row on the strength of configuration. The row and the Focus-filter row beside
+  it name the entitlement and the signing that gates it instead of reading as unfinished
+  code. The three `Partial` rows each name the manual section that upgrades them, per row
+  rather than swept, so a built-bundle run has somewhere to send its evidence.
 - **A menu bar deck** listing Threads waiting on you, with two staleness refusals for a
   request already answered and a Thread that already stopped. Stop reaches only Threads
   Tervin holds a session for — never one running in a pane by hand.
@@ -1184,7 +1387,7 @@ restored, and the duplicate is gone.
 - Half the commands anyone runs are a shape with one thing different: deploy to *this*
   environment, tail *that* service. Shell history gives you the last one you happened to
   type, which is the wrong instance of the shape more often than not, so people keep a
-  scratch file and copy out of it. **⌘⇧S is that file**, with the holes made explicit:
+  scratch file and copy out of it. **⇧⌘S is that file**, with the holes made explicit:
   `kubectl logs -f {{service}} --namespace {{env:staging}}`.
 - **It fills in and does not run.** A saved command is often the destructive kind, and
   seeing the filled-in line before sending it is the whole safeguard.
@@ -1305,7 +1508,7 @@ directory, so `@src/…` in a split means that pane's `src` rather than the proj
 - A static test now fails the build if a component is imported nowhere. It caught
   `GitPanel` and `ConnectionsPanel`: both complete, both unreachable, both the same
   shape as the crash that shipped in History. `GitPanel` now sits beside the diff in
-  Review; `ConnectionsPanel` opens on `⌘⇧O`.
+  Review; `ConnectionsPanel` opens on `⇧⌘O`.
 - Surfaces are mounted in tests against the data that actually breaks rendering: null
   exit codes, a mid-rebase detached HEAD, an unusable SSH pattern, control characters,
   a command long enough to be a paste accident.

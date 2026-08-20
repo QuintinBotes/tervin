@@ -14,10 +14,10 @@ usually a real Claude account, a real remote host, or a judgement only a person
 can make. Where every box in a section has the same reason it is stated once,
 under the heading, rather than repeated on each line.
 
-## Status of this pass: 9 of 804 done
+## Status of this pass: 9 of 854 done
 
 Stated here rather than left to be discovered by counting, because the number changes
-what the rest of this page means. **795 boxes are unticked.** Nine are ticked, and those
+what the rest of this page means. **845 boxes are unticked.** Nine are ticked, and those
 nine are the *(automated)* ones the desktop suite covers — so **no box on this page has
 been ticked by a person looking at a screen.**
 
@@ -26,7 +26,7 @@ checklist this long:
 
 ```sh
 grep -c '^- \[x\]' docs/MANUAL-TEST.md    # 9
-grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 795
+grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 845
 ```
 
 What that leaves unproven is not evenly spread. These are the exit criteria of shipped
@@ -54,7 +54,7 @@ the pass happen.
 | `visual.e2e.ts` | §10e–§10q in part — twelve committed pictures, and where the shell collapses |
 | `failure-modes.e2e.ts` | §1 a killed shell, and an agent profile pointing at nothing |
 | `permission-gate.e2e.ts` | §8, for an ACP agent |
-| `pickers.e2e.ts` | ⌘J, ⌘R and ⌘⇧S fill the pane and do not run |
+| `pickers.e2e.ts` | ⌘J, ⌘R and ⇧⌘S fill the pane and do not run |
 | `project-fixture.e2e.ts` | the workspace a run drives is built, not inherited |
 | `settings-font.e2e.ts` | a setting survives the panel being closed and reopened |
 | `terminal-pane.e2e.ts` | §1 a clean shell, and the first character |
@@ -110,6 +110,159 @@ Two things that will waste your time if you skip them:
   matter what was fixed.
 - **Check `git log` for commits you did not write.** An agent running inside
   Tervin can commit to whatever repo it is pointed at.
+
+## The order to run this in
+
+Read top to bottom the page is close to an order already: the bands are contiguous, and
+only four things cut across them — the built bundle, the daemon, the network, and a
+profile Tervin has never opened. What a person re-derives on every pass is therefore not
+the sequence but the stops: where each of those four has to be arranged, and the places
+where one section leaves state on disk that a later one reads. So this is that order
+with the setup written down once, and it is the whole of the page: every section below
+is named in exactly one stop.
+
+**Two sections do not thread, and pretending otherwise costs a run.** §0 is first
+because a profile answers the first-run question once; its own *Getting back to a first
+run* gives the two routes if you have already spent it, and §10n is the one other place
+the book wants a profile Tervin has never opened. §11 is not part of the sitting at all
+and is named at the end as the separate errand it is.
+
+<!-- walkthrough:start -->
+
+The stops, in order. `ui/src/design/manual-test.test.ts` reads between these two markers
+and fails if a `## ` heading on this page is named in no stop, so a new section is added
+to the list below in the same edit that adds the section — and a heading that is
+deliberately not a stop is answered there by name rather than left out.
+
+1. **First run, and the one stop a profile only gives you once.** Before Tervin has ever
+   been opened on this machine. The `onboarding` row is written the moment the flow is
+   skipped or finished and a profile only has one of them, so every stop below spends
+   it. Take §0b's digest of your home directory first, with Tervin closed, or there is
+   nothing to compare against afterwards.
+
+   §0 First run, on a profile that has never run Tervin · §0b VS Code and two Claude
+   installs, declining everything · §0c Guided, Standard, Expert
+
+2. **One testbed window, and the terminal in it.** `./scripts/testbed.sh`, then point
+   the window at `~/tervin-testbed` and leave it there. Nothing in this band needs an
+   account, and the whole of it runs in one window. §1k needs the machine's own tmux and
+   §1m a real zellij — write a missing binary down rather than ticking past the section.
+   §1l needs neither, because importing a layout runs no zellij at all. **Run §1's
+   `python3 -m unittest -v`**: that box is what puts `__pycache__/` on disk, and stop 4
+   reads it.
+
+   §1 The terminal is a terminal · §1b Rebinding a key · §1b2 Bindings that go deeper
+   than one chord · §1c The keybinding hint bar · §1d The keyboard reference sheet · §1e
+   Completing a command · §1f Scrolling while output arrives · §1f2 Vi-mode scrollback ·
+   §1g Broadcasting input to a tab · §1h Paste history · §1i Two width thresholds, and
+   what each one takes away · §1j A program reporting its own progress (OSC 9;4) · §1k
+   tmux as native tabs (control mode) · §1l A zellij layout, imported · §1m zellij's own
+   actions, from the palette · §1n A character by name, typed at the cursor · §1o How
+   much scrollback each pane keeps
+
+3. **Blocks, in the window you already have.** The cheapest stop on the page and the
+   reason this band is where it is: everything stop 2 ran is already in the panel, so
+   there is nothing to set up and a stop's worth of history to read.
+
+   §2 Blocks
+
+4. **The explorer, a document, and search.** §3's ignored-file box wants the
+   `__pycache__/` stop 2 left behind, and the box itself says so. §3c is worth more here
+   than earlier for the same reason: it searches the Blocks you have just made rather
+   than an empty history.
+
+   §3 File explorer · §3b Reading a document · §3c Universal search, at speed and
+   against real history
+
+5. **The project's committed directory, and triggers.** Order inside this stop is not
+   free. §4b to §4e read the `.tervin/` the testbed was cloned with; §4f writes one of
+   your own, so it comes after them or it is answering about its own edit. §4i's last
+   box removes the trigger it asked you to add — do it, or every stop after this is
+   matching a pattern you have forgotten about.
+
+   §4 Git · §4b The project's committed `.tervin/` · §4c Running a committed workflow ·
+   §4d Notebooks · §4e Export to a file · §4f A `.tervin/` you wrote yourself · §4g A
+   trigger that hands a failure to an agent · §4h A trigger the repository brought with
+   it · §4i Writing a trigger in Settings · §4j Thousands of warnings, and a command
+   Rules will not pass
+
+6. **Agents, Threads, and everything that needs an account.** A real Claude account for
+   most of this band and for stop 8 — §6b is the exception and says so at its head — and
+   §7e alone needs three runtimes or endpoints configured at the same time. **The last
+   two boxes of §5 need the built bundle**, the Finder launch and the PATH sentence, and
+   are the ones to come back for at stop 10. §6e has one box that needs a daemon-held
+   pane; see stop 11.
+
+   §5 Agent profiles · §6 Threads · §6b Background work · §6c The Debug log, while you
+   are scrolled up · §6d The diagnostics dock, and the band it shares with Review · §6e
+   One input box, and the route you hold · §7 Model and effort · §7b Starting a Thread,
+   and where it runs · §7c Plan mode · §7d Subagents · §7e Three runtimes at once, in
+   Mission Control
+
+7. **The gate, the socket outside it, and the version check.** §8 is the section that
+   matters most on this page. Its own §8b, the approval banner, needs the built bundle
+   and is answered at stop 10 rather than here. §8d is the one section that wants a route
+   out to the network, which is why it sits nowhere near §10b.
+
+   §8 The permission gate · §8c Driving Tervin from outside · §8d Checking for a newer
+   version
+
+8. **Handoff, which is the only place a plan is read back.** Still on the account from
+   stop 6 and still in the testbed. It is its own stop because the sections that follow
+   share its number and none of its subject.
+
+   §9 Plan handoff
+
+9. **Appearance, which needs no account and no build.** The five sections after §9a
+   carry the rest of the appearance spec. §9c is the one that asks you to change macOS
+   itself rather than Tervin.
+
+   §9a The fifteen themes, and the chrome around them · §9b Writing a palette · §9c
+   Following the system light/dark setting · §9d Terminal profiles · §9e Launch
+   configurations · §9f The global hotkey
+
+10. **The built app, and everything only it can answer.** `pnpm app:build`, then open
+    `target/release/bundle/macos/Tervin.app` from Finder, the Dock or Spotlight — never
+    from a terminal, because the short PATH a launched bundle gets is what several of
+    these boxes are about. This is also where the two boxes stop 6 left in §5 and the
+    §8b banner get answered.
+
+    §9g Notifications, which only the built app can send · §9h The Dock badge, and the
+    bar that is not there · §9i A password prompt, and the four things that stop · §9j A
+    `tervin://` link, which navigates and cannot run · §9k "Open in Tervin", which is in
+    the Services submenu and not the context menu · §9l Touch ID on a high-risk
+    approval, which no test can press · §9m The menu bar extra, which no test can see ·
+    §9n AppleScript, which only the built app answers
+
+11. **Persistence, an empty profile, and the design band.** §10b wants the network off,
+    which is the opposite of what stop 7's §8d wants — several stops apart on purpose.
+    §10d wants `tervin daemon start`, and §6e has a box needing a daemon-held pane and
+    `tervin daemon stop`: either run the daemon from the top of the sitting or leave
+    that one box for here. §10n asks for a profile that has never run Tervin again, and
+    its own box says how to get one — move Tervin's data directory aside, keep it, and
+    put it back afterwards.
+
+    §10 Persistence · §10b Typefaces, with the network off · §10c A dim control says
+    why, in the real webview · §10d Panes that outlive the window · §10e The focus ring,
+    which only a real window draws · §10f The pinned component vocabulary, at real sizes
+    · §10g The five zones, and the comparison that was not made · §10h The one overlay
+    card, which only a real window separates from the page · §10i The terminal's own
+    surfaces, at the pixel · §10j The agent surfaces, and the columns nothing lays out ·
+    §10k Review, at the width the columns actually get · §10l Plan, History and the
+    project's instructions, where the labels are read · §10m Settings, which is the
+    largest surface and the last one restyled · §10n A profile with nothing in it, which
+    is the state no test starts from · §10o The whole document without a mouse · §10p
+    The two colours the measurement says are not readable · §10q Density at 720, 1440
+    and 2560, recorded per surface
+
+12. **Not this sitting.** §11 is an errand against a release rather than a stop in a
+    window: every box in it needs an artefact that was built, signed or downloaded and a
+    machine that has never run Tervin. Its table records what somebody already ran and
+    is not a checkbox.
+
+    §11 Before distributing
+
+<!-- walkthrough:end -->
 
 ---
 
@@ -500,7 +653,7 @@ Nothing else matters if this is wrong.
       at all. Do this on a **left** strip as well (Settings → Tab bar → Left) — the
       line is then on the top or bottom edge, and that is the arrangement a hand
       test on a top strip never reaches.*
-- [ ] `⌘⌥←` and `⌘⌥→` move the selected tab one place and keep it selected. At
+- [ ] `⌥⌘←` and `⌥⌘→` move the selected tab one place and keep it selected. At
       either end, pressing again does nothing rather than sending the tab to the
       other end. Quit with the tabs in a deliberate order and relaunch: same order,
       same tab in front. *Manual for the restart, for the reason the rename above
@@ -609,6 +762,81 @@ receiving the key, and the round trip from *this editor* through a restart.
 - [ ] Change two or three rows, then **Reset all keybindings** at the foot of the
       section and answer the confirmation. Every row goes back to its default and the
       button disappears. Relaunch and confirm none of the changes came back.
+
+## 1b2. Bindings that go deeper than one chord
+
+*Largely automated, and the half that is left is the half that matters most.*
+`keybindings.store.test.ts` drives spec 31.3 through the real window handler:
+`a_stored_sequence_dispatches_after_both_chords_and_the_held_prefix_is_visible`,
+`the_second_key_of_a_broken_sequence_reaches_the_terminal`,
+`escape_lets_go_of_a_pending_prefix_and_is_consumed_doing_it`,
+`holding_the_prefix_chord_past_the_repeat_delay_does_not_spend_it`,
+`a_stored_parameterized_binding_goes_to_the_tab_it_names`,
+`a_performable_binding_lets_the_key_through_when_the_tab_it_names_is_absent` and
+`the_same_binding_without_the_flag_consumes_the_key_and_says_why`.
+`settings.keybindings.dom.test.tsx` records all three shapes through the real editor,
+including the two refusals; `keymap.test.ts` holds `parseSendText` — every escape it
+reads and every one it refuses in words.
+
+**What "reaches the terminal" means in those names is jsdom seeing a keystroke go
+unconsumed.** No shell received it, because in that lane there is no shell. So the
+load-bearing invariant — a key that completes nothing arrives at the program — is
+assumed by every one of those tests and demonstrated by none of them. That is what the
+boxes below are for — the third one especially, which is the only place in this book
+where a key that completed nothing is watched arriving at a real shell.
+
+The control chords below are written as words, the way §1b writes Ctrl-W, and Tervin
+binds none of them: recording an override onto a chord that already worked would not
+test anything.
+
+- [ ] Settings → **Keyboard** → **Your bindings**. Choose **Toggle file explorer**,
+      tick **Two-chord sequence**, press **Record sequence**, and press Ctrl-Y. The
+      note under the button names that chord and says *pending — press the second
+      chord*. Press Ctrl-P: the recording ends and the pair is shown beside the
+      button. **Add binding**, and the row appears above with the scope beside it.
+- [ ] Close Settings, click into a pane, press Ctrl-Y. The status rail grows a chip
+      naming the held chord and *pending*, and the shell has received nothing. Press
+      Ctrl-P: the explorer column opens.
+- [ ] Press Ctrl-Y, then `x`. **The `x` is at your prompt.** Nothing fired, the chip
+      is gone, and the keystroke went where an unmatched keystroke goes. This is the
+      invariant the whole keymap is built around and the one claim no lane in this
+      repository can make against a real program.
+- [ ] Press Ctrl-Y, then Escape. The chip goes and **no Escape reaches the program**
+      — do this with `vim` in insert mode, where a stray Escape shows itself at once.
+- [ ] Hold Ctrl-Y down for a second, past the system key-repeat delay, then let go and
+      press Ctrl-P. The explorer still toggles: the repeats did not settle the
+      sequence against itself, and no control bytes leaked into the shell on the way.
+- [ ] Record a sequence beginning with ⌘K, then press **Add binding**. Nothing is
+      stored, and the refusal says a lone ⌘K answers before a sequence starting with it
+      could begin, so one of the two would never fire. It names both rivals — Command
+      palette and Clear terminal — rather than saying the chord is taken.
+- [ ] Add **Go to a tab by its position** with the argument `9`, scope Global, on
+      Ctrl-T, with **Fall through when there is nothing to do** ticked. With fewer than
+      nine tabs open, type `ab` at a prompt and press Ctrl-T: the letters become `ba`.
+      Readline transposed them, because the binding had nothing to do and let the key
+      past.
+- [ ] Remove that row, add it again with the box unticked, and repeat. The letters stay
+      `ab`, and a notice says there is no tab 9 and how many the strip has. *The pair
+      is the whole of what fall-through means, and the readline half of it needs a
+      real shell.*
+- [ ] Open nine tabs and press Ctrl-T. The ninth is focused from whichever tab you were
+      on, and the window comes to the terminal surface to show it. The row in Settings
+      reads **Go to tab 9**, not the action's bare name.
+- [ ] Add **Send text to the pane** with the argument `date -u` on Ctrl-B. Press it at
+      a prompt: `date -u` is on the line and **nothing ran**. Press Return yourself.
+      Nothing on this path appends a carriage return — a binding that means to press
+      Return ends its argument in `\r`, which is the author's own consent, written
+      where the row can show it.
+- [ ] Add another with the argument `\x05` on Ctrl-O. `text:\x05` is one of Ghostty's
+      own default bindings, which is what makes this parity rather than a curiosity.
+      Press it with the cursor mid-line: the cursor goes to the end of the line,
+      because the byte arrived exactly as the row spells it and readline read it as
+      Ctrl-E.
+- [ ] Type `echo \q` into the argument field and press **Add binding** without
+      recording anything. The argument is refused first, before the missing chord is
+      even mentioned, and the refusal lists the whole set of escapes the field reads.
+      Now try an argument with a trailing space: refused too, and the reason is that
+      the binding's own label could not have shown it.
 
 ## 1c. The keybinding hint bar
 
@@ -1227,6 +1455,72 @@ is no row to go and look for in History.
       carries zellij's own sentence about that session, and nothing in Tervin says the
       action ran.
 
+## 1n. A character by name, typed at the cursor
+
+*Largely automated.* `lib/unicode-table.test.ts` holds the table itself — the curation
+rules, the budget and the search tiers — and `unicodepicker.dom.test.tsx` drives the
+real chord through the real keymap into a real `Terminal`, reading back the exact bytes
+`ptyWrite` was handed:
+`enter_types_exactly_the_characters_utf8_bytes_and_never_a_carriage_return`,
+`the_character_lands_where_typing_lands_which_is_the_shells_cursor`,
+`a_click_on_a_row_types_it_exactly_as_enter_does` and
+`searching_by_pasting_the_character_itself_finds_its_row_and_name`. The Tauri boundary
+is where all four stop: no shell ever received those bytes and nothing drew the glyph,
+which is the whole of what is below.
+
+- [ ] With a pane focused, type `git commit -m "before` and leave the line unfinished.
+      Press **⇧⌘U**. The picker opens over the well and the pane keeps its line.
+- [ ] Search `em dash`. The row shows the character in your terminal face, its name, its
+      group and `U+2014`. Press Return: the em dash is **at the cursor**, inside the
+      quotes you were typing, and nothing ran. Finish the line and press Return
+      yourself — that keystroke is the consent, as it is for every picker.
+- [ ] Put the cursor in the middle of a line (Ctrl-A, then a few right arrows) and
+      insert a character. It lands where the cursor is, not at the end of the line.
+- [ ] Insert one into `vim` in insert mode. It arrives as typing arrives, because a PTY
+      write is typing and there is nothing else it could be.
+- [ ] Search for something the table does not carry — `snowman` — and the empty state
+      says the table is a curated few hundred and names the system character viewer as
+      the fuller tool. It does not pretend to be complete.
+- [ ] Paste a character you already have into the search field. Its row comes back by
+      name, which is the reverse lookup: *what is this thing*.
+- [ ] Find a wide glyph in the list — a box-drawing or CJK entry. The names beside it
+      stay in column: the glyph sits in a fixed 2ch slot, so a wide advance cannot push
+      the rest of the row out.
+- [ ] Escape closes the picker with nothing typed, and no stray Escape reaches the
+      prompt underneath.
+
+## 1o. How much scrollback each pane keeps
+
+*Partly automated.* `settings.scrollback.dom.test.tsx` drives the real slider beside a
+real `Terminal`: `shows_the_stored_value_and_a_change_round_trips_through_the_record`
+takes the value back out through `appearanceFromStored`, so a setting that reached the
+store and came back mangled would fail rather than revert quietly at next launch; and
+`lowering_scrollback_reaches_a_live_pane_whose_oldest_rows_are_let_go` prints a marker,
+drags the slider to the floor and watches the marker fall out of a buffer only the new
+bound explains. Both bounds carry their reasoning at `SCROLLBACK_MIN` and
+`SCROLLBACK_MAX` in `SettingsPanel.tsx`. What is left is the cost the ceiling is
+reasoned from: memory, per pane, which nothing in this repository measures.
+
+- [ ] Settings → **Appearance** → **Scrollback**. The label reads the current value with
+      a thousands separator, and the slider moves in whole thousands between 1,000 and
+      100,000. A fresh profile sits at 10,000.
+- [ ] Drag it to the floor. In a pane, `seq 1 3000`, then scroll to the very top: the
+      earliest line you can reach is around 1,960 — the thousand rows plus the
+      screenful — rather than line 1.
+- [ ] Set it back to 10,000 and run `seq 1 3000` again. Line 1 is there. **The change
+      reached the pane that was already open**; you did not have to make a new one.
+- [ ] Lower it while a command is still printing. The buffer trims as you drag.
+- [ ] Quit and relaunch. The value is the one you left. *The round trip through the real
+      database is the half no test takes.*
+- [ ] Set it to 100,000, open a pane and fill it: `yes tervin | head -100000`. Read the
+      app's memory in Activity Monitor before and after. The ceiling's own reasoning is
+      about ninety megabytes for one full pane at eighty columns — if what you measure
+      is far from that, the constant's comment is what is wrong, and it should be
+      corrected rather than left standing.
+- [ ] With that buffer full, press ⌘F and search for something near the top. It is
+      found, and the window does not stall while it looks. *Find in terminal reads the
+      whole buffer, which is the other half of what this setting costs.*
+
 ## 2. Blocks
 
 *Partly automated at the base.* Every scenario that types into a pane asserts
@@ -1364,7 +1658,7 @@ honest status of the feature.*
       entry and its notice are withdrawn by that first prompt mark. *(A hand-typed
       `ssh` carries nothing of this machine's environment, which is why the flag is
       needed here and not in the step below.)*
-- [ ] Do the same through the app instead: ⌘⇧O, open that host as an SSH pane.
+- [ ] Do the same through the app instead: ⇧⌘O, open that host as an SSH pane.
       Tervin's own `ssh` passes `-o SendEnv=LC_TERVIN`, so **Blocks form from the
       first prompt with nothing extra typed**. On a host you have *not* installed on,
       that pane instead reaches "no Blocks" on its own and raises the same install
@@ -1558,6 +1852,14 @@ path rather than with one listing. So what is left below is the joint: both
 halves meeting over IPC in a running window, against a repository nobody wrote
 for the test, and a colour only an eye can judge.*
 
+- [ ] **⇧⌘E** opens the column and ⇧⌘E closes it again. Press it with a pane focused
+      rather than with the chrome: the binding is global, which means it is resolved
+      inside a pane too, and a pane holding the keyboard is where a chord is most
+      easily lost. Settings → Appearance reads the same state either way round, and
+      the palette's **Toggle file explorer** row prints the same chord. *The column
+      predates the chord — until spec 29 the only route to it was that Settings row, a
+      mouse route to chrome in a keyboard-first product. `palette.sources.dom.test.tsx`
+      holds the chord the palette prints; nothing in this repository presses it.*
 - [ ] The tree shows the testbed, including `src/` and `docs/`.
 - [ ] Clicking a file types its path into the focused pane. It does not open
       anything — that is the behaviour, not a gap.
@@ -2530,6 +2832,58 @@ actually enough, are this section.*
 - [ ] Run something that prints a port (`python3 -m http.server 8123`, then ⌃C). The strip
       reads `ports 8123`, and its tooltip says Tervin has not asked what is listening.
 
+## 6e. One input box, and the route you hold
+
+*Partly automated.* `universal-input.dom.test.tsx` drives the real composer next to a
+real pane and holds the four claims a jsdom tree can hold:
+`a_line_routed_at_the_terminal_fills_the_prompt_and_never_carries_a_return`,
+`fills_the_pane_while_an_agent_call_is_still_in_flight_rather_than_going_dead`,
+`the_route_never_moves_except_by_the_users_own_toggle` and
+`several_lines_routed_at_the_terminal_are_refused_whole_and_run_nothing`. What it cannot
+answer is what a person sees: whether the destination is legible before a send, and
+whether the surface switch puts the filled prompt in front of the person who has to
+read it. `docs/UNIVERSAL-INPUT.md` is the decision these boxes are the walk-through of
+— including what Tervin refuses to build, which is the detector.
+
+- [ ] On **Agents** (⌘3), the composer carries an **Agent | Terminal** pair beside the
+      profile picker, with Agent pressed. The placeholder, the line under the box and
+      the send button all name the same destination. Read them: no send happens here
+      whose destination was not already on screen.
+- [ ] Press **⌘I**. The pair flips to Terminal, the button reads **Fill the pane**, and
+      the line under the box reads *Fills the focused pane's prompt; it does not run.*
+      Press ⌘I again and everything goes back.
+- [ ] Click the two buttons instead. Same result — the keystroke is a convenience, and
+      the control is the thing.
+- [ ] Routed at Terminal, type `git status` and press **⌘↵**. The window comes to the
+      Terminal surface with `git status` at the focused pane's prompt, **not run**.
+      Press Return yourself.
+- [ ] Nothing went to any agent: the Deck has no new Thread, the timeline gained no
+      turn, and anything you had staged as an attachment is still staged. A fill is not
+      a prompt and does not spend one.
+- [ ] Type `@` on the Terminal route. **The file picker does not open** — `@` is the
+      agent's attachment vocabulary, and completing it into a shell line would write a
+      literal `@` in front of a path the shell then cannot find.
+- [ ] Paste two lines into the box on the Terminal route and send. **Nothing is filled
+      at all.** Not the first line, not a joined version: the notice says a pane runs
+      each line a newline ends, so the whole thing was refused.
+- [ ] Take a pane out of the window's reach — `tervin daemon stop` with a daemon-held
+      pane live, which is §10d's own box — and send on the Terminal route. The refusal
+      says the focused pane has no shell this window can reach. A fill that silently
+      went nowhere is the failure that sentence exists to prevent.
+- [ ] Start a turn, and while it is running send a line on the Terminal route. The
+      button is live and the fill happens: it asks no runtime's permission, and a
+      control that sat dim there would be the silent disabled control DESIGN.md
+      rejects.
+- [ ] Switch to **Review** (⌘4) and back to **Agents** (⌘3). **The route is Agent
+      again**, and it will be every time. That is the decision rather than a lost
+      setting: a route remembered from another day is what a muscle-memory ⌘↵ would
+      send text into.
+- [ ] Quit and relaunch. Still Agent. Nothing about the route is persisted anywhere.
+- [ ] Nothing anywhere on the composer offers to guess. There is no hint reading *this
+      looks like a command*, no highlight, no reordering of the pair — the absence is
+      the decision, and the first hint that ever ships arrives with its measured error
+      rate written next to it.
+
 ## 7. Model and effort
 
 *Manual throughout: needs a real Claude account. The claim is that an alias
@@ -2828,6 +3182,54 @@ window's half: the Settings switch, the pane on screen, and the tab a verb asks 
       that exists but refuses would read as a broken server rather than a switched-off
       one.*
 
+## 8d. Checking for a newer version
+
+*Largely automated, over a real socket.* `crates/tervin-app/tests/update_check.rs`
+stands up a real `TcpListener` and uses its accept queue as the witness:
+`no_request_leaves_before_consent` proves the off state opens **no connection at all**,
+not a request that gets refused. The sentences are held there too — both versions
+named, the route named or admitted untellable, and a reply this build cannot read
+reported as a failed check rather than rounded up to "up to date".
+`settings.updates.dom.test.tsx` holds the panel's own half: off on arrival, the literal
+key the Rust gate reads, Check now disabled with the reason in its title, and the Rust
+sentence printed verbatim. What is left is the panel in a real window and the one thing
+no test can arrange — this machine actually reaching GitHub.
+
+- [ ] Settings → **About** on a fresh profile. **Allow update checks** is off. The copy
+      above it says what "on" sends: one request, naming only Tervin and its version.
+      Opening the section asked GitHub nothing — off and never-asked are one behaviour
+      here, and neither of them opens a socket.
+- [ ] **Check now** is dim, and hovering it says why — off until the switch above is
+      on, and nothing is asked of GitHub. A dim control that does not say why is the
+      thing DESIGN.md rejects outright, so read the tooltip rather than assuming it.
+- [ ] Click Check now while it is dim. Nothing happens: it is genuinely disabled and
+      not merely drawn that way, and **no connection opens**. To see that rather than
+      take it, run `lsof -i -a -p $(pgrep -n -i tervin)` before and after and compare.
+- [ ] Turn the switch on. **No check runs.** Consent and the action are two decisions
+      and this is only the first — nothing appears under the button until you press it.
+- [ ] The version this build runs is on screen before any of this, without a check.
+      Half of what a comparison would say is knowable without asking anybody.
+- [ ] Press **Check now** with the network up. One sentence appears naming **both**
+      versions — the one you run and the one GitHub named — and under it the upgrade
+      command, as text you can select. **Nothing was downloaded**: `~/Downloads` is
+      untouched and the app bundle's mtime has not moved.
+- [ ] Read which route it named. A copy running out of a Homebrew Cellar says so and
+      offers `brew upgrade tervin`. A copy anywhere else — including the dev build you
+      are almost certainly running — says plainly that Tervin cannot tell how it was
+      installed and lists all three routes. **That is the honest answer and not a
+      gap**: `/Applications` is where the `curl` installer and a dragged `.dmg` both
+      land, so a bundle there is evidence of nothing.
+- [ ] Turn the network off and press Check now. The line says the API could not be
+      reached and that whether a newer release exists is **unknown**. It never reads as
+      up to date, which is the one claim a failed check specifically cannot support.
+- [ ] Leave the app open for an afternoon with the switch on and press nothing. **No
+      further request leaves** — `lsof` again, or a network monitor. Nothing here
+      schedules anything: the only request this feature ever makes is the one a button
+      press makes, and there is no daily check to turn off.
+- [ ] Turn the switch off again. Check now goes dim, and the sentence from the last
+      check stays on screen — it was true when it was written and turning the switch
+      off does not make it false.
+
 ## 9. Plan handoff
 
 *Manual throughout: needs a real Claude account, and the whole point is
@@ -2860,7 +3262,7 @@ in the store per Thread now, so this sequence is the check.
       the end, so a long briefing opens at its first line.
 - [ ] Switch to **Review** (⌘4) and back to **Agents** (⌘3). The briefing is still there,
       whole, and no turn was sent while you were away.
-- [ ] Press **New Thread** (⌘⇧I). The briefing is still there. It used to vanish here,
+- [ ] Press **New Thread** (⇧⌘I). The briefing is still there. It used to vanish here,
       which is the one keystroke the notice's own advice leads to.
 - [ ] Edit the briefing — cut a paragraph — then switch away and back. **Your edit is
       what comes back**, not the original: a briefing that reappeared over your changes
@@ -3409,7 +3811,7 @@ none of them presses a key on a screen. That is this section.
       leak. Without the gate the password is duplicated into the panes that are echoing,
       which are exactly the panes capturing it into Blocks and scrollback.*
 - [ ] With `sudo` waiting for a password, paste one in from a password manager. Answer the
-      prompt, then open the paste picker (⌘⇧V). **The password is not in the list.** Paste
+      prompt, then open the paste picker (⇧⌘H). **The password is not in the list.** Paste
       something ordinary into another pane and check it *is*. *The picker's own header says
       the list routinely holds a credential; this is the one case Tervin can recognise in
       advance.*
@@ -4495,11 +4897,15 @@ Everything else that reads as pointer-only has a route, and these are the ones w
 confirming by hand because the route is not the obvious one:
 
 - [ ] **Close a background tab without the mouse.** §1 says to hover a tab and press its
-      `✕`. ⌘⇧W closes the *active* tab, so the keyboard route is to reach the tab first —
-      ⌃Tab, or ⌘1…⌘9 — and then close it. Confirm both halves, and that the workspace
-      lands where you expect afterwards.
+      `✕`. ⇧⌘W closes the *active* tab, and **no default binding focuses a different
+      one**: ⌘1…⌘7 are the surfaces, ⌥⌘← and ⌥⌘→ move the tab and keep the selection on
+      it, and ⌃Tab is in no row of the table, so it reaches the program in the pane. The
+      route that exists is to bind **Go to a tab by its position** in Settings →
+      Keyboard, on a chord of your own, and close the tab once it is focused. Confirm
+      both halves — the binding you authored focuses the tab, and ⇧⌘W closes it — and
+      that the workspace lands where you expect afterwards.
 - [ ] **Reorder tabs without dragging.** §1 says to drag the first tab past the second.
-      ⌘⌥← and ⌘⌥→ move the selected tab and keep the selection on it, so three presses
+      ⌥⌘← and ⌥⌘→ move the selected tab and keep the selection on it, so three presses
       move one tab three places. Confirm the drag and the chord end in the same order.
 - [ ] **Select a range of Block output lines from the keyboard.** §2 says to click a line
       number and then shift-click one three below. The gutter is a real `<button>` with
@@ -4516,9 +4922,9 @@ confirming by hand because the route is not the obvious one:
       not, name it here.
 - [ ] **Option-click a path in output.** §1 asks for Option-click on
       `see src/main.rs:42:8`. There is no keyboard equivalent for picking a path out of
-      the grid. Confirm the same file is reachable another way — ⌘P-style file search,
-      or the Review surface — so the *workflow* completes even though the gesture does
-      not.
+      the grid. Confirm the same file is reachable another way — universal search on
+      ⇧⌘F, which indexes the open project's paths, or the Review surface — so the
+      *workflow* completes even though the gesture does not.
 - [ ] **Walk the whole of §1 to §10 on the keyboard alone**, with the mouse physically
       unplugged rather than merely unused. That is the criterion as written, and it is the
       only way to find the step nobody thought to look at: an overlay that opens with

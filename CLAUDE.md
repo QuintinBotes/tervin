@@ -108,7 +108,7 @@ crates/file-index         gitignore-aware walk, fzf-style fuzzy matching
 crates/session-manager    shells, terminal profiles, palette import, SSH, tmux/zellij, serial
 crates/rules-engine       risk classification, policy, approvals, audit, the Guided sentence
 crates/agent-runtime      the AgentRuntime interface and every adapter
-crates/tervin-app         Tauri host, IPC, application state, macOS integration, onboarding
+crates/tervin-app         Tauri host, IPC, application state, macOS, onboarding, the CLI, ctl, updates, tmux -CC
 ui/                       React 19 + xterm.js workspace
 ```
 
@@ -307,8 +307,12 @@ to replace a decision that is wrong.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — the crate graph and the decisions that were hard to get right
 - [docs/DESIGN.md](docs/DESIGN.md) — Paper Chrome: the two chromes' tokens, the scales, the geometry, and what the interface may not do
 - [docs/COMPONENTS.md](docs/COMPONENTS.md) — every component and its pinned geometry, including the ones the design brief never names
+- [docs/INDICATION.md](docs/INDICATION.md) — what the interface may say about work in progress, and why the progress rule above has no bar behind it
 - [docs/AGENTS.md](docs/AGENTS.md) — using agents: runtimes, permission status, MCP, handoff
 - [docs/COMPETITIVE-SPEC.md](docs/COMPETITIVE-SPEC.md) — what Tervin lacks against each terminal, and what it should refuse to build
+- [docs/EXTENSIBILITY.md](docs/EXTENSIBILITY.md) — why there is no plugin API, what the tree already offers instead, and the bar a revisit has to clear
+- [docs/UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md) — why one box never guesses between a command and a prompt, and the form that ships
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — measured throughput for the hot paths
 - [docs/TESTING.md](docs/TESTING.md), [docs/MANUAL-TEST.md](docs/MANUAL-TEST.md) — what the tests prove and what they do not
+- [docs/HANDOFF.md](docs/HANDOFF.md) — what is true right now, and the things that cost hours to rediscover
 - [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md)

@@ -50,7 +50,7 @@ rename (double-click) that pins the title against further OSC updates.
 OSC 0.
 
 ### 01.4 — Tab reorder
-No drag handlers exist in the tab strip. Add drag-to-reorder plus `⌘⌥←/→` bindings.
+No drag handlers exist in the tab strip. Add drag-to-reorder plus `⌥⌘←/→` bindings.
 The tab strip renders on all four sides, so the drag axis follows `tabBarPosition`.
 
 *Exit:* reorder works on a top and a left strip; order survives session restore.

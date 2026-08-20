@@ -176,6 +176,26 @@ This is not a mocked suite, which is why it is worth running:
   the symmetry that makes stage 3 of `COMPETITIVE-SPEC.md` §3.8 more than plumbing: neither
   connection is the pane's owner, so nothing there decides which window would record the
   Block. Anything that makes one of them a reader turns it red, which is the point.
+- **A real tmux, on a socket nothing else can reach.** `session-manager/tests/tmux_control.rs`
+  speaks the control-mode protocol to the machine's own tmux over a private socket in a
+  temporary directory (`-S`), with `-f /dev/null` so nobody's `~/.tmux.conf` decides what a
+  test observes and `kill-server` on drop so no server outlives its test. The user's own
+  tmux server is never touched, which is the part worth stating rather than assuming: a
+  control-mode test that attached to the ambient server would be typing into the windows
+  somebody is working in. What the real binary buys is everything a parser cannot check
+  against itself — `%output`'s octal escapes decoded back into the bytes a real command
+  wrote, `send-keys -H` input demonstrably arriving at a real shell, a detach announced and
+  a reattach finding the same windows, a window killed behind the client's back arriving as
+  a notification, and
+  `attaching_to_a_session_that_does_not_exist_fails_with_tmuxs_own_sentence`, which is the
+  honesty rule at protocol level: the refusal a user reads is tmux's, not one Tervin
+  composed on its behalf. The shell inside is `sh` rather than the user's own, because the
+  assertions are about bytes and a configured zsh prompt writes escapes no assertion should
+  have to dodge. A machine without tmux returns early, so what is lost there is the evidence
+  and not the count. Above it, `tervin-app/tests/tmux_control_mode.rs` is the mapping onto
+  the workspace — a window becoming a tab, a pane becoming a split, each pane minted a
+  Tervin id and written through the ordinary `pty_write` door — and `COMPETITIVE-SPEC.md`
+  §3.4 states what stage one deliberately does not do.
 - **A real zellij, standing up a session per test.**
   `session-manager/tests/zellij.rs` runs every verb the command palette offers — new tab,
   new pane, rename tab, go to tab — against a real zellij 0.44.3, and checks each one by
@@ -246,9 +266,37 @@ This is not a mocked suite, which is why it is worth running:
   changed. The one-line form is then typed at a real zsh, fish and nushell prompt, because
   "it works when piped" and "it works when typed" are different claims — fish 4.8.1 rejects a
   here-document and leaves the whole script sitting on its command line, which is how the
-  first version of that line was found to be wrong. **No test opens an SSH connection.**
-  Everything on the far side is a local scratch directory, and the join between the two
-  halves is an unticked box in `MANUAL-TEST.md` §2.
+  first version of that line was found to be wrong. **This file opens no SSH connection**:
+  everything on the far side of it is a local scratch directory. The two that do are the
+  next entry, and what stays unticked in `MANUAL-TEST.md` §2 is the part neither of them
+  reaches — a host that is not this machine.
+- **A real `sshd`, stood up for one test and torn down with it.**
+  `session-manager/src/sshd_fixture.rs` runs OpenSSH's own daemon as the test's own user on
+  a loopback port nothing else is using, with host and user keys that exist for minutes and
+  everything it writes — keys, `authorized_keys`, both configs, the pid file and the log —
+  inside its own temporary directory. It is a cargo feature, `sshd-fixture`, rather than a
+  test module, so the crates that need a far side dev-depend on one daemon instead of each
+  growing an `sshd` of its own; a machine that cannot serve gets a stated reason and the
+  caller returns early. Two files ride it, and they are different claims.
+  `tervin-app/tests/blocks_over_ssh.rs` is the join nothing had ever watched: a real local
+  PTY, the argument list `session_manager::resolve` builds, `LC_TERVIN` crossing
+  `AcceptEnv`, a login zsh whose hook the real install script placed, and the prompt marks
+  coming back over the hop into a `BlockBuilder`. `session-manager/tests/real_ssh.rs` is the
+  forwarding half: a scratch TCP echo listener stands in for a service on the far side,
+  bytes go out through a forwarded port and come back, and killing the child — the same door
+  the app's stop control uses — is *shown* to close the port rather than assumed to. Its
+  second test is the one about the product rather than about `ssh`: the app spawns the
+  client with `forward_args` and **no forward flags at all**, so the forwards that come up
+  are exactly the ones the config declares and the panel listed. **The far side is this
+  machine wearing a different port**, which both files say of themselves. A genuinely
+  foreign host is unproven, and so are `RemoteForward` and `DynamicForward` — one needs a
+  listener on the far side asking back in and the other a client that speaks SOCKS, both
+  ssh's own machinery — so those stay boxes in `MANUAL-TEST.md` §2. `blocks_over_ssh.rs`
+  carries one consequence rather than hiding it: a loopback hop's true hostname is this
+  machine's own, which `remote_host` correctly folds into "local", so its scratch `.zshrc`
+  names the far side the way a foreign host's own `$HOST` would — which makes the host
+  assertion mean *the name the remote hook reported crossed the connection*, and impossible
+  to satisfy from anything local.
 - **bash is the one shell whose remote Blocks are unverified, and it is the commonest
   remote shell there is.** zsh, fish and nushell each assert that the submitted command
   line comes back; `a_remote_bash_loads_the_hook_only_when_the_ssh_marker_arrived` asserts
@@ -366,6 +414,56 @@ This is not a mocked suite, which is why it is worth running:
   hand, one claim stays out of reach: the system *accepting* a registration is not proof the
   chord is delivered, since a combination the window server keeps can be accepted and then
   swallowed. The interface says "registered with the system", never "working".
+- **A real Unix socket, driven the way another process drives it.**
+  `tervin-app/tests/external_control.rs` connects a real `UnixStream` to a socket a real
+  `CtlServer` is serving, over the same toggle path the Settings command runs. Nothing
+  speaks to the handler directly, because the surface another process reaches is not the
+  handler: it is the framing, the bound on a request, and the socket file itself. The panes
+  behind it are real too — `/bin/sh` on a real PTY, spawned through the same `Terminals` the
+  window uses and written through the same `pane_write` door — so "the command reached the
+  pane" is read back out of the pty as the shell's own output, and "the command was denied"
+  is the pty *never carrying its bytes*, which is the assertion a gate is worth anything
+  for. `the_ctl_socket_does_not_exist_until_the_setting_turns_it_on` is the one to read
+  first: off is an absent file, not a listener that answers no. The client half is the real
+  binary — the executable a user runs, with `HOME` pointed at the same temporary home the
+  server bound under so both compute one socket path — including the no-socket case, which
+  is asserted for the sentence that says how to enable it *and* the exit code a script
+  branches on. **What no test drives is `open-tab` into a window.** A webview is the one
+  thing this suite does not have, so what is held there is the verb's own containment
+  refusal and its audit rows, and its reply claims only that the request was handed on.
+- **Apple's own parsers, over the four files that have to agree.**
+  `tervin-app/tests/scripting_dictionary.rs` holds `Tervin.sdef`, `Info.plist`,
+  `tauri.conf.json` and `macos.rs`'s `scripting` module to one terminology, in both
+  directions: a verb declared with no handler, and a handler registered for no verb, each
+  fail by name. Both directions matter because either drift is a failure with no error
+  message anywhere — a verb that compiles in Script Editor and dies at runtime, or a
+  dictionary that silently is not in the bundle at all. The parsers are Apple's rather than
+  a second implementation of Apple's, for `url_scheme.rs`'s reason: the claim is about the
+  files macOS will read, and a second parser agreeing with a first one is not that claim.
+  `xmllint` against `/System/Library/DTDs/sdef.dtd` is the grammar Cocoa's terminology
+  loader enforces, and `plutil` is the plist parser the bundler's merge feeds. The deciding
+  half of `run workflow` runs against a real temporary project with real workflow files on
+  disk, because its refusals — no `.tervin/`, no such name, two files claiming one name —
+  are the honest form of the verb and each has words a script author acts on. **No `.app`
+  was built and no Apple event was ever delivered**: a test binary is not an application
+  bundle, so `NSAppleScriptEnabled` is declared nowhere `osascript` can see, and
+  `MANUAL-TEST.md` §9n is that half.
+- **The real shells loading the completions, and a real `man` rendering the page.**
+  `tervin-app/tests/man_and_completions.rs` holds `cli::SURFACE` — the single list of words
+  the binary answers before the app starts — against the three renderers that read it: the
+  usage text, `tervin(1)`, and the completion scripts. Every word the table declares is fed
+  through the real binary and must be recognised, and the dispatch sources are scanned for
+  word literals in the other direction, so a verb matched anywhere but against the table's
+  own constants is named by a failure rather than shipped undocumented. The completions are
+  loaded by the shells themselves, per the testing standard: a script zsh's own `compinit`
+  refuses is not a completion, whatever a string assertion says, and a contributor without
+  `fish` gets an early return rather than a red suite. The binary is run with `HOME` pointed
+  somewhere disposable, because the daemon verbs compute their socket from it — a probe
+  against the developer's real home would answer about whatever daemon they happen to be
+  running, and `stop` would be a test ending it. **A fabricated *first* word is the one
+  thing nothing here can drive**: `tervin quux` opens the workspace by design, that being
+  what a bare `tervin` means, and a test that opened a window headless would hang the suite.
+  The fabricated probes stop at the verb level, where a refusal is the contract.
 - **A real corpus, for the one number a benchmark cannot produce.** The last test in
   `tervin-app/tests/universal_search.rs` fans one query across four real stores: 3,000
   Blocks with real build output in a real on-disk SQLite database, 600 agent events, a
@@ -403,6 +501,20 @@ This is not a mocked suite, which is why it is worth running:
   **What none of them is, is somebody's actual machine**, and that is the whole of
   `MANUAL-TEST.md` §0b: a hash of a home directory the test built cannot contain the file
   of yours a wrong path would have written to.
+- **A real listener, whose accept queue is the witness that nothing connected.**
+  `tervin-app/tests/update_check.rs` answers the releases route from a hand-written
+  `TcpListener` speaking just enough HTTP/1.1, for the same reason the recorder in the entry
+  below is hand-written: the claims here are about the exact bytes on the wire and the exact
+  absence of any, and a server framework would stand between the assertion and both. The one
+  that matters most is the negative. `no_request_leaves_before_consent` counts
+  *connections* rather than requests — including ones that send nothing, which is what a
+  client that opened a socket and thought better of it would look like — and the gate it
+  proves sits inside `update::check`, before any HTTP client exists at all. Beside it: the
+  sentence names both versions and either the install route or the plain statement that the
+  route cannot be told, and a reply this build cannot read is reported as a **failed check**
+  rather than rounded up to "you are up to date", which is precisely the claim it cannot
+  support. The consent key is asserted against the literal the Settings toggle writes, since
+  a key the reader and the writer spell differently is an off switch that reads as on.
 - **A hand-written HTTP server, a real TCP listener, and a scan of every crate**, for the
   claim the product rests on. `tervin-app/tests/nothing_leaves_this_machine.rs` names
   twenty outbound *constructs* — `reqwest`, `TcpStream`, `UdpSocket`, a socket address
@@ -1704,7 +1816,8 @@ result looks right on screen is the half it cannot.*
       carries **that host** and that History filters to it. Then `docker run -it alpine sh`
       and check the pane says why Blocks are unavailable and names the command it saw.
       *Manual, and **not yet done by anyone**. Both halves are automated separately — see §2
-      — and nothing in this repository opens an SSH connection or starts a container.
+      — but nothing in this repository reaches a host that is not this machine, or starts a
+      container: the ssh half runs against a throwaway `sshd` on loopback.
       `MANUAL-TEST.md` §2 carries the full sequence, including the answers that have to be
       remembered and the uninstall that is shown rather than run.*
 - [x] **Then quit and relaunch.** The Blocks are still there. This is the one that proves
@@ -1789,7 +1902,7 @@ result looks right on screen is the half it cannot.*
       manual, and it takes a history longer than one run to judge.*
 - [x] ⌘R. Every command you have run. *(automated.)* One that failed last time is flagged —
       *manual: the suite runs commands that succeed.*
-- [x] ⌘⇧S, save `echo {{name}}`, use it. You are asked for `name` and shown the filled line.
+- [x] ⇧⌘S, save `echo {{name}}`, use it. You are asked for `name` and shown the filled line.
       *(automated: saved through the panel, filled in, and sent.)*
 - [ ] ⇧⌘H after pasting into a pane. The paste is offered back, and Enter fills the pane
       without running it. *Not in the desktop lane: `pastehistory.dom.test.tsx` drives it
@@ -1935,7 +2048,7 @@ with no SSH configuration in it, precisely so a developer's own hosts cannot cha
 run does. `session-manager` covers the config parsing and reachability against a real TCP
 listener and a real closed port.*
 
-- [ ] ⌘⇧O. Your `~/.ssh/config` hosts are listed.
+- [ ] ⇧⌘O. Your `~/.ssh/config` hosts are listed.
 - [ ] A host whose key is not in the agent shows **key not loaded**. Check with `ssh-add -l`.
 - [ ] Press *check* on a real host. It reports "N ms to connect", never "latency", because
       SSH does not report round-trip time.

@@ -40,7 +40,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
+import { DEFAULT_APPEARANCE, useWorkspace, type Pane, type ThreadView } from "../lib/store";
 import { ThreadPanel } from "./ThreadPanel";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { ContextInspector } from "./ContextInspector";
@@ -652,6 +652,163 @@ describe("what a finished command said about itself", () => {
   });
 });
 
+// Walked up from the working directory rather than taken from `import.meta.url`: this
+// file runs in jsdom, where the module url is the dev server's
+// `http://…/src/components/` and its pathname is not a path on disk. The walk is
+// because the suite is run from both the repository root and `ui/`, and a fixed number
+// of `..` is right for one of those and silently wrong for the other.
+const REPO = (() => {
+  let dir = process.cwd();
+  for (let up = 0; up < 6; up += 1) {
+    if (existsSync(join(dir, "docs", "INDICATION.md"))) return dir;
+    dir = dirname(dir);
+  }
+  throw new Error(`no repository root above ${process.cwd()}`);
+})();
+
+/**
+ * §7's ticker row and §8's refusal of a progress bar, which since spec 31 are one claim.
+ *
+ * No bar is drawn and none ever was, but the reason the document gave for that stopped
+ * being true: a program speaking OSC 9;4 states a percentage about itself, so "nothing
+ * Tervin runs can be asked how far through it is" is no longer the argument. What holds
+ * the line now is whose claim the number is — a figure with the program named beside it
+ * is the program's, and a filled track is Tervin's, drawn at Tervin's geometry and moving
+ * under Tervin's hand with nothing on it saying whose count it was.
+ *
+ * `app.progress.dom.test.tsx` covers the number, from the event to the tab and the row.
+ * Here is the half §8 asserts and that file does not: that no bar came with it.
+ */
+describe("a program that states its own progress", () => {
+  /** A pane mid-command whose program has stated `progress` over OSC 9;4. */
+  function running(progress: Pane["progress"]): void {
+    useWorkspace.setState({
+      panes: {
+        pane_ind: {
+          id: "pane_ind",
+          title: "Shell",
+          cwd: "/tmp/project",
+          threadId: null,
+          exited: false,
+          exitCode: null,
+          bell: false,
+          ...(progress ? { progress } : {}),
+        },
+      },
+      runningBlocks: {
+        blk_live: {
+          blockId: "blk_live",
+          paneId: "pane_ind",
+          command: "curl -O https://example.invalid/release.tar",
+          startedAt: Date.now(),
+        },
+      },
+    });
+  }
+
+  /**
+   * Everything about an element that could encode a proportion: the inline style this
+   * codebase sizes with, the classes a stylesheet could size from, the presentational
+   * width attribute, and what jsdom computes out of all of it. Text is deliberately not
+   * in here — the number is text, and text is the whole of the design.
+   */
+  function geometry(root: HTMLElement): string[] {
+    return [...root.querySelectorAll("*")].map((el) =>
+      [
+        el.tagName,
+        el.getAttribute("class") ?? "",
+        el.getAttribute("style") ?? "",
+        el.getAttribute("width") ?? "",
+        getComputedStyle(el).width,
+      ].join("|"),
+    );
+  }
+
+  /** Every non-test source file under `dir`, recursively. */
+  function sources(dir: string): string[] {
+    const found: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    )) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) found.push(...sources(path));
+      else if (/\.tsx?$/.test(entry.name) && !entry.name.includes(".test.")) found.push(path);
+    }
+    return found;
+  }
+
+  it("draws_the_percentage_the_program_stated_and_names_the_program_as_its_source", () => {
+    running({ state: "percent", percent: 42 });
+
+    const view = render(<BlocksPanel />);
+
+    expect(view.container.textContent).toContain("42%");
+    // The attribution is the whole defence of showing the figure at all. Unattributed,
+    // 42% on a row Tervin drew reads as Tervin's estimate of a command it is only
+    // watching, and Tervin has no estimate of it.
+    const attributed = [...view.container.querySelectorAll("[title]")]
+      .map((el) => el.getAttribute("title") ?? "")
+      .filter((title) => title.includes("42%"));
+    expect(attributed).toEqual(["The program reports 42% done, by its own count"]);
+  });
+
+  it("draws_no_track_beside_the_number", () => {
+    running({ state: "percent", percent: 93 });
+
+    const view = render(<BlocksPanel />);
+
+    // The two elements the platform provides are named as well as the role, so that "we
+    // did not write a div" is no defence: `<progress>` is a bar without one.
+    expect(view.container.querySelector('[role="progressbar"]')).toBeNull();
+    expect(view.container.querySelector("progress, meter")).toBeNull();
+    expect(view.container.querySelector("[aria-valuenow]")).toBeNull();
+  });
+
+  it("sizes_nothing_on_the_row_by_the_number_the_program_stated", () => {
+    // A track needs no role to be one — a div at 93% width is a bar to everyone looking
+    // at it — so the assertion is geometric. The same row at two figures has to lay out
+    // identically, which a fill of any kind fails and a string of text passes.
+    running({ state: "percent", percent: 7 });
+    const low = render(<BlocksPanel />).container;
+    const lowShape = geometry(low);
+    const lowText = low.textContent ?? "";
+    cleanup();
+
+    running({ state: "percent", percent: 93 });
+    const high = render(<BlocksPanel />).container;
+
+    expect(lowShape).toEqual(geometry(high));
+    // …while the number itself did move between the two, so a row that had stopped
+    // drawing progress at all cannot pass the comparison above by having nothing left
+    // to differ in.
+    expect(lowText).toContain("7%");
+    expect(high.textContent ?? "").toContain("93%");
+  });
+
+  it("no_component_anywhere_in_the_tree_renders_a_bar_element", () => {
+    // §8 says "anywhere", which is a claim about `ui/src` rather than about the one row
+    // the tests above render. The scan is for the element and not for the feature: a
+    // bar drawn for an agent turn, a background task or an updater download would be
+    // the same refusal broken, and none of those would touch a Block's row.
+    const bar = /role=["']progressbar|<progress[\s/>]|<meter[\s/>]|aria-valuenow/;
+    const offenders: string[] = [];
+    for (const file of sources(join(REPO, "ui", "src"))) {
+      readFileSync(file, "utf8")
+        .split("\n")
+        .forEach((line, i) => {
+          if (bar.test(line)) offenders.push(`${file.slice(REPO.length + 1)}:${i + 1}`);
+        });
+    }
+
+    expect(
+      offenders,
+      "docs/INDICATION.md §8 refuses a progress bar anywhere in the interface, and the " +
+        "argument it makes is about whose claim a number is — not about how the bar is " +
+        "built. Draw the figure with the producer named beside it instead.",
+    ).toEqual([]);
+  });
+});
+
 /**
  * §5 claims to list *every* disabled control, so the count is asserted rather than
  * written down.
@@ -668,19 +825,6 @@ describe("what a finished command said about itself", () => {
  * The grep is the document's own, from §1, run against the tree rather than paraphrased.
  */
 describe("the disabled-control inventory", () => {
-  // Walked up from the working directory rather than taken from `import.meta.url`: this
-  // file runs in jsdom, where the module url is the dev server's
-  // `http://…/src/components/` and its pathname is not a path on disk. The walk is
-  // because the suite is run from both the repository root and `ui/`, and a fixed number
-  // of `..` is right for one of those and silently wrong for the other.
-  const REPO = (() => {
-    let dir = process.cwd();
-    for (let up = 0; up < 6; up += 1) {
-      if (existsSync(join(dir, "docs", "INDICATION.md"))) return dir;
-      dir = dirname(dir);
-    }
-    throw new Error(`no repository root above ${process.cwd()}`);
-  })();
   const COMPONENTS = join(REPO, "ui", "src", "components");
   const INDICATION = join(REPO, "docs", "INDICATION.md");
 

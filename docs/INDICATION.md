@@ -398,7 +398,7 @@ sweep — the delay each of those introduces is an IPC round trip, and none of t
 | `CommandHistory` — 90 ms, `DirectoryJump` — 90 ms | as above; both reset the selection on a new result set, so a highlighted row never silently becomes a different one | present |
 | `HistorySurface` — 140 ms, `PromptHistory` — 140 ms, `UniversalSearch` — 140 ms | query debounce. `UniversalSearch` sets `searching` before the timer and draws it | present |
 | `Triggers` — pattern check debounce | the field shows the engine's answer, and distinguishes "the pattern did not compile" from "Tervin could not put it to the engine" | present |
-| `AgentDeck`, `BlocksPanel` — elapsed-time tickers | a running task or Block has no progress to report, so what ticks is how long it has been going. Deliberately not a bar or a spinner: neither producer can be asked how far through it is, and both would claim otherwise | present |
+| `AgentDeck`, `BlocksPanel` — elapsed-time tickers | what ticks is how long it has been going, because neither ticker's producer can be asked how far through it is. A Block's row is the one place a number appears beside the ticker, and it is not the ticker's: a program speaking OSC 9;4 states its own percentage, and `BlocksPanel` draws it as `42%` with the program named in the title. Still not a bar and still not a spinner — §8 | present |
 | `TerminalPane` — bell pulse | restarted rather than stacked | present |
 | `TerminalPane` — stored-command prompt wait | on expiry the command is *reported* rather than typed, naming the pane and the command, because a shell that has not reported a prompt is one Tervin cannot tell a `$` from a `Password:` in | present |
 | `TerminalPane` — scroll-distance frame | coalesces a per-frame value out of React | present |
@@ -425,8 +425,28 @@ so the next sweep does not "fix" them.
   would claim Tervin models everything that runtime can send. It knows only that it
   classified everything that runtime *has* sent.
 - **No progress bar, anywhere.** Not for a background task, not for a Block, not for an
-  agent turn. Nothing Tervin runs can be asked how far through it is, and a bar is a
-  claim that it can. Elapsed time is what is true, and it is what is drawn.
+  agent turn. The refusal has not moved since this list was written; the argument for it
+  has, and the argument is the part that has to survive a reader who objects to it. What
+  it used to say is that nothing Tervin runs can be asked how far through it is — which
+  remains true, since none of these has anything to ask — but that was only ever shorthand
+  for *no number exists*, and one does. Spec 31 taught the scanner OSC 9;4: a program
+  states a percentage about itself unprompted, the pane holds it through `setPaneProgress`
+  for as long as it stands, and the running Block row draws it — as the number, `42%`,
+  titled "The program reports 42% done, by its own count".
+  What the refusal rests on now is whose claim the number is, rather than whether one
+  exists. Attributed, it is the program's: a figure with the program named beside it
+  reads as something somebody else said, so a `curl` that reaches 99% and stalls for four
+  minutes is `curl` being wrong. A filled track is Tervin's — drawn at Tervin's geometry,
+  moving under Tervin's hand, with nothing anywhere on it saying whose count it was — and
+  the same stall becomes the interface being wrong about a command it is only watching.
+  The two mechanisms stay distinguishable on purpose, because only one of them has a
+  percentage at all. `TaskProgress` carries `done` and a `unit` and deliberately no
+  `total`: CLAUDE.md states that as an invariant, `docs.claudemd.test.ts` fails if the
+  struct grows one, and `progress_is_a_count_that_no_bar_can_be_drawn_from` holds it on
+  the wire format the interface reads. That is a count with no denominator, and no bar can
+  be drawn from it in any voice. OSC 9;4 is a percentage somebody else stated, and a bar
+  drawn from it would be a true number in the wrong one. Elapsed time is the thing Tervin
+  itself knows, and it is still what ticks.
 
 ## Further reading
 
@@ -446,3 +466,15 @@ so the next sweep does not "fix" them.
   evidence is back in `indication.dom.test.tsx` —
   `a_block_whose_output_carried_warnings_says_so_rather_than_looking_clean`, with
   `a_block_with_a_single_warning_does_not_say_1_warnings` beside it for the copy.
+  33.2 changed no row's verdict. It rewrote the *reason* under §7's ticker row and under
+  §8's refusal of a progress bar, both of which had outlived the argument they were made
+  with, and a reason is a claim like any other — so it has evidence here too:
+  `draws_the_percentage_the_program_stated_and_names_the_program_as_its_source` for the
+  number and its attribution, `draws_no_track_beside_the_number` and
+  `sizes_nothing_on_the_row_by_the_number_the_program_stated` for the half §8 asserts, the
+  second by rendering the same row at 7% and at 93% and requiring every element to lay
+  out identically — a track needs no role to be one. The word "anywhere" is a claim about
+  `ui/src` rather than about one row, and
+  `no_component_anywhere_in_the_tree_renders_a_bar_element` is what holds it.
+  Where the number's own behaviour is covered, from the event through the tab to the row,
+  is `ui/src/app.progress.dom.test.tsx`.

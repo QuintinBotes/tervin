@@ -27,7 +27,7 @@
  * ## What `## Unreleased` is held to
  *
  * A list of headings asserted against itself proves only that somebody edited two files,
- * so nothing here pins the *wording* of an entry. What is held is the three ways this
+ * so nothing here pins the *wording* of an entry. What is held is the four ways this
  * section can be wrong rather than merely unfinished:
  *
  * - **It is grouped by what a reader would look for, never by spec number.** The numbering
@@ -49,13 +49,24 @@
  *   [`unsupportedCapabilities`]. Both read the level from the source rather than trusting
  *   it, so the day one is genuinely earned they stop enforcing a sentence that has become
  *   false.
+ * - **A "not built" answer stops being accepted the moment the code is in the tree.** The
+ *   rule above accepts two kinds of answer, and only one of them is checked: a `RegExp` is
+ *   held to the document, and a prose string is held to nothing, because there is no
+ *   property of a sentence that says whether it is still true. So a specification recorded
+ *   as unbuilt stayed recorded that way through its own commit, four times — the explorer,
+ *   the update check, tmux control mode and the control socket all landed while this table
+ *   still said they had not, with every guard green. `spec-evidence.ts` is the missing
+ *   half: it names, per specification, the file whose presence means the code arrived, so
+ *   the placeholder becomes a claim about the tree instead of a sentence about somebody's
+ *   intention.
  *
  * It lives under `ui/` because that is vitest's root, not because it is about the UI.
  */
 
 import { describe, expect, it } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { SPEC_EVIDENCE, type SpecProof } from "./spec-evidence";
 
 const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
 const CHANGELOG = readFileSync(join(REPO, "CHANGELOG.md"), "utf8");
@@ -123,25 +134,14 @@ const SPECS_IN_THE_CHANGELOG: Record<string, RegExp | string> = {
   "25-install-routes.md": /### `npx tervin` is not published/,
   "27-local-runtimes.md": /### A model endpoint survives a relaunch/,
   "28-thread-truth.md": /### The Thread panel shows what the stream actually carries/,
-  "29-explorer-and-notifications.md":
-    "written down on 2026-08-18 and not built. An entry for it would announce a file " +
-    "explorer nobody can open and notification rows that still say Partly, which is " +
-    "the one thing Unreleased must never do — it is read as the list of what is coming " +
-    "in the next build, not of what somebody has planned.",
-  // The three below are the competitive review's gap-closing programme, written
-  // 2026-08-19 and not yet run. Same rule as 29 before it was built: Unreleased is
-  // read as what the next build holds, and announcing an updater, tmux control mode
-  // or a control surface nobody can invoke would be exactly the fake parity the
-  // review exists to prevent. Their entries arrive with their commits.
-  "30-reach.md":
-    "written from the review's gaps 1, 2 and 15 and not yet built; announces nothing " +
-    "until code lands.",
-  "31-power-terminal.md":
-    "written from the review's gaps 3, 9, 13 and 15 and not yet built; announces " +
-    "nothing until code lands.",
-  "32-automation.md":
-    "written from the review's gaps 4, 6, 7, 8, 10, 11, 12 and not yet built; " +
-    "announces nothing until code lands.",
+  // These four are why the rule below this table exists. All four sat here as prose
+  // saying they were written down and not built — "a file explorer nobody can open",
+  // "announces nothing until code lands" — for the whole time their code was in the
+  // tree, and no assertion could ever have said so.
+  "29-explorer-and-notifications.md": /### A file explorer column, opened by a chord/,
+  "30-reach.md": /### Tervin can check whether a newer version exists/,
+  "31-power-terminal.md": /### tmux control mode, a program's own progress number/,
+  "32-automation.md": /### Tervin can be driven from outside itself/,
   "35-zellij.md": /### zellij sessions take four actions/,
   "33-docs-sweep.md":
     "a documentation pass over the gap programme; corrects entries rather than adding " +
@@ -211,6 +211,19 @@ const RUNTIMES: [string, string, RegExp][] = [
   ["ACP", "crates/agent-runtime/src/acp/mod.rs", /\bACP\b/],
   ["a local model", "crates/agent-runtime/src/local/mod.rs", /local model/i],
 ];
+
+/**
+ * Whether the file that proves a specification landed is here, and still proves it.
+ *
+ * `holds` is what separates a file that arrived with the work from one that was already
+ * there under a different name — `tmux_control.rs` would still exist with control mode
+ * ripped out of it, and existence alone would go on answering yes.
+ */
+function inTheTree(evidence: SpecProof): boolean {
+  const path = join(REPO, evidence.proof);
+  if (!existsSync(path)) return false;
+  return evidence.holds ? evidence.holds.test(readFileSync(path, "utf8")) : true;
+}
 
 /** Every `- ` bullet in the file, flattened, since a claim wraps across lines. */
 const BULLETS = CHANGELOG.split(/\n(?=[-*] )/).map((b) => b.replace(/\s+/g, " "));
@@ -337,6 +350,79 @@ describe("the changelog files work under the release that shipped it", () => {
         `reader takes as the list of what they do not have yet, so work missing from it ` +
         `is work they will not know arrived.`,
     ).toEqual([]);
+  });
+
+  it("no_spec_stays_recorded_as_unbuilt_once_the_file_that_proves_it_is_in_the_tree", () => {
+    // The recurrence this closes: a prose answer in the table above is accepted
+    // unconditionally, so building the thing it says was not built changes nothing here.
+    // 29, 30, 31 and 32 each shipped against a placeholder still describing them as
+    // planned, and the guard was green for all four.
+    const recordedAsUnbuilt = Object.entries(SPECS_IN_THE_CHANGELOG).filter(
+      ([, entry]) => typeof entry === "string",
+    );
+
+    const unanswered = recordedAsUnbuilt
+      .filter(([spec]) => !(spec in SPEC_EVIDENCE))
+      .map(([spec]) => spec);
+
+    expect(
+      unanswered,
+      `A specification is recorded above as owing Unreleased no entry, and ` +
+        `ui/src/lib/spec-evidence.ts does not say what in the tree would contradict that. ` +
+        `Name the file whose presence means the code landed — the anchor may be a ` +
+        `prediction, and a prediction is the point, because it is what reddens this on the ` +
+        `commit that builds it — or write down why no file can settle it, which is the ` +
+        `honest answer for a documentation pass and a security re-audit.`,
+    ).toEqual([]);
+
+    const contradicted = recordedAsUnbuilt
+      .map(([spec]) => [spec, SPEC_EVIDENCE[spec]!] as const)
+      .filter((pair): pair is readonly [string, SpecProof] => typeof pair[1] !== "string")
+      .filter(([, evidence]) => inTheTree(evidence))
+      .map(([spec, evidence]) => `${spec} — ${evidence.proof} is here: ${evidence.built}`);
+
+    expect(
+      contradicted,
+      `A specification is recorded above as needing no entry, and the file that proves it ` +
+        `landed is in the tree:\n\n  ${contradicted.join("\n  ")}\n\n` +
+        `Unreleased is read as the list of what the next build holds. Write the entry for ` +
+        `what arrived, grouped by what a reader would look for, and replace the sentence ` +
+        `above with the heading it has to carry.`,
+    ).toEqual([]);
+  });
+
+  it("the_anchors_behind_that_rule_are_all_still_in_the_tree", () => {
+    // Without this the rule turns itself off in silence: a renamed proof reads as a
+    // specification that never landed, which is exactly the answer a stale placeholder
+    // wants. Held only for the specifications this file already records as built — for one
+    // still recorded as unbuilt the anchor is a prediction, and an absent file is the state
+    // the rule exists to watch rather than a defect. That case is unguarded and says so:
+    // a prediction renamed before its code lands stays quiet, and nothing here can see it.
+    for (const [spec, evidence] of Object.entries(SPEC_EVIDENCE)) {
+      expect(
+        existsSync(join(REPO, "docs", "v1", "specs", spec)),
+        `spec-evidence.ts keys on ${spec}, which is not in docs/v1/specs — an anchor for a ` +
+          `specification nobody can open holds nothing.`,
+      ).toBe(true);
+
+      if (typeof evidence === "string") continue;
+      if (!(SPECS_IN_THE_CHANGELOG[spec] instanceof RegExp)) continue;
+
+      expect(
+        existsSync(join(REPO, evidence.proof)),
+        `${evidence.proof} is gone, and it is what says ${spec} landed: ${evidence.built}. ` +
+          `Either the work was removed — in which case the entry above goes too — or the ` +
+          `file moved and the anchor has to follow it.`,
+      ).toBe(true);
+
+      if (evidence.holds) {
+        expect(
+          source(evidence.proof),
+          `${evidence.proof} no longer matches ${evidence.holds.source}, so it has stopped ` +
+            `being evidence that ${spec} landed: ${evidence.built}.`,
+        ).toMatch(evidence.holds);
+      }
+    }
   });
 
   it("no_entry_claims_a_capability_the_model_reports_as_unsupported", () => {

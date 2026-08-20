@@ -21,9 +21,10 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_BINDINGS, formatChord } from "./keymap";
+import { boundChords, chordsPrinted } from "./doc-chords";
+import { NOT_YET_RUN, SPEC_EVIDENCE, type SpecProof } from "./spec-evidence";
 
 const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
 
@@ -41,6 +42,21 @@ const README = readFileSync(join(REPO, "README.md"), "utf8");
 const FLAT = README.replace(/\n>?[ \t]*/g, " ");
 const APP = readFileSync(join(REPO, "ui", "src", "App.tsx"), "utf8");
 const TRIGGER = readFileSync(join(REPO, "crates", "block-engine", "src", "trigger.rs"), "utf8");
+
+/**
+ * Whether the file that proves a specification landed is here, and still proves it.
+ *
+ * The same reading `docs.changelog.test.ts` does, out of the same table, because the
+ * two guards have the same hole: a prose answer below is accepted unconditionally, so
+ * a specification recorded as unbuilt stays accepted for as long as the sentence sits
+ * there — including every day after its code arrives. `holds` is what separates a file
+ * that came with the work from one that was already there under a different name.
+ */
+function inTheTree(evidence: SpecProof): boolean {
+  const path = join(REPO, evidence.proof);
+  if (!existsSync(path)) return false;
+  return evidence.holds ? evidence.holds.test(readFileSync(path, "utf8")) : true;
+}
 
 /** One `## ` section's text, from its heading to the next heading at that level. */
 function section(heading: string): string {
@@ -99,6 +115,27 @@ const ACCOUNTED_FOR: Record<string, RegExp> = {
 const COUNT_WORDS = ["Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 
 /**
+ * A specification whose work is in the tree, and which the README deliberately carries
+ * no line for.
+ *
+ * The third answer, and it exists because the second one turned out to be two. A plain
+ * string below is a claim the tree can contradict — "not built" stops being true on the
+ * commit that builds it, which is the whole point of the rule that reads
+ * `spec-evidence.ts`. But "built, and described somewhere that is not a product tour"
+ * is a claim the tree cannot contradict at all: the end-to-end harness *is* here, and
+ * `docs/TESTING.md` is still where it belongs. Holding those two shapes to one rule
+ * would have forced a sentence into `spec-evidence.ts` saying no file settles whether
+ * the harness landed, which is false, in the one table built to stop false answers.
+ */
+interface DescribedElsewhere {
+  /** Why the README is not where a reader is told about it. */
+  elsewhere: string;
+}
+
+/** A specification that landed and belongs in another document, with the reason. */
+const elsewhere = (reason: string): DescribedElsewhere => ({ elsewhere: reason });
+
+/**
  * How the README accounts for each specification in `docs/v1/specs/`.
  *
  * A `RegExp` is a claim the README has to carry; a string is a reason it deliberately
@@ -115,8 +152,16 @@ const COUNT_WORDS = ["Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
  *
  * The keys are asserted against the directory, so a twenty-seventh specification fails
  * here before anyone has to notice the README never learned about it.
+ *
+ * A `RegExp` may also be a **list** of them, for a specification that landed in halves a
+ * reader would look for in different places. `30-reach.md` is why: its one pattern was
+ * written when only its Homebrew slice had run, and it went on passing while the update
+ * check, the man page and the one-command publish landed behind it — a claim that is true
+ * and has stopped being the whole claim. Nothing can see that from the pattern itself, so
+ * the halves are listed and each is held separately. `DescribedElsewhere` above is the
+ * fourth shape and the one case where no claim is owed at all.
  */
-const SPECS_IN_THE_README: Record<string, RegExp | string> = {
+const SPECS_IN_THE_README: Record<string, RegExp | RegExp[] | string | DescribedElsewhere> = {
   "00-hardening-audit.md": /Every outbound call in the Rust crates is enumerated/,
   "01-terminal-hygiene.md": /⇧⌘W closes a tab/,
   "02-keybindings.md": /⌘\/ is the reference sheet/,
@@ -148,9 +193,10 @@ const SPECS_IN_THE_README: Record<string, RegExp | string> = {
   "22-token-baseline.md":
     "a repair of the design tokens the interface was already drawn from. Nothing a " +
     "reader can see changed, and docs/DESIGN.md is where the scales are written down.",
-  "23-e2e-verification.md":
+  "23-e2e-verification.md": elsewhere(
     "the end-to-end harness and the visual baselines. They are how this repository " +
-    "checks itself, which belongs in docs/TESTING.md and not in a product tour.",
+      "checks itself, which belongs in docs/TESTING.md and not in a product tour.",
+  ),
   "24-docs-describe-what-exists.md":
     "this pass over the README itself. A specification whose output is the document " +
     "cannot also be an entry in it.",
@@ -164,23 +210,37 @@ const SPECS_IN_THE_README: Record<string, RegExp | string> = {
   // Code — a fact about an adapter, written where a reader would go looking for it in
   // docs/AGENTS.md rather than in a product tour. The capability's own note is the place
   // the condition is stated, and it states it in the interface.
-  "28-thread-truth.md":
+  "28-thread-truth.md": elsewhere(
     "the Thread panel telling the truth about plans, a prepared handoff and reasoning. " +
-    "The README's Threads paragraph already names a plan as part of the event stream " +
-    "and stays correct; the route and its conditions are docs/AGENTS.md's to describe.",
+      "The README's Threads paragraph already names a plan as part of the event stream " +
+      "and stays correct; the route and its conditions are docs/AGENTS.md's to describe.",
+  ),
+  // The pattern is the judgement rather than the chord: the explorer is a column inside
+  // the terminal canvas and not a sixth zone, so "five zones and no sixth" two paragraphs
+  // above stays true and has to keep being read as deliberate. A chord regex would go on
+  // passing after that clause was trimmed, and the count would drift.
   "29-explorer-and-notifications.md":
-    "written down on 2026-08-18 and not built. A README line for it would describe a " +
-    "file explorer nobody can open, which is the fake feature parity this file's own " +
-    "promise refuses.",
-  // Slice 30.2 only: the README's status notice and Homebrew section record the
-  // 2026-08-19 run of the formula route and what it found. The rest of the spec — the
-  // update check, the man page and completions, the one-command publish — has not
-  // landed, and each gets its line when it does.
-  "30-reach.md": /run as a route on 2026-08-19/,
-  "31-power-terminal.md":
-    "written down on 2026-08-19 and not built. A README line for it would describe a " +
-    "tmux control mode nobody can attach, which is the fake feature parity this " +
-    "file's own promise refuses.",
+    /rather than a sixth zone, which is why the count above is still five/,
+  // Two halves, because this specification landed in slices months of reading apart and
+  // a reader looks for them in different places. The first pattern was here alone while
+  // the second half was built, which is the defect the list shape exists for: a claim
+  // that is true and has stopped being the whole claim fails nothing. The first is the
+  // status notice and the Homebrew section recording the 2026-08-19 formula run; the
+  // second is the update check, which is a feature rather than the privacy disclosure it
+  // had been reduced to inside `## The one promise`.
+  "30-reach.md": [/run as a route on 2026-08-19/, /### Checking for a newer version/],
+  // Four halves, in the four places a reader would look for them: control mode has a
+  // section, the program's own progress number sits with the scrollback, the keybinding
+  // depth with the keybindings, and the appearance work with the themes. The `Partial`
+  // pattern is the load-bearing one — the section is worth nothing if it stops saying
+  // which half is missing, which is the honesty rule aimed at a feature that half exists.
+  "31-power-terminal.md": [
+    /## Attaching to a `tmux -CC` session/,
+    /the capability is \*\*`Partial`\*\*, and it says which half in its own words/,
+    /A program that states its own progress has that number shown, as a number/,
+    /A binding's keys can be \*\*two chords rather than one\*\*/,
+    /A `\.terminal` file imports, and a palette can come from an image/,
+  ],
   // Built, so the README owes a section — and the pattern is the sentence that section
   // exists to carry rather than its heading. What a reader most needs from the zellij
   // paragraphs is not the list of verbs, which the palette shows them anyway: it is that
@@ -188,14 +248,27 @@ const SPECS_IN_THE_README: Record<string, RegExp | string> = {
   // "so when will you build it?" has an answer. A heading regex would have gone on
   // passing after that clause was trimmed out.
   "35-zellij.md": /until zellij ships one/,
-  "32-automation.md":
-    "written down on 2026-08-19 and not built. A README line for it would describe an " +
-    "external control surface nobody can call, which is the fake feature parity this " +
-    "file's own promise refuses.",
+  // The gate clause rather than the heading, because it is what the specification's own
+  // exit criterion asked the README to state: every terminal with a scripting interface
+  // has verbs, and the thing worth saying about this one is that a line arriving from
+  // outside is judged and attributed before it runs. The composer's route and the
+  // loopback sshd are the same specification's other halves, in their own places.
+  "32-automation.md": [
+    /\*\*`tervin ctl` is a socket beside the daemon's, and it is off until you turn it on\.\*\*/,
+    /The gate is what this surface is for, rather than an apology for it/,
+    /AppleScript gets a dictionary, and it has no `do script`/,
+    /## One input box, and you hold the switch/,
+    /The join is proven on loopback, and no further/,
+  ],
+  // The pass that produced this table's own corrections, and the entry it had while doing
+  // so read "written down on 2026-08-19 and not run" — false in the changeset that is its
+  // output, and disagreeing with `docs.changelog.test.ts`'s answer for the same
+  // specification. The sweep is what earns sentences and it writes them into the files it
+  // corrects, so a README line about it would be a documentation pass describing itself.
   "33-docs-sweep.md":
-    "written down on 2026-08-19 and not run. A README line for it would claim a " +
-    "documentation pass that has not happened; the sweep is what earns sentences, and " +
-    "it writes them into the files it corrects, not a row about itself.",
+    "a pass over the documentation for claims that are false, the same rule as " +
+    "12-docs-truth. Its output is the sentences it fixed in the documents it touched and " +
+    "the guards written beside them, none of which is a thing a product tour describes.",
   "34-security-review.md":
     "written down on 2026-08-19 and not run. A README line for it would claim a review " +
     "nobody has performed — certainty the copy rules refuse to imply — and SECURITY.md " +
@@ -208,17 +281,16 @@ describe("what the README says about the product", () => {
     // so it prints the Apple spelling. `formatChord` answers for the platform it is
     // asked on and node is not one, hence the stub: this compares the README against
     // the product's own formatter rather than against a second copy of its rules.
+    //
+    // The scan itself moved to `doc-chords.ts` when `docs.chords.test.ts` began holding
+    // every other document to the same two questions. This one stays because the README
+    // is a different claim from theirs — it is the file a stranger reads first, and a
+    // dead chord in it is worth its own failure with its own sentence — but the shape
+    // that finds a chord, and the answer for what the product prints, are read from
+    // there rather than kept a second time here.
     vi.stubGlobal("navigator", { platform: "MacIntel" });
-    const bound = new Set(DEFAULT_BINDINGS.map((binding) => formatChord(binding.keys)));
-
-    // The named keys are alternatives rather than an afterthought: `[A-Za-z0-9/]` alone
-    // reads ⇧⌘Space as ⇧⌘S, which is a different and really-bound chord, so a wrong
-    // spelling of the vi-mode chord would have passed on the strength of Saved commands.
-    // The arrows are here for the same reason — ⌥⌘← and ⌘⌥← are one glyph swap apart and
-    // only one of them is what `formatChord` prints.
-    const printed = [
-      ...new Set(README.match(/[⌃⌥⇧⌘]+(?:Space|Esc|↵|⇥|⌫|⌦|[A-Za-z0-9/←→↑↓])/gu) ?? []),
-    ];
+    const bound = boundChords();
+    const printed = [...new Set(chordsPrinted(README).map((found) => found.chord))];
     expect(printed.length, "the scan found no chords in the README at all").toBeGreaterThan(5);
 
     expect(
@@ -282,9 +354,13 @@ describe("what the README says about the product", () => {
         `how the six that shipped without a line in the README got there.`,
     ).toEqual(specs);
 
-    const missing = Object.entries(SPECS_IN_THE_README)
-      .filter(([, claim]) => claim instanceof RegExp && !claim.test(FLAT))
-      .map(([spec]) => spec);
+    const missing = Object.entries(SPECS_IN_THE_README).flatMap(([spec, claim]) =>
+      (claim instanceof RegExp ? [claim] : Array.isArray(claim) ? claim : [])
+        .filter((pattern) => !pattern.test(FLAT))
+        // The pattern travels with the name because a specification recorded as two
+        // halves fails as one of them, and which one is the whole of the answer.
+        .map((pattern) => `${spec} — /${pattern.source}/`),
+    );
 
     expect(
       missing,
@@ -293,6 +369,154 @@ describe("what the README says about the product", () => {
         `which case fix the pattern — or the README is describing a product that is ` +
         `missing the half this spec built.`,
     ).toEqual([]);
+  });
+
+  it("no_spec_stays_recorded_as_unbuilt_once_the_file_that_proves_it_is_in_the_tree", () => {
+    // The recurrence, aimed at the README rather than at the changelog. A prose answer
+    // in the table above is accepted unconditionally — there is no property of a
+    // sentence that says whether it is still true — so building the thing it says was
+    // not built changes nothing here. Three specifications shipped against a placeholder
+    // still calling them unwritten: a file explorer nobody can open, a tmux control mode
+    // nobody can attach, an external control surface nobody can call. All three were in
+    // the tree, with a chord, a socket and a manual-test section each, and this file was
+    // green for every day of it.
+    //
+    // Plain strings only. `elsewhere` says the work is here and the README is not where
+    // it is described, which no file in the tree can argue with.
+    const recordedAsUnbuilt = Object.entries(SPECS_IN_THE_README).filter(
+      ([, claim]) => typeof claim === "string",
+    );
+
+    const unanswered = recordedAsUnbuilt
+      .filter(([spec]) => !(spec in SPEC_EVIDENCE))
+      .map(([spec]) => spec);
+
+    expect(
+      unanswered,
+      `A specification is recorded above as owing the README nothing, and ` +
+        `ui/src/lib/spec-evidence.ts does not say what in the tree would contradict ` +
+        `that. Name the file whose presence means the code landed — a prediction is the ` +
+        `useful case, because it is what reddens this on the commit that builds it — or ` +
+        `write down why no file can settle it, which is the honest answer for a ` +
+        `documentation pass and a security re-audit.`,
+    ).toEqual([]);
+
+    // The hatch this shape would otherwise open. Anyone reddened by the rule below can
+    // turn it off by wrapping the same sentence in `elsewhere()`, so the wrapper has to
+    // cost something a stale placeholder cannot pay: naming the document that describes
+    // the work instead. "Written down and not built" names none and fails here; a real
+    // referral names a file, and the file has to be in the tree.
+    const unreferred = Object.entries(SPECS_IN_THE_README)
+      .filter(
+        (pair): pair is [string, DescribedElsewhere] =>
+          typeof pair[1] === "object" && pair[1] !== null && "elsewhere" in pair[1],
+      )
+      .filter(([, claim]) => {
+        const named = [...claim.elsewhere.matchAll(/\b((?:docs\/)?[A-Z][A-Z0-9-]*\.md)\b/g)];
+        return !named.some(([, path]) => existsSync(join(REPO, path!)));
+      })
+      .map(([spec]) => spec);
+
+    expect(
+      unreferred,
+      `A specification is answered with \`elsewhere\` and the reason names no document ` +
+        `in this repository. That answer means the work landed and is described ` +
+        `somewhere a product tour is not — so say where, because without a file to ` +
+        `point at it is indistinguishable from the placeholder the rule below exists ` +
+        `to catch, wearing a different wrapper.`,
+    ).toEqual([]);
+
+    const contradicted = recordedAsUnbuilt
+      .map(([spec]) => [spec, SPEC_EVIDENCE[spec]!] as const)
+      .filter((pair): pair is readonly [string, SpecProof] => typeof pair[1] !== "string")
+      .filter(([, evidence]) => inTheTree(evidence))
+      .map(([spec, evidence]) => `${spec} — ${evidence.proof} is here: ${evidence.built}`);
+
+    expect(
+      contradicted,
+      `A specification is recorded above as owing the README no line, and the file that ` +
+        `proves it landed is in the tree:\n\n  ${contradicted.join("\n  ")}\n\n` +
+        `The README is the file a stranger reads first, so a feature missing from it is ` +
+        `a feature they will not find. Write the section, then replace the sentence ` +
+        `above with a phrase only that section would contain.`,
+    ).toEqual([]);
+  });
+
+  it("says_no_specification_is_unrun_except_the_ones_the_tree_agrees_are", () => {
+    // The half the rule above cannot reach. A prose answer is accepted unconditionally,
+    // which is right for "it ran and owes no section" and wrong for "nobody has run it" —
+    // the second is a claim about the world, and it is the one that goes stale. It did:
+    // `33-docs-sweep.md` was recorded here as "written down on 2026-08-19 and not run" in
+    // the changeset that is its output, while the changelog's table beside it already
+    // described the pass as having corrected entries. Two prose answers, contradicting
+    // each other, neither falsifiable.
+    //
+    // So a sentence of that shape now has to name a specification in `NOT_YET_RUN`, which
+    // sits beside the anchors and is asked about the tree below.
+    const UNRUN = /\bnot (?:run|built)\b|\bhas not (?:happened|run)\b|\bnobody has (?:run|performed)\b/i;
+    const claiming = Object.entries(SPECS_IN_THE_README)
+      .filter(([, claim]) => typeof claim === "string" && UNRUN.test(claim))
+      .map(([spec]) => spec)
+      .sort();
+    const listed = [...NOT_YET_RUN].filter((spec) => spec in SPECS_IN_THE_README).sort();
+
+    expect(
+      claiming,
+      `The README table says a specification has not run, and \`NOT_YET_RUN\` in ` +
+        `ui/src/lib/spec-evidence.ts does not name it — or names one this table has ` +
+        `stopped saying that about. The sentence and the list are the same claim, and a ` +
+        `claim kept in two places is a claim that can disagree with itself, which is ` +
+        `what happened to 33-docs-sweep.md.`,
+    ).toEqual(listed);
+
+    const disproved = listed
+      .map((spec) => [spec, SPEC_EVIDENCE[spec]] as const)
+      .filter((pair): pair is readonly [string, SpecProof] => typeof pair[1] === "object")
+      .filter(([, evidence]) => inTheTree(evidence))
+      .map(([spec, evidence]) => `${spec} — ${evidence.proof} is here: ${evidence.built}`);
+
+    expect(
+      disproved,
+      `A specification is recorded as never having run and the file that would prove it ` +
+        `ran is in the tree:\n\n  ${disproved.join("\n  ")}\n\nThat is the placeholder ` +
+        `this pair of lists exists to end. Say what it produced, and where a reader is ` +
+        `told about it.`,
+    ).toEqual([]);
+  });
+
+  it("the_anchors_behind_that_rule_are_all_still_in_the_tree", () => {
+    // Without this the rule turns itself off in silence: a renamed proof reads as a
+    // specification that never landed, which is the answer a stale placeholder wants.
+    // Held only where the README already carries the claim — for one still recorded as
+    // unbuilt the anchor is a prediction, and an absent file is the state the rule
+    // watches for rather than a defect. That case is unguarded and says so here: a
+    // prediction renamed before its code lands stays quiet, and nothing can see it.
+    for (const [spec, evidence] of Object.entries(SPEC_EVIDENCE)) {
+      expect(
+        existsSync(join(REPO, "docs", "v1", "specs", spec)),
+        `spec-evidence.ts keys on ${spec}, which is not in docs/v1/specs — an anchor ` +
+          `for a specification nobody can open holds nothing.`,
+      ).toBe(true);
+
+      if (typeof evidence === "string") continue;
+      const claim = SPECS_IN_THE_README[spec];
+      if (!(claim instanceof RegExp) && !Array.isArray(claim)) continue;
+
+      expect(
+        existsSync(join(REPO, evidence.proof)),
+        `${evidence.proof} is gone, and it is what says ${spec} landed: ` +
+          `${evidence.built}. Either the work was removed — in which case the README's ` +
+          `section for it goes too — or the file moved and the anchor has to follow it.`,
+      ).toBe(true);
+
+      if (evidence.holds) {
+        expect(
+          readFileSync(join(REPO, evidence.proof), "utf8"),
+          `${evidence.proof} no longer matches ${evidence.holds.source}, so it has ` +
+            `stopped being evidence that ${spec} landed: ${evidence.built}.`,
+        ).toMatch(evidence.holds);
+      }
+    }
   });
 
   it("the_platform_notice_still_calls_linux_a_guess_and_says_it_was_deferred", () => {

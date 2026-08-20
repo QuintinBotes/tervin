@@ -63,6 +63,10 @@ who will not sign in has no Warp AI at all. Everything else is detail against th
 
 ### The five most important real gaps, across all ten
 
+These five are as of `f9f560a`, the tree §4 dates every Tervin fact to. Four of them
+have moved since, and §3's *What has closed since, and by what* carries each with the
+commit that moved it.
+
 1. **No update mechanism of any kind.** The only absence in the tree with no stated
    reason. Ghostty ships Sparkle; WezTerm at least checks; even Terminal.app updates
    with the OS. Every Tervin update is a manual re-install over routes the repo itself
@@ -444,6 +448,9 @@ should take Tabby; a user running agents on a Mac should not.
 ## 3. What is actually missing
 
 Real gaps only, deduplicated, priority order. Refusals follow separately.
+**The fifteen rows are as of `f9f560a`**, the tree §4 dates every Tervin fact to, and
+twelve of them have moved since. The list itself is unedited; *What has closed since,
+and by what*, after it, is where each row's status and commit are.
 
 1. **An update mechanism.** Cost: every user is stranded on the version they
    installed, over routes the repo itself calls partly unproven — the only absence
@@ -482,6 +489,114 @@ Real gaps only, deduplicated, priority order. Refusals follow separately.
     day-to-day; a strategic door closed.
 15. **Minor:** man pages and shell completions for the binary; unicode input
     picker; theme generation; `.terminal` profile import; telnet; portable mode.
+
+### What has closed since, and by what
+
+Written 2026-08-20, against `f770a11`. The fifteen rows above are the tree at `f9f560a`
+and are left exactly as they were: a review is evidence about a date, and a finding
+edited later stops being that. This is the status pass beside them — one line per row,
+with the commit that moved it, where its status is now written, and, where it is only
+part of the way, the part that is not.
+
+Five of the fifteen have no row in `docs/COMPETITIVE-SPEC.md` §3 at all — updates,
+distribution, the control socket, AppleScript and OSC 9;4 — because that section
+specifies parity items named before this review existed. Two of those five are in the
+same document's §1 baseline; for the other three the document that does carry the
+status is named instead.
+
+1. **An update mechanism** — `7ef6a49`. One `GET`, off until consented, answering with
+   a sentence that names both versions and the upgrade command for the route this copy
+   came through, or says plainly that the route cannot be told
+   (`crates/tervin-app/src/update.rs`). `README.md`, *Checking for a newer version*.
+   **Not closed:** nothing is downloaded and nothing installs itself. The check names
+   the route and the user runs it, which is what an unsigned app replacing itself was
+   refused into rather than an omission.
+2. **Working distribution** — `7ef6a49`, with `1e7d9c2` for the tag route. Both
+   Homebrew routes were run as routes on 2026-08-19, the formula's first command was
+   repaired from an `npm ci` that had never built to `pnpm install --frozen-lockfile`,
+   and `packaging/publish-npm.sh` makes the npm publish one guarded command.
+   `README.md`, *Installing*. **Not closed:** the package is still unpublished, and the
+   public tap serves the formula as `main` has it, whose first command is still
+   `npm ci` — so the route a user actually reaches has still never built.
+3. **tmux control mode** — `3b94b1c`, stage one only.
+   `crates/session-manager/src/tmux_control.rs` speaks the protocol to the user's own
+   tmux, windows become tabs and panes become splits.
+   `docs/COMPETITIVE-SPEC.md` §3.4. **Not closed:** creating or moving tmux windows
+   from Tervin, Block capture in control-mode panes, exact split geometry, and flow
+   control beyond pipe backpressure — the list the capability note shows verbatim.
+4. **An external scripting/remote-control surface** — `ed3411f`, and in the gated form
+   this row asked for. `tervin ctl` is four verbs over a Unix socket that is off by
+   default, a fill that never runs, and a `--submit` evaluated by Tervin Rules as its
+   own named actor. `docs/COMPETITIVE-SPEC.md` §1 carries it in the baseline and §5
+   names the socket as the shape extension takes here; `docs/AGENTS.md`, *Driving
+   Tervin from outside*, is the user-facing account.
+5. **Platform reach** — no commit; nothing moved. Open, unchanged, and a deferral
+   rather than a refusal. `docs/COMPETITIVE-SPEC.md` §3.1 reads
+   `P1. Deferred by decision on 2026-08-16`: nothing there is half-built and nothing is
+   being worked on, so the row stands exactly as it was written.
+6. **Blocks over SSH verified against a real host** — `ed3411f`, loopback only.
+   `crates/tervin-app/tests/blocks_over_ssh.rs` stands up a throwaway `sshd` on a
+   loopback port and closes Blocks over the connection carrying the far side's own exit
+   code. `docs/COMPETITIVE-SPEC.md` §3.3. **Not closed:** the far side is this machine
+   wearing a different port. No test has reached a genuinely foreign host or started a
+   container, and those boxes sit unticked in `docs/MANUAL-TEST.md` §2.
+7. **Universal Input** — `ed3411f`, as a decided refusal of auto-routing rather than a
+   build of Warp's feature. One composer, two explicit routes, no intent detection, and
+   the reasoning in `docs/UNIVERSAL-INPUT.md`; `docs/COMPETITIVE-SPEC.md` §2's Warp
+   table marks the row **Closed differently**. What this row said was missing was the
+   refusal — "no refusal covers it" — and that is the half that closed. The merged box
+   is not built and is not going to be.
+8. **Memory footprint** — `ed3411f`, measured. `docs/PERFORMANCE.md`, *Memory, and the
+   row Tervin loses*, carries the comparison with its method and its machine, and
+   `docs/COMPETITIVE-SPEC.md` §3.7 points at it. **Not closed, and not closable:** the
+   row still loses about two to one against Terminal.app, four processes against one.
+   Moving two addons to first use took roughly 2.5 MiB off the idle page process, which
+   does not change the row, and the renderer refusal is what makes it permanent.
+9. **Keybinding depth** — `3b94b1c`, four of the five items. Parameterized actions,
+   two-chord sequences, per-binding fall-through and bind-to-bytes are in
+   `ui/src/lib/keymap.ts`, and `docs/COMPETITIVE-SPEC.md` §3.11 accounts for them one
+   at a time. **The fifth inverted on inspection:** Ghostty's `adjust_selection` cannot
+   create a selection and does nothing without one, while Tervin's vi-mode scrollback
+   starts, extends and yanks one with no mouse at all. What is genuinely absent is
+   Ghostty's non-modal half, refused with the trigger for revisiting it written down.
+10. **A plugin/extension API** — `ed3411f`, as a decision rather than a gap: this
+    row's own "no refusal on record" is the half that closed. `docs/EXTENSIBILITY.md`,
+    decided 2026-08-20, is the record — the four routes by which behaviour already
+    arrives from outside the binary, what an in-process API would cost permanently, and
+    the bar a revisit has to clear. `docs/COMPETITIVE-SPEC.md` §5 carries the refusal.
+11. **SSH client depth** — `ed3411f`, partly. Every forward a stanza declares is read
+    out of the user's own `~/.ssh/config` in that config's own keywords, and a managed
+    connection whose whole job is those forwards starts and stops per host
+    (`crates/session-manager/src/ssh.rs`, `ui/src/components/ConnectionsPanel.tsx`).
+    SFTP is declared `Partial` in Rust with the note naming `sftp` and `scp` instead.
+    `docs/COMPETITIVE-SPEC.md` §3.3 is the nearest section; there is no row for
+    connection management as such. **Not closed:** file transfer, host badges and
+    settings sync, none of them built and none refused. Per-host history was already
+    built when this row was written — History filters by the host OSC 7 named, once
+    there are two to choose between — and the row named it anyway.
+12. **Scripting the app from macOS** — `ed3411f`. An AppleScript dictionary of two
+    commands and three read-only properties, behind the same gate and the same audit as
+    the socket, with no `do script`; the four files that have to agree are checked
+    against Apple's own `xmllint` and `plutil` in
+    `crates/tervin-app/tests/scripting_dictionary.rs`.
+    `docs/COMPETITIVE-SPEC.md` §1 carries it beside `tervin ctl`. **Not closed:** the
+    Shortcuts half stays refused through signing, which this row already said.
+13. **OSC 9;4 progress rendering** — `3b94b1c`. A program's stated percentage is held
+    per pane and drawn on the Block's row as a bare figure, whose title says the program
+    reports it by its own count, and never as a filled track. `docs/INDICATION.md` §8 is
+    where the refusal of a bar is argued against the number that now exists, and
+    `docs/INDICATION.md` §7 is where the ticker row says what it cannot be asked.
+14. **An embeddable engine / library play** — no commit; nothing moved. Open, and no
+    refusal is on record either. Nothing in the tree exports a terminal engine, and the
+    renderer decision (`docs/COMPETITIVE-SPEC.md` §5) is why there is nothing to export:
+    xterm.js inside a WebView is not a library anybody would embed. The row's own cost
+    line — "none day-to-day" — is why it has stayed unargued rather than argued.
+15. **Minor** — `7ef6a49` and `3b94b1c`, five of the seven. `tervin man` and
+    `tervin completions <shell>` print and exit before any window exists
+    (`crates/tervin-app/src/cli.rs`), and the Homebrew formula installs both from the
+    binary it has just built. The Unicode input picker, theme generation from an image
+    and `.terminal` profile import all landed with the power-terminal spec.
+    **Not closed:** telnet and portable mode, neither built nor refused.
 
 ### Refusals, listed so they stay re-affirmable
 

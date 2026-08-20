@@ -10,6 +10,14 @@
 //! rather than failing — the suite stays green for a contributor who never installed
 //! it, and the capability code is what tells the user so.
 //!
+//! One failure here is somebody else's: zellij 0.44.3's server panics during its own
+//! startup on a loaded machine, leaving no socket for any verb to reach.
+//! [`START_ATTEMPTS`] is what that costs, and the retry is gated on zellij's log saying
+//! so — everything else fails with [`TestSession::evidence`], which is the client's exit
+//! status, the server's log and the client's screen. Before that existed, a server that
+//! had died and a session that was merely slow produced the same sentence after the same
+//! thirty seconds, and only one of them was a wait worth having.
+//!
 //! One test binary on purpose: the layout-import tests at the bottom share
 //! [`TestSession`] rather than standing up a fixture of their own, and one of them
 //! starts a session *from* a layout — so what Tervin reads out of a file can be checked
@@ -47,6 +55,35 @@ const AT_ONCE: usize = 3;
 static LIVE: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
 static ENDED: std::sync::Condvar = std::sync::Condvar::new();
 
+/// How many times a session may be stood up before the test gives up on it.
+///
+/// zellij 0.44.3's server panics during its own startup under load —
+/// `zellij-server/src/lib.rs:1403`, `called `Option::unwrap()` on a `None` value`, about
+/// 120ms in, with the client still running and no socket ever appearing. It is not
+/// Tervin's bug and there is nothing on this side to fix; what the tests here are a
+/// claim about is the verbs, which cannot be reached at all through a server that died.
+/// So a start is retried, but only when zellij's own log says its server panicked, and
+/// only twice more: a third failure is a machine on which zellij does not run, and
+/// saying that is more useful than a fourth attempt.
+const START_ATTEMPTS: usize = 3;
+
+/// How long a session must keep answering before the test believes in it.
+///
+/// The same panic has been seen just *after* the first verb was answered — a probe
+/// succeeded and the next one, milliseconds later, said "There is no active session!" in
+/// the middle of a test that had already begun. One answer therefore proves the server
+/// was alive rather than that it is; a second answer after this pause is what tells the
+/// two apart, and it is paid once per session.
+const STILL_THERE: Duration = Duration::from_millis(250);
+
+/// How much of a failing session's evidence a panic quotes, per source.
+///
+/// A zellij client repaints a whole screen many times a second and the server's log runs
+/// to hundreds of lines, so a full quote would be a wall nobody reads. Two kilobytes is
+/// the last screenful and the last dozen log lines, which is where a program that has
+/// just died says why.
+const EVIDENCE_BYTES: usize = 2048;
+
 /// A live session's place in [`AT_ONCE`], given up when that session goes.
 struct Permit;
 
@@ -69,6 +106,17 @@ impl Drop for Permit {
     }
 }
 
+/// What one go at standing a session up produced.
+enum Attempt {
+    /// No zellij on this machine, which is not a failure — see the module comment.
+    NoZellij,
+    Ready(TestSession),
+    /// zellij's own log records its server panicking. Retryable, and only this is.
+    ServerPanicked(String),
+    /// Anything else, carrying everything that can be said about it.
+    NeverAnswered(String),
+}
+
 /// One disposable zellij session: its own TMPDIR and HOME inside a tempdir, no config,
 /// killed and deleted on drop. `None` only when there is no zellij to run.
 struct TestSession {
@@ -76,7 +124,12 @@ struct TestSession {
     binary: PathBuf,
     name: String,
     dir: tempfile::TempDir,
-    client: Box<dyn portable_pty::Child + Send + Sync>,
+    // Behind a mutex because asking whether the client is still alive needs `&mut` and
+    // every verb here runs off `&self`. A session that has stopped answering is exactly
+    // when that question has to be askable.
+    client: std::sync::Mutex<Box<dyn portable_pty::Child + Send + Sync>>,
+    /// The tail of what the client drew, for [`TestSession::evidence`].
+    screen: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
     // Held for the client's lifetime: dropping the master is a hangup, and a client
     // that loses its terminal detaches — which would end the session under the test.
     _master: Box<dyn portable_pty::MasterPty + Send>,
@@ -91,9 +144,36 @@ impl TestSession {
     }
 
     /// The same session, drawn from `layout` when one is given.
+    ///
+    /// [`START_ATTEMPTS`] of them, because zellij's own server sometimes does not
+    /// survive its startup. Only a server that left a panic in its log is retried: a
+    /// session that is merely slow is still waited for, and one that failed for any
+    /// other reason fails the test with what it said.
     fn start_with_layout(layout: Option<&str>) -> Option<Self> {
+        let mut refused = Vec::new();
+        for attempt in 1..=START_ATTEMPTS {
+            match Self::attempt(layout) {
+                Attempt::NoZellij => return None,
+                Attempt::Ready(session) => return Some(session),
+                Attempt::ServerPanicked(said) => refused.push(format!("attempt {attempt}: {said}")),
+                Attempt::NeverAnswered(said) => {
+                    panic!("zellij is installed but the session never answered: {said}")
+                }
+            }
+        }
+        panic!(
+            "zellij's server panicked on every one of {START_ATTEMPTS} attempts to start a \
+             session, so nothing here could reach a verb:\n{}",
+            refused.join("\n")
+        );
+    }
+
+    /// One attempt at a session, and what became of it.
+    fn attempt(layout: Option<&str>) -> Attempt {
         let zellij = tervin_core::binaries::locate("zellij");
-        let binary = zellij.path()?.to_path_buf();
+        let Some(binary) = zellij.path().map(|path| path.to_path_buf()) else {
+            return Attempt::NoZellij;
+        };
         // After the early return, so a machine with no zellij queues for nothing.
         let permit = Permit::wait_for_one();
 
@@ -179,15 +259,29 @@ impl TestSession {
         drop(pair.slave);
 
         // Drain the client's screen for as long as it draws: a full PTY buffer blocks
-        // the client, and a blocked client stops answering the server. The bytes
-        // themselves prove nothing — the read verbs are the observations.
+        // the client, and a blocked client stops answering the server. The bytes still
+        // prove nothing — the read verbs are the observations — but the tail of them is
+        // the only place a client that refused to start says so, so it is kept rather
+        // than dropped on the floor.
         let mut reader = pair
             .master
             .try_clone_reader()
             .expect("a reader on the client's PTY");
+        let screen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let drained = std::sync::Arc::clone(&screen);
         std::thread::spawn(move || {
-            let mut sink = [0u8; 4096];
-            while matches!(reader.read(&mut sink), Ok(n) if n > 0) {}
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                let mut kept = drained.lock().expect("the screen tail is not poisoned");
+                kept.extend_from_slice(&buf[..n]);
+                if kept.len() > EVIDENCE_BYTES {
+                    let from = kept.len() - EVIDENCE_BYTES;
+                    kept.drain(..from);
+                }
+            }
         });
 
         let session = Self {
@@ -195,22 +289,46 @@ impl TestSession {
             binary,
             name,
             dir,
-            client,
+            client: std::sync::Mutex::new(client),
+            screen,
             _master: pair.master,
             _permit: permit,
         };
 
-        // Ready means the server answers a verb, not that the client painted: the
-        // verbs are what is under test, and the first one doubles as the probe.
+        // Ready means the server answers a verb and is still there when asked again, not
+        // that the client painted: the verbs are what is under test, and the probe is one
+        // of them. The second ask is what [`STILL_THERE`] is for.
         let deadline = Instant::now() + SESSION_WAIT;
         loop {
-            match session.run(&Verb::QueryTabNames) {
-                Ok(_) => return Some(session),
-                Err(said) if Instant::now() >= deadline => {
-                    panic!("zellij is installed but the session never answered: {said}");
+            if session.run(&Verb::QueryTabNames).is_ok() {
+                std::thread::sleep(STILL_THERE);
+                match session.run(&Verb::QueryTabNames) {
+                    Ok(_) => return Attempt::Ready(session),
+                    Err(said) if session.server_panicked() => {
+                        return Attempt::ServerPanicked(format!("{said}{}", session.evidence()));
+                    }
+                    // Answered once and not twice, with nothing in the log to say why.
+                    // Not retried, because a retry would be a guess about a failure this
+                    // test has never seen: it fails with everything that can be said.
+                    Err(said) => {
+                        return Attempt::NeverAnswered(format!(
+                            "it answered once and then stopped: {said}{}",
+                            session.evidence()
+                        ));
+                    }
                 }
-                Err(_) => std::thread::sleep(Duration::from_millis(100)),
             }
+            if session.server_panicked() {
+                return Attempt::ServerPanicked(session.evidence());
+            }
+            if Instant::now() >= deadline {
+                return Attempt::NeverAnswered(format!(
+                    "There is no active session after {}s{}",
+                    SESSION_WAIT.as_secs(),
+                    session.evidence()
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(100));
         }
     }
 
@@ -229,21 +347,136 @@ impl TestSession {
         vec![("TMPDIR", dir), ("HOME", dir)]
     }
 
+    /// Whether zellij's own log records its server panicking.
+    ///
+    /// "Panic occured" is zellij 0.44.3's spelling, in
+    /// `zellij-utils/src/errors.rs`, and matching on it is matching on somebody else's
+    /// string — so a zellij that changes the wording turns the retry off rather than on,
+    /// which is the safe direction: the test then fails with the log quoted in full.
+    fn server_panicked(&self) -> bool {
+        self.server_log()
+            .and_then(|path| std::fs::read(path).ok())
+            .is_some_and(|bytes| String::from_utf8_lossy(&bytes).contains("Panic occured"))
+    }
+
+    /// Where the server put its log, asked of the directory rather than computed.
+    ///
+    /// The name carries this user's uid, and reading the directory back beats a second
+    /// implementation of how zellij spells it.
+    fn server_log(&self) -> Option<PathBuf> {
+        std::fs::read_dir(self.dir.path())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("zellij-"))
+            })
+            .map(|path| path.join("zellij-log").join("zellij.log"))
+    }
+
+    /// Everything that can be asked about a session that has stopped answering.
+    ///
+    /// Three questions, in the order a person would ask them: is the client still
+    /// running, what did zellij's own server log say last, and what was on the client's
+    /// screen. None of them was recorded before, so a session whose server had died
+    /// produced the same sentence as one that was merely slow — and those two need
+    /// opposite fixes. Everything read here lives inside this session's own tempdir and
+    /// goes with it.
+    fn evidence(&self) -> String {
+        let mut said = String::from("\n");
+
+        match self
+            .client
+            .lock()
+            .expect("the client handle is not poisoned")
+            .try_wait()
+        {
+            Ok(Some(status)) => said.push_str(&format!("  the client exited with {status}\n")),
+            Ok(None) => said.push_str("  the client is still running\n"),
+            Err(e) => said.push_str(&format!("  the client could not be waited on: {e}\n")),
+        }
+
+        match self.server_log().as_ref().map(std::fs::read) {
+            Some(Ok(bytes)) => {
+                said.push_str("  zellij's own log, last of it:\n");
+                said.push_str(&indented(&bytes));
+            }
+            Some(Err(e)) => said.push_str(&format!("  zellij wrote no readable log: {e}\n")),
+            None => said.push_str("  zellij never made its log directory\n"),
+        }
+
+        said.push_str("  the client's screen, last of it:\n");
+        said.push_str(&indented(
+            &self.screen.lock().expect("the screen tail is not poisoned"),
+        ));
+        said
+    }
+
     /// Re-ask a read verb until the claim holds or the wait runs out, returning the
     /// final answer either way so the assertion that follows fails with the real text
     /// rather than a timeout.
     fn eventually(&self, verb: &Verb, holds: impl Fn(&str) -> bool) -> String {
         let deadline = Instant::now() + SESSION_WAIT;
         loop {
-            let answer = self
-                .run(verb)
-                .unwrap_or_else(|said| panic!("{verb:?} stopped answering: {said}"));
+            let answer = self.run(verb).unwrap_or_else(|said| {
+                panic!("{verb:?} stopped answering: {said}{}", self.evidence())
+            });
             if holds(&answer) || Instant::now() >= deadline {
                 return answer;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+}
+
+/// The tail of some bytes, printable and indented under the line that introduced it.
+///
+/// Escape sequences are dropped rather than rendered: what is wanted here is the words a
+/// program printed, and a cursor-positioning sequence quoted verbatim into a test failure
+/// moves the *reader's* cursor.
+fn indented(bytes: &[u8]) -> String {
+    let from = bytes.len().saturating_sub(EVIDENCE_BYTES);
+    let text = String::from_utf8_lossy(&bytes[from..]);
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    let mut line = String::new();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // CSI and OSC both end at the first byte in their final range; anything
+            // shorter is a two-character escape and the next character is all of it.
+            match chars.peek() {
+                Some('[') | Some(']') => {
+                    for c in chars.by_ref() {
+                        if matches!(c, '@'..='~') && c != '[' {
+                            break;
+                        }
+                    }
+                }
+                _ => {
+                    chars.next();
+                }
+            }
+        } else if c == '\n' {
+            out.push_str("    ");
+            out.push_str(line.trim_end());
+            out.push('\n');
+            line.clear();
+        } else if c == '\r' || (c.is_control() && c != '\t') {
+            // A repaint's carriage returns would fold the whole screen onto one line.
+            line.push(' ');
+        } else {
+            line.push(c);
+        }
+    }
+    if !line.trim().is_empty() {
+        out.push_str("    ");
+        out.push_str(line.trim_end());
+        out.push('\n');
+    }
+    out
 }
 
 impl Drop for TestSession {
@@ -269,8 +502,12 @@ impl Drop for TestSession {
                 .stderr(std::process::Stdio::null())
                 .status();
         }
-        let _ = self.client.kill();
-        let _ = self.client.wait();
+        let mut client = self
+            .client
+            .lock()
+            .expect("the client handle is not poisoned");
+        let _ = client.kill();
+        let _ = client.wait();
     }
 }
 

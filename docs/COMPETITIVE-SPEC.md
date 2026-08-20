@@ -76,11 +76,11 @@ dropping it, and it is a timeline row rather than a filtered one. Tervin never a
 **Not present, and worth saying:** no Linux or Windows build (Linux deferred by decision on
 2026-08-16, §3.1), no signing (§5, a decision rather than a gap), no kitty keyboard or
 graphics protocol, no plugin API — declined, §5, with the argument in
-`docs/EXTENSIBILITY.md` — no team or sync features, no instant
-replay, no floating panes (§3.9), no layout file that reopens
-a workspace — a committed one is listed and opens nothing (§3.10) — no attach from a second
-window or machine (§3.8, declined), no cross-machine history sync (§4.5), and no MCP server
-over Tervin's own store (§4.7).
+`docs/EXTENSIBILITY.md` — no team or sync features, no instant replay, no floating panes
+(§3.9), no layout file *of Tervin's own* that reopens a workspace — a committed
+`.tervin/layouts/*.json` is listed and opens nothing, while a zellij `layout.kdl` does open
+as panes (§3.10) — no attach from a second window or machine (§3.8, declined), no
+cross-machine history sync (§4.5), and no MCP server over Tervin's own store (§4.7).
 
 ---
 
@@ -1217,7 +1217,7 @@ that are not built are refused rather than deferred — they are at the bottom o
   have is named with no output rather than dropped.
 - **Saved commands in `.tervin/commands.toml`.** Discovered and listed with its command lines;
   **not adopted**. It does not reach the saved-command picker, so a committed command is
-  readable and not yet usable from ⌘⇧S. Stated here rather than left to be found.
+  readable and not yet usable from ⇧⌘S. Stated here rather than left to be found.
 - **Layouts.** Same shape: `.tervin/layouts/*.json` is listed by its identifying header — id,
   name, version, pane count — and is **not** offered by Connections → Launch configurations,
   which reads Tervin's own store. Rust deliberately parses no further than that header, so

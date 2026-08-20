@@ -279,3 +279,73 @@ describe("what the documentation says ships", () => {
     expect(counted.length).toBeGreaterThanOrEqual(4);
   });
 });
+
+/**
+ * Every shipped document is reachable from the two lists that lead a reader into `docs/`.
+ *
+ * The README's `## Documentation` list is where a stranger finds them and CLAUDE.md's
+ * `## Further reading` is where an agent does, and neither has ever been held to the
+ * directory. What that cost is measured rather than imagined: the drift survey's D-05
+ * records the README's list naming seven of twelve, and says five of them "have been
+ * missing since the list was written, which is the 'not new' half of the argument for a
+ * guard"; D-25 records `EXTENSIBILITY.md` and `UNIVERSAL-INPUT.md` reachable from one
+ * document only. Both were corrected in prose, and a prose correction is a fix for the
+ * twelve that exist rather than for the thirteenth — which is how the five went missing
+ * the first time.
+ *
+ * Only the top level of `docs/`. `docs/v1/` holds specifications and research: those are
+ * a programme's working papers, they are reached from the specification that owns them,
+ * and a list of eighty of them in the README would be the file listing a product tour
+ * must not become.
+ *
+ * There is deliberately no exemption table yet. A document that genuinely belongs in one
+ * list and not the other has not appeared, and an empty table is a hole with a lid on it;
+ * the first real case can add one with its reason, which is the shape every other excuse
+ * in this repository takes.
+ */
+describe("the two lists that lead a reader into docs/", () => {
+  /** Every document at the top level of `docs/`, as the lists would link it. */
+  const SHIPPED = readdirSync(join(REPO, "docs"), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+    .map((entry) => `docs/${entry.name}`)
+    .sort();
+
+  /**
+   * The text under `heading`, to the next heading of the same level or the end.
+   *
+   * Scoped to the section rather than the whole file, because both documents mention
+   * `docs/DESIGN.md` in passing several times, and a mention in a paragraph is not a
+   * reader being told the document exists.
+   */
+  function listUnder(file: string, heading: string): string {
+    const text = readFileSync(join(REPO, file), "utf8");
+    const start = text.indexOf(`\n${heading}\n`);
+    expect(start, `${file} no longer has a section headed "${heading}"`).toBeGreaterThan(-1);
+    const rest = text.slice(start + heading.length + 1);
+    const end = rest.indexOf(`\n${heading.split(" ")[0]} `);
+    return end === -1 ? rest : rest.slice(0, end);
+  }
+
+  it("names_every_document_in_docs_and_none_that_is_not_there", () => {
+    expect(SHIPPED.length, "docs/ holds no documents at all, which cannot be right").toBeGreaterThan(8);
+
+    const lists = [
+      ["README.md", "## Documentation"],
+      ["CLAUDE.md", "## Further reading"],
+    ] as const;
+
+    const unreachable = lists.flatMap(([file, heading]) => {
+      const list = listUnder(file, heading);
+      return SHIPPED.filter((doc) => !list.includes(doc)).map((doc) => `${file} does not link ${doc}`);
+    });
+
+    expect(
+      unreachable,
+      `A document in docs/ is not linked from one of the two lists that lead a reader ` +
+        `into that directory. A document nobody is told about is a document nobody ` +
+        `reads, and the argument in it goes on being rediscovered — which is what these ` +
+        `files are for. Add the line, with the sentence a reader needs to decide whether ` +
+        `to open it.`,
+    ).toEqual([]);
+  });
+});
