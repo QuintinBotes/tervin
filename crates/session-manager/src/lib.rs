@@ -45,6 +45,7 @@ pub mod ssh;
 pub mod sshd_fixture;
 pub mod terminal_profile;
 pub mod tmux_control;
+pub mod zellij;
 
 pub use agent::{agent_state, key_status, AgentState, KeyStatus};
 pub use palette::{palettes_in, PaletteImport, PaletteOutcome, PaletteSource};
@@ -831,6 +832,12 @@ pub struct Connections {
     /// and the UI shows it verbatim rather than summarising it into a promise.
     #[serde(default = "capability_unknown")]
     pub tmux_control_mode: CapabilityLevel,
+    /// The same claim for zellij, whose bound is upstream's rather than a stage: there
+    /// is no control-mode equivalent for an attach-as-tabs to speak, so the note names
+    /// what listing and attach are and why the mapping stops there — see
+    /// [`zellij::capability_for`]. Shown verbatim for the same reason as the tmux note.
+    #[serde(default = "capability_unknown")]
+    pub zellij: CapabilityLevel,
 }
 
 /// The deserialisation default for a capability field: nothing was probed.
@@ -851,6 +858,7 @@ impl Default for Connections {
             // has probed, and claiming either arm from here would be the
             // upgrade-by-assumption the honesty rule forbids.
             tmux_control_mode: CapabilityLevel::Unknown,
+            zellij: CapabilityLevel::Unknown,
         }
     }
 }
@@ -867,6 +875,7 @@ impl Connections {
             serial: list_serial_devices(),
             wsl: list_wsl_distributions(),
             tmux_control_mode: tmux_control::capability(),
+            zellij: zellij::capability(),
         }
     }
 }

@@ -858,6 +858,49 @@ registry because neither may know the other exists. When the stream ends, the pa
 told control mode ended and nothing more — the `pane://supervisor-lost` honesty pattern,
 because no process was observed exiting.
 
+### zellij gets its CLI, because there is no protocol to speak
+
+`session-manager/src/zellij.rs` is the section above with its central decision taken
+away, and upstream is who took it. zellij has no control-mode equivalent — no
+machine-readable protocol that streams pane output and layout events the way `tmux -C`
+does — so the window-becomes-tab mapping has nothing to be built on. It can be claimed
+and it cannot be spoken, which is why this module holds a capability where
+`tmux_control.rs` holds a protocol.
+
+The bound is therefore stated in zellij's name and not in Tervin's, and that is the
+decision rather than the manners. "Tervin does not map zellij windows to tabs" names the
+wrong party, reads as a backlog item, and does not survive the reader who asks when it
+will be done. What is true is that there is nothing for such a mapping to speak, so the
+note ends at "until zellij ships one", and
+`the_stated_bound_is_zellijs_missing_protocol_and_not_a_tervin_limitation` holds the
+subject of that clause where it belongs. The four `Located` arms are answered the way
+`tmux_control::capability_for` documents at length and for the same reason: collapsing
+an unproven absence into an established one told a user with a Homebrew install to go
+and install one.
+
+What zellij does offer from outside a session is its CLI, carried here as a `Verb` — new
+tab, new pane, rename, go-to, and the two read verbs anything outside a session needs in
+order to see what it did. `args_for` builds the argv and nothing else may. An audit row,
+a gate and a spawn that each render "the same" command for themselves will drift, and
+the drift stays invisible until the words that were approved and the words that ran are
+different — the failure `ctl.rs` is built around further down. The verbs are proven
+against a real zellij: `session-manager/tests/zellij.rs` stands up its own session inside
+one tempdir that is both `TMPDIR` and `HOME`, because 0.44.3 keys the socket off the
+first and the resurrection metadata off the second and was observed ignoring
+`ZELLIJ_SOCK_DIR`; the client is given a PTY, since zellij's client refuses a pipe; and a
+machine without zellij returns early. The tempdir is made under `/tmp` rather than in the
+ambient one because the socket path is a `sockaddr_un` with 104 bytes for everything, and
+from a per-user temp dir 0.44.3 refused every name with "session name must be less than 0
+characters" — its budget arithmetic gone negative.
+
+**Nothing in the interface calls a verb yet, and the capability note does not mention
+them.** The crate API is finished and observed working against 0.44.3; the palette entry
+that would offer those actions, and the Rules gate every offered command line has to
+pass, are not written. So what Connections shows — `capability_for`'s note, verbatim — is
+listing and attach, which is what a user can do today. Naming the verbs there because the
+module has them would be upgrade-by-configuration one step removed: the code exists, the
+capability does not, and telling those two apart is the whole of the honesty rule.
+
 ### A saved connection is stored, and a row this version cannot read survives the write
 
 `session-manager`'s discovery keeps nothing: `Connections::discover` re-reads

@@ -3396,6 +3396,12 @@ export interface Connections {
    * button it gates — never summarised into a promise.
    */
   tmux_control_mode: CapabilityLevel;
+  /**
+   * The same claim for zellij. The bound in its note is upstream's, not a stage:
+   * zellij has no control-mode equivalent for an attach-as-tabs to speak, so the
+   * note names what listing and attach are and why the mapping stops there.
+   */
+  zellij: CapabilityLevel;
 }
 
 /** What a pane can be attached to. Mirrors `session_manager::SessionKind`. */

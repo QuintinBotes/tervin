@@ -108,6 +108,7 @@ beforeEach(() => {
       serial: [],
       wsl: [],
       tmux_control_mode: { level: "unknown" },
+      zellij: { level: "unknown" },
     },
   });
 });

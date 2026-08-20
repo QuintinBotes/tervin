@@ -183,6 +183,7 @@ const CONNECTIONS: api.Connections = {
   serial: [],
   wsl: [],
   tmux_control_mode: { level: "unknown" },
+  zellij: { level: "unknown" },
 };
 
 /** A repository status with the two facts the boost reads, and nothing else true. */

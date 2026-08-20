@@ -238,6 +238,14 @@ ecosystem. The reason it survives everything.
 workspace including running commands, sandboxed WASM plugins, and a keybinding hint bar.
 Native session persistence is still on its roadmap as of 2026.
 
+What Tervin does with zellij is a stated capability rather than a row in this document:
+the note on the Connections payload (`session_manager::zellij::capability_for`) names
+what works — sessions listed via `zellij list-sessions --no-formatting`, attach opening
+the session in a pane running your own binary — and the bound, which is upstream's.
+zellij has no control-mode equivalent — no machine-readable protocol that streams pane
+output and layout events the way `tmux -C` does — so the window-becomes-tab mapping tmux
+gets in §3.4 cannot exist for zellij until zellij ships one.
+
 **Gaps for Tervin:**
 
 - **Detach and reattach.** Was the single largest functional gap in this document, and is

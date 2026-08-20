@@ -24,6 +24,13 @@ toml = "1.1.4"
 # and a document shape typed in Rust would be a promise about a file another
 # application writes.
 plist = { version = "1.10.0", default-features = false }
+# zellij layouts are KDL, and this is the parser family zellij reads its own files
+# with, so a file zellij accepts parses here the same way. 6.5.0 exactly: 6.6.0
+# raised the crate's MSRV to 1.95, past the 1.82 this workspace declares, and 6.5.0
+# is the newest release that fits. The `v1` feature is the KDL 1.0 grammar zellij
+# speaks — 6.x parses KDL 2.0 by default, and KDL 2.0 rejects the bare `true` every
+# zellij layout writes.
+kdl = { version = "=6.5.0", features = ["v1"] }
 # Only for the sshd fixture below; the crate proper never creates directories.
 tempfile = { version = "3", optional = true }
 
@@ -36,6 +43,14 @@ sshd-fixture = ["dep:tempfile"]
 
 [dev-dependencies]
 tempfile = "3"
+# The zellij tests attach a real client, and zellij's client is a full-screen program
+# that needs a terminal to render into — a piped stdout is refused. Same version
+# terminal-core and shell-integration pin, so the workspace builds one portable-pty.
+portable-pty = "0.9.0"
+# Session names in the zellij tests. The session namespace is machine-global — every
+# server under one TMPDIR shares it — so a fixed name would collide the moment two
+# test runs overlap.
+uuid.workspace = true
 # The crate's own integration tests need the sshd fixture, and cargo has no
 # dev-only features: a dev-dependency on ourselves with the feature on is the
 # supported way to give the tests what the feature gate keeps optional for

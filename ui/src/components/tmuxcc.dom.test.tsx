@@ -41,6 +41,9 @@ function connections(tmux: api.CapabilityLevel): api.Connections {
     serial: [],
     wsl: [],
     tmux_control_mode: tmux,
+    // `unknown` so the tmux claims stay about tmux: nothing probed draws nothing,
+    // and the zellij tests below set their own answer.
+    zellij: { level: "unknown" },
   };
 }
 
@@ -145,6 +148,52 @@ describe("the attach-as-tabs offer", () => {
     // `Unknown` is "nothing has probed", and a button drawn from it would be a
     // capability claimed from no evidence at all.
     expect(queryByTestId("tmux-cc-attach-work")).toBeNull();
+    expect(queryByTestId("tmux-cc-note")).toBeNull();
+  });
+});
+
+describe("the zellij capability note", () => {
+  it("a_partial_zellij_shows_its_note_verbatim_with_the_bound_stated_as_upstreams", () => {
+    // The note is the backend's sentence shown whole — the same rule as the tmux note
+    // above it — and the sentence this fixture carries is the shape the exit criterion
+    // pins: the bound is zellij's missing protocol, not a Tervin limitation.
+    const zellijNote =
+      "Listing and attach: sessions come from `zellij list-sessions --no-formatting`, " +
+      "and attaching opens the session in a pane. zellij has no control-mode " +
+      "equivalent the way `tmux -C` has, so windows cannot become native tabs until " +
+      "zellij ships one.";
+    useWorkspace.setState({
+      connections: {
+        ...connections({ level: "unknown" }),
+        zellij: { level: "partial", note: zellijNote },
+      },
+    });
+    const { getByTestId } = render(<ConnectionsPanel />);
+    expect(getByTestId("zellij-note").textContent).toBe(zellijNote);
+  });
+
+  it("a_missing_zellij_is_a_stated_absence_even_with_no_session_to_state_it_beside", () => {
+    // The machine this sentence is for is exactly the machine with no zellij rows to
+    // hang it on: one resolution decides both the capability and whether
+    // `list-sessions` ever ran. Gating the group on the list alone is what silenced
+    // the tmux sentence once already; this holds the zellij one open the same way.
+    useWorkspace.setState({
+      connections: {
+        ...connections({ level: "unknown" }),
+        multiplexers: [],
+        zellij: {
+          level: "unsupported",
+          reason:
+            "`zellij` is not installed: it is on neither Tervin's PATH nor your " +
+            "login shell's PATH. Attach runs your own zellij binary; install zellij, " +
+            "then Rescan in Connections.",
+        },
+      },
+    });
+    const { getByTestId, queryByTestId } = render(<ConnectionsPanel />);
+    expect(getByTestId("zellij-note").textContent).toMatch(/install zellij/i);
+    // The tmux capability is unknown in this fixture, so no tmux sentence may ride
+    // along: each multiplexer's absence is its own claim, stated on its own evidence.
     expect(queryByTestId("tmux-cc-note")).toBeNull();
   });
 });

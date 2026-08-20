@@ -185,6 +185,7 @@ function connections(hosts: api.SshHostInfo[] = SSH_HOSTS): api.Connections {
     serial: [],
     wsl: [],
     tmux_control_mode: { level: "unknown" },
+    zellij: { level: "unknown" },
   };
 }
 

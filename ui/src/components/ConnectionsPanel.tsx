@@ -579,7 +579,9 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
           arrives with an empty tmux list. Gating the group on the list alone is what
           made the sentence below unreachable: the machine it was written for is exactly
           the machine with no rows to hang it on. */}
-      {(c.multiplexers.length > 0 || c.tmux_control_mode?.level === "unsupported") && (
+      {(c.multiplexers.length > 0 ||
+        c.tmux_control_mode?.level === "unsupported" ||
+        c.zellij?.level === "unsupported") && (
         <Group
           label="tmux and zellij"
           hint="Existing sessions. Attaching reuses the session rather than starting a new one."
@@ -600,6 +602,24 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
           {c.tmux_control_mode?.level === "unsupported" && (
             <div className="meta" data-testid="tmux-cc-note" style={{ padding: "var(--sp-2) var(--sp-6)", textWrap: "pretty" }}>
               {c.tmux_control_mode.reason}
+            </div>
+          )}
+          {/* zellij's scope, in the backend's words and in full. The bound the note
+              states is upstream's — no control-mode equivalent exists for an
+              attach-as-tabs to speak — and shortening it to "attach only" would read
+              as a Tervin gap, which is the wrong party named. */}
+          {c.zellij?.level === "partial" && (
+            <div className="meta" data-testid="zellij-note" style={{ padding: "var(--sp-2) var(--sp-6)", textWrap: "pretty" }}>
+              {c.zellij.note}
+            </div>
+          )}
+          {/* Why zellij sessions are absent from the list above, on the machine where
+              they are. Same shape as the tmux sentence and for the same reason: an
+              unsupported answer always arrives with an empty zellij list, so there is
+              never a row to say this beside. */}
+          {c.zellij?.level === "unsupported" && (
+            <div className="meta" data-testid="zellij-note" style={{ padding: "var(--sp-2) var(--sp-6)", textWrap: "pretty" }}>
+              {c.zellij.reason}
             </div>
           )}
           {c.multiplexers.map((session) => {
