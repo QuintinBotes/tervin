@@ -316,6 +316,19 @@ const SITES: Site[] = [
   },
 
   {
+    file: "components/CommandPalette.tsx",
+    says: null,
+    kind: "prompt",
+    because:
+      "The rows are replaced by the question a row asked, and the question is the row's: " +
+      "`Ask.prompt`, written where the row is built. One row uses it — renaming a zellij " +
+      "tab, which has nowhere else to take a name from — and the sentence names the " +
+      "session it will rename a tab in, so it cannot be written here. What this file can " +
+      "still read is the branch beside it, which says that an empty box sends nothing " +
+      "rather than leaving a Return that appears to have been ignored.",
+  },
+
+  {
     file: "components/CompletionMenu.tsx",
     says: null,
     kind: "unavailable",

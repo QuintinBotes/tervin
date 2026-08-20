@@ -46,6 +46,10 @@ pub mod sshd_fixture;
 pub mod terminal_profile;
 pub mod tmux_control;
 pub mod zellij;
+// zellij's KDL layout files, read as geometry. Separate from `zellij` because it is a
+// file format rather than a session: nothing in here runs, spawns or attaches to
+// anything, and the split is what keeps the parser reviewable on its own.
+pub mod zellij_layout;
 
 pub use agent::{agent_state, key_status, AgentState, KeyStatus};
 pub use palette::{palettes_in, PaletteImport, PaletteOutcome, PaletteSource};
@@ -1209,7 +1213,14 @@ mod tests {
         }
         .to_launch();
         assert_eq!(spec.program, "zellij");
-        assert!(spec.args.contains(&"--create".to_string()));
+        // The exact vector, not "`--create` is in there somewhere", because the window
+        // reads this argv back positionally: `zellijSessionOf` in `ui/src/lib/store.ts`
+        // takes `args[0] == "attach"` and `args[1]` as the session name, and it refuses
+        // anything starting with `-` rather than calling a flag a session. Reordering
+        // this to `["attach", "--create", "dev"]` would leave a `contains` assertion
+        // green and silently remove every zellij row from the command palette, while the
+        // capability note went on naming four actions nothing offered any more.
+        assert_eq!(spec.args, vec!["attach", "dev", "--create"]);
     }
 
     #[test]

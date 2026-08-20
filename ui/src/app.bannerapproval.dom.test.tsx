@@ -141,6 +141,7 @@ describe("a permission answered from the notification banner", () => {
     await emit(api.APPROVAL_RESOLVED_EVENT, {
       requestId: HELD.id,
       result: "approved",
+      command: HELD.action,
       notice: null,
     } satisfies api.ApprovalResolved);
 
@@ -160,6 +161,7 @@ describe("a permission answered from the notification banner", () => {
     await emit(api.APPROVAL_RESOLVED_EVENT, {
       requestId: HELD.id,
       result: null,
+      command: null,
       notice: message,
     } satisfies api.ApprovalResolved);
 
@@ -168,5 +170,34 @@ describe("a permission answered from the notification banner", () => {
     // which is the sentence's own claim, asserted rather than only printed.
     expect(pendingCalls).toBe(atStartup);
     expect(sheet(container)).not.toBeNull();
+    // And nothing is published to a waiter either. Settling a wait on a banner somebody
+    // swiped away would run the action the question is still asking about.
+    expect(useWorkspace.getState().lastApprovalAnswer).toBeNull();
+  });
+
+  it("is_published_where_whatever_raised_the_request_can_hear_it", async () => {
+    useWorkspace.setState({ pendingApprovals: [HELD] });
+    await mountApp();
+
+    // The other half of this route, and the half that was missing. Re-reading the
+    // pending set takes the question off the screen; it tells nothing to whatever was
+    // waiting for the answer. `lastApprovalAnswer` is where a waiter reads it —
+    // `waitForApproval` in `store.ts`, and `steprunner`'s `watchApprovals` port — and
+    // until this existed a workflow step or a zellij row approved from the banner sat
+    // waiting for a word that was never going to arrive in this window.
+    pending = [];
+    await emit(api.APPROVAL_RESOLVED_EVENT, {
+      requestId: HELD.id,
+      result: "approved",
+      command: HELD.action,
+      notice: null,
+    } satisfies api.ApprovalResolved);
+
+    // The host's word and the host's command, neither of them interpreted here.
+    expect(useWorkspace.getState().lastApprovalAnswer).toEqual({
+      requestId: HELD.id,
+      result: "approved",
+      command: HELD.action,
+    });
   });
 });

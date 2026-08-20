@@ -893,13 +893,88 @@ ambient one because the socket path is a `sockaddr_un` with 104 bytes for everyt
 from a per-user temp dir 0.44.3 refused every name with "session name must be less than 0
 characters" — its budget arithmetic gone negative.
 
-**Nothing in the interface calls a verb yet, and the capability note does not mention
-them.** The crate API is finished and observed working against 0.44.3; the palette entry
-that would offer those actions, and the Rules gate every offered command line has to
-pass, are not written. So what Connections shows — `capability_for`'s note, verbatim — is
-listing and attach, which is what a user can do today. Naming the verbs there because the
-module has them would be upgrade-by-configuration one step removed: the code exists, the
-capability does not, and telling those two apart is the whole of the honesty rule.
+**A verb reaches a session through Tervin Rules or it does not reach one at all.** The
+palette offers the four to a pane *Tervin opened* onto a session — `zellijSessionOf` reads
+the name off the pane's own `LaunchSpec` rather than asking zellij — and `runZellijVerb`
+is the single caller of the actuator: it asks the host to render the line, puts that line
+through `rules_evaluate` as a user action, waits for the sheet when one is required, and
+calls `zellij_action` only on a final allow. The command is rendered once, on the host,
+from the same argv the spawn uses, so what is approved and what runs cannot be two
+different sentences. That route is also why the capability note names the verbs now and
+did not before: the code existing was never the thing that made the claim true.
+
+"A pane Tervin opened" and not "a pane attached to a session", which is what the note said
+first and is a different set. Typing `zellij attach work` at a Tervin prompt gets you a
+pane every bit as attached and no rows at all: that pane's `program` is the shell, what is
+running inside it is bytes on a PTY, and reading a session name out of those would be a
+guess about somebody else's screen — a row aimed at the wrong session being worse than no
+row. So the note names the route, and tells the reader to open the session from
+Connections instead.
+
+What that gate is worth today is smaller than the paragraph above sounds, and is written
+here rather than left to be discovered. **The audit records none of it.**
+`evaluate_action` writes its `requested` and `decided` rows only for a trigger — a person
+is present and can see the answer, an unattended actor is not — and a `zellij action` line
+classifies `Low` with no shipped rule naming zellij, so the usual decision is `Allow` and
+nothing is written anywhere. What *is* recorded is a decision somebody took:
+`resolve_request` writes that row when a held request is answered.
+
+**A sheet can be raised for one of these rows, and the way it happens is unobvious.** The
+shipped `RequireApproval` rules are unanchored patterns read against the whole line
+(`policy.rs` step 2), and a tab name is part of the line — so renaming a tab to
+`git push --force` is held, under the "Force push" rule's own sentence, for an action that
+talks to a local socket and pushes nothing. `commands::tests::zellij_gate` pins both that
+and the shape of the sheet it produces: the risk chip says **low** because `risk` is still
+the classifier's, while the reason says "Overwrites history on the remote." Reading inside
+a quoted argument is deliberate and stays — `sh -c 'git push --force'` has to be caught
+and is the same shape — and over-matching fails towards asking, which is the right
+direction. What is documented rather than fixed is that the sentence on that sheet
+describes the phrase and not the rename; the palette's rename box says so before the name
+is typed.
+
+So the claim the route earns is that the line judged is the line run and that the deny,
+denied-at-the-sheet, edited-command and word-we-do-not-know paths each send nothing. All
+four are exercised in `palette.zellij.dom.test.tsx`, together with an approval that
+arrives from the macOS banner rather than from the sheet, and `docs/MANUAL-TEST.md` §1m
+carries the half that needs a person and a real session.
+
+A zellij pane is the one consent case in the interface where a picker's own safeguard —
+the line landing at your prompt, where you can read it — is unavailable, because there is
+no Tervin prompt inside somebody else's client. The consent moves to the gate, over one
+host-rendered command that is never composed from pane state, and `CommandPalette.tsx`
+carries that argument at the rows rather than leaving it to be inferred.
+
+### A zellij layout is geometry, and geometry is portable
+
+`session-manager/src/zellij_layout.rs` reads a KDL layout file into a pane tree. It is
+the one zellij route that never touches zellij: a layout is the artefact zellij users
+commit and share, and what Tervin takes from one is the arrangement — tabs, splits,
+fractions and directories — opened as Tervin's own local panes, with Blocks, the shell
+hook and everything else a pane opened by hand has. Emulating zellij was never on the
+table; reading the part of the file that means the same thing in any terminal is.
+
+Two decisions carry the module. The first is that the tree crosses IPC in
+`ui/src/lib/panes.ts`'s own vocabulary — `row`/`column`, a `type` tag, one fraction per
+child — so that no translation step stands between the parser and the tree the window
+draws. A translation step is exactly where a pair like row/column gets one arm swapped,
+and a swapped arm draws a plausible layout that is not the file's; the mapping is
+counter-intuitive enough to invite that, since zellij's `split_direction="vertical"`
+describes the *divider* and produces panes side by side. The second is that everything in
+the file that is not geometry is either named in a note or refused by name. A plugin
+pane, a floating pane, a swap layout and an absolute `size=5` each come back as a
+sentence; a `pane_template` refuses the whole file, because expanding one is running
+zellij's layout engine and a reader that guessed would produce a shape the user never
+wrote. That refusal names the route that does work — import what `zellij action
+dump-layout` writes, which arrives fully expanded — and that route was observed rather
+than assumed.
+
+The window's half is `openZellijLayout`, which builds each tab through `fromShape` in
+`panes.ts`: the one way to build a tree from outside that module, and the only place its
+two invariants are restored. Building the nesting out of `splitPane` calls would have
+flattened the file's real shape, because that operation splits a *leaf* and a tab whose
+root is a column of two rows has no leaf to split at the top. A command a layout carries
+is typed at its pane's prompt and never submitted — the layouts rule, applied to a file
+that arrives with a `git clone`.
 
 ### A saved connection is stored, and a row this version cannot read survives the write
 
@@ -1369,6 +1444,14 @@ every line the run will submit, rendered by the host rather than assembled in th
 `steprunner` appends the carriage return. Nothing else in `ui/src` does, and
 `writeToPane`'s own doc comment names that as its single exception so the rule and the
 exception are read together.
+
+The palette's four zellij rows are where that count is easy to get wrong, and the section
+above argues them at length. They are not a third exception to this rule: nothing is
+written to a pane and no carriage return is appended, because a `zellij action` is an argv
+on a socket rather than text at a prompt. They are a third surface that *acts* on a press,
+and they hold because they make the same argument — the consent moves earlier and covers
+the whole of one host-rendered command. Two lists, two questions: this one is about
+submitting to a prompt, and it still has exactly two members.
 
 One carriage return per step is also a claim about the *shell*, and it is the half that
 is easy to get wrong: a Warp `command:` is frequently several lines, and a newline at a

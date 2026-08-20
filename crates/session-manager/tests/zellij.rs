@@ -4,29 +4,70 @@
 //! one tempdir is both TMPDIR and HOME for every zellij process the test runs — the
 //! attached client and each verb — because on 0.44.3 the socket keys off TMPDIR and
 //! the resurrection metadata off HOME, and ZELLIJ_SOCK_DIR and ZELLIJ_CACHE_DIR were
-//! observed ignored. The client runs `--config /dev/null` and `--data-dir` into the
-//! same tempdir, so nobody's config changes what a test observes and nothing lands
-//! outside a directory that deletes itself. A machine without zellij returns early
+//! observed ignored. The client runs `--data-dir` into the same tempdir and either
+//! `--config /dev/null` or a config this test wrote there, so nobody's config changes
+//! what a test observes and nothing lands outside a directory that deletes itself. A machine without zellij returns early
 //! rather than failing — the suite stays green for a contributor who never installed
 //! it, and the capability code is what tells the user so.
 //!
-//! One test binary on purpose: slice 35.3's layout-import tests will share
-//! [`TestSession`] as a module of this file rather than growing a second fixture.
+//! One test binary on purpose: the layout-import tests at the bottom share
+//! [`TestSession`] rather than standing up a fixture of their own, and one of them
+//! starts a session *from* a layout — so what Tervin reads out of a file can be checked
+//! against what zellij draws from the same file, which is the only check of a mapping
+//! that does not come down to trusting the person who wrote it.
 
 use std::io::Read;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use session_manager::zellij::{run_with_env, Verb};
+use session_manager::zellij_layout::{self, ImportedNode, SplitDirection};
 use tervin_core::binaries::Located;
 
 /// How long a fresh session may take to answer its first verb, and how long a verb's
 /// visible effect may take to appear in a read verb's answer.
 ///
 /// Generous because a loaded machine schedules the server, the client, the panes'
-/// shells and this test against each other; every wait ends at the first good answer,
-/// so the ceiling is only ever paid by a genuine failure.
-const SESSION_WAIT: Duration = Duration::from_secs(15);
+/// shells and this test against each other, and this binary now brings up seven zellij
+/// servers at once — at fifteen seconds one of them missed the deadline on a machine
+/// where every other session was up in under three. Every wait ends at the first good
+/// answer, so the ceiling is only ever paid by a genuine failure.
+const SESSION_WAIT: Duration = Duration::from_secs(30);
+
+/// How many of this binary's sessions may be live at once.
+///
+/// A session is a server, a client, a PTY and a shell per pane, and the tests here want
+/// seven of them. With all seven racing, a session that comes up in under three seconds
+/// on its own missed a fifteen-second deadline once and a thirty-second one once more —
+/// a different test each time, which is what a starved machine looks like rather than a
+/// verb that stopped working. Three runs the binary in about the time its slowest test
+/// takes, without the starvation.
+const AT_ONCE: usize = 3;
+
+static LIVE: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+static ENDED: std::sync::Condvar = std::sync::Condvar::new();
+
+/// A live session's place in [`AT_ONCE`], given up when that session goes.
+struct Permit;
+
+impl Permit {
+    fn wait_for_one() -> Self {
+        let mut live = LIVE.lock().expect("the session count is not poisoned");
+        while *live >= AT_ONCE {
+            live = ENDED.wait(live).expect("the session count is not poisoned");
+        }
+        *live += 1;
+        Permit
+    }
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        let mut live = LIVE.lock().expect("the session count is not poisoned");
+        *live = live.saturating_sub(1);
+        ENDED.notify_one();
+    }
+}
 
 /// One disposable zellij session: its own TMPDIR and HOME inside a tempdir, no config,
 /// killed and deleted on drop. `None` only when there is no zellij to run.
@@ -39,12 +80,22 @@ struct TestSession {
     // Held for the client's lifetime: dropping the master is a hangup, and a client
     // that loses its terminal detaches — which would end the session under the test.
     _master: Box<dyn portable_pty::MasterPty + Send>,
+    // Last, so it is given up after `Drop` has killed the session rather than while the
+    // next test is already standing one up.
+    _permit: Permit,
 }
 
 impl TestSession {
     fn start() -> Option<Self> {
+        Self::start_with_layout(None)
+    }
+
+    /// The same session, drawn from `layout` when one is given.
+    fn start_with_layout(layout: Option<&str>) -> Option<Self> {
         let zellij = tervin_core::binaries::locate("zellij");
         let binary = zellij.path()?.to_path_buf();
+        // After the early return, so a machine with no zellij queues for nothing.
+        let permit = Permit::wait_for_one();
 
         // Under /tmp with a three-byte prefix rather than in the ambient TMPDIR: the
         // session's socket lives at $TMPDIR/zellij-<uid>/contract_version_1/<name>,
@@ -80,14 +131,27 @@ impl TestSession {
             .expect("a PTY for the zellij client");
 
         let mut cmd = portable_pty::CommandBuilder::new(&binary);
-        cmd.args([
-            "--config",
-            "/dev/null",
-            "--data-dir",
-            &dir_path,
-            "--session",
-            &name,
-        ]);
+        cmd.args(["--data-dir", &dir_path, "--session", &name]);
+        match layout {
+            // 0.44.3 reads `--layout` as "add these tabs to the session I am already
+            // in", so it cannot start a *named* session from a file at all; the route
+            // that can is `default_layout` in a config file. Both files are written
+            // inside the tempdir, so a session drawn from a layout is exactly as
+            // isolated as one drawn without: nothing is read from a directory this test
+            // did not write.
+            Some(text) => {
+                let layouts = dir.path().join("layouts");
+                std::fs::create_dir(&layouts).expect("a layouts directory");
+                std::fs::write(layouts.join("imported.kdl"), text).expect("the layout is written");
+                let config = dir.path().join("config.kdl");
+                std::fs::write(&config, "default_layout \"imported\"\n")
+                    .expect("the config is written");
+                let config = config.to_str().expect("a /tmp tempdir path is UTF-8");
+                cmd.args(["--config", config, "--config-dir", &dir_path]);
+            }
+            // Nobody's own config decides what a test observes.
+            None => cmd.args(["--config", "/dev/null"]),
+        }
         cmd.cwd(dir.path());
         cmd.env("TMPDIR", &dir_path);
         cmd.env("HOME", &dir_path);
@@ -133,6 +197,7 @@ impl TestSession {
             dir,
             client,
             _master: pair.master,
+            _permit: permit,
         };
 
         // Ready means the server answers a verb, not that the client painted: the
@@ -340,5 +405,299 @@ fn a_verb_against_a_session_that_is_not_there_returns_zellijs_own_sentence() {
     assert!(
         said.contains("not found"),
         "the refusal stopped naming the problem: {said}"
+    );
+}
+
+// Layouts. The fixtures under `tests/fixtures/zellij-docs-*.kdl` are verbatim copies of
+// the examples in zellij's own documentation, each with its origin written at the top
+// of the file, so that what is asserted here is a mapping of the layouts zellij tells
+// people to write rather than of layouts written to be easy to parse.
+
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+/// A pane tree as one line, so a failed comparison prints two trees instead of two
+/// hundred lines of `Debug`.
+///
+/// Fractions are rounded to two places. The two sides of the round-trip arrive at the
+/// same arrangement by different arithmetic — equal shares on one side, zellij's own
+/// `size="50%"` on the other — and an exact float comparison would fail on the last bit
+/// of a mantissa while the two layouts agreed about everything a person can see.
+fn shape(node: &ImportedNode) -> String {
+    match node {
+        ImportedNode::Leaf(pane) => match &pane.command {
+            Some(command) => format!("pane[{command}]"),
+            None => "pane".to_string(),
+        },
+        ImportedNode::Split {
+            direction,
+            fractions,
+            children,
+        } => {
+            let word = match direction {
+                SplitDirection::Row => "row",
+                SplitDirection::Column => "column",
+            };
+            let inside: Vec<String> = children
+                .iter()
+                .zip(fractions)
+                .map(|(child, fraction)| format!("{} {fraction:.2}", shape(child)))
+                .collect();
+            format!("{word}({})", inside.join(", "))
+        }
+    }
+}
+
+#[test]
+fn the_layout_from_zellijs_own_documentation_becomes_the_pane_tree_it_describes() {
+    let import = zellij_layout::import(&fixture("zellij-docs-layout.kdl"))
+        .expect("zellij's own example imports");
+    assert_eq!(import.tabs.len(), 1, "a layout of panes is one tab");
+    assert_eq!(
+        shape(&import.tabs[0].root),
+        "column(pane 0.50, row(pane 0.50, pane[htop] 0.50) 0.50)",
+        "the docs example did not import as the shape it draws"
+    );
+    assert!(
+        import.notes.is_empty(),
+        "a layout Tervin read in full still had something to say: {:?}",
+        import.notes
+    );
+}
+
+#[test]
+fn a_docs_layout_of_three_tabs_becomes_three_tabs_named_as_the_file_names_them() {
+    let import = zellij_layout::import(&fixture("zellij-docs-tabs.kdl"))
+        .expect("zellij's own tab example imports");
+    assert_eq!(import.tabs.len(), 3);
+    // A bare `tab` is one pane, and it is unnamed rather than called "Tab #1": the
+    // number is zellij's, and putting it here would be a name that is not in the file.
+    assert_eq!(shape(&import.tabs[0].root), "pane");
+    assert_eq!(import.tabs[0].name, None);
+    assert_eq!(
+        shape(&import.tabs[1].root),
+        "column(pane 0.33, pane 0.33, pane 0.33)"
+    );
+    assert_eq!(import.tabs[2].name.as_deref(), Some("my third tab"));
+    assert_eq!(shape(&import.tabs[2].root), "row(pane 0.50, pane 0.50)");
+}
+
+#[test]
+fn a_docs_size_in_percent_is_a_fraction_and_a_size_in_rows_is_an_equal_share_with_a_note() {
+    let import = zellij_layout::import(&fixture("zellij-docs-sizes.kdl"))
+        .expect("zellij's own size example imports");
+    assert_eq!(
+        shape(&import.tabs[0].root),
+        "column(pane 0.33, row(pane 0.80, pane 0.20) 0.33, pane 0.33)",
+        "percentages and rows are not being told apart"
+    );
+    assert!(
+        import
+            .notes
+            .iter()
+            .any(|note| note.contains("rows or columns")),
+        "a size Tervin could not honour was dropped without a word: {:?}",
+        import.notes
+    );
+}
+
+#[test]
+fn the_docs_tab_template_is_resolved_and_its_plugin_panes_are_named_rather_than_dropped() {
+    let import = zellij_layout::import(&fixture("zellij-docs-tab-template.kdl"))
+        .expect("zellij's own template example imports");
+    assert_eq!(import.tabs.len(), 3);
+    assert_eq!(shape(&import.tabs[0].root), "pane");
+    assert_eq!(import.tabs[1].name.as_deref(), Some("second tab"));
+    assert_eq!(
+        shape(&import.tabs[2].root),
+        "row(pane 0.33, pane 0.33, pane 0.33)",
+        "the tab's own panes did not land where `children` sits"
+    );
+    for plugin in ["zellij:tab-bar", "zellij:status-bar"] {
+        assert!(
+            import.notes.iter().any(|note| note.contains(plugin)),
+            "the {plugin} pane vanished without a word: {:?}",
+            import.notes
+        );
+    }
+}
+
+#[test]
+fn a_docs_layout_that_names_its_own_node_types_is_refused_and_says_what_to_do_instead() {
+    let said = zellij_layout::import(&fixture("zellij-docs-pane-template.kdl"))
+        .expect_err("a layout with a pane_template is refused");
+    assert!(
+        said.contains("vertical-sandwich"),
+        "the refusal does not name the template: {said}"
+    );
+    assert!(
+        said.contains("dump-layout"),
+        "the refusal does not say what to do instead: {said}"
+    );
+    assert!(
+        said.ends_with("Nothing was imported."),
+        "the refusal does not say nothing was imported: {said}"
+    );
+}
+
+#[test]
+fn every_layout_file_that_cannot_be_read_says_which_of_the_reasons_it_is() {
+    let dir = tempfile::tempdir().expect("a tempdir");
+
+    let absent = dir.path().join("nothing-here.kdl");
+
+    // The half-written file this repository has actually produced: an editor or an
+    // agent killed mid-write leaves a file that is bytes rather than text.
+    let not_text = dir.path().join("not-text.kdl");
+    std::fs::write(&not_text, [0x7f, b'E', b'L', b'F', 0x00, 0xff, 0xfe])
+        .expect("the fixture is written");
+
+    let malformed = dir.path().join("half-written.kdl");
+    std::fs::write(
+        &malformed,
+        "layout {\n    pane\n    pane split_direction=\n",
+    )
+    .expect("the fixture is written");
+
+    for (path, named) in [
+        (&absent, "is not there"),
+        (&not_text, "is not text"),
+        (&malformed, "line 3"),
+    ] {
+        let said = zellij_layout::import(path).expect_err("this file is refused");
+        assert!(
+            said.contains(named),
+            "the refusal stopped saying `{named}`: {said}"
+        );
+        assert!(
+            said.ends_with("Nothing was imported."),
+            "a refusal stopped saying nothing was imported: {said}"
+        );
+        let file = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("the fixture has a name");
+        assert!(
+            said.contains(file),
+            "the refusal stopped naming the file: {said}"
+        );
+    }
+}
+
+#[test]
+fn the_tree_read_from_a_docs_layout_is_the_tree_zellij_draws_from_the_same_file() {
+    // htop is not on every machine, and a pane whose command does not exist is a pane
+    // zellij still draws but that nobody can predict the contents of. `cat` is on all of
+    // them, and the geometry under test is the same either way.
+    let text = std::fs::read_to_string(fixture("zellij-docs-layout.kdl"))
+        .expect("the fixture is readable")
+        .replace("htop", "cat");
+    let Some(session) = TestSession::start_with_layout(Some(&text)) else {
+        return;
+    };
+
+    let from_file = zellij_layout::import_text(&text, "the fixture").expect("the fixture imports");
+    let want = shape(&from_file.tabs[0].root);
+    // The wait is on the imported tab and not on the dump's text. A session that has
+    // read its layout but not yet drawn it dumps that layout under `new_tab_template`
+    // and an empty tab above it, so anything looking for `command="cat"` in the text
+    // was satisfied a beat before the panes existed.
+    let dumped = session.eventually(&Verb::DumpLayout, |layout| {
+        zellij_layout::import_text(layout, "the dump")
+            .map(|import| import.tabs.len() == 1 && shape(&import.tabs[0].root) == want)
+            .unwrap_or(false)
+    });
+    let from_zellij = zellij_layout::import_text(&dumped, "the dump").expect("the dump imports");
+
+    assert_eq!(from_file.tabs.len(), 1);
+    assert_eq!(from_zellij.tabs.len(), 1, "zellij drew {dumped}");
+    assert_eq!(
+        shape(&from_zellij.tabs[0].root),
+        want,
+        "Tervin read one tree out of the layout and a different one out of the session \
+         zellij drew from it:\n{dumped}"
+    );
+}
+
+#[test]
+fn a_session_this_test_built_imports_as_the_tabs_and_splits_it_built() {
+    let Some(session) = TestSession::start() else {
+        return;
+    };
+    session
+        .run(&Verb::NewTab {
+            name: Some("second".to_string()),
+        })
+        .expect("new-tab is accepted");
+    // The panes must land in the new tab, and a verb returns when the server accepted
+    // it rather than when the tab exists — so the tab is observed before they are sent.
+    session.eventually(&Verb::QueryTabNames, |names| {
+        names.lines().any(|line| line == "second")
+    });
+    for _ in 0..2 {
+        session.run(&Verb::NewPane).expect("new-pane is accepted");
+    }
+
+    // Observed on 0.44.3 at 80x24: a new pane halves the focused pane along its longer
+    // axis, so the first lands beside the original and the second below itself.
+    const BUILT: &str = "row(pane 0.50, column(pane 0.50, pane 0.50) 0.50)";
+    let dumped = session.eventually(&Verb::DumpLayout, |layout| {
+        zellij_layout::import_text(layout, "the dump")
+            .map(|import| import.tabs.len() == 2 && shape(&import.tabs[1].root) == BUILT)
+            .unwrap_or(false)
+    });
+    let import = zellij_layout::import_text(&dumped, "the dump").expect("the dump imports");
+
+    assert_eq!(import.tabs.len(), 2, "zellij dumped {dumped}");
+    assert_eq!(import.tabs[0].name.as_deref(), Some("Tab #1"));
+    assert_eq!(
+        shape(&import.tabs[0].root),
+        "pane",
+        "the untouched tab did not import as its one pane: {dumped}"
+    );
+    assert_eq!(import.tabs[1].name.as_deref(), Some("second"));
+    assert_eq!(
+        shape(&import.tabs[1].root),
+        BUILT,
+        "the tab this test built did not import as the shape it built: {dumped}"
+    );
+
+    // The tab bar and the status bar are panes of every zellij tab and cannot be panes
+    // here; a note is the difference between an import and a quiet loss.
+    assert!(
+        import
+            .notes
+            .iter()
+            .any(|note| note.contains("zellij:tab-bar")),
+        "the plugin panes went missing without a word: {:?}",
+        import.notes
+    );
+    assert!(
+        import
+            .notes
+            .iter()
+            .any(|note| note.contains("swap layouts")),
+        "the swap layouts every dump carries went unmentioned: {:?}",
+        import.notes
+    );
+
+    // Inheritance, against a file nobody wrote to make it easy: a dump factors the
+    // common prefix out, so this one says `cwd "/"` at the top and gives each pane a
+    // cwd relative to it. The pane's real directory exists only once the two are joined.
+    let expected = session
+        .dir
+        .path()
+        .file_name()
+        .expect("the tempdir has a name");
+    let ImportedNode::Leaf(pane) = &import.tabs[0].root else {
+        panic!("the untouched tab is not one pane: {dumped}");
+    };
+    assert!(
+        pane.cwd.as_ref().is_some_and(|cwd| cwd.ends_with(expected)),
+        "the layout's cwd and the pane's were not joined: {:?} in {dumped}",
+        pane.cwd
     );
 }

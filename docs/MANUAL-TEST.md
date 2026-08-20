@@ -14,10 +14,10 @@ usually a real Claude account, a real remote host, or a judgement only a person
 can make. Where every box in a section has the same reason it is stated once,
 under the heading, rather than repeated on each line.
 
-## Status of this pass: 9 of 786 done
+## Status of this pass: 9 of 804 done
 
 Stated here rather than left to be discovered by counting, because the number changes
-what the rest of this page means. **777 boxes are unticked.** Nine are ticked, and those
+what the rest of this page means. **795 boxes are unticked.** Nine are ticked, and those
 nine are the *(automated)* ones the desktop suite covers — so **no box on this page has
 been ticked by a person looking at a screen.**
 
@@ -26,7 +26,7 @@ checklist this long:
 
 ```sh
 grep -c '^- \[x\]' docs/MANUAL-TEST.md    # 9
-grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 777
+grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 795
 ```
 
 What that leaves unproven is not evenly spread. These are the exit criteria of shipped
@@ -1111,6 +1111,121 @@ new-window -t work; tmux split-window -h -t work:1`.
       spec's exit criterion, seen once with your own eyes.
 - [ ] Close one split with ⌘W while attached, then look at tmux from another terminal:
       the tmux pane is still there. Closing a Tervin pane unmaps it and kills nothing.
+
+## 1l. A zellij layout, imported
+
+*Largely automated, against real layout files.* `session-manager`'s `zellij_layout` tests
+read zellij's own documented layouts and one a real zellij 0.44.3 session dumped, and
+assert the tree Tervin reads from a file equals the tree Tervin reads from what zellij
+drew out of it; `commands.rs`'s `zellij_layout` tests drive the command itself on real
+files on disk, including one that is not a layout; `connections.zellijlayout.dom.test.tsx`
+pins the panel, the tab building, the fractions and the refusal. What no lane crosses is
+the OS file dialog and a window drawing the splits, so the items below are that, by eye.
+No zellij needs to be installed — importing a layout runs none. Write the file first:
+
+```sh
+cat > /tmp/tervin-layout.kdl <<'KDL'
+layout {
+    cwd "/tmp"
+    tab name="edit" split_direction="vertical" {
+        pane size="30%"
+        pane split_direction="horizontal" {
+            pane cwd="/usr"
+            pane command="htop"
+        }
+    }
+    tab name="logs"
+}
+KDL
+```
+
+- [ ] Connections (⇧⌘O) → Launch configurations has **Import a zellij layout…** under a
+      sentence saying Tervin reads the file rather than running zellij. It is there on a
+      machine with no zellij installed.
+- [ ] Importing the file above opens two tabs beside what was already open, named `edit`
+      and `logs`, and lands on `edit`. Nothing that was open closed.
+- [ ] `edit` is a narrow pane on the left and a stacked pair on the right — the file's
+      nesting and roughly its 30/70 split, not three panes in a row.
+- [ ] `pwd` in each pane of `edit` answers `/tmp`, `/usr`, `/tmp`: the layout's own `cwd`,
+      inherited, with the pane that named one of its own overriding it.
+- [ ] The bottom-right pane has `htop` sitting at its prompt, unrun. Pressing Return is
+      what runs it, and nothing ran before you did.
+- [ ] `printf 'layout {\n  pane\n' > /tmp/tervin-broken.kdl` and import that: the panel
+      shows one sentence naming the file, saying where the parser stopped, ending
+      "Nothing was imported." No tab opens.
+- [ ] Import a layout with a `pane_template` in it (zellij's documentation has one): the
+      refusal names the template and tells you to import `zellij action dump-layout`
+      instead. Then, with a real zellij, do exactly that — start a session from the same
+      layout, `zellij --session s action dump-layout > /tmp/dumped.kdl`, import that — and
+      the panes come out in the shape the template describes.
+
+## 1m. zellij's own actions, from the palette
+
+*Largely automated, against a real zellij.* `session-manager/tests/zellij.rs` stands up its
+own zellij 0.44.3 session for each test — a real client under a real PTY, with one
+temporary directory serving as both `TMPDIR` and `HOME` so nothing it does can reach yours
+— and round-trips each verb through what the session itself reports back: a new tab is
+listed by name, a new pane appears in the layout the session dumps, a rename is listed
+under the new name and not under the old one, go-to moves focus somewhere the dumped layout
+can see, and a verb aimed at a session that is not there comes back carrying zellij's own
+sentence. `palette.zellij.dom.test.tsx` holds the consent half: the rows exist only for a
+pane Tervin opened onto a session; a denial, a request answered Deny, an edited command
+line refused by name and a word from the host this build has no case for each send
+nothing; an allowed row carries exactly the verb the gate was shown a line for; and an
+approval that arrives from the macOS banner rather than the sheet still runs the row it
+was blocking. What no lane crosses is a real window driving a real attached pane, so the
+items below are that, by eye. They need a zellij of your own: `zellij --session work` in
+another terminal, left running.
+
+**The approval sheet is reachable here, and it was documented for a while as though it
+were not.** A `zellij action` line classifies as low risk and no shipped rule names zellij,
+so an ordinary row is allowed without a question — but the shipped rules are patterns read
+against the *whole* line, and a tab name is part of that line. The box below asks for that
+one, and `commands::tests::zellij_gate` holds the same fact in Rust. What genuinely leaves
+no box to tick is the audit: an allowed row writes nothing anywhere, by design, so there
+is no row to go and look for in History.
+
+- [ ] Connections (⇧⌘O) → **tmux and zellij** lists `work`, under a paragraph naming what
+      zellij support covers and where it stops — the capability note verbatim, naming the
+      zellij version the tests exercised, the four actions, the fact that the rows come
+      from a pane Tervin opened rather than any attached pane, and the bound as zellij's
+      missing protocol rather than as a Tervin gap.
+- [ ] Open the row. The pane shows your zellij, with your own config and your own
+      keybindings: it is your binary running, not a re-implementation of it.
+- [ ] ⌘K in that pane offers **zellij: New tab**, **zellij: New pane**, **zellij: Rename
+      tab**, and a **zellij: Go to tab …** row for each tab `work` has, every one of them
+      hinting `session work`. Focus a pane that is not attached and reopen the palette:
+      all of them are gone.
+- [ ] In a plain shell pane, type `zellij attach work` and press Return: you are attached,
+      and ⌘K offers none of the four rows. That is the note's own sentence, and the reason
+      it names the route rather than the state — the session name is read off the pane's
+      launch details, which this pane has none of.
+- [ ] Run **New tab**: zellij's own tab bar gains one. Run **New pane**: the focused zellij
+      tab splits. Neither typed anything into the pane — watch it while you do this, and
+      the command never appears on any prompt, because it goes to zellij over its own
+      socket rather than through the keyboard.
+- [ ] Run **Rename tab**. The palette stays open and the query box becomes the answer box,
+      under a sentence naming the session and saying the *focused* tab is what takes the
+      name. Escape goes back to the rows with nothing sent. Then type `logs`, press Return,
+      and that tab — and no other — is renamed.
+- [ ] Reopen the palette: the **Go to tab** rows name the tabs as they are now, `logs`
+      among them. Run the one naming a tab you are not on, and zellij's focus moves to it.
+- [ ] Rename a tab to `two words`. zellij shows one tab named `two words`, not two tabs and
+      not a tab named `two` — the name crosses as a single argument.
+- [ ] Run **Rename tab** again and answer with `git push --force`. The approval sheet
+      comes up, over the whole line — `zellij --session work action rename-tab 'git push
+      --force'` — with the reason "Overwrites history on the remote." and a **low** risk
+      chip. Both are true to what produced them and neither describes the rename: the
+      shipped "Force push" rule matched inside the argument, which is deliberate because
+      `sh -c 'git push --force'` has to be caught the same way. Press **Deny**: the rail
+      says nothing was sent to zellij, and the tab keeps its name. Press **Approve once**
+      on a second go and the tab is renamed to exactly that string.
+- [ ] With that sheet up, answer it from the macOS notification banner or the menu-bar
+      Deck instead of the sheet. The rename happens: an answer given where the window
+      cannot see it still reaches the row that was waiting on it.
+- [ ] `zellij kill-session work` from another terminal, then run any row: the notice rail
+      carries zellij's own sentence about that session, and nothing in Tervin says the
+      action ran.
 
 ## 2. Blocks
 

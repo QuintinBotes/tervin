@@ -181,10 +181,13 @@ const SPECS_IN_THE_README: Record<string, RegExp | string> = {
     "written down on 2026-08-19 and not built. A README line for it would describe a " +
     "tmux control mode nobody can attach, which is the fake feature parity this " +
     "file's own promise refuses.",
-  "35-zellij.md":
-    "written down on 2026-08-20 and not built. A README line for it would describe " +
-    "zellij verbs and layout import nobody can use yet; the reader is owed nothing " +
-    "until code lands.",
+  // Built, so the README owes a section — and the pattern is the sentence that section
+  // exists to carry rather than its heading. What a reader most needs from the zellij
+  // paragraphs is not the list of verbs, which the palette shows them anyway: it is that
+  // the thing Tervin does not do is zellij's bound and not a Tervin gap, phrased so that
+  // "so when will you build it?" has an answer. A heading regex would have gone on
+  // passing after that clause was trimmed out.
+  "35-zellij.md": /until zellij ships one/,
   "32-automation.md":
     "written down on 2026-08-19 and not built. A README line for it would describe an " +
     "external control surface nobody can call, which is the fake feature parity this " +

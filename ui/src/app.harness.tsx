@@ -145,6 +145,12 @@ export function resetWorkspace(): void {
     // claim is that the time is one this window saw.
     triggerFires: {},
     pendingApprovals: [],
+    // The last answer given, which `steprunner`'s `watchApprovals` port hands to a new
+    // subscriber before anything else. Left behind by one test it is the first thing the
+    // next one's run hears, from a decision nobody in that test took — and now that the
+    // notification banner writes this field too, a test that never mounted a sheet can
+    // still leave one here.
+    lastApprovalAnswer: null,
     // A request one test moved into the inspector would keep the next test's approval
     // sheet off the screen, and the sheet's absence is exactly what several of them
     // assert about.

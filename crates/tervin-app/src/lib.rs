@@ -106,6 +106,12 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                             serde_json::json!({
                                 "requestId": request_id,
                                 "result": answer["result"],
+                                // The whole of `resolve_request`'s answer, not the verdict
+                                // on its own: the window republishes this to whoever was
+                                // waiting on the request, and a waiter that got the word
+                                // without the command would be told an action was approved
+                                // and not told which one.
+                                "command": answer["command"],
                                 "notice": serde_json::Value::Null,
                             }),
                         );
@@ -120,6 +126,7 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                             serde_json::json!({
                                 "requestId": request_id,
                                 "result": serde_json::Value::Null,
+                                "command": serde_json::Value::Null,
                                 "notice": why,
                             }),
                         );
@@ -334,6 +341,7 @@ fn handle_menu_bar_item(
                     serde_json::json!({
                         "requestId": request,
                         "result": answer["result"],
+                        "command": answer["command"],
                         "notice": serde_json::Value::Null,
                     }),
                 );
@@ -348,6 +356,7 @@ fn handle_menu_bar_item(
                     serde_json::json!({
                         "requestId": request,
                         "result": serde_json::Value::Null,
+                        "command": serde_json::Value::Null,
                         "notice": why,
                     }),
                 );
@@ -390,6 +399,7 @@ fn handle_menu_bar_item(
                         serde_json::json!({
                             "requestId": request,
                             "result": serde_json::Value::Null,
+                            "command": serde_json::Value::Null,
                             "notice": why,
                         }),
                     );
@@ -920,6 +930,11 @@ pub fn run() -> anyhow::Result<()> {
             commands::tmux_cc_attach,
             commands::tmux_cc_open_pane,
             commands::tmux_cc_detach,
+            // zellij
+            commands::zellij_action_line,
+            commands::zellij_action,
+            commands::zellij_query_tabs,
+            commands::zellij_layout_import,
             // blocks
             commands::blocks_query,
             commands::block_get,

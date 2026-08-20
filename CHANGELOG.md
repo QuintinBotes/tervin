@@ -9,6 +9,55 @@ Work done since the first public build. None of it is in a release anyone can in
 v0.1.0 is still the only tag, so everything below is what a build from source has and a
 downloaded one does not.
 
+### zellij sessions take four actions, and a `layout.kdl` opens as tabs
+
+- **From a pane Tervin opened onto a zellij session, the command palette carries zellij's
+  own verbs to it**: New tab, New pane, Rename tab, and a Go to tab row per tab the session
+  reports. Each is one `zellij action` against that session and nothing else — the line is
+  rendered by the host from the argv it will run, put to Tervin Rules on that line, and
+  never composed from what the pane is showing, so what is judged is what happens. Rename
+  asks for the name in the palette itself, the query box becoming the answer box, because
+  zellij renames the *focused* tab and its CLI offers no rename-by-target. The rows read
+  the session off the pane's own launch details, so they are there for a session opened
+  from Connections and not for one you reached by typing `zellij attach` yourself — the
+  capability note says which, because Tervin cannot see a session name in a pane's output
+  and will not guess one. They are the palette's one set of rows that act on a press: a
+  zellij pane has no prompt for a line to land at, so the consent moves earlier and covers
+  the whole of the one command that is sent. `crates/session-manager/tests/zellij.rs`
+  round-trips every verb against a real zellij 0.44.3 session it stands up itself, isolated
+  to its own temporary directory; `palette.zellij.dom.test.tsx` holds the refusals — a
+  denial, a request answered Deny, an edited command line a verb cannot honour, a word from
+  the host this build has no case for, and a line the host could not render each send
+  nothing — and the approval that arrives from the macOS banner instead of the sheet.
+- **A `zellij action` classifies as low risk and no shipped rule names zellij**, so that
+  gate usually says yes, and an allowed row leaves no record: Tervin writes audit rows for
+  an unattended actor and not for a person pressing a button. What is recorded is a
+  decision somebody took, when a request is held and answered.
+- **A tab name is part of the line Tervin Rules reads.** Renaming a tab to something like
+  `git push --force` raises the approval sheet under the shipped "Force push" rule, showing
+  that rule's sentence about remotes over an action that talks to a local socket. Matching
+  inside a quoted argument is deliberate — `sh -c 'git push --force'` has to be caught the
+  same way — and it fails towards asking, so the rename box now says the name becomes part
+  of the command line before you type one.
+- **A zellij `layout.kdl` imports as tabs and splits.** Connections → Launch
+  configurations → Import a zellij layout… reads the file — starting no zellij, and
+  needing none installed — and opens the layout's tabs, its nesting and roughly its
+  fractions as Tervin's own panes, in the directories it names, with a command a pane
+  carries typed at that pane's prompt and never submitted. A size in rows is an equal
+  share with a note saying why, because rows measure the terminal the layout was written
+  on. Plugin panes, floating panes, stacks, `edit=` and everything else Tervin has nowhere
+  to put are named in a sentence each rather than dropped, and a file that is not a layout
+  is refused in one sentence naming the file, saying where the parser stopped, and ending
+  "Nothing was imported."
+- **What is not built is zellij's bound and not Tervin's, and the capability note says
+  whose it is.** zellij has no control-mode equivalent — no machine-readable protocol that
+  streams pane output and layout events the way `tmux -C` does — so a zellij session's
+  tabs cannot become Tervin tabs until zellij ships one. Connections shows that note
+  verbatim; where no zellij resolved, the reason distinguishes "it is not installed" from
+  "your login shell did not answer" and asks for the thing that would change the answer,
+  rather than collapsing the two into an install instruction the user may already have
+  followed.
+
 ### The npm publish is one guarded command
 
 - **`packaging/publish-npm.sh` is the publish**, and the bare command is the rehearsal:

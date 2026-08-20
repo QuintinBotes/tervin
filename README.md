@@ -419,6 +419,40 @@ directories, so a run leaves a reference that resolves through the Blocks store 
 `commands.toml` and `layouts/*.json` are listed and adopted by nothing, and each panel says
 so on the row rather than leaving you to work it out.
 
+## zellij sessions, and a `layout.kdl` you already committed
+
+Tervin lists your zellij sessions and attaches to one in a pane, running your own zellij
+binary — your config and your keybindings, as they already are. In a pane opened that way,
+⌘K offers the four actions zellij's CLI can carry to it: **New tab**, **New pane**,
+**Rename tab**, and a **Go to tab** row per tab the session reports. Each is one `zellij
+action` against that session and nothing else — the line is rendered by the host from the
+argv it will run, put to Tervin Rules on the way, and never composed from what the pane is
+showing. The rows come from the pane's own launch details, so a session you attached to by
+typing `zellij attach` yourself does not have them; open it from Connections instead.
+
+A `zellij action` classifies as low risk and no shipped rule names zellij, so that gate
+usually says yes, and an allowed row is not written to the audit — Tervin records an
+unattended actor's commands, not a button you pressed. What the gate is there for is that
+the line judged is the line run, and that every refusal it can return sends nothing at
+all. One case does raise the approval sheet: a tab name is part of the line, so renaming a
+tab to something like `git push --force` is held under the shipped rule of that name, and
+the rename box says so before you type.
+
+Where this ends is zellij's bound rather than Tervin's, and the note in Connections names
+whose it is: zellij has no control-mode equivalent — no machine-readable protocol that
+streams pane output and layout events the way `tmux -C` does — so a zellij session's tabs
+cannot become Tervin tabs until zellij ships one. All of the above was exercised against
+zellij 0.44.3, and the note says that too.
+
+A `layout.kdl` is a different thing again, and it needs no zellij installed at all.
+Connections → Launch configurations → **Import a zellij layout…** reads the file and
+opens its tabs and splits as Tervin's own panes, in the directories the layout names,
+with a command it carries typed at that pane's prompt and never submitted. Tervin reads
+the file; nothing runs it and no session starts. What the layout asks for that Tervin has
+nowhere to put — a plugin pane, a floating pane, a stack — comes back as a sentence
+naming it rather than as a pane that quietly did not appear, and a file that is not a
+layout is refused in one sentence ending "Nothing was imported."
+
 ## It reopens where you left off
 
 Tabs, splits, each pane's directory and its recent output come back on launch. The

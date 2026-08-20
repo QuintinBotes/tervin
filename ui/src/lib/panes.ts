@@ -326,7 +326,29 @@ export function deserialise(
   } catch {
     return null;
   }
+  return fromShape(parsed, freshPaneId);
+}
 
+/**
+ * Build a tree from a value shaped like one, remapping pane ids.
+ *
+ * {@link deserialise} without the JSON, for a caller that already holds the shape rather
+ * than a string of it: a pane arrangement the *host* read out of a file — a zellij
+ * layout — arrives as a value, and stringifying it here so this could parse it back
+ * would be a round trip to reach the same function.
+ *
+ * The same contract in both directions. The input is unknown and anything it does not
+ * understand becomes null rather than a half-built tree; every leaf goes through the
+ * caller's factory, which returns the pane id this tree should hold or null to leave the
+ * pane out; and `normalise` runs on the way up, so a caller cannot produce the
+ * single-child split or the same-direction nesting the rest of this module's operations
+ * are careful never to leave behind. That is why `normalise` is still private: this is
+ * the one way in from outside, and it already applies it.
+ */
+export function fromShape(
+  shape: unknown,
+  freshPaneId: (savedPaneId: string) => string | null,
+): PaneNode | null {
   const rebuild = (node: unknown): PaneNode | null => {
     if (!node || typeof node !== "object") return null;
     const n = node as Record<string, unknown>;
@@ -357,5 +379,5 @@ export function deserialise(
     return null;
   };
 
-  return rebuild(parsed);
+  return rebuild(shape);
 }

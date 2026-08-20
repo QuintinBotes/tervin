@@ -241,10 +241,45 @@ Native session persistence is still on its roadmap as of 2026.
 What Tervin does with zellij is a stated capability rather than a row in this document:
 the note on the Connections payload (`session_manager::zellij::capability_for`) names
 what works — sessions listed via `zellij list-sessions --no-formatting`, attach opening
-the session in a pane running your own binary — and the bound, which is upstream's.
-zellij has no control-mode equivalent — no machine-readable protocol that streams pane
-output and layout events the way `tmux -C` does — so the window-becomes-tab mapping tmux
-gets in §3.4 cannot exist for zellij until zellij ships one.
+the session in a pane running your own binary, and, in a pane Tervin opened that way, the
+four actions zellij's own CLI can carry to it: new tab, new pane, rename tab, go to tab.
+Each is one `zellij action` against that session, rendered by the host from the argv it
+will run (`session_manager::zellij::command_line`, built from `args_for`'s own vector) and
+put to Tervin Rules on that line, so the line judged is the line that runs.
+`runZellijVerb` in `ui/src/lib/store.ts` is its only caller and calls the host only on a
+final allow. The verbs are round-tripped against a real zellij 0.44.3 session in
+`crates/session-manager/tests/zellij.rs`, which stands each session up itself.
+
+The note says "a pane Tervin opened" rather than "a pane attached to a session", and the
+difference is a real one: the rows come from the pane's own `LaunchSpec`, so a `zellij
+attach work` you typed at a Tervin prompt has none of them. Tervin cannot see a session
+name in a pane's bytes, and will not guess one.
+
+And the bound, which is upstream's. zellij has no control-mode equivalent — no
+machine-readable protocol that streams pane output and layout events the way `tmux -C`
+does — so the window-becomes-tab mapping tmux gets in §3.4 cannot exist for zellij until
+zellij ships one.
+
+The gate is worth stating exactly, because it is weaker than it sounds and the note does
+not claim otherwise: a `zellij action` line classifies Low and `default_rules()` names no
+zellij, so the usual answer is allow — and an allowed line leaves no audit row at all,
+because `evaluate_action` records a trigger's action and not a person's. What the route
+buys is that no surface can describe an action the spawn does not perform, and that the
+deny, held-and-denied, edited-command and unrecognised-answer paths send nothing when they
+are reached — all four held by `ui/src/components/palette.zellij.dom.test.tsx`, along with
+an approval that arrives from the macOS banner instead of the sheet.
+
+The sheet is reachable by hand, which the previous version of this paragraph denied. The
+shipped `RequireApproval` rules are unanchored patterns read against the whole line and a
+tab name is part of that line, so renaming a tab to `git push --force` is held under the
+"Force push" rule — showing a low risk chip over a sentence about remotes, for an action
+that pushes nothing. `commands::tests::zellij_gate` pins it. Matching inside a quoted
+argument stays, because `sh -c 'git push --force'` is the same shape and has to be caught.
+
+Reading a `layout.kdl` is the one zellij route deliberately absent from that note.
+Importing a layout starts no zellij and needs none installed — it is a claim about
+Tervin's own reader rather than about a session — so it is in §3.10 with the other
+artefacts and not in a capability about what a session can be asked to do.
 
 **Gaps for Tervin:**
 
@@ -255,7 +290,10 @@ gets in §3.4 cannot exist for zellij until zellij ships one.
   bare `ssh` into the machine at all, which is a different thing again.
 - **Floating panes.** §3.9.
 - **Layout files as a shareable artefact.** Tervin saves a session automatically; zellij lets
-  you commit `layout.kdl` to a repository. §3.10.
+  you commit `layout.kdl` to a repository. One of those directions now works — a committed
+  `layout.kdl` imports as tabs and splits, in the directories it names, with any command a
+  pane carries typed at that pane's prompt and never submitted — and Tervin still writes no
+  such file of its own. §3.10.
 - **A keybinding hint bar** for discoverability. Built, off until asked for, and drawn from
   the keymap in force rather than from a list beside it. §3.6.
 
@@ -870,15 +908,31 @@ tail. The pane tree does not need to change: a floating pane is a sibling of the
 node in it.
 
 ### 3.10 Layout files as artefacts
-`P3. Not built, and half of it is listed without being adopted.` A committed
-`.tervin/layouts/*.json` is read as far as its identifying header and drawn in the panel
-§4.4 describes, and nothing opens it: Connections → Launch configurations reads Tervin's
-own store, and there is no export in either direction. The row says so where it is drawn.
+`P3. Partly built: a committed zellij layout opens as panes, and Tervin's own
+arrangements still do not travel.` A `layout.kdl` imports (spec 35.3) — Connections →
+Launch configurations → Import a zellij layout — read by
+`crates/session-manager/src/zellij_layout.rs` and opened by `openZellijLayout` in
+`ui/src/lib/store.ts`, with the shape, the fractions and the refusal held by
+`ui/src/components/connections.zellijlayout.dom.test.tsx` and the mapping proved against
+zellij's own documented layouts, and against one a running 0.44.3 dumped, in
+`crates/session-manager/tests/zellij.rs`.
 
 Session restore is automatic and invisible. zellij's `layout.kdl` is a *file you commit*,
 so a repository can describe the workspace for working on it: three panes, the right
-directories, the dev server already running. Add an exportable layout, and read one from
-`.tervin/layout.toml` if a project has one, with consent before anything runs.
+directories, the dev server already running. What Tervin takes from one is geometry
+rather than emulation — its tabs and splits open as Tervin's own local panes, in the
+directories the layout names, with a command the layout carries typed at that pane's
+prompt and never submitted — and it needs no zellij installed at all, because nothing
+runs. What the file asks for that Tervin has nowhere to put comes back as a sentence per
+thing rather than as a pane that quietly did not appear, and a layout declaring node
+types of its own is refused by name with the route that does work named in the refusal.
+
+Every other direction is still absent. Tervin's own `.tervin/layouts/*.json` is read as
+far as its identifying header and drawn in the panel §4.4 describes, and nothing opens
+it: Connections → Launch configurations reads Tervin's own store, and there is no export
+in either direction — the row says so where it is drawn. Tervin writes no `layout.kdl`
+back, and reads nothing from a `.tervin/layout.toml` on open. That last one still wants
+consent before anything runs.
 
 ### 3.11 Keybinding depth
 `P2. Partly built: four of the review's five items are, and the fifth is half an

@@ -497,15 +497,20 @@ export default function App() {
           void store().refreshApprovals();
         }
       }),
-      // A permission answered from the macOS notification banner, which is the one
-      // decision this window does not take itself. Refetched rather than removed from
-      // the list here: what is still pending is the rules engine's set, and it is the
-      // only thing that knows. A press that decided nothing — a dismissed banner — says
-      // so and leaves the set alone, because re-reading it would be a round trip to
-      // learn that nothing moved.
+      // A permission answered from the macOS notification banner or the menu-bar Deck,
+      // which are the decisions this window does not take itself. The answer goes to
+      // `noteApprovalAnswered`, which re-reads the pending set — what is still pending is
+      // the rules engine's to know — and, first, publishes the host's word where anything
+      // waiting on that request can hear it. Refreshing alone was what this used to do,
+      // and it left every waiter hanging: a step sequence or a zellij row held for
+      // approval and then approved from the banner sat there having done nothing.
+      //
+      // A press that decided nothing — a dismissed banner — says so and leaves the set
+      // alone, because re-reading it would be a round trip to learn that nothing moved,
+      // and publishing it would settle a wait on a question that is still on screen.
       api.on<api.ApprovalResolved>(api.APPROVAL_RESOLVED_EVENT, (p) => {
         if (p.notice) store().pushNotice(p.notice);
-        if (p.result) void store().refreshApprovals();
+        if (p.result) void store().noteApprovalAnswered(p.requestId, p.result, p.command);
       }),
       api.on<{ threadId: string; state: api.ThreadState }>("thread://state", (p) =>
         store().setThreadState(p.threadId, p.state),

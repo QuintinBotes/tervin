@@ -10,16 +10,25 @@
 //!
 //! What zellij's CLI *does* offer from outside a session is carried here as a [`Verb`]:
 //! new tab, new pane, rename, go-to, and the two read verbs anything outside a session
-//! needs to see what it did. One function builds the argv, so the line the audit
-//! records, the line a gate evaluates and the line the spawn runs can never be three
-//! renderings of "the same" command. Every verb was exercised by hand against zellij
-//! 0.44.3 on 2026-08-20, and `tests/zellij.rs` round-trips them against a real session.
+//! needs to see what it did. One function builds the argv, so the line a gate evaluates,
+//! the line the sheet shows and the line the spawn runs can never be three renderings of
+//! "the same" command. Every verb was exercised by hand against zellij 0.44.3 on
+//! 2026-08-20, and `tests/zellij.rs` round-trips them against a real session.
 //!
-//! Nothing in the interface calls a verb yet — there is no command carrying one across
-//! IPC and no palette entry offering one — so [`capability`] names listing and attach
-//! and stops there. A note that named the verbs because this file has them would be a
-//! capability upgraded by the existence of code, which is the thing the honesty rule
-//! forbids; when the route and its gate are written, the note grows then.
+//! The verbs are reachable now: `commands::zellij_action` carries one across IPC and the
+//! command palette offers the four write verbs to a pane Tervin opened onto a session,
+//! each through Tervin Rules — [`command_line`] is what that gate reads, rendered from
+//! [`args_for`]'s own vector so no surface can describe an action the spawn does not
+//! perform. That route is why [`capability`]'s note names them; until it existed the note
+//! stopped at listing and attach, because a note that named the verbs on the strength of
+//! this file having them would have been a capability upgraded by the existence of code.
+//!
+//! Not "and what the audit records", which this sentence said for a while and which was
+//! not true. A user's own action leaves no audit row: `commands::evaluate_action` writes
+//! its `requested`/`decided` pair only for a trigger, and a `zellij action` line the
+//! shipped rules allow is never held, so nothing writes anything. A line that *is* held —
+//! see `commands::tests::zellij_gate` — is recorded when it is answered, by
+//! `resolve_request`, which is where every decision in the product is written down.
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -48,16 +57,30 @@ pub fn capability() -> CapabilityLevel {
 /// that read "Tervin does not map zellij windows to tabs" would name the wrong party:
 /// nothing on Tervin's side is missing, there is no protocol for such a mapping to
 /// speak, and the sentence has to survive a reader asking "so when will you build it?"
+///
+/// The actions clause names the *route* and not the state, and the difference is the
+/// whole of a bug this note used to carry. It read "from a pane attached to a session",
+/// which is what a person does by typing `zellij attach work` at a Tervin prompt — and
+/// those panes get no rows at all. `zellijSessionOf` reads the session off the pane's own
+/// `LaunchSpec`, which only a pane Tervin launched has; what is running inside a pane is
+/// bytes on a PTY, and Tervin does not parse them to guess a session name. So the note
+/// says which pane, and a reader who follows it finds the four actions where it said
+/// they were.
 pub fn capability_for(zellij: &Located) -> CapabilityLevel {
     match zellij {
         Located::OnPath(_) | Located::OnLoginPath(_) => CapabilityLevel::partial(
-            "Listing and attach, exercised against zellij 0.44.3: sessions come from \
-             `zellij list-sessions --no-formatting`, and attaching opens the session in \
-             a pane running your own zellij binary — your config and keybindings as they \
-             already are. Not the tmux mapping: zellij has no control-mode equivalent, \
-             no machine-readable protocol that streams pane output and layout events the \
-             way `tmux -C` does, so windows cannot become native tabs until zellij ships \
-             one.",
+            "Listing, attach and four actions, exercised against zellij 0.44.3: sessions \
+             come from `zellij list-sessions --no-formatting`; attaching opens the \
+             session in a pane running your own zellij binary — your config and \
+             keybindings as they already are; and in a pane Tervin opened that way, the \
+             command palette offers new tab, new pane, rename tab and go to tab, each of \
+             which runs `zellij action` against that session and is refused if Tervin \
+             Rules denies it. Those rows come from the pane's own launch details, so a \
+             session you attached to by typing `zellij attach` yourself does not have \
+             them — open it from the list above instead. Not the tmux mapping: zellij has \
+             no control-mode equivalent, no machine-readable protocol that streams pane \
+             output and layout events the way `tmux -C` does, so windows cannot become \
+             native tabs until zellij ships one.",
         ),
         // Absence established: both PATHs were read and neither had it, so the action
         // is the one that changes the answer.
@@ -91,16 +114,16 @@ fn note(zellij: &Located) -> String {
 ///
 /// The four write verbs are the tab and pane actions `zellij action` accepts against a
 /// `--session`; the two read verbs are how anything outside the session learns what it
-/// looks like — a test checking its work today, a palette labelling go-to targets if
-/// one comes to offer them. Nothing here attaches, kills or deletes: those are session
+/// looks like — a test checking its work, and the palette, which labels its go-to rows
+/// from `QueryTabNames`. Nothing here attaches, kills or deletes: those are session
 /// lifecycle, not actions inside one, and they already have homes.
 ///
-/// Serialises as `{"kind":"new_tab","name":…}`, which is the shape a route across IPC
-/// would send and not one it sends today: internally tagged so a unit verb is one field
-/// rather than a bare string beside three objects, snake_case because that is the casing
-/// every other payload on this boundary already wears. What such a route must carry is
-/// the verb and never a command line to parse back apart, so that the argv the host runs
-/// is [`args_for`]'s own, built from the same value the gate's line was rendered from.
+/// Serialises as `{"kind":"new_tab","name":…}`, which is what the window sends across
+/// IPC: internally tagged so a unit verb is one field rather than a bare string beside
+/// three objects, snake_case because that is the casing every other payload on this
+/// boundary already wears. What that route carries is the verb and never a command line
+/// to parse back apart, so the argv the host runs is [`args_for`]'s own, built from the
+/// same value the gate's line was rendered from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Verb {
@@ -123,10 +146,12 @@ pub enum Verb {
 
 /// The exact argv for one verb against one session — built here and nowhere else.
 ///
-/// The audit row, the gate and the spawn must all describe one action, and the way that
+/// The gate, the sheet and the spawn must all describe one action, and the way that
 /// fails is each rendering "the same" command for itself: `ctl.rs` paid for that when
 /// the words a gate approved drifted from the words that ran. Three callers reading one
-/// vector cannot drift.
+/// vector cannot drift. The audit is the fourth reader when there is one to read — a
+/// request held and then answered is written down as this line, and one allowed outright
+/// is not written down at all.
 pub fn args_for(session: &str, verb: &Verb) -> Vec<String> {
     // `--session` before `action`: it is a top-level flag naming the target, and it is
     // always present so a verb can never fall through to "the session this process
@@ -157,6 +182,52 @@ pub fn args_for(session: &str, verb: &Verb) -> Vec<String> {
         Verb::DumpLayout => args.push("dump-layout".to_string()),
     }
     args
+}
+
+/// The one line a verb is shown as, wherever a person reads one.
+///
+/// Tervin Rules classifies a command *line* — and records one, on the paths that record
+/// anything — while a verb runs as an argv, so something has to turn the second into the
+/// first, and that something
+/// has to be [`args_for`] itself. `ctl.rs` paid for the alternative: the words a gate
+/// approved were assembled separately from the words that ran, and the two drifted.
+/// Nothing outside this module composes a zellij command line; the window asks for this
+/// one and hands it straight to the gate.
+///
+/// The program is written as `zellij` rather than as the absolute path
+/// [`crate::binaries`] resolved, which is the spelling every other surface uses for a
+/// launch — `LaunchSpec::description`, the connection rows — and the one the user would
+/// type. What a gate must never be misled about is the *arguments*, and those are the
+/// vector the spawn passes verbatim.
+pub fn command_line(session: &str, verb: &Verb) -> String {
+    let mut line = String::from("zellij");
+    for arg in args_for(session, verb) {
+        line.push(' ');
+        line.push_str(&shell_quote(&arg));
+    }
+    line
+}
+
+/// One argument, written so that reading the line back gives the argument again.
+///
+/// A tab name is a string a person typed and holds spaces, quotes and `$` as readily as
+/// any other. Rendered bare, `zellij --session s action rename-tab my tests` is a line
+/// describing a command with one more argument than the one that will run, and the gate
+/// would be classifying something Tervin is not about to do. Single quotes because
+/// nothing inside them is expanded by any shell this line could be read by, with the
+/// usual `'\''` for a quote of its own.
+fn shell_quote(arg: &str) -> String {
+    // The unquoted set is deliberately small: word characters and the four punctuation
+    // marks that appear in paths and flags. Anything else — including the empty string,
+    // which has to survive as an argument that is there — is quoted.
+    if !arg.is_empty()
+        && arg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/' | '@' | '-'))
+    {
+        return arg.to_string();
+    }
+    format!("'{}'", arg.replace('\'', "'\\''"))
 }
 
 /// How long one verb may take before the answer is that it took too long.
@@ -298,6 +369,26 @@ mod tests {
                 for named in ["list-sessions --no-formatting", "attach", "tmux -C"] {
                     assert!(note.contains(named), "the note no longer names {named}");
                 }
+                // The half the palette route added, pinned the same way. Each of these
+                // is a claim about something a user can reach — four rows offering four
+                // verbs, the version they were exercised against, and the gate between
+                // the row and the session — and the note may only carry them while all
+                // of that is true. Whoever takes one of them out takes its clause out
+                // of this sentence in the same change.
+                for named in [
+                    "0.44.3",
+                    "new tab",
+                    "new pane",
+                    "rename tab",
+                    "go to tab",
+                    "zellij action",
+                    "Tervin Rules",
+                ] {
+                    assert!(
+                        note.contains(named),
+                        "the note stopped naming {named}: {note}"
+                    );
+                }
             }
             other => panic!("expected Partial, got {other:?}"),
         }
@@ -419,6 +510,141 @@ mod tests {
         ];
         for (verb, expected) in cases {
             assert_eq!(args_for("s", &verb), expected, "argv drifted for {verb:?}");
+        }
+    }
+
+    #[test]
+    fn the_line_a_gate_reads_is_the_argv_the_spawn_runs_with_nothing_added_or_lost() {
+        // The property, verb by verb: split the rendered line on spaces outside quotes
+        // and what comes back is `zellij` followed by exactly `args_for`'s vector. A
+        // rendering that dropped a flag would be a gate approving a smaller command
+        // than the one that runs, which is the failure this function exists to prevent.
+        for verb in [
+            Verb::NewTab { name: None },
+            Verb::NewTab {
+                name: Some("build".to_string()),
+            },
+            Verb::NewPane,
+            Verb::RenameTab {
+                name: "my tests".to_string(),
+            },
+            Verb::GoToTabName {
+                name: "it's mine".to_string(),
+            },
+            Verb::QueryTabNames,
+            Verb::DumpLayout,
+        ] {
+            let line = command_line("a session", &verb);
+            let mut read_back = unquote_line(&line);
+            assert_eq!(
+                read_back.first().map(String::as_str),
+                Some("zellij"),
+                "the line no longer names the program: {line}"
+            );
+            read_back.remove(0);
+            assert_eq!(
+                read_back,
+                args_for("a session", &verb),
+                "the rendered line and the argv disagree: {line}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tab_name_with_a_space_in_it_is_one_argument_in_the_line_as_well() {
+        // The case the quoting is for, spelled out: the session and the tab name are
+        // strings a person typed. Unquoted, this line describes a `rename-tab` with two
+        // arguments and the gate would classify a command Tervin is not about to run.
+        assert_eq!(
+            command_line(
+                "work session",
+                &Verb::RenameTab {
+                    name: "run all tests".to_string()
+                }
+            ),
+            "zellij --session 'work session' action rename-tab 'run all tests'"
+        );
+        // An ordinary name is left alone: a line full of quotes nothing needs is harder
+        // to read, and this one is read by whoever is deciding whether to allow it.
+        assert_eq!(
+            command_line("dev", &Verb::NewPane),
+            "zellij --session dev action new-pane"
+        );
+    }
+
+    /// Split a rendered line back into arguments, undoing [`shell_quote`].
+    ///
+    /// Only as much of a shell as this file emits: single quotes, `'\''` inside them,
+    /// spaces between arguments. A parser that understood more would be testing itself.
+    fn unquote_line(line: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut current = String::new();
+        let mut quoted = false;
+        let mut started = false;
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '\'' if quoted => quoted = false,
+                '\'' => {
+                    quoted = true;
+                    started = true;
+                }
+                '\\' if !quoted && chars.peek() == Some(&'\'') => {
+                    chars.next();
+                    current.push('\'');
+                }
+                ' ' if !quoted => {
+                    if started || !current.is_empty() {
+                        out.push(std::mem::take(&mut current));
+                        started = false;
+                    }
+                }
+                other => current.push(other),
+            }
+        }
+        if started || !current.is_empty() {
+            out.push(current);
+        }
+        out
+    }
+
+    #[test]
+    fn the_json_the_window_sends_is_the_verb_the_host_runs() {
+        // The other side of this boundary is `ui/src/lib/api.ts`, whose `ZellijVerb`
+        // spells these objects and whose palette test asserts the window sends exactly
+        // them. Two halves of one wire format, each held by the language it lives in —
+        // the arrangement `ipc.registered.test.ts` uses for command names and for the
+        // same reason: nothing in the tree crosses this boundary, so a mismatch would
+        // otherwise be found by a user pressing a palette row.
+        let cases: [(&str, Verb); 5] = [
+            (
+                r#"{"kind":"new_tab","name":null}"#,
+                Verb::NewTab { name: None },
+            ),
+            (
+                r#"{"kind":"new_tab","name":"build"}"#,
+                Verb::NewTab {
+                    name: Some("build".to_string()),
+                },
+            ),
+            (r#"{"kind":"new_pane"}"#, Verb::NewPane),
+            (
+                r#"{"kind":"rename_tab","name":"tests"}"#,
+                Verb::RenameTab {
+                    name: "tests".to_string(),
+                },
+            ),
+            (
+                r#"{"kind":"go_to_tab_name","name":"tests"}"#,
+                Verb::GoToTabName {
+                    name: "tests".to_string(),
+                },
+            ),
+        ];
+        for (json, expected) in cases {
+            let decoded: Verb =
+                serde_json::from_str(json).unwrap_or_else(|e| panic!("{json} is not a verb: {e}"));
+            assert_eq!(decoded, expected, "{json} decoded to the wrong verb");
         }
     }
 

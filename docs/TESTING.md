@@ -176,6 +176,56 @@ This is not a mocked suite, which is why it is worth running:
   the symmetry that makes stage 3 of `COMPETITIVE-SPEC.md` §3.8 more than plumbing: neither
   connection is the pane's owner, so nothing there decides which window would record the
   Block. Anything that makes one of them a reader turns it red, which is the point.
+- **A real zellij, standing up a session per test.**
+  `session-manager/tests/zellij.rs` runs every verb the command palette offers — new tab,
+  new pane, rename tab, go to tab — against a real zellij 0.44.3, and checks each one by
+  asking the session itself rather than by reading the command back: `query-tab-names` for
+  the names, `dump-layout` for the shape and for which tab has focus. The layout importer
+  is proved in the same binary and against the same sessions, which is the only check of
+  that mapping that does not come down to trusting whoever wrote it.
+  `the_tree_read_from_a_docs_layout_is_the_tree_zellij_draws_from_the_same_file` starts a
+  session *from* zellij's own documented layout and asserts the tree Tervin reads out of
+  the file equals the tree Tervin reads out of what zellij drew from it, and
+  `a_session_this_test_built_imports_as_the_tabs_and_splits_it_built` goes the other way,
+  building a session with the verbs and importing its dump.
+
+  **The isolation is `TMPDIR` and `HOME`, and it is written down here because the obvious
+  answer does not work.** On 0.44.3 a session's socket path is derived from `TMPDIR` and
+  its resurrection metadata from `HOME`, and `ZELLIJ_SOCK_DIR` and `ZELLIJ_CACHE_DIR` were
+  observed being ignored — so every zellij process a test starts is given one temporary
+  directory as both, plus `--data-dir` inside it and either `--config /dev/null` or a
+  config the test wrote there. That directory has to be created directly under `/tmp` with
+  a three-byte prefix: the socket lives at `$TMPDIR/zellij-<uid>/contract_version_1/<name>`
+  and has to fit `sun_path`'s 104 bytes, and from the ambient per-user temp directory
+  0.44.3 refused every session name with `session name must be less than 0 characters` —
+  the budget arithmetic gone negative. `ZELLIJ` is removed from the environment too, so
+  the binary behaves the same run from inside somebody's own zellij. Sessions are capped at
+  three at once, because seven servers, clients and shells racing each other starved a
+  session that comes up in three seconds past a thirty-second deadline.
+
+  **A machine without zellij proves none of this and says so.** Each of the seven live
+  tests returns early when the binary does not resolve, so the suite stays green for a
+  contributor who never installed it — and what is lost there is the evidence, not the
+  count, the same asymmetry the missing-shell paragraph above describes. Measured: with a
+  `PATH` and a login shell that cannot find zellij the binary reports `13 passed` in 0.03s,
+  against 3.2s when it is there. The six layout tests still mean something on such a
+  machine, because they read files.
+
+  **What none of it covers is a window.** No Rust test here sees the palette rows, the
+  approval sheet or an attached pane, and `palette.zellij.dom.test.tsx` sees those without
+  a zellij: a denial, a request answered Deny, an edited command a verb cannot honour, a
+  word from the host this build has no case for, and an approval that arrives from the
+  macOS banner rather than through the sheet. The join between the two is `MANUAL-TEST.md`
+  §1m.
+
+  **What the gate is worth is asserted rather than described.**
+  `commands::tests::zellij_gate` runs the real engine with the shipped `default_rules()`
+  over `session_manager::zellij::command_line`'s own output, and holds two facts that had
+  been written down wrongly: an allowed row leaves *no* audit row, because
+  `evaluate_action` records a trigger's action and not a person's; and the approval sheet
+  *is* reachable by hand, because the shipped rules are unanchored patterns read against
+  the whole line and a tab name is part of that line. Renaming a tab to `git push --force`
+  is held under "Force push", with a low risk chip over a sentence about remotes.
 - **Real `nu` and real `pwsh`** for the shell hooks that ship for them
   (`shell-integration/tests/real_shells.rs`). Reading a hook back only proves what is
   written in it, which for nushell was actively misleading: nushell emits OSC 133 itself,

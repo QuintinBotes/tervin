@@ -204,6 +204,15 @@ Breaking one of these looks harmless and is not.
   above the button, and `ui/src/lib/steprunner.ts`, a workflow or notebook sequence whose
   every line is listed before it runs. `steprunner` appends the carriage return; nothing
   else in `ui/src` does.
+  The palette's four zellij rows are the case that tests whether that count is about the
+  right thing. They act on a press — `runZellijVerb` sends `zellij --session s action …`
+  to a session — and they are **not** a third exception here, because nothing is written
+  to a pane and no carriage return is appended: the argv goes to zellij's socket. What
+  they share is the *reason* the two above exist. A picker's safeguard is reading the line
+  at your prompt, a zellij pane has no prompt to read it at, so the consent moves earlier
+  and is given over the whole of the one command — rendered by the host from the argv it
+  will run, put to Tervin Rules, never composed from what the pane is holding. Judge a new
+  surface by that argument rather than by which list it lands on.
 - **The OSC scanner is hand-rolled and non-destructive**, markers can split across
   reads, and the alternate screen pauses Block capture. See ARCHITECTURE.md before
   touching `terminal-core`.

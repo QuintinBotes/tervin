@@ -27,6 +27,7 @@ import { paletteFromImportedPalette, type ImportedPalette } from "../design/them
 import {
   closePane as closePaneNode,
   detachPane as detachPaneNode,
+  fromShape,
   leaf,
   listPanes,
   nextPane as nextPaneOf,
@@ -1460,6 +1461,41 @@ export function approvalSheetOpen(state: WorkspaceState): boolean {
   if (!request) return false;
   if (state.deferredApprovalId !== request.id) return true;
   return inspectorRequest(state)?.id !== request.id;
+}
+
+/**
+ * Wait for one permission request to be answered, however it is answered.
+ *
+ * `lastApprovalAnswer` has two writers and needs both.
+ * {@link WorkspaceActions.resolveApproval} writes it for a decision taken in this window
+ * — the sheet, or the inspector's card — before it re-reads the pending set, so a waiter
+ * hears the host's word at the moment it is given rather than a round trip later.
+ * {@link WorkspaceActions.noteApprovalAnswered} writes it for a decision taken where this
+ * window could not see it: the macOS notification banner and the menu-bar Deck answer
+ * through the host and come back on `rules://resolved`, which `App.tsx` subscribes to.
+ * For a while only the first existed, and this comment claimed the second anyway — a
+ * request approved from the banner refreshed the pending list and settled nothing, so the
+ * caller waiting on it never ran, never said why, and never unsubscribed.
+ *
+ * **Deliberately untimed**, for `steprunner.ts`'s reason: there is a person on the other
+ * end of this, and a wait that gave up on them after a minute would be answering its own
+ * question. What is waiting is one closure; the request stays in the engine's pending set
+ * and on screen until somebody decides.
+ *
+ * The caller must subscribe *before* the request can reach a screen. An answer is
+ * published once, so a waiter that attached afterwards would be waiting for a second one
+ * that is never coming.
+ */
+function waitForApproval(requestId: string): Promise<ApprovalAnswer> {
+  return new Promise((settle) => {
+    const stop = useWorkspace.subscribe((state, previous) => {
+      const answer = state.lastApprovalAnswer;
+      if (!answer || answer === previous.lastApprovalAnswer) return;
+      if (answer.requestId !== requestId) return;
+      stop();
+      settle(answer);
+    });
+  });
 }
 
 /**
@@ -3028,6 +3064,24 @@ interface WorkspaceActions {
    * reason.
    */
   openLayout: (config: LaunchConfiguration) => void;
+  /**
+   * Open a zellij layout that has been read: a tab per tab, in the shape of the file.
+   *
+   * Beside what is open, for the reason {@link WorkspaceState.openLayout} is: a layout
+   * is a thing you open *as well*.
+   *
+   * The panes are Tervin's own — a local shell each, in the directory the layout named,
+   * with Blocks, the shell hook and everything else a pane opened by hand has. Nothing
+   * here runs zellij or emulates it: what was imported is the geometry, because geometry
+   * is the portable part. A command the layout would have run arrives as the pane's
+   * `pendingCommand`, typed at its prompt and never submitted.
+   *
+   * Synchronous, and takes the import rather than a path: the file has already been read
+   * by the host, so there is nothing left to ask anyone. The import's own notes are
+   * raised as notices — they are the difference between an import a user can trust and
+   * one they have to diff against the file by eye.
+   */
+  openZellijLayout: (imported: api.ZellijLayoutImport) => void;
   /** Forget a pane's stored command, once it has been typed or given up on. */
   clearPendingCommand: (paneId: string) => void;
 
@@ -3054,6 +3108,31 @@ interface WorkspaceActions {
     requestId: string,
     outcome: Record<string, unknown>,
   ) => Promise<boolean>;
+  /**
+   * Take in a decision this window did not make.
+   *
+   * The macOS notification banner and the menu-bar Deck answer requests through the
+   * host, which puts the answer on `rules://resolved` rather than returning it here — so
+   * {@link WorkspaceActions.resolveApproval}, the only other writer of
+   * {@link WorkspaceState.lastApprovalAnswer}, never runs for those. Without this the
+   * pending list was re-read and nothing else happened, and every caller waiting on the
+   * request waited forever: a workflow step, or a zellij row, held for approval and then
+   * approved from the banner did nothing at all, said nothing about why, and left its
+   * subscription attached.
+   *
+   * The answer is published in the shape the sheet's own decisions arrive in, and with
+   * the host's word untouched, for `resolveApproval`'s reason: a word this build does not
+   * know is still a word a waiter can name, and interpreting it here is how a question
+   * ends up recorded as answered when nobody knows what the answer was.
+   *
+   * Only for a press that decided something. A dismissed banner is not an answer, and
+   * publishing one would settle a wait on a question that is still up.
+   */
+  noteApprovalAnswered: (
+    requestId: string,
+    result: string,
+    command: string | null,
+  ) => Promise<void>;
   /**
    * Record where a step sequence has got to.
    *
@@ -3193,6 +3272,55 @@ interface WorkspaceActions {
    * here rather than each deciding.
    */
   launchConnectionProfile: (entry: api.SavedConnection) => void;
+  /**
+   * Run one zellij action against the session a pane Tervin opened is attached to, if
+   * Tervin Rules allows it.
+   *
+   * The gate is here rather than in the palette because this is where the decision is
+   * made: `zellij_action` on the host is an actuator with no gate of its own, exactly as
+   * `pty_write` is, and the one thing that stands between a row and a session is this
+   * function. A second caller that skipped it would be an action taken on somebody's
+   * session with nobody asked, which is why nothing else in `ui/src` may call
+   * `api.zellijAction`.
+   *
+   * The line evaluated is the host's own rendering of the argv it will run
+   * ({@link api.zellijActionLine}), so what the sheet shows and what reaches the session
+   * are one command. `trigger` is null: a person pressed a row.
+   *
+   * **What the gate is worth here is smaller than the paragraph above sounds.** A
+   * `zellij action` line classifies Low and the shipped rules name no zellij, so the
+   * usual answer is allow; and because `evaluate_action` writes its audit rows for a
+   * trigger's action and not for a person's, an allowed row leaves **no record
+   * anywhere**. This comment said the opposite for a while. What the route earns is that
+   * the line judged is the line run and that every refusal sends nothing — not that
+   * somebody is asked, and not that these leave a trail.
+   *
+   * A sheet does get raised, and the way it happens is worth knowing before it surprises
+   * someone. The shipped `RequireApproval` rules are unanchored patterns matched against
+   * the whole line, and a tab name is part of that line — so renaming a tab to
+   * `git push --force` is held, and held under that rule's own sentence, over an action
+   * that talks to a local socket and pushes nothing. Matching inside an argument is
+   * deliberate (`sh -c 'git push --force'` has to be caught and is the same shape) and
+   * failing towards asking is the right direction, but the reason on that sheet describes
+   * the phrase rather than the rename. `commands::tests::zellij_gate` pins both halves.
+   *
+   * **A press here acts, where every picker in the product only fills a prompt** — and
+   * the argument for that is `RemoteIntegration`'s and `steprunner`'s. A picker's
+   * safeguard is that the line lands at your prompt where you read it before running it,
+   * and there is no prompt here to land on: a zellij action is an argv sent to a server
+   * on a socket, and the pane shows the session rather than a shell that could hold the
+   * text. So the consent moves to the gate, which is shown the whole line before anything
+   * is sent and can refuse it — one command, never composed from anything the pane is
+   * holding. It is not a third exception to "a picker fills the pane": nothing is written
+   * to a pane at all, and `steprunner` is still the only thing in `ui/src` that appends a
+   * carriage return.
+   *
+   * Resolves when there is nothing left to do — after the action ran, or after the
+   * reason it did not was said. Every path says something on a refusal and nothing on
+   * success: what a verb does is visible in the pane, which is the surface the person is
+   * already looking at.
+   */
+  runZellijVerb: (session: string, verb: api.ZellijVerb, cwd: string | null) => Promise<void>;
 
   pushNotice: (message: string) => void;
   /**
@@ -3543,6 +3671,115 @@ function paneFromSaved(
     ...(saved.remote ? { remote: true } : {}),
     ...(saved.command ? { pendingCommand: saved.command } : {}),
   };
+}
+
+/**
+ * Where a pane an imported zellij layout describes opens.
+ *
+ * An absolute directory is the file's own answer and is used as it is — the host has
+ * already inherited the layout's and the tab's `cwd` down into each pane, so most panes
+ * arrive with one. The other two cases are the ones worth writing down.
+ *
+ * A *relative* directory in a layout is relative to wherever zellij was started, which
+ * is not a thing this window has. The project root stands in for it: it is the directory
+ * the user is working in, and launching zellij from here is what would have resolved
+ * `backend` to this project's `backend`.
+ *
+ * A `~` is not a path — it is something a shell expands — and zellij does not expand one
+ * here either, so a layout carrying it is already awkward in zellij. It is expanded
+ * against the home directory the host reported because a hand-written layout has one
+ * often enough to be worth handling, and left exactly as written when there is no home
+ * directory to expand it against: a pane that cannot start says so in red, naming the
+ * directory, which is a better answer than one that quietly opens somewhere else.
+ */
+function importedPaneCwd(cwd: string | null, root: string, home: string | null): string {
+  if (!cwd) return root;
+  if (cwd.startsWith("/")) return cwd;
+  if (cwd === "~" || cwd.startsWith("~/")) return home ? `${home}${cwd.slice(1)}` : cwd;
+  return `${root.replace(/\/+$/, "")}/${cwd}`;
+}
+
+/**
+ * One imported tab's pane tree, with a Tervin pane made for each leaf of it.
+ *
+ * The host's tree is `panes.ts`'s tree under different field names — that is the whole
+ * point of `zellij_layout`'s serde shape — so this renames `fractions` to `sizes` and
+ * hands the result to {@link fromShape}, which is the one way to build a tree from
+ * outside that module and the only place its two invariants are restored. Building the
+ * nesting out of `splitPane` calls instead would have flattened the file's real shape:
+ * that operation splits a *leaf*, and a tab whose root is a column of two rows has no
+ * leaf to split at the top.
+ *
+ * The leaves are keyed by the order the walk meets them because nothing in a layout is
+ * unique enough to key on — two panes with the same name in the same directory are an
+ * ordinary layout, not a mistake.
+ */
+function zellijPaneTree(
+  root: api.ImportedNode,
+  make: (pane: api.ImportedPane) => string,
+): PaneNode | null {
+  const leaves: api.ImportedPane[] = [];
+  const shape = (node: api.ImportedNode): unknown => {
+    if (node.type === "leaf") {
+      leaves.push(node);
+      return { type: "leaf", paneId: String(leaves.length - 1) };
+    }
+    return {
+      type: "split",
+      direction: node.direction,
+      sizes: node.fractions,
+      children: node.children.map(shape),
+    };
+  };
+  return fromShape(shape(root), (key) => make(leaves[Number(key)]!));
+}
+
+/**
+ * The zellij session running in this pane, or null for every other pane.
+ *
+ * The only evidence there is, and it is the pane's own: `connectionPane` records the
+ * `LaunchSpec` the host built for a zellij attach — `session_manager`'s
+ * `MultiplexerSession::to_launch`, whose argv is `attach <name> --create` — so a pane
+ * whose program is a `zellij` and whose first argument is `attach` is a pane a person is
+ * looking at a session through. Nothing asks zellij: a verb aimed at a session that has
+ * gone answers with zellij's own sentence, which is a better answer than a row that
+ * disappeared because a poll came back empty.
+ *
+ * The name is the second argument and only when it is not a flag. `zellij attach` takes
+ * options of its own — `--index` takes a value — so "the first argument that is not a
+ * flag" would call an index a session name on a command line Tervin did not build.
+ * Refusing to guess costs the rows on a launch configuration somebody wrote by hand with
+ * the flags in a different order, and says nothing untrue about one.
+ *
+ * The larger absence is the ordinary one, and the capability note names it so nobody
+ * hunts for a bug: typing `zellij attach work` at a Tervin prompt gets you a pane that is
+ * every bit as attached, and no rows. That pane's `program` is the shell, and what is
+ * running inside it is bytes on a PTY. Reading a session name out of those would be a
+ * guess about somebody else's screen, and a row aimed at the wrong session is worse than
+ * no row — so the answer is null, and `session_manager::zellij::capability_for` tells the
+ * user to open the session from Connections instead.
+ *
+ * An exited pane is not attached to anything. A zellij session outlives the client that
+ * was watching it, so the session may well still be there — but this pane is not a view
+ * of it any more, and rows offering to act on "this session" would be claiming an
+ * attachment that ended.
+ *
+ * Exported because the palette's rows and the tests that pin them have to ask the same
+ * question: two spellings of "is this a zellij pane" would be rows offered under one
+ * rule and acted on under another.
+ */
+export function zellijSessionOf(pane: Pane | undefined | null): string | null {
+  if (!pane || pane.exited || !pane.program) return null;
+  // The basename, because `binaries::locate` hands a spawn an absolute path when it
+  // resolves one and the pane records what was launched.
+  const program = pane.program.split("/").pop();
+  if (program !== "zellij") return null;
+  const args = pane.args ?? [];
+  if (args[0] !== "attach") return null;
+  const session = args[1];
+  return session !== undefined && session.length > 0 && !session.startsWith("-")
+    ? session
+    : null;
 }
 
 /**
@@ -5799,6 +6036,85 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     plan.missingProfiles.forEach((sentence) => get().pushNotice(sentence));
   },
 
+  openZellijLayout: (imported) => {
+    const state = get();
+    const projectRoot = state.environment?.project_root ?? ".";
+    const home = state.environment?.home ?? null;
+    // A layout says where a pane opens and what it would have run, and nothing at all
+    // about which shell runs there — so the shell is whatever every other new pane gets,
+    // which is the default terminal profile when one is set and the login shell when
+    // none is. Read once: it cannot change while this loop runs.
+    const profile = defaultPaneFields(state);
+    // What an unnamed tab is called. zellij numbers them "Tab #1"; that numbering is
+    // zellij's own and is not in the file, so the file is named instead of inventing it.
+    const fromFile = imported.source.split("/").pop() || imported.source;
+
+    const panes: Record<string, Pane> = {};
+    const opened: Tab[] = [];
+
+    for (const tab of imported.tabs) {
+      // Per tab, and merged only once the tab exists. A record for a pane no tree
+      // references would be a shell nothing ever renders — `openLayout`'s care about the
+      // same thing, one level down.
+      const made: Record<string, Pane> = {};
+      const root = zellijPaneTree(tab.root, (leafPane) => {
+        const pane: Pane = {
+          id: crypto.randomUUID(),
+          title: "Shell",
+          ...profile,
+          // After the profile, because the layout's own name for a pane outranks the
+          // profile's name for the shell in it.
+          ...(leafPane.name ? { title: leafPane.name } : {}),
+          cwd: importedPaneCwd(leafPane.cwd, projectRoot, home),
+          threadId: null,
+          exited: false,
+          exitCode: null,
+          bell: false,
+          // Typed at the prompt when the pane reports one, and never submitted. A layout
+          // arrives with a `git clone`; reading its command out is not consent to run it.
+          ...(leafPane.command ? { pendingCommand: leafPane.command } : {}),
+        };
+        made[pane.id] = pane;
+        return pane.id;
+      });
+      if (!root) continue;
+      Object.assign(panes, made);
+      opened.push({
+        id: nextTabId(),
+        title: tab.name || fromFile,
+        titlePinned: false,
+        root,
+        // The first pane in focus order. A layout can mark one `focus=true` and the
+        // import does not carry it, so this is a position rather than a claim about
+        // which pane the file wanted.
+        activePaneId: listPanes(root)[0] ?? null,
+        zoomedPaneId: null,
+      });
+    }
+
+    if (opened.length === 0) {
+      // The host refuses a layout with no importable pane in it, so this is a shape
+      // nothing can currently send. Said rather than returned in silence, because the
+      // alternative to a sentence here is a button that did nothing.
+      get().pushNotice(
+        `${imported.source} describes no pane that can be opened, so nothing was opened.`,
+      );
+      return;
+    }
+
+    set((s) => ({
+      tabs: [...s.tabs, ...opened],
+      panes: { ...s.panes, ...panes },
+      // The layout's first tab. zellij's `focus` is not imported, so landing on the
+      // first is the file's order rather than a guess at which one it meant.
+      activeTabId: opened[0]!.id,
+    }));
+
+    // After the panes exist, so a note about what did not come with them arrives beside
+    // what did. Each is the host's own sentence, shown as written.
+    imported.notes.forEach((note) => get().pushNotice(note));
+  },
+
   clearPendingCommand: (paneId) =>
     set((s) => {
       const pane = s.panes[paneId];
@@ -5904,6 +6220,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       get().pushNotice(describeError(e));
       return false;
     }
+  },
+
+  noteApprovalAnswered: async (requestId, result, command) => {
+    // Published before the refresh, exactly as `resolveApproval` does it, so a waiter
+    // hears the answer at the moment it arrives rather than one round trip later.
+    set({ lastApprovalAnswer: { requestId, result, command } });
+    await get().refreshApprovals();
   },
 
   noteStepRun: (stepRun) => {
@@ -6244,6 +6567,92 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         get().environment?.project_root ?? ".",
       ),
     );
+  },
+
+  runZellijVerb: async (session, verb, cwd) => {
+    let line: string;
+    try {
+      line = await api.zellijActionLine(session, verb);
+    } catch (e) {
+      // Nothing was sent, and the reason is that Tervin could not say what it would
+      // send. A run that carried on from here would be gating one description of an
+      // action and performing another.
+      get().pushNotice(
+        `Tervin could not work out what that zellij action would run, so it did not ` +
+          `run it. ${describeError(e)}`,
+      );
+      return;
+    }
+
+    let evaluation: api.EvaluationResult;
+    try {
+      evaluation = await api.rulesEvaluate(line, cwd, null);
+    } catch (e) {
+      get().pushNotice(
+        `Tervin Rules could not be asked about \`${line}\`, so it was not run. ` +
+          `${describeError(e)}`,
+      );
+      return;
+    }
+
+    const decision = evaluation.decision;
+    if (decision.decision === "deny") {
+      get().pushNotice(`Tervin Rules denied \`${line}\`. ${decision.reason}`);
+      return;
+    }
+
+    if (decision.decision === "require_approval") {
+      const requestId = decision.request.id;
+      // Subscribed before the request can be put on screen, for `steprunner`'s reason:
+      // an answer is published to every subscriber once, and a waiter that attached
+      // after the answer would wait for a second one that is never coming. Ids are
+      // unique, so an answer already recorded belongs to an earlier request and the
+      // filter drops it.
+      const answered = waitForApproval(requestId);
+      // `PolicyEngine::evaluate` has already put the request in its pending set; this is
+      // what puts it on screen. The workspace learns about new requests from
+      // `permission.requested`, which is a *Thread* event, and a row a person pressed
+      // belongs to nobody's conversation — so without this read the sheet never mounts
+      // and the wait below is a wait on a question nobody was shown.
+      await get().refreshApprovals();
+      const answer = await answered;
+
+      if (answer.result === "denied") {
+        get().pushNotice(`\`${line}\` was denied, so nothing was sent to zellij.`);
+        return;
+      }
+      if (answer.result === "re_evaluate") {
+        // The sheet offers an edited command line, and this is the one caller that
+        // cannot honour one: the host runs an argv built from the verb, so a different
+        // line is a different action and there is nothing here to build it from.
+        // Refused by name rather than run as written, which would be answering "run this
+        // instead" with "I ran the other one".
+        get().pushNotice(
+          `The edited command was not run. A zellij row sends an action to the session ` +
+            `rather than a command line, so \`${line}\` is the only thing it could have ` +
+            `sent, and it was not sent.`,
+        );
+        return;
+      }
+      if (answer.result !== "approved") {
+        // The host's own word for something this build has no case for — `unknown`, or
+        // a word added later. Named rather than read as either answer, because it is
+        // neither.
+        get().pushNotice(
+          `The permission request for \`${line}\` came back as “${answer.result}”, ` +
+            `which is not an answer this build can act on. Nothing was sent to zellij.`,
+        );
+        return;
+      }
+    }
+
+    try {
+      await api.zellijAction(session, verb);
+    } catch (e) {
+      // zellij's own sentence, carried through — "Session 'x' not found." says more
+      // about what went wrong than anything this layer could add to it.
+      get().pushNotice(`\`${line}\` did not run. ${describeError(e)}`);
+    }
   },
 
   attachTmuxAsTabs: (attached) => {
