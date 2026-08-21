@@ -157,9 +157,9 @@ Seven, as of this writing, and the test above fails when an eighth appears.
 | `agent-runtime/src/local/identify.rs` | The same host and port as the row above, on a product's own route — `/api/version`, `/api/v1/models`, `/props`, `/info` — rather than under `/v1`, which is the shared dialect and so cannot tell two servers apart. Nothing is asked of an address until its `GET /v1/models` has already answered, so a port that refused, timed out or replied with an error is never sent one of these. | Nothing. Each is a bare `GET` with no body, and deliberately without the bearer token: the key was configured for the model API, not for a route whose semantics Tervin does not know. It runs at discovery, outside any turn, and stops at the first reply that carries the key naming its product. |
 | `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call — it asks a multiplexing master you already started, over that master's local control socket. |
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
-| `tervin-app/src/update.rs` | GitHub's releases API — `api.github.com` — when you press Check now in Settings → About, and only once you have turned the check on there. The switch ships off, and the stored consent is read before any connection is opened, so the off state sends nothing at all. This is the one destination in this table that Tervin chose rather than you, which is why it is the one behind a consent. | A bare `GET` for this repository's latest release, with no body. The one header beyond the defaults is a User-Agent naming Tervin and its own version, which GitHub requires of any API caller. The reply becomes a sentence naming both versions and the upgrade command for the route this copy came through — or all the routes, when that cannot be told. Nothing is ever downloaded for you: an unsigned app replacing itself is a security decision nobody has made, and this check does not make it. |
+| `tervin-app/src/update.rs` | GitHub's releases API — `api.github.com` — when you press Check now in Settings → About, and only once you have turned the check on there. The switch ships off, and the stored consent is read before any connection is opened, so the off state sends nothing at all. This is the one destination in this table that Tervin chose rather than you, which is why it is the one behind a consent. That host is also where the request *lands*, not only where it is sent: a redirect is followed while it stays on the same host and scheme, and one that leaves either is refused with the host it pointed at named in the failure. reqwest's own default is ten hops to anywhere, which would have made this row a statement about the first one. | A bare `GET` for this repository's latest release, with no body. The one header beyond the defaults is a User-Agent naming Tervin and its own version, which GitHub requires of any API caller. The reply becomes a sentence naming both versions and the upgrade command for the route this copy came through — or all the routes, when that cannot be told. Nothing is ever downloaded for you: an unsigned app replacing itself is a security decision nobody has made, and this check does not make it. |
 | `tervin-app/src/connection_profiles.rs` | The host behind one of your `~/.ssh/config` stanzas, when you press Start on that stanza's declared forwards in Connections. This is your own `ssh`, resolved through the same PATH answer every spawn uses, running `ssh -N -o ExitOnForwardFailure=yes <alias>` — the command the control previews. | Nothing of Tervin's. `-N` runs no remote command, and unlike a pane this spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What moves through the connection afterwards is the traffic your own programs put through the forwarded ports. |
-| `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: this is the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`, and the `TcpStream` beside it is the startup wait asking that same loopback port whether the daemon is ready. | Nothing. The connections through it are the test suite's own ssh sessions, made and torn down inside one test run, authenticated by a key that exists for minutes inside a temporary directory. |
+| `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: this is the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`, and the `TcpStream` beside it is the startup wait asking that same loopback port whether the daemon is ready. | Nothing. The connections through it are the test suite's own ssh sessions, made and torn down inside one test run, authenticated by a key that exists for minutes inside a temporary directory. Both halves of that are observed rather than intended: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace and fails if the feature is switched on from anywhere but a dev-dependency, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, runs a real ssh session through it, drops it, and requires the loopback port to refuse and every key it wrote to be gone. |
 
 Two things that enumeration deliberately does not cover, stated rather than left to be
 discovered. **An agent is a separate program.** Tervin spawns Claude Code, an ACP agent
@@ -447,6 +447,207 @@ pixel in a README cannot report that somebody opened it. `ui/src/lib/markdown.te
 carries the hostile document, including a `javascript:` URL with a literal NUL in it,
 and asserts each is text or a stated refusal.
 
+### Driving Tervin from outside it
+
+Two routes let a program that is neither you at the keyboard nor an agent in a Thread
+ask Tervin for something: a Unix socket, which the `tervin ctl` command speaks, and the
+AppleScript dictionary a built app declares. **Both are behind one switch — Settings ›
+Bridge › External control — and it ships off.**
+
+"Off" means a different thing on each, and the difference is why the switch has to be
+read twice. While it is off nothing is bound, so there is no socket to connect to and
+`tervin ctl` says so — naming both reasons, because "not running" and "switched off"
+are the same absent file from outside. The Apple event handlers cannot work that way:
+they are registered once at launch and macOS goes on delivering to them for the life of
+the process, so each verb asks the setting itself and refuses in words that name the
+switch. Until that check landed, `new tab` was a second and ungated door onto the code
+the socket serves while Settings said the surface was off.
+`the_ctl_socket_does_not_exist_until_the_setting_turns_it_on`,
+`a_new_tab_a_script_asks_for_is_refused_until_external_control_is_switched_on` and
+`a_run_workflow_a_script_asks_for_is_refused_until_external_control_is_switched_on` are
+what hold it, one per transport and verb.
+
+**Filesystem permissions are the whole of the socket's authentication.** `ctl.sock` is
+created `0600` inside the `0700` directory `socket_dir()` returns, and the bind sets
+both rather than inheriting them:
+`the_control_socket_is_owner_only_in_an_owner_only_directory` removes that directory
+after the workspace has opened and before the socket is served, so the modes it reads
+back can only have been set by the bind. What that establishes is two sets of permission
+bits and not a claim about the machine. Anything running as your user can connect, and
+the `tool` a request names is a self-report the socket has no way to check —
+`ActionContext::external` frames every one of them so that even an honest name can never
+read as you or as an agent in the audit table.
+
+**Two verbs are ungated because a gate would change nothing.** `list-panes` and
+`read-block` disclose and cannot act, and what they disclose is already on disk under
+your account: a caller that can connect to the socket can open the workspace's SQLite
+file itself. A gate in front of a read the reader can perform another way is a control
+that exists to look reassuring.
+
+**`send-text` fills a prompt, and a payload that could run itself is refused whole.**
+Every control character is refused, not only `\r` and `\n`, with nothing sent and
+nothing trimmed: a prompt's line editor reads C0 as editing commands rather than as
+text, and `0x0F` runs the line at a zsh prompt, which was observed on a real pty rather
+than reasoned about, with `bind -q operate-and-get-next` saying the same of bash. A
+silently shortened send would be the paste-truncation defect one layer up
+(`a_control_character_that_would_run_the_line_is_refused_like_a_return`). `submit: true`
+is the one way a command runs from here, and it is classified, gated and audited exactly
+as a trigger's command is, as an external tool rather than as you. A `RequireApproval`
+verdict is refused on the spot and said in full, because the caller is a script that
+will not be there when somebody answers a sheet: a pending question whose Approve button
+runs nothing anyone is waiting for is worse than a refusal that names what to do
+instead. What reaches the pty for an allowed command is a kill-line byte, then the
+command, then the return Tervin appends after the rules have answered — so what runs is
+the line that was judged and not that line concatenated onto whatever was already at the
+prompt (`a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it`).
+
+**Both forms are refused at a pane whose pty has stopped echoing.** The rule that makes
+a fill safe is that the text lands where you read it before anything uses it, and at a
+password prompt there is nothing to read: the bytes are invisible, and the process
+waiting on them decides with the answer. So the fill is refused there as much as the
+submit, and the submit is refused *before* the rules are consulted — the trailing return
+an allowed command earns is itself the answer at a `read`, so an allow is the verdict
+that would do the damage. `text_from_outside_never_reaches_a_pane_reading_a_password`
+observes it from the far side on a real pty: with echo off nothing is on screen either
+way, so the claim is made by the pane's own shell printing what it read once echo is
+back, which is the process that would have received the text saying whether it did.
+
+**`open-tab` is held by the containment rule and by the audit, and not by Tervin
+Rules.** Stated here rather than left to be found, because what the verb ends in is a
+shell: an accepted request asks the window for a tab, and a tab is a pane running the
+shell you configured, in a directory the caller named. What holds it is the rule a
+`tervin://project` link passes, out of the same function — the path is canonicalised,
+has to resolve inside the open project or your home directory, and a refusal names it —
+together with the two audit rows every external verb leaves whether it was allowed or
+refused
+(`open_tab_outside_the_project_and_home_is_refused_and_never_reaches_the_window`). There
+is no rules evaluation, because there is no command line to evaluate: the classifier
+reads command lines, and this one has a directory. That is a weaker claim than the one a
+submitted command earns, and the difference is written down rather than smoothed over.
+
+**The dictionary declares two verbs and three read-only properties, and deliberately no
+`do script`.** `new tab`, `run workflow`, `pane count`, `project root` and `version` are
+the whole surface, and
+`each_registered_class_is_one_the_dictionary_names_and_vice_versa` holds `Tervin.sdef`
+and the registered handlers to each other in both directions, so a verb in the file with
+no handler — or a handler with no verb — is a test failure rather than a script error at
+somebody's prompt. Terminal.app's `do script` is the verb this dictionary exists in
+order not to have; there is no `write text` either, and no property that can be set, so
+nothing a script can address runs a command. `nothing_a_script_reaches_can_run_anything`
+scans the code both verbs reach for a route that could. `new tab` *is* the socket's
+`open-tab` arriving over another transport — one function, one containment rule, one
+pair of audit rows — and `run workflow` opens the consent surface that lists every line
+of a workflow before any of it is sent, rather than running one.
+
+**The three properties answer whether or not the switch is on, and that is a decision
+rather than an omission.** Each discloses a fact any process running as you already has:
+how many panes are open, the open project's path, and the version out of a
+world-readable `Info.plist`. It is the same argument that leaves `read-block` ungated.
+`pane count` is also why the question could not be left open — it is an `NSInteger`, and
+every value of one is a count, so answering `0` while the switch is off would state that
+there are no panes, which is a lie wearing a refusal's clothes.
+
+**What macOS's Automation consent decides, and what it does not.** The first Apple event
+a program sends to Tervin makes macOS ask *that program's* user whether it may control
+Tervin, and it remembers the answer. The grant is held by the sending program rather
+than by a verb: it decides whether a script may address Tervin at all, says nothing
+about what it may then ask for, and is never asked for again by a script run from
+something that already holds it. Tervin is not consulted and cannot read the answer, and
+no test here observes any of it — it is macOS's mechanism, described so that nothing in
+this section is read as resting on it. The switch, the containment rule and the audit
+rows are Tervin's, and they are the parts a test can hold.
+
+### The update check, saved endpoints, and tmux control mode
+
+**The update check is one `GET` behind a consent, and its reply is bounded.** It is the
+`tervin-app/src/update.rs` row of [the network
+table](#every-place-tervins-own-process-reaches-the-network) above — the one destination
+there that Tervin chose rather than you, which is why it is the one behind a switch of
+its own. What that row does not carry is the bound on the *answer*: the body is read in
+chunks against 256 KiB and refused at the first chunk that crosses it, and a reply whose
+declared length is already over is refused before any of it is read. A deadline was the
+only bound before, and a deadline limits how long a sender has rather than how much it
+can push inside that time. Over-length is reported as a check that failed, never as up
+to date. `a_reply_too_large_to_be_a_release_is_refused_rather_than_read` drives three
+shapes of it at a real listener: a flood that declares its size, a flood that arrives
+chunked, and a peer that declares 32 MiB and then sends nothing — the case counting
+alone cannot refuse, because nothing arrives to be counted.
+
+**And the answer cannot move the request off that host.** The table above names one
+destination for this call and the table claims to be everywhere this process goes;
+reqwest's default policy would have followed up to ten redirects to anywhere, which
+makes such a row true of the first hop and of nothing after it. A redirect is now
+followed only while it stays on the host and scheme that were asked — so a renamed
+repository, which `api.github.com` answers with a `301` to itself, still resolves — and
+one that leaves either is refused, with the host it pointed at named in the failure
+rather than silently obeyed. Both halves are driven at real listeners:
+`a_redirect_to_another_host_is_refused_and_nothing_reaches_it` puts a perfectly good
+release on a second loopback server under a different host name and requires that server
+to see no connection at all, and
+`a_redirect_that_stays_on_the_host_is_followed_so_a_rename_still_answers` requires the
+rename to work. What a followed redirect could have carried elsewhere is worth stating
+exactly, because it is not nothing and it is not much: this request has no body and no
+credential, so it is the User-Agent naming Tervin and its version, and the fact that
+your machine asked.
+
+**A saved model endpoint records a variable's name and never its value.** `agents.toml`
+keeps the address of an endpoint you added and, at most, the name of the environment
+variable its key is read from at launch; `SavedEndpoint` has no field a key could go in,
+and a key typed into Add a model endpoint stops at the process
+(`a_key_typed_into_settings_never_reaches_agents_toml`). The file is `0600`. **One
+exception exists, and it is a decision rather than an oversight:** a value you write
+into a profile's `env` by hand is kept exactly as you left it, because Settings rewrites
+the whole file on any save, and filtering there would delete a credential you typed the
+first time you clicked a default-profile radio about something else. The file's own
+header says so, and the exception is in [Known gaps](#known-gaps) below.
+`a_value_hand_written_into_a_profiles_env_is_kept_and_the_file_stays_owner_only` holds
+the three parts of that at once: the value survives a save, the header says it will, and
+the mode stays owner-only.
+
+**tmux control mode puts a second program's state on your screen.** Attaching with `-CC`
+is Tervin speaking the control protocol to your own `tmux` binary over pipes. The panes
+belong to a server that outlives this window, and any other client of that server —
+another terminal, another login on the same account — writes into the same session. What
+such a client can move here is worth stating: renaming a tmux window retitles the Tervin
+tab that window is drawn as, unless you have pinned that tab's title, which is the rule a
+program's own OSC 2 title already follows, and a window tmux reports closed closes the
+tab, because tmux watched its panes end. What it cannot do is make Tervin claim
+something. Output for a pane this connection never mapped reaches no sink
+(`output_from_a_pane_this_connection_never_mapped_reaches_no_sink`); a window created
+elsewhere is not drawn as a tab, and a notice says so rather than the tab quietly not
+appearing; and the end of the stream — a detach, or the server dying — tells each pane
+that control mode ended and nothing at all about any process, exactly as a lost
+supervisor does (`a_detach_ends_control_mode_without_claiming_any_process_exited`).
+**No Block forms in a control-mode pane**, which the capability note says in Connections
+rather than leaving it to be discovered
+(`the_connections_payload_carries_the_control_mode_note_never_a_bare_level`). The reason
+is read out of the code rather than watched happening: those bytes go from the control
+stream to the pane's own channel and pass no `BlockBuilder`, so nothing there is recorded
+as a command, and the trigger scanner — which lives inside a pane's builder — is never
+handed them either.
+
+**A control line Tervin cannot classify is kept, and kept bounded.** `session-manager`
+hands an unrecognised `%` notification up whole rather than dropping it, which is the
+honesty rule applied to a protocol, and the host records it instead of discarding it one
+layer further on. The text is another client's, so the record is cut at 200 characters
+of it and marked when it was cut
+(`an_unclassified_control_line_is_recorded_rather_than_dropped`,
+`a_long_control_line_from_another_client_is_recorded_bounded_and_marked`), and it is
+quoted on the way in, so a control byte in somebody's window name reads as `\u{1b}` in
+the record rather than being executed by whatever displays it
+(`an_escape_in_an_unclassified_control_line_is_quoted_rather_than_written_out`).
+
+That third test is against the function that builds the record and not against a real
+server, and the reason is worth having rather than hiding: tmux refuses a window or a
+buffer name carrying a control character — `invalid window name`, observed on the 3.7c
+the suite runs against — so a real tmux cannot produce the line the quoting is for. What
+can is a `tmux` your PATH resolved and Tervin did not verify, which is the only thing on
+this path Tervin ever trusted to be tmux. The two real-server tests above hold the other
+half of it: the record a real tmux produces arrives quoted, so the quoting is applied on
+the path that runs rather than only in the function that could. Where that record goes is
+a gap below rather than a claim here: it is a `tracing` line at `debug`, which the
+default filter drops, and no surface in the window reads it.
+
 ### A project's `.tervin/`, which arrives with a clone
 
 A repository can commit a `.tervin/` directory holding workflows, notebooks, saved
@@ -664,7 +865,9 @@ storing a secret there would trade a problem with a plain fix for an intermitten
 with no explanation. Tervin holds no secret of its own and writes nothing to the
 Keychain: each agent authenticates through its own CLI, and a profile that needs a
 credential records the **variable's name** and reads its value from the environment at
-launch. SSH passphrases stay refused for a different reason — `ssh-agent` with
+launch. That is what *Tervin* writes there; a value you put into a profile's `env`
+yourself is kept as you left it, which is an entry in [Known gaps](#known-gaps) below.
+SSH passphrases stay refused for a different reason — `ssh-agent` with
 `--apple-use-keychain` already owns them natively, and a second copy would only be a
 second thing worth stealing.
 
@@ -753,6 +956,32 @@ item somebody forgot; they are the places where this document's claims run out.
   the trigger scanner sets — linear, so a cost rather than a hang. *Closed by* a bounded
   matcher for the overlay, or a deadline it abandons the search at, and by compiling a
   rule's pattern once when the rule is loaded.
+- **Nothing in `cargo test` has ever received an Apple event.** The dictionary, the
+  plist keys, the bundler's resource list, the handler registrations and the switch in
+  front of both verbs are each asserted, but every one of those either reads the source
+  or drives the function a handler calls. `NSAppleScriptEnabled` lives in a bundle's
+  `Info.plist` and a test binary has no bundle, so whether macOS delivers an event to
+  this process at all is `docs/MANUAL-TEST.md` §9n and nothing else. *Closed by* a run
+  on the built app recorded with what was seen — the same shape as the Touch ID entry
+  above, and for the same reason.
+- **An unclassified tmux control line reaches the log and no surface.** Keeping it
+  rather than dropping it is the half that mattered and it is done; where it lands is
+  not. It is a `tracing` line at `debug`, so the default filter drops it and
+  `TERVIN_LOG=debug` is what turns it on, and the Debug surface's log feed does not read
+  it either — that ring is built from window events, while this process's `tracing`
+  output goes to stderr exactly as the daemon's log does. So a protocol line kept for
+  honesty's sake is one nobody sees by default. *Closed by* the Debug feed reading this
+  process's own `tracing` output, which is the same thing the daemon log needs and does
+  not have.
+- **A credential written into a profile's `env` by hand is a secret at rest.** Every
+  path where *Tervin* turns something typed into something stored drops the value and
+  keeps the variable's name; `AgentProfile::env` is the exception, kept verbatim because
+  Settings rewrites the whole of `agents.toml` on any save and filtering there would
+  delete a user's own configuration without saying so. What defends it is the file's
+  `0600` mode and its header, which is a weaker thing than the rule beside it. *Closed
+  by* Tervin reading a credential-shaped value when it loads the file and **offering**
+  to replace it with its variable's name — an offer, because doing it silently is the
+  failure this decision avoided.
 - **The Claude Code hook gate fails open**, which is a property of the hook design
   rather than an oversight, and is described in full by
   [the permission gates](#the-permission-gates-precisely) above. It is listed here

@@ -34,6 +34,18 @@ import { ConnectionsPanel } from "./ConnectionsPanel";
 import * as api from "../lib/api";
 import { keymapFor } from "../lib/keymap";
 import { useWorkspace, type ThreadView } from "../lib/store";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/**
+ * `crates/tervin-app/`, from this file.
+ *
+ * Via `fileURLToPath` for the reason `settings.translucency.dom.test.tsx` writes out:
+ * under jsdom the global `URL` is jsdom's own and resolves a relative base to `/`, so
+ * the path would silently point at the root of the filesystem instead of at the crate.
+ */
+const APP = join(dirname(fileURLToPath(import.meta.url)), "../../../crates/tervin-app");
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = () => {};
@@ -199,7 +211,7 @@ beforeEach(() => {
   vi.spyOn(api, "connectionProfiles").mockResolvedValue({ profiles: [], unreadable: [] });
   // What a fresh profile answers: nothing is listening. Off by default is one of the
   // claims under test below, so the stub is the backend's honest default, not a blank.
-  vi.spyOn(api, "ctlStatus").mockResolvedValue({ listening: false, socket: null });
+  vi.spyOn(api, "ctlStatus").mockResolvedValue({ enabled: false, listening: false, socket: null });
 });
 
 afterEach(cleanup);
@@ -432,12 +444,85 @@ describe("external control, off by default and switched in Bridge", () => {
     expect(text).toContain("Anything running as your user can reach the socket");
   });
 
+  it("ticks_the_box_from_the_switch_and_writes_out_a_route_that_is_missing", async () => {
+    // The state a bind that failed at launch leaves behind: the stored row is on —
+    // which is what both AppleScript verbs read before they act — and no socket is
+    // bound. A box drawn from `listening` read *off* here, under copy that says both
+    // verbs refuse in words, while `osascript ... new tab` opened a tab with a login
+    // shell in it. The Rust half of the repair is `external_control.rs`'s
+    // `what_settings_draws_is_the_switch_the_apple_verbs_consult`.
+    vi.mocked(api.ctlStatus).mockResolvedValue({ enabled: true, listening: false, socket: null });
+
+    const view = await section("bridge");
+
+    expect((view.getByTestId("ctl-toggle") as HTMLInputElement).checked).toBe(true);
+    // No path drawn, because there is nothing to connect to — and the absence is said
+    // rather than left as a missing line.
+    expect(view.queryByTestId("ctl-socket")).toBeNull();
+    const said = view.getByTestId("ctl-no-socket").textContent ?? "";
+    expect(said).toContain("No socket is bound");
+    // The half a sentence about the socket alone would leave out, which is the half
+    // that decides what a script can still do.
+    expect(said).toContain("AppleScript verbs still answer");
+  });
+
+  it("names_both_routes_the_switch_covers_and_the_properties_it_does_not", async () => {
+    // Until slice 34.1d this row said "tervin ctl" and nothing else, while
+    // `install_scripting` registered `new tab` unconditionally — so a script could open
+    // a tab with a login shell in it under copy that read "Off by default". The Rust
+    // half of the repair is `scripting_dictionary.rs`; this half is that the sentence a
+    // user reads before ticking the box describes the whole of what the box governs.
+    //
+    // The verbs are read out of `macos.rs` rather than written here, because a third
+    // one added to the dictionary is exactly the change that would leave this copy a
+    // member behind — the defect `SURFACES` exists to prevent, one layer over.
+    const scripting = readFileSync(join(APP, "src/macos.rs"), "utf8");
+
+    const verbs = [...scripting.matchAll(/pub const VERB_[A-Z_]+: &str = "([^"]+)";/g)].map(
+      (m) => m[1]!,
+    );
+    const commands = /pub const COMMANDS: \[\(&str, &str\); (\d+)\]/.exec(scripting);
+    const properties = [
+      ...(
+        /pub const PROPERTIES: \[\(&str, &str\); (\d+)\] = \[([\s\S]*?)\];/.exec(scripting)?.[2] ??
+        ""
+      ).matchAll(/\("([^"]+)"/g),
+    ].map((m) => m[1]!);
+    const propertyCount = /pub const PROPERTIES: \[\(&str, &str\); (\d+)\]/.exec(scripting);
+
+    // Each list is held against the arity the Rust declares rather than against a number
+    // written here: a renamed constant would otherwise leave this test asserting things
+    // about an empty list and passing while it did.
+    expect(commands).not.toBeNull();
+    expect(propertyCount).not.toBeNull();
+    expect(verbs).toHaveLength(Number(commands![1]));
+    expect(properties).toHaveLength(Number(propertyCount![1]));
+
+    const view = await section("bridge");
+    const text = view.getByTestId("settings-dialog").textContent ?? "";
+
+    // Route one, named as before.
+    expect(text).toContain("tervin ctl");
+    // Route two, and every verb of it by the spelling a script types.
+    expect(text).toContain("AppleScript");
+    for (const verb of verbs) expect(text).toContain(verb);
+    // What "off" means on that route: not an absent socket — a refusal in words. The
+    // sentence itself is `ctl::SWITCHED_OFF`, asserted in the Rust suite.
+    expect(text).toContain("refuse in words");
+
+    // And the stated exception, so the disclosure the switch does not cover is read
+    // rather than discovered: three properties that answer whichever way it is set.
+    for (const property of properties) expect(text).toContain(property);
+    expect(text).toContain("answer either way");
+  });
+
   it("flips_the_setting_through_the_host_and_draws_what_the_host_answered", async () => {
     // The stub behaves as `ctl_set` does: the answer is the state that now exists,
     // socket path exactly when listening. What the real toggle does to a real socket
     // is `crates/tervin-app/tests/external_control.rs`; this half is that the checkbox
     // is drawn from the answer rather than from the click.
     vi.spyOn(api, "ctlSet").mockImplementation(async (enabled: boolean) => ({
+      enabled,
       listening: enabled,
       socket: enabled ? "/Users/dev/Library/Application Support/tervin/sock/ctl.sock" : null,
     }));

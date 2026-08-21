@@ -22,6 +22,34 @@
 //! and loosening the CSP for one request would hand every future XSS the same reach.
 //! The one outbound call lives here instead, where the OUTBOUND enumeration in
 //! `tests/nothing_leaves_this_machine.rs` names it and fails the build if it grows.
+//!
+//! ## What a hostile reply can do, and what it cannot
+//!
+//! Spec 34.1 asked, so the answers live next to the code rather than only in a review.
+//!
+//! **It cannot move the request off the host that was asked.** reqwest's default policy
+//! is up to ten hops followed automatically to anywhere, which would have made
+//! `api.github.com` a statement about the first hop only — while SECURITY.md's network
+//! table names it as *the* destination and says the table is exhaustive. Since spec 34.1
+//! the client carries [`same_origin_redirects`] instead: a redirect is followed while it
+//! stays on the host and scheme this check asked for, so a repository rename — which
+//! `api.github.com` answers with a 301 to itself — still resolves, and a hop to another
+//! host is refused with the host named rather than followed. What that protects is small
+//! and worth stating exactly: the request carries no body and no credential, so what a
+//! redirect could have taken elsewhere is the User-Agent naming Tervin and its version,
+//! and the fact that this machine is asking.
+//!
+//! **It cannot arrive as markup.** A tag that is not three integers never becomes a
+//! sentence at all: `parse_version` refuses it and [`report`] returns before composing
+//! anything, so every sentence built from a reply is built in Rust out of a parsed
+//! triple. The refusal does quote the raw tag back — `{latest:?}`, so the reader can
+//! see what actually arrived — and that quoted tag is the one string from the wire the
+//! webview ever prints. It prints as text: React escapes what it renders, and no file
+//! under `ui/src` sets HTML from a string — `ui/src/lib/docs.security.test.ts` sweeps
+//! the tree for the `dangerouslySetInnerHTML=` prop and fails on any file that has one.
+//!
+//! **It cannot be unbounded.** See [`MAX_REPLY_BYTES`]: the body is read in chunks
+//! against a cap, not read to its end and then judged.
 
 use std::path::Path;
 use std::time::Duration;
@@ -56,6 +84,24 @@ const RELEASES_ROUTE: &str = "/repos/QuintinBotes/tervin/releases/latest";
 /// short enough that a press against a broken network fails while the person who
 /// pressed it is still looking at the row.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The most reply body this check will take in before refusing the whole answer.
+///
+/// A `releases/latest` payload is a few KiB — a tag, a name, the release notes and one
+/// entry per uploaded asset — and this build reads a single string out of it. A quarter
+/// of a mebibyte leaves that roughly fifty times the room it needs, so no release this
+/// repository could plausibly cut will hit the cap, while a sender answering a version
+/// question with megabytes is stopped at the first chunk that crosses it.
+///
+/// `CHECK_TIMEOUT` is not this bound and cannot be. It limits how long a sender has,
+/// not how much it can push inside that time, and a body arriving at full loopback or
+/// LAN speed for ten seconds is exactly the shape a deadline does not catch. The two
+/// bounds are separate because the failures are: one is a peer that went quiet, the
+/// other is a peer that did not.
+///
+/// Public because `tests/update_check.rs` sizes its flood against it; a test that
+/// hardcoded a number of its own would keep passing after this one moved.
+pub const MAX_REPLY_BYTES: usize = 256 * 1024;
 
 /// The one header this check sends beyond reqwest's defaults.
 ///
@@ -270,21 +316,121 @@ pub fn report(
     })
 }
 
+/// The refusal both size bounds raise, so a reader meets one message rather than two
+/// for what is one fact about the answer.
+fn too_large() -> UpdateError {
+    UpdateError::Unreadable(format!(
+        "the reply runs past {MAX_REPLY_BYTES} bytes, which no release description \
+         does, so it was refused rather than read"
+    ))
+}
+
+/// How many redirects this check will follow before calling it a loop.
+///
+/// One is the real case: `api.github.com` answers a repository rename with a 301 to the
+/// new name on the same host. Three leaves room for a route that grew a hop without
+/// letting a server bounce this request around its own domain indefinitely — every hop
+/// is another connection and another User-Agent on the wire, so the number is a budget
+/// rather than a formality.
+const MAX_REDIRECTS: usize = 3;
+
+/// Follow a redirect only while it stays on the host and scheme that were asked.
+///
+/// SECURITY.md enumerates where this process reaches the network and states that the
+/// list is everywhere it goes; a followed cross-host redirect would make that list
+/// describe the first hop of this call and nothing after it. So the policy is the
+/// document's claim made true by construction rather than a caveat under it. The scheme
+/// is held with the host because a 302 from `https` to `http` on the same name is still
+/// a downgrade that puts the User-Agent on the wire in the clear.
+fn same_origin_redirects() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        // `previous` is every URL already requested, oldest first, so its first entry is
+        // what this check actually asked for — the host SECURITY.md names. Comparing
+        // against that rather than against the hop before it is what stops a chain from
+        // walking off one host at a time.
+        // Cloned rather than borrowed: `attempt.error` consumes the attempt, and the
+        // sentence it carries names both origins.
+        let Some(asked) = attempt.previous().first().cloned() else {
+            // A policy is only consulted from inside a redirect, so there is always a
+            // previous URL. Stopping hands the caller the redirect response itself,
+            // which fails the status check below — the safe direction for a state that
+            // cannot occur.
+            return attempt.stop();
+        };
+        let next = origin_of(attempt.url());
+        if next != origin_of(&asked) {
+            return attempt.error(format!(
+                "the answer redirected to {next}, which is not the {} this check asked, \
+                 so nothing was sent to it",
+                origin_of(&asked)
+            ));
+        }
+        // `previous` holds this request's whole chain so far, so its length is which
+        // redirect this is: one at the first, four at the fourth. Erroring above the
+        // budget rather than at it is what makes the sentence exact.
+        if attempt.previous().len() > MAX_REDIRECTS {
+            return attempt.error(format!(
+                "the answer redirected more than {MAX_REDIRECTS} times without arriving \
+                 anywhere, which is a loop rather than a route"
+            ));
+        }
+        attempt.follow()
+    })
+}
+
+/// A `reqwest` error as a sentence with its causes in it.
+///
+/// `Display` on one of these is the outermost line and nothing else — "error following
+/// redirect for url (…)" — while what actually went wrong sits in `source()`, including
+/// the sentence [`same_origin_redirects`] writes about a host it declined. A refusal
+/// whose reason is one layer below what the screen prints is a refusal nobody can act
+/// on, and this whole module exists to say what is and is not known.
+fn why(error: &dyn std::error::Error) -> String {
+    let mut said = error.to_string();
+    let mut cause = error.source();
+    while let Some(next) = cause {
+        let text = next.to_string();
+        // reqwest wraps hyper wraps io, and the layers often repeat each other's
+        // wording; a sentence that says the same clause three times reads as a stutter
+        // rather than as detail.
+        if !said.contains(&text) {
+            said.push_str(": ");
+            said.push_str(&text);
+        }
+        cause = next.source();
+    }
+    said
+}
+
+/// A URL as scheme and host, which is the whole of what the policy above decides on.
+///
+/// The path is deliberately left out of the sentence a refusal carries: it is a string
+/// the far side chose, it appears on the user's screen, and it says nothing about the
+/// decision that was made.
+fn origin_of(url: &reqwest::Url) -> String {
+    format!(
+        "{}://{}",
+        url.scheme(),
+        url.host_str().unwrap_or("an unnamed host")
+    )
+}
+
 /// Ask the releases API which tag is latest. The only function in this crate that
 /// opens an outbound connection, and it is only ever reached through [`check`]'s gate.
 async fn latest_tag(base_url: &str) -> Result<String, UpdateError> {
     let client = reqwest::Client::builder()
         .timeout(CHECK_TIMEOUT)
         .user_agent(USER_AGENT)
+        .redirect(same_origin_redirects())
         .build()
-        .map_err(|e| UpdateError::Unreached(e.to_string()))?;
+        .map_err(|e| UpdateError::Unreached(why(&e)))?;
 
-    let response = client
+    let mut response = client
         .get(format!("{base_url}{RELEASES_ROUTE}"))
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
-        .map_err(|e| UpdateError::Unreached(e.to_string()))?;
+        .map_err(|e| UpdateError::Unreached(why(&e)))?;
 
     let status = response.status();
     if !status.is_success() {
@@ -293,10 +439,37 @@ async fn latest_tag(base_url: &str) -> Result<String, UpdateError> {
         return Err(UpdateError::Unreadable(format!("GitHub answered {status}")));
     }
 
-    let body: serde_json::Value = response
-        .json()
+    // A declared length over the cap is refused before any body is read at all. This
+    // is the cheap half and not the bound: a chunked reply declares nothing, and one
+    // that declares a small length and then sends more is truncated to what it
+    // declared, so what actually protects this is the count in the loop below.
+    if response
+        .content_length()
+        .is_some_and(|declared| declared > MAX_REPLY_BYTES as u64)
+    {
+        return Err(too_large());
+    }
+
+    // `Response::json` reads the body to its end and reqwest imposes no ceiling of its
+    // own, so the read is taken in chunks instead and stopped at the first one that
+    // would carry the total past the cap. Over-length lands in `Unreadable` rather than
+    // `Unreached`: the connection worked, the answer was refused, and the difference
+    // matters to the sentence — "could not be read" is honest here where anything
+    // resembling up to date would not be.
+    let mut raw: Vec<u8> = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|e| UpdateError::Unreadable(e.to_string()))?;
+        .map_err(|e| UpdateError::Unreadable(why(&e)))?
+    {
+        if raw.len() + chunk.len() > MAX_REPLY_BYTES {
+            return Err(too_large());
+        }
+        raw.extend_from_slice(&chunk);
+    }
+
+    let body: serde_json::Value =
+        serde_json::from_slice(&raw).map_err(|e| UpdateError::Unreadable(e.to_string()))?;
     body.get("tag_name")
         .and_then(|tag| tag.as_str())
         .map(str::to_string)

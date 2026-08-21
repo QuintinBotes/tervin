@@ -2890,6 +2890,30 @@ pub mod services {
 /// proves and no more. That is why neither verb does more than the socket's own
 /// `open-tab` — and why the reply never claims more than what this process observed.
 ///
+/// **The same switch, since slice 34.1d.** Both verbs are behind `ctl.enabled`, the
+/// setting the Bridge toggle writes, and they ask it themselves: these handlers are
+/// registered once during setup and macOS keeps delivering to them for the life of the
+/// process, so a check at registration would answer a question the user can change
+/// afterwards. Until 34.1d there was no check at all, which made `new tab` a second and
+/// ungated door onto [`crate::ctl::open_tab`] while Settings said external control was
+/// off. [`crate::scripting_new_tab`] and [`crate::scripting_run_workflow`] hold that
+/// decision, out in `lib.rs` where a test binary can drive it.
+///
+/// **The three properties are not behind it, and that is a decision rather than an
+/// omission.** They disclose and cannot act: `pane count` is how many panes are open,
+/// `project root` is the path of the open project, `version` is the bundle's own
+/// `CFBundleShortVersionString`. Each is a fact already available to any process running
+/// as this user — the workspace database is a file it can open, a pane's working
+/// directory is readable from the process table, and the version is read out of a
+/// world-readable `Info.plist` — which is the argument `ctl.rs` writes for leaving
+/// `read-block` ungated by the rules. Gating them would need a "no answer" each type can
+/// express, and `pane count` is an `NSInteger` for which every value is a count:
+/// answering `0` with the switch off would say there are no panes, which is the lie the
+/// honesty rule exists to refuse, and returning `missing value` means boxing the number
+/// in a Foundation class this crate deliberately does not build. So the switch covers
+/// what a script can *do*, the Bridge copy says exactly that, and SECURITY.md carries
+/// the sentence.
+///
 /// The wiring is [`crate::install_scripting`] in `lib.rs`; the split between this
 /// module and `platform` is [`notify`]'s: everything that can be decided from a test
 /// binary lives out here, and the Objective-C is behind the `cfg`.
@@ -2948,6 +2972,11 @@ pub mod scripting {
     /// names. The getters are added to the application object's own class at install
     /// time; a key listed here and never added is `osascript` raising
     /// `NSUnknownKeyScriptError` at the user.
+    ///
+    /// These answer whether or not external control is switched on, unlike the two
+    /// verbs. The module doc above gives the argument in full; the short of it is that
+    /// they disclose facts a process running as this user already has, and that the one
+    /// returning a scalar has no value that means "no answer".
     pub const PROPERTIES: [(&str, &str); 3] = [
         ("pane count", KEY_PANE_COUNT),
         ("project root", KEY_PROJECT_ROOT),
@@ -2962,12 +2991,12 @@ pub mod scripting {
     /// is how the Workflows surface names its entries.
     ///
     /// Emitted only after the name resolved to exactly one committed workflow, so a
-    /// listener has nothing left to decide about which. **No listener is wired yet**:
-    /// `App.tsx` belongs to a slice running beside this one, so today the verb
-    /// validates, audits and asks, and the window does not answer. The Settings row
-    /// and docs/MANUAL-TEST.md §9n both say so; when the listener lands it is
-    /// `setWorkflowsOpen(true, path)` and nothing else — the consent surface it opens
-    /// already refuses to run anything unconsented.
+    /// listener has nothing left to decide about which. The listener landed with slice
+    /// 32.2's other half and is `App.tsx`'s `setWorkflowsOpen(true, path)` and nothing
+    /// else — the consent surface it opens lists every line before any is sent, and
+    /// `ui/src/app.scripting.dom.test.tsx` drives this payload into it. What is still
+    /// unproven by any test binary is the link before this one: whether an Apple event
+    /// reaches the process at all, which needs a bundle and is docs/MANUAL-TEST.md §9n.
     pub const RUN_WORKFLOW_EVENT: &str = "scripting://run-workflow";
 
     /// Open a tab, or say why not. `Ok` claims only "handed to the window" — the

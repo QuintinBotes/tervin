@@ -13,6 +13,23 @@
 //! manual page documents — one file, so the wire has one home and the constants that
 //! spell the verbs are the ones both ends use.
 //!
+//! ## One switch, two transports
+//!
+//! `ctl.enabled` is what the Bridge toggle writes, and since slice 34.1d it is the
+//! answer both external routes read. The socket needs no check of its own — while the
+//! setting is off nothing is bound, so there is nothing to connect to. The AppleScript
+//! handlers cannot work that way: they are registered once during setup and macOS goes
+//! on delivering Apple events to them for the life of the process, so they ask
+//! [`is_enabled`] on every verb and refuse with [`SWITCHED_OFF`]. Without that the
+//! dictionary was a second, ungated door onto [`open_tab`] while Settings said the
+//! surface was off.
+//!
+//! One switch means one thing drawn for it. The Bridge toggle reads
+//! [`CtlStatus::enabled`] — this same row — and not whether a socket happens to be
+//! bound, because the two part company in every state where the bind failed and the row
+//! survived it, and in that state a box drawn from the socket denies a capability the
+//! Apple event route still has.
+//!
 //! ## What connecting proves, and what it does not
 //!
 //! The socket directory is 0700 and the socket itself 0600, so a connection proves
@@ -36,6 +53,11 @@
 //! gate reads one command and the audit records that command as allowed, so the
 //! command has to be the whole line — [`CLEAR_LINE`] is written first, and it carries
 //! both the reason and the one case it does not cover.
+//!
+//! The rule's safeguard is that the text lands where the user reads it, so the one pane
+//! it cannot cover is a pane whose pty has stopped echoing. Both forms are refused
+//! there — see [`SECURE_INPUT_REFUSAL`] — which is the same fact the window's broadcast
+//! fan-out stops on and the same one `commands::save_scrollback` refuses a screen for.
 //!
 //! ## Shape
 //!
@@ -119,6 +141,37 @@ const APPROVAL_REFUSAL: &str = "This command requires an approval given in Tervi
      control socket has no way to ask for one. Run it in Tervin, or add a rule that \
      allows it.";
 
+/// What `send-text` answers when the pane's pty is not echoing what it reads.
+///
+/// The picker rule's safeguard is that a fill lands at your prompt, where you read it
+/// before anything runs it. At an unechoed read there is no line to read: the bytes are
+/// invisible, and the process waiting on them is one whose next act is to decide with
+/// the answer — `sudo`, `ssh`, a credential helper. So both forms are refused, the fill
+/// as much as the submit, and the submit is refused before the rules are consulted: the
+/// trailing return an allowed command earns *is* the answer at a `read`, so `Allow` is
+/// the verdict that does the damage and asking first would not have helped.
+///
+/// Refused whole rather than queued until the prompt closes, for the reason a held
+/// approval is refused above: the socket is synchronous, and text delivered later would
+/// arrive at a line nobody is expecting it on and with nobody still waiting to be told.
+const SECURE_INPUT_REFUSAL: &str = "This pane is reading input it does not echo — a password \
+     prompt — so nothing was sent. Text put at a prompt you cannot read is text you cannot \
+     check before something uses it. Send it again once the prompt is answered.";
+
+/// What an external verb is told when external control is switched off.
+///
+/// Only the Apple event route needs it. `tervin ctl` finds nothing bound while the
+/// switch is off — the socket is the gate, and [`NOT_SERVING`] is what the client says
+/// about the absence — but AppleScript handlers are registered once at startup and
+/// macOS keeps delivering to them whatever the setting later says, so that transport
+/// has to ask [`is_enabled`] itself and refuse in words.
+///
+/// Naming the switch is the whole of the sentence's job. `osascript` prints a script
+/// error string and exits non-zero, so this is the only thing a script author sees, and
+/// a refusal they cannot act on is the silent dead end the design rules reject.
+pub const SWITCHED_OFF: &str = "External control is off, so Tervin did nothing. It is the same \
+     switch the tervin ctl command needs: turn on external control under Settings, in Bridge.";
+
 /// One row of `list-panes`. Built by [`AppState::ctl_pane_rows`], which documents why
 /// `alive` has three values.
 #[derive(Debug, Clone, Serialize)]
@@ -157,6 +210,10 @@ pub struct CtlDeps {
     pub aliases: Arc<dyn Fn() -> ShellAliases + Send + Sync>,
     pub panes: Arc<dyn Fn() -> Vec<PaneRow> + Send + Sync>,
     pub pane_write: PaneDoor,
+    /// Whether a pane is reading input its pty does not echo, from the host's own
+    /// record — [`AppState::is_secure_input`], the same answer every other gate in the
+    /// crate asks for, never a guess made from the bytes.
+    pub secure_input: Arc<dyn Fn(&str) -> bool + Send + Sync>,
     /// For the `open-tab` containment rule, which is per-project.
     pub project_root: Arc<dyn Fn() -> PathBuf + Send + Sync>,
     pub open_tab: OpenTab,
@@ -171,6 +228,7 @@ impl CtlDeps {
     pub fn for_state(state: &Arc<AppState>, open_tab: OpenTab) -> Self {
         let panes = Arc::clone(state);
         let writer = Arc::clone(state);
+        let secure = Arc::clone(state);
         let root = Arc::clone(state);
         Self {
             store: state.store.clone(),
@@ -179,6 +237,9 @@ impl CtlDeps {
             panes: Arc::new(move || panes.ctl_pane_rows()),
             pane_write: Arc::new(move |pane_id, bytes| {
                 writer.pane_write(&tervin_core::PaneId::from_external(pane_id), bytes)
+            }),
+            secure_input: Arc::new(move |pane_id| {
+                secure.is_secure_input(&tervin_core::PaneId::from_external(pane_id))
             }),
             project_root: Arc::new(move || root.project_root()),
             open_tab,
@@ -311,8 +372,20 @@ impl Drop for CtlServer {
 }
 
 /// How the toggle and Settings report the surface.
+///
+/// Two fields because there are two questions, and slice 34.1d is what made them
+/// different questions. `enabled` is the switch: the stored row, which is the gate both
+/// external routes read. `listening` is an observation about one of those routes. While
+/// the socket was the only way in they answered the same thing in every state anyone
+/// could reach; since the Apple event handlers began asking [`is_enabled`], a bind that
+/// failed is a state where the switch is on and no socket is bound — and a box drawn
+/// from `listening` there reads off while `new tab` still opens a tab. The tick is drawn
+/// from `enabled` for that reason, and `listening` is drawn beside it as what it is.
 #[derive(Debug, Clone, Serialize)]
 pub struct CtlStatus {
+    /// What the user chose, and therefore what both transports are gated on — the
+    /// stored row, read back rather than echoed from the request.
+    pub enabled: bool,
     /// Whether a listener is running right now — from what is running, never from
     /// the stored setting, which is what the user chose rather than what is true.
     pub listening: bool,
@@ -328,9 +401,25 @@ pub fn status(state: &Arc<AppState>) -> CtlStatus {
         .as_ref()
         .map(|server| server.socket().display().to_string());
     CtlStatus {
+        enabled: is_enabled(&state.store),
         listening: socket.is_some(),
         socket,
     }
+}
+
+/// Whether the user has switched external control on.
+///
+/// The stored choice, not a running listener, because the choice is what governs both
+/// transports and the listener is only one of them: the socket is absent while this is
+/// off, and the Apple event handlers — registered once at startup, for the life of the
+/// process — ask this before they act. It is also what Settings draws its tick from,
+/// through [`CtlStatus::enabled`]: a box that answered the socket's question instead
+/// would read off in every state where a socket is absent and this is still on.
+///
+/// A read that fails answers off. A gate that opened because the database could not be
+/// read would be failing in the direction that costs something.
+pub fn is_enabled(store: &Store) -> bool {
+    store.kv_get(CTL_KEY).ok().flatten().as_deref() == Some("on")
 }
 
 /// Start or stop the listener to match `enabled`, and record the choice.
@@ -339,6 +428,12 @@ pub fn status(state: &Arc<AppState>) -> CtlStatus {
 /// leaves the setting saying off, so the stored value can never claim a socket that
 /// is not there. Stopping is the reverse order for the same reason: the listener is
 /// gone before the row says so.
+///
+/// That ordering leaves one gap it cannot close, and it is said rather than left to be
+/// found: the row is the gate for the Apple event verbs as well, so a `kv_set` that
+/// fails while switching *off* has stopped the socket and left those two answering. The
+/// error names that state, because the sentence is the only thing the person who
+/// pressed the switch will see.
 pub fn apply(state: &Arc<AppState>, deps: CtlDeps, enabled: bool) -> anyhow::Result<CtlStatus> {
     if enabled {
         let mut slot = state.ctl.lock();
@@ -351,7 +446,13 @@ pub fn apply(state: &Arc<AppState>, deps: CtlDeps, enabled: bool) -> anyhow::Res
         if let Some(server) = state.ctl.lock().take() {
             server.stop();
         }
-        state.store.kv_set(CTL_KEY, "off")?;
+        state.store.kv_set(CTL_KEY, "off").map_err(|e| {
+            anyhow::anyhow!(
+                "The socket is stopped, but the setting could not be written: {e}. External \
+                 control still reads as on, so the two AppleScript verbs still answer until \
+                 this is switched off again."
+            )
+        })?;
     }
     Ok(status(state))
 }
@@ -359,8 +460,7 @@ pub fn apply(state: &Arc<AppState>, deps: CtlDeps, enabled: bool) -> anyhow::Res
 /// Start the listener exactly when the stored setting says on. What `crate::run`
 /// calls at startup; returns what it did so the caller can log it.
 pub fn start_if_enabled(state: &Arc<AppState>, deps: CtlDeps) -> anyhow::Result<bool> {
-    let on = state.store.kv_get(CTL_KEY).ok().flatten().as_deref() == Some("on");
-    if !on {
+    if !is_enabled(&state.store) {
         return Ok(false);
     }
     let mut slot = state.ctl.lock();
@@ -512,6 +612,15 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
     // or not a return follows.
     let ctx = ActionContext::external(tool, pane.cwd.clone());
 
+    // Ahead of both forms and ahead of the payload, because this is a fact about the
+    // destination rather than about the text: at a pane whose pty is not echoing, the
+    // picker rule's safeguard — you read the line at your own prompt — cannot operate on
+    // any payload at all. See [`SECURE_INPUT_REFUSAL`].
+    if (deps.secure_input)(pane_id) {
+        audit(deps, &ctx.actor, text, "denied", SECURE_INPUT_REFUSAL);
+        return error(SECURE_INPUT_REFUSAL);
+    }
+
     // Refused whole for either form, never trimmed. Without `submit` a return would
     // turn a fill into a run; with it, the gate evaluated one command, and a payload
     // carrying its own return would be a second command under the first one's answer.
@@ -617,7 +726,9 @@ fn send_text(deps: &CtlDeps, pane_id: &str, text: &str, submit: bool, tool: &str
 ///
 /// Ungated by the rules on purpose — the picker rule is that a fill cannot execute,
 /// and the returns that would falsify that were refused above — but still audited,
-/// because words appearing at a prompt with nobody typing is worth a record.
+/// because words appearing at a prompt with nobody typing is worth a record. The rule's
+/// other half is that the words appear somewhere they can be read, which is why the
+/// unechoed prompt is refused above as well and is not a case reaching here.
 fn fill(deps: &CtlDeps, ctx: &ActionContext, pane_id: &str, text: &str) -> Value {
     match (deps.pane_write)(pane_id, text.as_bytes()) {
         Ok(()) => {

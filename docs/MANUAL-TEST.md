@@ -14,10 +14,10 @@ usually a real Claude account, a real remote host, or a judgement only a person
 can make. Where every box in a section has the same reason it is stated once,
 under the heading, rather than repeated on each line.
 
-## Status of this pass: 9 of 854 done
+## Status of this pass: 9 of 859 done
 
 Stated here rather than left to be discovered by counting, because the number changes
-what the rest of this page means. **845 boxes are unticked.** Nine are ticked, and those
+what the rest of this page means. **850 boxes are unticked.** Nine are ticked, and those
 nine are the *(automated)* ones the desktop suite covers — so **no box on this page has
 been ticked by a person looking at a screen.**
 
@@ -26,7 +26,7 @@ checklist this long:
 
 ```sh
 grep -c '^- \[x\]' docs/MANUAL-TEST.md    # 9
-grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 845
+grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 850
 ```
 
 What that leaves unproven is not evenly spread. These are the exit criteria of shipped
@@ -228,7 +228,7 @@ deliberately not a stop is answered there by name rather than left out.
     §8b banner get answered.
 
     §9g Notifications, which only the built app can send · §9h The Dock badge, and the
-    bar that is not there · §9i A password prompt, and the four things that stop · §9j A
+    bar that is not there · §9i A password prompt, and the five things that stop · §9j A
     `tervin://` link, which navigates and cannot run · §9k "Open in Tervin", which is in
     the Services submenu and not the context menu · §9l Touch ID on a high-risk
     approval, which no test can press · §9m The menu bar extra, which no test can see ·
@@ -1339,6 +1339,20 @@ new-window -t work; tmux split-window -h -t work:1`.
       spec's exit criterion, seen once with your own eyes.
 - [ ] Close one split with ⌘W while attached, then look at tmux from another terminal:
       the tmux pane is still there. Closing a Tervin pane unmaps it and kills nothing.
+- [ ] Relaunch Tervin **from a terminal** with `TERVIN_LOG=debug` in its environment — a
+      bundle opened from Finder inherits none, and `debug` is off by default because an
+      unclassified line is ordinary rather than alarming. Attach again, then from another
+      terminal run `tmux copy-mode -t work:0`, which is a control line stage one does not
+      classify. **The line is in Tervin's own stderr**, naming the connection, with the raw
+      text quoted rather than interpreted and truncated if another client made it long.
+      **The Debug surface (⌘5) shows nothing**, and no tab, pane or
+      Block moves. *Half of that is automated:
+      `an_unclassified_control_line_is_recorded_rather_than_dropped` drives the machine's
+      tmux and reads the record back through a real subscriber, because a line nothing can
+      classify has to be kept rather than dropped. The other half is why this box exists —
+      the Debug surface reads three window event streams and no Rust log at all, so "it
+      reaches the log and reaches no surface" is one sentence with two places to look and
+      no test binary has both.*
 
 ## 1l. A zellij layout, imported
 
@@ -2593,6 +2607,20 @@ This is where a recent bug lived, so check it deliberately.
       a `[[profile]]` beside it — the profile is what puts it in the picker. **No key
       is in the file.** If you named a key variable, the file holds the *name* and
       never the value: `grep` the file for the token itself and find nothing.
+- [ ] **A value you wrote into `env` yourself is kept, and the file says so.** Add
+      `env = { OPENAI_API_KEY = "sk-written-by-hand" }` to a profile in `agents.toml` in
+      your own editor and save. Then change something unrelated in Settings → Agents —
+      make a different profile the default — so Tervin rewrites the file. Re-read it: the
+      value is still there, **verbatim**, and the header Tervin wrote above it says it
+      will be and points at `secrets_from_env` for a value you would rather was not in a
+      file. `ls -l` it: still `-rw-------`.
+      *The one exception to "Tervin writes the name and never the value", and it is a
+      decision rather than a gap — stripping it would delete configuration a person typed,
+      the first time they clicked a radio button about something else, so it is kept and
+      disclosed instead. `a_value_hand_written_into_a_profiles_env_is_kept_and_the_file_stays_owner_only`
+      holds the round trip, the disclosure and the mode against a temporary path. What it
+      cannot do is drive the command that writes your real config directory, which is why
+      this box asks you to save from the panel rather than from a test.*
 - [ ] With Tervin running, add a profile to `agents.toml` **in your own editor** and
       save. Within about a second the new profile is in Settings → Agents and in the
       composer's picker, with no relaunch. Then break the file — delete a `]` — and
@@ -3168,6 +3196,19 @@ window's half: the Settings switch, the pane on screen, and the tab a verb asks 
       it says what turning it on exposes and that a submitted command passes Tervin
       Rules — before you tick anything. Turn it on: the socket path appears under the
       toggle. `tervin ctl list-panes` now prints one JSON line with your panes in it.
+      *The tick is the switch — the stored row both routes are gated on, including the
+      two AppleScript verbs — and the path under it is the separate observation that a
+      listener is up. If the switch is on and no socket could be bound, the panel says
+      so in words there rather than leaving the box unticked over verbs that still
+      answer:* `what_settings_draws_is_the_switch_the_apple_verbs_consult`.
+- [ ] With the toggle on, run `ls -l` on the socket path the panel shows and `ls -ld` on
+      the directory holding it. The socket is `srw-------` and the directory `drwx------`.
+      *`the_control_socket_is_owner_only_in_an_owner_only_directory` proves the bind sets
+      both rather than inheriting them — it deletes the directory first and clears the
+      umask, so the bits it reads can only have come from the bind. What it cannot read is
+      this machine's own socket directory, which the first launch also had a hand in.
+      Those bits are what is observed; whether another account on this machine can reach
+      the socket is an inference from them and not something this box saw.*
 - [ ] `tervin ctl send-text --pane <id> "echo hello"` with that pane on screen. The
       line appears at the prompt and does not run — the fill rule every picker
       follows. Press Return yourself and it runs; that keystroke is the consent.
@@ -3779,7 +3820,7 @@ Threads.
       `block://progress` counts bytes against no expected size. A bar drawn from any of
       those would be a promise about when the work ends.*
 
-## 9i. A password prompt, and the four things that stop
+## 9i. A password prompt, and the five things that stop
 
 **Mostly automated, and the automated half is the load-bearing half.**
 `crates/terminal-core/tests/secure_input.rs` drives a real pty through `stty -echo` and
@@ -3826,6 +3867,24 @@ none of them presses a key on a screen. That is this section.
       login form. **No strip.** *A stated limitation rather than a defect: that program
       cleared `ICANON` as well, so it reads as an ordinary full-screen program, and the
       strip claims only what was observed.*
+- [ ] **The fifth thing, which is external control and is the one the strip does not
+      name.** Turn External control on (§8c), and in a pane run
+      `printf 'Password: '; stty -echo; read secret; stty echo; printf '\nsecret=[%s]\n' "$secret"`
+      — the strip appears, on a prompt that needs no real password. From another terminal
+      run `tervin ctl send-text --pane <id> "AT-THE-PROMPT"`, then the same line with
+      `--submit`. **Both are refused**: the CLI exits 1 and prints the sentence naming the
+      prompt, and Settings → Tervin Rules → recent decisions has a denial for each under
+      `external tool “tervin ctl”`. Now press Return in the pane. It prints **`secret=[]`**.
+      Send the same text once the strip has gone: it fills the pane as usual.
+      *The `secret=[]` is the assertion here, not the quiet pane, and that is why the box
+      asks for a shell that prints what it read. With echo off the bytes are on no screen,
+      so "nothing appeared in the pane" would be just as true of a pane the text did
+      reach. `text_from_outside_never_reaches_a_pane_reading_a_password` drives exactly
+      this over a real socket and a real pty; what is left for a person is the real CLI and
+      the strip on screen while both refusals happen. And one thing to read rather than
+      tick: the strip's own copy says "screen not saved, broadcast held, paste not kept"
+      and does not mention this fifth refusal. That is a stated gap — the strip describes
+      what this pane is doing, and whether a socket is listening is not that.*
 
 ## 9j. A `tervin://` link, which navigates and cannot run
 
@@ -4065,9 +4124,20 @@ of `run workflow` is a listener on `scripting://run-workflow`, and it is asserte
 below is not asking whether that listener works — it is asking whether an Apple event
 reaches this process at all, which is the one link no test binary can stand in for.
 
-- [ ] `osascript -e 'tell application "Tervin" to new tab'`. A tab opens in the window,
-      and Settings › Tervin Rules › recent decisions shows the request and the decision
-      under **external tool “AppleScript”** — not under your name. *An Apple event
+Both verbs are behind Settings → **Bridge** → External control, the same switch §8c
+walks. Start with it **off**, which is where a fresh profile is, and turn it on after the
+first box.
+
+- [ ] With external control off, `osascript -e 'tell application "Tervin" to new tab'`.
+      `osascript` exits non-zero and prints the refusal, which names the switch and
+      Settings → Bridge. **No tab opens**, and the denial is in the audit under
+      **external tool “AppleScript”**. Read `pane count` in the same state: it answers.
+      *The dictionary is registered at launch and macOS keeps delivering to it, so "off"
+      here is a refusal in words rather than an absent door — unlike the socket, which is
+      not there at all. The property answers because it discloses and cannot act.*
+- [ ] Turn External control **on**, then the same command again. A tab opens in the
+      window, and Settings › Tervin Rules › recent decisions shows the request and the
+      decision under **external tool “AppleScript”** — not under your name. *An Apple event
       arrives on behalf of any process running as you; the audit must not launder that
       into a person.*
 - [ ] `osascript -e 'tell application "Tervin" to new tab in "/"'`. Refused: `osascript`

@@ -144,6 +144,48 @@ reported 729 tests where the true total was 746. The count reads as a smaller su
 than as an interrupted one, which is the identical trap arriving through the runner instead
 of through a dropped file.
 
+### The sitting the floors were recorded from, and the three things it did not do
+
+`test-counts.json` says how many tests ran. It cannot say which lanes were run beside them,
+or what was skipped, and a reader deciding whether a commit was verified wants both. So the
+sitting is written down here: **2026-08-21, on Darwin 25.6.0 arm64, with Rust 1.97.1, Node
+22.18.0 and pnpm 10.32.1** — the security review of spec 34, which is the last work to have
+touched this tree.
+
+All six commands in the block at the top of §2 were run, and every one of them was green:
+no failing test in either suite, no warning from either clippy line, nothing from
+`rustfmt`, and both `tsc` invocations silent. The Rust half ran under
+`--no-fail-fast` and reached every binary, so its total is a whole suite rather than an
+interrupted one. The two counts were then taken from those runs with the recording form in
+`test-counts.json`'s `how.record` — `--reporter=json` for the UI half, a `tee`d log for the
+Rust one — and both came in above the floor they were checked against before it was raised
+to meet them. That is the only direction `--record` should ever be used in.
+
+**Three things that sitting did not do. None of them is covered by the green above, and
+each is a real absence rather than a formality.**
+
+- **`the_real_cli_honours_a_refusal` did not run.** It is the only test that proves Claude
+  Code's `PreToolUse` hook *honours* a refusal rather than politely ignoring it, and it is
+  skipped unless `TERVIN_LIVE_CLAUDE=1` is set. This sitting did not set it: there was no
+  `ANTHROPIC_API_KEY` in the environment, and the alternative — the OAuth session the
+  machine's own `claude` is signed into — would have spent the account's tokens on a call
+  nobody asked for. So the test returned early from inside its own body and, exactly as the
+  paragraph about absent shells above describes, was counted as passed while proving
+  nothing. **The Claude Code hook route is unverified at this commit.**
+  `tests/e2e/permission-gate.e2e.ts` makes the same claim over ACP, which is a different
+  mechanism and not a substitute for it.
+- **No Apple event was delivered to anything.** `install_scripting` needs
+  `NSAppleScriptEnabled` in an application bundle's `Info.plist`; no test binary has a
+  bundle, so it logs `NotAttempted`, registers no handlers, and every `osascript`-shaped
+  claim in this repository is about code reached by a direct call. The decisions behind both
+  verbs *are* driven — `tests/scripting_dictionary.rs` calls them with external control off
+  and on — but whether an Apple event reaches this process at all was not observed here and
+  is `MANUAL-TEST.md` §9n.
+- **The desktop lane did not run.** `pnpm e2e` builds a real app and drives a real
+  WKWebView, and nothing in the list above touches it; what it can and cannot claim is under
+  *Desktop end-to-end tests* below. A green Rust and UI run says nothing about it either
+  way.
+
 ### What these tests actually exercise
 
 This is not a mocked suite, which is why it is worth running:
@@ -444,7 +486,10 @@ This is not a mocked suite, which is why it is worth running:
   loader enforces, and `plutil` is the plist parser the bundler's merge feeds. The deciding
   half of `run workflow` runs against a real temporary project with real workflow files on
   disk, because its refusals — no `.tervin/`, no such name, two files claiming one name —
-  are the honest form of the verb and each has words a script author acts on. **No `.app`
+  are the honest form of the verb and each has words a script author acts on. Both verbs
+  are driven with external control off and on — off is a refusal naming the switch, with
+  the two audit rows every external verb writes, and the window not asked for anything;
+  on is the same containment rule and the same resolver as before. **No `.app`
   was built and no Apple event was ever delivered**: a test binary is not an application
   bundle, so `NSAppleScriptEnabled` is declared nowhere `osascript` can see, and
   `MANUAL-TEST.md` §9n is that half.
@@ -739,8 +784,52 @@ warm `rust-cache` already holds the installed binaries, and the third at the end
 only that. Whether they *pass* is decided by running them, which is what this section
 records having done.
 
-**`cargo audit` exits 0**, over the 596 crates in `Cargo.lock`, against a database of
-1216 advisories. No vulnerability. It also prints seventeen warnings, which are not
+**Run on 2026-08-20, macOS 26.6.1 (Darwin 25.6.0), Rust 1.97.1, cargo-audit 0.22.2,
+cargo-deny 0.20.2, pnpm 10.32.1.** Every count below comes from that sitting. Two of them
+are not facts about this repository at all — the size of the advisory database, and the
+warning totals that follow from it — so they are what was seen on that date rather than
+what the lane promises. The crate count is the exception: it is a property of
+`Cargo.lock`, it changes only when someone here changes that file, and
+`ui/src/lib/supplychain.counts.test.ts` fails when this page and `ci.yml` stop agreeing
+with it.
+
+**The lane went red, and this is what that looked like.** `RUSTSEC-2026-0258` — filed
+2026-08-17 against `h2` 0.4.15, unbounded empty DATA frames — failed `cargo audit` and
+turned `cargo deny check`'s advisories arm to `FAILED`, on a tree whose commits had
+changed no dependency. That is the case these steps are described above as existing for,
+and it is the first time one has fired here. `h2` is reached twice, through `reqwest`
+0.12.28 (the local agent endpoints and `update.rs`) and `reqwest` 0.13.4 under `tauri`,
+and both arrive at a single locked version, so `cargo update -p h2` to 0.4.17 — past the
+advisory's `>=0.4.16` — closed it with no manifest change.
+
+Re-resolving moved more than the one line, and the rest of the diff is worth reading
+before it is waved through. Twelve packages had their `windows-sys` edge rewritten from
+0.61.2 down to 0.52.0, 0.59.0 or 0.60.2 — `dirs-sys`, `errno`, `gio-sys`, `muda`,
+`nu-ansi-term`, `quinn-udp`, `rustix`, `socket2`, `tempfile`, `tray-icon`, `uds_windows`,
+`winapi-util`. Each of those asks for `windows-sys` by open range (`>=0.59.0` in
+`dirs-sys`, `>=0.60, <0.62` in `socket2`, `>=0.52, <0.62` in `tempfile`), the previous
+lock had them all on the newest allowed, and cargo's resolver prefers a version already in
+the graph to a new one — so a full re-resolution consolidates them downwards. No package
+was added or removed (611 entries before, 611 after) and the same five `windows-sys`
+versions are present in both, so nothing left the graph; only which edge points where
+changed, and every one of those edges is Windows-only on a platform Tervin does not claim.
+`cargo check --workspace --all-targets` passes against the new lock.
+
+`h2` 0.4.17 declares `rust-version = "1.63"`, so the bump raises nothing this workspace
+has to meet. What it does not do is confirm the workspace's own floor: `Cargo.toml`
+declares `rust-version = "1.82"` and nothing checks it, because every job in `ci.yml` and
+`release.yml` installs `toolchain: stable`. Read out of `cargo metadata` for
+`aarch64-apple-darwin`, 272 of the 392 packages in that graph declare a `rust-version` and
+the highest is 1.88, which ten of them ask for (`time` and its two support crates,
+`darling` and its two, `serde_with` and its macros, `plist`, `ignore`) — six minor
+versions above the floor the manifest declares. That was read rather than tested: no
+build on 1.82 was attempted, so what is stated here is what the manifests say and not
+what a 1.82 toolchain does with them. It is a gap rather than a finding — nothing is
+broken by it — but `rust-version = "1.82"` is currently a number no lane enforces and no
+dependency respects, and a floor nobody stands on is worth either raising or deleting.
+
+**`cargo audit` exits 0**, over the 611 crates in `Cargo.lock`, against a database of
+1217 advisories. No vulnerability. It also prints seventeen warnings, which are not
 failures and are not being treated as one:
 
 - Ten gtk-rs GTK3 binding crates (`atk`, `atk-sys`, `gdk`, `gdk-sys`, `gdkwayland-sys`,
@@ -761,10 +850,10 @@ list: an ignore entry is a permanent decision written down as a temporary one, a
 are somebody else's version bump. They are warnings in a log a reader can see, which is
 the honest shape for a fact nobody here can act on.
 
-**`cargo deny check` exits 0** on all four of its checks — advisories, bans, licences,
-sources — with 51 warnings: 42 duplicate-version entries and 9 wildcard ones, both
-described below. `deny.toml` carries the reasoning for every entry it contains. Three of
-those decisions are the ones to read before changing anything:
+**`cargo deny check` exits 0** on all four of its checks — `advisories ok, bans ok,
+licenses ok, sources ok` — with 52 warnings: 43 duplicate-version entries and 9 wildcard
+ones, both described below. `deny.toml` carries the reasoning for every entry it
+contains. Three of those decisions are the ones to read before changing anything:
 
 - `advisories.unmaintained` is `workspace`, not `all`. It fails on an unmaintained crate
   this repository's own manifests name, and does not fail on one eight levels down.
@@ -776,16 +865,19 @@ those decisions are the ones to read before changing anything:
   `unsound` does not appear in its output at any setting tried here — while `cargo audit`
   prints it. Neither tool is a superset of the other, so running only the one with the
   configuration file would have lost an advisory silently.
-- `bans.multiple-versions` is `warn`, not `deny`. 47 crate names appear at more than one
-  version in this graph, `windows-sys` at five, every one of them transitive and most
-  under Tauri. A `deny` would be a permanently red lane whose only available fix is an
-  ignore list.
+- `bans.multiple-versions` is `warn`, not `deny`. `cargo deny` reports 43 crate names at
+  more than one version, `windows-sys` at five, every one of them transitive and most
+  under Tauri. (`Cargo.lock` holds 49 such names; the six `cargo deny` does not warn about
+  are outside the graph it checks. The number to read is its own, because its own is what
+  a `deny` would fail on.) A `deny` would be a permanently red lane whose only available
+  fix is an ignore list.
 - `bans.wildcards` is `warn` and **should be `deny`**, which is a stated gap. The ten
   crates in `crates/` depend on each other by path with no version, which cargo-deny
-  reads as `*` — 27 of them. `allow-wildcard-paths` is the documented exemption for that
-  and does not apply, because crates.io forbids a path dependency in a published crate
-  and none of the ten declares `publish = false`. So `deny` today would fail on 27
-  dependencies that cannot be written any other way and on nothing else. What closes it:
+  reads as `*` — 29 of them, across the nine crates that have any. `allow-wildcard-paths`
+  is the documented exemption for that and does not apply, because crates.io forbids a
+  path dependency in a published crate and none of the ten declares `publish = false`. So
+  `deny` today would fail on 29 dependencies that cannot be written any other way and on
+  nothing else. What closes it:
   `publish = false` on the ten member manifests. That is a decision about whether these
   crates are ever published, which is why it was written down rather than made in the
   same change as this lane.

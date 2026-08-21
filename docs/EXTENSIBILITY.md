@@ -38,7 +38,9 @@ already arrives from outside the binary along four routes:
   bytes were never written. The AppleScript dictionary is two commands (`new tab`, and
   `run workflow`, which asks for a consented sequence and whose reply claims asking and
   nothing more) plus three read-only properties — pane count, project root, version —
-  with no `do script` verb, through the same gate and the same audit as the socket.
+  with no `do script` verb. Both commands are behind that same switch and write that
+  same audit; the properties answer either way, because they disclose facts a process
+  running as you can already read and cannot act on anything.
 
 Keybindings are data with context scoping. Themes and profiles are data. Workflows read
 Warp's published YAML field for field. So the precise sentence is: what must stay

@@ -110,6 +110,16 @@ impl Workspace {
     /// Returns the pane id and the accumulating output — the shell's echo and
     /// whatever it runs — which is what every claim about "reached the pane" reads.
     fn open_shell(&self) -> (PaneId, Arc<Mutex<String>>) {
+        self.open_pane(Vec::new())
+    }
+
+    /// The same pane, with `script` in it — for the one test whose pane has to be at a
+    /// prompt of its own rather than at the shell's.
+    fn open_shell_running(&self, script: &str) -> (PaneId, Arc<Mutex<String>>) {
+        self.open_pane(vec!["-c".to_string(), script.to_string()])
+    }
+
+    fn open_pane(&self, args: Vec<String>) -> (PaneId, Arc<Mutex<String>>) {
         let pane_id = PaneId::new();
         let cwd = std::env::temp_dir().display().to_string();
 
@@ -133,8 +143,9 @@ impl Workspace {
 
         let output = Arc::new(Mutex::new(String::new()));
         let sink_output = Arc::clone(&output);
+        let sink_state = Arc::clone(&self.state);
         let mut config =
-            terminal_core::PtyConfig::command(pane_id.clone(), "/bin/sh", Vec::new(), Some(cwd));
+            terminal_core::PtyConfig::command(pane_id.clone(), "/bin/sh", args, Some(cwd));
         // Wide enough that nothing sent here wraps: a wrapped echo carries a CRLF in
         // the middle of the text, and every assertion below is a substring match.
         config.cols = 200;
@@ -143,13 +154,21 @@ impl Workspace {
             .terminals
             .spawn(
                 config,
-                Arc::new(move |event| {
-                    if let terminal_core::PtyEvent::Chunk(chunk) = event {
+                Arc::new(move |event| match event {
+                    terminal_core::PtyEvent::Chunk(chunk) => {
                         sink_output
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
                             .push_str(&String::from_utf8_lossy(&chunk.bytes));
                     }
+                    // The one line `commands::pane_sink` runs for this event. Without it
+                    // the host would have no record that a pane is reading an unechoed
+                    // line, and a gate reading `AppState::is_secure_input` would be
+                    // asking a question this test never let anything answer.
+                    terminal_core::PtyEvent::SecureInput { pane_id, active } => {
+                        sink_state.set_secure_input(&pane_id, active);
+                    }
+                    _ => {}
                 }),
             )
             .expect("could not spawn /bin/sh on a pty");
@@ -223,6 +242,32 @@ fn snapshot(output: &Arc<Mutex<String>>) -> String {
     output.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Wait until the host's own record of this pane says `want`.
+///
+/// `AppState::is_secure_input` rather than anything read out of the bytes: the pty
+/// watcher reads the line discipline and the host stores the edge, and that stored
+/// answer is the one every gate in the crate asks. Polled because the transition is a
+/// real `tcsetattr` in a real shell arriving on another thread.
+fn wait_for_secure_input(
+    state: &Arc<AppState>,
+    pane_id: &PaneId,
+    want: bool,
+    output: &Arc<Mutex<String>>,
+) {
+    let deadline = Instant::now() + TIMEOUT;
+    while Instant::now() < deadline {
+        if state.is_secure_input(pane_id) == want {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!(
+        "the pane never {} an unechoed read; the pane said:\n{}",
+        if want { "reported" } else { "released" },
+        snapshot(output)
+    );
+}
+
 #[test]
 fn the_ctl_socket_does_not_exist_until_the_setting_turns_it_on() {
     let _lock = one_at_a_time();
@@ -276,6 +321,87 @@ fn the_ctl_socket_does_not_exist_until_the_setting_turns_it_on() {
         UnixStream::connect(ctl::socket_path()).is_err(),
         "something still answers on a socket the setting turned off"
     );
+}
+
+/// The mode bits of a path, with the file type stripped off.
+fn mode_of(path: &std::path::Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .unwrap_or_else(|e| panic!("could not stat {}: {e}", path.display()))
+        .permissions()
+        .mode()
+        & 0o777
+}
+
+/// Set the process umask and hand back what it was.
+///
+/// Held for as long as one `apply(true)` takes and no longer. `one_at_a_time` is what
+/// makes a process-wide value safe to move here: nothing else in this binary is
+/// running while it is 0, and the other test binaries are other processes with umasks
+/// of their own.
+fn set_umask(mask: libc::mode_t) -> libc::mode_t {
+    // SAFETY: `umask` swaps one integer inside the process and touches nothing else.
+    unsafe { libc::umask(mask) }
+}
+
+/// The socket file is the whole of this surface's authentication.
+///
+/// There is no token in the protocol and no check on who connected: `ctl`'s own module
+/// comment says a connection proves the caller runs as this user, and every test above
+/// takes that as given. This is where it is observed rather than described. Behind the
+/// socket are verbs that read a Block's captured output and put text at a prompt, so
+/// what stops another account on this machine from reading the one or filling the
+/// other is that it cannot open the file — the mode bits here and the mode bits of the
+/// directory holding them, and nothing else.
+///
+/// Bound under a cleared umask on purpose, the way its daemon twin
+/// `a_daemon_socket_is_owner_only_in_an_owner_only_directory` is. A machine whose umask
+/// is 077 narrows a socket nobody narrowed deliberately, so a green run there would be
+/// a statement about the machine rather than about the code. At a mask of 0, both
+/// numbers below are ones `CtlServer::start` set.
+#[test]
+fn the_control_socket_is_owner_only_in_an_owner_only_directory() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+
+    let socket = ctl::socket_path();
+    // The socket's own directory, read off the path the server binds rather than
+    // recomputed here, so a socket that moved somewhere else is checked where it went.
+    let dir = socket
+        .parent()
+        .expect("the control socket has no directory to check")
+        .to_path_buf();
+
+    // Removed first, and this is the half of the test that is easy to leave out.
+    // `AppState::new` has already run `paths::ensure_dirs`, which makes this directory
+    // 0700 at startup — so a test that only looked would be reading that call's work
+    // and would stay green with the toggle's own `create_private_dir` deleted. The
+    // directory is per-run state that nothing is meant to outlive, in a temp directory
+    // a sweeper may empty between the launch and the toggle; what has to hold is that
+    // the bind makes its own directory private rather than trusting one made hours ago.
+    std::fs::remove_dir_all(&dir).expect("could not clear the socket directory");
+
+    let umask = set_umask(0);
+    let status = ctl::apply(&ws.state, ws.deps(), true).expect("could not serve ctl.sock");
+    set_umask(umask);
+    assert!(status.listening, "apply(true) did not report a listener");
+
+    assert_eq!(
+        mode_of(&socket),
+        0o600,
+        "another account on this machine can reach the socket that reads Blocks and fills prompts"
+    );
+    assert_eq!(
+        mode_of(&dir),
+        0o700,
+        "the directory is the control socket's authentication and it is not owner-only"
+    );
+
+    // Asserted last, so the modes above are the modes of a socket that is actually
+    // serving rather than of a file that happened to be created.
+    let mut client = Client::connect();
+    let response = client.call(json!({ "verb": "list-panes" }));
+    assert_eq!(response["ok"], json!(true), "{response}");
 }
 
 #[test]
@@ -551,6 +677,141 @@ fn a_control_character_that_would_run_the_line_is_refused_like_a_return() {
         .find(|r| r.phase == "requested" && r.action.contains("BY-CTRL-O"))
         .expect("the refused fill left no requested row");
     assert_eq!(requested.actor, "external tool “external-control-test”");
+}
+
+/// A pane sitting at a prompt that does not echo — the arrangement `sudo` puts one in.
+///
+/// `stty -echo` around a `read` rather than a real `sudo`, for the reason
+/// `secure_input_capture.rs` gives: a real one would want the password of whoever is
+/// running the suite, and `crates/terminal-core/tests/secure_input.rs` is where the four
+/// real implementations' `tcsetattr` is recorded. What the pty watcher reads is the line
+/// discipline, which is the same either way and is the only thing this pane has to be
+/// right about.
+///
+/// **`secret=[…]` is what turns the negative below into a measurement.** With echo off
+/// the kernel puts arriving bytes on no screen at all, so "the canary is not in the
+/// output" would be equally true of a pane the text did reach. Printing `$secret` once
+/// echo is back names what the unechoed read actually consumed — the process that would
+/// have received the bytes saying whether it did, instead of a search where they were
+/// never going to appear.
+///
+/// The trailing `read _done` holds the shell open past `stty echo`, for the reason its
+/// twin gives: the watcher polls the master, and a shell that exits a millisecond after
+/// the restore can be gone before the restore is observed.
+const PASSWORD_PROMPT: &str = "printf 'Password: '; stty -echo; read secret; stty echo; \
+     printf '\\nsecret=[%s]\\n' \"$secret\"; read _done";
+
+/// Nothing from outside this window may land on a line the user cannot see.
+///
+/// `AppState::is_secure_input` is the host's record that a pane's pty has stopped
+/// echoing, and until this test `ctl` never asked it: an external tool could fill — or,
+/// through the gate, submit into — a pane sitting at a `sudo` prompt. That is not an
+/// ordinary unwanted fill one layer down. The picker rule's whole safeguard is that the
+/// text lands at your prompt, where you read it before anything runs it; at an unechoed
+/// read there is no line to read, the bytes are invisible, and the process waiting on
+/// them is one whose next act is to decide with the answer. It is the same fact the
+/// window's broadcast fan-out stops on and the same one `commands::save_scrollback`
+/// prints its refusal for, asked one layer further out.
+///
+/// Both forms are asserted, because they fail differently: the fill is ungated by
+/// design and would simply arrive, and the submit would arrive carrying a return — which
+/// at a `read` is the answer, so an allowed `printf` becomes a password of the attacker's
+/// choosing handed to `sudo`.
+#[test]
+fn text_from_outside_never_reaches_a_pane_reading_a_password() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+    let (pane_id, output) = ws.open_shell_running(PASSWORD_PROMPT);
+    let mut client = ws.serve();
+
+    wait_for_output(&output, "Password: ");
+    wait_for_secure_input(&ws.state, &pane_id, true, &output);
+
+    // The fill form, which is ungated by the rules on purpose — the picker rule is that
+    // it cannot execute — and is exactly what has nowhere to be read here.
+    let refused_fill = client.call(json!({
+        "verb": "send-text",
+        "pane_id": pane_id.as_str(),
+        "text": "AT-THE-PROMPT-FILL",
+        "tool": "external-control-test",
+    }));
+    assert_eq!(refused_fill["ok"], json!(false), "{refused_fill}");
+    let reason = refused_fill["error"]
+        .as_str()
+        .expect("the refusal has no reason");
+    assert!(
+        reason.contains("does not echo") && reason.contains("nothing was sent"),
+        "the refusal does not say what happened and why: {reason}"
+    );
+
+    // And the submit form, refused before the rules are asked: `printf` is low risk and
+    // would be allowed, and being allowed is what would put a return into the `read`.
+    let refused_submit = client.call(json!({
+        "verb": "send-text",
+        "pane_id": pane_id.as_str(),
+        "text": "printf 'AT-THE-PROMPT-%s' SUBMIT",
+        "submit": true,
+        "tool": "external-control-test",
+    }));
+    assert_eq!(refused_submit["ok"], json!(false), "{refused_submit}");
+    assert_eq!(refused_submit["error"], refused_fill["error"]);
+
+    // The user answers the prompt, through the single door every write uses — so the
+    // pane is demonstrably reachable, and the refusals above were a decision rather
+    // than a pane that could not be written to.
+    ws.state
+        .pane_write(&pane_id, b"ANSWER\n")
+        .expect("could not answer the prompt");
+    wait_for_output(&output, "secret=[");
+    let seen = snapshot(&output);
+    assert!(
+        seen.contains("secret=[ANSWER]"),
+        "the unechoed read received something other than what the user typed:\n{seen}"
+    );
+    assert!(
+        !seen.contains("AT-THE-PROMPT"),
+        "text from outside reached a pane reading a password:\n{seen}"
+    );
+
+    // The gate opens again with the prompt. A refusal that outlived the prompt would be
+    // the surface silently dead from the session's first `sudo` onwards.
+    wait_for_secure_input(&ws.state, &pane_id, false, &output);
+    let allowed = client.call(json!({
+        "verb": "send-text",
+        "pane_id": pane_id.as_str(),
+        "text": "GATE-REOPENED",
+        "tool": "external-control-test",
+    }));
+    assert_eq!(allowed["ok"], json!(true), "{allowed}");
+    wait_for_output(&output, "GATE-REOPENED");
+
+    // Both refusals are on the record, in the external actor's own frame — the same two
+    // rows, in the same words, every other refusal on this path writes.
+    let audit = ws
+        .state
+        .store
+        .recent_audit(20)
+        .expect("could not read the audit");
+    for canary in ["AT-THE-PROMPT-FILL", "AT-THE-PROMPT-%s"] {
+        let requested = audit
+            .iter()
+            .find(|r| r.phase == "requested" && r.action.contains(canary))
+            .unwrap_or_else(|| panic!("the refused send of {canary} left no requested row"));
+        assert_eq!(requested.actor, "external tool “external-control-test”");
+        let decided = audit
+            .iter()
+            .find(|r| r.phase == "decided" && r.action.contains(canary))
+            .unwrap_or_else(|| panic!("the refused send of {canary} left no decided row"));
+        assert_eq!(decided.decision.as_deref(), Some("denied"));
+        assert!(
+            decided
+                .detail
+                .as_deref()
+                .is_some_and(|detail| detail.contains("does not echo")),
+            "the decided row does not say why: {:?}",
+            decided.detail
+        );
+    }
 }
 
 #[test]
@@ -867,4 +1128,88 @@ fn with_no_socket_tervin_ctl_names_both_reasons_and_exits_not_running() {
     assert!(stderr.contains("not running"), "{stderr}");
     assert!(stderr.contains("external control"), "{stderr}");
     assert!(stderr.contains("Settings"), "{stderr}");
+}
+
+/// The switch Settings draws is the switch the Apple-event verbs consult.
+///
+/// Slice 34.1d made the stored row the gate for a second transport — the two verbs the
+/// scripting dictionary declares, which are registered once at startup and go on being
+/// delivered whatever a socket is doing — while Settings kept drawing its tick from
+/// whether a socket is bound. Those are two different questions, and the state below is
+/// where they part company: a bind that fails at launch leaves the row saying on and
+/// nothing listening, so the box read unticked under copy that says "Off, there is no
+/// socket, and both verbs refuse in words naming this switch" while `osascript -e 'tell
+/// application "Tervin" to new tab'` opened a tab with a login shell in it. A capability
+/// the interface actively denies having is the case the honesty rule exists for.
+///
+/// The bind is made to fail the way a bind fails — a directory sitting at the socket's
+/// own path, which `remove_file` cannot clear and `bind` cannot use — rather than by
+/// stubbing the error, so `start_if_enabled` takes the same `Err` arm `run` handles.
+#[test]
+fn what_settings_draws_is_the_switch_the_apple_verbs_consult() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+
+    // The row a previous session's toggle left on, and a socket path that cannot be
+    // bound. Together they are the state `lib.rs` answers with "The setting is still on".
+    ws.state
+        .store
+        .kv_set(CTL_KEY, "on")
+        .expect("could not write the setting");
+    let socket = ctl::socket_path();
+    std::fs::create_dir_all(&socket).expect("could not block the socket path");
+
+    let failed = ctl::start_if_enabled(&ws.state, ws.deps())
+        .expect_err("a directory at the socket path did not stop the bind");
+    assert!(
+        !ctl::status(&ws.state).listening,
+        "a failed bind reported a listener: {failed}"
+    );
+
+    // The claim. What the checkbox is drawn from and what both verbs ask before they
+    // act are one answer, so there is no state in which the box reads off while a verb
+    // acts — whatever a socket is or is not doing.
+    let status = ctl::status(&ws.state);
+    assert_eq!(
+        status.enabled,
+        ctl::is_enabled(&ws.state.store),
+        "Settings draws its tick from a different answer than the verbs consult"
+    );
+
+    // And the behaviour under it, so the equality above is not two names for one wrong
+    // value: with the row on, `new tab` really does hand the window a tab, which is the
+    // capability the box now says is there.
+    let opened: Arc<Mutex<Vec<Option<std::path::PathBuf>>>> = Arc::new(Mutex::new(Vec::new()));
+    let recorder = Arc::clone(&opened);
+    let deps = ctl::CtlDeps::for_state(
+        &ws.state,
+        Arc::new(move |cwd: Option<&std::path::Path>| {
+            recorder
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(cwd.map(|p| p.to_path_buf()))
+        }),
+    );
+    tervin_app::scripting_new_tab(&deps, None).expect("a script was refused while the row said on");
+    assert_eq!(
+        opened.lock().unwrap_or_else(|e| e.into_inner()).len(),
+        1,
+        "the window was not asked for a tab, so this state proves nothing"
+    );
+    assert!(
+        status.enabled,
+        "the box reads off while a script opens tabs — the state this test exists for"
+    );
+
+    // The way out of it, which the old drawing made unreachable: a box that reads on is
+    // a box you can turn off, and turning it off closes the transport that was still
+    // open. `apply` has no listener to stop here, which is the point — the row is the
+    // gate, and writing it is what shuts the verbs.
+    let off = ctl::apply(&ws.state, ws.deps(), false).expect("could not switch it off");
+    assert!(!off.enabled && !off.listening);
+    let refused = tervin_app::scripting_new_tab(&deps, None)
+        .expect_err("a script opened a tab after the switch was turned off");
+    assert_eq!(refused, ctl::SWITCHED_OFF);
+
+    std::fs::remove_dir_all(&socket).expect("could not clear the blocked socket path");
 }

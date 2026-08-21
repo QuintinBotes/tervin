@@ -3998,22 +3998,35 @@ export const TASK_EVENT = "task://changed";
 // ------------------------------------------------------- external control
 
 /**
- * The external control socket as the running process reports it.
+ * External control as the running process reports it: the switch, and the socket.
  *
- * `listening` comes from what is actually running, never from the stored setting —
- * a bind that failed is exactly where the two part company — and `socket` is the
- * path exactly when something is listening on it.
+ * Two fields because they are two questions. `enabled` is the stored choice and the
+ * gate both external routes read; `listening` comes from what is actually running,
+ * never from that row — a bind that failed is exactly where the two part company —
+ * and `socket` is the path exactly when something is listening on it.
  */
 export interface CtlStatus {
+  /**
+   * The switch: what the user chose, and the row both external routes are gated on —
+   * the socket, and the two AppleScript verbs the built app declares. This is what the
+   * Bridge checkbox draws, because it is the thing the checkbox turns.
+   */
+  enabled: boolean;
+  /**
+   * Whether a socket is bound right now, which is an observation about one of those
+   * two routes and not the switch. `enabled` without this is a real state — a bind
+   * that failed at launch — and Bridge says so in words rather than leaving a box
+   * unticked over a transport that is still open.
+   */
   listening: boolean;
   socket: string | null;
 }
 
-/** Whether `tervin ctl` has anything to connect to right now. */
+/** External control as the host knows it: the switch, and whether a socket is bound. */
 export const ctlStatus = () => invoke<CtlStatus>("ctl_status");
 
 /**
- * Turn the external control socket on or off, live.
+ * Turn external control on or off, live.
  *
  * The answer is the state that now exists rather than an echo of the request: on is
  * a real listener before the setting says so, and a bind that failed comes back as

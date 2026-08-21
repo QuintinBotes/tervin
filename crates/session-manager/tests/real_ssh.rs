@@ -14,6 +14,13 @@
 //! forwards that come up are exactly the ones the config declares — the same
 //! declarations the parser read and the panel listed.
 //!
+//! A third test is about the rig rather than the product. `SECURITY.md`'s row for
+//! the fixture says the daemon listens on loopback and authenticates with a key
+//! "that exists for minutes inside a temporary directory" — a claim about teardown
+//! that nothing checked. It stands a fixture up, runs a real session through it,
+//! drops it, and then requires the port to refuse and the key material to be gone,
+//! reusing the same `require_port_closed` the two forward tests end with.
+//!
 //! ## What this does not prove, said plainly
 //!
 //! The far side is this machine wearing a different port, exactly as
@@ -50,6 +57,27 @@ const PORT_CLOSE: Duration = Duration::from_secs(5);
 /// Generous for two loopback hops, but a blocked read with no timeout would turn a
 /// dropped byte into a hung suite rather than a failure with a name.
 const ECHO_READ: Duration = Duration::from_secs(10);
+
+/// What the fixture's own session is asked to print.
+///
+/// A string no login shell would produce on its own, so "the daemon served" is an
+/// observation rather than an inference from an exit status.
+const SERVED: &str = "the-fixture-authenticated-this";
+
+/// Everything `SshdFixture::start` writes that a teardown could leave behind.
+///
+/// The first three are key material; `authorized_keys` is the copy of `user_key.pub`
+/// that makes the identity work, and the two configs name every path in the list.
+/// Written out by name rather than walked, so that a file the fixture stops writing
+/// fails here — a list that silently shrank would keep passing while checking less.
+const FIXTURE_FILES: &[&str] = &[
+    "host_key",
+    "user_key",
+    "user_key.pub",
+    "authorized_keys",
+    "sshd_config",
+    "ssh_config",
+];
 
 /// Find a binary on `PATH` plus the standard bins a harness-spawned test process
 /// does not inherit — the fixture's own answer to the problem
@@ -148,25 +176,32 @@ fn round_trip(tunnel: &mut TcpStream, payload: &[u8]) {
     );
 }
 
-/// Kill the child — the same mechanism the app's stop control uses — and require
-/// the forwarded port to actually stop answering.
-fn stop_and_require_port_closed(mut child: Child, port: u16) {
-    child.kill().expect("could not kill ssh");
-    child.wait().expect("ssh was killed and never reaped");
-
+/// Require a loopback port to stop answering, or fail saying it never did.
+///
+/// On loopback a port nobody holds refuses immediately, so an `Err` from `connect`
+/// is the kernel saying the listener is gone. `what` names the thing that was
+/// stopped, because this is asked of two different ones: a forward whose ssh was
+/// killed, and the fixture's own daemon after its `Drop` ran.
+fn require_port_closed(port: u16, what: &str) {
     let deadline = Instant::now() + PORT_CLOSE;
     loop {
-        // On loopback a port nobody holds refuses immediately, so an Err is the
-        // port saying the forward is gone.
         if TcpStream::connect(("127.0.0.1", port)).is_err() {
             return;
         }
         assert!(
             Instant::now() < deadline,
-            "the forwarded port still answers {PORT_CLOSE:?} after ssh was killed"
+            "{what} still answers on 127.0.0.1:{port} {PORT_CLOSE:?} after it was stopped"
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// Kill the child — the same mechanism the app's stop control uses — and require
+/// the forwarded port to actually stop answering.
+fn stop_and_require_port_closed(mut child: Child, port: u16) {
+    child.kill().expect("could not kill ssh");
+    child.wait().expect("ssh was killed and never reaped");
+    require_port_closed(port, "the forwarded port");
 }
 
 #[test]
@@ -271,4 +306,92 @@ fn a_forward_declared_in_the_config_is_opened_by_the_apps_own_invocation() {
     drop(tunnel);
 
     stop_and_require_port_closed(child, forward_port);
+}
+
+#[test]
+fn a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind() {
+    let Some(ssh) = find_on_path("ssh") else {
+        eprintln!("skipping: ssh is not installed");
+        return;
+    };
+    let sshd = match SshdFixture::start() {
+        Ok(sshd) => sshd,
+        Err(reason) => {
+            eprintln!("skipping: {reason}");
+            return;
+        }
+    };
+
+    let port = sshd.port();
+    // The fixture keeps its `TempDir` private, which is the right shape — nothing
+    // outside it should be able to hand out a path into the daemon's key material.
+    // The client config is the one path it does publish, and everything else was
+    // written beside it.
+    let dir = sshd
+        .client_config()
+        .parent()
+        .expect("the client config is inside the fixture's own directory")
+        .to_path_buf();
+    let written: Vec<PathBuf> = FIXTURE_FILES.iter().map(|name| dir.join(name)).collect();
+    for path in &written {
+        assert!(
+            path.is_file(),
+            "the fixture did not write {}, so the assertion that it is gone afterwards \
+             would be about a file that never existed",
+            path.display()
+        );
+    }
+
+    // And the identity is real key material rather than an empty file, for the same
+    // reason: "it is gone" means nothing if there was nothing there.
+    let identity =
+        std::fs::read_to_string(dir.join("user_key")).expect("could not read the fixture's key");
+    assert!(
+        identity.contains("PRIVATE KEY"),
+        "the fixture's identity is not a private key: {} bytes at {}",
+        identity.len(),
+        dir.join("user_key").display()
+    );
+
+    // The daemon serves, on that key and nothing else — `IdentitiesOnly yes` and
+    // `IdentityAgent none` in the fixture's client config keep the agent and the
+    // user's own identities out of it. A port that merely accepts a connection would
+    // not show the throwaway key was ever load-bearing.
+    let session = Command::new(&ssh)
+        .arg("-F")
+        .arg(sshd.client_config())
+        .arg(ALIAS)
+        .arg("printf")
+        .arg(SERVED)
+        .output()
+        .expect("could not start ssh");
+    assert!(
+        String::from_utf8_lossy(&session.stdout).contains(SERVED),
+        "the fixture never served a session ({}): ssh said {:?}, sshd said: {}",
+        session.status,
+        String::from_utf8_lossy(&session.stderr),
+        sshd.log()
+    );
+
+    drop(sshd);
+
+    // `Drop` kills the child and waits it, and the `TempDir` goes with the struct.
+    // Both halves are asserted, because either one alone would leave something the
+    // fixture's own documentation says is not there: a daemon still answering, or a
+    // usable private key sitting in the temporary directory after the run.
+    require_port_closed(port, "the fixture's own sshd");
+    for path in &written {
+        assert!(
+            !path.exists(),
+            "{} outlived the fixture that made it. Keys that exist for minutes are the \
+             whole of what makes a throwaway sshd throwaway.",
+            path.display()
+        );
+    }
+    assert!(
+        !dir.exists(),
+        "the fixture's directory {} outlived it, so whatever else it holds — the log, \
+         the pid file, the known_hosts — outlived it too",
+        dir.display()
+    );
 }

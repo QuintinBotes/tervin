@@ -670,6 +670,12 @@ fn install_services_menu(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
 /// observed. Both act as the external tool the audit names — never the user, never an
 /// agent.
 ///
+/// Slice 34.1d moved both decisions out into [`scripting_new_tab`] and
+/// [`scripting_run_workflow`], where a test can drive them, and put the switch in front
+/// of each. Registration happens once here and the setting flips at runtime, so the
+/// question has to be asked per verb rather than answered at setup — see
+/// [`ctl::SWITCHED_OFF`].
+///
 /// A refusal to install is logged and nothing else, for [`install_approval_banner`]'s
 /// reason: a process with no application bundle — development, every test binary — has
 /// `NSAppleScriptEnabled` declared nowhere, so no Apple event will arrive to answer.
@@ -684,60 +690,20 @@ fn install_scripting(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
     let tab_deps = deps.clone();
     let workflow_deps = deps.clone();
     let workflow_app = app.clone();
-    let workflow_state = Arc::clone(state);
     let count_state = Arc::clone(state);
     let root_state = Arc::clone(state);
 
     let installed = scripting::install(scripting::Deps {
-        new_tab: Arc::new(move |cwd| {
-            let reply = ctl::open_tab(&tab_deps, cwd, scripting::TOOL);
-            if reply["ok"].as_bool() == Some(true) {
-                Ok(())
-            } else {
-                // `error` is always set on a refusal; the fallback is for a reply
-                // shape this crate no longer writes, not a case that occurs.
-                Err(reply["error"]
-                    .as_str()
-                    .unwrap_or("The tab could not be opened.")
-                    .to_string())
-            }
-        }),
+        new_tab: Arc::new(move |cwd| scripting_new_tab(&tab_deps, cwd)),
         run_workflow: Arc::new(move |name| {
-            let root = workflow_state.project_root();
-            let ctx =
-                rules_engine::ActionContext::external(scripting::TOOL, root.display().to_string());
-            match scripting::workflow_named(&root, name) {
-                Err(reason) => {
-                    ctl::audit(
-                        &workflow_deps,
-                        &ctx.actor,
-                        &format!("run-workflow {name}"),
-                        "denied",
-                        &reason,
-                    );
-                    Err(reason)
-                }
-                Ok(found) => {
-                    ctl::audit(
-                        &workflow_deps,
-                        &ctx.actor,
-                        &format!("run-workflow {}", found.path),
-                        "allowed",
-                        "Asked the window to open the workflow's consent surface.",
-                    );
-                    // Dropped rather than logged when the window is gone: the only
-                    // failure an emit has is that there is nothing left to tell.
-                    let _ = workflow_app.emit(
-                        scripting::RUN_WORKFLOW_EVENT,
-                        serde_json::json!({ "name": found.name, "path": found.path }),
-                    );
-                    Ok(format!(
-                        "Asked the window to open the consent surface for “{}”. \
-                         Nothing was run.",
-                        found.name
-                    ))
-                }
-            }
+            scripting_run_workflow(&workflow_deps, name, &|found| {
+                // Dropped rather than logged when the window is gone: the only
+                // failure an emit has is that there is nothing left to tell.
+                let _ = workflow_app.emit(
+                    scripting::RUN_WORKFLOW_EVENT,
+                    serde_json::json!({ "name": found.name, "path": found.path }),
+                );
+            })
         }),
         pane_count: Arc::new(move || count_state.ctl_pane_rows().len()),
         project_root: Arc::new(move || root_state.project_root().display().to_string()),
@@ -752,6 +718,105 @@ fn install_scripting(app: &tauri::AppHandle, state: &Arc<state::AppState>) {
         }
         scripting::Installed::NotAttempted(why) => {
             tracing::debug!("no AppleScript handlers: {why}")
+        }
+    }
+}
+
+/// `new tab`, decided: the switch, then [`ctl::open_tab`] and nothing of its own.
+///
+/// Public because it is the half worth driving from a test — `tests/scripting_dictionary.rs`
+/// calls it with the setting off and on, which is the only way to reach this decision
+/// without an application bundle and a real Apple event.
+///
+/// The refusal is audited with the same two rows the verb writes when it acts, and with
+/// the path exactly as the script named it, because a denial that left no record would
+/// make "external control is off" a claim with nothing behind it. Nothing is
+/// canonicalised first: the containment rule belongs to the verb, and a switched-off
+/// door should not be touching the disk to answer.
+pub fn scripting_new_tab(deps: &ctl::CtlDeps, cwd: Option<&str>) -> Result<(), String> {
+    use macos::scripting;
+
+    if !ctl::is_enabled(&deps.store) {
+        let ctx = rules_engine::ActionContext::external(
+            scripting::TOOL,
+            (deps.project_root)().display().to_string(),
+        );
+        let action = match cwd {
+            Some(named) => format!("open-tab {named}"),
+            None => "open-tab".to_string(),
+        };
+        ctl::audit(deps, &ctx.actor, &action, "denied", ctl::SWITCHED_OFF);
+        return Err(ctl::SWITCHED_OFF.to_string());
+    }
+
+    let reply = ctl::open_tab(deps, cwd, scripting::TOOL);
+    if reply["ok"].as_bool() == Some(true) {
+        Ok(())
+    } else {
+        // `error` is always set on a refusal; the fallback is for a reply shape this
+        // crate no longer writes, not a case that occurs.
+        Err(reply["error"]
+            .as_str()
+            .unwrap_or("The tab could not be opened.")
+            .to_string())
+    }
+}
+
+/// `run workflow`, decided: the switch, then the name against the project's `.tervin/`.
+///
+/// `ask_window` is the one thing only a window can do, taken as a closure for the reason
+/// [`ctl::CtlDeps`] takes its `open_tab` that way — production emits
+/// [`macos::scripting::RUN_WORKFLOW_EVENT`], and a test records instead, which is what
+/// makes "the window was not asked" assertable rather than merely likely.
+///
+/// The returned sentence claims asking and never opening, because asking is all this
+/// function observed.
+pub fn scripting_run_workflow(
+    deps: &ctl::CtlDeps,
+    name: &str,
+    ask_window: &dyn Fn(&macos::scripting::FoundWorkflow),
+) -> Result<String, String> {
+    use macos::scripting;
+
+    let root = (deps.project_root)();
+    let ctx = rules_engine::ActionContext::external(scripting::TOOL, root.display().to_string());
+
+    if !ctl::is_enabled(&deps.store) {
+        ctl::audit(
+            deps,
+            &ctx.actor,
+            &format!("run-workflow {name}"),
+            "denied",
+            ctl::SWITCHED_OFF,
+        );
+        return Err(ctl::SWITCHED_OFF.to_string());
+    }
+
+    match scripting::workflow_named(&root, name) {
+        Err(reason) => {
+            ctl::audit(
+                deps,
+                &ctx.actor,
+                &format!("run-workflow {name}"),
+                "denied",
+                &reason,
+            );
+            Err(reason)
+        }
+        Ok(found) => {
+            ctl::audit(
+                deps,
+                &ctx.actor,
+                &format!("run-workflow {}", found.path),
+                "allowed",
+                "Asked the window to open the workflow's consent surface.",
+            );
+            ask_window(&found);
+            Ok(format!(
+                "Asked the window to open the consent surface for “{}”. \
+                 Nothing was run.",
+                found.name
+            ))
         }
     }
 }
@@ -895,11 +960,16 @@ pub fn run() -> anyhow::Result<()> {
                     ctl::socket_path().display()
                 ),
                 Ok(false) => {}
-                // The setting says on and the socket is not there: the one state the
-                // stored row must not silently claim, so the user is told.
+                // The setting says on and the socket is not there. The row is the gate
+                // for the Apple event verbs too, so this is not "external control is
+                // off": it is one of the two routes missing while the other answers,
+                // and the notice says which — a sentence naming only the socket would
+                // leave the reader believing nothing outside can reach Tervin.
                 Err(e) => ctl_state.notice(format!(
-                    "The external control socket could not be started: {e}. The \
-                     setting is still on; toggle it in Settings to try again."
+                    "The external control socket could not be started: {e}. External \
+                     control is still on, so the two AppleScript verbs still answer and \
+                     the tervin ctl command has nothing to connect to; switch it off in \
+                     Settings, in Bridge, or toggle it there to try the socket again."
                 )),
             }
 

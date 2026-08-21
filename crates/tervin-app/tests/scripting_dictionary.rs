@@ -30,8 +30,11 @@
 // green run of zero tests. The precedent is `url_scheme.rs`.
 mod scripting_dictionary {
     use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
 
+    use tervin_app::ctl;
     use tervin_app::macos::scripting;
+    use tervin_app::state::CTL_KEY;
 
     fn crate_file(relative: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative)
@@ -513,5 +516,237 @@ mod scripting_dictionary {
             refused.contains("no name was given"),
             "the refusal does not say what was missing: {refused}"
         );
+    }
+
+    // -----------------------------------------------------------------------------
+    // The switch, which until slice 34.1d this transport did not read.
+    //
+    // `install_scripting` runs unconditionally in `run`'s setup, so both verbs were
+    // registered whatever the Bridge toggle said, and `new tab` reached `ctl::open_tab`
+    // — the verb whose window-side listener opens a tab with a login shell in a chosen
+    // directory — while Settings read "External control. Off by default." Both deciding
+    // halves now ask `ctl::is_enabled` first, and both halves are driven here: the
+    // Objective-C above them cannot be, for §9n's reason, but the decision can.
+    // -----------------------------------------------------------------------------
+
+    /// What the two AppleScript doors decide with: a real database, a real rules
+    /// engine, and a recorder where the window would be.
+    ///
+    /// Built field by field rather than through `ctl::CtlDeps::for_state`, which needs
+    /// an `AppState` and therefore a `HOME` pointed somewhere disposable — a
+    /// process-wide variable none of the claims here need moved. The store is real
+    /// SQLite, in memory, so an audit row read back is the row the shipped `ctl::audit`
+    /// wrote rather than a stand-in for it.
+    ///
+    /// The two closures that would *act* on a pane panic instead of recording: no verb
+    /// in this dictionary may reach one, so a call is a failure by name rather than an
+    /// absence nobody looked for.
+    struct Door {
+        deps: ctl::CtlDeps,
+        /// Every directory the window was asked to open a tab in, in order.
+        tabs: Arc<Mutex<Vec<Option<PathBuf>>>>,
+    }
+
+    impl Door {
+        fn at(project_root: &Path) -> Self {
+            let tabs: Arc<Mutex<Vec<Option<PathBuf>>>> = Arc::new(Mutex::new(Vec::new()));
+            let recorded = Arc::clone(&tabs);
+            let root = project_root.to_path_buf();
+            let deps = ctl::CtlDeps {
+                store: Arc::new(
+                    block_engine::Store::open_in_memory().expect("could not open a database"),
+                ),
+                rules: Arc::new(rules_engine::RulesEngine::new()),
+                aliases: Arc::new(shell_integration::ShellAliases::default),
+                panes: Arc::new(Vec::new),
+                pane_write: Arc::new(|_, _| {
+                    panic!("a scripting verb wrote to a pane; this dictionary may ask and read")
+                }),
+                secure_input: Arc::new(|_| {
+                    panic!(
+                        "a scripting verb asked a pane about its echo, which only a writer needs"
+                    )
+                }),
+                project_root: Arc::new(move || root.clone()),
+                open_tab: Arc::new(move |cwd| {
+                    recorded
+                        .lock()
+                        .expect("the tab recorder was poisoned")
+                        .push(cwd.map(|p| p.to_path_buf()))
+                }),
+            };
+            Self { deps, tabs }
+        }
+
+        /// Turn external control on or off by writing exactly the row the Bridge toggle
+        /// writes.
+        ///
+        /// `ctl::apply` itself needs an `AppState` and binds a real socket. That it
+        /// writes this key with these two values is `tests/external_control.rs`'s
+        /// `the_ctl_socket_does_not_exist_until_the_setting_turns_it_on`; this is the
+        /// other side of the same joint, and the key is the shared constant rather than
+        /// a literal so the two cannot drift apart silently.
+        fn switch(&self, on: bool) {
+            self.deps
+                .store
+                .kv_set(CTL_KEY, if on { "on" } else { "off" })
+                .expect("could not write the setting");
+        }
+
+        fn opened(&self) -> Vec<Option<PathBuf>> {
+            self.tabs
+                .lock()
+                .expect("the tab recorder was poisoned")
+                .clone()
+        }
+
+        fn audit(&self) -> Vec<block_engine::AuditRecord> {
+            self.deps
+                .store
+                .recent_audit(20)
+                .expect("could not read the audit")
+        }
+    }
+
+    /// The two rows a refused external verb leaves, found by the action they name.
+    ///
+    /// Both are asserted every time rather than just the decision: an external tool acts
+    /// with nobody watching, so a refusal that recorded only its own verdict would leave
+    /// no evidence that anything was ever asked for.
+    fn assert_denied(door: &Door, action_fragment: &str, reason: &str) {
+        let rows = door.audit();
+        let decided = rows
+            .iter()
+            .find(|r| r.phase == "decided" && r.action.contains(action_fragment))
+            .unwrap_or_else(|| panic!("the refusal left no decided row: {rows:#?}"));
+        assert_eq!(decided.decision.as_deref(), Some("denied"));
+        assert_eq!(
+            decided.detail.as_deref(),
+            Some(reason),
+            "the audit's reason is not the sentence the script was given"
+        );
+        let requested = rows
+            .iter()
+            .find(|r| r.phase == "requested" && r.action.contains(action_fragment))
+            .unwrap_or_else(|| panic!("the refusal left no requested row: {rows:#?}"));
+        // The transport names itself and the frame keeps it from reading as a person:
+        // an Apple event arrives on behalf of any process running as this user.
+        assert_eq!(
+            requested.actor,
+            format!("external tool “{}”", scripting::TOOL)
+        );
+    }
+
+    #[test]
+    fn a_new_tab_a_script_asks_for_is_refused_until_external_control_is_switched_on() {
+        let project = project_with(&[]);
+        let inside = project.path().join("crates");
+        std::fs::create_dir_all(&inside).unwrap();
+        let door = Door::at(project.path());
+
+        // Off is the state a fresh profile is in — no row at all — and the door has to
+        // read that as off rather than as "nothing said no".
+        assert_eq!(
+            door.deps.store.kv_get(CTL_KEY).expect("could not read"),
+            None
+        );
+        let refused =
+            tervin_app::scripting_new_tab(&door.deps, Some(&inside.display().to_string()))
+                .expect_err("a script opened a tab with external control off");
+        assert_eq!(refused, ctl::SWITCHED_OFF);
+        // The sentence is the only thing `osascript` shows, so it has to name the switch
+        // and say it is the same one the other transport needs.
+        assert!(refused.contains("tervin ctl"), "{refused}");
+        assert!(refused.contains("Bridge"), "{refused}");
+        assert!(
+            door.opened().is_empty(),
+            "the window was asked for a tab anyway"
+        );
+        assert_denied(&door, "open-tab", ctl::SWITCHED_OFF);
+
+        // And the same again with the setting written off explicitly, because "off" and
+        // "never set" are two states and only one of them was just proven.
+        door.switch(false);
+        assert!(tervin_app::scripting_new_tab(&door.deps, None).is_err());
+        assert!(door.opened().is_empty());
+
+        // On, and the verb is `ctl::open_tab` with its containment rule intact: inside
+        // the project is handed to the window, canonicalised, and `/` is not.
+        door.switch(true);
+        tervin_app::scripting_new_tab(&door.deps, Some(&inside.display().to_string()))
+            .expect("a switched-on door refused a directory inside the project");
+        assert_eq!(
+            door.opened(),
+            vec![Some(inside.canonicalize().expect("could not canonicalise"))],
+            "the window was handed something other than the directory that was asked for"
+        );
+
+        let outside = tervin_app::scripting_new_tab(&door.deps, Some("/"))
+            .expect_err("the switch opened the containment rule as well as the door");
+        assert!(
+            outside.contains("outside the open project"),
+            "the refusal is not the containment rule's own sentence: {outside}"
+        );
+        assert_eq!(
+            door.opened().len(),
+            1,
+            "a refused directory still reached the window"
+        );
+    }
+
+    #[test]
+    fn a_run_workflow_a_script_asks_for_is_refused_until_external_control_is_switched_on() {
+        let project = project_with(&[(
+            ".tervin/workflows/release.yaml",
+            &workflow_yaml("Cut a release"),
+        )]);
+        let door = Door::at(project.path());
+
+        // What the window was asked to open, which with the switch off must stay empty:
+        // the consent surface is the thing this verb exists to reach, so "it was not
+        // asked" is the claim, not "the reply said no".
+        let asked: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let recorder = {
+            let asked = Arc::clone(&asked);
+            move |found: &scripting::FoundWorkflow| {
+                asked
+                    .lock()
+                    .expect("the workflow recorder was poisoned")
+                    .push(found.path.clone())
+            }
+        };
+
+        door.switch(false);
+        let refused = tervin_app::scripting_run_workflow(&door.deps, "Cut a release", &recorder)
+            .expect_err("a script reached a workflow with external control off");
+        assert_eq!(refused, ctl::SWITCHED_OFF);
+        assert!(
+            asked.lock().unwrap().is_empty(),
+            "the window was asked to open a consent surface anyway"
+        );
+        assert_denied(&door, "run-workflow Cut a release", ctl::SWITCHED_OFF);
+
+        // On, and the verb resolves the name against the project's real `.tervin/`
+        // exactly as before — the switch is a door in front of the decision, not a
+        // second copy of it.
+        door.switch(true);
+        let sentence = tervin_app::scripting_run_workflow(&door.deps, "Cut a release", &recorder)
+            .expect("a switched-on door refused a workflow the project holds");
+        assert!(
+            sentence.contains("Nothing was run"),
+            "the sentence claims more than asking: {sentence}"
+        );
+        assert_eq!(asked.lock().unwrap().as_slice(), ["workflows/release.yaml"]);
+
+        // A name that matches nothing is still the resolver's refusal and not the
+        // switch's, which is what makes the two failures tellable apart in a script.
+        let missing = tervin_app::scripting_run_workflow(&door.deps, "Deploy", &recorder)
+            .expect_err("a name the project does not hold resolved to something");
+        assert!(
+            missing.contains("No workflow named"),
+            "a switched-on door answered a bad name with something other than the \
+             resolver's sentence: {missing}"
+        );
+        assert_eq!(asked.lock().unwrap().len(), 1);
     }
 }

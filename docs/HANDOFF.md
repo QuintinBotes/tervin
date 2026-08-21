@@ -26,10 +26,14 @@ without anyone touching the line, and read as current the whole time. `ORDER.jso
 the list, `git log` is the record of what has landed against it, and `CHANGELOG.md`
 files the user-visible half of the same work. Ask those rather than a sentence.
 
-**The two entries at the end of `ORDER.json` are what is left**:
-`docs/v1/specs/33-docs-sweep.md` and `docs/v1/specs/34-security-review.md`, the
-owner's standing docs-and-security finish. Everything ahead of them in that file has
-run, and none of that tail came from the original plan.
+**The last two entries in `ORDER.json` are `docs/v1/specs/33-docs-sweep.md` and
+`docs/v1/specs/34-security-review.md`**, the owner's standing docs-and-security finish,
+and they are last on purpose: both re-read the tree everything before them built, so
+each is worth running after that work rather than beside it. Whether either has run is
+the same question as the paragraph above — ask `git log`, not this sentence — and a
+docs sweep and a security review are the two entries that come round again rather than
+staying ticked. Everything ahead of them in that file has run, and none of that tail
+came from the original plan.
 `docs/v1/specs/28-thread-truth.md` and
 `docs/v1/specs/29-explorer-and-notifications.md` were written on 2026-08-18 from the
 owner running the built app: four defects in what the agent surfaces claim — a Plan

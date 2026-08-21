@@ -43,6 +43,17 @@
  * code that changed, so the code is read back. And a *gap* is the entry that rots
  * quietest of all: it describes a thing that is still true, and the day it stops being
  * true nothing complains, so both new ones are held to the source they point at.
+ *
+ * ## The surfaces the review after it added
+ *
+ * Spec 34 re-ran that method over what the gap programme built — a control socket, a
+ * scripting dictionary, an update check, saved endpoints, tmux control mode — and the
+ * document gained a paragraph for each. Those paragraphs are held here the same way,
+ * with one addition the earlier ones did not need: two of them state that something is
+ * **not** gated, and an absence is the claim a reader is least able to check. So
+ * `read_block` and `open_tab` are read back as functions and asserted to reach no
+ * rules evaluation, and `send_text` is asserted to reach one — the asymmetry the
+ * document describes, in the direction that would be a defect if it moved either way.
  */
 
 import { describe, expect, it } from "vitest";
@@ -57,6 +68,13 @@ const SECURITY = read("SECURITY.md");
 const WORKSPACE_DIR = read("crates/block-engine/src/workspace_dir.rs");
 const DAEMON_SERVER = read("crates/terminal-core/src/daemon/server.rs");
 const DAEMON_PROCESS = read("crates/tervin-app/src/daemon.rs");
+const CTL = read("crates/tervin-app/src/ctl.rs");
+const SCRIPTING = read("crates/tervin-app/src/macos.rs");
+const SDEF = read("crates/tervin-app/Tervin.sdef");
+const UPDATE = read("crates/tervin-app/src/update.rs");
+const PROFILE = read("crates/agent-runtime/src/profile.rs");
+const TMUX_HOST = read("crates/tervin-app/src/tmux_cc.rs");
+const TMUX_PROTOCOL = read("crates/session-manager/src/tmux_control.rs");
 
 /**
  * One `## `-level section's body, by its heading.
@@ -132,6 +150,27 @@ function passage(text: string, from: string, to: string): string {
   const rest = text.slice(start);
   const end = rest.indexOf(to);
   return end === -1 ? rest : rest.slice(0, end);
+}
+
+/**
+ * One top-level Rust function's text, from its signature to the next item.
+ *
+ * Used only where the document's claim is that a function reaches something, or reaches
+ * nothing — `read_block` and `open_tab` are stated to pass no rules evaluation, and
+ * `send_text` to pass one. A file-wide search cannot tell those three apart, because
+ * every one of them lives in `ctl.rs` and the string is there either way.
+ *
+ * The end is the next top-level item rather than a brace count, which is enough here
+ * and fails loudly rather than quietly: an item that stopped being top level would
+ * shrink the slice to nothing and take the assertions with it, so the length is
+ * checked by the callers' own `toContain`.
+ */
+function rustFn(source: string, name: string): string {
+  const start = source.search(new RegExp(`\\n(?:pub(?:\\(crate\\))? )?(?:async )?fn ${name}\\(`));
+  expect(start, `ctl.rs no longer defines a top-level fn ${name}`).toBeGreaterThan(-1);
+  const body = source.slice(start + 1);
+  const after = body.search(/\n(?:pub(?:\(crate\))? )?(?:async )?fn |\nimpl |\nstruct |\n\/\/ -/);
+  return after === -1 ? body : body.slice(0, after);
 }
 
 /**
@@ -276,6 +315,135 @@ const CONFIRMATIONS: { where: string; claim: string; test: string; source: strin
     claim: "nothing of this machine goes with the install",
     test: "no_generated_script_carries_a_path_from_this_machine",
     source: "crates/shell-integration/src/remote.rs",
+  },
+  // Spec 34's surfaces. Every one of these is a sentence about a route that runs with
+  // nobody at the keyboard, which is the kind this table exists for: a reader has no
+  // way to tell a gated verb from an ungated one by reading the prose.
+  {
+    where: "## Local attack surface",
+    claim: "one switch, off by default, over two transports",
+    test: "the_ctl_socket_does_not_exist_until_the_setting_turns_it_on",
+    source: "crates/tervin-app/tests/external_control.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "one switch, off by default, over two transports",
+    test: "a_new_tab_a_script_asks_for_is_refused_until_external_control_is_switched_on",
+    source: "crates/tervin-app/tests/scripting_dictionary.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "one switch, off by default, over two transports",
+    test: "a_run_workflow_a_script_asks_for_is_refused_until_external_control_is_switched_on",
+    source: "crates/tervin-app/tests/scripting_dictionary.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "the control socket is 0600 in a 0700 directory, set by the bind",
+    test: "the_control_socket_is_owner_only_in_an_owner_only_directory",
+    source: "crates/tervin-app/tests/external_control.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "a payload that could run itself is refused whole",
+    test: "a_control_character_that_would_run_the_line_is_refused_like_a_return",
+    source: "crates/tervin-app/tests/external_control.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "a submitted command is the whole line the rules read",
+    test: "a_submit_replaces_whatever_was_left_at_the_prompt_rather_than_joining_it",
+    source: "crates/tervin-app/tests/external_control.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "nothing from outside reaches a pane at a password prompt",
+    test: "text_from_outside_never_reaches_a_pane_reading_a_password",
+    source: "crates/tervin-app/tests/external_control.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "open-tab is held by the containment rule and the audit",
+    test: "open_tab_outside_the_project_and_home_is_refused_and_never_reaches_the_window",
+    source: "crates/tervin-app/tests/external_control.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "the dictionary is exactly what the sdef declares",
+    test: "each_registered_class_is_one_the_dictionary_names_and_vice_versa",
+    source: "crates/tervin-app/tests/scripting_dictionary.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "nothing a script can address runs a command",
+    test: "nothing_a_script_reaches_can_run_anything",
+    source: "crates/tervin-app/tests/scripting_dictionary.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "an over-length update reply is refused rather than read",
+    test: "a_reply_too_large_to_be_a_release_is_refused_rather_than_read",
+    source: "crates/tervin-app/tests/update_check.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "a redirect off the host the check asked is refused, and a same-host one is followed",
+    test: "a_redirect_to_another_host_is_refused_and_nothing_reaches_it",
+    source: "crates/tervin-app/tests/update_check.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "a renamed repository still answers, so the policy is not refuse-everything",
+    test: "a_redirect_that_stays_on_the_host_is_followed_so_a_rename_still_answers",
+    source: "crates/tervin-app/tests/update_check.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "a key typed into Settings never reaches agents.toml",
+    test: "a_key_typed_into_settings_never_reaches_agents_toml",
+    source: "crates/tervin-app/src/commands.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "a value written into a profile's env by hand is kept, in an owner-only file",
+    test: "a_value_hand_written_into_a_profiles_env_is_kept_and_the_file_stays_owner_only",
+    source: "crates/agent-runtime/src/profile.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "a control-mode connection routes output only where it mapped a pane",
+    test: "output_from_a_pane_this_connection_never_mapped_reaches_no_sink",
+    source: "crates/tervin-app/tests/tmux_control_mode.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "the end of a control stream claims nothing about any process",
+    test: "a_detach_ends_control_mode_without_claiming_any_process_exited",
+    source: "crates/tervin-app/tests/tmux_control_mode.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "no Block forms in a control-mode pane, and the note says so",
+    test: "the_connections_payload_carries_the_control_mode_note_never_a_bare_level",
+    source: "crates/tervin-app/tests/tmux_control_mode.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "an unclassified control line is kept rather than dropped",
+    test: "an_unclassified_control_line_is_recorded_rather_than_dropped",
+    source: "crates/tervin-app/tests/tmux_control_mode.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "another client does not decide how long a record is",
+    test: "a_long_control_line_from_another_client_is_recorded_bounded_and_marked",
+    source: "crates/tervin-app/tests/tmux_control_mode.rs",
+  },
+  {
+    where: "## Local attack surface",
+    claim: "a control byte in an unclassified control line is quoted, not written out",
+    test: "an_escape_in_an_unclassified_control_line_is_quoted_rather_than_written_out",
+    source: "crates/tervin-app/src/tmux_cc.rs",
   },
 ];
 
@@ -475,6 +643,267 @@ describe("SECURITY.md against the code it describes", () => {
     expect(read(".github/workflows/ci.yml")).toContain("pnpm audit --prod");
   });
 
+  it("the_external_control_switch_is_one_answer_and_both_transports_read_it", () => {
+    const external = passage(
+      LOCAL_SURFACE,
+      "### Driving Tervin from outside it",
+      "**Filesystem permissions",
+    );
+
+    // Both routes named, and the two meanings of "off" with them: an absent socket on
+    // one, a refusal in words on the other. A document that named only `tervin ctl`
+    // would describe the state the product was in before the second check landed, when
+    // a script could open a tab while Settings said the surface was off.
+    expect(external).toContain("`tervin ctl`");
+    expect(external).toContain("AppleScript");
+    expect(external).toContain("Apple event");
+    expect(external).toContain("ships off");
+
+    // The switch is one stored answer, and the Apple route asks it per verb because it
+    // cannot be asked at registration. So the guard has to appear once per verb: a verb
+    // added without one is the defect, and it would read as nothing at all here.
+    const verbs = [...SCRIPTING.matchAll(/pub const VERB_[A-Z_]+: &str = "([^"]+)";/g)].map(
+      (m) => m[1]!,
+    );
+    const declared = /pub const COMMANDS: \[\(&str, &str\); (\d+)\]/.exec(SCRIPTING);
+    expect(declared, "macos.rs no longer declares COMMANDS as a fixed-size array").not.toBeNull();
+    expect(verbs).toHaveLength(Number(declared![1]));
+
+    expect(CTL).toContain("pub fn is_enabled(");
+    const guards = read("crates/tervin-app/src/lib.rs").match(/ctl::is_enabled\(/g) ?? [];
+    expect(
+      guards.length,
+      `SECURITY.md says every verb the dictionary declares asks the switch itself, and ` +
+        `lib.rs has ${guards.length} such checks for ${verbs.length} verbs. A verb ` +
+        `registered without one is a door the Bridge toggle does not close, which is ` +
+        `what this counts. A caller that is not a verb fails here too, deliberately: ` +
+        `it reads the same switch and is worth looking at before the number moves.`,
+    ).toBe(verbs.length);
+  });
+
+  it("the_control_sockets_modes_are_the_ones_its_own_bind_sets", () => {
+    const socket = passage(
+      LOCAL_SURFACE,
+      "**Filesystem permissions are the whole of the socket's authentication.**",
+      "**Two verbs are ungated",
+    );
+
+    // Both numbers, and both set here rather than inherited: the directory is remade by
+    // the bind because the one `ensure_dirs` made can be swept away between launch and
+    // toggle when the socket lives under the temp directory.
+    expect(CTL).toContain("from_mode(0o600)");
+    expect(CTL).toContain("create_private_dir(dir)");
+    expect(socket).toContain("`0600`");
+    expect(socket).toContain("`0700`");
+
+    // And the claim the bits do *not* support. What a connection proves is that the
+    // caller runs as this user; the tool it names is its own word for itself.
+    expect(socket).toContain("self-report");
+    expect(CTL).toContain("ActionContext::external");
+  });
+
+  it("the_verbs_the_document_calls_ungated_are_the_ones_that_reach_no_rules_evaluation", () => {
+    // The document says three different things about three verbs of one socket, and a
+    // reader cannot check any of them. `read_block` discloses what the caller could read
+    // from the database anyway; `open_tab` is held by containment and the audit and not
+    // by the rules, even though what it ends in is a shell; a submitted `send-text` is
+    // gated. Each is read back out of the function itself, because the strings are all
+    // in `ctl.rs` either way and a file-wide search cannot tell them apart.
+    const readBlock = rustFn(CTL, "read_block");
+    const openTab = rustFn(CTL, "open_tab");
+    const sendText = rustFn(CTL, "send_text");
+
+    expect(readBlock).toContain("deps.store.get_block(");
+    expect(readBlock).not.toContain(".evaluate(");
+    expect(openTab).toContain("contained_by(");
+    expect(openTab).toContain("audit(");
+    expect(
+      openTab,
+      `ctl::open_tab now evaluates something. SECURITY.md states plainly that it is ` +
+        `not gated by Tervin Rules and says why — if that changed, the paragraph is ` +
+        `now understating what the verb does, which is the good direction to move in ` +
+        `and the wrong document to leave behind.`,
+    ).not.toContain(".evaluate(");
+    expect(sendText).toContain("deps.rules.evaluate(");
+
+    const ungated = passage(
+      LOCAL_SURFACE,
+      "**Two verbs are ungated because a gate would change nothing.**",
+      "**`send-text` fills a prompt",
+    );
+    expect(ungated).toContain("`list-panes`");
+    expect(ungated).toContain("`read-block`");
+    expect(ungated).toContain("SQLite");
+
+    const tab = passage(
+      LOCAL_SURFACE,
+      "**`open-tab` is held by the containment rule and by the audit, and not by Tervin Rules.**",
+      "**The dictionary declares",
+    );
+    expect(tab).toContain("shell");
+    expect(tab).toContain("audit rows");
+  });
+
+  it("the_refusal_at_an_unechoed_prompt_is_stated_for_both_forms_and_asked_first", () => {
+    const sendText = rustFn(CTL, "send_text");
+    const asked = sendText.indexOf("(deps.secure_input)(");
+    const gated = sendText.indexOf("deps.rules.evaluate(");
+    expect(asked, "ctl::send_text no longer asks whether the pane is echoing").toBeGreaterThan(-1);
+    expect(
+      asked,
+      `The unechoed-read check moved after the rules evaluation. SECURITY.md says the ` +
+        `submit is refused before the rules are consulted, and the reason is that an ` +
+        `allow is the verdict that does the damage: the trailing return an allowed ` +
+        `command earns is itself the answer at a \`read\`.`,
+    ).toBeLessThan(gated);
+
+    // Refused whole, both forms, rather than the submit alone — the naive half-fix.
+    expect(sendText).toContain("SECURE_INPUT_REFUSAL");
+    const prompt = passage(
+      LOCAL_SURFACE,
+      "**Both forms are refused at a pane whose pty has stopped echoing.**",
+      "**`open-tab` is held",
+    );
+    expect(prompt).toContain("password prompt");
+    expect(prompt).toContain("*before* the rules are consulted");
+
+    // Every other control byte, refused by class rather than by a list of names.
+    expect(CTL).toContain("text.chars().find(|c| c.is_control())");
+    expect(LOCAL_SURFACE).toContain("`0x0F`");
+  });
+
+  it("the_dictionary_the_document_describes_is_the_one_the_bundle_declares", () => {
+    const verbs = [...SCRIPTING.matchAll(/pub const VERB_[A-Z_]+: &str = "([^"]+)";/g)].map(
+      (m) => m[1]!,
+    );
+    const properties = [
+      ...(
+        /pub const PROPERTIES: \[\(&str, &str\); (\d+)\] = \[([\s\S]*?)\];/.exec(SCRIPTING)?.[2] ??
+        ""
+      ).matchAll(/\("([^"]+)"/g),
+    ].map((m) => m[1]!);
+    const propertyCount = /pub const PROPERTIES: \[\(&str, &str\); (\d+)\]/.exec(SCRIPTING);
+    expect(propertyCount).not.toBeNull();
+    expect(properties).toHaveLength(Number(propertyCount![1]));
+    expect(verbs.length).toBeGreaterThan(0);
+
+    // The document names the whole surface, and a member added to either list has to be
+    // written into it — the `SURFACES` defect one layer over, where a copy fell a member
+    // behind and the missing one was the surface nobody could find.
+    const dictionary = passage(
+      LOCAL_SURFACE,
+      "**The dictionary declares two verbs and three read-only properties,",
+      "### The update check",
+    );
+    for (const name of [...verbs, ...properties]) {
+      const missing = `SECURITY.md does not name \`${name}\`, which the sdef declares`;
+      expect(dictionary, missing).toContain(`\`${name}\``);
+    }
+
+    // And the other direction: the sdef declares nothing the document does not name.
+    // `do script` is the verb this dictionary exists in order not to have, so the file
+    // is asked for its command list rather than searched for the string — the sdef's
+    // own header explains the absence and therefore contains the words.
+    const declared = [...SDEF.matchAll(/<command name="([^"]+)"/g)].map((m) => m[1]!);
+    expect(declared.sort()).toEqual([...verbs].sort());
+    expect(dictionary).toContain("`do script`");
+    expect(dictionary).toContain("`write text`");
+    expect(dictionary).toContain("nothing a script can address runs a command");
+
+    // The properties answer with the switch off, which is why the paragraph beside them
+    // has to say so: they disclose and cannot act.
+    expect(SCRIPTING).toContain("These answer whether or not external control is switched on");
+    expect(LOCAL_SURFACE).toContain("The three properties answer whether or not the switch is on");
+
+    // And the gap that goes with all of it. The key is what makes an Apple event arrive
+    // at all, it lives in a file only a bundle has, and so the last link is a manual
+    // walk — an entry that would rot silently the day something could open a bundle and
+    // drive it, which is the day the claim above stops being the strongest one available.
+    expect(read("crates/tervin-app/Info.plist")).toContain("NSAppleScriptEnabled");
+    expect(KNOWN_GAPS).toContain("NSAppleScriptEnabled");
+    expect(KNOWN_GAPS).toContain("`docs/MANUAL-TEST.md` §9n");
+  });
+
+  it("the_update_replys_bound_is_the_constant_the_check_enforces", () => {
+    const bound = constant(UPDATE, "MAX_REPLY_BYTES");
+    const update = passage(
+      LOCAL_SURFACE,
+      "**The update check is one `GET` behind a consent, and its reply is bounded.**",
+      "**A saved model endpoint",
+    );
+    expect(update).toContain(`${bound / 1024} KiB`);
+
+    // Both halves, because neither refuses the other's case: counting cannot refuse a
+    // peer that declares 32 MiB and sends nothing, and a declared length cannot refuse
+    // a chunked flood that declares nothing at all.
+    expect(UPDATE).toContain("content_length()");
+    expect(UPDATE).toContain(".chunk()");
+    expect(update).toContain("declared length");
+
+    // The one thing a reader must not be able to conclude from an over-length reply.
+    expect(update).toContain("never as up to date");
+  });
+
+  it("a_saved_endpoint_has_no_field_the_documents_exception_could_hide_in", () => {
+    const struct = PROFILE.slice(PROFILE.indexOf("pub struct SavedEndpoint {"));
+    const fields = struct.slice(0, struct.indexOf("\n}"));
+    expect(fields).toContain("pub api_key_env:");
+    expect(
+      fields,
+      `SavedEndpoint has a field a key could be written into. SECURITY.md says the ` +
+        `type has none, which is what makes "the name and never the value" a property ` +
+        `of the shape rather than of every write path that touches it.`,
+    ).not.toContain("pub api_key:");
+
+    const endpoint = passage(
+      LOCAL_SURFACE,
+      "**A saved model endpoint records a variable's name and never its value.**",
+      "**tmux control mode puts",
+    );
+    expect(endpoint).toContain("`agents.toml`");
+    expect(endpoint).toContain("`0600`");
+
+    // The one exception, in all three places it has to be: the mode, the file's own
+    // header — which is the only one the user reads — and Known gaps.
+    expect(PROFILE).toContain("write_private(path");
+    expect(PROFILE).toContain("This file is owner-only.");
+    expect(endpoint).toContain("`env`");
+    expect(KNOWN_GAPS).toContain("`AgentProfile::env`");
+  });
+
+  it("the_control_mode_paragraphs_state_the_limits_the_code_actually_has", () => {
+    const tmux = passage(
+      LOCAL_SURFACE,
+      "**tmux control mode puts a second program's state on your screen.**",
+      "**A control line Tervin cannot classify",
+    );
+
+    // A second client of the same server can retitle a tab, and a title you typed
+    // outranks it — the rule an OSC 2 title already follows.
+    expect(read("ui/src/lib/store.ts")).toContain("titlePinned");
+    expect(tmux).toContain("OSC 2");
+    expect(tmux).toContain("pinned");
+
+    // No Block forms there, which is the capability note's own words rather than this
+    // document's: a claim about a limit is worth nothing if the product does not make it
+    // where the user is choosing.
+    expect(TMUX_PROTOCOL).toContain("Block capture in");
+    expect(tmux).toContain("No Block forms in a control-mode pane");
+    expect(tmux).toContain("`BlockBuilder`");
+
+    const unclassified = passage(
+      LOCAL_SURFACE,
+      "**A control line Tervin cannot classify is kept, and kept bounded.**",
+      "### A project's",
+    );
+    expect(unclassified).toContain(`${constant(TMUX_HOST, "UNCLASSIFIED_LOG_CHARS")} characters`);
+    expect(TMUX_HOST).toContain("tracing::debug!");
+    expect(unclassified).toContain("`debug`");
+
+    // The gap that goes with it: kept is not the same as seen.
+    expect(KNOWN_GAPS).toContain("TERVIN_LOG=debug");
+  });
+
   it("each_confirmation_names_a_test_beside_the_claim_it_backs", () => {
     const missing: string[] = [];
     for (const { where, claim, test, source } of CONFIRMATIONS) {
@@ -492,7 +921,7 @@ describe("SECURITY.md against the code it describes", () => {
     ).toEqual([]);
 
     // Without this, a table emptied by a bad edit would pass by checking nothing.
-    expect(CONFIRMATIONS.length).toBeGreaterThanOrEqual(15);
+    expect(CONFIRMATIONS.length).toBeGreaterThanOrEqual(30);
   });
 
   it("every_known_gap_says_what_would_close_it", () => {

@@ -113,6 +113,11 @@ pub struct AgentProfile {
     #[serde(default)]
     pub args: Vec<String>,
     /// Environment applied after scrubbing. `~` is expanded in values.
+    ///
+    /// Written to `agents.toml` with its values, and the one place a credential-shaped
+    /// value can be at rest in that file. See [`ProfileConfig::save_to`] for why it is
+    /// kept rather than filtered, and [`Self::secrets_from_env`] for the field that
+    /// keeps a value out of the file entirely.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     /// Names of variables whose *values* Tervin refuses to hold.
@@ -547,6 +552,11 @@ impl ProfileConfig {
                       # `secrets_from_env` names variables read from the environment Tervin was\n\
                       # launched in. Tervin never writes their values here.\n\
                       #\n\
+                      # A value you write into a profile's `env` is kept: it is written back\n\
+                      # exactly as you left it, credential-shaped or not, because dropping it\n\
+                      # would delete configuration you typed. Use `secrets_from_env` for a\n\
+                      # value you would rather was not in a file. This file is owner-only.\n\
+                      #\n\
                       # Each `[[endpoint]]` is a model endpoint you added. Its address is written\n\
                       # here so it is still there after a restart, and the `[[profile]]` beside it\n\
                       # is what puts it in the agent picker. `api_key_env` is the name of the\n\
@@ -558,6 +568,18 @@ impl ProfileConfig {
         // Owner-only: this file says which account each agent runs as, and the user
         // may well add a value to `env` by hand that they would not want readable by
         // every other account on the machine.
+        //
+        // That mode is also what carries the one exception to no-secret-at-rest. Every
+        // path where *Tervin* turns something typed into something persisted drops the
+        // value and keeps the name: `parse_alias_line` for an adopted alias, and
+        // [`SavedEndpoint`], which has no field for a key at all. `AgentProfile::env`
+        // is the exception, because the value there is not Tervin's to remove — it was
+        // hand-written into this file, and `agents_save_profiles` rewrites the whole
+        // file on any save at all, so filtering here would delete a user's credential
+        // the first time they picked a different default profile. The decision is
+        // therefore: keep it, say so in the header above, and rely on the mode.
+        // `a_value_hand_written_into_a_profiles_env_is_kept_and_the_file_stays_owner_only`
+        // is what fails if either half of that stops being true.
         tervin_core::paths::write_private(path, format!("{header}{text}"))?;
         Ok(path.to_path_buf())
     }
@@ -1264,6 +1286,58 @@ mod tests {
                 mode
             );
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_value_hand_written_into_a_profiles_env_is_kept_and_the_file_stays_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        // The one exception to no-secret-at-rest, decided rather than asserted around.
+        // `agents_save_profiles` rewrites this whole file from the profile set Settings
+        // hands back, and Settings hands back the set it was shown — so a key the user
+        // typed into `[profile.env]` themselves passes through here on the next save of
+        // anything at all, including the default-profile radio. Filtering it would
+        // delete configuration nobody asked Tervin to touch, and would do it silently.
+        let mut profile = AgentProfile::default_claude();
+        profile.env.insert(
+            "ANTHROPIC_API_KEY".to_string(),
+            "sk-the-users-own".to_string(),
+        );
+
+        let dir = scratch_dir();
+        let path = ProfileConfig::default()
+            .replacing_profiles(vec![profile], Some("claude".to_string()))
+            .save_to(&dir.join("agents.toml"))
+            .expect("saving the profile set failed");
+        let text = std::fs::read_to_string(&path).expect("the file should be readable");
+
+        assert!(
+            text.contains("sk-the-users-own"),
+            "a value the user wrote into `env` must survive a save that was not about it:\n{text}"
+        );
+        // Read from the file rather than from the header constant, because the point is
+        // that the user is told at the place they would find the value: a rule with an
+        // exception nobody is told about is not one they can act on.
+        assert!(
+            text.contains("exactly as you left it"),
+            "the file must say that `env` values are written back verbatim:\n{text}"
+        );
+
+        // The mode is the whole of the mitigation, so it is asserted here as well as in
+        // `the_profile_file_is_owner_only` — that test is about the file, this one is
+        // about the value in it, and the argument for keeping the value needs both.
+        let mode = std::fs::metadata(&path)
+            .expect("the file should exist")
+            .permissions()
+            .mode();
+        assert_eq!(
+            mode & 0o077,
+            0,
+            "a file that keeps a hand-written credential must not be readable beyond \
+             its owner: {mode:o}"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 

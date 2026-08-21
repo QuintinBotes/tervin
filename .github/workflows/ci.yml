@@ -115,7 +115,7 @@ jobs:
 
       # The supply-chain lane. It lives at the end of this job, after the suite, because
       # it answers a different question: not "is this commit correct" but "is anything in
-      # the 596 crates under it now known to be dangerous". Both of those go red without
+      # the 611 crates under it now known to be dangerous". Both of those go red without
       # a diff here, and putting them last means a code failure is reported without
       # waiting on a tool install.
       - name: Install the supply-chain tools
@@ -135,10 +135,16 @@ jobs:
         # against a crate already in `Cargo.lock` is news, and a lane that only reacted to
         # our own diffs would never carry it.
         #
-        # `cargo audit` fails on a vulnerability and warns on the rest. Today it exits 0
-        # with seventeen warnings — sixteen unmaintained crates and one unsoundness, all
-        # of them in the GTK3 stack Tauri carries for Linux or under `tauri-utils` —
-        # named in docs/TESTING.md so the silence here is readable rather than assumed.
+        # It has fired once, which is the thing to know about this step: RUSTSEC-2026-0258
+        # against `h2` 0.4.15 was filed on 2026-08-17 and turned this lane red on a tree
+        # whose commits had changed no dependency. `cargo update -p h2` to 0.4.17 closed it.
+        #
+        # `cargo audit` fails on a vulnerability and warns on the rest. Read on 2026-08-20
+        # it exits 0 with seventeen warnings — sixteen unmaintained crates and one
+        # unsoundness, all of them in the GTK3 stack Tauri carries for Linux or under
+        # `tauri-utils` — named in docs/TESTING.md so the silence here is readable rather
+        # than assumed. The date is on that sentence because the database moves under it:
+        # a warning count with no date reads as a promise instead of an observation.
         run: cargo audit
 
       - name: Licences, bans and sources

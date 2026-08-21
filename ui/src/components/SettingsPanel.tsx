@@ -3652,17 +3652,27 @@ function BridgeSection() {
 }
 
 /**
- * The external control socket: the one control on the Bridge tab.
+ * External control: the one control on the Bridge tab, and one switch for two routes.
  *
  * Off by default, and off means no socket rather than a socket that says no. The gate
  * is the point of this surface, so the copy leads with what turning it on exposes and
  * what stands between an outside command and the pane — not with what the feature can
  * do for you.
  *
- * The checkbox is drawn from [`api.CtlStatus.listening`], which the host reads off
- * what is actually running rather than off the stored setting; flipping it sets the
- * state to whatever the host answered, so a bind that failed leaves the box unticked
- * with the error on the rail instead of a tick over a socket that is not there.
+ * Since slice 34.1d the copy names both ways in. The AppleScript dictionary's two verbs
+ * read the same `ctl.enabled` this toggle writes — `ctl::SWITCHED_OFF` is what a script
+ * gets back while it is off — and until then this row said "tervin ctl" while `new tab`
+ * went through ungated. The three read-only properties are named too, and named as the
+ * exception: they answer either way, which is a decision `macos::scripting`'s module doc
+ * argues and this sentence is the user's half of.
+ *
+ * The checkbox is drawn from [`api.CtlStatus.enabled`] — the switch itself, which is
+ * the row both routes are gated on — and not from `listening`, which is an observation
+ * about one of them. Until the dictionary read the same row those two answered the same
+ * thing everywhere; now a bind that failed at launch is a state where the switch is on
+ * and no socket is bound, and a box drawn from the socket read *off* there while `new
+ * tab` still opened a tab. So the tick is the switch, the socket is a line under it, and
+ * on-with-no-socket is written out rather than being the absence of a tick.
  */
 function ExternalControl() {
   /** Null until the host answers; no control is drawn from a guess. */
@@ -3695,7 +3705,7 @@ function ExternalControl() {
   return (
     <Field
       label="External control"
-      hint="Off by default. On, Tervin serves a local socket for the tervin ctl command: list panes, read a Block, put text at a prompt, ask for a tab. Text fills the prompt and does not run — the rule every picker follows. A command sent with --submit passes Tervin Rules as its own external actor, one it would need an approval for is refused rather than left waiting, and every ask lands in the audit log either way. Anything running as your user can reach the socket while it is on."
+      hint="Off by default, and one switch for both ways in. On, Tervin serves a local socket for the tervin ctl command — list panes, read a Block, put text at a prompt, ask for a tab — and answers the two AppleScript verbs the built app declares, new tab and run workflow. Off, there is no socket, and both verbs refuse in words naming this switch. Text fills the prompt and does not run — the rule every picker follows. A command sent with --submit passes Tervin Rules as its own external actor, one it would need an approval for is refused rather than left waiting, and every ask lands in the audit log either way. The dictionary's three read-only properties — pane count, project root, version — answer either way: they disclose what a process running as you can already read, and cannot act. Anything running as your user can reach the socket while it is on."
     >
       {problem !== null ? (
         // Written out rather than drawn as a toggle that sets nothing — the silent
@@ -3706,18 +3716,29 @@ function ExternalControl() {
       ) : status === null ? (
         // No control yet: a checkbox drawn before the answer would claim a state
         // nobody has observed.
-        <div className="meta">Asking whether a listener is running…</div>
+        <div className="meta">Asking the host whether external control is on…</div>
       ) : (
         <div className="col" style={{ gap: "var(--sp-1)" }}>
           <Toggle
-            checked={status.listening}
+            checked={status.enabled}
             onChange={(v) => void setEnabled(v)}
-            label="Serve the control socket"
+            label="Allow external control"
             testId="ctl-toggle"
           />
           {status.listening && status.socket && (
             <div className="meta mono selectable" data-testid="ctl-socket">
               {status.socket}
+            </div>
+          )}
+          {status.enabled && !status.listening && (
+            // The switch is on and one of its two routes is missing. Said in full,
+            // because the reader's next question is what still answers: the verbs do,
+            // and a line that named only the absent socket would read as "nothing can
+            // reach Tervin" while a script opens tabs.
+            <div className="meta tone-red" data-testid="ctl-no-socket">
+              No socket is bound, so the tervin ctl command has nothing to connect to.
+              The two AppleScript verbs still answer. Switch this off to close them, or
+              switch it off and on again to try the socket.
             </div>
           )}
         </div>

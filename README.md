@@ -702,11 +702,15 @@ it** — an outside caller is a named actor in the audit and a line judged befor
 which is the difference between a scripting interface and an ungated one.
 
 **AppleScript gets a dictionary, and it has no `do script`.** `Tervin.sdef` declares a new
-tab, a workflow run and three read-only properties — pane count, project root, version —
-each routed through the same code path, the same containment and the same two audit rows as
-the socket verbs, with the actor rendered as AppleScript. There is deliberately no verb
-that runs a shell command: that is an unattributed, ungated shell, and it is the half of
-macOS scripting this refuses. Running a workflow resolves a name against the project's own
+tab, a workflow run and three read-only properties — pane count, project root, version.
+The two commands go through the same code path, the same containment, the same two audit
+rows and the same switch as the socket verbs, with the actor rendered as AppleScript: with
+external control off they refuse and name that switch, because the handlers are registered
+once at launch and a check made there would answer a question you can change afterwards.
+The three properties answer either way — they disclose facts a process running as you can
+already read, and cannot act. There is deliberately no verb that runs a shell command:
+that is an unattributed, ungated shell, and it is the half of macOS scripting this
+refuses. Running a workflow resolves a name against the project's own
 `.tervin/` — found by exact name, refused by name on a miss, refused rather than chosen
 between when two files claim one name — and it claims only that it asked the window to open
 that workflow's consent surface, because whether a surface appeared is the window's to know

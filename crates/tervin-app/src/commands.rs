@@ -3302,6 +3302,7 @@ pub async fn agents_add_acp(
 /// written anywhere. `api_key_env` is the *name* of an environment variable, which is
 /// the only credential-shaped thing that reaches disk — the decision on record is that
 /// Tervin stores names and reads values from the environment it was launched in.
+/// [`added_local_model`] is where that split is made, and where a test can drive it.
 #[tauri::command]
 pub async fn agents_add_local_model(
     state: State<'_, Arc<AppState>>,
@@ -3310,6 +3311,79 @@ pub async fn agents_add_local_model(
     api_key: Option<String>,
     api_key_env: Option<String>,
 ) -> Result<agent_runtime::Discovery> {
+    let added = added_local_model(
+        &state.profiles.read(),
+        &display_name,
+        &base_url,
+        api_key,
+        api_key_env,
+    )?;
+    let runtime_id = added.saved.id.clone();
+
+    state
+        .agents
+        .write()
+        .add_saved_endpoint(&added.saved, added.api_key);
+    added
+        .config
+        .save()
+        .map_err(|e| CommandError::new("save_profiles", e))?;
+    *state.profiles.write() = added.config;
+
+    let discovery = state
+        .agents
+        .read()
+        .get(&runtime_id)
+        .ok_or_else(|| CommandError::new("no_adapter", "The endpoint was not registered."))?;
+    Ok(discovery.discover().await)
+}
+
+/// What adding a model endpoint decides: what is registered, and what is written down.
+///
+/// The two key parameters are not alternatives, and which of them can reach a file is
+/// the whole of it — so the fields below are separate rather than one record with a key
+/// in it. `api_key` goes to the adapter and stops there; [`Self::config`] is what
+/// `save_to` puts on disk, and [`agent_runtime::SavedEndpoint`] has no field for a key
+/// at all.
+///
+/// Deliberately no `Debug`. A key is one of these fields, and a derived `Debug` is the
+/// short route from "never written to a file" to a credential in a log line.
+pub struct AddedEndpoint {
+    /// The `[[endpoint]]` block: the address, and at most the *name* of the variable a
+    /// key is read from at use time.
+    pub saved: agent_runtime::SavedEndpoint,
+    /// The key typed into the running app, on its way to the adapter and nowhere else.
+    ///
+    /// A key typed here wins for this session and is written nowhere. Otherwise the
+    /// named variable is resolved by the one route that also keeps the name —
+    /// `apply_saved_endpoints` takes it on every later launch, and that is what makes
+    /// the row say the same thing now as it will after a restart. Resolving it here
+    /// with `std::env::var(name).ok()` was the same read with the failure dropped, so
+    /// an unset variable produced an endpoint that quietly sent no key.
+    pub api_key: Option<String>,
+    /// The profile set to write: both records, added to the set already loaded.
+    pub config: ProfileConfig,
+}
+
+/// The body of [`agents_add_local_model`], reachable without a webview.
+///
+/// Separated for the reason [`save_scrollback`] is: which of the two key parameters
+/// reaches disk is a security decision, and a decision only a `#[tauri::command]` can
+/// reach is a decision no test can drive.
+/// `a_key_typed_into_settings_never_reaches_agents_toml` puts a real key through this
+/// and then reads the bytes of the file the returned config writes.
+///
+/// It takes the profile set rather than the app state, and returns the next one rather
+/// than saving it, because [`ProfileConfig::save`] writes to the user's own config
+/// directory — a test that drove the save would have to move `$HOME`, which is a
+/// process-wide change every other test in the binary would see.
+pub fn added_local_model(
+    profiles: &ProfileConfig,
+    display_name: &str,
+    base_url: &str,
+    api_key: Option<String>,
+    api_key_env: Option<String>,
+) -> Result<AddedEndpoint> {
     let display_name = display_name.trim().to_string();
     let base_url = base_url.trim().to_string();
     let api_key_env = api_key_env
@@ -3322,35 +3396,20 @@ pub async fn agents_add_local_model(
         ));
     }
 
-    let runtime_id = format!("{}-model", slug(&display_name));
-    // A key typed into the running app wins for this session and is written nowhere.
-    // Otherwise the named variable is resolved by the one route that also keeps the
-    // name — `apply_saved_endpoints` takes it on every later launch, and this call is
-    // what makes the row say the same thing now as it will after a restart. Resolving
-    // it here with `std::env::var(name).ok()` was the same read with the failure
-    // dropped, so an unset variable produced an endpoint that quietly sent no key.
     let saved = agent_runtime::SavedEndpoint {
-        id: runtime_id.clone(),
-        name: display_name.clone(),
-        base_url: base_url.clone(),
-        api_key_env: api_key_env.clone(),
+        id: format!("{}-model", slug(&display_name)),
+        name: display_name,
+        base_url,
+        api_key_env,
     };
-    state.agents.write().add_saved_endpoint(&saved, api_key);
-
-    // Both records, written by the type that owns the file: the address to rebuild the
+    // Both records, built by the type that owns the file: the address to rebuild the
     // adapter from after a restart, and the profile that puts it in the picker.
-    let config = state.profiles.read().adding_endpoint(saved);
-    config
-        .save()
-        .map_err(|e| CommandError::new("save_profiles", e))?;
-    *state.profiles.write() = config;
-
-    let discovery = state
-        .agents
-        .read()
-        .get(&runtime_id)
-        .ok_or_else(|| CommandError::new("no_adapter", "The endpoint was not registered."))?;
-    Ok(discovery.discover().await)
+    let config = profiles.adding_endpoint(saved.clone());
+    Ok(AddedEndpoint {
+        saved,
+        api_key,
+        config,
+    })
 }
 
 /// A stable, filesystem- and config-safe id from a display name.
@@ -5673,12 +5732,15 @@ pub async fn settings_set(
     blocking(move || store.kv_set(&key, &value).map_err(CommandError::from)).await
 }
 
-/// The external control socket as it stands: whether a listener is running, and where.
+/// External control as it stands: whether the switch is on, and whether a socket is
+/// bound behind it.
 ///
-/// From the running process rather than the settings table, for the reason
-/// [`hotkey_status`] reads registration rather than the stored chord: the table holds
-/// what the user chose, this holds what is true, and a bind that failed is exactly
-/// where the two part company.
+/// Both, because since slice 34.1d they are two facts rather than one. The stored row
+/// gates the Apple event verbs as well as the socket, so it is the switch and it is what
+/// the tick is drawn from; whether a listener is running is an observation about one of
+/// the two routes, and a bind that failed is exactly where the two part company. That is
+/// the same distinction [`hotkey_status`] draws between a chosen chord and a registered
+/// one — with the difference that here the chosen half is itself a gate.
 #[tauri::command]
 pub fn ctl_status(state: State<'_, Arc<AppState>>) -> crate::ctl::CtlStatus {
     crate::ctl::status(&state)
@@ -9632,6 +9694,82 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "").unwrap();
         path.to_path_buf()
+    }
+
+    #[test]
+    fn a_key_typed_into_settings_never_reaches_agents_toml() {
+        // "Add a model endpoint" has a field for a key and a field for the *name* of a
+        // variable a key is read from, and only the second is something `agents.toml`
+        // has a place for. Asserted on the bytes of the written file rather than on the
+        // parsed `SavedEndpoint`, because the failure this guards against is a value
+        // arriving in the file by a route the struct does not describe — a field added
+        // later, or a key that got trimmed into the name.
+        const TYPED: &str = "sk-typed-into-the-dialog";
+
+        let added = added_local_model(
+            &ProfileConfig::default(),
+            "  LM Studio  ",
+            "  http://127.0.0.1:1234  ",
+            Some(TYPED.to_string()),
+            Some("  LM_STUDIO_KEY  ".to_string()),
+        )
+        .expect("an endpoint with a name and an address is valid");
+
+        assert_eq!(
+            added.api_key.as_deref(),
+            Some(TYPED),
+            "the typed key still has to reach the adapter, or the endpoint would be \
+             saved and unusable in the same breath"
+        );
+
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let path = added
+            .config
+            .save_to(&dir.path().join("agents.toml"))
+            .expect("saving the profile set failed");
+        let text = std::fs::read_to_string(&path).expect("the file should be readable");
+
+        assert!(
+            !text.contains(TYPED),
+            "the key typed into the dialog must not be anywhere in the file:\n{text}"
+        );
+        assert!(
+            text.contains("LM_STUDIO_KEY"),
+            "the variable's name is kept, so the endpoint still works after a restart:\n{text}"
+        );
+        assert!(
+            text.contains("http://127.0.0.1:1234"),
+            "the address is the reason the block is written at all:\n{text}"
+        );
+    }
+
+    #[test]
+    fn an_endpoint_added_without_a_variable_name_writes_no_key_field_at_all() {
+        // The ordinary case: a local server that wants no key. An empty name must not
+        // become an empty `api_key_env`, which would read back as a variable called ""
+        // and let a later `env::var` failure look like a missing credential.
+        let added = added_local_model(
+            &ProfileConfig::default(),
+            "Ollama",
+            "http://127.0.0.1:11434",
+            None,
+            Some("   ".to_string()),
+        )
+        .expect("an endpoint with a name and an address is valid");
+
+        assert_eq!(added.saved.api_key_env, None);
+        let dir = tempfile::tempdir().expect("a scratch directory");
+        let path = added
+            .config
+            .save_to(&dir.path().join("agents.toml"))
+            .expect("saving the profile set failed");
+        let text = std::fs::read_to_string(&path).expect("the file should be readable");
+        // The assignment rather than the bare name: the file's own header explains what
+        // `api_key_env` is, so a test for the name alone would match the prose.
+        assert!(
+            !text.contains("api_key_env ="),
+            "an endpoint with no named variable writes no key field:\n{text}"
+        );
     }
 
     #[test]

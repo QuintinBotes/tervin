@@ -157,6 +157,43 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// How much of an unclassified control line is written to the log.
+///
+/// tmux's own unhandled notifications are a verb and one or two ids —
+/// `%pane-mode-changed %0` is the shape of every one observed — so 200 is far past all
+/// of them and still a ceiling, which is the point: the text is not necessarily ours.
+/// A window name is whatever the client that set it made it, and an 828-character one
+/// arrives as a single `%unlinked-window-renamed` from a second client of the same
+/// server. Without a bound, that client picks how long a Tervin log line is.
+///
+/// Characters of *their* text, not bytes of the record: the quoting below can expand one
+/// character to six — `\u{1b}` for an ESC — so a line that is all control bytes writes
+/// six times this. That is still a ceiling this side chose, which is the property, and
+/// stating it here is cheaper than a reader inferring 200 from a record that is longer.
+const UNCLASSIFIED_LOG_CHARS: usize = 200;
+
+/// The line as the log carries it: bounded, marked when it was cut, and quoted.
+///
+/// Three properties, and the third is the one that reads as a formatting preference. The
+/// text is another client's, and a log is read in a terminal — so the line goes through
+/// `{:?}`, which is Rust's own escaping, and an ESC in somebody's window name arrives as
+/// the six characters `\u{1b}` rather than as a byte that moves a cursor. It happens
+/// here rather than in the `debug!` call's format string because a specifier is one
+/// keystroke to lose and nothing would fail;
+/// `an_escape_in_an_unclassified_control_line_is_quoted_rather_than_written_out` is
+/// against this function.
+///
+/// Bounded first and quoted second, so the count above is a count of their characters.
+fn for_the_log(line: &str) -> String {
+    let mut shown: String = line.chars().take(UNCLASSIFIED_LOG_CHARS).collect();
+    // `shown` is a prefix of `line`, so comparing byte lengths answers "was anything
+    // left" without walking the line a second time.
+    if shown.len() < line.len() {
+        shown.push_str(" ...(truncated)");
+    }
+    format!("{shown:?}")
+}
+
 impl TmuxCc {
     pub fn new() -> Self {
         Self::default()
@@ -274,13 +311,43 @@ impl TmuxCc {
                         pane_ids,
                     });
                 }
-                // Layout changes and everything unclassified are stage-one
-                // non-events: the layout is re-read from `list-panes` on the next
-                // attach, and an unclassified line was already kept whole by the
-                // parser. Neither is silently *lost* — this is scope, and the
+                // Two stage-one non-events, and both are classified rather than merely
+                // unhandled: the geometry is read from `list-panes` at attach and again
+                // at the next one, so the layout string carries nothing this host acts
+                // on, and `%session-changed` names the session this connection asked
+                // for by name and already reports back. That is scope, and the
                 // capability note is where it is written down for the user.
                 Notification::LayoutChange { .. } | Notification::SessionChanged { .. } => {}
-                Notification::Unclassified { .. } => {}
+                Notification::Unclassified { line } => {
+                    // `session-manager` carries a line it cannot classify *whole* —
+                    // the honesty rule applied to a protocol — so that whoever holds
+                    // the connection can say something was said. Throwing it away here
+                    // would put the silence back one layer down, which is the drop
+                    // CLAUDE.md rules out rather than the scope limit above it.
+                    //
+                    // A record, never a claim: tmux emits more notification kinds than
+                    // stage one maps (`%pane-mode-changed`, `%sessions-changed`,
+                    // `%unlinked-window-add`), and this host acts on none of them. It
+                    // reaches the log and not the window for that reason — nothing on
+                    // screen would become true because a control line said it.
+                    //
+                    // `debug!` rather than `warn!`, on two counts. An unclassified line
+                    // is ordinary — entering copy-mode produces one — so the default
+                    // `info` filter would fill with them; and the writer need not be
+                    // this window, since any client of the same tmux server can make
+                    // the server emit these. A level that is on by default would let
+                    // one of them decide how fast a log the user never asked for grows.
+                    // `TERVIN_LOG=debug tervin` turns it on, which is the difference
+                    // that matters: `=> {}` could not be turned on at all.
+                    tracing::debug!(
+                        connection = %connection_id,
+                        // Bounded and quoted by `for_the_log`, which is where both
+                        // decisions are argued: the text is another client's, and this
+                        // record is read in a terminal.
+                        "unclassified tmux control line: {}",
+                        for_the_log(&line)
+                    );
+                }
             })
         };
 
@@ -452,5 +519,72 @@ impl TmuxCc {
                 "this control-mode connection has already ended".to_string(),
             )),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A control byte from the far side is quoted into the record, never written into it.
+    ///
+    /// **What this test stands in for, said plainly.** The two routes a second client of
+    /// the same server has for putting text into one of these lines — a window name and
+    /// a buffer name — are refused by tmux itself: `rename-window` and `set-buffer`
+    /// answer `invalid window name` / `invalid buffer name` for anything carrying a
+    /// control character, observed on the tmux 3.7c this repository's suite runs
+    /// against. So `tests/tmux_control_mode.rs` cannot produce this line with a real
+    /// tmux, and what it holds instead is that the record a real one produces *is*
+    /// quoted. The escaping is not dead code for that: the far side is whatever binary
+    /// `binaries::locate("tmux")` resolved, and that is a name on the user's PATH rather
+    /// than a program Tervin verified.
+    #[test]
+    fn an_escape_in_an_unclassified_control_line_is_quoted_rather_than_written_out() {
+        // A clear-screen and a title-setting OSC, which is what a byte reaching a
+        // terminal that renders the log would actually do.
+        let hostile = "%unlinked-window-renamed @1 \u{1b}[2J\u{1b}]0;owned\u{7}";
+        let recorded = for_the_log(hostile);
+
+        assert!(
+            !recorded.contains('\u{1b}'),
+            "a raw ESC from the far side reached the record: {recorded}"
+        );
+        assert!(
+            !recorded.contains('\u{7}'),
+            "a raw BEL from the far side reached the record: {recorded}"
+        );
+        assert!(
+            recorded.contains("\\u{1b}[2J"),
+            "the escape is not in the record in a readable form, so the line was \
+             shortened rather than quoted: {recorded}"
+        );
+        // Kept, which is the other half: quoting is not a reason to drop the line.
+        assert!(
+            recorded.contains("%unlinked-window-renamed @1"),
+            "the record lost the notification it is a record of: {recorded}"
+        );
+    }
+
+    /// The bound is on the far side's characters, and the record says it was cut.
+    ///
+    /// Here as well as over a real tmux because this is the function that decides it,
+    /// and because the interaction with quoting — cut first, then quote — is exactly
+    /// what a later edit could reverse without any integration test noticing.
+    #[test]
+    fn a_long_line_is_cut_to_this_hosts_bound_and_marked_as_cut() {
+        let long = format!("%unlinked-window-renamed @1 {}", "n".repeat(800));
+        let recorded = for_the_log(&long);
+
+        assert!(recorded.contains("...(truncated)"));
+        assert!(
+            !recorded.contains(&"n".repeat(200)),
+            "more of the far side's text survived than this host allows: {recorded}"
+        );
+        // The quotes are two characters and the marker is the sentence this host adds;
+        // everything else in here is theirs, and there are `UNCLASSIFIED_LOG_CHARS` of it.
+        assert_eq!(
+            recorded.chars().count(),
+            UNCLASSIFIED_LOG_CHARS + " ...(truncated)".len() + 2
+        );
     }
 }

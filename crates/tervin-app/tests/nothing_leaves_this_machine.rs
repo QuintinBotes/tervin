@@ -236,8 +236,12 @@ const OUTBOUND: &[Site] = &[
         reaches: "api.github.com, this repository's releases route, and only once the \
                   user has turned the check on: the stored consent is read before any \
                   client is built, so the off state — which is the shipped state — \
-                  opens no socket at all. reqwest's default proxy behaviour applies \
-                  here as it does to the model endpoint above.",
+                  opens no socket at all. That host is where the request lands and not \
+                  only where it is addressed: `same_origin_redirects` follows a redirect \
+                  while it stays on this host and scheme and refuses one that leaves \
+                  them, naming the host it declined — reqwest's default would have \
+                  followed up to ten hops anywhere. reqwest's default proxy behaviour \
+                  applies here as it does to the model endpoint above.",
         carries: "a bare `GET` with no body. The one header beyond reqwest's defaults \
                   is a User-Agent naming Tervin and its version, which GitHub requires \
                   of an API caller. The reply becomes a sentence naming both versions \
@@ -683,6 +687,212 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
         "SECURITY.md's table has {} rows against {} declared call sites: {rows:#?}",
         rows.len(),
         OUTBOUND.len()
+    );
+}
+
+// -------------------------------------------------- the fixture's one word: dev-only
+
+/// The cargo feature that compiles `session-manager/src/sshd_fixture.rs` at all.
+const FIXTURE_FEATURE: &str = "sshd-fixture";
+
+/// Every `Cargo.toml` this workspace resolves: the root's, and one per crate.
+///
+/// The whole set rather than the two manifests that mention the feature today, because
+/// the property is about the workspace and not about two files: a crate added tomorrow
+/// that dev-depends on the fixture is fine, and one that plainly depends on it is the
+/// regression this catches.
+fn workspace_manifests(root: &Path) -> Vec<PathBuf> {
+    let mut found = vec![PathBuf::from("Cargo.toml")];
+    let crates = root.join("crates");
+    let entries = fs::read_dir(&crates).unwrap_or_else(|e| panic!("{}: {e}", crates.display()));
+    for entry in entries.flatten() {
+        let manifest = entry.path().join("Cargo.toml");
+        if manifest.is_file() {
+            if let Ok(relative) = manifest.strip_prefix(root) {
+                found.push(relative.to_path_buf());
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// A manifest line with its comment removed, so prose about the fixture is not read as
+/// a line that switches it on.
+///
+/// Quote-aware, because a `#` inside a string is data — a `[target.'cfg(…)']` key, a URL
+/// fragment — and quote-aware only that far: an escaped quote inside a basic string
+/// would close the string early here. No manifest in this workspace has one, and the way
+/// this is wrong is a comment read as code, which is a test that asks rather than one
+/// that misses.
+fn without_comment(line: &str) -> &str {
+    let mut quote: Option<char> = None;
+    for (at, c) in line.char_indices() {
+        match quote {
+            Some(open) if c == open => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c == '#' => return &line[..at],
+            None => {}
+        }
+    }
+    line
+}
+
+/// The one word in the fixture's row that nothing was holding: *dev-dependencies*.
+///
+/// [`OUTBOUND`]'s seventh entry and `SECURITY.md`'s row for it make the same claim — the
+/// sshd fixture binds a loopback port and probes it, and neither is in a build anybody
+/// can download, because `sshd-fixture` is switched on only from `[dev-dependencies]`.
+/// The workspace's `resolver = "2"` is what makes that a boundary rather than a habit: a
+/// dev-dependency's features are not unified into a normal build. But the boundary is one
+/// line of TOML wide. Moving `tervin-app`'s `session-manager = { workspace = true,
+/// features = ["sshd-fixture"] }` out of `[dev-dependencies]` and into `[dependencies]`
+/// puts a listening socket in the shipped binary, and until this test it broke nothing.
+///
+/// The sweep above cannot see that: it reads source text, and a feature gate is in the
+/// dependency graph rather than in the file — which is exactly why `sshd_fixture.rs` is
+/// *declared* in [`OUTBOUND`] rather than exempted from it. This is the other half, done
+/// where the graph's input is: every manifest in the workspace, read line by line, each
+/// mention of the feature charged to the table it sits under.
+///
+/// What it does not cover, in this file's habit of saying so:
+///
+/// - **It is a line scan, not a TOML parse.** `tervin-app` has no `toml` dev-dependency,
+///   and adding one in order to assert a property *of that same manifest* is a strange
+///   trade. So the shapes it reads are the shapes cargo's own documentation writes: a
+///   table header alone on its line, and a mention on some line under it. A dependency
+///   table spelled inline at the top level, or a mention inside a multi-line array whose
+///   continuation begins with `[`, would be charged to the wrong table — loudly, as a
+///   failure somebody reads, which is the direction to be wrong in.
+/// - **It reads the manifests, not the resolution.** `cargo tree -e features` would
+///   answer the question directly and needs a resolver run and a parse of its output;
+///   this asserts the property that resolution follows from, which is where a person
+///   actually makes the mistake.
+#[test]
+fn the_sshd_fixture_is_switched_on_only_from_a_dev_dependency() {
+    let root = workspace_root();
+    let manifests = workspace_manifests(&root);
+    // Ten crates and the root today. An empty or truncated walk would make every
+    // assertion below vacuously true against manifests it never opened.
+    assert!(
+        manifests.len() > 5,
+        "walked {} manifests under this workspace — the walk is broken",
+        manifests.len()
+    );
+
+    // Where the feature is declared, and every line that switches it on: manifest, line
+    // number, the table it sits under, and the line itself.
+    let mut declared: Vec<String> = Vec::new();
+    let mut switched_on: Vec<(String, usize, String, String)> = Vec::new();
+
+    for relative in &manifests {
+        let absolute = root.join(relative);
+        let text =
+            fs::read_to_string(&absolute).unwrap_or_else(|e| panic!("{}: {e}", absolute.display()));
+        // The implicit top-level table, which is where a line before any header sits.
+        let mut table = String::new();
+        for (index, raw) in text.lines().enumerate() {
+            let line = without_comment(raw).trim();
+            if let Some(header) = line.strip_prefix('[') {
+                // `[[bin]]` as well as `[dependencies]`: the name is what matters and the
+                // second bracket is not part of it.
+                table = header
+                    .trim_end_matches(']')
+                    .trim_start_matches('[')
+                    .trim()
+                    .to_string();
+                continue;
+            }
+            if !line.contains(FIXTURE_FEATURE) {
+                continue;
+            }
+            // `sshd-fixture = ["dep:tempfile"]` under `[features]` is the declaration:
+            // it says the feature exists, not that anything turns it on. A *value*
+            // mentioning it under the same table — `default = ["sshd-fixture"]` — is the
+            // opposite, and falls through to be charged like any other switch.
+            let key = line
+                .split('=')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_matches('"');
+            if table == "features" && key == FIXTURE_FEATURE {
+                declared.push(format!("{}:{}", relative.display(), index + 1));
+                continue;
+            }
+            switched_on.push((
+                relative.display().to_string(),
+                index + 1,
+                table.clone(),
+                line.to_string(),
+            ));
+        }
+    }
+
+    // The dev table and its platform-specific form, and nothing else. `[dependencies]`,
+    // `[build-dependencies]` and `[features]` all reach a build somebody can download.
+    let dev_only =
+        |table: &str| table == "dev-dependencies" || table.ends_with(".dev-dependencies");
+    let shipped: Vec<&(String, usize, String, String)> = switched_on
+        .iter()
+        .filter(|(_, _, table, _)| !dev_only(table))
+        .collect();
+    assert!(
+        shipped.is_empty(),
+        "`{FIXTURE_FEATURE}` is switched on outside `[dev-dependencies]`: {shipped:#?}\n\
+         That compiles `session-manager/src/sshd_fixture.rs` into a build somebody can \
+         download — a loopback listener, the TcpStream that probes it, and a daemon \
+         spawned with keys on disk. OUTBOUND's row for that file and SECURITY.md's row \
+         for it both say it is dev-only. Move the line back, or make both sentences true."
+    );
+
+    // Two anchors, because a scan that found nothing would pass in silence. If the
+    // feature were renamed, `sshd_fixture.rs` would still be in OUTBOUND and the sweep
+    // above would still be green while this test asserted a property of a word that no
+    // longer appears anywhere.
+    assert_eq!(
+        declared.len(),
+        1,
+        "`{FIXTURE_FEATURE}` is declared in {} places ({declared:?}); it is one feature, \
+         declared by the crate that owns the fixture, and a scan that cannot find that \
+         declaration is not scanning for the right word",
+        declared.len()
+    );
+    assert!(
+        !switched_on.is_empty(),
+        "nothing in this workspace switches `{FIXTURE_FEATURE}` on, so the assertion \
+         above was made about an empty list. Either the fixture is dead code and its \
+         OUTBOUND row and SECURITY.md row should go with it, or this scan is looking \
+         for the wrong string."
+    );
+
+    // And the claim this protects is still the claim being made. A test guarding a
+    // sentence that has been reworded elsewhere guards nothing.
+    let site = OUTBOUND
+        .iter()
+        .find(|site| site.path.ends_with("sshd_fixture.rs"))
+        .expect("OUTBOUND has no entry for the sshd fixture any more, so this test holds a manifest to a promise nothing makes");
+    assert!(
+        site.reaches.contains(FIXTURE_FEATURE) && site.reaches.contains("dev-dependencies"),
+        "OUTBOUND's row for {} no longer says the fixture is behind `{FIXTURE_FEATURE}` \
+         and enabled only from dev-dependencies, which is the sentence this test exists \
+         to make checkable: {}",
+        site.path,
+        site.reaches
+    );
+
+    let security = fs::read_to_string(root.join("SECURITY.md"))
+        .expect("SECURITY.md is not where this test looks for it");
+    let row = security
+        .lines()
+        .find(|line| line.starts_with("| `") && line.contains("sshd_fixture.rs"))
+        .expect("SECURITY.md's enumeration has no row for the sshd fixture");
+    assert!(
+        row.contains(FIXTURE_FEATURE) && row.contains("dev-dependencies"),
+        "SECURITY.md's row for the sshd fixture no longer says it is compiled only \
+         behind `{FIXTURE_FEATURE}`, which only dev-dependencies enable. That is the \
+         claim this test checks the manifests actually keep: {row}"
     );
 }
 
