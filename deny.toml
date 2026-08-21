@@ -95,7 +95,7 @@ crate = "webpki-roots"
 allow = ["CDLA-Permissive-2.0"]
 
 [bans]
-# Warn rather than deny, and the number is the argument: 47 crate names appear at more
+# Warn rather than deny, and the number is the argument: 43 crate names appear at more
 # than one version in this graph, `windows-sys` at five of them. Every one is transitive,
 # most arrive under Tauri, and none can be deduplicated from this repository. Denying
 # would produce a permanently red lane whose only available fix is an ignore list —
@@ -108,16 +108,16 @@ multiple-versions = "warn"
 # lockfile change of its own, and it is the one this check should be refusing outright.
 #
 # It reports and does not fail, and that is a stated gap rather than a preference. The
-# ten crates here depend on each other by path with no version number, which cargo-deny
-# reads as `*` — 27 of them across the workspace, and none of them the thing this check is
-# about, since a path dependency resolves to the tree in this checkout and there is no
-# registry it could move under. `allow-wildcard-paths` below is the documented exemption
+# crates here depend on each other by path with no version number, which cargo-deny
+# reads as `*` — 29 such edges across nine member crates, and none of them the thing this
+# check is about, since a path dependency resolves to the tree in this checkout and there
+# is no registry it could move under. `allow-wildcard-paths` below is the documented exemption
 # for exactly that and it does not apply here, because crates.io forbids path
 # dependencies in a published crate and none of these ten declares `publish = false`. So
-# `deny` today would fail on 27 dependencies that cannot be otherwise and on nothing
+# `deny` today would fail on 29 dependencies that cannot be otherwise and on nothing
 # else.
 #
-# What closes it: `publish = false` on the ten member manifests, after which the
+# What closes it: `publish = false` on the nine member manifests, after which the
 # exemption applies and this becomes `deny`. That is a decision about whether these
 # crates are ever published, which is a different question from this file's, so it is
 # written down here rather than made here. Until then a *third-party* wildcard shows up
