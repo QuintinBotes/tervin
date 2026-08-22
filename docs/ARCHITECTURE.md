@@ -466,6 +466,116 @@ stop it. It was a filesystem read the whole time.
 those folders still indexes normally: a user who opened `~/Documents/project` asked for
 it. `default_project_root` also prefers `~/Projects` and its siblings over `~`.
 
+### The project root follows the focused pane
+
+Four surfaces disagreed about which project was open, and the one deciding where an agent
+wrote was the wrong one. The pane footer read `.../tervin-testbed`, because it was reading
+the pane's own working directory; the project tag, the file explorer, the status bar and a
+Thread's launch directory all read `environment.project_root`, resolved once at startup
+and never revisited. The owner read the footer, believed it, and a Thread edited
+`~/Projects/tervin` while its own header said "Editing the project directory directly".
+
+**The decision, taken on 2026-08-22: the project root follows the focused pane's working
+directory.** The alternative — a root fixed at launch and moved only by *Open a different
+project* — was rejected because it keeps the footer and the tag disagreeing *by design*,
+and that disagreement is the whole of the incident: it would have shipped the same window,
+with the same two answers on screen, and called it correct. Following the pane makes the
+footer the one truth and every other surface its consequence.
+
+The root is not only a label. It is the boundary `confined_to_project` compares against,
+so it decides which directories the explorer may enumerate, which paths a question from
+the webview may reach, and where the next Thread is started. That is why the refusals
+below are as long a list as the decision itself: each one is a case where following would
+hand that boundary somewhere nobody asked for it to go.
+
+**What the root is.** The outermost repository enclosing the focused pane's directory —
+outermost rather than nearest, because a submodule or a nested package inside a repository
+is still part of it — and the directory itself when there is no repository around it at
+all. `enclosing_project` answers both, and it is the same walk `default_project_root`
+already used at launch, so choosing a project and following one cannot give different
+answers about the same directory.
+
+**What moves it.** Three routes, and all three arrive at `open_project` — the single body
+for the index rebuild, the remembered project and the `.tervin/triggers.toml` reload.
+Nothing about following is separately implemented, so a root reached by typing and a root
+reached by clicking cannot come to mean different things. Each clause names the code that
+moves it and the test that is the claim, for the reason the refusals below do: this list
+is the half that was wrong with nothing failing. It said focus moved the root while the
+code moved it only for a *click*, so `mod+]`, a tab switch and the pane a close hands
+focus to each left the identity tag, the explorer, the Blocks list and
+`confined_to_project` describing the repository the window had left.
+
+- **A `cd` in the focused pane that lands in a different project.** The pane's own
+  directory is the one truth and every other surface is its consequence.
+  (`focusedPane(s)`, `focusedPane(previous)` in `followFocusChanges`;
+  `moves_the_window_to_the_project_the_host_resolves_around_it`)
+- **Focus moving to a pane that is in one** — by click, by `mod+]` or `mod+[`, by
+  switching tabs, or by closing the pane in front of it. The trigger is the focused
+  pane's directory rather than a list of the setters that can change it, because that
+  list was written once and was already missing four of them.
+  (`focusedPane(s)`, `focusedPane(previous)` in `followFocusChanges`;
+  `moves_the_window_to_the_project_of_the_pane_now_being_looked_at`,
+  `moves_the_window_when_the_keyboard_moves_focus_to_another_projects_pane`,
+  `moves_the_window_when_a_tab_switch_puts_another_projects_pane_in_front`,
+  `moves_the_window_when_closing_a_pane_hands_focus_to_another_projects_pane`)
+- **_Open a different project_**, from the palette or a `tervin://project/…` link, which
+  then holds until the focused pane next reports a directory the root was not decided
+  from. (`environment: { ...s.environment, project_root: root }` in `adoptProject`;
+  `does_not_undo_a_project_chosen_by_hand_when_that_pane_is_clicked_again`)
+- **And a root that has not changed is not a move**, in any of the three: it says nothing
+  and takes nothing down. Otherwise every prompt would be an index rebuild, and picking
+  the project already open — one press in the palette — would announce a change nobody
+  made and delete the line about an earlier one to do it. `follow_project` refuses it in
+  Rust for the typed route; this is the same refusal for the two that arrive already
+  done. (`previousRoot !== undefined && previousRoot !== root` in `adoptProject`;
+  `does_not_announce_a_move_when_the_project_chosen_is_the_one_already_open`)
+
+**What does not move it.** Each clause names the guard that refuses it, the function that
+guard is in, and the test that is the claim.
+
+- **A `cd` into a subdirectory.** `cd crates/inner` is a move inside one project, and
+  re-rooting the window there is exactly the risk the decision was taken against: a
+  directory deep in a tree silently redefining the project. (`enclosing_project` in
+  `project_root_for`; `a_cd_into_a_subdirectory_keeps_the_repository_as_the_root`)
+- **A pane nobody is looking at.** A background pane's `cd` is its own business. Following
+  it would move the file index, `@path` completion and the directory the next Thread
+  writes in, with nothing on screen having changed to account for it.
+  (`tab.activePaneId !== paneId` in `followFocusedPane`;
+  `does_not_move_the_window_when_the_pane_is_not_the_focused_one`)
+- **A remote pane.** `~/src` over ssh may also exist on this machine and be a different
+  project, so there is nothing local to resolve that directory against and the walk would
+  answer about a tree nobody is in. (`pane.remote` in `followFocusedPane`;
+  `does_not_resolve_a_remote_panes_directory_against_this_machine`)
+- **A pane inside a Thread's worktree.** Those checkouts are outside the project on
+  purpose, and the worktree registry is the only thing that widens `confined_to_project`.
+  Following a pane into one would hand the window's own confinement to a directory Tervin
+  cut for an agent. (`worktrees.iter().any(|root| is_within(cwd, root))` in
+  `project_root_for`; `a_cd_into_a_thread_worktree_does_not_move_the_root`)
+- **`/`, the home directory, and everything above it.** `cd ~` is how a person gets out
+  of the way, not how they ask for their whole account to be indexed — and `cd ..` from
+  there is one keystroke further, at `/Users`, which is every account on the machine
+  rather than one. The refusal is the whole ancestry rather than the two paths, and it is
+  one function shared with `default_project_root`, so following cannot reach a root
+  launching would have declined. (`carries_no_intent(cwd, home)` in `project_root_for`;
+  `a_cd_to_the_home_directory_does_not_move_the_root`,
+  `a_cd_above_the_home_directory_does_not_move_the_root`)
+- **A directory that is no longer there.** A pane whose working directory was removed
+  under it keeps the root where it is, rather than pointing the file index and every
+  confinement check at nothing. (`root.is_dir()` in `project_root_for`;
+  `a_cwd_that_no_longer_exists_does_not_move_the_root`)
+- **A Thread that is already running.** Nothing re-parents a live process: a Thread keeps
+  the directory it was spawned with, and the move applies to the next one started. That is
+  a difference nobody can see, so a root moving while something is working puts one line
+  on the notice rail naming both directories. (`runningThreads` in `adoptProject`;
+  `names_the_directory_the_thread_keeps_and_the_root_the_next_one_starts_in`)
+
+That list is machine-checked rather than decorative. `ui/src/lib/docs.projectroot.test.ts`
+reads each clause back out of this section, finds the guard inside the body of the
+function named beside it and the test by its name, and fails on either — and reads
+`project_root_for` in the other direction, so a refusal added to the code and not written
+down here fails too. A grep for a sentence would only have proved the document agrees with
+itself, which is the state it was already in when it was wrong.
+
 ## Rules
 
 **Compound commands are split before classification.** `echo hi && rm -rf /` is not

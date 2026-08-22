@@ -196,6 +196,11 @@ fn make_room(tasks: &mut VecDeque<Task>) {
 /// Both callers come through here — the startup walk in `AppState::new` and the
 /// `path_index_rebuild` command — so the rail shows the same row whichever asked
 /// for it.
+///
+/// The counts on the row are this walk's own, which is what it found under the root the
+/// row names. They are the index in force unless a newer rebuild was asked for while
+/// this walk was running, in which case [`FileIndex::rebuild`] declines to install and
+/// the newer one answers for the index — see the ordering rule written down there.
 pub fn index_project(tasks: &Tasks, files: &FileIndex, root: &Path) -> Arc<Snapshot> {
     let id = tasks.start(TaskKind::ProjectIndex, format!("Index {}", root.display()));
 

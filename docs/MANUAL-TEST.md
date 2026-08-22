@@ -14,10 +14,10 @@ usually a real Claude account, a real remote host, or a judgement only a person
 can make. Where every box in a section has the same reason it is stated once,
 under the heading, rather than repeated on each line.
 
-## Status of this pass: 9 of 859 done
+## Status of this pass: 9 of 866 done
 
 Stated here rather than left to be discovered by counting, because the number changes
-what the rest of this page means. **850 boxes are unticked.** Nine are ticked, and those
+what the rest of this page means. **857 boxes are unticked.** Nine are ticked, and those
 nine are the *(automated)* ones the desktop suite covers — so **no box on this page has
 been ticked by a person looking at a screen.**
 
@@ -26,7 +26,7 @@ checklist this long:
 
 ```sh
 grep -c '^- \[x\]' docs/MANUAL-TEST.md    # 9
-grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 850
+grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 857
 ```
 
 What that leaves unproven is not evenly spread. These are the exit criteria of shipped
@@ -2938,21 +2938,31 @@ Both are launch flags, so they apply to the next Thread rather than a running on
 
 ## 7b. Starting a Thread, and where it runs
 
-*Manual, with one exception: the directory under the composer follows the
-focused pane, and a pane's directory tracking `cd` is now asserted by
-`persistence.e2e.ts`. The pinning, the completion and the three routes to a
-new Thread are unwritten.*
+*Manual, with two exceptions. A pane's directory tracking `cd` — which is what both
+directory statements below follow — is asserted by `persistence.e2e.ts`, and the
+sentence above **Start Thread** is asserted against a driven store by
+`ui/src/components/threadpanel.destination.dom.test.tsx`, including that it names the
+path in full where the header abbreviates. What is manual is that the host agrees:
+that a Thread started here edits the directory the sentence named. The pinning, the
+completion and the three routes to a new Thread are unwritten.*
 
 - [ ] **New Thread** works three ways: the button in the Deck, `mod+shift+i`, and
       the command palette. All three clear the selection so the composer starts a
       new one.
 - [ ] It works *while another Thread is running*. That had no route at all before.
-- [ ] Under the composer, the directory says where the next Thread will start, and
-      it **follows the focused pane**: `cd` somewhere in the terminal and it moves.
+- [ ] In the panel header, above the timeline, the directory says where the next
+      Thread will start, and it **follows the focused pane**: `cd` somewhere in the
+      terminal and it moves. It is shortened there — `~`, and long paths elided.
 - [ ] Click it and type a path. `Tab` takes the first completion, `Enter` accepts,
       `Escape` abandons the edit without changing anything.
 - [ ] A pinned directory reads **pinned ·** before the path, with an **unpin** beside
       it. Emptying the box unpins rather than pinning to nothing.
+- [ ] Directly above **Start Thread**, a sentence names that same directory **in full**
+      — no `~`, nothing elided — and it moves with the pane too. Tick **Share the
+      project directory** and it says the Thread edits that directory itself. Send a
+      prompt to a Thread that is already running and it names the directory that
+      Thread reports instead, which is the worktree and not the window's. Switch the
+      route to **Terminal** and the sentence is gone: nothing is sent to an agent.
 - [ ] A running Thread shows the directory the runtime reports, under its title.
 
 **What that directory is.** In the testbed, which is a git repository with at least
@@ -2973,6 +2983,37 @@ one commit.
       `git worktree remove`.
 - [ ] Start a Thread in a directory that is **not** a git repository. It says it is
       editing the directory directly and why, rather than saying nothing.
+
+**Which project the window says it is in.** Spec 36's verification, and it belongs
+here because it is the same question this section asks, put to four surfaces at once.
+The finding it comes from was the pane footer reading one repository while the tag,
+the explorer and the status bar read another — and the one deciding where an agent
+wrote was the wrong one. Needs two checkouts: `./scripts/testbed.sh` gives you one,
+and any second repository will do. `ui/src/app.projectroot.dom.test.tsx` asserts the
+four together against a mocked host; what is manual here is that the host agrees.
+
+- [ ] In a pane, `cd` to the second repository. Without touching anything else, the
+      identity button in the top bar names it, Review's status is that repository's
+      after **Refresh**, the file explorer lists it, and the directory under the
+      composer is the pane's.
+- [ ] `cd` one directory deeper. The identity does **not** move — the root is the
+      repository, not the directory you are standing in — and the status rail reads
+      `<project>/<subdirectory>`, with the absolute path and *Inside the project root
+      …* in its tooltip. The rail differing from the tag is the ordinary state here,
+      which is why it is drawn without colour.
+- [ ] Start a Thread from that pane and let it edit a file. It edits inside the second
+      repository, which is what the composer said before Send.
+- [ ] `cd` into a Thread's own worktree — `git worktree list` in the testbed names one.
+      The window does **not** re-root there, and the rail's tooltip says *Outside the
+      project root …* rather than drawing the pane as if it were inside the project.
+- [ ] With a Thread still running, `cd` to a third repository. The notice rail says the
+      root moved and that the running Thread keeps the directory it started in, naming
+      both absolute directories — and the Thread's own header still reads the directory
+      it started in rather than the new root. `cd` to a fourth: there is still exactly
+      one such line, naming the fourth. With nothing running, the line is absent: the tag
+      and the rail already show the move.
+- [ ] End that Thread. The line goes with it, because the session it was about is gone —
+      the root does not move back, and nothing else on the rail changes.
 
 ## 7c. Plan mode
 
@@ -3919,8 +3960,9 @@ can see it.
 - [ ] **The rest of the window arrives with it, without being touched**: the identity
       button in the top bar names the new project, the Blocks list is that repository's,
       and the file explorer's `.tervin/` listing is the one that came with it. *The host
-      emits `link://opened` and `App.tsx` does the four refreshes `chooseProject` does —
-      without them the two halves of the app describe different projects while `@path`
+      emits `link://opened` and `App.tsx` takes the same adoption path the picker takes —
+      one `adoptProject`, so the caches a new project rebuilds cannot differ by route —
+      without which the two halves of the app describe different projects while `@path`
       completion and triggers resolve against the new root.*
 - [ ] `open 'tervin://run?cmd=id'`. **Nothing happens at all** — no window comes forward,
       no notice appears, no `id` runs. The log line reads `a tervin:// link was refused

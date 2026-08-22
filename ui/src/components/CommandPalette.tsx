@@ -561,7 +561,17 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       id: "project.open",
       label: "Open a different project",
       category: "Workspace",
-      hint: s.environment?.project_root ?? undefined,
+      // How long a choice made here lasts, which is the one thing about this row a user
+      // cannot find out anywhere else. Since spec 36 the root follows the focused pane's
+      // directory, so opening a project decides it until that pane's directory decides
+      // otherwise — and a hint that printed only the path said the opposite by omission.
+      //
+      // Instead of the path rather than beside it, because the column is 220px and the
+      // path already fills it: both claims on one line truncates the sentence away and
+      // takes the end of the path with it. Nothing is lost from the interface — the
+      // identity button that opens this palette shows the same root on its face and the
+      // absolute path in its tooltip.
+      hint: "until the focused pane moves it",
       run: () => void chooseProject(s),
     });
     // Also the last two entries of the top bar's overflow menu, which was removed

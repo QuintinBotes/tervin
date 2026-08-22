@@ -16,6 +16,11 @@
  * The refreshes are the claim rather than the subscription, which is why each one is
  * counted. A handler that subscribed and re-read nothing would pass any assertion about
  * the event having been heard.
+ *
+ * The second describe is the same counting one level down. Slice 36.2 moved what the
+ * handler does *after* the event into `adoptProject`, which the picker and a followed
+ * `cd` also take, so the caches a new project rebuilds are decided in one place; the
+ * counts above go on asserting that this route still reaches all of them.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -201,5 +206,56 @@ describe("a tervin:// link that arrives while the window is open", () => {
     const opened = useWorkspace.getState().threads["thr_recorded"];
     expect(opened?.capabilities).toBeNull();
     expect(opened?.permissions).toBeNull();
+  });
+});
+
+describe("the one adoption path every route into a new project takes", () => {
+  it("rebuilds_git_blocks_and_the_dot_tervin_listing_for_the_root_it_was_handed", async () => {
+    // The counts above are the claim about the link handler; this is the claim about
+    // what it delegates to. `chooseProject`, that handler and — slice 36.3 — a pane
+    // whose cwd left the project all arrive at a root the host has already moved to,
+    // and the set of caches rebuilt afterwards decides which directory the surfaces
+    // then describe. Three copies of that list is three chances for one to fall a
+    // cache behind.
+    await mountApp();
+    const before = {
+      environment: count("environment"),
+      gitStatus: count("gitStatus"),
+      blocksQuery: count("blocksQuery"),
+      workspaceDir: count("workspaceDir"),
+    };
+
+    await act(async () => {
+      await useWorkspace.getState().adoptProject("/tmp/adopted-project");
+    });
+
+    expect(count("gitStatus")).toBe(before.gitStatus + 1);
+    expect(count("blocksQuery")).toBe(before.blocksQuery + 1);
+    expect(count("workspaceDir")).toBe(before.workspaceDir + 1);
+    // Not re-read, and that is the decision rather than an omission: `environment` stats
+    // the shell-integration files for four shells, resolves a completion driver over the
+    // search path and reads the supervisor, and a directory change moved none of it. The
+    // two callers that can come back with a new notice ask for it themselves, first.
+    expect(count("environment")).toBe(before.environment);
+    // The path it was handed — the mocked environment answers `/tmp/linked-project`, so
+    // this fails if the root is read back out of a snapshot instead. Following a `cd`
+    // has no snapshot to read it from.
+    expect(useWorkspace.getState().environment?.project_root).toBe("/tmp/adopted-project");
+  });
+
+  it("invents_no_environment_when_the_first_read_has_not_landed", async () => {
+    // Adoption can beat the startup read: nothing mounted here, so there is no snapshot
+    // to patch. The root is the only field this knows, and hanging it off a fabricated
+    // shell, supervisor and integration list would be Tervin describing a machine it has
+    // not asked about yet. Left absent instead — the read in flight brings the host's own
+    // root, which is already this one — and the caches are rebuilt regardless.
+    await act(async () => {
+      await useWorkspace.getState().adoptProject("/tmp/adopted-project");
+    });
+
+    expect(useWorkspace.getState().environment ?? null).toBeNull();
+    expect(count("gitStatus")).toBe(1);
+    expect(count("blocksQuery")).toBe(1);
+    expect(count("workspaceDir")).toBe(1);
   });
 });

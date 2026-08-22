@@ -45,6 +45,7 @@ use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -123,6 +124,12 @@ pub enum Want {
 #[derive(Clone, Default)]
 pub struct FileIndex {
     snapshot: Arc<RwLock<Arc<Snapshot>>>,
+    /// How many rebuilds have been asked for, ever.
+    ///
+    /// A ticket book rather than a statistic: nothing reads the number, and what it is
+    /// for is that a walk can tell afterwards whether it is still the newest request.
+    /// See [`FileIndex::rebuild`], which is the only thing that touches it.
+    requested: Arc<AtomicU64>,
 }
 
 impl FileIndex {
@@ -135,13 +142,32 @@ impl FileIndex {
         self.snapshot.read().clone()
     }
 
-    /// Walk `root` and replace the snapshot.
+    /// Walk `root` and replace the snapshot, unless a newer rebuild has been asked for.
     ///
     /// Blocking and potentially slow; call from a blocking pool, never from a UI
     /// path or an async runtime.
+    ///
+    /// Returns what this walk found on disk, which is the index in force unless a
+    /// rebuild was requested while it was running. Two overlap readily: the startup
+    /// walk runs on a thread of its own, and the project root now follows the focused
+    /// pane, so a `cd` into another repository starts a second walk while the first is
+    /// still going. The walk is deliberately outside the lock — a query must never
+    /// block on one — so without a ticket the *last to finish* installs its snapshot
+    /// rather than the last to be asked for. A large monorepo's walk landing after a
+    /// small repository's leaves the window rooted at one project with the index
+    /// holding the other's files, and `@path` completion then offers paths from a
+    /// project nothing on screen names.
     pub fn rebuild(&self, root: &Path) -> Arc<Snapshot> {
+        let ticket = self.requested.fetch_add(1, Ordering::SeqCst) + 1;
         let snapshot = Arc::new(walk(root));
-        *self.snapshot.write() = snapshot.clone();
+
+        let mut current = self.snapshot.write();
+        // Read under the write lock rather than before taking it. A third rebuild that
+        // took its ticket while this one was waiting for the lock would otherwise be
+        // judged against a number that had already moved on.
+        if self.requested.load(Ordering::SeqCst) == ticket {
+            *current = snapshot.clone();
+        }
         snapshot
     }
 
@@ -827,6 +853,65 @@ mod tests {
             index.snapshot().entries.len() > before,
             "the new snapshot should include the added file"
         );
+    }
+
+    #[test]
+    fn a_walk_that_lands_late_does_not_replace_the_project_asked_for_after_it() {
+        // The failure this refuses, reached the way the app reaches it: the startup
+        // walk of a large project is still going when a `cd` into a small one starts
+        // and finishes a second walk. Both walks below are real walks of real
+        // directories on real threads. What the test controls is only *when* each is
+        // allowed to install, which it does by holding the write lock the code itself
+        // takes — so the two threads are stopped exactly where two overlapping
+        // rebuilds meet.
+        let index = FileIndex::new();
+        let first = project();
+        let second = tempfile::tempdir().unwrap();
+        std::fs::write(second.path().join("only.txt"), b"x").unwrap();
+
+        // Twenty overlaps rather than one, and the number is about what the lock can
+        // and cannot force. It can hold both walks until both have been asked for,
+        // which is the overlap; it cannot decide which of the two waiters is woken
+        // first, because `parking_lot`'s `RwLock` is not fair and nothing here should
+        // want it to be. The claim is exactly that the wake order does not matter — so
+        // one pass proves it for whichever order happened to occur, and a run without
+        // the ticket check comes down to twenty coin flips.
+        for round in 1..=20 {
+            let held = index.snapshot.write();
+
+            let earlier = index.clone();
+            let earlier_root = first.path().to_path_buf();
+            let earlier_walk = std::thread::spawn(move || earlier.rebuild(&earlier_root));
+            // The ticket is taken as the first thing `rebuild` does, so the counter
+            // moving is the earlier walk having been *asked for* — which is the
+            // ordering the rule is about, and the only ordering this test needs.
+            let before = (round - 1) * 2;
+            while index.requested.load(Ordering::SeqCst) < before + 1 {
+                std::thread::yield_now();
+            }
+
+            let later = index.clone();
+            let later_root = second.path().to_path_buf();
+            let later_walk = std::thread::spawn(move || later.rebuild(&later_root));
+            while index.requested.load(Ordering::SeqCst) < before + 2 {
+                std::thread::yield_now();
+            }
+
+            drop(held);
+            let walked = earlier_walk.join().expect("the earlier walk panicked");
+            later_walk.join().expect("the later walk panicked");
+
+            assert_eq!(
+                index.snapshot().root,
+                second.path(),
+                "round {round}: the index describes the project asked about first, \
+                 not the one asked about last"
+            );
+            // And the earlier walk still answers for what it found, which is what its
+            // caller reports: skipping the install is not the same as having walked
+            // nothing.
+            assert_eq!(walked.root, first.path());
+        }
     }
 
     #[test]

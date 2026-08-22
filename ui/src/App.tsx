@@ -534,21 +534,21 @@ export default function App() {
       // it, or opening a Thread — which the host cannot do, because a timeline is a
       // surface and the host has none.
       //
-      // The four refreshes are `chooseProject`'s, in its order and for its reasons: the
-      // index is rebuilt on the Rust side, and git, Blocks and `.tervin/` are scoped to a
-      // directory and would otherwise go on describing the previous one while `@path`
-      // completion and triggers resolved against the new one. Not a call to
-      // `chooseProject` itself — that one opens a picker, and this project was chosen by
-      // whoever sent the link.
+      // Adoption is `adoptProject`, the one path every route into a new root takes, so
+      // this cannot come to describe a different set of caches than the picker does.
+      // Not a call to `chooseProject` itself — that one opens a picker, and this project
+      // was chosen by whoever sent the link. The environment is re-read here first for
+      // the reason it is there: a link can land Tervin in a project whose shell
+      // integration or `.tervin/` raises a notice the window has not been told about.
       api.on<api.LinkOpened>(api.LINK_OPENED_EVENT, (link) => {
         void (async () => {
           const s = store();
           try {
             if (link.kind === "project") {
               await s.refreshEnvironment();
-              await s.refreshGit();
-              await s.refreshBlocks();
-              await s.refreshWorkspaceDir();
+              // The host's own path, already opened and already contained — the payload
+              // is a report of what it did, not a request to do it.
+              await s.adoptProject(link.path);
               return;
             }
             // Loaded from the event store rather than looked up in memory: a link can
@@ -3109,6 +3109,14 @@ export function StatusRail() {
   // owns the Reconnect button this slot deliberately does not duplicate.
   const connection = pane?.connecting ? "connecting" : pane?.exited ? "disconnected" : null;
 
+  // Where the focused pane is, and what that directory is to the project every other
+  // surface in the window is naming.
+  const directory = railDirectory(
+    pane?.cwd ?? null,
+    s.environment?.project_root ?? null,
+    pane?.remote === true,
+  );
+
   return (
     <footer
       // `.zone-rail` is the fill and the rule along the top edge — the only zone with a
@@ -3150,14 +3158,18 @@ export function StatusRail() {
       {/* The whole path, not the shortened one, and never nothing: `shortenPath` elides
           the middle and `.truncate` elides the end, so this slot is the one place the
           directory can be read in full. A pane with no directory of its own falls back
-          to the project root, which is what the slot is already drawing. */}
-      <span
-        className="truncate"
-        data-testid="rail-shell"
-        title={pane?.cwd ?? s.environment?.project_root ?? "No directory"}
-      >
-        {s.environment?.shell ?? "shell"} ·{" "}
-        {shortenPath(pane?.cwd ?? s.environment?.project_root ?? "")}
+          to the project root, which is what the slot is already drawing.
+
+          Still the pane's own directory rather than the root the rest of the window
+          names, and that is now a decision rather than an inheritance. The root follows
+          the focused pane and resolves to the enclosing repository, so `cd src/` moves
+          this slot and deliberately moves nothing else: a pane *below* its project root
+          is where most of the work happens. What that costs is a line that reads as a
+          disagreement with the tag in zone 1, and `railDirectory` is where it is made to
+          read as the relationship it is instead. No colour and no chip for it — a normal
+          state drawn as a warning is a warning that stops being read. */}
+      <span className="truncate" data-testid="rail-shell" title={directory.title}>
+        {s.environment?.shell ?? "shell"} · {directory.text}
       </span>
 
       {/* Only for a pane that reaches off this machine, and then it is the connection's
@@ -4299,15 +4311,13 @@ export async function chooseProject(s: ReturnType<typeof useWorkspace.getState>)
       defaultPath: s.environment?.project_root ?? undefined,
     });
     if (typeof picked !== "string") return;
-    await api.setProjectRoot(picked);
+    const accepted = await api.setProjectRoot(picked);
+    // The environment first, because opening a project is one of the moments the host
+    // can hand back a notice that was not there before. Then `adoptProject`, which every
+    // route into a new root shares — see its own comment for why the caches it rebuilds
+    // are named there rather than at each caller.
     await s.refreshEnvironment();
-    // The index is rebuilt on the Rust side; git and Blocks are scoped to the
-    // project and would otherwise still describe the previous one.
-    await s.refreshGit();
-    await s.refreshBlocks();
-    // `.tervin/` belongs to a directory, so the previous project's listing — and the
-    // answer recorded for it — say nothing about this one.
-    await s.refreshWorkspaceDir();
+    await s.adoptProject(accepted);
   } catch (e) {
     s.pushNotice(describeError(e));
   }
@@ -4317,4 +4327,58 @@ export function shortenPath(path: string): string {
   if (!path) return "";
   const parts = path.split("/").filter(Boolean);
   return parts.length <= 2 ? path : `…/${parts.slice(-2).join("/")}`;
+}
+
+/**
+ * The focused pane's directory as one line of rail, and what it is to the open project.
+ *
+ * The root follows the focused pane and resolves to the *enclosing repository*, so the
+ * two are equal only at the top of a tree: below it the rail names a directory nothing
+ * else in the window names, which is the one place spec 36 requires that to be legible
+ * as a different fact rather than as a contradiction.
+ *
+ * `shortenPath` alone cannot carry it. `…/crates/parser` names no project, and the same
+ * two segments under a second checkout produce the same line — which is exactly the
+ * confusion the spec exists for. A directory inside the root is drawn from the root's
+ * own name down instead, `tervin/crates/parser`, which says which tree the tail hangs
+ * from and still spends no width on the leading directories the user already knows. The
+ * elision is `shortenPath`'s rule kept — the last two segments — because `.truncate`
+ * takes the *end* of a line, and the end is the segment that says which directory this
+ * is.
+ *
+ * The `title` is the absolute path and then the relationship in a sentence, since the
+ * whole path is what this slot is for. A remote pane gets neither the relative form nor
+ * the sentence: its directory is a path on the other machine, and resolving it against
+ * this machine's project root would answer about a tree nobody is in — the reason
+ * `followFocusedPane` refuses to ask the question at all for a remote pane.
+ */
+function railDirectory(
+  cwd: string | null,
+  root: string | null,
+  remote: boolean,
+): { text: string; title: string } {
+  // A pane with no directory of its own falls back to the project root, which is the
+  // only directory the window can honestly say the next command runs in.
+  const where = cwd ?? root;
+  if (!where) return { text: "", title: "No directory" };
+  if (remote || !root) return { text: shortenPath(where), title: where };
+  if (where === root) return { text: shortenPath(where), title: `${where}\nThe project root.` };
+  // The trailing separator is what makes this containment rather than a prefix match:
+  // `/src/tervin-testbed` starts with `/src/tervin` and is a different repository.
+  if (!where.startsWith(`${root}/`)) {
+    // Ordinary rather than an error, and said without colour for that reason: the host
+    // refuses to re-root the window at `/`, at the home directory, or inside a worktree
+    // it cut for a Thread, and a pane in one of those keeps the project it came from.
+    return { text: shortenPath(where), title: `${where}\nOutside the project root ${root}.` };
+  }
+  const inside = where
+    .slice(root.length + 1)
+    .split("/")
+    .filter(Boolean);
+  const name = root.split("/").filter(Boolean).pop() ?? root;
+  const tail = inside.length > 2 ? ["…", ...inside.slice(-2)] : inside;
+  return {
+    text: [name, ...tail].join("/"),
+    title: `${where}\nInside the project root ${root}.`,
+  };
 }

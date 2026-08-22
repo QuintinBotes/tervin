@@ -2466,6 +2466,20 @@ export const setProjectRoot = (path: string) =>
   invoke<string>("set_project_root", { path });
 
 /**
+ * Move the project root to the project enclosing a pane's working directory.
+ *
+ * The root follows the focused pane's cwd, and resolves to the repository around it:
+ * `cd src/` inside a project does not re-root the window at `src/`. Returns the root
+ * now in force, or `null` when the window did not move — the common answer, since most
+ * `cd`s stay inside the project already open, and the deliberate one for `/`, the home
+ * directory, and a Thread's own worktree.
+ *
+ * Show what comes back, not what was asked for.
+ */
+export const followProjectRoot = (cwd: string) =>
+  invoke<string | null>("follow_project_root", { cwd });
+
+/**
  * `link://opened`: a `tervin://` link, or "Open in Tervin", named something.
  *
  * The host has already decided everything a link is allowed to cause — the verb, the

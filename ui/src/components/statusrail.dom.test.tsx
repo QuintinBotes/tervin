@@ -255,18 +255,56 @@ describe("the status rail", () => {
     expect(declaredHeight(rail())).toBe("26px");
   });
 
-  it("names the shell and the directory the focused pane is in, not the project it started from", () => {
-    // A pane that has `cd`'d somewhere is the case this exists for: the project root is
-    // where the workspace opened, and the rail is about where the next command will run.
+  it("names the shell and the directory the focused pane is in, under the project it belongs to", () => {
+    // A pane that has `cd`'d somewhere is the case this exists for, and since spec 36 it
+    // is the ordinary one: the root follows the focused pane but resolves to the
+    // enclosing repository, so a pane below the root moves this slot and nothing else.
     useWorkspace.setState({
       environment: environment(),
       panes: { pane_1: pane({ cwd: "/Users/dev/proj/crates/terminal-core" }) },
       tabs: [tab()],
       activeTabId: "tab_1",
     });
-    // Shortened by `shortenPath`, which keeps the tail: the leading directories are the
-    // part a person already knows, and the rail is one line.
-    expect(slot(rail(), "rail-shell")).toBe("zsh · …/crates/terminal-core");
+    // From the root's own name down, rather than `shortenPath`'s `…/crates/terminal-core`
+    // — which this said until spec 36.4 and which names no project at all, so the one
+    // line that disagrees with the tag in zone 1 read as a different tree instead of as
+    // a directory inside the one on screen.
+    expect(slot(rail(), "rail-shell")).toBe("zsh · proj/crates/terminal-core");
+  });
+
+  it("says a pane outside the project is outside it, rather than drawing it as if inside", () => {
+    // The state the host's three refusals produce: a pane in `/`, in the home directory,
+    // or — this one — inside a worktree Tervin cut for a Thread. The root deliberately
+    // does not follow the pane there, so this is the one case where the rail and the tag
+    // name unrelated trees, and saying nothing about it is what made four surfaces read
+    // as a contradiction in the first place.
+    const worktree = "/Users/dev/Library/Application Support/tervin/worktrees/thr_x";
+    useWorkspace.setState({
+      environment: environment(),
+      panes: { pane_1: pane({ cwd: worktree }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+    });
+    const el = rail().querySelector('[data-testid="rail-shell"]') as HTMLElement;
+    // Shortened from the tail, because there is no root here for the name to hang from.
+    expect(el.textContent).toBe("zsh · …/worktrees/thr_x");
+    expect(el.title).toBe(`${worktree}\nOutside the project root /Users/dev/proj.`);
+  });
+
+  it("compares a remote pane's directory against no local project at all", () => {
+    // `~/src` on another machine may also exist here and be a different project, so
+    // resolving it against this machine's root would answer about a tree nobody is in.
+    // `followFocusedPane` refuses to ask the question for a remote pane; this is the
+    // same refusal in the surface that would otherwise print the answer.
+    useWorkspace.setState({
+      environment: environment(),
+      panes: { pane_1: pane({ cwd: "/Users/dev/proj/crates", remote: true }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+    });
+    const el = rail().querySelector('[data-testid="rail-shell"]') as HTMLElement;
+    expect(el.textContent).toBe("zsh · …/proj/crates");
+    expect(el.title).toBe("/Users/dev/proj/crates");
   });
 
   it("leaves the dirty count to the identity in zone 1 and says what the identity does not", () => {

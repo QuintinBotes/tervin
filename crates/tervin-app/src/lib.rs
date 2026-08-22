@@ -1098,6 +1098,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::workspace_list,
             commands::workspace_delete,
             commands::set_project_root,
+            commands::follow_project_root,
             commands::workspace_dir,
             commands::workspace_dir_consent,
             // triggers

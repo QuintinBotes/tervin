@@ -673,6 +673,28 @@ export function ThreadPanel() {
    */
   const placement = placementNote(thread?.placement, thread?.info?.metadata?.cwd);
 
+  /**
+   * The same fact again, in the one place it can still be acted on: above Send.
+   *
+   * The header says it too, and the header was on screen throughout the incident this
+   * comes from — it read `~/Projects/tervin` while the pane read `tervin-testbed`, and
+   * nobody caught it, because a header is furniture and `abbreviatePath` elides the
+   * segment that tells two checkouts apart. This line is the last thing above the
+   * button and names the directory in full.
+   *
+   * Which directory comes from the same question `send` above decides on, not from a
+   * second one: `continuesThread` chooses `thread_send`, whose turn lands wherever the
+   * runtime says it is working, and anything else chooses `thread_start`, which is
+   * handed `nextCwd`. Deriving it any other way is how the sentence and the call come
+   * to disagree — and nothing on screen would say which of the two was right.
+   */
+  const destination = sendDestination(
+    continuesThread,
+    thread?.info?.metadata?.cwd ?? null,
+    nextCwd,
+    shareWorktree,
+  );
+
   return (
     // `width: 100%` and `minWidth: 0` are load-bearing: this renders as a flex item,
     // and a flex item with no width sizes to its content — which left the right-hand
@@ -709,7 +731,7 @@ export function ThreadPanel() {
                   and a Thread pointed at the wrong directory is indistinguishable
                   from one pointed at the right directory until it edits something. */}
               {threadCwd && (
-                <span className="meta mono truncate" title={threadCwd}>
+                <span className="meta mono truncate" data-testid="thread-header-cwd" title={threadCwd}>
                   {abbreviatePath(threadCwd)}
                 </span>
               )}
@@ -1267,6 +1289,27 @@ export function ThreadPanel() {
           </div>
         )}
 
+        {/* Where this Send writes, said before it is pressed rather than after it has
+            written. Agent route only: a fill goes to the focused pane, whose directory
+            the status rail already names and whose prompt is where a fill is read, and
+            a sentence about a Thread's directory beside a button that starts no Thread
+            would be the fake parity DESIGN.md rejects.
+
+            Its own line above the row rather than a fourth item inside it: the row
+            centres and truncates, and a path with its end elided is the half that says
+            which of two checkouts this is. No `.truncate` here for the same reason —
+            it wraps instead, and `selectable` because a user checking a directory
+            copies it. */}
+        {route === "agent" && (
+          <div
+            className="meta selectable"
+            data-testid="thread-destination"
+            style={{ marginTop: "var(--sp-2)", wordBreak: "break-word" }}
+          >
+            {destination}
+          </div>
+        )}
+
         <div className="row" style={{ marginTop: "var(--sp-2)" }}>
           {route === "terminal" ? (
             // The picker rule's own sentence, where every picker prints it. It stands
@@ -1609,6 +1652,55 @@ export function abbreviatePath(path: string): string {
   const parts = short.split("/").filter(Boolean);
   const tail = parts.slice(-3).join("/");
   return `…/${tail}`;
+}
+
+/**
+ * The sentence above Send: which directory the prompt about to be sent is aimed at.
+ *
+ * Deliberately not `abbreviatePath` above, and that is the whole point of the function
+ * existing rather than the header being trusted. The abbreviation is right for a header
+ * column and wrong for a check: `~` hides which machine account this is, and eliding to
+ * the last segments draws `~/Projects/tervin` and `~/Projects/tervin-testbed` as two
+ * lines that differ by six characters in the middle of a path nobody is reading closely.
+ * A directory offered as evidence is offered in full or not at all.
+ *
+ * Four sentences because there are four different things to say, and the two absences
+ * are said rather than skipped. A runtime that has reported no directory is not the same
+ * as a project root Tervin has not read yet, and a guard that goes blank in exactly the
+ * states where something is unknown is not a guard.
+ *
+ * What it does not claim is whether the edits will be isolated. Unshared, `place_thread`
+ * cuts a worktree from the repository around this directory — unless it is not a
+ * repository, or has no commits, or git refuses — and which of those happened is known
+ * only after the Thread starts, where `placementNote` reports it from what git actually
+ * did. Saying "in its own worktree" here would be upgrading a capability on the strength
+ * of a checkbox.
+ */
+function sendDestination(
+  continuesThread: boolean,
+  reportedCwd: string | null,
+  nextCwd: string | null,
+  shareWorktree: boolean,
+): string {
+  if (continuesThread) {
+    return reportedCwd
+      ? `This prompt goes to the Thread working in ${reportedCwd}.`
+      : "This prompt goes to the running Thread, which has not reported which " +
+          "directory it is working in.";
+  }
+  // `thread_start` with no directory is not a Thread with no directory: the host falls
+  // back to its own project root, so the honest line names that fallback rather than
+  // going quiet in the one moment before a Thread is started from nothing.
+  if (!nextCwd) {
+    return (
+      "The next Thread is pointed at the project root. Tervin has not read which " +
+      "directory that is yet."
+    );
+  }
+  return shareWorktree
+    ? `The next Thread is pointed at ${nextCwd} and edits that directory itself.`
+    : `The next Thread is pointed at ${nextCwd}. Whether it edits that directory or ` +
+        "a worktree cut from it is said when it starts.";
 }
 
 /**

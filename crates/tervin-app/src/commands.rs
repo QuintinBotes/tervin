@@ -152,6 +152,19 @@
 //! - [`set_project_root`] — this *is* the user naming a project. It rejects a path
 //!   that is not a directory and accepts any directory on the machine, which is
 //!   correct: every other bound on this list is measured from its result.
+//! - [`follow_project_root`] — the same result reached by walking rather than by
+//!   naming: `cwd` is a pane's working directory, and the root follows it. Unconfined
+//!   for the reason above and for [`pty_spawn`]'s — a pane opened outside the project
+//!   is most panes — but not unbounded. It resolves through `state::project_root_for`,
+//!   which answers with the enclosing repository rather than the directory itself, and
+//!   refuses `/`, the home directory, a path that is not a directory, and anything
+//!   under a worktree Tervin cut for a Thread. Its body, [`follow_project`], is named
+//!   here in its own right for the reason [`save_scrollback`] is: it is `pub` and
+//!   reachable without a webview, and the refusals are the whole of what it is.
+//!   That last refusal is the one that matters here: `AppState::worktrees` is the
+//!   only thing that widens the confinement above, so a root that could move into a
+//!   worktree would be the confinement measuring itself from a directory Tervin cut
+//!   for an agent.
 //! - [`shell_complete`] — `cwd` is the directory the line was typed in, and it decides
 //!   the answer as much as the line does: `git checkout ` outside a repository offers
 //!   nothing at all. Confining it to the project would break completion in every pane
@@ -6001,6 +6014,53 @@ pub fn set_project_root(state: State<'_, Arc<AppState>>, path: String) -> Result
     Ok(open_project(&state, &path))
 }
 
+/// Move the project root to the project enclosing a pane's working directory.
+///
+/// The owner's decision, taken on 2026-08-22: the project root follows the focused
+/// pane's cwd. Which project a cwd is in, and when the window must refuse to move at
+/// all, is [`crate::state::project_root_for`] and is written down there — the two
+/// halves that live here are the directories that count as Tervin's own worktrees and
+/// the fact that a root which has not changed is not a move.
+///
+/// Nothing about following is separately implemented: a change goes through
+/// [`open_project`], the same body [`set_project_root`] and a `tervin://` link use, so
+/// following a pane and choosing a project cannot drift into meaning different things
+/// about the index, the remembered project or `.tervin/triggers.toml`.
+///
+/// `Ok(None)` is the common answer and means the window did not move — most `cd`s stay
+/// inside the project that is already open. `Ok(Some(path))` is the root now in force,
+/// absolute, and the caller should show that rather than what it asked for.
+#[tauri::command]
+pub fn follow_project_root(state: State<'_, Arc<AppState>>, cwd: String) -> Result<Option<String>> {
+    Ok(follow_project(&state, &cwd))
+}
+
+/// The body of [`follow_project_root`], `pub` and reachable without a webview.
+///
+/// Extracted for the reason [`save_scrollback`] is: this decides where the next Thread
+/// writes, which is a decision worth driving from a test, and one only a
+/// `#[tauri::command]` could reach is one no test can drive.
+pub fn follow_project(state: &Arc<AppState>, cwd: &str) -> Option<String> {
+    let cwd = PathBuf::from(shellexpand_tilde(cwd));
+
+    // Both halves of "a directory Tervin cut for a Thread": the registry, which is the
+    // only widening of the project confinement, and the directory they are cut into —
+    // named as well, because a checkout whose Thread has been forgotten is still on
+    // disk and still not a project to point the window at.
+    let mut worktrees = state.worktree_roots();
+    worktrees.push(tervin_core::paths::worktrees_dir());
+
+    let root = crate::state::project_root_for(&cwd, dirs::home_dir().as_deref(), &worktrees)?;
+    // A root that has not changed is not a move. Returning it would be an index
+    // rebuild and a triggers reload on every prompt, and a window announcing a
+    // change nobody made.
+    if root == *state.project_root.lock() {
+        return None;
+    }
+
+    Some(open_project(state, &root))
+}
+
 /// Point the workspace at a project, and rebuild everything that described the last one.
 ///
 /// The body of [`set_project_root`], extracted for the reason slice 18.0 extracted
@@ -6021,15 +6081,10 @@ pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
         .store
         .kv_set(crate::state::LAST_PROJECT_KEY, &path.display().to_string());
 
-    // A new project means a new index. Off-thread, because both callers are answering
-    // something a person is waiting on: a click in the palette, or a link they opened.
-    {
-        let files = state.files.clone();
-        let root = path.to_path_buf();
-        std::thread::spawn(move || {
-            files.rebuild(&root);
-        });
-    }
+    // A new project means a new index. Off-thread, because every caller is answering
+    // something a person is waiting on: a click in the palette, a link they opened, or
+    // the prompt that reported a `cd`.
+    reindex_project(state, path);
 
     // And a different `.tervin/triggers.toml`, or none. Kept on this thread because
     // leaving the previous project's triggers matching in the new one for even a moment
@@ -6039,6 +6094,55 @@ pub fn open_project(state: &Arc<AppState>, path: &Path) -> String {
     state.reload_project_triggers();
 
     path.display().to_string()
+}
+
+/// Walk `root` into the file index, on a walker thread there is only ever one of.
+///
+/// Returns as soon as the request is recorded; the walk itself is what takes the time.
+///
+/// One walker, and the newest root wins. A thread per call was right while the only
+/// ways into [`open_project`] were the palette and a `tervin://` link — both of them a
+/// deliberate press — and stopped being right when the project root started following
+/// the focused pane, because `cd ~/big-monorepo` and then `cd ~/small-repo` a moment
+/// later is two full-tree walks with nothing cancelling the first. Hopping between two
+/// repositories stacked one per hop.
+///
+/// [`AppState::index_pending`] is both the queue and the flag: `Some` means a walker is
+/// on it, so a request that finds one leaves its root behind and returns, and the
+/// walker picks it up when the walk it is in finishes. Five hops therefore cost two
+/// walks — the one already running, and one for wherever the window ended up.
+///
+/// Both sides do their check under the one lock, which is what makes the handover
+/// airtight in either order: a request arriving as a walker retires either finds the
+/// slot still full and is picked up, or finds it empty and starts a walker of its own.
+///
+/// The order the walks land in is still not this function's to guarantee — the startup
+/// walk runs on a thread of its own and does not come through here — which is why
+/// `FileIndex::rebuild` carries a ticket as well.
+fn reindex_project(state: &Arc<AppState>, root: &Path) {
+    {
+        let mut pending = state.index_pending.lock();
+        let walking = pending.is_some();
+        *pending = Some(root.to_path_buf());
+        if walking {
+            return;
+        }
+    }
+
+    let state = state.clone();
+    std::thread::spawn(move || loop {
+        let Some(root) = state.index_pending.lock().clone() else {
+            return;
+        };
+        state.files.rebuild(&root);
+        let mut pending = state.index_pending.lock();
+        // Nothing newer arrived while that walk was running, so this walker is done and
+        // the slot goes back to empty for the next project change to start one.
+        if pending.as_deref() == Some(root.as_path()) {
+            *pending = None;
+            return;
+        }
+    });
 }
 
 // ============================================================ tervin:// links

@@ -73,10 +73,15 @@ export function FileExplorer() {
     [],
   );
 
-  // The root, and again whenever the project changes.
+  // The root, and again whenever the project changes — which since spec 36 is any `cd`
+  // in the focused pane that leaves the project, not only *Open a different project*.
   useEffect(() => {
     setExpanded(new Set());
     setChildren({});
+    // The selection goes with them. It is an absolute path in the project that was open,
+    // and a tree that came back still claiming a row is selected would be claiming it
+    // about a file this panel is no longer showing.
+    setSelected(null);
     void load(null, ROOT);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [root]);
@@ -121,7 +126,9 @@ export function FileExplorer() {
     <div className="col" style={{ minHeight: 0, height: "100%", width: "100%" }}>
       <div className="panel-header">
         <span className="label">Files</span>
-        <span className="meta truncate grow" title={root ?? undefined}>
+        {/* Named rather than left to the rows: the tree below is a listing of the open
+            project, and which project that is now moves with the focused pane. */}
+        <span className="meta truncate grow" data-testid="explorer-root" title={root ?? undefined}>
           {root ? basename(root) : "No project"}
         </span>
         <button

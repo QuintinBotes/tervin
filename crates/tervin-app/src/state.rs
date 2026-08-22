@@ -921,6 +921,20 @@ pub struct AppState {
     pub git: GitService,
     /// Project file index, backing `@path` completion and file search.
     pub files: FileIndex,
+    /// The project whose index has been asked for and not yet walked, when one has.
+    ///
+    /// `Some` means a walker thread is on it or about to be; `None` means there is
+    /// none, and the next request starts one. That is the whole of the queue —
+    /// [`crate::commands::reindex_project`] holds it for the two lines that read and
+    /// write it, and never across a walk.
+    ///
+    /// It exists because opening a project used to spawn a detached walker per call,
+    /// which was fine when the only callers were the palette and a `tervin://` link and
+    /// is not now that every cross-project `cd` in the focused pane reaches the same
+    /// body. Hopping between two repositories started one full-tree walk per hop with
+    /// nothing cancelling the last; with a slot, N hops cost at most two walks and the
+    /// second is the project the window ended up in.
+    pub(crate) index_pending: Mutex<Option<PathBuf>>,
     pub rules: Arc<RulesEngine>,
     pub agents: RwLock<RuntimeRegistry>,
     /// Tervin Rules as a permission arbiter, kept so an adapter registered later
@@ -1195,6 +1209,7 @@ impl AppState {
             store,
             git: GitService::new(),
             files: FileIndex::new(),
+            index_pending: Mutex::new(None),
             rules: rules.clone(),
             // Populated below, once the arbiter can reference the finished state.
             agents: RwLock::new(RuntimeRegistry::new(None)),
@@ -1327,6 +1342,18 @@ impl AppState {
 
     pub fn project_root(&self) -> PathBuf {
         self.project_root.lock().clone()
+    }
+
+    /// Whether a project index walk has been asked for and not yet finished.
+    ///
+    /// Nothing in the application reads this. It exists because the walker queue is
+    /// otherwise unobservable from outside the crate, and the claim worth making about
+    /// it — two project changes in a row leave the index describing the second — cannot
+    /// be made without knowing when the walker has retired. `tests/project_root_follows.rs`
+    /// is the caller. A test that instead slept and hoped would be asserting the
+    /// machine's speed.
+    pub fn index_is_walking(&self) -> bool {
+        self.index_pending.lock().is_some()
     }
 
     /// The single door for pane input: tmux control-mode panes first, then whoever
@@ -1909,15 +1936,100 @@ fn enclosing_project(start: &std::path::Path, home: Option<&std::path::Path>) ->
     outermost
 }
 
+/// Whether `path` is `root`, or lies under it.
+///
+/// Both sides are canonicalised where they can be, because the two are reached by
+/// different routes: `paths::worktrees_dir()` is composed from the account's data
+/// directory, while a pane's working directory comes back from the shell that is
+/// sitting in it. On macOS `/var` is a symlink to `/private/var`, so comparing the
+/// strings answers "no" for a path that is literally inside. A side that cannot be
+/// canonicalised is compared as written, which is the right answer for
+/// `worktrees_dir()` before any Thread has ever run.
+fn is_within(path: &Path, root: &Path) -> bool {
+    fn real(p: &Path) -> PathBuf {
+        p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+    }
+    real(path).starts_with(real(root))
+}
+
+/// Whether a working directory says nothing about which project to open.
+///
+/// `/` is nobody's project. The home directory is refused because `cd ~` is how a
+/// person gets out of the way, not how they ask for their whole account to be
+/// indexed — and the refusal has to cover every directory *above* home as well,
+/// because `cd ..` from there is one keystroke and lands at `/Users`. That is a
+/// superset of the account the home refusal exists to protect: `project_root` is the
+/// boundary `confined_to_project` compares against, so rooting there widens every
+/// filesystem question the webview can ask to every account on the machine, and
+/// points the file index at the same tree.
+///
+/// So the test is the whole ancestry rather than the two paths `/` and `$HOME`, which
+/// is what leaves nothing between them to slip through. `is_within(home, cwd)` is true
+/// exactly when `cwd` is home or contains it; a sibling of home is untouched, because
+/// `Path::starts_with` compares components rather than characters.
+///
+/// One implementation for both the launch answer and the follow answer. They were two
+/// copies of the same pair of refusals, and this is the direction they were free to
+/// drift in: a launch cwd of `/Users` is improbable, a `cd ..` is one keystroke, and
+/// only one of the two was ever reached without a person doing anything.
+fn carries_no_intent(cwd: &Path, home: Option<&Path>) -> bool {
+    cwd.parent().is_none() || home.is_some_and(|h| is_within(h, cwd))
+}
+
+/// The project a pane's working directory belongs to, or `None` to stay where the
+/// window already is.
+///
+/// The decision is the owner's and is not a question for this function: **the project
+/// root follows the focused pane's cwd**. A root fixed at launch was rejected because
+/// it keeps the pane footer and the project tag disagreeing by design, and that
+/// disagreement is what let a Thread edit `~/Projects/tervin` while the footer read
+/// `tervin-testbed`. What this function adds are the three things that decision does
+/// not license.
+///
+/// **The enclosing repository, never the literal cwd.** `cd src/` inside a project
+/// must not re-root the window at `src/`. It is [`enclosing_project`] that answers
+/// that — the same walk [`default_project_root`] uses at launch — so choosing a
+/// project and following one cannot give different answers about the same directory.
+///
+/// **A cwd at or above the home directory carries no intent.** [`carries_no_intent`]
+/// is the whole of that refusal and is shared with [`default_project_root`], so
+/// following cannot reach a root launching would have declined.
+///
+/// **A Thread's own checkout is not a project to follow into.** `worktrees` is
+/// `paths::worktrees_dir()` together with every live entry of [`AppState::worktrees`],
+/// and a cwd under any of them is refused. Those directories are outside the project
+/// on purpose, and that registry is the only thing that widens the project
+/// confinement — so re-rooting the window there would hand the window's confinement to
+/// a directory Tervin cut for an agent.
+pub(crate) fn project_root_for(
+    cwd: &Path,
+    home: Option<&Path>,
+    worktrees: &[PathBuf],
+) -> Option<PathBuf> {
+    if carries_no_intent(cwd, home) {
+        return None;
+    }
+    if worktrees.iter().any(|root| is_within(cwd, root)) {
+        return None;
+    }
+
+    let root = enclosing_project(cwd, home).unwrap_or_else(|| cwd.to_path_buf());
+    // A directory that is not there is not a project. A pane whose cwd was removed
+    // under it keeps the root where it is, rather than pointing the file index and
+    // every confinement check at nothing.
+    root.is_dir().then_some(root)
+}
+
 fn default_project_root() -> PathBuf {
     let home = dirs::home_dir();
 
     if let Ok(cwd) = std::env::current_dir() {
-        let is_root = cwd.parent().is_none();
-        // A cwd equal to `/` or to the home directory carries no intent; anything
-        // else means Tervin was launched from a directory on purpose.
-        let is_home = home.as_ref().is_some_and(|h| &cwd == h);
-        if !is_root && !is_home {
+        // A cwd at or above the home directory carries no intent; anything else means
+        // Tervin was launched from a directory on purpose. The same refusal
+        // `project_root_for` makes when a pane walks into one, and deliberately the
+        // same function: launching and following must not be able to reach a root the
+        // other would have declined.
+        if !carries_no_intent(&cwd, home.as_deref()) {
             return enclosing_project(&cwd, home.as_deref()).unwrap_or(cwd);
         }
     }
@@ -2708,5 +2820,124 @@ mod tests {
         std::fs::create_dir_all(&inside).unwrap();
 
         assert!(enclosing_project(&inside, Some(home.path())).is_none());
+    }
+
+    // ---------------------------------------------------------- following a pane
+    //
+    // The root follows the focused pane's cwd, which is the owner's decision and not
+    // this module's. What is asserted here is the three refusals that decision does
+    // not license, each against real directories on disk: the walk reads markers, so
+    // a test that invented a tree in memory would be testing something else.
+
+    #[test]
+    fn a_cd_into_a_subdirectory_keeps_the_repository_as_the_root() {
+        // The risk the owner named when taking the decision: a `cd` deep inside a
+        // tree silently redefining the project. `cd crates/inner` is a move within
+        // one project, so the answer is the project, not the directory.
+        let home = scaffold();
+        let repo = home.path().join("Projects/thing");
+
+        let found = project_root_for(&repo.join("crates/inner"), Some(home.path()), &[]);
+        assert_eq!(found.as_deref(), Some(repo.as_path()));
+    }
+
+    #[test]
+    fn a_cd_into_a_second_repository_moves_the_root_to_its_toplevel() {
+        // The whole point of following: the pane footer read `tervin-testbed` while
+        // every other surface said `tervin`, and the owner believed the footer. The
+        // answer is the second repository's toplevel — not the directory landed in,
+        // which here is two levels below it.
+        let home = scaffold();
+        let other = home.path().join("Projects/testbed");
+        std::fs::create_dir_all(other.join(".git")).unwrap();
+        let deep = other.join("ui/src");
+        std::fs::create_dir_all(&deep).unwrap();
+
+        let found = project_root_for(&deep, Some(home.path()), &[]);
+        assert_eq!(found.as_deref(), Some(other.as_path()));
+    }
+
+    #[test]
+    fn a_cd_to_the_home_directory_does_not_move_the_root() {
+        // `cd ~` is how a person gets out of the way, not how they ask for their
+        // account to be indexed. `/` is refused for the same reason and in the same
+        // breath, which is the pair `default_project_root` already refuses at launch.
+        let home = scaffold();
+
+        assert!(project_root_for(home.path(), Some(home.path()), &[]).is_none());
+        assert!(project_root_for(Path::new("/"), Some(home.path()), &[]).is_none());
+    }
+
+    #[test]
+    fn a_cd_above_the_home_directory_does_not_move_the_root() {
+        // `cd ..` out of home is one keystroke, and on a real machine it lands at
+        // `/Users` — every account rather than one. Refusing `$HOME` exactly left that
+        // directory as an ordinary answer: `enclosing_project` finds no marker walking
+        // up from it and the cwd itself becomes the root, so `confined_to_project`
+        // widens to other people's home directories and the file index is pointed at
+        // the same tree.
+        let home = scaffold();
+        let above = home.path().parent().expect("a temporary home has a parent");
+
+        assert!(project_root_for(above, Some(home.path()), &[]).is_none());
+
+        // The ancestry is what refused it, rather than that directory having no answer:
+        // a sibling of home shares every character up to the last component and is
+        // still somewhere a person can work, so it is followed.
+        let sibling = above.join(format!(
+            "{}-elsewhere",
+            home.path()
+                .file_name()
+                .and_then(|n| n.to_str())
+                .expect("a temporary home is named")
+        ));
+        std::fs::create_dir_all(&sibling).unwrap();
+        let found = project_root_for(&sibling, Some(home.path()), &[]);
+        assert_eq!(found.as_deref(), Some(sibling.as_path()));
+        std::fs::remove_dir_all(&sibling).unwrap();
+    }
+
+    #[test]
+    fn a_cd_into_a_thread_worktree_does_not_move_the_root() {
+        // A Thread's checkout is outside the project by design, and the worktree
+        // registry is the only thing that widens the project confinement. Following a
+        // pane into one would hand the window's confinement to a directory Tervin cut
+        // for an agent. Shaped like the real thing: `git worktree add` writes `.git`
+        // as a file, which the marker walk counts, so the checkout would otherwise
+        // resolve to itself.
+        let home = scaffold();
+        let worktrees = home.path().join("Library/tervin/worktrees");
+        let checkout = worktrees.join("thing-a1b2c3");
+        std::fs::create_dir_all(checkout.join("crates")).unwrap();
+        std::fs::write(checkout.join(".git"), "gitdir: /elsewhere\n").unwrap();
+        let inside = checkout.join("crates");
+
+        assert!(
+            project_root_for(&inside, Some(home.path()), std::slice::from_ref(&worktrees))
+                .is_none()
+        );
+
+        // And the refusal is what did that, rather than the path having no answer:
+        // with the registry empty the same cwd resolves to the checkout itself.
+        let unrefused = project_root_for(&inside, Some(home.path()), &[]);
+        assert_eq!(unrefused.as_deref(), Some(checkout.as_path()));
+    }
+
+    #[test]
+    fn a_cwd_that_no_longer_exists_does_not_move_the_root() {
+        // A shell keeps reporting a directory that has been deleted out from under it,
+        // and `git clean`, a branch switch and a finished build all do that. Rooting
+        // the window there would point the file index and every confinement check at a
+        // path with nothing on the end of it, so the root stays where it is.
+        let home = scaffold();
+        let gone = home.path().join("Projects/gone");
+
+        assert!(project_root_for(&gone, Some(home.path()), &[]).is_none());
+
+        // The absence is what refused it: the same walk answers for a directory that is
+        // there, so this is not a path the function could never have resolved.
+        std::fs::create_dir_all(&gone).unwrap();
+        let found = project_root_for(&gone, Some(home.path()), &[]);
+        assert_eq!(found.as_deref(), Some(gone.as_path()));
     }
 }

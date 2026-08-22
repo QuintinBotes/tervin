@@ -1943,6 +1943,34 @@ interface WorkspaceState {
   systemAppearance: SystemAppearance | null;
   environment: api.ShellEnvironment | null;
   /**
+   * The pane directory the project root was last decided from, or null before any.
+   *
+   * Bookkeeping for {@link followFocusedPane} and drawn by nothing: it is what makes a
+   * *changed* directory the trigger rather than the act of focusing. Without it, clicking
+   * back into the pane you were already in would put its directory to the host again and
+   * undo an "Open a different project" chosen since. Written whether or not the root
+   * moved, because what it records is the question that was asked — and the answer to it
+   * cannot change until the directory does.
+   *
+   * One value for the window rather than one per pane, and that is the difference between
+   * "where was the root decided from" and "what has each pane reported". Per pane, moving
+   * focus back to a pane already asked about would skip the question and leave the root
+   * describing the project of the pane just left, which is the disagreement spec 36
+   * exists to remove.
+   */
+  followedCwd: string | null;
+  /**
+   * The sentence the rail is carrying about a root that moved under a running Thread,
+   * or null when it is carrying none.
+   *
+   * Held rather than re-derived, because it has to be taken back by text: `clearNotice`
+   * matches on the string, and the two directories this one names — where a Thread is
+   * still working, and the root that replaced it — are both gone from the store as soon
+   * as either moves again. The same bookkeeping {@link refreshWorkspaceDir} does against
+   * the previous listing, for a claim whose inputs outlive it by less than it does.
+   */
+  rootMoveNotice: string | null;
+  /**
    * What this project's committed `.tervin/` holds, or null before it has been read.
    *
    * Read on open and after the project changes, because it belongs to a directory. It
@@ -2865,6 +2893,97 @@ interface WorkspaceActions {
    * re-reads so what is on screen is what is there now.
    */
   answerWorkspaceDir: (granted: boolean) => Promise<void>;
+  /**
+   * Take on a project root the host has already moved to, and rebuild what described
+   * the previous one.
+   *
+   * Three ways into this exist — the picker, a `tervin://project` link, and the focused
+   * pane's cwd following a `cd` — and all three arrive after the change: `open_project`
+   * has already moved the host's own root, started the index rebuild, written
+   * `LAST_PROJECT_KEY` and reloaded the triggers, so this is the window catching up
+   * rather than asking. Which makes the set of caches rebuilt afterwards a decision
+   * about which directory the surfaces describe, and three copies of it are three
+   * chances for one of them to fall a cache behind. That already happened once in a
+   * smaller form: the link handler and `chooseProject` each carried the list with a
+   * comment saying the order was the other's.
+   *
+   * `root` is the absolute path the host answered with, not the one it was asked for —
+   * `set_project_root` expands and validates, and `follow_project_root` resolves to the
+   * repository enclosing the cwd rather than the cwd itself. Written straight into
+   * `environment` rather than read back, because following a `cd` has no round trip to
+   * read it from and every surface draws the root out of that field.
+   *
+   * Deliberately no `refreshEnvironment`: nothing in that snapshot moved. It stats the
+   * shell-integration files for four shells, resolves a completion driver over the
+   * search path and reads the supervisor, none of which a directory change touches. The
+   * two callers that *can* bring back a new notice call it themselves, first.
+   *
+   * A root that moves while a Thread is running puts one line on the notice rail, and it
+   * is here rather than in {@link followFocusedPane} because it is true of every route
+   * into a new root: the picker moves it, an opened link moves it, a `cd` moves it, and
+   * in all three a session already writing somewhere goes on writing there. The sentence
+   * names both directories and is taken back by {@link withdrawRootMove}.
+   */
+  adoptProject: (root: string) => Promise<void>;
+  /**
+   * Move the project root to the project enclosing `paneId`'s directory — if `paneId`
+   * is the pane with focus, and if the host agrees the window should move.
+   *
+   * The decision this implements was taken by the owner on 2026-08-22 and is not the
+   * implementation's to revisit: **the project root follows the focused pane's cwd.**
+   * It exists because four surfaces disagreed and the one deciding where an agent writes
+   * was the wrong one — the pane footer read `…/tervin-testbed`, everything else read a
+   * root resolved once at launch, and a Thread started from that window edited the real
+   * repository while its header named the scratch one. The alternative — a root fixed at
+   * launch and moved only by "Open a different project" — was rejected for keeping the
+   * footer and the tag disagreeing by design, which is what the owner read and believed.
+   *
+   * Three refusals live here and the rest live in Rust. Here: a pane that is not the
+   * focused one, a pane that is remote, and a directory the root was already decided
+   * from. In `state.rs::project_root_for`: the enclosing repository rather than the
+   * literal cwd, never `/` or the home directory, and never a directory Tervin cut for
+   * a Thread. Both halves have to hold — this one can only decline to ask.
+   *
+   * Started by `followFocusChanges` and by nothing else — a subscription on the focused
+   * pane's directory rather than a call at the end of each setter that can move it,
+   * because the list of those setters was wrong the first time it was written and a list
+   * is what a new one can be left off. Read that function for which four routes were
+   * missing and what it cost.
+   *
+   * Still takes the pane rather than reading the focused one. The subscription hands it
+   * the focused pane every time, so the first refusal below never fires from there — it
+   * is what keeps this action correct for any caller, and it is the guard
+   * `docs/ARCHITECTURE.md` names for a background pane's `cd`. Free to call as often as
+   * a shell reports a directory: it compares against {@link followedCwd} before it asks
+   * anything, and the common case — a prompt redraw inside the project already open — is
+   * a comparison and no round trip.
+   *
+   * The other half of the decision — that a move made under a running Thread is not
+   * silent — is {@link adoptProject}'s, because a `cd` is only one of the ways the root
+   * moves and the consequence is the same for all of them.
+   */
+  followFocusedPane: (paneId: string) => Promise<void>;
+  /**
+   * Take back the sentence about a root that moved under a running Thread, once no
+   * Thread is running.
+   *
+   * The claim is about a session still working in a directory the window has left. When
+   * that session ends the sentence is about nothing, and a rail that goes on carrying it
+   * is Tervin describing a Thread the user finished with minutes ago. `clearNotice`
+   * rather than `dismissNotice`, for the reason `refreshWorkspaceDir` gives: this is
+   * Tervin withdrawing its own claim, not the user saying they have read it.
+   *
+   * Called from both places the store learns that a session has stopped, because there
+   * are two and neither sees what the other does. {@link setThreadState} is fed by a
+   * window-wide `thread://state` listener, so it is the one that reaches a Thread
+   * finishing in the background while the user is on another surface — which is the
+   * ordinary thing to be doing while an agent works. {@link refreshThreadInfo} carries
+   * the registry's `null`, which is what End Thread produces and what no state event
+   * announces. Hanging this on the poll alone left the line up for the rest of the
+   * session, because that poll follows the selected Thread and only while the Agents
+   * surface is mounted.
+   */
+  withdrawRootMove: () => void;
   refreshGit: () => Promise<void>;
   refreshBlocks: (filter?: api.BlockFilter) => Promise<void>;
   /**
@@ -4005,6 +4124,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   layouts: null,
   systemAppearance: null,
   environment: null,
+  followedCwd: null,
+  rootMoveNotice: null,
   workspaceDir: null,
   gitStatus: null,
   blocks: [],
@@ -4627,7 +4748,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
   },
 
-  setActivePane: (paneId) =>
+  setActivePane: (paneId) => {
     set((s) => ({
       tabs: s.tabs.map((tab) =>
         tab.root && listPanes(tab.root).includes(paneId)
@@ -4640,7 +4761,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       // Looking at the pane is the acknowledgement. Only this one: a sibling that rang
       // while you were elsewhere is still unread.
       panes: withoutBell(s.panes, [paneId]),
-    })),
+    }));
+    // No follow started here, and that is deliberate rather than an omission: moving
+    // focus does move the project root, and `followFocusChanges` is what notices — for
+    // this setter and for the four others that change which pane is being looked at.
+  },
 
   addTab: () => {
     const id = nextTabId();
@@ -5047,14 +5172,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return { panes: { ...s.panes, [paneId]: next } };
     }),
 
-  setPaneCwd: (paneId, cwd) =>
+  setPaneCwd: (paneId, cwd) => {
     set((s) => {
       const pane = s.panes[paneId];
       // Unchanged is the common case — a prompt redraw reports the same directory — and
       // returning a new object each time would rerender every pane.
       if (!pane || pane.cwd === cwd) return {};
       return { panes: { ...s.panes, [paneId]: { ...pane, cwd } } };
-    }),
+    });
+    // The `cd` this decision is named after moves the root through
+    // `followFocusChanges`, which watches the focused pane's directory and so covers
+    // this setter without being told about it. The guard above is what keeps a
+    // per-prompt OSC 7 free: an unchanged directory is not a state change, so nothing
+    // downstream of it runs at all.
+  },
 
   setPaneTitle: (paneId, title) =>
     set((s) => {
@@ -5569,6 +5700,131 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // button was pressed — storing the command's answer first would leave the old
     // sentence up with nothing left that could take it down.
     await get().refreshWorkspaceDir();
+  },
+
+  adoptProject: async (root) => {
+    // Both read before the three round trips below rather than after them, because the
+    // claim the rail ends up making is about the moment the root moved: a Thread that
+    // ends while `refreshBlocks` is in flight was running when the directory changed
+    // under it, which is the whole of what that sentence says about it.
+    const running = runningThreads(get());
+    const replaced = get().rootMoveNotice;
+    // Whether this is a move at all, read from the root that is in force before the
+    // patch below replaces it.
+    //
+    // `follow_project` answers `None` for a root that has not changed and says why —
+    // "a window announcing a change nobody made" — but the other two routes here have
+    // no equivalent, because neither is asking a question. `chooseProject` passes back
+    // whatever `set_project_root` echoed, and the link handler passes back whatever
+    // `open_project` returned, and both are the current root when the project picked is
+    // the one already open. That is one press: open the palette, choose "Open a
+    // different project", pick the project you are in. Announcing a move there is a
+    // claim about something nobody did — and worse, the line already on the rail would
+    // be cleared to make room for it, so a true sentence about an earlier move is
+    // replaced by a false one about this non-move.
+    //
+    // A null previous root is not a move either. There is no snapshot yet, which means
+    // the first `refreshEnvironment` is still in flight and will bring the host's own
+    // root — already this one.
+    const previousRoot = get().environment?.project_root;
+    const moved = previousRoot !== undefined && previousRoot !== root;
+    // Patched rather than assembled: the rest of the snapshot is the host's answer about
+    // this machine, and a directory change did not alter any of it. Nothing is written
+    // when there is no snapshot yet — the first `refreshEnvironment` is still in flight
+    // and will bring the host's own root, which is already this one — because the
+    // alternative is inventing a shell, a supervisor and an integration list to hang the
+    // path off, which is the honesty rule's exact failure.
+    set((s) => (s.environment ? { environment: { ...s.environment, project_root: root } } : {}));
+    // The index is rebuilt on the Rust side; git and Blocks are scoped to the
+    // project and would otherwise still describe the previous one.
+    await get().refreshGit();
+    await get().refreshBlocks();
+    // `.tervin/` belongs to a directory, so the previous project's listing — and the
+    // answer recorded for it — say nothing about this one.
+    await get().refreshWorkspaceDir();
+    // The second thing the decision does not license: moving an agent's window in
+    // silence. A Thread already running was spawned with a directory and keeps it —
+    // nothing re-parents a live process — so what moved is where the *next* one starts.
+    // Said only while something is running: with nothing in flight the move is exactly
+    // what the tag, the explorer and the status rail now show, and a line for it would be
+    // the app narrating its own correctness.
+    //
+    // And said only when something moved. A rail that was already carrying a line is
+    // left carrying it: that sentence is about the move that raised it, which this
+    // non-move did not undo.
+    if (!moved) return;
+
+    // Whatever was on the rail goes first. It named a root that has just stopped being in
+    // force, and two sentences about two different roots is the disagreement this spec
+    // exists to remove, arrived at through the one surface meant to explain it.
+    if (replaced) get().clearNotice(replaced);
+    const sentence = rootMovedNotice(root, running);
+    set({ rootMoveNotice: sentence });
+    if (sentence) get().pushNotice(sentence);
+  },
+
+  followFocusedPane: async (paneId) => {
+    const s = get();
+    // Only the pane being looked at decides the root. A background pane's `cd` is its
+    // own business: re-rooting the window from a pane nobody is watching would move the
+    // file index, `@path` completion and the directory the next Thread writes in, with
+    // nothing on screen having changed to account for it.
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab || tab.activePaneId !== paneId) return;
+    const pane = s.panes[paneId];
+    if (!pane) return;
+    // A remote pane's directory is a path on the other machine. `~/src` over ssh may
+    // also exist here and be a different project entirely, so there is nothing local to
+    // resolve it against and the host's walk would answer about the wrong tree — the
+    // `pane://cwd` listener drops a payload carrying a host for the same reason. This is
+    // the case that reason cannot cover: the pane is known to be remote before any
+    // payload arrives.
+    if (pane.remote) return;
+    const cwd = pane.cwd;
+    // Asked already, and the host's walk is deterministic: a prompt redraw, a refocus,
+    // and a `cd` that came back to where it started are the same question again.
+    if (!cwd || cwd === s.followedCwd) return;
+    // Recorded before the round trip rather than after it, so two reports arriving
+    // together cannot both ask, and so the answer below can tell whether it is still
+    // about the directory the window is in.
+    set({ followedCwd: cwd });
+    let root: string | null;
+    try {
+      root = await api.followProjectRoot(cwd);
+    } catch {
+      // Nothing on the rail, for the reason `readBlockDiagnostics` gives: this runs when
+      // a shell reports a directory rather than when a control is pressed, and a notice
+      // rail filling up because a background question did not get an answer is the app
+      // shouting about something nobody asked for. No claim went wrong either — the root
+      // did not move, and every surface still names the root that is in force.
+      //
+      // The memo is given back so the same directory can be asked about again the next
+      // time this pane reports or is focused. Keeping it would make one failed round
+      // trip permanent for as long as the window lives.
+      set((st) => (st.followedCwd === cwd ? { followedCwd: null } : {}));
+      return;
+    }
+    // A newer directory was asked about while this answer was in flight. `cd a && cd b`
+    // is two round trips and they can finish in either order; adopting this one would
+    // root the window at a directory its pane has already left.
+    if (get().followedCwd !== cwd) return;
+    // `null` is the ordinary answer and not a failure: the cwd is inside the project
+    // already open — which is most `cd`s — or the host refused to root the window at
+    // `/`, at the home directory, or inside a worktree it cut for a Thread. Nothing
+    // moves, and nothing is said about a move that did not happen.
+    if (!root) return;
+    // Everything a move means — the three reads, and the line the rail gets when a Thread
+    // is running — belongs to the one adoption path, so a root reached by `cd` and a root
+    // reached from the picker cannot come to differ in what they do or in what they say.
+    await get().adoptProject(root);
+  },
+
+  withdrawRootMove: () => {
+    const sentence = get().rootMoveNotice;
+    if (!sentence) return;
+    if (runningThreads(get()).length > 0) return;
+    get().clearNotice(sentence);
+    set({ rootMoveNotice: null });
   },
 
   refreshGit: async () => {
@@ -6369,6 +6625,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       if (!existing) return {};
       return { threads: { ...s.threads, [threadId]: { ...existing, state } } };
     });
+    // One of the two observations `runningThreads` is built from, and the one that
+    // reaches a Thread nobody is looking at: `thread://state` is a window-wide listener,
+    // so a Thread that finishes while the user is on the Terminal surface — which is the
+    // ordinary thing to be doing while an agent works — arrives here and nowhere else.
+    // Without it the rail went on asserting that a Thread was still working in a
+    // directory the window had left, about a session that had ended minutes earlier.
+    get().withdrawRootMove();
     // A prompt held for a Thread the user has since switched away from still has to be
     // released. The ThreadPanel's poll follows the selected Thread and only that one,
     // so without this the hold would last until someone came back to look at it —
@@ -6472,6 +6735,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         },
       };
     });
+
+    // This read is the store's only news about whether a session is still alive — the
+    // `null` above included, which is what End Thread produces — so it is where a rail
+    // line claiming one is still working has to be taken back.
+    get().withdrawRootMove();
 
     const held = get().queuedPrompts[threadId] ?? [];
     if (held.length === 0) return;
@@ -6876,6 +7144,59 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     }),
 }));
 
+/**
+ * The pane with focus, or null when the window has no tab or the tab has no pane.
+ *
+ * One derivation of "which pane is being looked at", because there is one answer and
+ * everything that reads it has to read the same one.
+ */
+function focusedPane(s: WorkspaceState): Pane | null {
+  const tab = s.tabs.find((t) => t.id === s.activeTabId);
+  if (!tab?.activePaneId) return null;
+  return s.panes[tab.activePaneId] ?? null;
+}
+
+/**
+ * Start a follow whenever the focused pane, or its directory, changes.
+ *
+ * This is the only thing that starts one, and that is the fix rather than an
+ * implementation detail. It was two explicit calls — one at the end of `setActivePane`,
+ * one at the end of `setPaneCwd` — and that list was already wrong on the day it was
+ * written. `setActiveTab` changes `activeTabId`, `focusAdjacentPane` is `mod+]` and
+ * `mod+[` and both are default bindings, and `removePane` and `closeTab` reassign
+ * `activePaneId` to whatever survived: four ordinary ways to change which pane is being
+ * looked at, none of them a click, none of them on the list. A keyboard user switching
+ * tabs therefore left the project root, the identity tag, the file explorer, the Blocks
+ * list and the `confined_to_project` boundary all describing the repository of the pane
+ * just left — spec 36's incident reached by a keystroke, and with nothing on screen
+ * saying the two disagreed until the next prompt in the newly focused pane happened to
+ * report its directory.
+ *
+ * So the trigger is the derived fact itself — the focused pane's directory — rather
+ * than an enumeration of the setters that can move it. A mutator added later cannot
+ * forget to join a list it is not on, which is the only version of this that stays true.
+ * `setPaneCwd` is covered by the same subscription and for the same reason: a `cd` in
+ * the focused pane changes that pane's directory, and a `cd` in any other pane does not
+ * change this value at all — which is the background-pane refusal falling out of the
+ * derivation rather than being asked for.
+ *
+ * The pane id is compared as well as the directory, because moving focus between two
+ * panes that happen to sit in the same directory is not a question worth asking twice —
+ * and `followFocusedPane` would decline it anyway, against `followedCwd`.
+ */
+function followFocusChanges(
+  s: WorkspaceState & WorkspaceActions,
+  previous: WorkspaceState,
+): void {
+  const now = focusedPane(s);
+  if (!now) return;
+  const before = focusedPane(previous);
+  if (before && before.id === now.id && before.cwd === now.cwd) return;
+  void s.followFocusedPane(now.id);
+}
+
+useWorkspace.subscribe(followFocusChanges);
+
 /** Render an IPC error as one readable sentence. */
 /**
  * The last state a stored Thread reached.
@@ -6930,6 +7251,79 @@ function workspaceDirNotice(dir: api.WorkspaceDirectory): string | null {
   return dir.consent.state === "stale"
     ? `${dir.project_root} has a committed .tervin/ directory that has changed since you enabled it: ${files}, ${commands}. Nothing from it is enabled until it has been read again.${matching} ${read}`
     : `${dir.project_root} has a committed .tervin/ directory: ${files}, ${commands}. Nothing in it is enabled, and nothing has run.${matching} ${read}`;
+}
+
+/**
+ * The Threads the window has evidence are still holding a live process.
+ *
+ * Two observations, and both are required, because each answers half of it and each
+ * arrives by a route the other cannot reach.
+ *
+ * `info.running` is the registry's own word — `session.is_running()` — and it is the
+ * field beside the `metadata.cwd` the sentence below names, so one object read once
+ * cannot name a directory belonging to a session the same read says is gone. What it
+ * is not is current: `refreshThreadInfo` is the only thing that writes `info`, and the
+ * only poll of it lives in `ThreadPanel`, following the *selected* Thread while the
+ * Agents surface is mounted. Start a second Thread and the first becomes a background
+ * Thread nothing asks about again; start one from a trigger and it is never selected at
+ * all. Its `running: true` then stands frozen for the rest of the session, which is how
+ * this line came to be raised about Threads that had finished and could not be
+ * withdrawn about the one it named.
+ *
+ * `deckGroup(t.state)` is the half that stays current. `thread://state` is a window-wide
+ * listener, so every Thread's state is updated whatever surface is on screen and
+ * whichever Thread is selected — and it is the same partition the Deck's headings and
+ * the top bar's count read, so a rail line about a working Thread and a Deck showing
+ * none cannot both be on screen.
+ *
+ * Requiring both is what makes each ending observable. A Thread that finishes in the
+ * background leaves the working group; a Thread that is ended leaves the registry, and
+ * `refreshThreadInfo` writes `info: null` for it. Neither alone catches the other.
+ *
+ * What is still not caught, said rather than left to be found: a session that dies
+ * without its runtime announcing a state and without anything reading the registry
+ * again stays in this set. The line then rests on the last thing the window actually
+ * observed, which is the honest position to be wrong from — but it is a claim that can
+ * outlive its subject, and nothing here can tell that it has.
+ *
+ * The limit, said rather than left to be found. A session that holds no process between
+ * turns — Codex's resting state — is not counted, so a root that moves while one is idle
+ * puts nothing on the rail. That case has a better guard than a notice: the composer
+ * states the directory the next turn will write in *before* Send, where it can still be
+ * read and changed. The rail line is for the turn already in flight, which nobody gets
+ * to check.
+ */
+function runningThreads(state: WorkspaceState): ThreadView[] {
+  return Object.values(state.threads).filter(
+    (t) => t.info?.running === true && deckGroup(t.state) === "working",
+  );
+}
+
+/**
+ * What the rail says about a root that moved under a running Thread, or null for nothing
+ * to say.
+ *
+ * Two absolute directories in one line, because the point is the split between them: the
+ * running Thread goes on writing where it started, and the root that just moved decides
+ * where the *next* one starts. Naming only the new root — which is all this said when it
+ * lived in `followFocusedPane` — leaves the reader to work out that their agent is not in
+ * it, which is the same guess the spec's incident was made of.
+ *
+ * The directory comes from the runtime's own answer, which is the field the Thread header
+ * reads and for the same reason: Tervin asked for a directory and the runtime reports the
+ * one every path it writes is relative to. Named only when every running Thread reports
+ * the same one — three directories in a rail line is a line nobody finishes, and naming
+ * the first of three is a claim about the other two that nothing here has.
+ */
+function rootMovedNotice(root: string, running: ThreadView[]): string | null {
+  if (running.length === 0) return null;
+  const one = running.length === 1;
+  const first = running[0]?.info?.metadata?.cwd ?? null;
+  const where = first && running.every((t) => t.info?.metadata?.cwd === first) ? first : null;
+  const kept = where
+    ? `${one ? "a Thread" : "Threads"} already running in ${where} ${one ? "keeps" : "keep"} that directory`
+    : `${one ? "a Thread already running keeps the directory it" : "Threads already running keep the directories they"} started in`;
+  return `The project root is now ${root}; ${kept}, and the move applies to the next Thread started.`;
 }
 
 export function describeError(error: unknown): string {
