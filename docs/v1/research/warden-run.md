@@ -6,8 +6,9 @@ unusually good subject: its suites are green, and its recent defect history is w
 so Warden's judgement can be scored against ground truth rather than against a feeling.
 
 Two dates. **2026-08-21** is Warden 0.4.1 `2736c2b`, the release named *"Fail Closed"*.
-**2026-08-22** is `96f3009`, after [PR #79](https://github.com/QuintinBotes/warden/pull/79)
-merged 26 fixes found by this exercise. Every number below was measured by running the real
+**2026-08-22** is `edb7c90`, after [PR #79](https://github.com/QuintinBotes/warden/pull/79)
+merged 26 fixes found by this exercise and [PR #80](https://github.com/QuintinBotes/warden/pull/80)
+merged the one that running the merged CLI then surfaced. Every number below was measured by running the real
 binary; nothing is inferred, and the two rows that could not be re-tested locally say so.
 
 ## The command, unchanged across every run
@@ -73,9 +74,9 @@ that made the gate unable to gate.
 `warden analyze` on an unresolvable ref printed **27 lines**: Warden's own diagnosed
 sentence, then the same event again as an uncaught Node rejection with a full stack. In a
 CI log the sentence is the part that scrolls away. Fixed in
-[PR #80](https://github.com/QuintinBotes/warden/pull/80) — 27 lines to 9, exit code
-unchanged, `WARDEN_DEBUG=1` still keeps the stack, and an error Warden did *not* diagnose
-still keeps its own.
+[PR #80](https://github.com/QuintinBotes/warden/pull/80), merged 2026-08-22 — 27 lines to
+8 on merged `main` (`edb7c90`), exit code unchanged, `WARDEN_DEBUG=1` still keeps the
+stack, and an error Warden did *not* diagnose still keeps its own.
 
 ## Stated rather than implied
 
