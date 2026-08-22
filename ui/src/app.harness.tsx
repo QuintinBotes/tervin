@@ -202,6 +202,11 @@ export function resetWorkspace(): void {
     completionMenu: null,
     referenceOpen: false,
     profileMenuOpen: false,
+    // Startup's own flag, and it is reset here for the same reason as everything above:
+    // a test that mounted `App` and let it finish bootstrapping would otherwise leave the
+    // next one — which sets store state by hand and never mounts — free to write a
+    // session it never opened.
+    bootstrapped: false,
     gitStatus: null,
     environment: undefined,
     listColumnWidth: 320,

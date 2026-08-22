@@ -1204,6 +1204,10 @@ describe("session restore", () => {
 
     useWorkspace.setState({
       appearance: { ...DEFAULT_APPEARANCE, restoreSession: false },
+      // A window that has finished starting, which is what this test is about. See
+      // `a_window_that_has_not_finished_starting_does_not_write_over_the_saved_session`
+      // for the state where the flag is false and why nothing may be written in it.
+      bootstrapped: true,
     });
     await useWorkspace.getState().saveSession(() => "output");
 
@@ -1229,6 +1233,9 @@ describe("session restore", () => {
     const pane = { ...stubPane(), restoreKey: "pane_from_the_last_run" };
     useWorkspace.setState({
       appearance: DEFAULT_APPEARANCE,
+      // The restore has happened — that is the premise of the whole scenario — so
+      // startup is over and this window may save.
+      bootstrapped: true,
       panes: { [pane.id]: pane },
       tabs: [
         {
@@ -1247,6 +1254,63 @@ describe("session restore", () => {
     expect(retained).toHaveLength(1);
     expect(retained[0]).toContain(pane.id);
     expect(retained[0]).toContain("pane_from_the_last_run");
+  });
+
+  it("a_window_that_has_not_finished_starting_does_not_write_over_the_saved_session", async () => {
+    // The race that lost a real session, as the two calls it comes down to.
+    //
+    // `App` debounces the session save 1200ms behind a change to the layout, and the
+    // layout "changes" the moment the store initialises. Startup, meanwhile, loads the
+    // appearance and waits on seven IPC refreshes before it reaches `restoreSession` — a
+    // chain that on a debug build takes longer than the debounce. So the timer fired
+    // against an empty store, `buildSnapshot` described a window with no tabs in it, and
+    // that went to disk over the session the restore was two lines away from reading.
+    // The restore then found nothing, `ensureFirstPane` opened one pane in the project
+    // root, and the window said nothing was wrong because from where it stood nothing
+    // was: the panes had been deleted by a save.
+    //
+    // Driven through the store rather than through a mounted `App` with fake timers,
+    // because the claim is about `saveSession` and not about the debounce: the same
+    // refusal has to hold for the `pagehide` flush, which has no timer at all.
+    const written: string[] = [];
+    vi.spyOn(api, "workspaceSave").mockImplementation(async (_id, _name, json) => {
+      written.push(json);
+    });
+    vi.spyOn(api, "scrollbackRetain").mockResolvedValue(0);
+
+    // Spelled out rather than inherited: this file's tests share one store, and the
+    // state under test is the one a window is in before startup has finished.
+    useWorkspace.setState({
+      appearance: DEFAULT_APPEARANCE,
+      tabs: [],
+      panes: {},
+      bootstrapped: false,
+    });
+    await useWorkspace.getState().saveSession(() => null);
+    expect(written).toEqual([]);
+
+    // And once startup has decided, the same call writes — otherwise this would pass on
+    // a store that had simply stopped saving.
+    const pane = stubPane();
+    useWorkspace.setState({
+      panes: { [pane.id]: pane },
+      tabs: [
+        {
+          id: "t1",
+          title: "Shell",
+          titlePinned: false,
+          root: { type: "leaf", id: "n1", paneId: pane.id },
+          activePaneId: pane.id,
+          zoomedPaneId: null,
+        },
+      ],
+      activeTabId: "t1",
+    });
+    useWorkspace.getState().markBootstrapped();
+    await useWorkspace.getState().saveSession(() => null);
+
+    expect(written).toHaveLength(1);
+    expect(JSON.parse(written[0]!).panes.map((p: { id: string }) => p.id)).toEqual([pane.id]);
   });
 
   it("does not restore over a workspace that already has tabs", async () => {

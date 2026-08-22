@@ -461,6 +461,13 @@ export default function App() {
       }));
       if (!restored) s.ensureFirstPane(makePane());
 
+      // The window now holds what it is going to hold, so it may start saving. Before
+      // this line the store's `tabs` describe a window that has not opened yet, and the
+      // debounced save below is perfectly capable of firing on them — it did, and it
+      // wrote an empty session over the one this restore was about to read. See
+      // `saveSession`.
+      s.markBootstrapped();
+
       // Last, and after the pane, which is the whole of what makes the flow skippable.
       // Escape at any step has to land in a working terminal, and the cheapest way to
       // guarantee that is for the terminal to already be there — the overlay is then

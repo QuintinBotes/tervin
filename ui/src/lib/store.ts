@@ -2511,6 +2511,20 @@ interface WorkspaceActions {
    */
   saveSession: (serialisePane: (paneId: string) => string | null) => Promise<void>;
   /**
+   * Whether startup has got as far as deciding what panes this window holds.
+   *
+   * False from the moment the module loads until `restoreSession` has answered and, if it
+   * declined, `ensureFirstPane` has run. While it is false the store's `tabs` describe a
+   * window that has not opened yet rather than a workspace anybody arranged, and
+   * `saveSession` refuses to write — see there for what that cost.
+   *
+   * Not a ref in `App`, and not derived from `tabs.length`: a window with no tabs is a
+   * state a person can reach by closing the last one, and it has to be saveable.
+   */
+  bootstrapped: boolean;
+  /** Startup has decided the panes. Idempotent; nothing sets it back. */
+  markBootstrapped: () => void;
+  /**
    * Reopen the last session, returning false when there was nothing to reopen.
    *
    * `freshPane` supplies a pane for each saved one; the caller owns pane construction
@@ -3975,6 +3989,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   completionMenu: null,
   referenceOpen: false,
   profileMenuOpen: false,
+  bootstrapped: false,
 
   tabs: [],
   panes: {},
@@ -4326,6 +4341,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   setCompletionMenu: (completionMenu) => set({ completionMenu }),
   setReference: (referenceOpen) => set({ referenceOpen }),
   setProfileMenu: (profileMenuOpen) => set({ profileMenuOpen }),
+
+  markBootstrapped: () => set({ bootstrapped: true }),
   setHandoff: (pendingHandoff) => set({ pendingHandoff }),
 
   // Both fields at once. See the declaration for why a briefing cannot stay with the
@@ -4336,6 +4353,24 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
 
   saveSession: async (serialisePane) => {
     const state = get();
+    // Nothing is written until startup has said what this window holds, and this is the
+    // only guard that covers both writers: the debounced effect in `App.tsx` and the
+    // `pagehide` flush beside it.
+    //
+    // The bug it closes. `App`'s startup chain loads the appearance, waits on seven IPC
+    // refreshes, and only then restores the session; the save is debounced 1200ms behind
+    // a change to the layout, and the layout changes when the store initialises. On a
+    // debug build the chain is slower than the debounce, so the timer fired while `tabs`
+    // was still empty, `buildSnapshot` described an empty window, and that was written
+    // over `last-session` — which `restoreSession`, a moment later, then read and
+    // correctly found nothing in. The window opened one fresh pane in the project root
+    // and said nothing, because from its point of view there was nothing to say. The
+    // user's panes were gone, and a save is what deleted them.
+    //
+    // Refusing an *empty* snapshot would have been the smaller change and the wrong one:
+    // closing the last tab is a state `closeTab` calls "the empty state, not a broken
+    // one", and a window left that way has to come back that way.
+    if (!state.bootstrapped) return;
     if (!state.appearance.restoreSession) {
       // Switched off: forget what was already saved rather than leaving a stale layout
       // and old terminal output on disk indefinitely.

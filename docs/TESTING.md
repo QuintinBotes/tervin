@@ -984,19 +984,20 @@ jsdom, which is a smaller claim and is scoped above. Whether these run in CI is 
 question with a job attached to it — see **In CI, and what nobody has watched yet**
 below.
 
-**`pnpm e2e` is red today, and it is worth knowing which three.** Observed on three
-consecutive full runs on macOS 26.6.1, and reproduced with `appearance.e2e.ts` and
-`visual.e2e.ts` both removed from the run, so none of the three is the visual lane's:
-
-| Scenario | What it reports |
-| --- | --- |
-| `failure-modes.e2e.ts` · *names the binary an agent profile points at* | expects `not found on PATH`; the app says ``Added. `/nonexistent/…` is not an executable file.`` — a wording drift between the assertion and the product, and nobody has yet decided which of the two is right |
-| `failure-modes.e2e.ts` · *says a pane's shell has exited when it is killed from outside* | `the new pane never took the keyboard` — the ⌘T focus race `tests/e2e/pane.ts` documents beside `openScratchPane` and works around there |
-| `persistence.e2e.ts` · *brings the panes back where they were* | the restored pane's scrollback does not contain the line the scenario wrote before the restart |
-
-They are written down rather than fixed here because each needs a decision about the
+**`pnpm e2e` was red, three of them were written down here rather than fixed, and all
+three have now been decided.** They were left because each needed a decision about the
 *product* rather than about the test, and a scenario changed to match whatever the app
-currently says is how a red suite becomes a green one that proves less.
+currently says is how a red suite becomes a green one that proves less. The decisions:
+
+| Scenario | What it reported, and what it turned out to be |
+| --- | --- |
+| `failure-modes.e2e.ts` · *names the binary an agent profile points at* | Expected `not found on PATH`; the app says ``Added. `/nonexistent/…` is not an executable file.`` **The app is right and the test was stale.** The path is explicit, so nothing was searched and a sentence about PATH would state an absence Tervin never established — 2011b33's fix, and `settings.addacp.dom.test.tsx` already forbade the old wording. |
+| `failure-modes.e2e.ts` · *says a pane's shell has exited when it is killed from outside* | `the new pane never took the keyboard`. **The product is right.** No pane takes the keyboard while `overlayOpen()` is true, and the scenario before this one opens Settings and the palette. It uses `openScratchPane`, which `tests/e2e/pane.ts` documents for exactly this. |
+| `persistence.e2e.ts` · *brings the panes back where they were* | **A real bug, and it deleted the user's session.** The debounced save fired 1200ms after mount, before startup had reached `restoreSession`, and wrote an empty layout over `last-session`; the restore then found nothing and opened one fresh pane. `saveSession` now refuses to write until startup has said what the window holds. |
+
+The lesson is in the third row rather than in the count. Two of these were the suite
+lagging the product and one was the product losing data, and from the outside all three
+looked the same: a red scenario nobody had had time for.
 
 **A fourth took out the whole visual lane and is now fixed; the record is kept because
 what it taught about this harness is not obvious.** Observed on 2026-08-17 on macOS
