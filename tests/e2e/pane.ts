@@ -115,6 +115,17 @@ export async function paneIds(): Promise<string[]> {
  * By name and not "the last one": the line this pane runs would otherwise be typed into
  * whichever pane the click happened to find, and a `printf` in the pane the *next* spec
  * asserts about is how `appearance.e2e.ts` broke `persistence.e2e.ts` the first time round.
+ *
+ * **The id is not a convenience, and a caller that drops it gets the old pane.** `typeInPane`
+ * resolves `.xterm.focus .xterm-helper-textarea`, which is the *first* terminal in the
+ * document carrying xterm's focus class — and this window reaches states where two carry it
+ * at once. That is the same fact `newPane` above trips over from the other side: its wait for
+ * exactly one focused terminal is what times out in a spec that has opened an overlay. So a
+ * scratch pane is written to through `runInNamedPane` or `typeInNamedPane`, never through
+ * `runInPane`. What the mistake cost, on 2026-08-22: `failure-modes.e2e.ts` opened a scratch
+ * pane, asked the *previous* pane for its shell pid, `kill -9`d that, and then closed the
+ * scratch one — leaving the whole run a single pane with a dead shell, and four later specs
+ * red with "no Block was recorded".
  */
 export async function openScratchPane(): Promise<string> {
   const before = await paneIds();
@@ -142,6 +153,16 @@ export async function openScratchPane(): Promise<string> {
 /** Type into a named pane, whether or not it is the one holding the keyboard. */
 export async function typeInNamedPane(paneId: string, text: string): Promise<void> {
   await $(`[data-pane="${paneId}"] .xterm-helper-textarea`).addValue(text);
+}
+
+/**
+ * Run a command in a named pane and send it, whether or not that pane holds the keyboard.
+ *
+ * `runInPane` for a spec with one pane; this for a spec that opened its own. See
+ * `openScratchPane` for what addressing the wrong one costs.
+ */
+export async function runInNamedPane(paneId: string, command: string): Promise<void> {
+  await typeInNamedPane(paneId, `${command}\n`);
 }
 
 /** Wait until a pane has the keyboard, and answer with its input target. */

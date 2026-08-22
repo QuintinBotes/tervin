@@ -67,7 +67,7 @@
  */
 import { Key } from "webdriverio";
 import { compare } from "./image";
-import { openScratchPane, paneIds, runInPane } from "./pane";
+import { openScratchPane, paneIds, runInNamedPane } from "./pane";
 import {
   BASELINE_CSS_HEIGHT,
   BASELINE_CSS_WIDTH,
@@ -229,7 +229,7 @@ describe("A frame a baseline could be taken from", () => {
     // in its own file mentions. A scenario's mess is its own to clear whether it passed
     // or not.
     try {
-      await runInPane(`printf '\\033]52;c;${CLIPBOARD_PAYLOAD}\\007'`);
+      await runInNamedPane(scratch, `printf '\\033]52;c;${CLIPBOARD_PAYLOAD}\\007'`);
       await $('[data-testid="clipboard-request"]').waitForDisplayed({
         timeout: 30_000,
         timeoutMsg: "an OSC 52 clipboard write never raised a question in the notice rail",

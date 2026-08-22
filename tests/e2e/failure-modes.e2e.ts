@@ -25,7 +25,7 @@ import {
   openScratchPane,
   openTerminalSurface,
   paneIds,
-  runInPane,
+  runInNamedPane,
   waitForBlock,
 } from "./pane";
 
@@ -102,7 +102,7 @@ describe("Something that is not there", () => {
     // is expanded by the shell that is about to be killed, so the number cannot name
     // some other zsh belonging to the developer.
     const command = `echo shell-pid=$$`;
-    await runInPane(command);
+    await runInNamedPane(scratch, command);
     const block = await waitForBlock(command);
     const reported = /shell-pid=(\d+)/.exec(await blockOutput(block.id));
     expect(reported).not.toBeNull();
