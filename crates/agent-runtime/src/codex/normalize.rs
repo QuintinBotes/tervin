@@ -46,21 +46,34 @@ const MAX_TEXT: usize = 16 * 1024;
 /// State carried across lines, since an event alone does not say what turn it belongs to.
 pub struct CodexNormalizer {
     agent: AgentIdentity,
+    /// Tervin's Thread, stamped on every event this produces.
+    ///
+    /// Named apart from `codex_session` below on purpose. The two were both called
+    /// "thread id" once, one Codex's and one Tervin's, and what that cost was every
+    /// Codex event in a real profile recorded against no Thread at all while the field
+    /// that *was* set made the file read as though they were.
+    tervin_thread: tervin_core::ThreadId,
     cwd: String,
     project: Option<String>,
-    /// The thread id Codex reported, which is also its resume handle.
-    thread_id: Option<String>,
+    /// The id Codex reported for its own session, which is also its resume handle.
+    codex_session: Option<String>,
     /// Lines that were not JSON, or were JSON of a shape this build cannot use.
     unrecognised: usize,
 }
 
 impl CodexNormalizer {
-    pub fn new(agent: AgentIdentity, cwd: impl Into<String>, project: Option<String>) -> Self {
+    pub fn new(
+        agent: AgentIdentity,
+        tervin_thread: tervin_core::ThreadId,
+        cwd: impl Into<String>,
+        project: Option<String>,
+    ) -> Self {
         Self {
             agent,
+            tervin_thread,
             cwd: cwd.into(),
             project,
-            thread_id: None,
+            codex_session: None,
             unrecognised: 0,
         }
     }
@@ -68,7 +81,7 @@ impl CodexNormalizer {
     /// Codex's own session id, once it has reported one. This is what `codex exec resume`
     /// takes, so it doubles as the resume handle.
     pub fn session_id(&self) -> Option<&str> {
-        self.thread_id.as_deref()
+        self.codex_session.as_deref()
     }
 
     pub fn unrecognised(&self) -> usize {
@@ -76,7 +89,11 @@ impl CodexNormalizer {
     }
 
     fn event(&self, summary: impl Into<String>, payload: EventPayload) -> TervinEvent {
-        let mut event = TervinEvent::new(self.agent.clone(), summary, payload);
+        // Stamped here as well as at the session's send, which is not redundant: this
+        // type is public, and a second consumer of it would otherwise reproduce the
+        // orphaning with nothing failing.
+        let mut event = TervinEvent::new(self.agent.clone(), summary, payload)
+            .with_thread(self.tervin_thread.clone());
         event.project = self.project.clone();
         event.cwd = Some(self.cwd.clone());
         event
@@ -103,7 +120,7 @@ impl CodexNormalizer {
 
         match parsed {
             Envelope::ThreadStarted { thread_id } => {
-                self.thread_id = Some(thread_id.clone());
+                self.codex_session = Some(thread_id.clone());
                 vec![self.event(
                     "Session started · codex".to_string(),
                     EventPayload::ThreadStarted {
@@ -679,9 +696,50 @@ mod tests {
     fn normalizer() -> CodexNormalizer {
         CodexNormalizer::new(
             AgentIdentity::new("codex", "Codex", Tier::Structured),
+            tervin_core::ThreadId::new(),
             "/proj",
             Some("proj".to_string()),
         )
+    }
+
+    #[test]
+    fn every_event_the_normalizer_builds_names_the_thread_it_belongs_to() {
+        // This type is public, so the session's own stamp does not cover it: a second
+        // consumer would otherwise rebuild the orphaning with nothing failing. The two
+        // ids here are the trap the original bug fell into — `codex_session` is Codex's
+        // and is *also* set, which is what made the events look attributed.
+        let tervin_thread = tervin_core::ThreadId::new();
+        let mut n = CodexNormalizer::new(
+            AgentIdentity::new("codex", "Codex", Tier::Structured),
+            tervin_thread.clone(),
+            "/proj",
+            Some("proj".to_string()),
+        );
+
+        let mut produced = Vec::new();
+        for line in [
+            REAL_THREAD_STARTED,
+            REAL_TURN_STARTED,
+            REAL_ITEM_ERROR,
+            REAL_TURN_FAILED,
+        ] {
+            produced.extend(n.line(line));
+        }
+        assert!(
+            produced.len() >= 3,
+            "expected events to check, got {}",
+            produced.len()
+        );
+        for event in &produced {
+            assert_eq!(
+                event.thread_id.as_ref(),
+                Some(&tervin_thread),
+                "{} was built against no Thread",
+                event.payload.kind()
+            );
+        }
+        // And Codex's own id is the other one, still learned and still not confused.
+        assert_eq!(n.session_id(), Some("019fc392-d9b6-7731-abd6-7e6d5804184d"));
     }
 
     fn kinds(events: &[TervinEvent]) -> Vec<&'static str> {

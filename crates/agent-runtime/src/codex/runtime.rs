@@ -219,6 +219,7 @@ async fn start(config: LaunchConfig, resume: Option<String>) -> Result<LaunchedS
 
     let session = Arc::new(CodexSession {
         binary,
+        tervin_thread: config.thread_id.clone(),
         cwd: config.cwd.clone(),
         model: config.model.clone(),
         extra_args: config.extra_args.clone(),
@@ -227,6 +228,7 @@ async fn start(config: LaunchConfig, resume: Option<String>) -> Result<LaunchedS
         state: Mutex::new(Shared {
             normalizer: CodexNormalizer::new(
                 CodexRuntime::identity_for(None),
+                config.thread_id.clone(),
                 config.cwd.clone(),
                 // What the launcher named, falling back to the directory. Derived from
                 // the directory alone, a Thread placed in a worktree of its own recorded
@@ -265,6 +267,13 @@ struct Shared {
 
 struct CodexSession {
     binary: String,
+    /// Tervin's Thread, which is not Codex's.
+    ///
+    /// `Shared::thread_id` beside this is Codex's own session id, learned from its
+    /// output and used to resume. This one comes from the launch and is what every
+    /// event has to be stamped with: an event that does not carry it belongs to no
+    /// Thread, so nothing can group it, reopen it, or find it again after a restart.
+    tervin_thread: tervin_core::ThreadId,
     cwd: String,
     model: Option<String>,
     extra_args: Vec<String>,
@@ -303,6 +312,17 @@ fn turn_args(resume: Option<&str>, model: Option<&str>, prompt: &str) -> Vec<Str
 }
 
 impl CodexSession {
+    /// Send one event, stamped with the Thread it belongs to.
+    ///
+    /// Every emit goes through here rather than touching `events` directly. The adapter
+    /// had two send sites and neither stamped, so all 37 Codex events in a real profile
+    /// were recorded against no Thread at all while every Claude event carried one.
+    fn emit(&self, event: TervinEvent) -> bool {
+        self.events
+            .send(event.with_thread(self.tervin_thread.clone()))
+            .is_ok()
+    }
+
     /// Run one turn to completion, streaming its events.
     async fn run_turn(self: Arc<Self>, prompt: String, resume: Option<String>) -> Result<()> {
         let mut command = Command::new(&self.binary);
@@ -357,7 +377,7 @@ impl CodexSession {
                         events
                     };
                     for event in events {
-                        if session.events.send(event).is_err() {
+                        if !session.emit(event) {
                             // Nobody is listening any more; the Thread is gone.
                             return;
                         }
@@ -445,7 +465,7 @@ impl CodexSession {
                             state: ThreadState::Failed,
                         },
                     );
-                    let _ = session.events.send(event);
+                    session.emit(event);
                 }
             });
         }
@@ -815,6 +835,110 @@ mod tests {
         // The honesty rule downwards: with no stderr there is no reason to quote, and
         // inventing one would be worse than the bare code.
         assert_eq!(crate::runtime::reason_from_stderr(&[]), None);
+    }
+
+    /// A stand-in `codex` that writes the given lines and exits with the given code.
+    ///
+    /// Real subprocess, real pipe, real JSON in the shape Codex writes. The claim under
+    /// test is the adapter's own plumbing, so the agent is the part worth standing in for.
+    fn fake_codex(dir: &std::path::Path, lines: &[&str], exit: i32) -> String {
+        let path = dir.join("codex");
+        let mut body = String::from("#!/bin/sh\n");
+        for line in lines {
+            body.push_str(&format!("printf '%s\\n' {}\n", shell_quote(line)));
+        }
+        body.push_str(&format!("exit {exit}\n"));
+        std::fs::write(&path, body).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        path.display().to_string()
+    }
+
+    fn shell_quote(s: &str) -> String {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+
+    /// Drain a launched session to the end of its stream.
+    ///
+    /// The handle is dropped first on purpose: the sender lives inside the session, so
+    /// holding it means `recv` can never answer `None` and every such test would sit out
+    /// its whole timeout waiting for an end that cannot arrive.
+    async fn drain_to_end(launched: LaunchedSession) -> Vec<TervinEvent> {
+        let LaunchedSession {
+            session,
+            mut events,
+        } = launched;
+        drop(session);
+        let mut seen = Vec::new();
+        // Bounded anyway, so a stand-in that hangs fails the test rather than the run.
+        while let Ok(Some(event)) =
+            tokio::time::timeout(std::time::Duration::from_secs(10), events.recv()).await
+        {
+            seen.push(event);
+        }
+        seen
+    }
+
+    async fn run_fake(lines: &[&str], exit: i32) -> (tervin_core::ThreadId, Vec<TervinEvent>) {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = fake_codex(dir.path(), lines, exit);
+        let thread_id = tervin_core::ThreadId::new();
+        let runtime = CodexRuntime::new();
+        let mut config = LaunchConfig::new(thread_id.clone(), dir.path().display().to_string());
+        config.binary = Some(binary);
+        config.prompt = Some("hello".to_string());
+        let launched = runtime.launch(config).await.expect("should launch");
+        (thread_id.clone(), drain_to_end(launched).await)
+    }
+
+    const CODEX_TURN: &[&str] = &[
+        r#"{"type":"thread.started","thread_id":"019fc392-d9b6-7731-abd6-7e6d5804184d"}"#,
+        r#"{"type":"turn.started"}"#,
+        r#"{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Hi."}}"#,
+        r#"{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":1,"reasoning_output_tokens":0}}"#,
+    ];
+
+    #[tokio::test]
+    async fn every_event_a_codex_turn_emits_carries_the_thread_it_belongs_to() {
+        // The defect this pins down, measured in a real profile: all 37 Codex events in
+        // the store had no thread id, while all 2188 Claude ones had theirs. An event
+        // belonging to no Thread cannot be grouped, reopened, or found again -- and the
+        // adapter had two send sites, neither of which stamped.
+        let (thread_id, seen) = run_fake(CODEX_TURN, 0).await;
+        assert!(
+            seen.len() >= 3,
+            "expected events to check, got {}",
+            seen.len()
+        );
+        for event in &seen {
+            assert_eq!(
+                event.thread_id.as_ref(),
+                Some(&thread_id),
+                "{} was recorded against no Thread",
+                event.kind()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_event_a_dying_turn_emits_carries_its_thread_too() {
+        // The second send site, and the one the first test cannot reach: the reaper only
+        // speaks on a non-zero exit. `codex exited 2` is exactly the event the `-C` bug
+        // produced, so leaving its stamp unproven would leave the failure path -- the one
+        // a user actually meets -- as the unattributable one.
+        let (thread_id, seen) = run_fake(&["hello from stderr is not this"], 2).await;
+        let failure = seen
+            .iter()
+            .find(|e| e.summary.contains("codex exited 2"))
+            .expect("a non-zero exit should be reported");
+        assert_eq!(
+            failure.thread_id.as_ref(),
+            Some(&thread_id),
+            "the failure event was recorded against no Thread"
+        );
     }
 
     #[test]
