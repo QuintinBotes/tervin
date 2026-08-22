@@ -254,6 +254,15 @@ def main():
                 "authMethods": [],
             }})
         elif method == "session/new":
+            if scenario == "ineligible-account":
+                # Gemini's shape exactly: the real reason goes to stderr, and the
+                # protocol reply carries a bare vendor code that explains nothing.
+                sys.stderr.write("Error authenticating: IneligibleTierError: "
+                                 "This client is no longer supported.\n")
+                sys.stderr.flush()
+                send({"jsonrpc": "2.0", "id": mid,
+                      "error": {"code": -32000, "message": "session/new failed"}})
+                continue
             available = [
                 {"id": "default", "name": "Default"},
                 {"id": "careful", "name": "Careful"},
@@ -1191,5 +1200,44 @@ async fn shutting_down_ends_the_agent_and_everything_it_started() {
         stopped.is_ok(),
         "the agent process outlived shutdown — closing stdin alone is not enough, \
          because the descriptor has to actually be dropped"
+    );
+}
+
+#[tokio::test]
+async fn a_thread_refused_by_the_account_says_so_rather_than_showing_a_vendor_code() {
+    // The report this comes from: Gemini installed, a Thread started, and all Tervin
+    // showed was `protocol error: session/new failed (code -32000)`. The agent had
+    // already written the actual reason to stderr — the account's tier is no longer
+    // eligible — and Tervin was holding it as a diagnostic. A number nobody can look
+    // up makes an upstream account problem read as a Tervin failure.
+    let Some(python) = python() else {
+        // A contributor without python3 should not see a red suite.
+        return;
+    };
+    let fixture = Fixture::new();
+
+    let runtime = AcpRuntime::custom(
+        "test-acp",
+        "Test ACP agent",
+        python,
+        vec![
+            fixture.script.display().to_string(),
+            "ineligible-account".to_string(),
+        ],
+    );
+    let config = LaunchConfig::new(ThreadId::new(), fixture.root().display().to_string())
+        .with_prompt("do the thing");
+
+    let launched = tokio::time::timeout(TIMEOUT, runtime.launch(config))
+        .await
+        .expect("launch timed out");
+
+    let message = match launched {
+        Err(error) => error.to_string(),
+        Ok(_) => panic!("an agent that refuses session/new cannot produce a session"),
+    };
+    assert!(
+        message.contains("IneligibleTierError") || message.contains("no longer supported"),
+        "the reason the agent printed should reach the user: {message}"
     );
 }

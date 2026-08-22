@@ -867,7 +867,26 @@ impl Conn {
 
         match rx.await {
             Ok(Ok(value)) => Ok(value),
-            Ok(Err(message)) => Err(RuntimeError::Protocol(format!("{method}: {message}"))),
+            Ok(Err(message)) => {
+                // A JSON-RPC error carries a code and rarely a cause. The agent has
+                // usually already written the real one to stderr — Gemini answers
+                // `session/new` with -32000 after printing that the account's tier is
+                // no longer eligible — and Tervin is holding it. Showing the code alone
+                // makes an upstream account problem look like a Tervin failure.
+                let said: Vec<String> = self
+                    .shared
+                    .diagnostics
+                    .lock()
+                    .iter()
+                    .map(|d| d.message.clone())
+                    .collect();
+                match crate::runtime::reason_from_stderr(&said) {
+                    Some(reason) if !message.contains(&reason) => Err(RuntimeError::Protocol(
+                        format!("{method}: {message} — the agent said: {reason}"),
+                    )),
+                    _ => Err(RuntimeError::Protocol(format!("{method}: {message}"))),
+                }
+            }
             // The waiter map is cleared when the stream ends.
             Err(_) => Err(RuntimeError::SessionEnded),
         }

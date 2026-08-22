@@ -471,6 +471,32 @@ pub struct LaunchOptions {
 /// The receiver is the `event_stream()` of the specified interface. It is handed
 /// out once, at launch, because a Thread has exactly one consumer — the store,
 /// which fans out to the UI.
+/// The one line of stderr worth putting in front of the user when a turn dies.
+///
+/// Codex writes tracing to stderr as well as errors, so neither the first line nor the
+/// last is reliably the reason: a clap rejection puts `error:` first and four lines of
+/// usage after it, while a session that logged for a minute before failing puts it last.
+/// The last line that announces itself as an error is the one that is right in both.
+pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
+    // Long enough for Codex's own error lines, short enough not to flood a timeline row.
+    const MAX_REASON: usize = 200;
+
+    let line = lines
+        .iter()
+        .rev()
+        .find(|line| {
+            let lowered = line.to_ascii_lowercase();
+            lowered.starts_with("error") || lowered.starts_with("fatal")
+        })
+        .or_else(|| lines.last())?;
+
+    let mut reason = line.trim().to_string();
+    if reason.chars().count() > MAX_REASON {
+        reason = reason.chars().take(MAX_REASON).collect::<String>() + "…";
+    }
+    (!reason.is_empty()).then_some(reason)
+}
+
 pub struct LaunchedSession {
     pub session: Box<dyn AgentSession>,
     pub events: mpsc::UnboundedReceiver<TervinEvent>,

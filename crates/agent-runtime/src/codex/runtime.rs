@@ -275,6 +275,33 @@ struct CodexSession {
     child: tokio::sync::Mutex<Option<Child>>,
 }
 
+/// The arguments for one turn, after the binary and any user-supplied extra args.
+///
+/// Split out from the spawn so the exact argv is assertable. The shape a follow-up turn
+/// takes is the part that is easy to get wrong: `resume` is a subcommand of `exec`, and
+/// it accepts a strict subset of `exec`'s options.
+fn turn_args(resume: Option<&str>, model: Option<&str>, prompt: &str) -> Vec<String> {
+    let mut args = vec!["exec".to_string()];
+
+    // Resume before the flags, because `resume` is a subcommand of `exec`.
+    if let Some(id) = resume {
+        args.push("resume".to_string());
+        args.push(id.to_string());
+    }
+
+    args.push("--json".to_string());
+    // Tervin opens panes in directories that are not always repositories.
+    args.push("--skip-git-repo-check".to_string());
+
+    if let Some(model) = model {
+        args.push("--model".to_string());
+        args.push(model.to_string());
+    }
+
+    args.push(prompt.to_string());
+    args
+}
+
 impl CodexSession {
     /// Run one turn to completion, streaming its events.
     async fn run_turn(self: Arc<Self>, prompt: String, resume: Option<String>) -> Result<()> {
@@ -282,27 +309,18 @@ impl CodexSession {
         for arg in &self.extra_args {
             command.arg(arg);
         }
-        command.arg("exec");
-
-        // Resume before the flags, because `resume` is a subcommand of `exec`.
-        if let Some(id) = resume.clone() {
-            command.arg("resume").arg(id);
+        for arg in turn_args(resume.as_deref(), self.model.as_deref(), &prompt) {
+            command.arg(arg);
         }
-
-        command
-            .arg("--json")
-            // Tervin opens panes in directories that are not always repositories.
-            .arg("--skip-git-repo-check")
-            .arg("-C")
-            .arg(&self.cwd);
-
-        if let Some(model) = &self.model {
-            command.arg("--model").arg(model);
-        }
-        command.arg(prompt);
 
         crate::runtime::apply_env(&mut command, &self.env);
         command
+            // The working directory is set on the process rather than passed as `-C`,
+            // because `-C` is an option on `exec` and not on `exec resume`: passing it
+            // to a follow-up turn is a clap parse error, and the turn exits 2 having run
+            // nothing. Every other adapter here sets `current_dir` for the same reason
+            // it is right — it is the one mechanism both subcommands honour.
+            .current_dir(&self.cwd)
             // Closed deliberately: with a prompt argument and a piped stdin, `codex exec`
             // waits on stdin and appends it to the prompt.
             .stdin(Stdio::null())
@@ -350,10 +368,13 @@ impl CodexSession {
 
         // stderr: logs, never the protocol. Kept as diagnostics so a failure has an
         // explanation, and deliberately not parsed — a tracing line is not an event.
-        if let Some(stderr) = stderr {
+        let stderr_pump = stderr.map(|stderr| {
             let session = self.clone();
+            // The lines are returned as well as recorded, so the reaper can say why a
+            // turn died instead of reporting a bare exit code it cannot explain.
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stderr).lines();
+                let mut seen: Vec<String> = Vec::new();
                 while let Ok(Some(line)) = lines.next_line().await {
                     let line = line.trim().to_string();
                     if line.is_empty() {
@@ -365,12 +386,18 @@ impl CodexSession {
                     }
                     state.diagnostics.push(RuntimeDiagnostic {
                         severity: tervin_core::events::Severity::Info,
-                        message: line,
+                        message: line.clone(),
                         at: tervin_core::now(),
                     });
+                    drop(state);
+                    if seen.len() >= MAX_DIAGNOSTICS {
+                        seen.remove(0);
+                    }
+                    seen.push(line);
                 }
-            });
-        }
+                seen
+            })
+        });
 
         // Reap it, so a Thread whose turn died reports that rather than sitting idle.
         {
@@ -385,6 +412,14 @@ impl CodexSession {
                 };
                 *session.child.lock().await = None;
 
+                // Drained before the exit is reported, not concurrently with it: stderr
+                // reaches EOF when the process goes, so awaiting the pump is what makes
+                // the reason available at the moment there is a failure to explain.
+                let said = match stderr_pump {
+                    Some(handle) => handle.await.unwrap_or_default(),
+                    None => Vec::new(),
+                };
+
                 let code = status.and_then(|s| s.code());
                 let mut state = session.state.lock();
                 state.running = false;
@@ -396,9 +431,15 @@ impl CodexSession {
                 if code.unwrap_or(0) != 0 {
                     let event = TervinEvent::new(
                         CodexRuntime::identity_for(None),
-                        match code {
-                            Some(code) => format!("codex exited {code}"),
-                            None => "codex was terminated".to_string(),
+                        {
+                            let exit = match code {
+                                Some(code) => format!("codex exited {code}"),
+                                None => "codex was terminated".to_string(),
+                            };
+                            match crate::runtime::reason_from_stderr(&said) {
+                                Some(reason) => format!("{exit}: {reason}"),
+                                None => exit,
+                            }
                         },
                         EventPayload::ThreadState {
                             state: ThreadState::Failed,
@@ -646,6 +687,212 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    /// Every event a turn emits, read until the turn says it is over.
+    ///
+    /// Bounded rather than untimed: a hung CLI must fail the test rather than the run.
+    /// Two minutes is many times what a one-word answer costs and still finite.
+    async fn drain_one_turn(launched: &mut LaunchedSession) -> Vec<String> {
+        const BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
+        let deadline = tokio::time::Instant::now() + BUDGET;
+        let mut seen = Vec::new();
+        loop {
+            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if left.is_zero() {
+                seen.push("timed out waiting for the turn to end".to_string());
+                break;
+            }
+            match tokio::time::timeout(left, launched.events.recv()).await {
+                Ok(Some(event)) => {
+                    let done = matches!(
+                        event.payload,
+                        EventPayload::ThreadState {
+                            state: ThreadState::Completed | ThreadState::Failed
+                        }
+                    );
+                    seen.push(format!("{} · {}", event.kind(), event.summary));
+                    if done {
+                        break;
+                    }
+                }
+                // The sender is gone, or the budget ran out mid-wait.
+                Ok(None) | Err(_) => break,
+            }
+        }
+        seen
+    }
+
+    /// The gate against the real Codex CLI, over two turns.
+    ///
+    /// Everything else here proves a piece: that the argv omits `-C`, that the installed
+    /// parser accepts it, that a failure quotes its reason. This proves the thing the
+    /// user actually hit — that a Codex Thread survives its *second* prompt. The first
+    /// turn always worked; it was the resume that exited 2 having run nothing.
+    ///
+    /// Costs tokens and needs a signed-in account, so it runs only when asked:
+    /// `TERVIN_LIVE_CODEX=1 cargo test -p agent-runtime -- --nocapture
+    /// a_real_codex_thread_survives_its_second_prompt`.
+    #[tokio::test]
+    async fn a_real_codex_thread_survives_its_second_prompt() {
+        if std::env::var("TERVIN_LIVE_CODEX").is_err() {
+            return;
+        }
+        // A contributor without Codex installed should not see a red suite.
+        if tervin_core::binaries::which(DEFAULT_BINARY).is_none() {
+            return;
+        }
+
+        let project = tempfile::tempdir().unwrap();
+        let runtime = CodexRuntime::new();
+        let mut config = LaunchConfig::new(
+            tervin_core::ThreadId::new(),
+            project.path().display().to_string(),
+        );
+        config.prompt = Some("Reply with the single word: one".to_string());
+        let mut launched = runtime.launch(config).await.expect("should launch");
+
+        let first = drain_one_turn(&mut launched).await;
+        assert!(
+            !first.iter().any(|line| line.contains("codex exited")),
+            "the first turn should not have failed: {first:#?}"
+        );
+        let resumed_from = launched.session.session_metadata().resume_id;
+        assert!(
+            resumed_from.is_some(),
+            "a completed turn should leave an id to resume from: {first:#?}"
+        );
+
+        // The second prompt is the whole point: this is the one that used to exit 2.
+        launched
+            .session
+            .send_input("Reply with the single word: two".to_string(), Vec::new())
+            .await
+            .expect("a session between turns should take the next prompt");
+        let second = drain_one_turn(&mut launched).await;
+
+        assert!(
+            !second.iter().any(|line| line.contains("codex exited")),
+            "the second turn died, which is the bug this fix is for: {second:#?}"
+        );
+        assert!(
+            second.iter().any(|line| line.contains("two")),
+            "the second turn should have answered: {second:#?}"
+        );
+    }
+
+    #[test]
+    fn a_clap_rejection_is_quoted_rather_than_the_usage_text_that_follows_it() {
+        // The shape of what Codex prints when it refuses an argument: the reason first,
+        // then a tip, then usage. Reporting the last line tells the user to try --help.
+        let said = vec![
+            "error: unexpected argument '-C' found".to_string(),
+            "tip: to pass '-C' as a value, use '-- -C'".to_string(),
+            "Usage: codex exec resume [OPTIONS] [SESSION_ID] [PROMPT]".to_string(),
+            "For more information, try '--help'.".to_string(),
+        ];
+        assert_eq!(
+            crate::runtime::reason_from_stderr(&said).as_deref(),
+            Some("error: unexpected argument '-C' found")
+        );
+    }
+
+    #[test]
+    fn a_failure_after_a_minute_of_logging_quotes_the_error_and_not_the_first_log_line() {
+        let said = vec![
+            "2026-08-22T13:00:00Z INFO starting".to_string(),
+            "2026-08-22T13:00:01Z INFO connected".to_string(),
+            "Error: thread/resume failed: no rollout found (code -32600)".to_string(),
+        ];
+        assert_eq!(
+            crate::runtime::reason_from_stderr(&said).as_deref(),
+            Some("Error: thread/resume failed: no rollout found (code -32600)")
+        );
+    }
+
+    #[test]
+    fn a_turn_that_died_saying_nothing_reports_the_exit_code_alone() {
+        // The honesty rule downwards: with no stderr there is no reason to quote, and
+        // inventing one would be worse than the bare code.
+        assert_eq!(crate::runtime::reason_from_stderr(&[]), None);
+    }
+
+    #[test]
+    fn a_follow_up_turn_does_not_carry_the_one_flag_resume_refuses() {
+        // The bug this pins down: `-C` is an option on `codex exec` and not on
+        // `codex exec resume`. Tervin passed it on both, so the first turn of a Codex
+        // thread answered and every turn after it exited 2 on a clap parse error,
+        // having run nothing. The Thread went `failed` with no output to explain it.
+        let follow_up = turn_args(Some("01a0299a-bab9-7ac0-9977-665af72b03a2"), None, "hi");
+        assert!(
+            !follow_up.iter().any(|a| a == "-C" || a == "--cd"),
+            "a resume turn must not ask Codex for a flag it rejects: {follow_up:?}"
+        );
+        // The cwd still has to reach Codex, and `current_dir` is where it comes from now.
+        assert_eq!(
+            follow_up,
+            vec![
+                "exec",
+                "resume",
+                "01a0299a-bab9-7ac0-9977-665af72b03a2",
+                "--json",
+                "--skip-git-repo-check",
+                "hi"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_first_turn_resumes_nothing_and_still_asks_for_json() {
+        let first = turn_args(None, Some("gpt-5"), "hi");
+        assert!(!first.iter().any(|a| a == "resume"));
+        assert_eq!(
+            first,
+            vec![
+                "exec",
+                "--json",
+                "--skip-git-repo-check",
+                "--model",
+                "gpt-5",
+                "hi"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_real_codex_parser_accepts_the_argv_a_follow_up_turn_sends() {
+        // Asserting the argv against a hand-written expectation only proves Tervin is
+        // self-consistent; which options `exec resume` takes is a fact about the
+        // installed Codex. So ask the real binary. Resuming an id that cannot exist is
+        // rejected in well under a second and reaches no network: getting as far as the
+        // lookup is itself the proof that the parser was satisfied.
+        let Some(binary) = tervin_core::binaries::which(DEFAULT_BINARY) else {
+            // A contributor without Codex installed should not see a red suite.
+            return;
+        };
+
+        let args = turn_args(
+            Some("00000000-0000-4000-8000-000000000000"),
+            None,
+            "say nothing",
+        );
+        let output = tokio::process::Command::new(&binary)
+            .args(&args)
+            .current_dir(std::env::temp_dir())
+            .stdin(Stdio::null())
+            .output()
+            .await
+            .expect("codex should spawn");
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !stderr.contains("unexpected argument"),
+            "the installed Codex rejected an argument Tervin sends: {stderr}"
+        );
+        assert!(
+            stderr.contains("no rollout found") || stderr.contains("thread/resume"),
+            "expected the session lookup to be what failed, got: {stderr}"
+        );
     }
 
     #[tokio::test]
