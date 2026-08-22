@@ -56,7 +56,7 @@ history rather than status — `ORDER.json` and `HANDOFF.md` say what has run si
 **Read [`../HANDOFF.md`](../HANDOFF.md) before this section**, because it is the document
 that is kept current and this one is not. The roadmap's tail is
 the gap-closing programme written from `research/competitive-review.md` §3 —
-`specs/30-reach.md`, `specs/31-power-terminal.md`, `specs/32-automation.md`, `specs/35-zellij.md`, then the closing `specs/33-docs-sweep.md` and `specs/34-security-review.md` — which
+`specs/30-reach.md`, `specs/31-power-terminal.md`, `specs/36-project-root.md`, `specs/37-agent-surface-truth.md`, `specs/38-feels-native.md` and `specs/39-say-what-it-does.md` — written 2026-08-22 from the owner's first real session with the built app — after `specs/32-automation.md`, `specs/35-zellij.md` and the closing `specs/33-docs-sweep.md` and `specs/34-security-review.md` — which
 followed `specs/28-thread-truth.md` and `specs/29-explorer-and-notifications.md`, the
 two the owner's first real session produced. None of the tail came from the original
 plan, which is why their numbers sit past everything else in

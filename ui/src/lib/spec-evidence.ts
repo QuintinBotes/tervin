@@ -80,6 +80,15 @@ export const NOT_YET_RUN: readonly string[] = [
   // tree can anchor a re-audit of code that already shipped — which is why the rule that
   // reads this list also asks that no anchor exists.
   "34-security-review.md",
+  // Written 2026-08-22 from the owner's first session with the built application.
+  // Unlike the entry above these four DO carry anchors, and the anchors are
+  // predictions: each names a file that does not exist yet, so the second assertion
+  // below stays quiet until the code lands and then reddens on the commit that lands
+  // it. That is the whole mechanism — a placeholder that expires by itself.
+  "36-project-root.md",
+  "37-agent-surface-truth.md",
+  "38-feels-native.md",
+  "39-say-what-it-does.md",
 ];
 
 /** The file that means a specification's code is in the tree, and what arrived with it. */
@@ -165,6 +174,39 @@ export const SPEC_EVIDENCE: Record<string, SpecProof | string> = {
   "34-security-review.md":
     "a re-audit, the same shape as the earlier sweep: what it changes is anchored by the " +
     "thing it changed.",
+  // The four below are predictions, which is the point: each names the file that will
+  // exist when the code lands, so the commit that builds it is the commit that reddens
+  // the "not built" answer above. Written 2026-08-22 from the owner's first session with
+  // the built application.
+  "36-project-root.md": {
+    proof: "ui/src/lib/project-root.ts",
+    holds: /export function projectRoot/,
+    built:
+      "one answer to which project the window is in, read by the tag, the explorer, the " +
+      "status bar and a Thread's launch directory alike",
+  },
+  "37-agent-surface-truth.md": {
+    proof: "ui/src/lib/severity.ts",
+    holds: /refus/i,
+    built:
+      "a refusal that does not look like a usage update, a reasoning control that either " +
+      "works or says why it cannot, a control that states its reason when pressed, and a " +
+      "Thread that survives a restart or says it did not",
+  },
+  "38-feels-native.md": {
+    proof: "ui/src/lib/drag.ts",
+    holds: /setPointerCapture/,
+    built:
+      "a divider that tracks the pointer, a resizable explorer column, and a tree that " +
+      "reads as a tree rather than a table of records",
+  },
+  "39-say-what-it-does.md": {
+    proof: "docs/HANDOFF-FORMAT.md",
+    built:
+      "a handoff a person can read, an empty Plan surface that looks empty, controls that " +
+      "say what they do rather than naming an invariant, and a Tasks surface that says " +
+      "which repository brought its rows",
+  },
   "35-zellij.md": {
     proof: "crates/session-manager/src/zellij.rs",
     holds: /pub fn args_for\(/,

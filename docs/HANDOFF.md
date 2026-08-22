@@ -48,6 +48,17 @@ the rest. `docs/v1/specs/35-zellij.md` was written last and runs *before* the tw
 are left rather than after them — its number is an identifier, not a position, which
 is the same trap `22-token-baseline.md` sets at the other end of the file.
 
+Written last, on 2026-08-22, and running before all of them:
+`docs/v1/specs/36-project-root.md`, `docs/v1/specs/37-agent-surface-truth.md`,
+`docs/v1/specs/38-feels-native.md` and `docs/v1/specs/39-say-what-it-does.md` — sixteen
+findings from the first session in which a person actually used the built application,
+against a suite that was green throughout. The one that decides their order: four
+surfaces disagreed about which project the window was in, and the surface that decides
+where an agent writes was the wrong one, so a Thread edited the real repository while
+its owner believed they were pointed at a scratch one. The rest are controls that
+cannot act, resizing that does not track the pointer, and words that assume the reader
+wrote the code.
+
 `docs/v1/` stays in the repository whether an entry has run or not: a specification is
 the argument for the code that came out of it, and the arguments are what a reader
 needs when deciding whether a constraint is still worth keeping.

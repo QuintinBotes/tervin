@@ -173,5 +173,25 @@
     "n": 34,
     "file": "34-security-review.md",
     "name": "security-review"
+  },
+  {
+    "n": 36,
+    "file": "36-project-root.md",
+    "name": "project-root"
+  },
+  {
+    "n": 37,
+    "file": "37-agent-surface-truth.md",
+    "name": "agent-surface-truth"
+  },
+  {
+    "n": 38,
+    "file": "38-feels-native.md",
+    "name": "feels-native"
+  },
+  {
+    "n": 39,
+    "file": "39-say-what-it-does.md",
+    "name": "say-what-it-does"
   }
 ]

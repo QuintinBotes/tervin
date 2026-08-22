@@ -253,6 +253,14 @@ const SPECS_IN_THE_README: Record<string, RegExp | RegExp[] | string | Described
   // has verbs, and the thing worth saying about this one is that a line arriving from
   // outside is judged and attributed before it runs. The composer's route and the
   // loopback sshd are the same specification's other halves, in their own places.
+  "36-project-root.md":
+    "written 2026-08-22 and not built. A README line would describe behaviour nobody can use yet; the reader is owed nothing until code lands.",
+  "37-agent-surface-truth.md":
+    "written 2026-08-22 and not built. A README line would describe behaviour nobody can use yet; the reader is owed nothing until code lands.",
+  "38-feels-native.md":
+    "written 2026-08-22 and not built. A README line would describe behaviour nobody can use yet; the reader is owed nothing until code lands.",
+  "39-say-what-it-does.md":
+    "written 2026-08-22 and not built. A README line would describe behaviour nobody can use yet; the reader is owed nothing until code lands.",
   "32-automation.md": [
     /\*\*`tervin ctl` is a socket beside the daemon's, and it is off until you turn it on\.\*\*/,
     /The gate is what this surface is for, rather than an apology for it/,
