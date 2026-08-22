@@ -52,7 +52,18 @@ describe("Something that is not there", () => {
     // a reasonable thing to have. Saying nothing about it would not be.
     const added = await registerAcpAgent(AGENT_NAME, MISSING_BINARY);
     expect(added).toContain(MISSING_BINARY);
-    expect(added).toContain("not found on PATH");
+    // *Not* "not found on PATH", and the difference is the honesty rule rather than
+    // wording. `MISSING_BINARY` is an explicit path, so nothing was searched: PATH was
+    // never consulted and a sentence about it would state a fact Tervin did not
+    // establish. `Located::NotInstalled` answers "`{binary}` is not an executable file."
+    // for a name containing a slash (crates/tervin-core/src/binaries.rs), and the panel
+    // prints discovery's own note rather than a flat claim of its own
+    // (`AddAcpAgent`, ui/src/components/SettingsPanel.tsx). That changed in 2011b33,
+    // which fixed a released Tervin calling a user's install missing; this line was
+    // written before it (1f19ccd) and had been asking for the sentence the fix removed.
+    // `ui/src/components/settings.addacp.dom.test.tsx` asserts the *absence* of "not
+    // found on PATH" here, so the two suites were requiring opposite things.
+    expect(added).toContain("is not an executable file");
 
     await openAgentsSurface();
     await selectAgentProfile(AGENT_NAME);
