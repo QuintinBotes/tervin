@@ -107,7 +107,7 @@ describe("Something that is not there", () => {
     // against the same database. Sharing the literal made that lookup return this
     // Block — whose shell this scenario then `kill -9`s — and the reattach claim became
     // "a shell somebody else killed is not running", which is true and about nothing.
-    const command = `echo ${RUN} shell-pid=$$`;
+    const command = `echo ${RUN}-shell-pid=$$`;
     await runInNamedPane(scratch, command);
     const block = await waitForBlock(command);
     const reported = /shell-pid=(\d+)/.exec(await blockOutput(block.id));

@@ -252,10 +252,14 @@ describe("A pane in a daemon", () => {
 
     // The shell's own pid, from the shell. `$$` is the only source for it that is not
     // this test guessing at a process tree.
-    // `MARKER` in the text for the reason `failure-modes.e2e.ts` now carries its own:
-    // one profile's database holds every spec's Blocks, and a `waitForBlock` on a
-    // command two specs both run answers with whichever ran first.
-    const shellCommand = `echo ${MARKER} shell-pid=$$`;
+    // The run in the text for the reason `failure-modes.e2e.ts` now carries its own: one
+    // profile's database holds every spec's Blocks, and a `waitForBlock` on a command
+    // two specs both run answers with whichever ran first.
+    //
+    // `RUN` and not `MARKER`, which is the same trap one level in: `blocksMatching` is a
+    // substring query, so a command containing `echo ${MARKER}` would be a second answer
+    // to the lookup below that expects exactly one.
+    const shellCommand = `echo ${RUN}-shell-pid=$$`;
     await runInPane(shellCommand);
     const shellBlock = await waitForBlock(shellCommand);
     const shellOutput = await ipc<string>("block_output", { blockId: shellBlock.id });
