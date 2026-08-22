@@ -331,24 +331,54 @@ async function closeOverlay(): Promise<void> {
 }
 
 /**
+ * What the surface switcher currently says it is showing, in either arrangement.
+ *
+ * A top-level function because `browser.execute` serialises it, and one round trip
+ * because the two arrangements are one question: **below `NARROW` the nav is a single
+ * `surface-collapsed` button and there is no `aria-current` anywhere in it.** That branch
+ * arrived in d0896d8 with Debug and Tasks — seven labels do not fit the 720px
+ * `tauri.conf.json` permits — and it is deliberate, documented at `App.tsx`'s `<nav>` and
+ * measured by `ui/src/design/columns.test.ts`. The collapsed button's own label is the
+ * active surface's name, which is the half of the nav that survives the collapse.
+ *
+ * `null` is "the nav says nothing yet", which is a wait rather than an answer.
+ */
+function probeForTheSurfaceOnScreen(): string | null {
+  const nav = document.querySelector('nav[aria-label="Surfaces"]');
+  const showing =
+    nav?.querySelector('[data-testid="surface-collapsed"]') ??
+    nav?.querySelector('button[aria-current="page"]');
+  return (showing?.textContent ?? "").replace(/\s+/g, " ").trim() || null;
+}
+
+/**
  * Move to one surface and wait until the switcher says it is the one on screen.
  *
- * Waited for through `aria-current`, which is the attribute the nav actually carries and
- * the one a screen reader announces, rather than through a testid the nav does not have.
- * The wait matters more than it looks: the next thing done here is open an overlay over
- * this surface, and a card photographed while the surface behind it was still swapping
- * is a picture of a moment rather than of a state.
+ * Read out of the nav rather than assumed from the chord, and the wait matters more than
+ * it looks: the next thing done here is open an overlay over this surface, and a card
+ * photographed while the surface behind it was still swapping is a picture of a moment
+ * rather than of a state.
+ *
+ * This is called at both stored widths and at the two either side of `NARROW`, so it has
+ * to read both arrangements of the nav — see `probeForTheSurfaceOnScreen`. Watching only
+ * `aria-current` cost three scenarios in one run: ⌘2 and ⌘4 had both worked, the surface
+ * had changed, and the only thing that could not see it was this helper.
  */
 async function goToSurface(surface: { label: string; chord: readonly string[] }): Promise<void> {
   await browser.keys([...surface.chord]);
   await browser.waitUntil(
     async () => {
-      const current = await $('nav[aria-label="Surfaces"] button[aria-current="page"]').getText();
+      const showing = await browser.execute(probeForTheSurfaceOnScreen);
       // `startsWith` rather than equality: a surface's nav item carries a badge count
       // beside its label, and Review has one whenever the fixture's tree is dirty.
-      return current.startsWith(surface.label);
+      return showing !== null && showing.startsWith(surface.label);
     },
-    { timeout: 20_000, timeoutMsg: `the surface switcher never reached ${surface.label}` },
+    {
+      timeout: 20_000,
+      timeoutMsg:
+        `the surface switcher never reached ${surface.label} — neither the wide nav's ` +
+        `aria-current item nor the collapsed button below NARROW named it`,
+    },
   );
   await settle();
 }
