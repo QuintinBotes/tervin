@@ -22,9 +22,9 @@ import { waitForWorkspace } from "./ipc";
 import { Key } from "webdriverio";
 import {
   blockOutput,
-  newPane,
+  openScratchPane,
   openTerminalSurface,
-  paneCount,
+  paneIds,
   runInPane,
   waitForBlock,
 } from "./pane";
@@ -87,8 +87,16 @@ describe("Something that is not there", () => {
   it("says a pane's shell has exited when it is killed from outside", async () => {
     await openTerminalSurface();
     // In a pane of its own: this one ends up dead, and closing it is the last step.
-    await newPane();
-    const panes = await paneCount();
+    //
+    // `openScratchPane` rather than `newPane`, which is the difference `tests/e2e/pane.ts`
+    // documents between the two. `newPane` presses ⌘T and waits for the new pane to take
+    // the keyboard by itself, which is right for a spec that has touched nothing. This
+    // one has: the scenario above opens Settings and the command palette, and no pane
+    // will take the keyboard while `overlayOpen()` is true — that is the single guard
+    // that keeps Return in an approval sheet from running a command. Waiting for a focus
+    // that an overlay is entitled to withhold is waiting for the wrong thing, so the pane
+    // is asked for the keyboard by name and by click, which is what a person does anyway.
+    const scratch = await openScratchPane();
 
     // The shell's own answer for its process id, rather than a guess from `ps`: `$$`
     // is expanded by the shell that is about to be killed, so the number cannot name
@@ -112,9 +120,10 @@ describe("Something that is not there", () => {
     expect(await exited.getText()).toContain("Process exited");
 
     // The pane stays until it is closed, which is what the line says to do — a pane
-    // that vanished would take its output with it.
+    // that vanished would take its output with it. By id rather than by count, so this
+    // waits on *this* scenario's pane going rather than on the total dropping by one.
     await browser.keys([Key.Command, "w"]);
-    await browser.waitUntil(async () => (await paneCount()) === panes - 1, {
+    await browser.waitUntil(async () => !(await paneIds()).includes(scratch), {
       timeout: 20_000,
       timeoutMsg: "⌘W did not close the pane whose shell had exited",
     });
