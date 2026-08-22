@@ -578,6 +578,27 @@ impl EventPayload {
         }
     }
 
+    /// The Thread state this payload announces, or `None` if it announces none.
+    ///
+    /// Three payloads say a Thread changed state and only one of them is named for it.
+    /// A consumer that matches on `ThreadState` alone therefore never learns that a
+    /// Thread finished: `ThreadCompleted` and `ThreadFailed` carry the result, and the
+    /// adapters push those rather than a second state event. The host bridge did exactly
+    /// that, so a Thread that had finished cleanly went on reading as working — an
+    /// interface claiming a state it had been told was over.
+    ///
+    /// One derivation rather than one per reader, for the reason the surface list is one
+    /// list: two that can disagree eventually do. `lastThreadState` in the UI is the
+    /// other reader, and `the_two_readings_of_a_finished_thread_agree` holds them level.
+    pub fn announces_state(&self) -> Option<ThreadState> {
+        match self {
+            Self::ThreadState { state } => Some(*state),
+            Self::ThreadCompleted { .. } => Some(ThreadState::Completed),
+            Self::ThreadFailed { .. } => Some(ThreadState::Failed),
+            _ => None,
+        }
+    }
+
     /// Whether this event should pull a user's attention. Used to keep the Deck
     /// and notifications quiet: state churn and reasoning are not notable.
     ///
@@ -603,6 +624,44 @@ impl EventPayload {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_finished_thread_announces_that_it_finished() {
+        // The defect: a reader matching only on the variant named for state learns
+        // every working state and never the terminal one, because the payload that
+        // says a Thread finished is the one carrying its result.
+        let completed = EventPayload::ThreadCompleted {
+            result: None,
+            duration_ms: Some(1),
+            cost: None,
+        };
+        assert_eq!(completed.announces_state(), Some(ThreadState::Completed));
+        assert!(
+            completed.announces_state().is_some_and(|s| s.is_terminal()),
+            "a completed Thread must not go on reading as working"
+        );
+    }
+
+    #[test]
+    fn a_failed_thread_announces_that_it_failed() {
+        let failed = EventPayload::ThreadFailed {
+            reason: "no".to_string(),
+            recoverable: Some(false),
+        };
+        assert_eq!(failed.announces_state(), Some(ThreadState::Failed));
+    }
+
+    #[test]
+    fn an_event_about_something_other_than_state_announces_none() {
+        // The guard in the other direction: widening this to anything that merely
+        // accompanies a state change would make the Deck follow tool traffic.
+        let message = EventPayload::AgentMessage {
+            text: "hello".to_string(),
+            is_reasoning: false,
+            parent_tool_use_id: None,
+        };
+        assert_eq!(message.announces_state(), None);
+    }
 
     #[test]
     fn the_reasoning_meter_travels_under_its_own_name_and_carries_no_text() {

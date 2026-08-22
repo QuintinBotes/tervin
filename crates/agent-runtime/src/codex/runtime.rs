@@ -924,6 +924,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_turn_that_finished_does_not_leave_the_thread_reading_as_working() {
+        // What the owner saw: a Thread that had answered and stopped went on showing the
+        // working dot, and the Deck went on filing it under working. Codex announces a
+        // state exactly once -- `Understanding`, which groups as working -- and the event
+        // that says the turn is over is `ThreadCompleted`, which a reader matching only
+        // on the variant named for state never sees.
+        //
+        // Asserted on the events themselves rather than on the host bridge, because this
+        // is where the claim has to hold: whatever reads them must be able to learn that
+        // the turn ended.
+        let (_thread, seen) = run_fake(CODEX_TURN, 0).await;
+
+        let announced: Vec<_> = seen
+            .iter()
+            .filter_map(|e| e.payload.announces_state())
+            .collect();
+        assert!(
+            !announced.is_empty(),
+            "a turn should announce some state: {:?}",
+            seen.iter().map(|e| e.kind()).collect::<Vec<_>>()
+        );
+        let last = announced.last().copied().expect("just checked");
+        assert!(
+            last.is_terminal(),
+            "the last state a finished turn announced was {last:?}, so the Thread reads \
+             as still working"
+        );
+    }
+
+    #[tokio::test]
     async fn the_event_a_dying_turn_emits_carries_its_thread_too() {
         // The second send site, and the one the first test cannot reach: the reaper only
         // speaks on a non-zero exit. `codex exited 2` is exactly the event the `-C` bug

@@ -4105,7 +4105,13 @@ pub async fn thread_start(
                     crate::agent_blocks::apply(&store, &app, update);
                 }
 
-                if let tervin_core::EventPayload::ThreadState { state } = &event.payload {
+                // `announces_state` rather than a match on `ThreadState`: the payload
+                // that says a Thread finished is `ThreadCompleted`, and matching only on
+                // the variant named for state meant the last thing this channel ever
+                // heard was the working state before it. The Deck then showed a finished
+                // agent as still running, and no completion ever reached a notification.
+                if let Some(state) = event.payload.announces_state() {
+                    let state = &state;
                     let _ = app.emit(
                         "thread://state",
                         serde_json::json!({
