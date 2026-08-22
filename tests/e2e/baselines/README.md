@@ -30,21 +30,22 @@ width is still asked for on every run and the answer read back and printed with 
 display, so the day a machine refuses the size it says so instead of filing a frame under
 a width nobody got.
 
-## The 720 pictures are pictures of a defect
+## The 720 pictures were pictures of a defect, and are not any more
 
-`top-bar@720.png`, under both chromes, shows the nav's `History` label drawn **underneath**
-the agent profile button. That is real, it is in the product, and it is not fixed here.
+`top-bar@720.png`, under both chromes, used to show the nav's `History` label drawn
+**underneath** the agent profile button. That was real and it was in the product.
 `ui/src/app.density.dom.test.tsx` says in its own header why nothing caught it — "jsdom
 lays nothing out. It cannot tell you that two boxes overlap" — and
-`ui/src/design/columns.test.ts` measures the bar's rigid content and concludes it fits,
-which it does once no agent profile is registered.
+`ui/src/design/columns.test.ts` measures the bar's rigid content and concluded it fits,
+which it did until an agent profile was registered.
 
-Committing a picture of it is not approving it. `the_top_bar_fits_at_1440_and_still_draws_a
-_control_over_another_at_720` in `visual.e2e.ts` asserts the overlap in the direction it
-fails, which is what `columns.test.ts` does with the other 720 failure spec 20.14 found and
-left. It goes red when a new overlap appears **and** when this one is fixed — and the
-second is the point, because fixing it changes both 720 top bars and they have to move in
-the same commit.
+Committing a picture of it was not approving it: the scenario in `visual.e2e.ts` asserted
+the overlap in the direction it failed, and said that the day it was fixed both 720 top
+bars would move in the same commit. d0896d8 fixed it, for its own reasons — the surfaces
+nav collapses to one button below `NARROW`, so there is no `History` label at 720 to be
+drawn under anything — and the pictures have now caught up.
+`the_top_bar_draws_no_control_over_another_at_either_stored_width` makes the plain claim in
+its place.
 
 `tests/e2e/visual.ts` holds the reasoning for all of it: which surfaces and why so few,
 what may never appear in one (`NEVER_IN_A_BASELINE`), the comparison threshold

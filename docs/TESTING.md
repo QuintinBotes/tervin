@@ -1009,7 +1009,7 @@ before the shutter with
 ```
 
 while every scenario that only reads the DOM passed — `the_shell_collapses_at_the_width_App_declares_and_not_at_the_pixel_below_it`,
-`the_top_bar_fits_at_1440_and_still_draws_a_control_over_another_at_720` and
+`the_top_bar_draws_no_control_over_another_at_either_stored_width` and
 `asking_for_the_width_no_picture_is_stored_at_reports_what_the_window_actually_became` were
 green in the same run that failed all four picture-taking ones. So the application and the
 harness were otherwise working; what had stopped was photography.
@@ -1523,18 +1523,38 @@ the display, so the day a machine does refuse the size it says so rather than fi
 frame under a width nobody got — and `verifyAgainstBaseline` refuses any width that is not
 one of the two, before comparing *or* storing.
 
-**Two of the twelve are pictures of a defect, and that is written down rather than
-approved.** `top-bar@720` under both chromes shows the nav's `History` label drawn
-underneath the agent profile button. Nothing had caught it:
+**Two of the twelve were pictures of a defect, it was written down rather than approved,
+and it is now fixed.** `top-bar@720` under both chromes used to show the nav's `History`
+label drawn underneath the agent profile button. Nothing had caught it:
 `ui/src/app.density.dom.test.tsx` checks what zone 2 *declares* and says in its own header
 that jsdom "cannot tell you that two boxes overlap", and `ui/src/design/columns.test.ts`
-measures the bar's rigid content in the real face and concludes it fits, which it does
-until an agent profile is registered.
-`the_top_bar_fits_at_1440_and_still_draws_a_control_over_another_at_720` asserts the
-overlap in the direction it fails — the same thing `columns.test.ts` does with the other
-720 failure spec 20.14 left — so it goes red both when a new overlap appears and when this
-one is fixed. The second is the point: fixing it changes both 720 top bars, and they have
-to move in the same commit.
+measures the bar's rigid content in the real face and concluded it fits, which it did until
+an agent profile was registered. So the scenario asserted the overlap **in the direction it
+failed** — the same thing `columns.test.ts` does with the other 720 failure spec 20.14 left
+— and said that fixing it would change both 720 top bars, which would then have to move in
+the same commit.
+
+That is what happened, and not deliberately: d0896d8 collapsed the surfaces nav to a single
+button below `NARROW` because seven labels do not fit 720px, and 274.92px of labels stopped
+being drawn there. There is no `History` at that width to be drawn under anything.
+`the_top_bar_draws_no_control_over_another_at_either_stored_width` now makes the plain
+claim, and it still goes red the moment the bar overlaps itself again at either width.
+
+Both 720 top bars moved with it — and so did both 1440 ones, which is the part nobody
+predicted: the same commit added the Debug and Tasks labels, and the scenario that would
+have caught that had been failing since d0896d8 for an unrelated reason. `goToSurface` in
+`visual.e2e.ts` waited on the wide nav's `aria-current` item, which does not exist in the
+collapsed arrangement, so every scenario that changed surface at 720 timed out before it
+compared anything. A picture nothing compares is not a baseline.
+
+**The four keyboard-reference pictures moved for the same reason and it took measuring to
+say so.** All that differs in them is the scrollbar thumb: 602 pixels at 720 and 642 at
+1440, at the right edge, and shorter than the committed one. Nothing about the card
+changed — the list inside it got longer. `ui/src/lib/keymap.ts` held 45 bindings when
+these were taken and holds 49 now: `surface.debug` and `surface.tasks` from d0896d8,
+`unicode.picker` from 3b94b1c, and `explorer.toggle`. Nine per cent more rows, and a thumb
+nine per cent shorter, which is the arithmetic that turns "a picture changed" into a
+reason.
 
 **Both rules §23.7 calls non-negotiable are data with a reason per entry, and both were
 measured rather than picked.** The comparison threshold is `BASELINE_COLOUR_THRESHOLD`,

@@ -168,20 +168,32 @@ const CROSSING_COLLAPSE_LABEL = "Repository";
  * Every control in the top bar and the box it was drawn in, in CSS pixels.
  *
  * Buttons rather than "the bar's children", because buttons are the things that can be
- * pressed and they do not nest here: the identity, the five nav items, the agent profile,
+ * pressed and they do not nest here: the identity, the surfaces nav, the agent profile,
  * `Search` where it exists, and Settings. Two of those sharing a pixel is one control
  * drawn over another, which is the failure `ui/src/app.density.dom.test.tsx` says in its
  * own header it cannot see — "jsdom lays nothing out. It cannot tell you that two boxes
  * overlap".
+ *
+ * The agent profile *menu* is subtracted, and it has to be named rather than reasoned
+ * away: it is a popover, but it is rendered inside the `<header>` — the button it hangs
+ * off is positioned, so the card is a child of the bar in the document even though it is
+ * drawn over the window. Left in, its rows became two more "top bar controls" the moment
+ * it was open, and this scenario's count went from 4 to 6 with nothing about the bar
+ * having changed. A control this scenario measures is one the bar draws at every moment,
+ * not one a menu contributes while it happens to be up.
  *
  * Named by testid where there is one, because the identity's label is this run's
  * temporary profile path and a failure message is not somewhere to put one.
  */
 function probeForTopBarControls() {
   const bar = document.querySelector('[data-testid="zone-topbar"]');
+  const menu = bar?.querySelector('[data-testid="agent-profile-menu"]') ?? null;
+  const inTheBar = Array.from(bar?.querySelectorAll("button") ?? []).filter(
+    (el) => menu === null || !menu.contains(el),
+  );
   return {
     cssWidth: window.innerWidth,
-    controls: Array.from(bar?.querySelectorAll("button") ?? []).map((el) => {
+    controls: inTheBar.map((el) => {
       const box = el.getBoundingClientRect();
       const testid = el.getAttribute("data-testid");
       return {
@@ -829,21 +841,25 @@ describe("The pictures committed beside this suite", () => {
     ]);
   });
 
-  it("the_top_bar_fits_at_1440_and_still_draws_a_control_over_another_at_720", async () => {
-    // Written in the direction it fails, which is what `ui/src/design/columns.test.ts`
-    // does with the other 720 failure spec 20.14 found and did not fix. The picture is
-    // what found this one: `top-bar@720.png` shows the nav's `History` label drawn
-    // underneath the agent profile button, and no test in this repository could see it —
-    // `app.density.dom.test.tsx` asserts that nothing inside zone 2 *declares* a box
-    // wider than the window, and says in its own header that jsdom "cannot tell you that
-    // two boxes overlap"; `design/columns.test.ts` measures the bar's rigid content in
-    // the real face and concluded it fits, which it does not once an agent profile is
-    // registered.
+  it("the_top_bar_draws_no_control_over_another_at_either_stored_width", async () => {
+    // This scenario was written in the direction it failed — `top-bar@720.png` showed the
+    // nav's `History` label drawn underneath the agent profile button, spec 20.14 found it
+    // and did not fix it, and no test in this repository could see it: `app.density.dom.
+    // test.tsx` asserts only that nothing inside zone 2 *declares* a box wider than the
+    // window and says in its own header that jsdom "cannot tell you that two boxes
+    // overlap"; `design/columns.test.ts` measures the bar's rigid content in the real face
+    // and concluded it fits, which it did not once an agent profile was registered.
     //
-    // So the committed 720 pictures are pictures of a bar that overlaps itself, and this
-    // is what stops that being a silent approval. It goes red two ways: a new overlap
-    // appears, or this one is fixed — and the second is the point. Fixing it changes both
-    // 720 top bars, so the day it happens this line and those two pictures move together.
+    // It said so, and then it was fixed. d0896d8 collapsed the surfaces nav to a single
+    // button below `NARROW` — for the seven-label row's own reasons, not for this one —
+    // and 274.92px of labels stopped being drawn at 720. There is no `History` label at
+    // that width any more, so there is nothing left for the agent profile button to be
+    // drawn over. The line below and the two committed 720 pictures moved together, which
+    // is what the previous version of this comment said would happen.
+    //
+    // The claim is now the plain one, and it still goes red the moment the bar overlaps
+    // itself again at either width — including at 1440, which is where the seven labels
+    // and `Search` still are.
     const seen: string[] = [];
     for (const width of BASELINE_WIDTHS) {
       await pinWidth(width.cssWidth);
@@ -868,7 +884,7 @@ describe("The pictures committed beside this suite", () => {
     await setCssWidth(BASELINE_CSS_WIDTH, BASELINE_CSS_HEIGHT);
 
     expect(seen).toEqual([
-      `720: History and [data-testid="agent-profile-button"]`,
+      `720: no control is drawn over another`,
       `1440: no control is drawn over another`,
     ]);
   });

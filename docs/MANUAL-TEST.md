@@ -5106,9 +5106,9 @@ pictures fix is the two bands' *appearance at rest*; what each box asks is wheth
 elision, the truncation and the tooltip that stand in for the content that no longer fits
 leave the window usable. `every_baselined_surface_matches_the_picture_committed_beside_it`
 goes red when the 720 rail changes and would go equally green on a rail that had been
-wrapping since the picture was taken — which, given that
-`the_top_bar_fits_at_1440_and_still_draws_a_control_over_another_at_720` exists, is not a
-hypothetical failure mode on this page.
+wrapping since the picture was taken. That is not a hypothetical failure mode on this page:
+the 720 top bars *were* pictures of a bar overlapping itself for as long as they were
+committed, and the two 1440 ones were pictures of a nav two labels short of the product's.
 
 Do these at each of the three widths unless a box says otherwise. Drag the window rather
 than reopening it: the initial read and the `resize` listener are two mechanisms.
@@ -5120,17 +5120,18 @@ than reopening it: the initial read and the `resize` listener are two mechanisms
       and **Settings** are all still on screen and none of them is clipped at the right
       edge. Widen back past 860: the chip says the sentence again and `Search` returns.
 
-      **Half of this box has a known answer and it is a failure.** With an agent profile
-      registered, the nav's `History` label at 720 is drawn *underneath* the agent profile
-      button — visible in `tests/e2e/baselines/<chrome>/top-bar@720.png`, and asserted in
-      the direction it fails by
-      `the_top_bar_fits_at_1440_and_still_draws_a_control_over_another_at_720`. So the
-      clause about nothing being clipped is currently false, and it is recorded rather than
-      quietly fixed for the reason the file-explorer failure below is: this needs a decision
-      about what gives way in that bar, which is a change rather than a measurement. What
-      is still worth a person's eye here is the *waiting chip*, which no rendered frame has
-      checked — producing a waiting Thread would put a chip into the twelve committed
-      pictures.
+      **Half of this box had a known answer, it was a failure, and the answer has changed.**
+      With an agent profile registered, the nav's `History` label at 720 used to be drawn
+      *underneath* the agent profile button. What gives way in that bar was then decided,
+      for a different reason: d0896d8 collapses the whole surfaces nav to one button below
+      `NARROW`, because seven labels do not fit 720px at all. So the sentence above is
+      written for the wide shell — **at 720 there are no nav labels to read**, and what the
+      collapsed button says is which surface you are on. The palette is where the other six
+      are, which is the argument the collapse rests on and is worth checking here by eye.
+      `the_top_bar_draws_no_control_over_another_at_either_stored_width` holds the "nothing
+      is clipped" half against the rendered window. What is still worth a person's eye is
+      the *waiting chip*, which no rendered frame has checked — producing a waiting Thread
+      would put a chip into the twelve committed pictures.
 - [ ] **The identity's tooltip still has the whole path.** At 720 hover it: the project
       root, the branch and the changed-file count are all there. An ellipsis is only fair
       where the value is reachable.

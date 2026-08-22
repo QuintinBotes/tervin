@@ -11,5 +11,6 @@
     "y": 0,
     "width": 2880,
     "height": 88
-  }
+  },
+  "renderer": "canvas or webgl (the document cannot tell them apart)"
 }
