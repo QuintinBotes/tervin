@@ -47,7 +47,14 @@ import { Key } from "webdriverio";
 import { appPid, daemonCommand, profileHome, relaunchApp } from "./app";
 import { fixtureRepo } from "./fixture";
 import { ipc, waitForWorkspace } from "./ipc";
-import { blocksMatching, openTerminalSurface, paneCount, runInPane, waitForBlock } from "./pane";
+import {
+  blocksMatching,
+  keepOnlyOnePane,
+  openTerminalSurface,
+  paneCount,
+  runInPane,
+  waitForBlock,
+} from "./pane";
 
 /** Unique per run, so a second run against one profile cannot match the first. */
 const RUN = Date.now().toString(36);
@@ -229,13 +236,26 @@ describe("A pane in a daemon", () => {
       );
     }
 
+    // One pane, and every line below goes into it. The restored session brings back
+    // whatever the ten specs before this one left open, each in its own directory and
+    // each with its own shell — and `runInPane` writes to whichever terminal the
+    // document lists first as focused. Split across two panes, `echo shell-pid=$$` and
+    // the `sleep` below describe different processes, and this scenario's claim ("the
+    // shell and its child both outlived the window") becomes a claim about two
+    // unrelated ones. It failed exactly that way: the sleep survived and the shell that
+    // was asked about had never started it.
+    await keepOnlyOnePane();
+
     await runInPane(`cd ${REPO}`);
     await runInPane(`echo ${MARKER}`);
     session = (await waitForBlock(`echo ${MARKER}`)).pane_id;
 
     // The shell's own pid, from the shell. `$$` is the only source for it that is not
     // this test guessing at a process tree.
-    const shellCommand = "echo shell-pid=$$";
+    // `MARKER` in the text for the reason `failure-modes.e2e.ts` now carries its own:
+    // one profile's database holds every spec's Blocks, and a `waitForBlock` on a
+    // command two specs both run answers with whichever ran first.
+    const shellCommand = `echo ${MARKER} shell-pid=$$`;
     await runInPane(shellCommand);
     const shellBlock = await waitForBlock(shellCommand);
     const shellOutput = await ipc<string>("block_output", { blockId: shellBlock.id });

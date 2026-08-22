@@ -78,6 +78,15 @@ export async function paneCount(): Promise<number> {
  * Both halves are waited for. A pane exists in the document before xterm has taken
  * focus, and typing in that gap goes to the pane that was focused before — which
  * would leave a scenario about a *new* pane quietly asserting against the old one.
+ *
+ * **Nothing in this suite calls it, and that is a finding rather than an oversight.**
+ * Every spec that tried ended up here for the same reason: in a window where any
+ * overlay has been opened, ⌘T does not reliably move the keyboard, so the second wait
+ * runs out. Which of the two effects loses that race is an application question and no
+ * scenario has answered it — see `openScratchPane`, which is what every caller uses
+ * instead. This is kept because it is the only place the claim "⌘T gives the new pane
+ * the keyboard" is written as something a machine could check, and the day somebody
+ * answers that question this is the test that goes with it.
  */
 export async function newPane(): Promise<void> {
   const before = await paneCount();
@@ -91,6 +100,45 @@ export async function newPane(): Promise<void> {
     timeoutMsg: "the new pane never took the keyboard",
   });
 }
+
+/**
+ * Close panes until one is left, and answer with its id.
+ *
+ * For a spec whose claim is about *the* pane. One window is shared by every spec in a
+ * run, and what is open when a given one starts is the sum of what the ten before it
+ * left — so "the pane came back where it was" is only a claim about this scenario's pane
+ * if this scenario is the one that put it there. Arranging that is a step, not a
+ * shortcut: nothing here decides which pane survives, and the caller puts the surviving
+ * one where it wants it afterwards.
+ *
+ * ⌘W closes whichever pane is active and another becomes active, so pressing it is
+ * enough; there is no need to choose. It stops at one, because ⌘W on the last pane in a
+ * tab is a different action.
+ */
+export async function keepOnlyOnePane(): Promise<string> {
+  for (let attempt = 0; attempt < MAX_PANES_TO_CLOSE; attempt++) {
+    const open = await paneIds();
+    if (open.length <= 1) return open[0] ?? "";
+    await browser.keys([Key.Command, "w"]);
+    await browser.waitUntil(async () => (await paneIds()).length < open.length, {
+      timeout: 20_000,
+      timeoutMsg: `⌘W did not close a pane; ${open.length} are still open`,
+    });
+  }
+  throw new Error(
+    `more than ${MAX_PANES_TO_CLOSE} panes were open, which is more than any spec in this ` +
+      `suite creates — something is opening panes that nothing closes`,
+  );
+}
+
+/**
+ * How many panes one call will close before it decides something else is wrong.
+ *
+ * Twelve, which is comfortably above the most this suite has ever had open at once
+ * (four: one long-lived pane and the three a spec can add) and low enough that a
+ * runaway loop ends in a sentence rather than in a timeout.
+ */
+const MAX_PANES_TO_CLOSE = 12;
 
 /** The pane ids on screen, in document order. */
 export async function paneIds(): Promise<string[]> {

@@ -101,7 +101,13 @@ describe("Something that is not there", () => {
     // The shell's own answer for its process id, rather than a guess from `ps`: `$$`
     // is expanded by the shell that is about to be killed, so the number cannot name
     // some other zsh belonging to the developer.
-    const command = `echo shell-pid=$$`;
+    // The run is in the command text, and that is not decoration. `waitForBlock` answers
+    // with the newest Block whose command is this string *the moment one exists*, and
+    // `reattach.e2e.ts` asks its own pane the same question later in the same run
+    // against the same database. Sharing the literal made that lookup return this
+    // Block — whose shell this scenario then `kill -9`s — and the reattach claim became
+    // "a shell somebody else killed is not running", which is true and about nothing.
+    const command = `echo ${RUN} shell-pid=$$`;
     await runInNamedPane(scratch, command);
     const block = await waitForBlock(command);
     const reported = /shell-pid=(\d+)/.exec(await blockOutput(block.id));

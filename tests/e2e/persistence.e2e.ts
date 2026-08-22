@@ -61,6 +61,7 @@ import { ipc, waitForWorkspace } from "./ipc";
 import {
   blocksMatching,
   focusedPane,
+  keepOnlyOnePane,
   openTerminalSurface,
   paneCount,
   runInPane,
@@ -200,6 +201,16 @@ describe("A restart", () => {
   before(async () => {
     await waitForWorkspace();
     await openTerminalSurface();
+
+    // And from a known *pane*, which is the other half of the same sentence and was
+    // missing. Ten specs share this window and several leave a pane behind, so a restore
+    // brings back everything they left — correctly, and each pane in its own directory.
+    // `runInPane` then writes to whichever terminal the document lists first as focused,
+    // which after a restore is not the pane this hook arranged: the scenario below asked
+    // a pane that had never left the repository root where it was, and was told the
+    // truth about the wrong pane. The restore of several panes at once is not lost with
+    // it — the daemon describe further down restores two and asserts about both by name.
+    await keepOnlyOnePane();
 
     // Start from a known directory whatever the spec before this one left behind, so
     // "it came back where it was" is a claim about the restore rather than about the
