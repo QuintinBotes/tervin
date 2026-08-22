@@ -543,6 +543,13 @@ describe("The pictures committed beside this suite", () => {
     // outcome this guard exists to prevent. Two wells is the state that tells a probe
     // that resolves all matches from one that resolves the first.
     const alone = await paneCount();
+    // Said here rather than discovered three assertions later. The count below is the
+    // window's, not this scenario's: a spec that leaked a pane makes it three, the
+    // refusal names three, and the failure reads as the guard having changed its mind
+    // about how many wells it can see. It has not — somebody else left a pane open.
+    expect(`the window holds ${alone} pane(s) before this scenario splits it`).toBe(
+      "the window holds 1 pane(s) before this scenario splits it",
+    );
     await browser.keys(["Meta", "d"]);
     await browser.waitUntil(async () => (await paneCount()) === alone + 1, {
       timeout: 20_000,
@@ -577,24 +584,27 @@ describe("The pictures committed beside this suite", () => {
       await closeOverlay();
     }
 
-    expect(refusal).not.toBeNull();
-    // Both wells, by count, so this scenario fails if the guard goes back to inspecting
-    // the first match. A message naming one well while two are on screen is the state
-    // that lets the wrong crop through.
-    expect(refusal!.message).toContain('[data-testid="pane-well"] (2 of them)');
-    expect(refusal!.message).toContain("in which case photograph the card");
-    // Refused before the comparison, not after it: nothing was read from disk and no
-    // frame of a pane was written anywhere, which is the point of the guard.
-    expect(refusal!.message).not.toContain("pixels differ");
-
-    // Put the workspace back. Every spec after this one shares this window, and a second
-    // pane left open is a different arrangement for all of them.
-    await browser.keys(["Meta", "w"]);
-    await browser.waitUntil(async () => (await paneCount()) === alone, {
-      timeout: 20_000,
-      timeoutMsg: "⌘W did not close the pane this scenario opened",
-    });
-    await focusAPane();
+    try {
+      expect(refusal).not.toBeNull();
+      // Both wells, by count, so this scenario fails if the guard goes back to inspecting
+      // the first match. A message naming one well while two are on screen is the state
+      // that lets the wrong crop through.
+      expect(refusal!.message).toContain('[data-testid="pane-well"] (2 of them)');
+      expect(refusal!.message).toContain("in which case photograph the card");
+      // Refused before the comparison, not after it: nothing was read from disk and no
+      // frame of a pane was written anywhere, which is the point of the guard.
+      expect(refusal!.message).not.toContain("pixels differ");
+    } finally {
+      // Put the workspace back, and in a `finally` because the nine scenarios after this
+      // one share this window: a second pane left open is a different arrangement for all
+      // of them, and an assertion above going red is exactly when that happens.
+      await browser.keys(["Meta", "w"]);
+      await browser.waitUntil(async () => (await paneCount()) === alone, {
+        timeout: 20_000,
+        timeoutMsg: "⌘W did not close the pane this scenario opened",
+      });
+      await focusAPane();
+    }
   });
 
   it("a_loop_in_the_chrome_stops_the_shutter_and_the_terminals_own_does_not", async () => {

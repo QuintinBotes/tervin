@@ -95,6 +95,27 @@ async function pinRenderer(mode: "webgl" | "canvas" | "dom"): Promise<void> {
   }, mode);
 }
 
+/**
+ * Take the pin back off, and it has to be taken off by hand.
+ *
+ * `TERVIN_E2E_HOME` relocates everything Tervin persists and relocates none of this:
+ * WKWebView keeps a page's localStorage under the *real* home, at
+ * `~/Library/WebKit/tervin/WebsiteData/...`, so a pin written here outlives the throwaway
+ * profile, the run, and every run after it. What that cost was a permanent second row in
+ * the notice rail — "Renderer pinned to webgl in settings." — which `appearance.e2e.ts`
+ * and `visual.e2e.ts` correctly refuse to photograph a window with. `wdio.conf.ts` clears
+ * the same keys once per session for the pins already on the machine; this is the half
+ * that stops this spec writing a new one.
+ */
+async function unpinRenderer(): Promise<void> {
+  await browser.execute(() => {
+    localStorage.removeItem("tervin.renderer.force");
+    localStorage.removeItem("tervin.renderer.fellBack");
+    localStorage.removeItem("tervin.renderer.fellBackFrom");
+    localStorage.removeItem("tervin.renderer.attempt");
+  });
+}
+
 /** What the renderer records say after the measurement: the pin, and any step down. */
 async function rendererRecord(): Promise<{ pinned: string | null; fellBack: string | null }> {
   return await browser.execute(() => ({
@@ -236,10 +257,18 @@ describe("Tervin against the terminals on the same machine", () => {
         await openTerminalSurface();
       }
       // Pinned before the pane exists, because `chooseRenderer` runs when a pane
-      // mounts — and pinned again after every restart, because the pin lives in the
-      // window's localStorage and this is a new window.
+      // mounts — and pinned again after every restart, because a relaunch draws its
+      // first pane before anything here can reach the new window.
       await pinRenderer("webgl");
       await measureOneLaunch(launch);
     }
+  });
+
+  // Unconditionally, and after the measurement rather than inside it: the number above
+  // is only Tervin's if it was taken on the renderer a user gets, so the pin has to
+  // stand for the whole of the run — and then not one spec longer. See `unpinRenderer`
+  // for why leaving it is not a mess confined to this process.
+  after(async () => {
+    await unpinRenderer();
   });
 });

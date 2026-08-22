@@ -1150,6 +1150,27 @@ scenario somewhere else. Setting `TERVIN_E2E_HOME` points the profile somewhere 
 choose; it is rebuilt from scratch on every run, and a directory with contents the
 harness did not write is refused rather than emptied.
 
+**`HOME` does not isolate the window's `localStorage`, and that is not obvious.** Every
+path Tervin persists to is resolved from the platform config and data directories, which
+are rooted at `HOME` — which is what makes one environment variable enough to relocate the
+whole profile. WebKit is not Tervin. localStorage for `tauri://localhost` is WebKit's
+store, and it lives under the *real* home whatever the app was launched with:
+
+```sh
+sqlite3 "file:$HOME/Library/WebKit/tervin/WebsiteData/Default/*/*/LocalStorage/localstorage.sqlite3?immutable=1" \
+  'select key, cast(value as text) from ItemTable'
+```
+
+So anything a scenario writes there outlives the throwaway profile, the run, and every run
+after it on that machine — and a fresh `mkdtemp` profile is not a control for it.
+`renderer-comparison.e2e.ts` pins a renderer through that store so its published
+throughput figure is taken on the renderer a user actually gets; the pin it used to leave
+behind put a permanent `Renderer pinned to webgl in settings.` in the notice rail, which
+`appearance.e2e.ts` and `visual.e2e.ts` then correctly refused to photograph. That spec
+now takes its pin off in an `after`, and `wdio.conf.ts` clears the four `tervin.renderer.*`
+keys once per session for the pins already sitting on machines. A scenario that needs
+`localStorage` state should assume the same of it: **write it, then remove it by name.**
+
 **The permission gate is the one that matters.** `tests/e2e/permission-gate.e2e.ts` is
 `MANUAL-TEST.md` §8 — Tervin's central claim, the one that failed open on every call
 until recently — as something a machine runs. It registers an ACP agent by typing its

@@ -222,45 +222,53 @@ describe("A frame a baseline could be taken from", () => {
     // answers a clipboard *write* with a question, so what lands in the rail is a row
     // waiting for a person — the exact condition a baseline must never photograph,
     // because it moves everything below the top bar down by the height of the row.
-    await runInPane(`printf '\\033]52;c;${CLIPBOARD_PAYLOAD}\\007'`);
-    await $('[data-testid="clipboard-request"]').waitForDisplayed({
-      timeout: 30_000,
-      timeoutMsg: "an OSC 52 clipboard write never raised a question in the notice rail",
-    });
-
-    let refusal: Error | null = null;
+    // In a `try` whose `finally` closes the pane, and that is not tidiness: the last
+    // `capture` below is deliberately unguarded, so any failure from here on leaves this
+    // scenario before its own ⌘W. What that cost was `visual.e2e.ts` photographing a
+    // window with two wells in it and refusing — a second spec red for a reason nothing
+    // in its own file mentions. A scenario's mess is its own to clear whether it passed
+    // or not.
     try {
-      await capture(TOP_BAR);
-    } catch (e) {
-      refusal = e as Error;
+      await runInPane(`printf '\\033]52;c;${CLIPBOARD_PAYLOAD}\\007'`);
+      await $('[data-testid="clipboard-request"]').waitForDisplayed({
+        timeout: 30_000,
+        timeoutMsg: "an OSC 52 clipboard write never raised a question in the notice rail",
+      });
+
+      let refusal: Error | null = null;
+      try {
+        await capture(TOP_BAR);
+      } catch (e) {
+        refusal = e as Error;
+      }
+
+      // The message has to name what was in the rail. "Two frames differ" sends a reader
+      // looking for a rendering bug; "there is a clipboard question on screen" is the
+      // whole answer, and it is one they can act on.
+      expect(refusal).not.toBeNull();
+      expect(refusal!.message).toContain("notice rail");
+      expect(refusal!.message).toContain("asked to write 15 bytes to the clipboard");
+
+      // Denied rather than allowed: this run has no business putting anything on the
+      // developer's pasteboard, and a denial is the answer that leaves nothing behind —
+      // `answerClipboardRequest` is silent when it refuses.
+      await $('[data-testid="clipboard-deny"]').click();
+      await $('[data-testid="clipboard-request"]').waitForDisplayed({
+        reverse: true,
+        timeoutMsg: "the clipboard question stayed in the rail after Deny",
+      });
+
+      // And the same capture goes through once the rail is empty, which is what makes the
+      // refusal above a guard rather than a capture that cannot work.
+      const shot = await capture(TOP_BAR);
+      expect(shot.image.width).toBe(shot.rect.width);
+    } finally {
+      await browser.keys([Key.Command, "w"]);
+      await browser.waitUntil(async () => !(await paneIds()).includes(scratch), {
+        timeout: 20_000,
+        timeoutMsg: "⌘W did not close the pane this scenario opened",
+      });
     }
-
-    // The message has to name what was in the rail. "Two frames differ" sends a reader
-    // looking for a rendering bug; "there is a clipboard question on screen" is the
-    // whole answer, and it is one they can act on.
-    expect(refusal).not.toBeNull();
-    expect(refusal!.message).toContain("notice rail");
-    expect(refusal!.message).toContain("asked to write 15 bytes to the clipboard");
-
-    // Denied rather than allowed: this run has no business putting anything on the
-    // developer's pasteboard, and a denial is the answer that leaves nothing behind —
-    // `answerClipboardRequest` is silent when it refuses.
-    await $('[data-testid="clipboard-deny"]').click();
-    await $('[data-testid="clipboard-request"]').waitForDisplayed({
-      reverse: true,
-      timeoutMsg: "the clipboard question stayed in the rail after Deny",
-    });
-
-    // And the same capture goes through once the rail is empty, which is what makes the
-    // refusal above a guard rather than a capture that cannot work.
-    const shot = await capture(TOP_BAR);
-    expect(shot.image.width).toBe(shot.rect.width);
-
-    await browser.keys([Key.Command, "w"]);
-    await browser.waitUntil(async () => !(await paneIds()).includes(scratch), {
-      timeout: 20_000,
-      timeoutMsg: "⌘W did not close the pane this scenario opened",
-    });
   });
 });
 
