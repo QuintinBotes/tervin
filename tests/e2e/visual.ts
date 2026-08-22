@@ -184,6 +184,24 @@ export interface CaptureOptions {
    * layout, and asking them in a second round trip is asking them about another one.
    */
   readonly locate?: readonly string[];
+  /**
+   * The subset of `locate` whose regions are allowed to differ between two frames of the
+   * same window.
+   *
+   * `capture` answers only when two frames a settle apart are identical, and until this
+   * existed that comparison looked at every pixel of the crop — including the ones the
+   * ignore-list already says are not facts about the design system. The error it threw
+   * said so in its own text: "this check does not honour that list, so the first entry
+   * added there has to be taught to it as well". This is that teaching, and the first
+   * entry is what forced it. A caret blinks; no number of extra frames will make two of
+   * them agree, so the surface simply stopped being photographable on a machine where the
+   * window holds key focus.
+   *
+   * Deliberately not "everything in `locate`". `NEVER_IN_A_BASELINE` goes through the
+   * same option, and those regions are the ones a frame must not *contain* — a crop that
+   * has a pane in it is refused whether or not the pane is still.
+   */
+  readonly settlesApartFrom?: readonly { readonly selector: string; readonly pad?: number }[];
 }
 
 /**
@@ -652,9 +670,17 @@ export async function capture(selector: string, options: CaptureOptions = {}): P
       previous.image.width === shot.image.width &&
       previous.image.height === shot.image.height
     ) {
+      // Read off *this* frame rather than the one before it, for the reason
+      // `Capture.located` gives: a rect and the crop it is relative to only mean one
+      // thing together, and this shot is the one the numbers below are about.
+      const moves = (options.settlesApartFrom ?? []).flatMap((region) => {
+        const found = shot.located.find((it) => it.selector === region.selector);
+        return found === undefined ? [] : grown(found.within, region.pad ?? 0, shot);
+      });
       difference = compare(previous.image, shot.image, {
         colourThreshold: 0,
         maxDifferingFraction: 1,
+        ignore: moves,
       });
       if (difference.differing === 0) {
         if (attempt > 2) console.log(`[e2e] ${selector} settled on attempt ${attempt}`);
@@ -669,9 +695,9 @@ export async function capture(selector: string, options: CaptureOptions = {}): P
     `${selector} was still repainting after ${MAX_PAINT_ATTEMPTS} frames a settle apart: ` +
       `${difference === null ? "its crop changed size every time" : describeDifference(difference)}. ` +
       `Nothing was animating, so this is either a window that has not finished painting or a ` +
-      `region that genuinely moves. If it is the second, it belongs in IGNORED_REGIONS — and ` +
-      `note that this check does not honour that list, so the first entry added there has to ` +
-      `be taught to it as well.`,
+      `region that genuinely moves. If it is the second, it belongs in IGNORED_REGIONS, ` +
+      `which this check does honour — so what is left here is something that moves and is ` +
+      `not on that list yet.`,
   );
 }
 
@@ -711,14 +737,63 @@ async function cropOnce(selector: string, options: CaptureOptions = {}): Promise
       devicePixelRatio: probe.devicePixelRatio,
     },
     renderer: probe.renderer,
-    located: probe.located.map((found) => ({
-      selector: found.selector,
-      present: found.rects.length > 0,
-      within: found.rects
-        .map((box) => rectWithin(rect, deviceRect(box, probe.devicePixelRatio)))
-        .filter((overlap): overlap is DeviceRect => overlap !== null),
-    })),
+    located: locatedWithin(probe, rect),
   };
+}
+
+/**
+ * The probe's regions, re-based onto a crop taken out of the same reading.
+ *
+ * One function because two callers need the answer from the *same* probe: the crop
+ * itself, and the pre-flight below that refuses a forbidden region before any picture is
+ * taken. `Capture.located` says why re-basing across two readings is the mistake this
+ * shape prevents.
+ */
+function locatedWithin(probe: CaptureProbe, rect: DeviceRect): LocatedRegion[] {
+  return probe.located.map((found) => ({
+    selector: found.selector,
+    present: found.rects.length > 0,
+    within: found.rects
+      .map((box) => rectWithin(rect, deviceRect(box, probe.devicePixelRatio)))
+      .filter((overlap): overlap is DeviceRect => overlap !== null),
+  }));
+}
+
+/**
+ * Where the located regions are, read without taking a picture at all.
+ *
+ * One `browser.execute` and no screenshot, which is the whole point: it answers the
+ * question "does this crop contain a pane" *before* `capture` starts photographing the
+ * window six times to watch it settle. Two things follow from that ordering, and both
+ * were paid for before it existed. A crop that must never be stored is no longer
+ * photographed at all, which is what the guard's own sentence has always claimed. And a
+ * scrim over a live pane stopped racing: a pane's terminal cursor blinks on a window
+ * that holds key focus, so the settle budget ran out first and the refusal that came
+ * back was "this is still repainting" instead of "there is a pane in this picture" —
+ * true, useless, and different from run to run.
+ *
+ * It answers an empty list when the crop is not there to be measured. That is not a
+ * judgement: `capture` refuses a missing or zero-sized subject in a sentence of its own,
+ * and duplicating that here would be two messages for one fault.
+ */
+async function locateBeforePhotographing(
+  selector: string,
+  options: CaptureOptions,
+): Promise<readonly LocatedRegion[]> {
+  const probe = await browser.execute(probeForCapture, selector, options.card === true, [
+    ...(options.locate ?? []),
+  ]);
+  if (!probe.found || probe.rect.width === 0 || probe.rect.height === 0) return [];
+  const frame = {
+    width: Math.round(probe.cssWidth * probe.devicePixelRatio),
+    height: Math.round(probe.cssHeight * probe.devicePixelRatio),
+  };
+  const rect = padded(
+    deviceRect(probe.rect, probe.devicePixelRatio),
+    Math.round((options.pad ?? 0) * probe.devicePixelRatio),
+    frame,
+  );
+  return locatedWithin(probe, rect);
 }
 
 /**
@@ -2009,8 +2084,75 @@ export interface IgnoredRegion {
   readonly baseline: string;
   /** A `[data-testid="…"]` selector for the box not to compare. */
   readonly selector: string;
+  /**
+   * Grow the box by this many **CSS** pixels on every side before ignoring it.
+   *
+   * Zero unless a reason is written down, and there is exactly one reason so far: an
+   * `outline` is painted *outside* the border box and `getBoundingClientRect` does not
+   * report it, so the focus ring around a field lies beyond the rect the field's own
+   * selector produces. `base.css` draws `:focus-visible` as `2px solid` at
+   * `outline-offset: 2px`, which is four pixels past the box on every side.
+   *
+   * The alternative was to name a wrapping element instead, and it is worse: the only
+   * wrapper here is the card's header row, and ignoring that would stop the picture
+   * saying anything about the `Close` button beside the field.
+   */
+  readonly pad?: number;
   /** Why this region is not a fact about the design system, and what ignoring it costs. */
   readonly why: string;
+}
+
+/**
+ * The located boxes, grown by a region's pad and clipped to the crop they sit in.
+ *
+ * Clipped rather than allowed to overhang, because `image.ts` refuses an ignore
+ * rectangle that is not wholly inside the frame — and a field at the very edge of a
+ * card is exactly where a four-pixel ring runs off it.
+ */
+function grown(
+  within: readonly DeviceRect[],
+  padCss: number,
+  shot: { readonly image: Image; readonly viewport: Viewport },
+): DeviceRect[] {
+  const by = Math.round(padCss * shot.viewport.devicePixelRatio);
+  const frame = { width: shot.image.width, height: shot.image.height };
+  return within.map((rect) => padded(rect, by, frame));
+}
+
+/**
+ * Every rectangle an ignore-list entry covers in this crop, refusing an entry that
+ * covers nothing.
+ *
+ * Shared by the two scenarios that apply the list, so "what the ignore list covers" is
+ * one answer: the comparison against the committed picture, and the sweep that proves
+ * the list is neither short nor long. Two lists computed by two callers could disagree,
+ * and the disagreement would read as the sweep finding a region the comparison missed.
+ */
+export function ignoredRectsIn(shot: Capture, regions: readonly IgnoredRegion[]): DeviceRect[] {
+  const rects: DeviceRect[] = [];
+  for (const region of regions) {
+    const located = shot.located.find((found) => found.selector === region.selector);
+    if (located === undefined || !located.present) {
+      throw new Error(
+        `the ignore-list entry for ${region.baseline} names ${region.selector}, which matches ` +
+          `nothing on screen. An ignore rect that has stopped matching suppresses nothing ` +
+          `while still reading as a suppression, so it is a failure rather than a no-op. ` +
+          `Its reason was: ${region.why}`,
+      );
+    }
+    if (located.within.length === 0) {
+      throw new Error(
+        `the ignore-list entry for ${region.baseline} names ${region.selector}, which is on ` +
+          `screen but outside this crop, so it suppresses nothing here. Its reason was: ` +
+          `${region.why}`,
+      );
+    }
+    // Every match that lands in the crop, for the reason `LocatedRegion.within` gives:
+    // a selector matching two elements describes two regions, and suppressing one of
+    // them would leave the other differing under a list that says it was covered.
+    rects.push(...grown(located.within, region.pad ?? 0, shot));
+  }
+  return rects;
 }
 
 /**
@@ -2025,24 +2167,42 @@ export interface IgnoredRegion {
  *   directory, the branch, the disclosure level, the mode, and counters that move when
  *   something happens; no slot in it is a wall clock. An entry for it would have been a
  *   rect suppressing a region that does not exist.
- * - **A focused field's caret phase.** Both cards in this product that open focused —
- *   the palette's query box and the keyboard reference's filter — are photographed with
- *   no caret in the frame at all: `the_ignore_list_covers_every_region_that_moves…` in
- *   `visual.e2e.ts` takes two frames of each baselined surface at each stored width a
- *   quarter of a second apart with nothing ignored and reports `0 of 2246400` at 720 and
- *   `0 of 2620800` at 1440 across the whole card, field included. That is very likely the
- *   same suspended
- *   visibility state that stops `document.timeline` advancing on this window — see
- *   `waitUntilStill` — and **nobody has photographed this window while it held key
- *   focus**, so whether a caret appears there is unknown. If one ever does, this is the
- *   list it goes in and that scenario is what will find it.
+ * - **A focused field's caret phase.** This was the second, it was written down as
+ *   unknown rather than absent, and the unknown resolved: on 2026-08-17 both cards that
+ *   open focused — the palette's query box and the keyboard reference's filter — were
+ *   photographed with no caret in the frame at all, and the note here said **nobody has
+ *   photographed this window while it held key focus**, so whether one appears there is
+ *   unknown. It does. See the one entry below.
  *
- * The mechanism is here, tested against real frames in `visual.test.ts`, and empty. What
- * it must not become is a place to put a region somebody has not measured: a rect with
- * "flaky" for a reason is one no later reader can argue with, which is why the type
- * demands a sentence and the tests require one long enough to disagree with.
+ * The mechanism is tested against real frames in `visual.test.ts`. What this list must
+ * not become is a place to put a region somebody has not measured: a rect with "flaky"
+ * for a reason is one no later reader can argue with, which is why the type demands a
+ * sentence and the tests require one long enough to disagree with.
  */
-export const IGNORED_REGIONS: readonly IgnoredRegion[] = [];
+export const IGNORED_REGIONS: readonly IgnoredRegion[] = [
+  {
+    baseline: "key-reference",
+    selector: '[data-testid="key-reference-search"]',
+    // Four, because `base.css` draws `:focus-visible` as `2px solid` at
+    // `outline-offset: 2px` and an outline is painted outside the box
+    // `getBoundingClientRect` reports.
+    pad: 4,
+    why:
+      "The card takes the keyboard when it opens and its filter field is what holds it " +
+      "(`KeyReference.tsx`), so on a window that holds key focus this field draws a " +
+      "blinking caret and a `:focus-visible` ring, and on one that does not it draws " +
+      "neither — WebKit stops painting both when the page loses focus. Which of the two " +
+      "a run gets is a fact about what else is on the developer's desktop, and the " +
+      "harness deliberately does not manage it: `pinWindow` turns the driver's " +
+      "per-command focus recovery off. The caret is the half that cannot be waited out " +
+      "either; it blinks, so no number of settle frames makes two agree, and until this " +
+      "entry existed the surface simply could not be photographed on a machine where the " +
+      "window was active. What it costs is stated rather than hidden: no committed " +
+      "picture says anything about this field — not its placeholder, not its baseline, " +
+      "not the ring. `Close` beside it is still compared, which is why this names the " +
+      "field and not the header row it sits in.",
+  },
+];
 
 /** The ignore-list entries that apply to one baseline. */
 export function ignoredRegionsFor(baseline: string): readonly IgnoredRegion[] {
@@ -2602,16 +2762,15 @@ export async function expectSurfaceMatchesBaseline(
   chrome: ChromeId,
 ): Promise<string> {
   const regions = ignoredRegionsFor(subject.name);
-  const shot = await capture(subject.selector, {
+  const how: CaptureOptions = {
     card: subject.card,
     pad: subject.pad,
     locate: [...regions.map((region) => region.selector), ...NEVER_IN_A_BASELINE],
-  });
+    settlesApartFrom: regions,
+  };
 
-  const forbidden = shot.located.filter(
-    (region) => NEVER_IN_A_BASELINE.includes(region.selector) && region.within.length > 0,
-  );
-  if (forbidden.length > 0) {
+  /** The refusal, given whatever reading found a forbidden region inside the crop. */
+  const refuse = (forbidden: readonly LocatedRegion[]): never => {
     throw new Error(
       `${subject.name} was asked for as ${subject.selector}${subject.card ? " (its card)" : ""}` +
         `${subject.pad ? ` with a ${subject.pad}px margin` : ""} and the crop overlaps ` +
@@ -2624,31 +2783,28 @@ export async function expectSurfaceMatchesBaseline(
         `surface, where its margin — and its rounded corners — show the pane behind it: take ` +
         `that picture on a surface that draws no pane.`,
     );
-  }
+  };
+  const holdsAPane = (located: readonly LocatedRegion[]): readonly LocatedRegion[] =>
+    located.filter(
+      (region) => NEVER_IN_A_BASELINE.includes(region.selector) && region.within.length > 0,
+    );
 
-  const ignore: DeviceRect[] = [];
-  for (const region of regions) {
-    const located = shot.located.find((found) => found.selector === region.selector)!;
-    if (!located.present) {
-      throw new Error(
-        `the ignore-list entry for ${subject.name} names ${region.selector}, which matches ` +
-          `nothing on screen. An ignore rect that has stopped matching suppresses nothing ` +
-          `while still reading as a suppression, so it is a failure rather than a no-op. ` +
-          `Its reason was: ${region.why}`,
-      );
-    }
-    if (located.within.length === 0) {
-      throw new Error(
-        `the ignore-list entry for ${subject.name} names ${region.selector}, which is on ` +
-          `screen but outside this crop, so it suppresses nothing here. Its reason was: ` +
-          `${region.why}`,
-      );
-    }
-    // Every match that lands in the crop, for the reason `LocatedRegion.within` gives:
-    // a selector matching two elements describes two regions, and suppressing one of
-    // them would leave the other differing under a list that says it was covered.
-    ignore.push(...located.within);
-  }
+  // Before the shutter, not after it. See `locateBeforePhotographing`: this is the
+  // reading that costs one round trip and no screenshot, and asking it first is what
+  // makes "refused before any picture is taken" true of the code as well as of the
+  // sentence.
+  const beforehand = holdsAPane(await locateBeforePhotographing(subject.selector, how));
+  if (beforehand.length > 0) refuse(beforehand);
+
+  const shot = await capture(subject.selector, how);
+
+  // And again on the frame that was actually taken, because the pre-flight is an
+  // optimisation of *when* the refusal happens and not a replacement for it: the layout
+  // can move between the two readings, and the frame is the thing that would be stored.
+  const forbidden = holdsAPane(shot.located);
+  if (forbidden.length > 0) refuse(forbidden);
+
+  const ignore = ignoredRectsIn(shot, regions);
 
   const verdict = verifyAgainstBaseline({
     name: subject.name,

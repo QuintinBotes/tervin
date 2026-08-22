@@ -1542,15 +1542,32 @@ and it is **zero** — not `image.ts`'s 0.02, which is sized for a renderer gene
 changing under the same string and cannot separate `#171918` from `#181A19`, two surface
 tokens `themes.ts` holds one unit apart. Zero is affordable because it was checked: with
 the conditions pinned, a fresh application process reproduces all twelve committed frames
-with `0 of N comparable pixels differ`. The ignore-list is `IGNORED_REGIONS`, and it is
-**empty**, which is also a measurement. Two entries were expected and neither survived
-being looked for — there is no clock in the status rail, and both cards that open with a
-focused field photograph with no caret in the frame at all. The scenario
-`the_ignore_list_covers_every_region_that_moves_between_two_frames_of_one_window` is what
-established that, at both stored widths — the list is per surface rather than per width, so
-a region that only moves in the collapsed shell would otherwise be missing from the list
-every 720 picture is compared under — and it is what will find the first region that does
-move.
+with `0 of N comparable pixels differ`. The ignore-list is `IGNORED_REGIONS`, and it holds
+**exactly one entry**, which is a measurement in both directions. Two were expected when it
+was written and neither survived being looked for: there is no clock in the status rail,
+and both cards that open with a focused field photographed with no caret in the frame at
+all. The second of those was recorded as *unknown* rather than absent — "nobody has
+photographed this window while it held key focus, so whether a caret appears there is
+unknown" — and that is the one that resolved. On a window holding key focus the keyboard
+reference's filter draws a blinking caret **and** a `:focus-visible` ring; on one that does
+not, WebKit paints neither. Which of the two a run gets is a fact about the developer's
+desktop, and the harness does not manage it — `pinWindow` turns the driver's per-command
+focus recovery off.
+
+So that field is the entry, grown by the four pixels an outline is painted outside the box
+`getBoundingClientRect` reports, with the cost stated in the entry itself: no committed
+picture says anything about that field. `Close` beside it is still compared, which is why
+the entry names the field rather than the header row. The caret is also the case that
+forced `capture`'s stillness check to honour the list — the check's own error text used to
+say the first entry would have to be taught to it, and it was right: a caret blinks, so no
+number of settle frames makes two agree, and the card had stopped being photographable on
+an active window altogether.
+
+The scenario `the_ignore_list_covers_every_region_that_moves_between_two_frames_of_one_window`
+is what established all of it, at both stored widths — the list is per surface rather than
+per width, so a region that only moves in the collapsed shell would otherwise be missing
+from the list every 720 picture is compared under — and it is what will find the next
+region that moves. The top bar and the status rail are still `0 of N` with nothing ignored.
 
 **A baseline carries the conditions it was taken under, and a run that does not match them
 refuses to compare.** Each PNG has a `.json` beside it recording the chrome, the CSS

@@ -72,6 +72,7 @@ import {
   describeWidthAttempt,
   expectSurfaceMatchesBaseline,
   focusAPane,
+  ignoredRectsIn,
   ignoredRegionsFor,
   observedConditions,
   pinChrome,
@@ -621,9 +622,14 @@ describe("The pictures committed beside this suite", () => {
       // that lets the wrong crop through.
       expect(refusal!.message).toContain('[data-testid="pane-well"] (2 of them)');
       expect(refusal!.message).toContain("in which case photograph the card");
-      // Refused before the comparison, not after it: nothing was read from disk and no
-      // frame of a pane was written anywhere, which is the point of the guard.
+      // Refused before the shutter, let alone before the comparison: nothing was read
+      // from disk and no frame of a pane was taken at all, which is the point of the
+      // guard. That ordering is also what keeps this scenario deterministic — see
+      // `locateBeforePhotographing`, where waiting for a scrim over a live pane to stop
+      // repainting used to answer with the wrong refusal on a window holding key focus,
+      // because a terminal cursor blinks there.
       expect(refusal!.message).not.toContain("pixels differ");
+      expect(refusal!.message).not.toContain("still repainting");
     } finally {
       // Put the workspace back, and in a `finally` because the nine scenarios after this
       // one share this window: a second pane left open is a different arrangement for all
@@ -710,8 +716,13 @@ describe("The pictures committed beside this suite", () => {
 
       for (const subject of BASELINED_SURFACES) {
         await stage(subject);
-        const locate = ignoredRegionsFor(subject.name).map((region) => region.selector);
-        const how = { card: subject.card, pad: subject.pad, locate };
+        const regions = ignoredRegionsFor(subject.name);
+        const how = {
+          card: subject.card,
+          pad: subject.pad,
+          locate: regions.map((region) => region.selector),
+          settlesApartFrom: regions,
+        };
         const first = await capture(subject.selector, how);
         await settle();
         const second = await capture(subject.selector, how);
@@ -719,7 +730,11 @@ describe("The pictures committed beside this suite", () => {
 
         expect(second.rect).toEqual(first.rect);
 
-        const ignore = first.located.flatMap((found) => found.within);
+        // The same rectangles the committed-picture comparison uses, through the same
+        // function: two callers computing "what the list covers" separately could
+        // disagree, and the disagreement would read here as the sweep finding a region
+        // the comparison had missed.
+        const ignore = ignoredRectsIn(first, regions);
         const bare = compare(first.image, second.image, {
           colourThreshold: BASELINE_COLOUR_THRESHOLD,
           maxDifferingFraction: 1,

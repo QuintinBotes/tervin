@@ -511,19 +511,28 @@ describe("An ignored region", () => {
 });
 
 describe("The ignore-list and the surfaces it belongs to", () => {
-  it("is_empty_because_nothing_in_these_three_surfaces_was_observed_to_move", () => {
-    // Asserted rather than left implicit, because "there is no ignore-list" and "the
-    // ignore-list is empty on purpose" are different claims and only the second one is
-    // true here. The measurement behind it is in `visual.e2e.ts`:
-    // `the_ignore_list_covers_every_region_that_moves…` photographs each of these three
-    // twice with nothing ignored and reports no differing pixel — including inside the
-    // two cards that open with a focused field, where a caret was expected and is not
-    // in the frame at all. The day one appears, that scenario goes red and this line
-    // changes with it.
-    expect(IGNORED_REGIONS).toEqual([]);
+  it("names_one_region_and_it_is_the_field_the_keyboard_reference_opens_focused", () => {
+    // Asserted rather than left implicit, because "there is no ignore-list", "the list
+    // is empty on purpose" and "the list has exactly the entries somebody measured" are
+    // three different claims. This line used to make the second, and said the day a
+    // caret appeared in one of the two cards that open with a focused field it would
+    // change with the scenario that found it. That day came: on a window holding key
+    // focus the keyboard reference's filter draws a blinking caret and a
+    // `:focus-visible` ring, and on one that does not it draws neither.
+    //
+    // The other two surfaces are still empty and still a measurement:
+    // `the_ignore_list_covers_every_region_that_moves…` photographs each twice at both
+    // stored widths with nothing ignored and reports no differing pixel.
+    expect(IGNORED_REGIONS.map((region) => `${region.baseline} → ${region.selector}`)).toEqual([
+      'key-reference → [data-testid="key-reference-search"]',
+    ]);
     expect(ignoredRegionsFor("top-bar")).toEqual([]);
     expect(ignoredRegionsFor("status-rail")).toEqual([]);
-    expect(ignoredRegionsFor("key-reference")).toEqual([]);
+    expect(ignoredRegionsFor("key-reference")).toHaveLength(1);
+    // The pad is the entry's other half and is as easy to lose in an edit: without it
+    // the rect stops at the field's border box and the ring drawn four pixels outside
+    // it is compared, which is the thing this entry exists to stop comparing.
+    expect(ignoredRegionsFor("key-reference")[0]!.pad).toBe(4);
   });
 
   it("would_reject_an_entry_naming_a_baseline_nobody_photographs", () => {
