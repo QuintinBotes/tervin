@@ -4081,22 +4081,63 @@ export function uiLog(
 // ----------------------------------------------------------------- events
 
 /**
+ * Make releasing a subscription unable to throw and unable to reject.
+ *
+ * `UnlistenFn` is typed `() => void`, and it is not one: Tauri's `_unlisten` is an
+ * `async` function, so calling it returns a promise that rejects when the release
+ * fails. Nothing in the type says so, which is why every caller here released with a
+ * bare `un()` and none of them caught anything. When the release did fail — the
+ * webview's own `unregisterListener` reading `listeners[eventId].handlerId` on an
+ * entry that is already gone — the rejection had nowhere to land and reached
+ * `main.tsx`'s `unhandledrejection` handler, which drew it to the user as a fault.
+ *
+ * It is not a fault, and that is the reason this swallows rather than reports. The
+ * goal of an unsubscribe is "no more events for this subscription"; a release that
+ * fails because the listener is already gone has reached exactly that goal, and a
+ * release that fails because the bridge went away is a window on its way out with
+ * nothing left to deliver to. Neither is a lost capability and neither is anything a
+ * person could act on, so it is recorded at `debug` — for whoever is reading the log
+ * about something else — and the app carries on. Do not turn this back into a throw.
+ */
+function releasable(unlisten: UnlistenFn, event: string): UnlistenFn {
+  const noted = (error: unknown) =>
+    uiLog("debug", `Releasing the subscription to "${event}" failed`, String(error));
+  return () => {
+    try {
+      // Typed `void`, actually a promise. Both shapes are handled rather than only the
+      // one the current version of Tauri returns, so a release that goes back to being
+      // synchronous — or that throws before it ever awaits — is still covered. Duck
+      // typed rather than `instanceof Promise`, because the check is "is there a
+      // rejection to catch", which is true of any thenable.
+      const released = unlisten() as unknown as PromiseLike<void> | undefined;
+      if (typeof released?.then === "function") released.then(undefined, noted);
+    } catch (error) {
+      noted(error);
+    }
+  };
+}
+
+/**
  * Subscribe to a backend event.
  *
- * Never rejects. A subscription can fail for exactly one interesting reason —
- * the window's capability file does not grant `core:event:allow-listen` — and
- * that failure used to surface as a wall of unhandled promise rejections that
- * buried the actual cause. Now it is logged once, in words, and the app keeps
- * running with that one feed dead.
+ * Never rejects, and neither does the unsubscribe it resolves to — see
+ * {@link releasable} for that half, which was missing while this sentence claimed it.
+ * A subscription can fail for exactly one interesting reason — the window's capability
+ * file does not grant `core:event:allow-listen` — and that failure used to surface as
+ * a wall of unhandled promise rejections that buried the actual cause. Now it is
+ * logged once, in words, and the app keeps running with that one feed dead.
  */
 export function on<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
-  return listen<T>(event, (e) => handler(e.payload)).catch((error) => {
-    uiLog(
-      "error",
-      `Could not subscribe to "${event}"`,
-      `${String(error)}\n\nIf this mentions an ACL, the window capability file is missing a permission.`,
-    );
-    // A no-op unsubscribe, so callers' cleanup paths stay uniform.
-    return () => {};
-  });
+  return listen<T>(event, (e) => handler(e.payload)).then(
+    (unlisten) => releasable(unlisten, event),
+    (error: unknown) => {
+      uiLog(
+        "error",
+        `Could not subscribe to "${event}"`,
+        `${String(error)}\n\nIf this mentions an ACL, the window capability file is missing a permission.`,
+      );
+      // A no-op unsubscribe, so callers' cleanup paths stay uniform.
+      return () => {};
+    },
+  );
 }
