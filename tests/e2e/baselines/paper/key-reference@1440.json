@@ -4,7 +4,7 @@
     "cssWidth": 1440,
     "cssHeight": 900,
     "scaleFactor": 2,
-    "macos": "26.6.1"
+    "macos": "26.6.2"
   },
   "crop": {
     "x": 600,

@@ -306,9 +306,14 @@ as well as here.
   command there; each has a row saying so with its version. A machine that can drive
   them gets the missing rows from `./scripts/renderer-comparison.sh`.
   `docs/PERFORMANCE.md`, and `docs/COMPETITIVE-SPEC.md` §3.7.
-- **CI has never run the e2e lane.** The `desktop-e2e` job exists in
-  `.github/workflows/ci.yml` and carries a comment saying nobody has read a run of
-  it. A green lane that executed no scenario is worse than no lane.
+- **CI has never run the e2e lane, and that is still true.** The `desktop-e2e` job
+  exists in `.github/workflows/ci.yml` and carries a comment saying nobody has read a
+  run of it. A green lane that executed no scenario is worse than no lane, and only a
+  push answers whether a GitHub runner gives this process a session in which a window
+  can be created and painted — the job's own comment says what to do with either answer.
+  *What is now known is the half that can be known locally: on 2026-08-24 the whole
+  suite ran green on this machine — 12 spec files, **49 scenarios**, against a real
+  build. So a red first run in CI is about the runner rather than about the suite.*
 - **The daemon's seven-day cap has never been reached.** `ending_now` in
   `crates/tervin-app/src/daemon.rs` is the supervision loop's decision lifted out of
   the loop so it can be asserted either side of the bound; no daemon has run that
