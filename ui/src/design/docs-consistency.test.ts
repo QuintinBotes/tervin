@@ -323,7 +323,7 @@ function versionsDisagreeMessage(sites: VersionSite[]): string {
     `record that filename as fact — which is why the workflow now refuses that pair rather ` +
     `than shipping it. packaging/npm/ is the other half and is not refused anywhere: the ` +
     `publish job rewrites both files from the tag, but the first publish is by hand ` +
-    `(docs/v1/specs/25-install-routes.md §25.4) and takes what is written here, where a stale ` +
+    `(the first publish cannot use trusted publishing, because npm will not accept a publisher for a package that does not exist yet) and takes what is written here, where a stale ` +
     `baseUrl or artifact name is a 404 at install time rather than a mismatch anyone can see. ` +
     `packaging/release.sh refuses the first pair before it builds and its closing checklist ` +
     `names the rest. Move all of them, or none.`
@@ -1600,7 +1600,8 @@ describe("one version, in every place the next release is assembled from", () =>
 
   it("the_release_script_refuses_to_build_a_bundle_the_release_would_be_misnamed_from", () => {
     // The same refusal on the hand path, which is the one the first npm publish takes
-    // (docs/v1/specs/25-install-routes.md §25.4) and the one no CI run covers. It matters more
+    // (npm accepts no trusted publisher for a package that does not exist yet) and the one
+    // no CI run covers. It matters more
     // here than in the workflow: `packaging/release.sh` prints the checksums a person then
     // pastes into the cask and the manifest, so a mis-named bundle is not just built, it is
     // described accurately and signed off.
