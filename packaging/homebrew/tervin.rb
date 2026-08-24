@@ -30,8 +30,11 @@ cask "tervin" do
   desc "Agent-native terminal workspace"
   homepage "https://github.com/QuintinBotes/tervin"
 
-  # Pre-1.0: a minor release may change on-disk formats, so an auto-upgrade should be
-  # a deliberate act until the schema settles.
+  # No `auto_updates`: a release may still change on-disk formats, so an upgrade should be
+  # a deliberate act until the schema settles. This said "Pre-1.0" and rested the argument
+  # on the version number, which stopped being true at 1.0.0 while the reason for it did
+  # not — the schema still gains columns as features land, and the tag is not a promise
+  # about that.
   livecheck do
     url :url
     strategy :github_latest

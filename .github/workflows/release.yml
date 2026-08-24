@@ -241,10 +241,17 @@ jobs:
             curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/packaging/install.sh | sh
             ```
 
-            The npm route is not offered here. `packaging/npm/` is written and reviewable,
-            and the package is published after this release rather than with it — a page
-            offering `npx tervin` before that lands sends a reader to a 404 that looks
-            like a route. The project README says which routes work as of today.
+            Or npm, which needs nothing but Node 20+:
+
+            ```sh
+            npx tervin
+            ```
+
+            The npm package is published *after* the release it installs, never with it —
+            it downloads this release's artefact, so a package pointing at assets that do
+            not exist yet is a broken `npx` for however long the gap lasts. If the command
+            above 404s, this release is newer than the package and the `curl` route above
+            is the one to use.
 
             **No Gatekeeper prompt.** macOS applies quarantine in the *downloading
             application*, and `curl` does not set it. The `.dmg` below **is** quarantined

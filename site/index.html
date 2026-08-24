@@ -187,10 +187,11 @@ footer a:hover { color:var(--ink); }
   describes.</strong> Tagged 2026-08-24. For the three weeks before it, every route handed
   you v0.1.0 while this page described a tree nobody could download; that gap is closed.
   The version number is not a stability promise — local data formats still move.</p>
-  <p><strong><code>npx tervin</code> does not work yet</strong>, and not because anything
-  is broken: the package is not on the registry. npm will not accept a trusted publisher
-  for a package that does not exist, so the first publish is a hand one and it has not
-  been made.</p>
+  <p><strong><code>npx tervin</code> works.</strong> <code>tervin@1.0.0</code> was
+  published on 2026-08-24 and the route was run on a machine with no Tervin on it: it
+  fetched the tarball, verified the checksum that travels inside the package, and unpacked
+  it. Needs Node 20+. The package is published after each release rather than with it, so
+  a brand-new tag can briefly be ahead of it.</p>
   <p><strong>Nothing here has been used in anger.</strong> The test suite is substantial
   and the awkward paths are covered deliberately, but a test suite is not a user.</p>
   <p><strong>macOS only, in practice.</strong> The code is written for Unix generally and
@@ -260,6 +261,10 @@ capable than it is gets declined even when the code is good.</p>
 verifies the published checksum and refuses to install without one.</p>
 <pre><span class="p">$</span> curl -fsSL https://raw.githubusercontent.com/QuintinBotes/tervin/main/packaging/install.sh | sh</pre>
 
+<p>Or npm, if you have Node 20+. The checksum travels inside the package rather than being
+fetched, and a version carrying none refuses to install rather than download unverified:</p>
+<pre><span class="p">$</span> npx tervin</pre>
+
 <p>Or Homebrew, tap first. Homebrew 6 refuses a third-party tap until you trust it and
 prints no prompt, so the trust line is part of the route rather than a footnote. It is
 stored per machine, in <code>~/.homebrew/trust.json</code>, and there is nothing this
@@ -292,7 +297,7 @@ which is why it is listed first.</p>
     <tr><td><code>brew install --formula</code></td><td>v1.0.0, compiled from that tag</td><td class="yes">No</td><td class="yes">Yes</td></tr>
     <tr><td><code>brew install --cask</code></td><td>v1.0.0</td><td class="no">Yes, once</td><td class="no">No</td></tr>
     <tr><td><code>.dmg</code> from a browser</td><td>v1.0.0</td><td class="no">Yes, once</td><td class="no">No</td></tr>
-    <tr><td><code>npx tervin</code></td><td class="no">Nothing — not on the registry</td><td>—</td><td class="no">No</td></tr>
+    <tr><td><code>npx tervin</code></td><td>v1.0.0</td><td class="yes">No</td><td class="no">No</td></tr>
     <tr><td>Build from source</td><td>Your checkout</td><td class="yes">No</td><td class="no">No</td></tr>
   </tbody>
 </table>

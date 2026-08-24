@@ -24,19 +24,21 @@ you about what they are doing.
 > documentation described a tree nobody could download — is closed. `CHANGELOG.md`'s 1.0.0
 > section is what closed it.
 >
-> **The `curl` route was run end to end** against the v0.1.0 release: it fetched the
-> tarball, matched the checksum the release publishes, and extracted the bundle. **The
-> formula was run as a route on 2026-08-19** — `brew tap` from GitHub, `brew trust`,
-> `brew install --formula` — and compiled the tag in 7 minutes. Both of those observations
-> are against v0.1.0's artefacts and the mechanism has not changed, but neither has been
-> re-run against v1.0.0, and the cask has never been run as a route at all. The tap was
-> added from GitHub on 2026-08-24 and Homebrew 6 refused both until `brew trust`, which is
-> the behaviour documented below and the only part of that route observed on this release.
+> **`npx tervin` works.** `tervin@1.0.0` was published on 2026-08-24 and the route was run
+> on a machine with no Tervin on it: it fetched the tarball from the registry, verified the
+> checksum that travels inside the package, unpacked to
+> `~/Library/Caches/tervin/1.0.0/Tervin.app` and printed that path. Needs Node 20+.
 >
-> **`npx tervin` does not work yet, and not because anything is broken.** The package is
-> not on the registry. npm will not accept a trusted publisher for a package that does not
-> exist, so the first publish is a hand one and it has not been made. Use `curl` or
-> Homebrew until this line says otherwise.
+> **The `curl` route was run end to end against this release** on 2026-08-24: it fetched
+> `Tervin-1.0.0-macos-universal.tar.gz`, matched the checksum the release publishes, and
+> installed to `/Applications` with nothing quarantined. **The formula was run as a route on
+> 2026-08-19** against v0.1.0 and compiled that tag in 7 minutes; it has not been re-run
+> since. The failure that broke it for the whole of v0.1.0 — a first line of `npm ci`,
+> which installs only from a `package-lock.json` that no tagged tree carries — is fixed in
+> the formula this tag carries, which runs `pnpm install --frozen-lockfile` as every other
+> command in this repository does. **The cask has never been run to completion.** Installed
+> plainly on 2026-08-24 it was refused by Gatekeeper, whose highlighted button deleted the
+> bundle — see its row below, and use `--no-quarantine`.
 >
 > **Nothing here has been used in anger.** The test suite is substantial and the awkward
 > paths are covered deliberately, but a test suite is not a user. Expect to find things
@@ -809,8 +811,8 @@ Ordered best to worst:
 
 | Route | Delivers | Gatekeeper prompt? | `tervin` on `PATH`? | Notes |
 | --- | --- | --- | --- | --- |
-| `curl … install.sh \| sh` | **v1.0.0** | **No** | No — the installer prints the in-bundle path it used | Verifies the published checksum and refuses to install without it. Needs nothing but `curl`. Run end to end against v0.1.0's artefacts on 2026-08-18; not re-run against this release. |
-| `npx tervin` | Nothing — the package is not on the registry | — | No — the bundle is cached, and `npx tervin --where` prints where | **Not published yet**, so this command does not work today. Needs Node 20+. The checksum travels inside the package rather than being fetched, and a version that carried none would refuse to install rather than download unverified. |
+| `curl … install.sh \| sh` | **v1.0.0** | **No** | No — the installer prints the in-bundle path it used | Verifies the published checksum and refuses to install without it. Needs nothing but `curl`. **Run end to end against this release on 2026-08-24.** |
+| `npx tervin` | **v1.0.0** | **No** | No — the bundle is cached, and `npx tervin --where` prints where | Needs Node 20+. The checksum travels inside the package rather than being fetched, and a version that carried none would refuse to install rather than download unverified. **Run on 2026-08-24** against a machine with no Tervin on it. The package is published after each release, so a brand-new tag may be ahead of it. |
 | `brew install --formula tervin` | **v1.0.0**, compiled from that tag's source | **No** | **Yes** — the formula writes a `bin/tervin` shim | Compiles locally; run as a route 2026-08-19 against v0.1.0, which built in 7 minutes once Homebrew had installed Rust, Node and pnpm. Homebrew 6 refuses the tap until `brew trust quintinbotes/tervin`, observed again on 2026-08-24. The `npm ci` failure that broke this route for the whole of v0.1.0 is fixed in the formula this tag carries; the repaired route has not itself been run. |
 | Build from source | Your checkout | **No** | No — `target/release/tervin`, beside the bundle | Same reason. |
 | `brew install --cask tervin` | **v1.0.0** | Yes, once | No — a cask ships the `.app` and this one declares no `binary` | Homebrew quarantines cask downloads. **Use `--no-quarantine`**: the dialog's highlighted button is *Move to Bin*, and on macOS 26.6.2 the plain install was watched putting the bundle in the Trash while `brew list --cask` still called it installed. |

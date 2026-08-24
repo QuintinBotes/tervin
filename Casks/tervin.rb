@@ -65,7 +65,34 @@ cask "tervin" do
   caveats do
     # Said here rather than discovered at first launch. An unsigned build shows a
     # Gatekeeper warning, and pretending otherwise wastes a user's trust.
+    #
+    # That comment sat above a caveat that never mentioned Gatekeeper. The warning was
+    # therefore discovered at first launch, which is the thing it says it is preventing —
+    # and on macOS 15 and later the dialog's highlighted button is "Move to Bin", so the
+    # obvious click deletes the app somebody just installed. Observed on macOS 26.6.2 with
+    # v1.0.0: the bundle went to the Trash while `brew list --cask` still reported it
+    # installed, because the Caskroom entry survives what Gatekeeper does to /Applications.
+    #
+    # So the remedy is here, before the install, and it is the flag rather than the
+    # right-click: Control-clicking to Open stopped bypassing this for unsigned apps.
     <<~EOS
+      This build is unsigned, and macOS will refuse to open it. The dialog says Apple
+      cannot verify it, and its highlighted button is "Move to Bin" — which deletes it.
+
+      Install without the quarantine flag instead:
+
+        brew uninstall --cask tervin
+        brew install --cask --no-quarantine tervin
+
+      If you have already met the dialog, the app is in your Trash. Put it back and clear
+      the flag by hand:
+
+        mv ~/.Trash/Tervin.app /Applications/
+        xattr -d com.apple.quarantine /Applications/Tervin.app
+
+      Or allow it once in System Settings > Privacy & Security > Open Anyway. Control-
+      clicking the app and choosing Open no longer works for unsigned builds.
+
       Tervin injects its shell integration per pane and never modifies your rc files.
       Disable it with TERVIN_SHELL_INTEGRATION=0 or in Settings.
 

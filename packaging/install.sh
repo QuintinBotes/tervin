@@ -268,7 +268,8 @@ fi
 
 cat <<EOF
 
-Tervin is pre-1.0. Local data formats are not stable yet, so treat the database in
+Local data formats are not stable, and the 1.0.0 on this tag is not a promise about them:
+the schema still gains columns as features land. Treat the database in
 ~/Library/Application Support/tervin as something you can lose.
 
 To uninstall:  sh install.sh --uninstall

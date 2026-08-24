@@ -2713,8 +2713,8 @@ describe("no release page offers the npm route before the package is on the regi
       expect(
         offers.map((fragment) => `${fragment.file}:${fragment.line}  ${fragment.text.trim()}`),
         `README.md's status notice says the npm package is not published, and the release ` +
-          `notes hand out \`npx tervin\` anyway. The publish is step 4 of docs/HANDOFF.md ` +
-          `§ Publishing and is deliberately after the release, so for the whole of that gap ` +
+          `notes hand out \`npx tervin\` anyway. The publish is step 4 of CONTRIBUTING.md ` +
+          `§ Releasing and is deliberately after the release, so for the whole of that gap ` +
           `the page a downloader lands on offers a command that ends at ` +
           `\`404 Not Found - GET https://registry.npmjs.org/tervin\` — a route that looks ` +
           `like it succeeded, which is the failure this area is named after.`,
@@ -2931,7 +2931,7 @@ describe("the npm publish is one guarded command", () => {
   it("a_digest_the_release_never_published_is_refused_with_the_sums_read_from_the_url_the_manifest_names", () => {
     // 64 lowercase hex, so check-manifest.js's format guard passes and the §11 table rule
     // above cannot run here — the one thing wrong is the thing this check exists for: a
-    // digest that is valid and describes nothing. HANDOFF says "read it rather than typing
+    // digest that is valid and describes nothing. CONTRIBUTING.md says "read it rather than typing
     // it" about SHA256SUMS.txt; this is that sentence as a refusal.
     const manifest = npmManifest();
     const dir = mkdtempSync(join(tmpdir(), "tervin-publish-"));
@@ -2995,7 +2995,7 @@ describe("the npm publish is one guarded command", () => {
   });
 
   it("a_tarball_that_would_carry_more_than_the_four_promised_files_is_refused_before_the_dry_run", () => {
-    // HANDOFF § Publishing had the owner read four names out of the dry-run's notice text;
+    // CONTRIBUTING.md § Releasing had the owner read four names out of the dry-run's notice text;
     // this is that reading made mechanical, and the file smuggled in here is the guard
     // itself — the exact leak `files` and `.npmignore` exist in pair to prevent.
     const version = npmManifest().version;
@@ -3122,7 +3122,7 @@ describe("the npm publish is one guarded command", () => {
     ).toContain("packaging/publish-npm.sh");
     expect(
       handoff,
-      `docs/HANDOFF.md never says how the real publish is spelled; the bare command is ` +
+      `CONTRIBUTING.md never says how the real publish is spelled; the bare command is ` +
         `the rehearsal on purpose, so without --for-real written down the owner is stuck.`,
     ).toContain("publish-npm.sh --for-real");
     expect(

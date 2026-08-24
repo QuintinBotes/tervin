@@ -13,8 +13,8 @@
  *
  *  1. §6 — a runtime that reports a problem about itself has it drawn. `ThreadInfo`
  *     carried `diagnostics` across the IPC boundary into `api.ts` and no component ever
- *     read it, which is the field-plumbed-and-never-drawn shape `HANDOFF.md` warns
- *     about — six bugs in a day, all of them a field nobody set or nobody read.
+ *     read it: a field plumbed and never drawn, which was six bugs in one day here, every
+ *     one of them a field nobody set or nobody read.
  *  2. §3 — a refused interrupt is reported. It was swallowed in both places that offer
  *     one, so the turn went on running and the person who stopped it was told nothing.
  *  3. §5 — a permission decision in flight says so instead of only greying six buttons.
