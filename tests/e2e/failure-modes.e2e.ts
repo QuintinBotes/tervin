@@ -75,7 +75,14 @@ describe("Something that is not there", () => {
       timeout: 30_000,
       timeoutMsg: `starting a Thread on a missing binary never named ${MISSING_BINARY}`,
     });
-    expect(await notices()).toContain("was not found on PATH");
+    // The same sentence the registration gave, for the same reason, now that the
+    // launch path asks `Located` rather than printing a clause of its own. This line
+    // read `toContain("was not found on PATH")` and was the last place in the tree
+    // still requiring it: the comment above already recorded that this suite and
+    // `settings.addacp.dom.test.tsx` were asserting opposite things about the same
+    // binary. `MISSING_BINARY` is an explicit path, so PATH was never consulted and a
+    // sentence about it states a search that did not happen.
+    expect(await notices()).toContain("is not an executable file");
     await expect($('[data-testid="thread-composer"]')).toBeDisplayed();
 
     // Dismissed so the next spec's screenshots are of the app rather than of this.
