@@ -3778,6 +3778,36 @@ pub struct KeptWorktree {
 /// Read from git rather than from [`AppState::worktrees`], and that is the point: a
 /// worktree kept because it held uncommitted work outlives the Tervin that made it,
 /// and a list assembled from running Threads would show none of them after a restart.
+/// The Threads this project has run, most recently touched first.
+///
+/// The Deck is built from the store's in-memory map, which a window fills as Threads
+/// start — so a relaunched window showed "No agent Threads yet" beside a database
+/// holding ten of them. That sentence is false, and it is false about the one thing the
+/// surface exists to list.
+///
+/// Read from `threads`, which is written by `upsert_thread` on every state change and
+/// outlives any window. Bounded rather than complete: the Deck is a list of what is
+/// happening and what just did, and a project with a thousand Threads should not open
+/// on a thousand rows. What falls off the end is still in the database and still in
+/// search — this is the Deck's window on it, not the record.
+///
+/// **Nothing here is a live session.** A Thread holds an agent process that is a child
+/// of the window, so every row this returns names a process that is gone; the caller
+/// marks them accordingly and the composer has no session to send to. That is the same
+/// fact `pane://supervisor-lost` states for a pane, and the reason this returns stored
+/// rows rather than anything resembling a handle.
+#[tauri::command]
+pub async fn threads_recent(
+    state: State<'_, Arc<AppState>>,
+    limit: Option<usize>,
+) -> Result<Vec<tervin_core::thread::Thread>> {
+    let store = state.store.clone();
+    // Sixty is about two screens of Deck at the row height it draws, which is more than
+    // anyone scrolls and far less than a long-lived project accumulates.
+    let limit = limit.unwrap_or(60).min(500);
+    blocking(move || Ok(store.list_threads(limit)?)).await
+}
+
 /// Accumulation is the cost of never forcing a removal, so it is made visible rather
 /// than left to be discovered.
 ///

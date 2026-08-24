@@ -2006,6 +2006,36 @@ export interface KeptWorktree {
  */
 export const threadWorktrees = () => invoke<KeptWorktree[]>("thread_worktrees");
 
+/**
+ * A Thread as the database holds it, which is the only place one survives a window.
+ *
+ * Not a `ThreadView`: there is no session behind it, no capabilities to report and no
+ * events loaded. It is the record that a Thread existed, what it was for, and what state
+ * it was last written in — enough to draw a Deck row and to open its timeline.
+ */
+export interface StoredThread {
+  id: string;
+  agent: { runtime_id: string; display_name: string; model?: string | null };
+  state: ThreadState;
+  task_title: string;
+  cwd: string;
+  project?: string | null;
+  worktree?: string | null;
+  resume_id?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * The Threads this project has run, most recently touched first.
+ *
+ * The Deck is built from the store's in-memory map, which a window fills as Threads
+ * start — so a relaunched window said "No agent Threads yet" beside a database holding
+ * ten. Every row this returns names a process that is gone; the caller marks them so.
+ */
+export const threadsRecent = (limit?: number) =>
+  invoke<StoredThread[]>("threads_recent", { limit: limit ?? null });
+
 export const threadSetPermissionMode = (threadId: string, mode: string) =>
   invoke<void>("thread_set_permission_mode", { threadId, mode });
 

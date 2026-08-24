@@ -527,12 +527,34 @@ function HunkView({
   const s = useWorkspace();
   const [confirming, setConfirming] = useState(false);
 
-  async function apply(reverse: boolean) {
+  /**
+   * Apply this hunk, in whichever of the three senses the mode makes available.
+   *
+   * `reverse` and `cached` are two independent facts and were coupled as `!reverse`,
+   * which made only two of the four combinations reachable and got one of them wrong:
+   *
+   * | | `cached` | what it does |
+   * |---|---|---|
+   * | stage | true | put the hunk in the index |
+   * | unstage | true, reversed | take it back out of the index |
+   * | revert | false, reversed | discard it from the working tree |
+   *
+   * Unstaging was unreachable — `reverse` forced `cached` false, so the only reverse
+   * action edited the working tree. On a `staged` diff that is the wrong tree entirely.
+   */
+  async function apply(action: "stage" | "unstage" | "revert") {
     try {
       // The tree the diff came from, never the default. Two checkouts of one repository
       // hold the same relative paths, so staging into the project tree a hunk read from a
       // Thread's worktree is a change git may well apply — to a file nobody was looking at.
-      await api.gitApplyHunks(path, mode, [index], reverse, !reverse, root ?? undefined);
+      await api.gitApplyHunks(
+        path,
+        mode,
+        [index],
+        action !== "stage",
+        action !== "revert",
+        root ?? undefined,
+      );
       onApplied();
     } catch (e) {
       s.pushNotice(describeError(e));
@@ -555,13 +577,34 @@ function HunkView({
           @@ −{hunk.old_start},{hunk.old_lines} +{hunk.new_start},{hunk.new_lines} @@
           {hunk.section ? ` ${hunk.section}` : ""}
         </code>
-        <button className="btn btn-ghost" onClick={() => void apply(false)} title="Stage only this hunk">
-          Stage hunk
-        </button>
+        {/* Staging is only meaningful where the hunk is not in the index yet.
+            On a `staged` diff — index against HEAD — the hunk is already there, so
+            `git apply --cached` was asked to add what was present and answered "patch
+            does not apply", which is git's words for a control that should not have
+            been offered. Reported exactly that way: `git ["apply", "--cached"] failed:
+            error: patch failed: src/inventory.py:16`. What that hunk affords is coming
+            back *out* of the index. */}
+        {mode === "staged" ? (
+          <button
+            className="btn btn-ghost"
+            onClick={() => void apply("unstage")}
+            title="Take only this hunk back out of the index. The working tree keeps it."
+          >
+            Unstage hunk
+          </button>
+        ) : (
+          <button
+            className="btn btn-ghost"
+            onClick={() => void apply("stage")}
+            title="Stage only this hunk"
+          >
+            Stage hunk
+          </button>
+        )}
         {confirming ? (
           <>
             <span className="tone-amber">Discard these lines from the working tree?</span>
-            <button className="btn btn-danger" onClick={() => void apply(true)}>
+            <button className="btn btn-danger" onClick={() => void apply("revert")}>
               Revert
             </button>
             <button className="btn btn-ghost" onClick={() => setConfirming(false)}>

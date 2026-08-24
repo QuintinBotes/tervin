@@ -324,12 +324,33 @@ export function AgentDeck() {
   // background, so it is drawn beside the task group rather than instead of it: a
   // workspace with no agents in it can still be indexing a project, and a surface that
   // said "no Threads yet" and nothing else would be hiding the one thing happening.
+  // Three answers, because "none" and "not read yet" and "could not read" are different
+  // things and only the first is news. It said "No agent Threads yet" whatever was true,
+  // and a relaunched window drew that beside a database holding ten of them — a false
+  // sentence about the one thing this surface exists to list.
   const emptyThreads = threads.length === 0 && (
     <div className="empty">
-      No agent Threads yet.{" "}
-      <Shortcut action="thread.new" otherwise="New Thread above" /> starts one. When
-      several are running, this shows each one's purpose, state, current action, and
-      whether it needs you.
+      {s.threadsLoaded === "pending" ? (
+        <>
+          Reading the Threads this project has run…{" "}
+          <Shortcut action="thread.new" otherwise="New Thread above" /> starts a new one
+          without waiting.
+        </>
+      ) : s.threadsLoaded === "failed" ? (
+        // Not "you have none": a read that failed is no evidence about what is stored.
+        <>
+          The Threads this project has run could not be read, so this list is empty for a
+          reason that says nothing about how many there are.{" "}
+          <Shortcut action="thread.new" otherwise="New Thread above" /> still starts one.
+        </>
+      ) : (
+        <>
+          No agent Threads yet.{" "}
+          <Shortcut action="thread.new" otherwise="New Thread above" /> starts one. When
+          several are running, this shows each one's purpose, state, current action, and
+          whether it needs you.
+        </>
+      )}
     </div>
   );
 

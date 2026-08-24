@@ -227,10 +227,14 @@ describe("a cd that leaves the project", () => {
     // 1. The tag in zone 1, which is the one the owner read as "which project is open".
     // Its face is shortened and its tooltip is not, so both are asserted: a face that
     // moved while the tooltip stayed is the same disagreement one control deep.
-    // The whole of the face, not a substring of it: `…/Projects/tervin` is a prefix of
-    // `…/Projects/tervin-testbed`, so a containment check here would go on passing for a
+    // The whole of the face, not a substring of it: `tervin` is a prefix of
+    // `tervin-testbed`, so a containment check here would go on passing for a
     // tag that had not moved at all.
-    expect(el("identity").textContent).toBe("…/Projects/tervin-testbed");
+    // The project's name rather than a shortened path: at the tag's 170px cap
+    // `…/quintinbotes/tervin-testbed` truncated again and elided the one part that
+    // identifies the checkout. The full path is still the first line of the title,
+    // asserted below.
+    expect(el("identity").textContent).toBe("tervin-testbed");
     expect(el("identity").title.split("\n")[0]).toBe(TESTBED);
 
     // 2. The explorer, which lists whatever the host now calls the project root. The
@@ -291,7 +295,7 @@ describe("a cd that leaves the project", () => {
     expect(followed).toContain(`${PROJECT}/ui/src`);
     // Exact, for the reason the first case gives one way round: this one has to fail if
     // the tag followed the pane into a directory that is inside the project already open.
-    expect(el("identity").textContent).toBe("…/Projects/tervin");
+    expect(el("identity").textContent).toBe("tervin");
     expect(el("identity").title.split("\n")[0]).toBe(PROJECT);
     expect(el("explorer-root").textContent).toBe("tervin");
     // Nothing to re-read: the project did not change, and a listing re-asked here would

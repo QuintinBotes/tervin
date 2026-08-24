@@ -294,7 +294,12 @@ const SITES: Site[] = [
     file: "components/AgentDeck.tsx",
     says: "No agent Threads yet.",
     kind: "list",
-    routes: [{ chord: "thread.new" }],
+    // Three arms, and each offers the same chord because the same thing fills the list
+    // whichever is true. They are three sentences rather than one because "none", "not
+    // read yet" and "could not be read" are three different claims — and the middle one
+    // used to be told as the first, so a relaunched window said "No agent Threads yet"
+    // beside a database holding ten of them.
+    routes: [{ chord: "thread.new" }, { chord: "thread.new" }, { chord: "thread.new" }],
   },
 
   {
@@ -1158,6 +1163,9 @@ afterEach(cleanup);
 
 describe("a surface with nothing in it offers the chord that fills it", () => {
   it("the_deck_offers_the_chord_that_starts_a_thread", () => {
+    // The history read has to have answered. "None", "not read yet" and "could not be
+    // read" are three sentences now and only the first is the one this is about.
+    useWorkspace.setState({ threadsLoaded: "loaded" });
     const { container } = render(<AgentDeck />);
     const { text, caps } = routeOf(container);
     expect(text).toContain("No agent Threads yet");

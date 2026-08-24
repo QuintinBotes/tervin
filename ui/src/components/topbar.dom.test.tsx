@@ -229,7 +229,11 @@ describe("the top command bar", () => {
 
     const identity = await findByTestId("identity");
     // The three targets this replaced said these three things separately.
-    expect(identity.textContent).toContain("Projects/tervin");
+    // The project's name, not its path: the tag caps at 170px and a shortened path
+    // truncated again there, eliding the one part that says which checkout this is.
+    // The whole path is still in the title, asserted below.
+    expect(identity.textContent).toContain("tervin");
+    expect(identity.textContent).not.toContain("Projects/");
     expect(identity.textContent).toContain("v1");
     expect(identity.textContent).toContain("3");
     // The full root is not shown — it is 60 characters of path in a 44px bar — so the

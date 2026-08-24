@@ -202,6 +202,23 @@ impl AgentRuntime for CodexRuntime {
         codex_capabilities()
     }
 
+    fn launch_options(&self) -> crate::runtime::LaunchOptions {
+        crate::runtime::LaunchOptions {
+            // No list. `codex --help` says `--model` "will use config default or show
+            // selection", and the CLI publishes no enumerable set — so a picker here
+            // would be Tervin's guess at a catalogue, stale by the next release. An
+            // empty list draws no control, which is the honest answer; a profile's own
+            // `model` still reaches `--model`.
+            models: Vec::new(),
+            efforts: effort_choices(),
+            // `codex exec` has no plan-mode flag and no permission mode to choose before
+            // a session. Its sandbox is decided by its own config, which
+            // `native_permission_bridge` already states rather than a control implying
+            // Tervin picks it.
+            modes: Vec::new(),
+        }
+    }
+
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
         start(config, None).await
     }
@@ -231,6 +248,7 @@ async fn start(config: LaunchConfig, resume: Option<String>) -> Result<LaunchedS
         tervin_thread: config.thread_id.clone(),
         cwd: config.cwd.clone(),
         model: config.model.clone(),
+        effort: config.effort.clone(),
         extra_args: config.extra_args.clone(),
         env: config.env.clone(),
         events: tx,
@@ -285,6 +303,12 @@ struct CodexSession {
     tervin_thread: tervin_core::ThreadId,
     cwd: String,
     model: Option<String>,
+    /// The reasoning effort this Thread launched with, applied to every turn.
+    ///
+    /// Held for the same reason `model` is: `codex exec` is one process per turn, so a
+    /// choice made at launch has to be re-passed on each one or a Thread would drift to
+    /// the config default after its first.
+    effort: Option<String>,
     extra_args: Vec<String>,
     env: Vec<(String, String)>,
     events: mpsc::UnboundedSender<TervinEvent>,
@@ -298,7 +322,38 @@ struct CodexSession {
 /// Split out from the spawn so the exact argv is assertable. The shape a follow-up turn
 /// takes is the part that is easy to get wrong: `resume` is a subcommand of `exec`, and
 /// it accepts a strict subset of `exec`'s options.
-fn turn_args(resume: Option<&str>, model: Option<&str>, prompt: &str) -> Vec<String> {
+/// The reasoning efforts `codex` accepts, and the reason this list has to be exact.
+///
+/// Read out of the shipped binary rather than guessed: the five names are stored
+/// adjacent in it as `minimallowmediumhighxhigh`, which is what a Rust enum's variant
+/// names look like in a stripped binary. The same method the Claude adapter's
+/// `effort_choices` used, and for a sharper version of the same reason.
+///
+/// **Codex does not reject an unknown value — it echoes it.** `codex -c
+/// model_reasoning_effort=bogus exec` starts a session and prints `reasoning effort:
+/// bogus` in its own header, so a typo is not merely accepted quietly: it is reflected
+/// back looking exactly like a real setting. A free-text field here would let a
+/// misspelling read as correct in the runtime's own output, which is the silent
+/// mismatch Tervin exists to make visible. So this is a closed list.
+pub fn effort_choices() -> Vec<crate::runtime::LaunchChoice> {
+    use crate::runtime::LaunchChoice;
+    vec![
+        LaunchChoice::new("", "Profile default")
+            .with_note("Whatever `~/.codex/config.toml` already sets."),
+        LaunchChoice::new("minimal", "Minimal").with_note("Least thinking, least cost."),
+        LaunchChoice::new("low", "Low"),
+        LaunchChoice::new("medium", "Medium"),
+        LaunchChoice::new("high", "High"),
+        LaunchChoice::new("xhigh", "Extra high").with_note("Most thinking, and the slowest."),
+    ]
+}
+
+fn turn_args(
+    resume: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
+    prompt: &str,
+) -> Vec<String> {
     let mut args = vec!["exec".to_string()];
 
     // Resume before the flags, because `resume` is a subcommand of `exec`.
@@ -314,6 +369,19 @@ fn turn_args(resume: Option<&str>, model: Option<&str>, prompt: &str) -> Vec<Str
     if let Some(model) = model {
         args.push("--model".to_string());
         args.push(model.to_string());
+    }
+
+    // Effort has no flag of its own: `codex` carries it in `~/.codex/config.toml` as
+    // `model_reasoning_effort`, and `-c key=value` is the CLI's own way of overriding
+    // that for one invocation. So this is the same control the CLI has, reached the way
+    // the CLI reaches it, rather than a Tervin invention layered beside it.
+    //
+    // Unquoted on purpose. `-c` parses the value as TOML and falls back to a bare
+    // string, and every accepted effort is a bare word; wrapping it would send the
+    // quotes as part of the value.
+    if let Some(effort) = effort {
+        args.push("-c".to_string());
+        args.push(format!("model_reasoning_effort={effort}"));
     }
 
     args.push(prompt.to_string());
@@ -338,7 +406,12 @@ impl CodexSession {
         for arg in &self.extra_args {
             command.arg(arg);
         }
-        for arg in turn_args(resume.as_deref(), self.model.as_deref(), &prompt) {
+        for arg in turn_args(
+            resume.as_deref(),
+            self.model.as_deref(),
+            self.effort.as_deref(),
+            &prompt,
+        ) {
             command.arg(arg);
         }
 
@@ -621,6 +694,54 @@ impl AgentSession for CodexHandle {
         *self.inner.child.lock().await = None;
         self.inner.state.lock().running = false;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod effort_tests {
+    use super::*;
+
+    #[test]
+    fn effort_travels_as_the_config_override_the_cli_itself_uses() {
+        // `codex exec` has no `--effort`. The CLI carries reasoning effort in
+        // `~/.codex/config.toml` as `model_reasoning_effort`, and `-c key=value` is its
+        // own documented way of overriding that for one invocation — so this is the same
+        // control the CLI has, reached the way the CLI reaches it.
+        let args = turn_args(None, None, Some("xhigh"), "hi");
+        let i = args
+            .iter()
+            .position(|a| a == "-c")
+            .expect("no config override was passed");
+        assert_eq!(args[i + 1], "model_reasoning_effort=xhigh");
+        // Before the prompt, which is positional and must stay last.
+        assert_eq!(args.last().map(String::as_str), Some("hi"));
+    }
+
+    #[test]
+    fn no_effort_means_no_override_rather_than_an_empty_one() {
+        // An empty selection is "whatever the profile or config.toml already sets", and
+        // `-c model_reasoning_effort=` would be a different thing entirely.
+        let args = turn_args(None, None, None, "hi");
+        assert!(!args.iter().any(|a| a == "-c"), "args were {args:?}");
+    }
+
+    #[test]
+    fn every_offered_effort_is_one_the_binary_names() {
+        // The list is closed because `codex` does not reject an unknown value — it
+        // echoes it. `-c model_reasoning_effort=bogus` starts a session and prints
+        // `reasoning effort: bogus` in its own header, so a typo would read as a real
+        // setting in the runtime's own output. These five are the names stored adjacent
+        // in the shipped binary as `minimallowmediumhighxhigh`.
+        let choices = effort_choices();
+        let offered: Vec<&str> = choices
+            .iter()
+            .map(|c| c.value.as_str())
+            .filter(|v| !v.is_empty())
+            .collect();
+        assert_eq!(offered, ["minimal", "low", "medium", "high", "xhigh"]);
+        // And the empty one, which is the default and must stay first so the picker
+        // opens on "change nothing".
+        assert_eq!(effort_choices()[0].value, "");
     }
 }
 
@@ -986,7 +1107,12 @@ mod tests {
         // `codex exec resume`. Tervin passed it on both, so the first turn of a Codex
         // thread answered and every turn after it exited 2 on a clap parse error,
         // having run nothing. The Thread went `failed` with no output to explain it.
-        let follow_up = turn_args(Some("01a0299a-bab9-7ac0-9977-665af72b03a2"), None, "hi");
+        let follow_up = turn_args(
+            Some("01a0299a-bab9-7ac0-9977-665af72b03a2"),
+            None,
+            None,
+            "hi",
+        );
         assert!(
             !follow_up.iter().any(|a| a == "-C" || a == "--cd"),
             "a resume turn must not ask Codex for a flag it rejects: {follow_up:?}"
@@ -1007,7 +1133,7 @@ mod tests {
 
     #[test]
     fn a_first_turn_resumes_nothing_and_still_asks_for_json() {
-        let first = turn_args(None, Some("gpt-5"), "hi");
+        let first = turn_args(None, Some("gpt-5"), None, "hi");
         assert!(!first.iter().any(|a| a == "resume"));
         assert_eq!(
             first,
@@ -1036,6 +1162,7 @@ mod tests {
 
         let args = turn_args(
             Some("00000000-0000-4000-8000-000000000000"),
+            None,
             None,
             "say nothing",
         );

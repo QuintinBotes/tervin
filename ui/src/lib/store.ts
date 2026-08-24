@@ -2233,6 +2233,14 @@ interface WorkspaceState {
   connections: api.Connections | null;
 
   notices: string[];
+  /**
+   * Whether the Deck's history has been read back yet.
+   *
+   * Three answers, because "none" and "not asked" and "could not read" are different
+   * things and only the first is news. The empty state used to say "No agent Threads
+   * yet" whatever the truth was.
+   */
+  threadsLoaded: "pending" | "loaded" | "failed";
 
   /**
    * When each trigger last matched, by trigger id, in epoch milliseconds.
@@ -2573,6 +2581,13 @@ interface WorkspaceActions {
    * `freshPane` supplies a pane for each saved one; the caller owns pane construction
    * because it knows the defaults a new pane needs.
    */
+  /**
+   * Fill the Deck with the Threads this project has already run.
+   *
+   * Separate from `restoreSession` on purpose: that is gated on a setting about panes,
+   * and whether yesterday's Threads are worth showing is not that question.
+   */
+  loadRecentThreads: () => Promise<void>;
   restoreSession: (
     freshPane: (saved: SavedPane) => Pane,
   ) => Promise<boolean>;
@@ -4189,6 +4204,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   stagedAttachments: [],
   connections: null,
   notices: [],
+  threadsLoaded: "pending",
   triggerFires: {},
   logLines: [],
   logAppended: 0,
@@ -4525,31 +4541,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return;
     }
 
-    const snapshot = buildSnapshot(
-      {
-        ...state,
-        // The Threads that were still going. `buildSnapshot` decides which of them count
-        // as unfinished, so a second caller cannot record a different set. A Thread that
-        // is only being *observed* in a pane is skipped: Tervin did not launch it, it is
-        // not Tervin's to lose, and the pane it is read from is restored on its own.
-        threads: Object.fromEntries(
-          Object.values(state.threads)
-            .filter((t) => !t.paneId)
-            .map((t) => [
-              t.id,
-              {
-                id: t.id,
-                title: t.title,
-                runtimeId: t.runtimeId,
-                profileId: t.profileId,
-                state: t.state,
-                cwd: t.info?.metadata?.cwd ?? "",
-              },
-            ]),
-        ),
-      },
-      new Date().toISOString(),
-    );
+    const snapshot = buildSnapshot(state, new Date().toISOString());
     try {
       await api.workspaceSave(SESSION_ID, "Last session", JSON.stringify(snapshot));
     } catch {
@@ -4600,6 +4592,58 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     await api
       .scrollbackRetain([...new Set([...snapshot.panes.map((p) => p.id), ...live])])
       .catch(() => {});
+  },
+
+  loadRecentThreads: async () => {
+    // The Deck's own history, read from the only place a Thread survives a window.
+    //
+    // `threads` in this store is filled as Threads start, so a relaunched window drew
+    // "No agent Threads yet" beside a database holding ten of them — a false sentence
+    // about the one thing the surface exists to list. Deliberately not part of
+    // `restoreSession`: that is gated on the session-restore setting and on there being
+    // no tabs yet, and neither has anything to do with whether the work you did
+    // yesterday is worth showing.
+    let stored: api.StoredThread[];
+    try {
+      stored = await api.threadsRecent();
+    } catch {
+      // A failed read costs the history, not the session. The Deck's empty state says
+      // it could not be read rather than that there is none — see `threadsLoaded`.
+      set({ threadsLoaded: "failed" });
+      return;
+    }
+
+    set((s) => {
+      const merged: Record<string, ThreadView> = {};
+      for (const row of stored) {
+        // A live Thread outranks its stored row every time: the row is what was last
+        // written to disk and the view is what is happening now.
+        if (s.threads[row.id]) continue;
+        merged[row.id] = {
+          id: row.id,
+          profileId: "",
+          runtimeId: row.agent.runtime_id,
+          title: row.task_title,
+          state: row.state,
+          events: [],
+          capabilities: null,
+          permissions: null,
+          info: null,
+          // Nothing here is running. A Thread holds an agent process that is a child of
+          // the window, so every row loaded from disk names one that is gone — and a
+          // row whose *stored* state was not terminal is one that was cut off rather
+          // than one that finished. That is derived here rather than recorded at quit
+          // time, because the database knows it whether or not a snapshot was written.
+          ...(deckGroup(row.state) === "done" || deckGroup(row.state) === "failed"
+            ? {}
+            : { interruptedByRestart: { wasDoing: row.state, cwd: row.cwd } }),
+        };
+      }
+      return {
+        threads: { ...merged, ...s.threads },
+        threadsLoaded: "loaded" as const,
+      };
+    });
   },
 
   restoreSession: async (freshPane) => {
@@ -4656,45 +4700,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // Every pane here is new, so any broadcast in force names panes that no longer exist.
     // It is null at launch, which is when this runs; cleared rather than assumed, because
     // a set that survived a restore would be a mode nobody switched on.
-    // The Threads that did not come back, kept as rows rather than lost.
-    //
-    // A Thread holds a live agent process that is a child of the window, so a window
-    // that goes takes it with it — established before this was built, because spec 37.4
-    // asks for it to be, and `docs/HANDOFF.md` records the same trap. So nothing here
-    // tries to re-attach: what it restores is the *fact* that a Thread was running and
-    // did not finish, which is what `pane://supervisor-lost` already does for a pane.
-    //
-    // `failed` and not a new state, because the vocabulary's `failed` is what the Deck
-    // groups under "failed" and what every count already partitions on. The reason is
-    // what distinguishes it, and it is on the view rather than in the state name.
-    const interrupted: Record<string, ThreadView> = {};
-    for (const saved of snapshot.threads ?? []) {
-      interrupted[saved.id] = {
-        id: saved.id,
-        profileId: saved.profileId,
-        runtimeId: saved.runtimeId,
-        title: saved.title,
-        state: "failed",
-        events: [],
-        capabilities: null,
-        permissions: null,
-        info: null,
-        interruptedByRestart: {
-          // Verbatim, never re-derived: what it was doing is the one thing a reader
-          // wants and the one thing a restarted window cannot ask anybody about.
-          wasDoing: saved.state,
-          cwd: saved.cwd,
-        },
-      };
-    }
-
-    set({
-      tabs,
-      panes,
-      activeTabId: active.id,
-      broadcast: null,
-      ...(Object.keys(interrupted).length > 0 ? { threads: interrupted } : {}),
-    });
+    // Threads are not restored here. They come from `loadRecentThreads`, which reads
+    // the database — the only place a Thread survives a window, and one that knows about
+    // the Threads this project ran before this session as well as the ones it cut off.
+    // Two writers of `threads` at launch would race; one that knows less would lose.
+    set({ tabs, panes, activeTabId: active.id, broadcast: null });
     return true;
   },
 

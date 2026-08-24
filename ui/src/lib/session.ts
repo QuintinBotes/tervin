@@ -167,76 +167,13 @@ export interface SavedTab {
   activePaneId: string | null;
 }
 
-/**
- * A Thread that was still going when the window closed.
- *
- * Deliberately not enough to resume one, because a Thread cannot be resumed. It holds a
- * live agent process that is a child of the window, so a window that goes takes it with
- * it — the daemon covers pseudo-terminals and does not cover this, which `docs/HANDOFF.md`
- * records as a trap in so many words. That was established before any of this was
- * written, because spec 37.4 asks for it to be: *"establish first whether they can
- * resume"*.
- *
- * What it is enough for is to say that the Thread existed and did not finish. Losing it
- * silently is the finding — unfinished Threads were simply gone after a restart — and it
- * is the same failure `pane://supervisor-lost` already avoids for panes: a window that
- * cannot reach something says so rather than drawing a screen with nothing on it.
- *
- * No events. A transcript is on disk under the runtime's own session and the Deck's job
- * here is the row, not the replay; carrying a turn's worth of timeline into every save
- * would make the snapshot grow without bound for a record nothing reads back.
- */
-export interface SavedThread {
-  id: string;
-  title: string;
-  /** Which runtime it was, so the row can say what was interrupted. */
-  runtimeId: string;
-  profileId: string;
-  /** Where it was working, which is the one fact that decides whether to start again. */
-  cwd: string;
-  /** What it was doing when the window went. Recorded verbatim, never re-derived. */
-  state: string;
-}
-
 export interface SessionSnapshot {
   version: number;
   savedAt: string;
   tabs: SavedTab[];
   panes: SavedPane[];
   activeTabIndex: number;
-  /**
-   * Threads that were mid-flight, if any.
-   *
-   * Optional, and `SESSION_VERSION` does not move for it — the same reading `titlePinned`
-   * and `backendId` were added under. A file written before this field existed recorded
-   * no interrupted Threads, and reading its absence as "none were interrupted" is the
-   * correct reading of a file that never knew about them rather than a guess.
-   */
-  threads?: SavedThread[];
 }
-
-/**
- * The states that mean a Thread had not finished when the window closed.
- *
- * The complement of the terminal pair, written as the complement on purpose: a state
- * added to the vocabulary is unfinished until somebody says otherwise, which is the safe
- * direction. Getting it wrong the other way loses the row this exists to keep.
- */
-const UNFINISHED_THREAD_STATES = new Set([
-  "starting",
-  "understanding",
-  "planning",
-  "reading",
-  "editing",
-  "running",
-  "testing",
-  "reviewing",
-  "summarising",
-  "awaiting_input",
-  "waiting_for_permission",
-  "review_required",
-  "idle",
-]);
 
 /** The subset of workspace state a snapshot is built from. */
 export interface SnapshotSource {
@@ -248,22 +185,6 @@ export interface SnapshotSource {
     activePaneId: string | null;
   }>;
   activeTabId: string | null;
-  /**
-   * Every Thread the workspace knows about. `buildSnapshot` keeps only the unfinished
-   * ones; deciding which those are is its job and not the caller's, so a second call
-   * site cannot record a different set.
-   */
-  threads?: Record<
-    string,
-    {
-      id: string;
-      title: string;
-      runtimeId: string;
-      profileId: string;
-      state: string;
-      cwd?: string;
-    }
-  >;
   panes: Record<
     string,
     {
@@ -330,28 +251,10 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
     state.tabs.filter((t) => t.root).findIndex((t) => t.id === state.activeTabId),
   );
 
-  // The Threads that will not be there when the window comes back.
-  //
-  // Only the unfinished ones: a Thread that completed or failed said so before the quit
-  // and is not interrupted by it, and recording those would put a row on the Deck for
-  // every agent the session ever ran. Which states count is `UNFINISHED_THREAD_STATES`,
-  // beside the vocabulary it partitions rather than as a list of strings here.
-  const threads = Object.values(state.threads ?? {})
-    .filter((t) => UNFINISHED_THREAD_STATES.has(t.state))
-    .map((t) => ({
-      id: t.id,
-      title: t.title,
-      runtimeId: t.runtimeId,
-      profileId: t.profileId,
-      cwd: t.cwd ?? "",
-      state: t.state,
-    }));
-
   return {
     version: SESSION_VERSION,
     savedAt,
     tabs,
-    ...(threads.length > 0 ? { threads } : {}),
     panes: [...kept].flatMap((id) => {
       const pane = state.panes[id];
       // Only ids that came from `kept` reach here, so this cannot be missing — but the
@@ -460,29 +363,6 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
     savedAt: typeof obj.savedAt === "string" ? obj.savedAt : "",
     tabs,
     panes,
-    ...(Array.isArray(obj.threads)
-      ? {
-          // Field by field, like the environment pairs above and for the same reason:
-          // this comes off disk and reaches the Deck, so a half-formed entry is dropped
-          // here rather than drawn as a row with `undefined` in it. An id and a title
-          // are the two a row cannot be written without; everything else has a floor.
-          threads: (obj.threads as unknown[]).flatMap((entry) => {
-            if (!entry || typeof entry !== "object") return [];
-            const t = entry as Record<string, unknown>;
-            if (typeof t.id !== "string" || !t.id) return [];
-            return [
-              {
-                id: t.id,
-                title: typeof t.title === "string" && t.title ? t.title : "Thread",
-                runtimeId: typeof t.runtimeId === "string" ? t.runtimeId : "",
-                profileId: typeof t.profileId === "string" ? t.profileId : "",
-                cwd: typeof t.cwd === "string" ? t.cwd : "",
-                state: typeof t.state === "string" && t.state ? t.state : "idle",
-              },
-            ];
-          }),
-        }
-      : {}),
     activeTabIndex:
       typeof obj.activeTabIndex === "number" && obj.activeTabIndex >= 0
         ? Math.min(obj.activeTabIndex, tabs.length - 1)

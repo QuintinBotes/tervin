@@ -171,9 +171,15 @@ describe("background work in the Deck", () => {
     await mountApp();
     act(() => {
       useWorkspace.getState().setSurface("agents");
-      useWorkspace.setState({ threads: {}, tasks: [task({ title: "Prune agent history" })] });
+      useWorkspace.setState({
+        threads: {},
+        threadsLoaded: "loaded",
+        tasks: [task({ title: "Prune agent history" })],
+      });
     });
 
+    // The Deck's history read has to have answered: "none" and "not read yet" are
+    // different sentences now, and only the first is the one this asserts.
     expect(document.body.textContent).toContain("No agent Threads yet");
     expect(taskRows()).toHaveLength(1);
   });

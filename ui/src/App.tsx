@@ -432,6 +432,11 @@ export default function App() {
         // default says otherwise — and nothing afterwards would correct it.
         s.refreshTerminalProfiles(),
       ]);
+      // The Deck's own history, which is not waited on: it is a database read that
+      // costs nothing on screen until it lands, and a window should not hold its first
+      // pane back for it. Not part of `restoreSession` either — that is gated on a
+      // setting about panes.
+      void s.loadRecentThreads();
       // Last session first, falling back to one fresh pane. Both are idempotent in
       // the store, so a remount or a double-invoked effect cannot open a second pane.
       const restored = await s.restoreSession((saved) => ({
@@ -1807,8 +1812,20 @@ function TopBar({
         style={{ minWidth: 0, flex: "0 1 auto" }}
       >
         <Mark size={16} />
+        {/* The project's name, not its path.
+            `shortenPath` gives `…/quintinbotes/tervin-testbed`, which at this 170px cap
+            truncates again to `…/quintinbotes/tervin-testb…` — so the tag spent its whole
+            width on a middle it does not need and then elided the one part that
+            identifies the project. Reported twice: once as "maybe make this only the
+            logo??", and again when the tag held a project the pane had left.
+
+            A basename is what a person calls a checkout, it fits without truncating at
+            any realistic name length, and the full path is already in this button's
+            `title` beside the branch and the changed count. Two checkouts of one
+            repository do share a basename — `tervin` and `tervin-v1-work` do not, but
+            `tervin/` cloned twice would — and the path is one hover away for that. */}
         <span className="truncate" style={{ maxWidth: 170 }}>
-          {shortenPath(s.environment?.project_root ?? "—")}
+          {projectName(s.environment?.project_root)}
         </span>
         {git && (
           <>
@@ -4395,6 +4412,19 @@ export async function chooseProject(s: ReturnType<typeof useWorkspace.getState>)
   } catch (e) {
     s.pushNotice(describeError(e));
   }
+}
+
+/**
+ * What a person calls this project: the last segment of its root.
+ *
+ * `—` for no project, which is the one case a name cannot be taken from. Deliberately
+ * not `shortenPath`: that answers "where is this" and the identity button asks "which
+ * project is this", and the middle of a path answers neither inside 170 pixels.
+ */
+export function projectName(root: string | null | undefined): string {
+  if (!root) return "—";
+  const parts = root.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? root;
 }
 
 export function shortenPath(path: string): string {
