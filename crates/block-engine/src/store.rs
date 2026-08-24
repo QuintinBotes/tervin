@@ -1088,6 +1088,29 @@ impl Store {
         let cutoff = rfc3339(&cutoff);
 
         let mut conn = self.conn.lock();
+
+        // Ask whether there is anything to do before doing it.
+        //
+        // This runs on the main thread before the window exists, and its cost used to be
+        // a function of how big `prompts_fts` is rather than of how much is old enough to
+        // delete. The dominant statement below — `DELETE FROM prompts_fts WHERE event_id
+        // IN (...)` — is a full `SCAN prompts_fts VIRTUAL TABLE`, because `event_id` is
+        // UNINDEXED in the FTS table and no `WHERE` on it can be anything else. Measured
+        // against a real profile: 11-19 ms at 2,235 events, 1.03 s at 36k, and **3.96 s
+        // at 143k**, every one of those runs removing zero rows.
+        //
+        // Almost every launch is that case. Retention is in days and Tervin is opened
+        // more than once a day, so the overwhelmingly common answer is "nothing has aged
+        // out" — and this is an index seek on `events_ts` that stops at the first row,
+        // against four statements that scan. It buys nothing on the launch that does have
+        // something to delete, and that launch is the one where the work is real.
+        let anything = conn
+            .prepare_cached("SELECT 1 FROM events WHERE ts < ?1 LIMIT 1")?
+            .exists(params![cutoff])?;
+        if !anything {
+            return Ok(0);
+        }
+
         let tx = conn.transaction()?;
 
         // Raw payloads and the search index first: both are reached through `events`,
@@ -2255,6 +2278,48 @@ mod history_tests {
         let hits = store.search_prompts("question", 20).unwrap();
         assert_eq!(hits.len(), 1);
         assert!(hits[0].text.contains("recent"));
+    }
+
+    #[test]
+    fn a_prune_with_nothing_old_enough_stops_before_it_touches_the_search_index() {
+        // The launch this runs on almost every time, and the one that used to cost the
+        // most. Retention is in days and Tervin is opened more than once a day, so the
+        // common answer is "nothing has aged out" — and the four statements that answer
+        // it include a full scan of the FTS virtual table, which measured 3.96 s at 143k
+        // events while removing zero rows.
+        //
+        // A timing assertion here would be flaky and would measure this machine rather
+        // than the query plan, so what is asserted is the behaviour the short-circuit
+        // has to preserve: it answers zero, and everything is still there afterwards —
+        // including the search index and the raw payload, which are what the skipped
+        // statements would have reached through.
+        let store = Store::open_in_memory().unwrap();
+        let mut recent = prompt("recent question", 3);
+        recent.raw = Some(tervin_core::events::RawRef {
+            kind: "claude-code/stream-json".into(),
+            pointer: "ptr-keep".into(),
+            byte_len: 4,
+            redacted: false,
+        });
+        store.append_event(&recent, Some("{\"a\":1}")).unwrap();
+
+        assert_eq!(store.prune_events(30).unwrap(), 0);
+
+        let hits = store.search_prompts("question", 20).unwrap();
+        assert_eq!(
+            hits.len(),
+            1,
+            "the search index was touched by a prune that had nothing to do"
+        );
+        assert!(store.raw_payload("ptr-keep").unwrap().is_some());
+    }
+
+    #[test]
+    fn a_prune_with_nothing_stored_at_all_is_still_a_no_op() {
+        // First launch on a fresh profile, which is the other common case and the one
+        // where a scan would be cheap but a wrong answer would not.
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.prune_events(30).unwrap(), 0);
     }
 
     #[test]

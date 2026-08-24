@@ -606,6 +606,15 @@ Thread header and in the Deck rather than learned by watching an agent read a st
 it is checked out at HEAD, so it does not see your uncommitted work, and sharing the
 project directory instead is a per-Thread choice you make deliberately.
 
+**Which project that is follows the focused pane.** The root is the git toplevel
+containing the focused pane's directory, so `cd` into another repository moves it and `cd
+src/` inside one does not — every surface reads that same answer, and the composer names
+the absolute directory a prompt is about to go to before you press Send. A Thread already
+running keeps the directory it started in, and if the root moves under one, Tervin says so
+and names both. This is a correction rather than a feature: the tag, the explorer and a
+Thread's launch directory used to read a root resolved once at startup, while the pane
+footer read the truth, and an agent edited a repository nothing on screen said was open.
+
 Stopping a Thread cleans up only what is safe to lose. A clean worktree is removed and its
 branch deleted; a dirty one is kept whole and names the path, the uncommitted count and
 git's own refusal; clean but unmerged keeps its commits.

@@ -862,6 +862,77 @@ only that the work happened — five real rounds, four real processes, a window 
 while it took sixteen megabytes five times over — and leaves the numbers to be read by a
 person running the two commands above.
 
+## Startup, and the two things that were on the main thread before the window
+
+Measured on 2026-08-24 against the owner's real profile and a release build, with a load
+average of 12-43 throughout — so the absolutes swing and the ratios are what survive.
+
+| | |
+|---|---|
+| exec → Rust `run()` reached and logging | **18 ms** (median of 28 launches) |
+| exec → the JS bundle begins evaluating | **1038 ms** |
+| exec → the first pane's renderer drew and its shell was exec'd | **3378 ms** |
+| of which: bundle-eval → pane drawn | **2350 ms**, about two thirds of the whole |
+
+**Roughly two thirds of a cold start happens after the JavaScript has already started
+running**, and Rust is up in 18 ms. Whatever is slow about starting Tervin is React mount
+plus xterm construction, and nothing above it was worth optimising until that was known.
+That window is still unattributed: there are no log lines between `bundle evaluated` and
+the pane opening, so naming its pieces means adding two or three temporary markers,
+taking the same measurement, and deleting them.
+
+**`prune_events` no longer runs four scans on every launch.** It is called from
+`AppState::with_terminals`, which runs before `tauri::Builder::default()` — so it is on
+the main thread with no window yet. Its cost was a function of how big `prompts_fts` is
+rather than of how much is old enough to delete, because `DELETE FROM prompts_fts WHERE
+event_id IN (…)` is a full `SCAN prompts_fts VIRTUAL TABLE`: `event_id` is UNINDEXED and
+no `WHERE` on it can be anything else.
+
+| events / FTS rows | before | removing |
+|---|---|---|
+| 2,235 / 99 — the owner's real profile | 11-19 ms | 0 rows |
+| 8,940 / 792 | 48 ms | 0 rows |
+| 35,760 / 51,336 | **1.03 s** | 0 rows |
+| 143,040 / 291,336 | **3.96 s** | 0 rows |
+
+Retention is in days and Tervin is opened more than once a day, so "nothing has aged out"
+is the overwhelmingly common launch. It now asks — one index seek on `events_ts` that
+stops at the first row — and returns before opening a transaction. The launch that does
+have something to delete pays the same as before, and that is the launch where the work
+is real. *The larger databases were grown by re-inserting the owner's own rows with fresh
+ids, so the row distribution is synthetic; the query plans and the full FTS scan are not.*
+
+**The login-shell PATH probe is still on that path, and is not fixed here.** It runs on
+`com.apple.main-thread` inside `AppState::with_terminals`, before the Tauri builder
+exists, by the route `ProfileConfig::load → bootstrap → import_candidates →
+candidates_from_acp_agents → prime_login_search_path`. Under the owner's rc files it
+measured a **median of 1831 ms across 29 runs** (min 1343, max 5029; two hit the 5 s
+`LOGIN_PATH_TIMEOUT` and returned an error rather than a PATH). Under a throwaway HOME
+with no rc files the same probe is 25-125 ms, so the cost is the user's shell rather than
+Tervin's code. `off_the_async_worker` cannot help on a first launch: Tauri's runtime does
+not exist at that point. Moving it means either deferring the work that needs it or
+starting the probe before the state that wants it, and neither is a change to make
+without a second measurement — so it is written down rather than guessed at.
+
+**The WKWebView web content process terminates during startup on every launch observed**
+— 6 of 6, at a median of 917 ms after exec, always before the bundle evaluates. If that
+is a crash-and-reload rather than routine teardown, the ~1.0 s Rust-up-to-bundle-eval
+segment is being paid twice, and it is the largest available win outside the React
+window. Unresolved: what it needs is wry's own web-content-process-terminate handler,
+registered so the event is Tervin's rather than a debug line in a dependency, recording
+whether the page had already loaded when it fired.
+
+**Sourcemaps are no longer in a shipped build.** `sourcemap: true` put 5.2 MB of `.map`
+files into `ui-dist` — 77.8% of it — and a release WKWebView never fetches one. Observed
+rather than assumed: a Swift harness serving the real `ui-dist` through a
+`WKURLSchemeHandler`, the same mechanism wry uses on macOS, logged every URL WebKit asked
+for across six runs, three with `isInspectable = false` and three with it true and the
+inspector never opened. Every run asked for `index.html`, the entry `.js`, the `.css` and
+two woff2 faces; none asked for a `.map`. `ui-dist` is 1.5 MB now, against 6.7 MB.
+`TERVIN_SOURCEMAPS=1 pnpm build` brings them back for the case they exist for. **This is
+a size change and not a speed one** — the bytes were never fetched, so they cost download
+and disk and zero milliseconds.
+
 ## Choices made for performance elsewhere
 
 Not benchmarked, because the alternative is not slower so much as structurally wrong.

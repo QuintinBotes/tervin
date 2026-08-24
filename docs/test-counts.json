@@ -13,7 +13,7 @@
   },
   "rust": {
     "command": "cargo test --workspace --no-fail-fast",
-    "tests": 1871,
+    "tests": 1873,
     "binaries": 79,
     "ignored": 0,
     "shells": [

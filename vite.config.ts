@@ -45,6 +45,22 @@ export default defineConfig({
     emptyOutDir: true,
     // Tauri ships a current WebView; targeting it avoids needless transpilation.
     target: "es2022",
-    sourcemap: true,
+    // Off for a shipped build, on when somebody asks — and the reason is a measurement
+    // rather than a preference.
+    //
+    // `sourcemap: true` put 5.2 MB of `.map` files into `ui-dist`, which is 77.8% of it,
+    // and **a release WKWebView never fetches one**. That was observed rather than
+    // assumed: a Swift harness serving the real `ui-dist` through a `WKURLSchemeHandler`
+    // — the same mechanism wry uses on macOS — logged every URL WebKit asked for across
+    // six runs, three with `isInspectable = false` and three with it true and the
+    // inspector never opened. Every run asked for `index.html`, the entry `.js`, the
+    // `.css` and two woff2 faces. Zero runs asked for any `.map`. So they are bytes in
+    // the download and in the `.app`, and buy nothing at runtime.
+    //
+    // They are not deleted, because the case they exist for is real: reading a minified
+    // stack from a build somebody else is running. `TERVIN_SOURCEMAPS=1 pnpm build`
+    // brings them back, which is the same shape as every other opt-in in this
+    // repository — the expensive thing is available and is not the default.
+    sourcemap: process.env.TERVIN_SOURCEMAPS === "1",
   },
 });

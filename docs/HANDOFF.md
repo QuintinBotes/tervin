@@ -59,6 +59,28 @@ its owner believed they were pointed at a scratch one. The rest are controls tha
 cannot act, resizing that does not track the pointer, and words that assume the reader
 wrote the code.
 
+**All four have run**, and — following the paragraph above rather than contradicting it —
+`git log` is the record, not this sentence. Two things from that work are worth carrying
+here because they cost time twice and will again:
+
+- **A prediction anchor that names the wrong file stays quiet instead of going red.**
+  `spec-evidence.ts` records, per specification, the file whose presence means the code
+  landed, and for an unrun one that file is a *prediction* — so the commit that builds it
+  reddens the "not built" placeholder. It only works if the prediction is right. Spec 36
+  predicted a project-root module under the UI library; the work put the answer in Rust,
+  the predicted file never appeared, and the tree went on claiming the specification had
+  not run for four days after it had. Spec 39 predicted a handoff-format document, and
+  the decision it asked for went the other way, so there is no such file and there should
+  not be. Both anchors now name what was built. **When a specification lands, check its
+  anchor as well as its exit criteria** — neither of those failures could show itself,
+  which is the one thing a falsifiable placeholder was supposed to guarantee.
+- **Two findings were answered by looking rather than by building**, and both
+  specifications said to look first. Claude Code cannot send reasoning text — observed on
+  a live stream, not read off the adapter — so the control that offered to show it is
+  gone for that runtime and the capability says why. And the "auto enable newly
+  discovered agent profiles" setting does not exist; the panel already discovers, lists,
+  and adopts only on a press.
+
 `docs/v1/` stays in the repository whether an entry has run or not: a specification is
 the argument for the code that came out of it, and the arguments are what a reader
 needs when deciding whether a constraint is still worth keeping.

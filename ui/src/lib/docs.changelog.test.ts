@@ -143,8 +143,7 @@ const SPECS_IN_THE_CHANGELOG: Record<string, RegExp | string> = {
   "31-power-terminal.md": /### tmux control mode, a program's own progress number/,
   "32-automation.md": /### Tervin can be driven from outside itself/,
   "35-zellij.md": /### zellij sessions take four actions/,
-  "36-project-root.md":
-    "written 2026-08-22 from the owner's first real session and not yet built; announces nothing until code lands.",
+  "36-project-root.md": /### The project root follows the focused pane, and every surface reads the one answer/,
   "37-agent-surface-truth.md": /### A control is offered only where it can act, and a refusal looks like one/,
   "38-feels-native.md": /### Resizing that tracks the pointer, and a file tree that reads like one/,
   "39-say-what-it-does.md": /### Surfaces that say what they are, to a reader who did not write the code/,

@@ -253,8 +253,11 @@ const SPECS_IN_THE_README: Record<string, RegExp | RegExp[] | string | Described
   // has verbs, and the thing worth saying about this one is that a line arriving from
   // outside is judged and attributed before it runs. The composer's route and the
   // loopback sshd are the same specification's other halves, in their own places.
-  "36-project-root.md":
-    "written 2026-08-22 and not built. A README line would describe behaviour nobody can use yet; the reader is owed nothing until code lands.",
+  // The one of the four that a reader is owed a line about, because it is the one that
+  // changes what the product *does* rather than what it says: which directory an agent
+  // writes in, and what moves it. The README's own Threads paragraph is where somebody
+  // asks that question, and the pattern is the guarantee rather than the mechanism.
+  "36-project-root.md": /follows the focused pane/,
   // Four controls that could not act, and none of them is a capability a product tour
   // announces — a README does not say "our buttons work". What a reader is owed is the
   // one thing that *is* a claim about the product: which runtimes can hand over their

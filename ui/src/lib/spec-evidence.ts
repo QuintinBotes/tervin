@@ -85,7 +85,6 @@ export const NOT_YET_RUN: readonly string[] = [
   // predictions: each names a file that does not exist yet, so the second assertion
   // below stays quiet until the code lands and then reddens on the commit that lands
   // it. That is the whole mechanism — a placeholder that expires by itself.
-  "36-project-root.md",
 ];
 
 /** The file that means a specification's code is in the tree, and what arrived with it. */
@@ -175,12 +174,21 @@ export const SPEC_EVIDENCE: Record<string, SpecProof | string> = {
   // exist when the code lands, so the commit that builds it is the commit that reddens
   // the "not built" answer above. Written 2026-08-22 from the owner's first session with
   // the built application.
+  // The second prediction that was wrong, and it stayed quiet for two days because of
+  // it. It named `ui/src/lib/project-root.ts`, on the reading that "one answer to which
+  // project this is" would be a UI module. The work landed on 2026-08-22 and put the
+  // answer in Rust instead — `project_root_for` beside the `enclosing_project` walk it
+  // reuses, so choosing a project and following one cannot disagree — with the store
+  // holding only the adoption path. So the predicted file never appeared, the guard
+  // never reddened, and the tree went on saying a specification had not run four days
+  // after it had. That is the failure mode of a prediction, and the fix is the same one
+  // 39 needed: anchor on what was built.
   "36-project-root.md": {
-    proof: "ui/src/lib/project-root.ts",
-    holds: /export function projectRoot/,
+    proof: "crates/tervin-app/src/state.rs",
+    holds: /fn project_root_for\(/,
     built:
-      "one answer to which project the window is in, read by the tag, the explorer, the " +
-      "status bar and a Thread's launch directory alike",
+      "one answer to which project the window is in, followed from the focused pane and " +
+      "read by the tag, the explorer, the status bar and a Thread's launch directory alike",
   },
   "37-agent-surface-truth.md": {
     proof: "ui/src/lib/severity.ts",

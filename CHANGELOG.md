@@ -9,6 +9,36 @@ Work done since the first public build. None of it is in a release anyone can in
 v0.1.0 is still the only tag, so everything below is what a build from source has and a
 downloaded one does not.
 
+### The project root follows the focused pane, and every surface reads the one answer
+
+- **Four surfaces disagreed about which project was open, and the one deciding where an
+  agent wrote was the wrong one.** The pane footer read the pane's own directory; the tag,
+  the explorer, the status bar and a Thread's launch directory all read
+  `environment.project_root`, resolved once at startup and never revisited. The owner read
+  the footer, believed it, and a Thread edited a repository nothing on screen said was
+  open. That is a safety defect rather than a cosmetic one, and three of the sixteen
+  reports from that session are this same fact seen from different rooms.
+- **The root follows the focused pane, and resolves to the enclosing repository.** `cd
+  src/` inside a project does not re-root the window at `src/` — the root is the git
+  toplevel containing the pane's directory, and the directory itself only when there is no
+  repository around it. Seven cases deliberately do not move it, each with a guard and a
+  test: `/` and the home directory, a directory inside a worktree Tervin cut for a Thread,
+  a root that is no longer a directory, a background pane's own `cd`, a remote pane, and a
+  round trip that lands out of order.
+- **A root that moves under a running Thread says so, and names both directories.** The
+  Thread keeps the directory it started in; the move applies to the next one. The notice
+  names the Thread's own directory and the new root, because naming only the new one
+  leaves the reader to work out that their agent is not in it — which is the guess the
+  incident was made of. It is withdrawn the moment nothing is running.
+- **The composer says where a prompt is about to go, before Send.** The absolute
+  directory, above the button, in a form that can be read — not only in the header once
+  the Thread is already running. It is the strongest guard here and it holds even if the
+  root is later got wrong again.
+- **A file index walk that finishes late no longer replaces the project asked for after
+  it.** A moving root makes overlapping rebuilds real: a `cd` starts a second walk while
+  the startup walk is still going, and without a ticket the walk that finished last — not
+  the one asked for last — installed its snapshot.
+
 ### Surfaces that say what they are, to a reader who did not write the code
 
 - **A handoff says what it is before it says what is in it.** Pressing *Hand off* built a
