@@ -98,6 +98,14 @@ h1 { font-size:40px; letter-spacing:-0.02em; }
 }
 .dot { width:9px; height:9px; border-radius:50%; flex:none; }
 .well-body { padding:16px 18px; font:13px/1.65 var(--mono); color:var(--wellInk2); overflow-x:auto; }
+/* The transcript keeps its own line breaks, which HTML would otherwise collapse into one
+   long line — found by rendering the page rather than by reading it. `<pre>` for that
+   rather than `white-space: pre` on the body, because the gate below is a block element
+   and would inherit it. */
+.well-lines {
+  margin:0; padding:0; border:0; background:none;
+  font:inherit; color:inherit; white-space:pre;
+}
 .well-body .cmd { color:var(--wellInk); }
 .well-body .ok { color:var(--wellAcc); }
 .well-body .warn { color:var(--wellAmber); }
@@ -196,11 +204,11 @@ footer a:hover { color:var(--ink); }
     <span>claude-code · tervin · v1</span>
   </div>
   <div class="well-body">
-<span class="dimmed">❯</span> <span class="cmd">cargo test --workspace --no-fail-fast</span>
+<pre class="well-lines"><span class="dimmed">❯</span> <span class="cmd">cargo test --workspace --no-fail-fast</span>
 <span class="ok">1887 passed</span>, 0 failed, across 80 binaries · 2m 41s
 
 <span class="dimmed">❯</span> <span class="cmd">git status --short</span>
- M crates/block-engine/src/builder.rs
+ M crates/block-engine/src/builder.rs</pre>
 <div class="gate">
 <b>Claude Code wants to run <code>rm -rf target/debug</code></b><br>
 High risk · deletes 1.8 GB under the open project · <b>the gate is enforceable</b><br>

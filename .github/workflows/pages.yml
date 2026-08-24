@@ -83,7 +83,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      # `enablement: true` creates the Pages site if the repository has none, which is
+      # the state every repository starts in — the first deploy after this workflow
+      # landed failed on exactly that, with "Please verify that the repository has Pages
+      # enabled". The alternative is a settings toggle somebody has to know to press,
+      # remembered nowhere, and a workflow that is red until they do.
+      #
+      # It needs the `pages: write` this job already declares.
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+        with:
+          enablement: true
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
