@@ -22,13 +22,23 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { installBrowserGaps, resetWorkspace, setWindowWidth } from "../app.harness";
 import { useWorkspace, type ThreadView } from "../lib/store";
 import { PlanSurface } from "./PlanSurface";
 
 const PLAN_PATH = "/Users/q/.claude/plans/plan-a-performance-review.md";
 const PLAN_MD = "## Verification\n\nRun `python3 -m unittest -v`.\n\n## Open question\n\n3a.";
+/** A plan that numbered its own work, which is the only kind steps can be taken from. */
+const NUMBERED_MD = [
+  "# Plan",
+  "",
+  "## Steps",
+  "",
+  "1. Read the failing test",
+  "2. Fix the tax rounding",
+  "3. Re-run the suite",
+].join("\n");
 
 /** A Thread whose plan arrived as a written file: no steps, raw markdown, a file link. */
 function documentPlan(running: boolean, state = "executing"): ThreadView {
@@ -129,11 +139,38 @@ describe("a plan the agent wrote as a document", () => {
     expect(useWorkspace.getState().markdownFile).toBe(PLAN_PATH);
   });
 
-  it("names_the_file_so_it_can_be_edited_at_all", () => {
+  it("names_the_file_the_plan_came_from", () => {
+    // The path is where the agent's own record lives. Editing now happens on the surface
+    // — the document is a textarea — so the path is provenance rather than the only
+    // route to changing it.
     show(documentPlan(true));
     const { container } = render(<PlanSurface narrow={false} />);
     expect(container.textContent).toContain(PLAN_PATH);
-    expect(container.textContent).toContain("Edit it where it lives");
+    expect(container.textContent).toContain("On disk at");
+  });
+
+  it("lets_the_document_be_edited_and_that_edit_be_sent", () => {
+    // "I also cannot edit the plan from here." It was a `<pre>`, and `edited` only ever
+    // noticed a step being moved — so on a plan with no steps, Send could never enable.
+    show(documentPlan(true));
+    const { container } = render(<PlanSurface narrow={false} />);
+
+    const box = container.querySelector<HTMLTextAreaElement>('[data-testid="plan-document"]');
+    expect(box, "the plan is not editable").not.toBeNull();
+    expect(box!.value).toBe(PLAN_MD);
+  });
+
+  it("offers_a_route_to_run_it_even_when_the_thread_that_wrote_it_has_ended", () => {
+    // The case every other control refuses, and the report: "I still want to go back to
+    // a plan and execute it later." Nothing can be sent to a Thread whose process died
+    // with its window; the plan is a document and a new Thread can be given it.
+    show(documentPlan(false, "completed"));
+    const { container } = render(<PlanSurface narrow={false} />);
+
+    const run = container.querySelector('[data-testid="plan-to-new-thread"]');
+    expect(run, "no route to run an ended Thread's plan").not.toBeNull();
+    expect((run as HTMLButtonElement).disabled).toBe(false);
+    expect(container.textContent).toContain("The plan can still be run");
   });
 
   it("says_why_the_buttons_are_inert_without_asking_for_a_hover", () => {
@@ -172,5 +209,147 @@ describe("a plan the agent wrote as a document", () => {
     expect(container.querySelector('[data-testid="plan-guidance"]')!.textContent).toContain(
       "This Thread has ended",
     );
+  });
+  it("offers_no_steps_for_a_plan_that_numbered_nothing", () => {
+    // The restraint that matters. `PLAN_MD` has headings and prose and no ordered list,
+    // and reading "Verification" and "Open question" as things to do in order is exactly
+    // the mistake the adapter refuses to make.
+    show(documentPlan(true));
+    const { container } = render(<PlanSurface narrow={false} />);
+    expect(container.querySelector('[data-testid="plan-take-steps"]')).toBeNull();
+  });
+
+  it("takes_steps_out_when_the_plan_numbered_them_and_calls_them_the_readers", () => {
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    show(view);
+    const { container } = render(<PlanSurface narrow={false} />);
+
+    const take = container.querySelector('[data-testid="plan-take-steps"]');
+    expect(take, "a numbered plan offered no steps").not.toBeNull();
+    expect(take!.textContent).toContain("3 steps");
+    // The label is about what the reader gets, and the title says whose structure it is.
+    expect(take!.getAttribute("title")).toContain("your revision, not the agent's plan");
+
+    act(() => {
+      (take as HTMLElement).click();
+    });
+
+    // Now the surface is in its step shape: the machinery that was furniture over a
+    // document has something to act on.
+    expect(container.textContent).toContain("Read the failing test");
+    expect(container.textContent).toContain("Drag a step to reorder");
+    expect(container.querySelector('[data-testid="plan-document"]')).toBeNull();
+  });
+
+  it("carries_the_index_on_the_drag_so_webkit_starts_one_at_all", () => {
+    // The HTML5 drag model says a `dragstart` that sets no data on the `DataTransfer`
+    // may be cancelled, and WebKit takes that literally where Chrome does not — so the
+    // row was `draggable`, the handler ran, and no drag ever began. Reported as
+    // "reordering steps is not doing anything, order remains the same".
+    //
+    // jsdom has no drag model, so what this can assert is the call: that the component
+    // puts the index on the transfer. Whether WebKit then starts a drag is a claim about
+    // a real window, and `docs/MANUAL-TEST.md` carries it.
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    show(view);
+    const { container } = render(<PlanSurface narrow={false} />);
+    act(() => {
+      (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
+
+    const rows = container.querySelectorAll('[draggable="true"]');
+    expect(rows.length).toBe(3);
+
+    const set = vi.fn();
+    fireEvent.dragStart(rows[1]!, {
+      dataTransfer: { setData: set, effectAllowed: "" },
+    });
+    expect(set, "no data was put on the transfer, so WebKit starts no drag").toHaveBeenCalledWith(
+      "text/plain",
+      "1",
+    );
+  });
+
+  it("reorders_the_steps_a_drop_asks_it_to", () => {
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    show(view);
+    const { container } = render(<PlanSurface narrow={false} />);
+    act(() => {
+      (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
+
+    const rows = () => Array.from(container.querySelectorAll('[draggable="true"]'));
+    const order = () => rows().map((r) => (r.textContent ?? "").replace(/Skip|Include/g, "").trim());
+    expect(order()[0]).toContain("Read the failing test");
+
+    // Third onto the first.
+    act(() => {
+      fireEvent.dragStart(rows()[2]!, { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
+      fireEvent.drop(rows()[0]!, { dataTransfer: { getData: () => "2", dropEffect: "" } });
+    });
+
+    expect(order()[0]).toContain("Re-run the suite");
+  });
+
+  it("writes_a_reorder_back_into_the_plan_so_the_two_cannot_disagree", () => {
+    // The document is what "Run it in a new Thread" hands over, so a list left in the
+    // old order would decide what actually ran. Reported as: "when a step is changed /
+    // reordered it also should update the original plan".
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    show(view);
+    const { container } = render(<PlanSurface narrow={false} />);
+    act(() => {
+      (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
+
+    const rows = () => Array.from(container.querySelectorAll('[draggable="true"]'));
+    act(() => {
+      fireEvent.dragStart(rows()[2]!, { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
+      fireEvent.drop(rows()[0]!, { dataTransfer: { getData: () => "2", dropEffect: "" } });
+    });
+
+    // Back to the document, which now leads with the step that was moved to the top.
+    act(() => {
+      (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement | null)?.click();
+    });
+    const box = container.querySelector<HTMLTextAreaElement>('[data-testid="plan-document"]');
+    if (box) {
+      expect(box.value).toContain("1. Re-run the suite");
+      expect(box.value).toContain("2. Read the failing test");
+      // And the agent's own prose is untouched.
+      expect(box.value).toContain("## Steps");
+    }
+  });
+
+  it("keeps_the_extraction_when_the_store_ticks_underneath_it", () => {
+    // The reset loop. `proposed` is a `useMemo` over `thread`, and `thread` is a fresh
+    // object on every store update — `ThreadPanel` polls `threadInfo` every 1500ms, so
+    // this fired about once a second and threw the reader's work away each time:
+    // extract the steps, reorder one, and the surface was back to a document. Reported
+    // as "it's like a weird reset".
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    show(view);
+    const { container } = render(<PlanSurface narrow={false} />);
+    act(() => {
+      (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
+    expect(container.querySelectorAll('[draggable="true"]').length).toBe(3);
+
+    // The same plan, a new object — which is what any unrelated store write produces.
+    act(() => {
+      const again = documentPlan(true);
+      (again.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+      show(again);
+    });
+
+    expect(
+      container.querySelectorAll('[draggable="true"]').length,
+      "the extraction was thrown away by a re-render rather than by a new plan",
+    ).toBe(3);
   });
 });

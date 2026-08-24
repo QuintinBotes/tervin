@@ -2355,6 +2355,14 @@ export interface ThreadView {
    * continued, and it says which. Present means "this did not survive a restart";
    * absent means the ordinary case, including a Thread that failed on its own account.
    */
+  /**
+   * Set on a row read back from the database rather than one this window started.
+   *
+   * Its `events` are empty until somebody opens it — see `loadThreadEvents`. Loading
+   * every Thread's timeline at launch would put the whole history in memory for rows
+   * most of which are never looked at.
+   */
+  storedOnly?: boolean;
   interruptedByRestart?: {
     /** The state it was in when the window closed, recorded verbatim. */
     wasDoing: string;
@@ -2588,6 +2596,15 @@ interface WorkspaceActions {
    * and whether yesterday's Threads are worth showing is not that question.
    */
   loadRecentThreads: () => Promise<void>;
+  /**
+   * Forget one Thread — its row and its events. Blocks survive.
+   *
+   * Optimistic: the row leaves the Deck at once and comes back if the delete failed,
+   * because the press is about that row and the answer belongs to it.
+   */
+  forgetThread: (threadId: string) => Promise<void>;
+  /** Forget every Thread. Blocks survive. Not optimistic: this one cannot be undone. */
+  forgetAllThreads: () => Promise<void>;
   restoreSession: (
     freshPane: (saved: SavedPane) => Pane,
   ) => Promise<boolean>;
@@ -4097,6 +4114,30 @@ const releaseGeneration = new Map<string, number>();
  */
 const supervisorRead = { running: false, stale: false };
 
+/**
+ * What a Thread read back from disk may claim about itself.
+ *
+ * Two false answers were reachable here and both shipped. The first kept the stored
+ * state, so nine ended Threads sat under **WORKING** reading `starting`. The second
+ * mapped everything non-terminal to `failed`, which is a different false claim — they
+ * did not fail, and one of them was a pane session sitting at `idle`.
+ *
+ * The truth is narrower than either: **it ended, and this row does not know how.** The
+ * stored column is only what was last written to it, and until `set_thread_state`
+ * landed nothing wrote it after `starting` — so a Thread that ran for an hour and
+ * finished cleanly still says `starting` on disk. `idle` is the vocabulary's word for
+ * that and groups under *idle or unknown*, which is exactly the claim being made.
+ *
+ * A terminal state is believed, because both bugs only ever left a row *behind* its true
+ * state and never past it. And opening the Thread settles it properly:
+ * `openStoredThread` reads `lastThreadState` off the event stream, which is the real
+ * answer rather than a column.
+ */
+function storedDeckState(stored: api.ThreadState): api.ThreadState {
+  const group = deckGroup(stored);
+  return group === "done" || group === "failed" ? stored : "idle";
+}
+
 export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get) => ({
   surface: "terminal",
   listColumnWidth: 320,
@@ -4594,6 +4635,40 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       .catch(() => {});
   },
 
+  forgetThread: async (threadId) => {
+    // Off the Deck first, then off the disk. The row is what the person pressed on, so
+    // it going is the answer to the press; a failed delete puts it back and says why,
+    // which is a smaller lie than a row that lingers with no account of itself.
+    const kept = get().threads[threadId];
+    set((s) => {
+      const next = { ...s.threads };
+      delete next[threadId];
+      return {
+        threads: next,
+        activeThreadId: s.activeThreadId === threadId ? null : s.activeThreadId,
+      };
+    });
+    try {
+      await api.threadForget(threadId);
+    } catch (e) {
+      if (kept) set((s) => ({ threads: { ...s.threads, [threadId]: kept } }));
+      get().pushNotice(describeError(e));
+    }
+  },
+
+  forgetAllThreads: async () => {
+    // Not optimistic, unlike the single delete. This one is unrecoverable and covers
+    // everything, so the list is emptied only once the database says it is — a screen
+    // that cleared and then came back would be worse here than a moment's wait.
+    try {
+      await api.threadsForgetAll();
+    } catch (e) {
+      get().pushNotice(describeError(e));
+      return;
+    }
+    set({ threads: {}, activeThreadId: null, threadsLoaded: "loaded" });
+  },
+
   loadRecentThreads: async () => {
     // The Deck's own history, read from the only place a Thread survives a window.
     //
@@ -4624,7 +4699,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           profileId: "",
           runtimeId: row.agent.runtime_id,
           title: row.task_title,
-          state: row.state,
+          // Never the stored state on a row loaded from disk, and for two reasons.
+          //
+          // Nothing loaded is running: a Thread holds an agent process that is a child
+          // of the window. So a row that groups as *working* is a false claim however it
+          // got there — and nine of them did, all reading `starting` under a heading
+          // saying WORKING.
+          //
+          // And the stored state cannot be trusted anyway on rows written before this
+          // landed: `thread_start` wrote `starting` once and nothing wrote it again, so
+          // a Thread that ran for an hour and finished still says `starting` on disk.
+          // `set_thread_state` fixes that going forward; it cannot fix what is already
+          // written. A terminal state is believed because both bugs only ever leave a
+          // row *behind* its true state, never past it.
+          state: storedDeckState(row.state),
           events: [],
           capabilities: null,
           permissions: null,
@@ -4637,6 +4725,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           ...(deckGroup(row.state) === "done" || deckGroup(row.state) === "failed"
             ? {}
             : { interruptedByRestart: { wasDoing: row.state, cwd: row.cwd } }),
+          // Kept so the timeline can be fetched on demand. Loading every Thread's events
+          // at launch would be the whole history in memory for rows most of which are
+          // never opened.
+          storedOnly: true,
         };
       }
       return {

@@ -499,6 +499,11 @@ describe("the plan as the agent wrote it", () => {
     expect(beside.length, "the detail column drew no raw plan").toBe(1);
     cleanup();
 
+    // The list's rendering is a `<textarea>` now rather than a second `<pre>`: a plan
+    // written as a document is edited on this surface, so the box that holds it has to
+    // accept typing. Both still take `RAW_PLAN`, which is the point of the assertion
+    // below — one treatment, whichever element carries it.
+
     // The same plan with nothing the parser recognises, which is the other rendering.
     useWorkspace.setState({
       threads: {
@@ -517,7 +522,13 @@ describe("the plan as the agent wrote it", () => {
       },
     });
     const withoutSteps = await settled(<PlanSurface narrow={false} />, "graphite");
-    const alone = Array.from(withoutSteps.container.querySelectorAll<HTMLElement>("pre"));
+    // A `<textarea>` rather than a `<pre>`: a plan written as a document is edited on
+    // this surface, so the box holding it has to accept typing. The treatment asserted
+    // below is unchanged, which is what this test is about — the element carrying it is
+    // not.
+    const alone = Array.from(
+      withoutSteps.container.querySelectorAll<HTMLElement>('[data-testid="plan-document"]'),
+    );
     expect(alone.length, "the list drew no raw plan when nothing parsed").toBe(1);
 
     for (const [where, el] of [["beside a step", beside[0]!], ["on its own", alone[0]!]] as const) {
@@ -639,8 +650,10 @@ describe("what the Plan surface says the agent is doing", () => {
     // permission", which a plan written to a file never is. Every reader of every such
     // plan was told the agent had moved on and was working, while it sat idle waiting
     // for them to read it.
+    // The document arm, because this fixture's plan has no steps — so the sentence
+    // offering to revise "the steps" would be describing a control that is not there.
     expect(await guidanceFor("completed")).toBe(
-      "The agent has stopped and nothing here is gated. Revising the steps sends them back as a prompt.",
+      "The agent has stopped and nothing here is gated. This plan is a document, so there are no steps to revise — edit the file above instead.",
     );
   });
 

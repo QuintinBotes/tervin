@@ -3778,6 +3778,32 @@ pub struct KeptWorktree {
 /// Read from git rather than from [`AppState::worktrees`], and that is the point: a
 /// worktree kept because it held uncommitted work outlives the Tervin that made it,
 /// and a list assembled from running Threads would show none of them after a restart.
+/// Forget one Thread: its row, its events, and everything they reached through.
+///
+/// Blocks are deliberately kept. A command an agent ran is the same kind of thing as one
+/// you ran — searchable and bookmarkable with the rest of your history — and forgetting
+/// the conversation is not a reason to lose the command history it produced.
+///
+/// Not gated through Tervin Rules: this deletes Tervin's own record of a Thread, in
+/// Tervin's own database, at the explicit request of the person whose record it is. The
+/// destructive actions the rules engine exists for are the ones taken *by an agent* on a
+/// user's files.
+#[tauri::command]
+pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -> Result<usize> {
+    let store = state.store.clone();
+    let id = tervin_core::ThreadId::from(thread_id);
+    blocking(move || Ok(store.forget_thread(&id)?)).await
+}
+
+/// Forget every Thread. Returns how many events were removed.
+///
+/// Blocks survive, for [`thread_forget`]'s reason.
+#[tauri::command]
+pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize> {
+    let store = state.store.clone();
+    blocking(move || Ok(store.forget_all_threads()?)).await
+}
+
 /// The Threads this project has run, most recently touched first.
 ///
 /// The Deck is built from the store's in-memory map, which a window fills as Threads
@@ -4154,6 +4180,13 @@ pub async fn thread_start(
                 // heard was the working state before it. The Deck then showed a finished
                 // agent as still running, and no completion ever reached a notification.
                 if let Some(state) = event.payload.announces_state() {
+                    // Also to disk. The row is written once by `thread_start` and was
+                    // never written again, so every Thread on disk said `starting`
+                    // however far it got — and the window that reads them back listed
+                    // nine finished agents as working. One answer, two destinations.
+                    if let Err(e) = store.set_thread_state(&thread_id, state) {
+                        tracing::warn!("could not persist thread state: {e}");
+                    }
                     let state = &state;
                     let _ = app.emit(
                         "thread://state",

@@ -23,6 +23,7 @@ import { describeError, useWorkspace } from "../lib/store";
 import { deckGroup, threadStatus } from "../lib/threadstate";
 import { TwoColumn } from "../App";
 import { Shortcut } from "./Shortcut";
+import { applyStepsToMarkdown, stepsFromMarkdown } from "../lib/plansteps";
 
 interface Step {
   /** Index in the plan as the agent stated it. */
@@ -141,6 +142,16 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
     ) ?? null;
 
   const [steps, setSteps] = useState<Step[]>([]);
+  /**
+   * The reader's own edit of a document plan, and whether they have taken steps out.
+   *
+   * Both start empty and stay empty until asked for, which is the whole of the
+   * distinction the adapter's refusal is about: the agent wrote prose, and any structure
+   * over it is the reader's. `draft` is `null` until the text is touched, so an untouched
+   * plan is shown as written rather than as a copy of itself.
+   */
+  const [draft, setDraft] = useState<string | null>(null);
+  const [tookSteps, setTookSteps] = useState(false);
   const [selected, setSelected] = useState(0);
   const [dragging, setDragging] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -157,7 +168,20 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
       })),
     );
     setSelected(0);
-  }, [proposed]);
+    // A new plan supersedes the reader's edit of the old one, for the reason the steps
+    // are reset: keeping it would show one plan's revision over another plan's text.
+    setDraft(null);
+    setTookSteps(false);
+    // Keyed on *which plan*, never on `proposed`'s object identity.
+    //
+    // `proposed` is a `useMemo` over `thread`, and `thread` is a fresh object on every
+    // store update — a 1500ms `threadInfo` poll is enough. So this ran perhaps once a
+    // second and threw away the reader's work each time: extract the steps, reorder one,
+    // and the surface was back to an unextracted document. Reported as "it's like a
+    // weird reset". The timestamp is the plan's own identity: a superseding plan has a
+    // later one, and a re-render has the same one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [proposed?.at]);
 
   /**
    * Whether this plan is a document rather than a list of steps.
@@ -170,7 +194,35 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
    * not state. Every step affordance is furniture over that one, and each one drawn
    * anyway is a control that cannot act.
    */
-  const documentPlan = Boolean(proposed && steps.length === 0 && proposed.rawText);
+  const documentPlan = Boolean(proposed && !tookSteps && proposed.rawText);
+  /** The plan as it stands: the agent's text, or the reader's edit of it. */
+  const planText = draft ?? proposed?.rawText ?? "";
+
+  /**
+   * What a new Thread would be asked to do.
+   *
+   * The document where there is one, and the reader's own ordering where they took steps
+   * out — skipped steps left out, because skipping one and then handing over the full
+   * list is the surface disagreeing with itself.
+   */
+  const planForNewThread =
+    steps.length > 0
+      ? steps
+          .filter((step) => !step.skipped)
+          .map((step, i) => `${i + 1}. ${step.description}`)
+          .join("\n")
+      : planText;
+  /**
+   * Steps a reader *could* take out of this document, if it numbered its work.
+   *
+   * Offered rather than applied. Empty for a plan written as prose, and that is the
+   * common answer — `lib/plansteps.ts` refuses to read headings as steps, because
+   * "Context" and "Open question" are not things to do in order.
+   */
+  const availableSteps = useMemo(
+    () => (documentPlan ? stepsFromMarkdown(planText) : []),
+    [documentPlan, planText],
+  );
 
   const revision = proposed
     ? `proposed ${new Date(proposed.at).toLocaleTimeString([], { hour12: false })}`
@@ -267,8 +319,38 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
     });
   }
 
+  /**
+   * Keep the document and the steps taken out of it saying the same thing.
+   *
+   * They must not drift. Reorder three steps, look back at the document, and a list in
+   * the old order is the surface disagreeing with itself — and the document is what
+   * "Run it in a new Thread" hands over, so the disagreement would decide what ran.
+   *
+   * Only where the steps came *from* a document. A plan that arrived as steps from
+   * `ExitPlanMode` has no prose to keep in step with.
+   */
+  useEffect(() => {
+    if (!tookSteps || steps.length === 0) return;
+    const source = draft ?? proposed?.rawText;
+    if (!source) return;
+    const rewritten = applyStepsToMarkdown(
+      source,
+      steps.filter((step) => !step.skipped).map((step) => step.description),
+    );
+    if (rewritten !== source) setDraft(rewritten);
+    // `draft` is written here and read here, and adding it re-runs on its own write.
+    // `proposed?.at` for the reason the reset above uses it: `proposed` is rebuilt on
+    // every store update, and this effect must run when the *steps* move.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [steps, tookSteps, proposed?.at]);
+
   const edited =
-    steps.some((step, i) => step.index !== i) || steps.some((step) => step.skipped);
+    steps.some((step, i) => step.index !== i) ||
+    steps.some((step) => step.skipped) ||
+    // A document plan is revised by editing its text, not only by moving steps. Without
+    // this, `Send revised plan` could never enable for one — which is what made the
+    // whole surface read-only for the route that produces most plans.
+    (draft !== null && draft !== proposed?.rawText);
 
   // Bound outside the closure: a hoisted function body does not keep the
   // narrowing from the early returns above.
@@ -278,6 +360,17 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
     if (!live.info?.running) return;
     setBusy(true);
     try {
+      // A document plan's revision is the document. Renumbering prose into a list would
+      // send back something the reader never wrote, and the whole point of the edit is
+      // that the text is theirs.
+      if (documentPlan) {
+        await api.threadSend(
+          live.id,
+          `Revised plan. Please follow this:\n\n${planText.trim()}`,
+          [],
+        );
+        return;
+      }
       const body = steps
         .filter((step) => !step.skipped)
         .map((step, i) => `${i + 1}. ${step.description}`)
@@ -357,7 +450,10 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
   // when a step is moved or skipped, so on those plans "Send revised plan" can never
   // enable and a sentence offering it is describing a control that is not there.
   const guidance = !thread.info?.running
-    ? "This Thread has ended. The plan is kept as a record."
+    ? // Not "kept as a record", which was read as "and that is all you can do with it".
+      // The Thread is gone and the plan is not: it is a document, and a new Thread can be
+      // given it. Reported as "I still want to go back to a plan and execute it later".
+      "This Thread has ended, so nothing can be sent back to it. The plan can still be run — edit it here and start a new Thread with it."
     : awaitingDecision
       ? documentPlan
         ? "The agent is waiting. Approve it, or edit the file above and tell the agent to re-read it."
@@ -402,14 +498,42 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
             </span>
           </div>
 
-          <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+          <div
+            className="grow"
+            style={
+              documentPlan
+                ? // A document plan *is* this column: one editable box, and the box
+                  // scrolls rather than the panel. So the panel becomes a flex column
+                  // with its overflow hidden, which is what gives the box a definite
+                  // height to fill. Left as a scroller it had none — a `flex: 1` child
+                  // inside `overflow: auto` resolves against content, so the textarea
+                  // collapsed to its first two lines with the rest of the panel empty
+                  // under it.
+                  {
+                    overflow: "hidden",
+                    minHeight: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                  }
+                : { overflow: "auto", minHeight: 0 }
+            }
+          >
             {/* The agent wrote a plan; the parser only recognises bullets and
                 numbered lines. When it recognises none, the panel used to render
                 nothing at all — an empty column under a heading saying a plan had
                 been proposed. Showing the text as written is strictly better than
                 showing that the parse failed. */}
             {documentPlan && (
-              <div className="col" style={{ gap: "var(--sp-2)", padding: "var(--sp-3)" }}>
+              // Fills the column. The document *is* the surface for this kind of plan —
+              // there are no step rows under it and the step column beside it has nothing
+              // to show — so a box with a fixed height left the rest of the panel empty
+              // and made a long plan a keyhole. `minHeight: 0` because a flex child will
+              // not shrink below its content without it, which is what lets the textarea
+              // scroll instead of pushing the buttons off the bottom.
+              <div
+                className="col grow"
+                style={{ gap: "var(--sp-2)", padding: "var(--sp-3)", minHeight: 0 }}
+              >
                 <span className="meta">
                   This plan is a document rather than a list of steps, so there is
                   nothing here to reorder or skip. It is shown below as the agent wrote
@@ -426,8 +550,8 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                     Rendering reuses the viewer the product already has rather than a
                     second renderer on this surface, and editing is the file being
                     edited — which is also what the agent will re-read. */}
-                {proposed.path && (
-                  <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+                <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+                  {proposed.path && (
                     <button
                       className="btn btn-xs"
                       data-testid="plan-open-rendered"
@@ -436,28 +560,99 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                     >
                       Read it rendered
                     </button>
+                  )}
+                  {/* Taking the steps out, offered only where the plan numbered its work.
+                      This is the reader's structure and the label says so — the agent
+                      wrote prose, and `lib/plansteps.ts` refuses to read headings as
+                      steps rather than inventing an order nobody stated. Where a plan
+                      numbered nothing, no control appears, which is the honest answer. */}
+                  {availableSteps.length > 0 && (
+                    <button
+                      className="btn btn-xs"
+                      data-testid="plan-take-steps"
+                      title={`Turn the ${availableSteps.length} numbered items into steps you can reorder and skip. They become your revision, not the agent's plan.`}
+                      onClick={() => {
+                        setSteps(
+                          availableSteps.map((description, index) => ({
+                            index,
+                            description,
+                            touches: [],
+                            skipped: false,
+                          })),
+                        );
+                        setSelected(0);
+                        setTookSteps(true);
+                      }}
+                    >
+                      Take out its {availableSteps.length} steps
+                    </button>
+                  )}
+                  {proposed.path && (
                     <span className="meta truncate grow selectable" title={proposed.path}>
-                      Edit it where it lives:{" "}
-                      <span className="mono">{proposed.path}</span>
+                      On disk at <span className="mono">{proposed.path}</span>
                     </span>
-                  </div>
-                )}
-                {/* No colour override: here the raw text is the plan rather than a
-                    reference beside one, so it reads at the body ink. */}
-                <pre className="mono selectable" style={RAW_PLAN}>
-                  {proposed.rawText}
-                </pre>
+                  )}
+                </div>
+                {/* The document, editable. It was a `<pre>`, which is the right shape for
+                    something you may only read and the wrong one for a plan you are about
+                    to send back — reported as "I also cannot edit the plan from here".
+                    Editing does not touch the file: this is the text that will be sent,
+                    and the file stays the agent's own record until somebody changes it
+                    there. */}
+                <textarea
+                  className="mono selectable"
+                  data-testid="plan-document"
+                  value={planText}
+                  onChange={(e) => setDraft(e.target.value)}
+                  spellCheck={false}
+                  // `resize: none` because the box is now the size of its column and a
+                  // drag handle would only make it smaller than the space it has.
+                  style={{
+                    ...RAW_PLAN,
+                    width: "100%",
+                    flex: 1,
+                    minHeight: 0,
+                    resize: "none",
+                  }}
+                />
+
               </div>
             )}
             {steps.map((step, i) => (
               <div
                 key={`${step.index}-${i}`}
                 draggable
-                onDragStart={() => setDragging(i)}
+                onDragStart={(e) => {
+                  // **WebKit does not start a drag without this.** The HTML5 drag model
+                  // says a `dragstart` that sets no data on the `DataTransfer` may be
+                  // cancelled, and WebKit takes that literally where Chrome does not — so
+                  // the row was `draggable`, the handler ran, and no drag ever began.
+                  // Reported as "reordering steps is not doing anything, order remains
+                  // the same", and invisible to every test in this repository: jsdom
+                  // dispatches whatever it is told to and has no drag model at all.
+                  //
+                  // The index is the payload because it is what a drop needs. `dragging`
+                  // carries it within this component; the transfer is what makes the
+                  // gesture real to the engine.
+                  e.dataTransfer.setData("text/plain", String(i));
+                  e.dataTransfer.effectAllowed = "move";
+                  setDragging(i);
+                }}
                 onDragEnd={() => setDragging(null)}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={() => {
-                  if (dragging !== null) reorder(dragging, i);
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  // `dragging` first, because it is this component's own state and is
+                  // right whenever the drag started here. The transfer is the fallback
+                  // for a drag whose start was handled by a remount — the row's key
+                  // changes as the list reorders, so a fast second drag can arrive with
+                  // the state already cleared.
+                  const from =
+                    dragging ?? Number.parseInt(e.dataTransfer.getData("text/plain"), 10);
+                  if (Number.isInteger(from)) reorder(from, i);
                   setDragging(null);
                 }}
                 onClick={() => setSelected(i)}
@@ -587,6 +782,33 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                 takes its own line under the buttons and wraps there instead of breaking
                 a column narrow enough to put one word per line — which is what the
                 wording before it did, and is its own way of saying nothing. */}
+            {/* Running a plan later, which is the case every other control here refuses.
+                The Thread that wrote it has ended — its process was a child of a window
+                that is gone — so nothing can be sent *to it*. That is not a reason the
+                plan cannot be acted on: it is a document, and a new Thread can be given
+                it.
+
+                Through the composer rather than straight onto the wire, which is the
+                handoff route and carries its guarantee: the text lands in the box, the
+                composer switches to starting a new Thread, and nothing leaves until Send
+                is pressed. So this is offered whatever the old Thread's state, including
+                the ended one where it is the only thing on this surface that can act. */}
+            <button
+              className="btn"
+              data-testid="plan-to-new-thread"
+              disabled={busy || !planForNewThread.trim()}
+              title="Put this plan in the composer as a new Thread's prompt. Nothing is sent until you press Send."
+              onClick={() => {
+                s.prepareHandoff(planForNewThread);
+                s.setSurface("agents");
+                s.pushNotice(
+                  "The plan is in the composer, which now starts a new Thread: read it, " +
+                    "pick an agent, then send. Nothing has been sent yet.",
+                );
+              }}
+            >
+              Run it in a new Thread
+            </button>
             <span
               className="meta selectable"
               data-testid="plan-guidance"

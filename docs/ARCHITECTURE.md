@@ -466,6 +466,29 @@ stop it. It was a filesystem read the whole time.
 those folders still indexes normally: a user who opened `~/Documents/project` asked for
 it. `default_project_root` also prefers `~/Projects` and its siblings over `~`.
 
+### The window does not take the operating system's drag handler
+
+`dragDropEnabled` is **false** in `tauri.conf.json`, and it is the one window option
+whose default this product overrides.
+
+With it on — the default — wry installs the platform's own drag-and-drop handler on the
+webview, and that handler sees a drag before the page does. The consequence is not a
+degraded drag: it is no drag at all. `dragstart` fires, `dragover` never does, and every
+HTML5 drag inside the window silently does nothing.
+
+Two of them had been doing nothing for as long as they have existed: **reordering tabs**
+and **reordering the steps of a plan**. Both were written correctly, both are `draggable`
+with a `dataTransfer` payload — the tab strip's comment even records that Gecko refuses a
+drag whose payload is empty — and neither has ever worked in a Tervin window. It was
+reported as "reordering steps is not doing anything, order remains the same", which is
+exactly what it does.
+
+What turning it off costs is the thing nothing here uses: a file dragged from Finder onto
+the window no longer raises a `tauri://drag-drop` event. **No code in this repository
+listens for one.** If attachments ever grow a drop target, this is the line that has to be
+weighed again — and the weighing is between a feature that does not exist yet and two that
+do.
+
 ### The project root follows the focused pane
 
 Four surfaces disagreed about which project was open, and the one deciding where an agent

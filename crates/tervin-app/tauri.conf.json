@@ -30,7 +30,7 @@
         "hiddenTitle": true,
         "backgroundColor": "#141514",
         "acceptFirstMouse": true,
-        "dragDropEnabled": true,
+        "dragDropEnabled": false,
         "label": "main"
       }
     ],

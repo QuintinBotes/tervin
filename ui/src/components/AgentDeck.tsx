@@ -299,6 +299,12 @@ export function AgentDeck() {
    * running there was no way back to "none", so a second Thread could not be
    * started at all while the first was working.
    */
+  // Clearing the whole history. Behind a confirmation because it cannot be undone and
+  // covers every project, and offered only when there is something to clear — a control
+  // that would delete nothing is one that says nothing.
+  const [clearing, setClearing] = useState(false);
+  const storedCount = threads.filter((t) => t.storedOnly).length;
+
   const newThread = (
     <div className="row" style={{ padding: "var(--sp-2) var(--sp-3)", gap: "var(--sp-2)" }}>
       <button
@@ -316,6 +322,43 @@ export function AgentDeck() {
         New Thread
       </button>
       <div className="grow" />
+      {/* Clearing the history, which is a different thing from ending a Thread and is
+          why it sits here rather than on a row: it covers every Thread this project has
+          run, it cannot be undone, and what it does *not* touch is worth saying — a
+          command an agent ran is the same kind of thing as one you ran, and it stays
+          searchable with the rest of your Blocks. Offered only when there is something
+          to clear. */}
+      {storedCount > 0 &&
+        (clearing ? (
+          <>
+            <span className="tone-amber meta">
+              Forget {storedCount} recorded Thread{storedCount === 1 ? "" : "s"}? Their
+              timelines go; the Blocks they produced stay.
+            </span>
+            <button
+              className="btn btn-xs btn-danger"
+              data-testid="deck-forget-all-confirm"
+              onClick={() => {
+                setClearing(false);
+                void s.forgetAllThreads();
+              }}
+            >
+              Forget them
+            </button>
+            <button className="btn btn-xs btn-ghost" onClick={() => setClearing(false)}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button
+            className="btn btn-xs btn-ghost"
+            data-testid="deck-forget-all"
+            onClick={() => setClearing(true)}
+            title="Forget every recorded Thread. Blocks are not touched."
+          >
+            Clear history
+          </button>
+        ))}
       {s.activeThreadId === null && <span className="meta">composer is ready</span>}
     </div>
   );
@@ -397,11 +440,17 @@ export function AgentDeck() {
             // says nothing about a checkout rather than assuming the default held.
             const placement = placementNote(t.placement, t.info?.metadata?.cwd);
             return (
+              <div key={t.id} className="row deck-row" style={{ width: "100%" }}>
               <button
-                key={t.id}
-                className="row"
+                className="row grow"
                 onClick={() => {
-                  s.setActiveThread(t.id);
+                  // A row read back from the database has no events until it is opened.
+                  // `openStoredThread` fetches them and derives the state from the
+                  // stream — which is the true one, where the stored column is only what
+                  // was last written to it. Opening a Thread is therefore also how its
+                  // status corrects itself.
+                  if (t.storedOnly) void s.openStoredThread(t.id);
+                  else s.setActiveThread(t.id);
                   s.setSurface("agents");
                 }}
                 style={{
@@ -508,6 +557,23 @@ export function AgentDeck() {
                   </span>
                 )}
               </button>
+              {/* Forgetting one Thread, offered only on a row that is *only* a record.
+                  A live Thread is ended from its own header, where the worktree question
+                  is asked; deleting the record of something still running would leave a
+                  process nothing on screen accounts for. Revealed on hover or focus, like
+                  the file tree's own row control, so the Deck is not a column of delete
+                  buttons. */}
+              {t.storedOnly && (
+                <button
+                  className="btn btn-xs btn-ghost tree-row-action"
+                  data-testid="deck-forget-thread"
+                  title={`Forget "${t.title}" — its timeline goes, the Blocks it produced stay`}
+                  onClick={() => void s.forgetThread(t.id)}
+                >
+                  Forget
+                </button>
+              )}
+              </div>
             );
           })}
         </Fragment>

@@ -1349,6 +1349,82 @@ impl Store {
         Ok(out)
     }
 
+    /// Record that a Thread has moved to a new state.
+    ///
+    /// The row is written once by `thread_start` and was never written again, so every
+    /// Thread on disk said `starting` however far it got — and a window that read them
+    /// back listed nine finished agents as working. `announces_state` already decides
+    /// what the new state is for the event stream; this is the same answer reaching the
+    /// table the Deck is rebuilt from.
+    ///
+    /// `json_set` rather than read-modify-write: the row is one JSON blob written by
+    /// several paths, and a full round trip through this process would drop any field a
+    /// concurrent writer had just added. `updated_at` moves with it, because that is
+    /// what `list_threads` orders by and a state change is the Thread being touched.
+    pub fn set_thread_state(&self, id: &ThreadId, state: tervin_core::ThreadState) -> Result<()> {
+        // Through serde rather than a `Display`, so the string written here is the one
+        // `serde_json::from_str` will read back into the enum.
+        let encoded = serde_json::to_value(state)?;
+        let Some(name) = encoded.as_str() else {
+            return Ok(());
+        };
+        let now = rfc3339(&tervin_core::now());
+        let conn = self.conn.lock();
+        conn.execute(
+            "UPDATE threads SET json = json_set(json, '$.state', ?2, '$.updated_at', ?3), \
+             updated_at = ?3 WHERE id = ?1",
+            params![id.as_str(), name, now],
+        )?;
+        Ok(())
+    }
+
+    /// Forget one Thread: its row, its events, and everything they reached through.
+    ///
+    /// The same order `prune_events` uses and for the same reason — raw payloads and the
+    /// search index are reached *through* `events`, so deleting that first would orphan
+    /// them permanently. Blocks are deliberately not touched: a command an agent ran is
+    /// the same kind of thing as one you ran, and forgetting the conversation is not a
+    /// reason to lose the command history it produced.
+    pub fn forget_thread(&self, id: &ThreadId) -> Result<usize> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM raw_payloads WHERE pointer IN \
+             (SELECT raw_pointer FROM events WHERE thread_id = ?1 AND raw_pointer IS NOT NULL)",
+            params![id.as_str()],
+        )?;
+        tx.execute(
+            "DELETE FROM prompts_fts WHERE event_id IN (SELECT id FROM events WHERE thread_id = ?1)",
+            params![id.as_str()],
+        )?;
+        let removed = tx.execute(
+            "DELETE FROM events WHERE thread_id = ?1",
+            params![id.as_str()],
+        )?;
+        tx.execute("DELETE FROM threads WHERE id = ?1", params![id.as_str()])?;
+        tx.commit()?;
+        Ok(removed)
+    }
+
+    /// Forget every Thread. Returns how many rows were removed.
+    ///
+    /// Blocks survive, for `forget_thread`'s reason. This is the whole of the agent
+    /// history and nothing else.
+    pub fn forget_all_threads(&self) -> Result<usize> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM raw_payloads WHERE pointer IN \
+             (SELECT raw_pointer FROM events WHERE raw_pointer IS NOT NULL)",
+            [],
+        )?;
+        tx.execute("DELETE FROM prompts_fts", [])?;
+        let removed = tx.execute("DELETE FROM events", [])?;
+        tx.execute("DELETE FROM threads", [])?;
+        tx.commit()?;
+        Ok(removed)
+    }
+
     pub fn get_thread(&self, id: &ThreadId) -> Result<Option<tervin_core::thread::Thread>> {
         let conn = self.conn.lock();
         let json: Option<String> = conn
@@ -2278,6 +2354,70 @@ mod history_tests {
         let hits = store.search_prompts("question", 20).unwrap();
         assert_eq!(hits.len(), 1);
         assert!(hits[0].text.contains("recent"));
+    }
+
+    #[test]
+    fn a_threads_state_is_written_again_when_it_changes() {
+        // The row was written once by `thread_start` and never again, so every Thread on
+        // disk said `starting` however far it got — and a window that read them back
+        // listed nine finished agents as working.
+        let store = Store::open_in_memory().unwrap();
+        let mut thread = tervin_core::thread::Thread::new(
+            agent(),
+            "/repo".to_string(),
+            "do the thing".to_string(),
+        );
+        thread.state = tervin_core::ThreadState::Starting;
+        store.upsert_thread(&thread).unwrap();
+
+        store
+            .set_thread_state(&thread.id, tervin_core::ThreadState::Completed)
+            .unwrap();
+
+        let back = store.get_thread(&thread.id).unwrap().unwrap();
+        assert_eq!(back.state, tervin_core::ThreadState::Completed);
+        // And the rest of the row survived: this is a field update, not a rewrite, so a
+        // concurrent writer's addition is not dropped by a round trip through here.
+        assert_eq!(back.task_title, "do the thing");
+        assert_eq!(back.cwd, "/repo");
+    }
+
+    #[test]
+    fn forgetting_a_thread_takes_its_events_and_leaves_the_blocks_alone() {
+        // A command an agent ran is the same kind of thing as one you ran — searchable
+        // and bookmarkable with the rest of your history — so forgetting the
+        // conversation is not a reason to lose the command history it produced.
+        let store = Store::open_in_memory().unwrap();
+        let mut old = prompt("find the bug", 1);
+        let thread_id = old.thread_id.clone().unwrap();
+        old.raw = Some(tervin_core::events::RawRef {
+            kind: "claude-code/stream-json".into(),
+            pointer: "ptr-gone".into(),
+            byte_len: 4,
+            redacted: false,
+        });
+        store.append_event(&old, Some("{\"a\":1}")).unwrap();
+
+        assert_eq!(store.forget_thread(&thread_id).unwrap(), 1);
+
+        assert!(store.search_prompts("find", 20).unwrap().is_empty());
+        assert!(store.raw_payload("ptr-gone").unwrap().is_none());
+        assert!(store.get_thread(&thread_id).unwrap().is_none());
+    }
+
+    #[test]
+    fn forgetting_everything_leaves_a_database_that_still_works() {
+        // Not a drop and recreate: the tables have to be there for the next Thread.
+        let store = Store::open_in_memory().unwrap();
+        store.append_event(&prompt("one", 1), None).unwrap();
+        store.append_event(&prompt("two", 1), None).unwrap();
+
+        assert_eq!(store.forget_all_threads().unwrap(), 2);
+        assert!(store.list_threads(10).unwrap().is_empty());
+
+        // And it still takes a new one.
+        store.append_event(&prompt("three", 1), None).unwrap();
+        assert_eq!(store.search_prompts("three", 10).unwrap().len(), 1);
     }
 
     #[test]

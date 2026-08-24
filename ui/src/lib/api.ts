@@ -2033,6 +2033,18 @@ export interface StoredThread {
  * start — so a relaunched window said "No agent Threads yet" beside a database holding
  * ten. Every row this returns names a process that is gone; the caller marks them so.
  */
+/**
+ * Forget one Thread: its row, its events, and everything they reached through.
+ *
+ * Blocks survive. A command an agent ran is the same kind of thing as one you ran, and
+ * forgetting the conversation is not a reason to lose the command history it produced.
+ */
+export const threadForget = (threadId: string) =>
+  invoke<number>("thread_forget", { threadId });
+
+/** Forget every Thread. Answers how many events were removed. Blocks survive. */
+export const threadsForgetAll = () => invoke<number>("threads_forget_all");
+
 export const threadsRecent = (limit?: number) =>
   invoke<StoredThread[]>("threads_recent", { limit: limit ?? null });
 
