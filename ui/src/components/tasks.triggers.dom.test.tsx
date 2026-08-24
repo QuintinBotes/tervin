@@ -147,6 +147,7 @@ function unknownCapabilities(): api.Capabilities {
     mcp: unknown,
     hooks: unknown,
     subagents: unknown,
+    reasoning_text: unknown,
     image_input: unknown,
     cost_reporting: unknown,
     model_selection: unknown,

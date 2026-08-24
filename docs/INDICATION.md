@@ -238,6 +238,20 @@ and the question each row answers is what the flag *shows* while it is set.
 | `Workflows` | run a sequence | the footer states which of three conditions is unmet | present |
 | `ReviewPanel` | refresh | the button reads "…" | present |
 | `RemoteIntegration` | answer an offer | the button carries one of three titles naming which precondition is unmet | present |
+| `App.tsx` — `RailInspectorToggle` | show or hide the context inspector | a sentence beside the control, from the press, naming which of the two refusals is in force — and taken back when it stops being | fixed by spec 37.3 |
+
+**The inspector toggle is the case for putting a reason at the control rather than only
+in a notice.** It is enabled on purpose: `⌘B`'s own affordance, and the store is what
+explains, so disabling it would explain nothing to the person who wanted to know why.
+The reason was reachable two ways and neither was the moment it was wanted — a `title`
+needs a hover from a reader who has already decided to press, and `toggleInspector`'s
+notice is a dismissable row on the rail that a busy session may have scrolled past or
+that the reader may already have cleared. What that adds up to from outside is the
+report: *"show inspector bottom right does nothing"*. Both routes are kept; a third was
+added that arrives with the press and goes when the condition does. It is not drawn
+before the press, because a sentence under an ordinary-looking button on every surface
+without an inspector is furniture — §2's rule about saying nothing when there is nothing
+to say, one control along.
 
 ## 5. Disabled controls
 

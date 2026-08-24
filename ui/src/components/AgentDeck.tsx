@@ -447,7 +447,35 @@ export function AgentDeck() {
                   {status.label}
                   {!status.enforceable && " · observed"}
                 </span>
-                <span className="meta truncate grow">{last?.summary ?? "—"}</span>
+                {/* A Thread that did not survive a restart says so where its last event
+                    would have been, because it has none — the row is the memory of a
+                    Thread rather than a Thread, and the events went with the process.
+
+                    "did not survive the restart" and not "failed": it did not fail, it
+                    was cut off, and the difference is what tells a reader whether to
+                    look for a mistake or simply start again. The state it was in when
+                    the window closed is the one thing a restarted window cannot ask
+                    anybody about, so it is carried verbatim from the snapshot. Same rule
+                    `pane://supervisor-lost` gets right for a pane: a window that cannot
+                    reach something says so rather than drawing an empty screen. */}
+                {t.interruptedByRestart ? (
+                  <span
+                    className="meta truncate grow"
+                    data-testid="deck-thread-interrupted"
+                    title={
+                      `This Thread did not survive the restart. The agent ran as a child ` +
+                      `of the window that closed, so nothing was left to re-attach to. ` +
+                      `It was ${t.interruptedByRestart.wasDoing.replace(/_/g, " ")}` +
+                      (t.interruptedByRestart.cwd ? ` in ${t.interruptedByRestart.cwd}` : "") +
+                      `.`
+                    }
+                  >
+                    did not survive the restart · was{" "}
+                    {t.interruptedByRestart.wasDoing.replace(/_/g, " ")}
+                  </span>
+                ) : (
+                  <span className="meta truncate grow">{last?.summary ?? "—"}</span>
+                )}
                 {/* Not the same claim as `· observed` beside the state, and not a
                     duplicate of it: this is about the session — the runtime gates its
                     own tool calls and Tervin sees the outcome — while the marker is

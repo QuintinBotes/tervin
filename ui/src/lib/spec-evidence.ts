@@ -86,7 +86,6 @@ export const NOT_YET_RUN: readonly string[] = [
   // below stays quiet until the code lands and then reddens on the commit that lands
   // it. That is the whole mechanism — a placeholder that expires by itself.
   "36-project-root.md",
-  "37-agent-surface-truth.md",
   "39-say-what-it-does.md",
 ];
 

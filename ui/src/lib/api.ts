@@ -415,6 +415,16 @@ export interface Capabilities {
   mcp: CapabilityLevel;
   hooks: CapabilityLevel;
   subagents: CapabilityLevel;
+  /**
+   * Whether the runtime hands over the *words* of its reasoning, not a measure of it.
+   *
+   * The distinction is the whole point of the field. Claude Code reasons and reports
+   * how much — a `thinking` block, a signature, and a `thinking_delta` every hundred
+   * tokens or so, every one of them carrying an empty string. So the control that
+   * offers to show reasoning is not offered there at all, rather than offered and then
+   * apologised for once pressed.
+   */
+  reasoning_text: CapabilityLevel;
   image_input: CapabilityLevel;
   cost_reporting: CapabilityLevel;
   model_selection: CapabilityLevel;

@@ -145,8 +145,7 @@ const SPECS_IN_THE_CHANGELOG: Record<string, RegExp | string> = {
   "35-zellij.md": /### zellij sessions take four actions/,
   "36-project-root.md":
     "written 2026-08-22 from the owner's first real session and not yet built; announces nothing until code lands.",
-  "37-agent-surface-truth.md":
-    "written 2026-08-22 from the owner's first real session and not yet built; announces nothing until code lands.",
+  "37-agent-surface-truth.md": /### A control is offered only where it can act, and a refusal looks like one/,
   "38-feels-native.md": /### Resizing that tracks the pointer, and a file tree that reads like one/,
   "39-say-what-it-does.md":
     "written 2026-08-22 from the owner's first real session and not yet built; announces nothing until code lands.",
@@ -202,6 +201,11 @@ const CAPABILITY_IN_PROSE: Record<string, RegExp | null> = {
   mcp: null,
   hooks: null,
   subagents: /\bsubagents?\b/i,
+  // "shows the agent's reasoning" is a sentence somebody will write, and for the runtime
+  // most people use it would be false — Claude Code reports how much it thought and
+  // never a word of it. The pattern is deliberately the *promise* rather than the noun:
+  // a changelog may say a Thread has a reasoning counter without claiming the text.
+  reasoning_text: /\b(?:show|shows|showing|display|displays)\b[^.]{0,40}\breasoning\b/i,
   image_input: null,
   cost_reporting: null,
   model_selection: null,

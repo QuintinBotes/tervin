@@ -2340,6 +2340,20 @@ export interface ThreadView {
    */
   paneId?: string | null;
   /**
+   * Set when this row is the memory of a Thread rather than a Thread.
+   *
+   * A restarted window cannot re-attach to an agent process that died with the window
+   * before it, and it must not pretend otherwise — so this row can be read and cannot be
+   * continued, and it says which. Present means "this did not survive a restart";
+   * absent means the ordinary case, including a Thread that failed on its own account.
+   */
+  interruptedByRestart?: {
+    /** The state it was in when the window closed, recorded verbatim. */
+    wasDoing: string;
+    /** Where it was working, which is what decides whether to start again. */
+    cwd: string;
+  };
+  /**
    * Where this Thread's edits land: its own worktree, or the project's tree.
    *
    * Taken from the start response and kept beside `capabilities` and `permissions`,
@@ -4511,7 +4525,31 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       return;
     }
 
-    const snapshot = buildSnapshot(state, new Date().toISOString());
+    const snapshot = buildSnapshot(
+      {
+        ...state,
+        // The Threads that were still going. `buildSnapshot` decides which of them count
+        // as unfinished, so a second caller cannot record a different set. A Thread that
+        // is only being *observed* in a pane is skipped: Tervin did not launch it, it is
+        // not Tervin's to lose, and the pane it is read from is restored on its own.
+        threads: Object.fromEntries(
+          Object.values(state.threads)
+            .filter((t) => !t.paneId)
+            .map((t) => [
+              t.id,
+              {
+                id: t.id,
+                title: t.title,
+                runtimeId: t.runtimeId,
+                profileId: t.profileId,
+                state: t.state,
+                cwd: t.info?.metadata?.cwd ?? "",
+              },
+            ]),
+        ),
+      },
+      new Date().toISOString(),
+    );
     try {
       await api.workspaceSave(SESSION_ID, "Last session", JSON.stringify(snapshot));
     } catch {
@@ -4618,7 +4656,45 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // Every pane here is new, so any broadcast in force names panes that no longer exist.
     // It is null at launch, which is when this runs; cleared rather than assumed, because
     // a set that survived a restore would be a mode nobody switched on.
-    set({ tabs, panes, activeTabId: active.id, broadcast: null });
+    // The Threads that did not come back, kept as rows rather than lost.
+    //
+    // A Thread holds a live agent process that is a child of the window, so a window
+    // that goes takes it with it — established before this was built, because spec 37.4
+    // asks for it to be, and `docs/HANDOFF.md` records the same trap. So nothing here
+    // tries to re-attach: what it restores is the *fact* that a Thread was running and
+    // did not finish, which is what `pane://supervisor-lost` already does for a pane.
+    //
+    // `failed` and not a new state, because the vocabulary's `failed` is what the Deck
+    // groups under "failed" and what every count already partitions on. The reason is
+    // what distinguishes it, and it is on the view rather than in the state name.
+    const interrupted: Record<string, ThreadView> = {};
+    for (const saved of snapshot.threads ?? []) {
+      interrupted[saved.id] = {
+        id: saved.id,
+        profileId: saved.profileId,
+        runtimeId: saved.runtimeId,
+        title: saved.title,
+        state: "failed",
+        events: [],
+        capabilities: null,
+        permissions: null,
+        info: null,
+        interruptedByRestart: {
+          // Verbatim, never re-derived: what it was doing is the one thing a reader
+          // wants and the one thing a restarted window cannot ask anybody about.
+          wasDoing: saved.state,
+          cwd: saved.cwd,
+        },
+      };
+    }
+
+    set({
+      tabs,
+      panes,
+      activeTabId: active.id,
+      broadcast: null,
+      ...(Object.keys(interrupted).length > 0 ? { threads: interrupted } : {}),
+    });
     return true;
   },
 

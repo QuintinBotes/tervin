@@ -398,6 +398,12 @@ impl LocalModelRuntime {
             mcp: cannot_act(),
             hooks: cannot_act(),
             subagents: cannot_act(),
+            // A chat-completions endpoint answers with message content and nothing
+            // beside it; this adapter never marks a passage as reasoning, and there is
+            // no field it could read if it wanted to.
+            reasoning_text: CapabilityLevel::unsupported(
+                "This endpoint returns an answer and no account of how it was reached.",
+            ),
             image_input: CapabilityLevel::partial(
                 "Images are sent when the endpoint accepts them; most local models do not.",
             ),

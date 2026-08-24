@@ -223,6 +223,12 @@ impl AcpRuntime {
             // Subagents, if the agent has them, are invisible over this protocol:
             // there is no field that distinguishes a nested task from a tool call.
             subagents: CapabilityLevel::Unknown,
+            // `session/update` carries `agent_thought_chunk`, which is text and is
+            // buffered into one `agent.message { is_reasoning: true }` per passage —
+            // `thoughts_are_marked_as_reasoning` in `acp/normalize.rs` drives a real
+            // stream and reads it back. An agent that never sends one produces no
+            // reasoning rows, which is an empty Thread rather than a broken control.
+            reasoning_text: CapabilityLevel::Supported,
             image_input: CapabilityLevel::partial(
                 "Images are sent when the agent declares image prompt support.",
             ),

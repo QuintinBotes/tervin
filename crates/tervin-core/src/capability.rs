@@ -109,6 +109,18 @@ pub struct Capabilities {
     pub mcp: CapabilityLevel,
     pub hooks: CapabilityLevel,
     pub subagents: CapabilityLevel,
+    /// Whether the runtime hands over the *words* of its reasoning, as opposed to a
+    /// measure of how much of it there was.
+    ///
+    /// A separate question from whether the runtime reasons at all, and the distinction
+    /// is the whole reason this field exists. Claude Code reasons and says so — the
+    /// stream carries a `thinking` block, a `signature`, and a `thinking_delta` per
+    /// hundred tokens or so — and every one of those deltas has an empty `thinking`
+    /// field. Observed on 2026-08-24 against 2.1.241 at `--effort max` with
+    /// `--include-partial-messages`: 31 deltas, 0 characters. So a control offering to
+    /// *show* reasoning could never do it for that runtime, and the honest place to say
+    /// so is here rather than in an empty panel after the user has pressed it.
+    pub reasoning_text: CapabilityLevel,
     pub image_input: CapabilityLevel,
     pub cost_reporting: CapabilityLevel,
     pub model_selection: CapabilityLevel,
@@ -142,6 +154,7 @@ impl Capabilities {
             mcp: CapabilityLevel::Unknown,
             hooks: CapabilityLevel::Unknown,
             subagents: CapabilityLevel::Unknown,
+            reasoning_text: CapabilityLevel::Unknown,
             image_input: CapabilityLevel::Unknown,
             cost_reporting: CapabilityLevel::Unknown,
             model_selection: CapabilityLevel::Unknown,
@@ -171,6 +184,7 @@ impl Capabilities {
             mcp: CapabilityLevel::Unknown,
             hooks: no_adapter(),
             subagents: no_adapter(),
+            reasoning_text: no_adapter(),
             image_input: no_adapter(),
             cost_reporting: no_adapter(),
             model_selection: no_adapter(),
@@ -197,6 +211,9 @@ impl Capabilities {
             ("MCP", &self.mcp),
             ("Hooks", &self.hooks),
             ("Subagents", &self.subagents),
+            // "text" is load-bearing in the label: every runtime here reasons, and the
+            // question this row answers is whether it hands over the words.
+            ("Reasoning text", &self.reasoning_text),
             ("Image input", &self.image_input),
             ("Cost reporting", &self.cost_reporting),
             ("Model selection", &self.model_selection),

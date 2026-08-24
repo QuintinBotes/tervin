@@ -29,6 +29,7 @@ import {
   type VimMode,
 } from "../lib/editing";
 import { borderForKind, deckGroup, threadStatus } from "../lib/threadstate";
+import { SEVERITY_TONE, severityLabel, severityOf } from "../lib/severity";
 import { placementNote } from "../lib/placement";
 import { PathComplete } from "./PathComplete";
 import { Shortcut } from "./Shortcut";
@@ -998,34 +999,62 @@ export function ThreadPanel() {
             </span>
           )}
 
-          <button
-            className="btn btn-ghost"
-            onClick={() => setShowReasoning((v) => !v)}
-            title="Reasoning is kept collapsed by default"
-          >
-            {showReasoning ? "Hide reasoning" : "Show reasoning"}
-          </button>
+          {/* The toggle, and only where a toggle can do something.
+
+              It used to be offered on every runtime and to answer, once pressed, that
+              this one reports a count rather than words. That sentence was true and it
+              was still a control that could never do what its label said — the same
+              shape as a surface whose only input never arrives. Where the runtime has
+              *said* it cannot hand over the text, the offer is not made: the reason
+              takes the control's place, which is the capability model doing the job it
+              exists for.
+
+              `reasoning_text` is a claim about the runtime and `reasoning.hasText` is a
+              fact about this Thread, and they are not interchangeable. A supporting
+              runtime that has not reasoned yet still gets the button, because the next
+              turn may fill it; an unsupporting one never does however long you wait. */}
+          {caps?.reasoning_text?.level === "unsupported" ? (
+            <span
+              className="meta selectable"
+              data-testid="thread-reasoning-unsupported"
+              style={{ flexBasis: "100%" }}
+            >
+              {caps.reasoning_text.reason}
+            </span>
+          ) : (
+            <button
+              className="btn btn-ghost"
+              onClick={() => setShowReasoning((v) => !v)}
+              title={
+                caps?.reasoning_text?.level === "partial"
+                  ? caps.reasoning_text.note
+                  : "Reasoning is kept collapsed by default"
+              }
+            >
+              {showReasoning ? "Hide reasoning" : "Show reasoning"}
+            </button>
+          )}
 
           {/* What the toggle did, when what it did is nothing visible.
-              This control un-hides `agent.message { is_reasoning: true }` rows, and on
-              a runtime that reports a token count instead of the words there are none
-              to un-hide — the button moved a filter over an empty set and the panel
-              looked identical either way. A control that visibly does nothing is an
-              instant reject; a control that says why is not. Which sentence depends on
-              what actually arrived, because "this runtime reports a count" is a claim
-              and is false for a runtime that reported nothing at all. `flexBasis`
-              rather than a new row: the strip already wraps, and this belongs to the
-              button. */}
-          {showReasoning && !reasoning.hasText && (
+              This control un-hides `agent.message { is_reasoning: true }` rows, and a
+              runtime that can send them may still not have sent any yet — a Thread that
+              has not reasoned, or one whose runtime never says. A control that visibly
+              does nothing is an instant reject; a control that says why is not.
+
+              The third case this used to carry — "reports a count and not the words" —
+              has moved to the capability above, where it is a fact about the runtime
+              rather than something the user finds out by pressing. What is left are the
+              two answers that are genuinely about *this* Thread. `flexBasis` rather than
+              a new row: the strip already wraps, and this belongs to the button. */}
+          {showReasoning && !reasoning.hasText && caps?.reasoning_text?.level !== "unsupported" && (
             <span
               className="meta selectable"
               data-testid="thread-reasoning-note"
               style={{ flexBasis: "100%" }}
             >
               {reasoning.measured
-                ? "No reasoning text in this Thread. This runtime reports how many " +
-                  "reasoning tokens it produced and not what they said; that count is " +
-                  "shown above the composer while a turn is running."
+                ? "No reasoning text in this Thread yet. A count of it has arrived, and " +
+                  "is shown above the composer while a turn is running."
                 : "No reasoning in this Thread. Nothing has arrived under this " +
                   "toggle — neither reasoning text nor a count of it."}
             </span>
@@ -2304,6 +2333,11 @@ function TimelineRow({
         ? failure.slice(failure.indexOf("\n")).trim()
         : "";
 
+  // What makes this row louder than the ones around it, if anything. Read from the
+  // payload and never from the sentence — `../lib/severity` says why, and says what
+  // that costs.
+  const severity = severityOf(event);
+
   return (
     <div
       data-testid="thread-event"
@@ -2311,10 +2345,19 @@ function TimelineRow({
       // The event's own name, so a scenario can assert that a particular kind of
       // row exists rather than that some row happens to contain a string.
       data-event-kind={kind}
-      // The one thing the rule cannot carry: the marker's colour is the event's kind,
-      // which changes per row. Its width, its padding and the gap to the next row are
-      // `.event-row`'s, and the inspector's activity card reads the same rule.
-      style={{ borderLeftColor: borderForKind(kind) }}
+      // Three rows in a Thread are worth a colour and the rest are not. Written as an
+      // attribute as well as a border because colour cannot be the only carrier: a
+      // reader without it, and a test that would otherwise have to sample a pixel, both
+      // need the word. Absent on an ordinary row rather than set to "none", so
+      // "distinguishable from an informational row" is a query and not a comparison.
+      data-severity={severity ?? undefined}
+      // The one thing the rule cannot carry: the marker's colour changes per row.
+      // Severity wins where there is one — a refusal drawn in the accent its `command`
+      // prefix would otherwise earn is the finding this answers — and the kind's own
+      // structural colour is what every other row keeps. Its width, its padding and the
+      // gap to the next row are `.event-row`'s, and the inspector's activity card reads
+      // the same rule.
+      style={{ borderLeftColor: severity ? SEVERITY_TONE[severity] : borderForKind(kind) }}
     >
       <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
         <span className="meta tabular" style={{ flex: "none", width: TIME_COLUMN }}>
@@ -2323,6 +2366,20 @@ function TimelineRow({
         <span className="meta" style={{ flex: "none", width: KIND_COLUMN }} title={kind}>
           {kind}
         </span>
+        {severity && (
+          // The word, beside the kind. A refusal that reads "Refused" is legible on a
+          // monochrome screen, to a reader who cannot separate red from grey, and in a
+          // screenshot — none of which a border colour manages on its own.
+          <span
+            className="meta"
+            data-testid="thread-event-severity"
+            // 600 and not 500: the interface bundles 400, 600 and 700, and a weight that is
+            // not bundled is synthesised by the engine without saying so.
+            style={{ flex: "none", color: SEVERITY_TONE[severity], fontWeight: 600 }}
+          >
+            {severityLabel(severity)}
+          </span>
+        )}
         <span
           className="grow selectable"
           style={{ fontSize: "var(--text-meta)", wordBreak: "break-word" }}

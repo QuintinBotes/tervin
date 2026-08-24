@@ -101,6 +101,7 @@ function capabilities(mcp: api.CapabilityLevel): api.Capabilities {
     mcp,
     hooks: unknown,
     subagents: unknown,
+    reasoning_text: unknown,
     image_input: unknown,
     cost_reporting: unknown,
     model_selection: unknown,

@@ -255,8 +255,17 @@ const SPECS_IN_THE_README: Record<string, RegExp | RegExp[] | string | Described
   // loopback sshd are the same specification's other halves, in their own places.
   "36-project-root.md":
     "written 2026-08-22 and not built. A README line would describe behaviour nobody can use yet; the reader is owed nothing until code lands.",
-  "37-agent-surface-truth.md":
-    "written 2026-08-22 and not built. A README line would describe behaviour nobody can use yet; the reader is owed nothing until code lands.",
+  // Four controls that could not act, and none of them is a capability a product tour
+  // announces — a README does not say "our buttons work". What a reader is owed is the
+  // one thing that *is* a claim about the product: which runtimes can hand over their
+  // reasoning, which is a row in the capability model and belongs beside the others.
+  "37-agent-surface-truth.md": elsewhere(
+    "a reasoning control offered only where a runtime can send reasoning, a refusal " +
+      "drawn as a refusal, a control that states its reason when pressed, and a Thread " +
+      "that says it did not survive a restart. The capability the first of those added " +
+      "is described in docs/AGENTS.md with the rest of the model; the four changes are " +
+      "filed in CHANGELOG.md.",
+  ),
   // Three defects in how the workspace behaves under a pointer, and none of them is a
   // capability a product tour can announce. "Our dividers follow the cursor" is not a
   // feature; it is what a divider is, and the README claiming it would be advertising the

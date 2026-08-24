@@ -49,6 +49,7 @@ function codexCapabilities(): api.Capabilities {
     mcp: { level: "unknown" },
     hooks: { level: "unknown" },
     subagents: { level: "unknown" },
+    reasoning_text: { level: "unknown" },
     image_input: { level: "unknown" },
     cost_reporting: { level: "unknown" },
     model_selection: { level: "supported" },

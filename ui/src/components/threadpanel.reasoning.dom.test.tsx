@@ -91,7 +91,11 @@ function info(turnActive: boolean): api.ThreadInfo {
   } as unknown as api.ThreadInfo;
 }
 
-function thread(events: api.TervinEvent[], turnActive: boolean): ThreadView {
+function thread(
+  events: api.TervinEvent[],
+  turnActive: boolean,
+  capabilities: unknown = null,
+): ThreadView {
   return {
     id: "thr_reason",
     profileId: "p_claude",
@@ -99,11 +103,40 @@ function thread(events: api.TervinEvent[], turnActive: boolean): ThreadView {
     title: "plan this again",
     state: "executing",
     events,
-    capabilities: null,
+    capabilities,
     permissions: null,
     paneId: null,
     info: info(turnActive),
   } as unknown as ThreadView;
+}
+
+/**
+ * A capability set that answers only the question these tests ask.
+ *
+ * Every other field is `unknown`, which is the honest baseline and also keeps the
+ * disclosure strip from drawing rows this file is not about.
+ */
+function withReasoning(level: unknown): unknown {
+  const unknown = { level: "unknown" };
+  return {
+    tier: "enhanced_cli",
+    plan_mode: unknown,
+    resume: unknown,
+    tool_events: unknown,
+    file_edits: unknown,
+    native_permission_bridge: unknown,
+    mcp: unknown,
+    hooks: unknown,
+    subagents: unknown,
+    reasoning_text: level,
+    image_input: unknown,
+    cost_reporting: unknown,
+    model_selection: unknown,
+    remote_execution: unknown,
+    multi_turn: unknown,
+    concurrent_turns: unknown,
+    interrupt: unknown,
+  };
 }
 
 /** Every timeline row's event kind, in the order they are drawn. */
@@ -175,9 +208,14 @@ describe("the reasoning a runtime actually sends", () => {
 
     // The claim that used to be missing entirely. Not an empty region, and not a
     // promise of text this runtime never sent.
+    //
+    // This is the case where the runtime has declared *no* capabilities — `info`
+    // above carries `capabilities: null` on purpose — so all the panel can say is what
+    // has arrived in this Thread. When a runtime does answer the question, the sentence
+    // moves out of here and into the control's place; the test below is that one.
     const note = getByTestId("thread-reasoning-note").textContent ?? "";
-    expect(note).toContain("No reasoning text in this Thread");
-    expect(note).toContain("reports how many reasoning tokens it produced");
+    expect(note).toContain("No reasoning text in this Thread yet");
+    expect(note).toContain("A count of it has arrived");
     // Still no rows: the sentence explains the absence rather than papering over it.
     expect(timelineKinds(container)).toEqual(["user.prompted"]);
 
@@ -294,5 +332,94 @@ describe("the reasoning a runtime actually sends", () => {
     expect(note).toContain("No reasoning in this Thread");
     expect(note).toContain("neither reasoning text nor a count of it");
     expect(note).not.toContain("This runtime reports");
+  });
+});
+
+describe("a control that offers reasoning only where reasoning can arrive", () => {
+  /**
+   * Spec 37.1's exit, and the finding behind it.
+   *
+   * "Show reasoning" was offered on every runtime and answered, once pressed, that this
+   * one reports a count rather than words. The sentence was true — the honesty rule
+   * working — and it was still a control that could never do what its label said. The
+   * specification asked for the fact to be established before the fix, and it was: a
+   * live `claude` 2.1.241 run at `--effort max` with `--include-partial-messages`
+   * produced a `thinking` block, 31 `thinking_delta` events and a `signature_delta`,
+   * every delta carrying `"thinking": ""` and a running token estimate. The runtime
+   * discloses how much it thought and never a word of it.
+   *
+   * So the offer is not made where the runtime has said it cannot be kept.
+   */
+  it("does_not_offer_to_show_reasoning_a_runtime_has_said_it_cannot_send", async () => {
+    vi.spyOn(api, "threadInfo").mockResolvedValue(info(true));
+    const reason =
+      "Claude Code reports how many reasoning tokens it produced and never what they " +
+      "said: the stream's thinking blocks arrive empty.";
+    useWorkspace.setState({
+      activeThreadId: "thr_reason",
+      threads: {
+        thr_reason: thread(recordedReasoningRun(), true, withReasoning({
+          level: "unsupported",
+          reason,
+        })),
+      },
+    });
+
+    const { queryByText, getByTestId, queryByTestId } = render(<ThreadPanel />);
+
+    // No control, in either state — a toggle that cannot toggle anything is the defect.
+    expect(queryByText("Show reasoning")).toBeNull();
+    expect(queryByText("Hide reasoning")).toBeNull();
+
+    // The reason stands where the control would have been, so it is read instead of
+    // being discovered by pressing.
+    expect(getByTestId("thread-reasoning-unsupported").textContent).toBe(reason);
+    // And not both: the after-the-press sentence has nothing left to explain.
+    expect(queryByTestId("thread-reasoning-note")).toBeNull();
+
+    // The meter is untouched. What the runtime *does* disclose is still disclosed —
+    // removing the control must not remove the count it was standing next to.
+    expect(getByTestId("thread-reasoning-meter").textContent).toBe(
+      `Reasoning · ~${(2950).toLocaleString()} tokens`,
+    );
+  });
+
+  it("keeps_the_control_where_the_runtime_can_send_text_but_has_not_yet", async () => {
+    // The distinction the capability exists to draw. A supporting runtime that has not
+    // reasoned this turn still gets the button, because the next turn may fill it; the
+    // unsupporting one above never will however long anyone waits.
+    vi.spyOn(api, "threadInfo").mockResolvedValue(info(true));
+    useWorkspace.setState({
+      activeThreadId: "thr_reason",
+      threads: {
+        thr_reason: thread(recordedReasoningRun(), true, withReasoning({ level: "supported" })),
+      },
+    });
+
+    const { getByText, getByTestId, queryByTestId } = render(<ThreadPanel />);
+    expect(queryByTestId("thread-reasoning-unsupported")).toBeNull();
+
+    fireEvent.click(getByText("Show reasoning"));
+    expect(getByTestId("thread-reasoning-note").textContent).toContain(
+      "No reasoning text in this Thread yet",
+    );
+  });
+
+  it("carries_a_partial_runtimes_caveat_on_the_control_rather_than_hiding_it", async () => {
+    // Codex sends a summary of its reasoning rather than the whole of it. That is a
+    // caveat and not an absence, so the control stays and the note travels with it —
+    // `Partial` requires a note, and this is where this one is read.
+    vi.spyOn(api, "threadInfo").mockResolvedValue(info(true));
+    const note = "Codex sends a summary of its reasoning rather than the whole of it.";
+    useWorkspace.setState({
+      activeThreadId: "thr_reason",
+      threads: {
+        thr_reason: thread(recordedReasoningRun(), true, withReasoning({ level: "partial", note })),
+      },
+    });
+
+    const { getByText, queryByTestId } = render(<ThreadPanel />);
+    expect(queryByTestId("thread-reasoning-unsupported")).toBeNull();
+    expect(getByText("Show reasoning").getAttribute("title")).toBe(note);
   });
 });

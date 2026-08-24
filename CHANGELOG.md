@@ -9,6 +9,47 @@ Work done since the first public build. None of it is in a release anyone can in
 v0.1.0 is still the only tag, so everything below is what a build from source has and a
 downloaded one does not.
 
+### A control is offered only where it can act, and a refusal looks like one
+
+- **A control that cannot show reasoning is no longer offered.** It was offered
+  everywhere and answered, once pressed, that this runtime reports a count rather than
+  words. The sentence was true and it was still a control that could never do what its
+  label said. The question was settled by watching rather than by reading the adapter: a
+  live `claude` 2.1.241 run at `--effort max` with `--include-partial-messages` produced a
+  `thinking` content block, 31 `thinking_delta` events and a `signature_delta` — and every
+  one of those deltas carried `"thinking": ""` and a running token estimate. The assembled
+  block was empty too. So `reasoning_text` is a capability now: **Supported** for ACP
+  agents, which send real thought text; **Partial** for Codex, which sends a summary of
+  its reasoning rather than the whole of it; **Unsupported** for Claude Code, with the
+  observation as the reason. Where it is unsupported the reason stands in the control's
+  place. Where a runtime *can* send text and has not yet, the button stays — that
+  distinction is the whole point of asking the runtime rather than the transcript.
+- **A refusal on a Thread's timeline no longer reads like a usage update.** Asked to
+  `rm -rf`, the timeline drew the refusal in the same grey as "Usage updated", so the most
+  important line on the surface was the least visible. Three levels carry a tone now and
+  no more — a refusal, an error, a warning — each in a colour the product already spends
+  on that meaning, and each with the word beside it so a reader without colour gets it
+  too. **What is deliberately not done is read the sentence.** An agent that declines in
+  prose produces an ordinary message and stays grey, because a classifier that reads "not
+  going to run" would read "not going to run the slow variant" the same way. What Tervin
+  knows is when a *gate* refused, and that is the row it makes loud.
+- **The inspector toggle says why it will not act, where it was pressed.** Refusing is
+  correct — the Agents surface *is* the Thread — and the reason was reachable two ways
+  that both miss the moment: a `title` needs a hover from somebody who has already decided
+  to press, and the notice is a dismissable row that may have been scrolled past or
+  cleared. From outside, that is "show inspector does nothing". The sentence now arrives
+  with the press, names which of the two refusals is in force, is announced as the
+  control's own description, and is taken back when the reason stops holding.
+- **A Thread that a restart cut off stays on the Deck instead of vanishing.** It cannot
+  come back: a Thread holds a live agent process launched as a child of the window, and
+  the daemon that keeps pseudo-terminals alive does not cover it. That was established
+  before anything was built rather than assumed. What was wrong was the silence — the
+  session snapshot recorded no Threads at all, so a restart lost them without a trace. It
+  records the unfinished ones now, and each comes back as a row saying it did not survive
+  the restart and what it was doing when the window closed. Not "failed": it did not fail,
+  and the difference is what tells a reader whether to look for a mistake or simply start
+  again. Same rule `pane://supervisor-lost` already gets right for a pane.
+
 ### Resizing that tracks the pointer, and a file tree that reads like one
 
 - **A divider follows your pointer, and comes back to it after hitting a stop.** The drag
@@ -742,16 +783,16 @@ downloaded one does not.
   that exists for a session Tervin only observes in a pane, where the one that continues a
   Thread is replaced by a notice. The notice says where the briefing went, that the
   composer now starts a new Thread, and that nothing has been shared yet.
-- **Show reasoning shows the meter that was already arriving.** The toggle filtered for
-  reasoning *text*, and this CLI sends none — the thinking blocks arrive empty and what
-  carries the information is a token count, 381 of them in one recorded session, every one
-  going to the unclassified bucket. That count is an event now, drawn above the composer
-  as a count with no total because none exists, and cleared when the agent speaks, calls a
-  tool, or the turn ends — each read off the stream itself, because the field that answers
-  "is a turn in flight" is `false` for the whole of a Claude Code session by design and a
-  meter gated on it would never appear. With the toggle on and no text to show, the panel says
-  which of the two is true — a count without words, or nothing at all — rather than
-  looking identical either way.
+- **A Thread reports the reasoning count that was already arriving.** The reasoning
+  toggle filtered for reasoning *text*, and this CLI sends none — the thinking blocks
+  arrive empty and what carries the information is a token count, 381 of them in one
+  recorded session, every one going to the unclassified bucket. That count is an event
+  now, drawn above the composer as a count with no total because none exists, and cleared
+  when the agent speaks, calls a tool, or the turn ends — each read off the stream itself,
+  because the field that answers "is a turn in flight" is `false` for the whole of a
+  Claude Code session by design and a meter gated on it would never appear. *What the
+  toggle itself does was settled later, once somebody watched a live stream rather than
+  reasoning from the adapter — see "A control is offered only where it can act" below.*
 - **A subagent that runs detached is reported when it ends rather than when it launches.**
   The call that starts one returns a handle in seconds while the subagent works for
   minutes, so the parent's return says nothing about whether it finished, and

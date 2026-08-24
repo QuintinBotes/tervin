@@ -3478,16 +3478,58 @@ function RailInspectorToggle() {
         ? TOO_NARROW_FOR_INSPECTOR
         : null;
 
+  // Whether this control has been pressed while it could not act.
+  //
+  // The reason was already reachable two ways and neither is the moment it is wanted.
+  // The `title` needs a hover — a pointer resting on a control the reader has already
+  // decided to press — and `toggleInspector` pushes a notice, which is a dismissable
+  // row on the rail that a busy session may have scrolled or that the reader may
+  // already have cleared. Finding #11 is what that adds up to from outside: "show
+  // inspector bottom right does nothing".
+  //
+  // So the reason also lands beside the control, on the press, and stays while the
+  // refusal holds. Not shown before the press: a sentence under an ordinary-looking
+  // button on every surface that has no inspector is furniture, and the control is
+  // correct to be pressable — it is `⌘B`'s own affordance and the store is what
+  // explains.
+  const [askedAndRefused, setAskedAndRefused] = useState(false);
+  // The condition can end without another press — the window widens, or the reader
+  // leaves the Agents surface — and a sentence outliving its reason is the defect one
+  // level along.
+  useEffect(() => {
+    if (!refusal) setAskedAndRefused(false);
+  }, [refusal]);
+
   return (
-    <button
-      className="btn btn-xs"
-      data-testid="rail-inspector"
-      aria-pressed={visible}
-      title={refusal ?? withChord(keymap, "The context inspector", "inspector.toggle")}
-      onClick={() => s.toggleInspector()}
-    >
-      {visible ? "hide inspector" : "show inspector"}
-    </button>
+    <>
+      <button
+        className="btn btn-xs"
+        data-testid="rail-inspector"
+        aria-pressed={visible}
+        title={refusal ?? withChord(keymap, "The context inspector", "inspector.toggle")}
+        // Announced to a screen reader as the control's own description, so the reason
+        // arrives with the control rather than as a row somewhere else on the page.
+        aria-describedby={askedAndRefused ? "rail-inspector-refusal" : undefined}
+        onClick={() => {
+          if (refusal) setAskedAndRefused(true);
+          s.toggleInspector();
+        }}
+      >
+        {visible ? "hide inspector" : "show inspector"}
+      </button>
+      {askedAndRefused && refusal && (
+        <span
+          id="rail-inspector-refusal"
+          className="meta selectable"
+          data-testid="rail-inspector-refusal"
+          // `role="status"` rather than `alert`: this is the answer to something the
+          // reader just did, not an interruption.
+          role="status"
+        >
+          {refusal}
+        </span>
+      )}
+    </>
   );
 }
 

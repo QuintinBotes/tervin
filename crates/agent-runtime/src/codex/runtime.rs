@@ -97,6 +97,15 @@ pub fn codex_capabilities() -> Capabilities {
             reason: "Codex has its own hook system with its own trust model, which Tervin does not drive.".to_string(),
         },
         subagents: CapabilityLevel::Unknown,
+        // A `reasoning` item arrives with a `summary` array, and the summary is real
+        // text — `reasoning_is_marked_so_it_stays_out_of_prompt_search` reads it back
+        // out of a real line. `Partial` rather than `Supported` because a summary is
+        // what the runtime chose to say about its reasoning and not the reasoning: the
+        // control shows what arrives, and the note is what stops that being read as the
+        // whole chain.
+        reasoning_text: CapabilityLevel::partial(
+            "Codex sends a summary of its reasoning rather than the whole of it.",
+        ),
         image_input: CapabilityLevel::Partial {
             note: "Images can be attached to the first prompt with `-i`, but not to a resumed turn.".to_string(),
         },

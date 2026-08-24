@@ -240,6 +240,20 @@ impl ClaudeCodeRuntime {
             mcp: CapabilityLevel::Supported,
             hooks: CapabilityLevel::Supported,
             subagents: CapabilityLevel::Supported,
+            // Observed, not inferred, and the observation is the point: this runtime
+            // reasons and reports *how much*, never what. A live `--effort max` run on
+            // 2.1.241 with `--include-partial-messages` produced a `thinking` content
+            // block, 31 `thinking_delta` events and a `signature_delta` — and every
+            // delta carried `"thinking": ""` with nothing but a running
+            // `estimated_tokens`. The assembled block was empty too. The adapter already
+            // parses `thinking` blocks into `agent.message { is_reasoning }`, so if a
+            // future version fills them in, the text arrives with no change here; what
+            // must change then is this line, and only after somebody watches it happen.
+            reasoning_text: CapabilityLevel::unsupported(
+                "Claude Code reports how many reasoning tokens it produced and never what \
+                 they said: the stream's thinking blocks arrive empty. The reasoning \
+                 counter on the Thread is the whole of what this runtime discloses.",
+            ),
             image_input: CapabilityLevel::partial(
                 "Images can be attached to a prompt; the runtime decides what to do with them.",
             ),

@@ -327,6 +327,31 @@ and presenting that as the plan would be worse than showing nothing. That is why
 is reported as partial rather than supported, and why the chip carries both conditions in
 its own note rather than a mark you have to interpret.
 
+## Seeing an agent's reasoning, where there is any to see
+
+Effort is what a runtime is *asked* for. Whether it hands over the words afterwards is a
+separate question, it differs per runtime, and the answer is a capability —
+`reasoning_text` — rather than a control that is always drawn and sometimes works.
+
+| Runtime | Level | What you get |
+|---|---|---|
+| ACP agents | **Supported** | The agent's own thought passages, as it sends them. An agent that sends none produces a Thread with no reasoning in it, which is different from a control that cannot work. |
+| Codex | **Partial** | A summary of its reasoning rather than the whole of it. The control is there and the caveat travels with it, because a summary read as a full chain is a claim nobody made. |
+| Claude Code | **Unsupported** | A count and never the words. The Thread reports how many reasoning tokens were produced, above the composer while a turn runs; there is no reasoning control, and the reason stands where it would have been. |
+| A command in a pane | **Unsupported** | No adapter, so nothing is structured enough to be reasoning or anything else. |
+
+**The Claude Code row is an observation, not a reading of its documentation.** A live
+`claude` 2.1.241 run at `--effort max` with `--include-partial-messages` produced a
+`thinking` content block, 31 `thinking_delta` events and a `signature_delta` — and every
+one of those deltas carried `"thinking": ""` alongside a running `estimated_tokens`. The
+assembled block was empty too. So the runtime discloses *how much* it thought and never a
+word of it, and Tervin says so rather than offering a control that opens an empty panel.
+
+If a future version starts filling those blocks in, the text arrives with no adapter
+change: `thinking` blocks are already parsed into reasoning messages. What has to change
+is the capability line — and only after somebody watches it happen, which is the rule
+everywhere else in this document.
+
 ## One turn at a time, and where your next prompt goes
 
 `concurrent_turns` is the narrow question of whether **one session** will work on a

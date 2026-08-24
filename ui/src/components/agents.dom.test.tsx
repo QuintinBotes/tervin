@@ -160,6 +160,7 @@ function capabilities(): api.Capabilities {
     mcp: supported,
     hooks: supported,
     subagents: { level: "unknown" },
+    reasoning_text: { level: "unknown" },
     image_input: { level: "unsupported", reason: "The CLI takes no image input." },
     cost_reporting: supported,
     model_selection: supported,
