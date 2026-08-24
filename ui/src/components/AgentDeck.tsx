@@ -413,9 +413,22 @@ export function AgentDeck() {
         spellCheck={false}
       />
       {query !== "" && (
-        <span className="meta" data-testid="deck-filter-count">
-          {shown.length} of {threads.length}
-        </span>
+        <>
+          <span className="meta" data-testid="deck-filter-count">
+            {shown.length} of {threads.length}
+          </span>
+          {/* A real control rather than "delete what you typed", because the empty
+              sentence below has to be able to name a way out and a placeholder is not
+              one. Drawn only while there is a query to clear. */}
+          <button
+            className="btn btn-xs btn-ghost"
+            data-testid="deck-filter-clear"
+            onClick={() => setFilter("")}
+            title="Show every Thread again"
+          >
+            Clear
+          </button>
+        </>
       )}
     </div>
   );
@@ -468,7 +481,7 @@ export function AgentDeck() {
       {threads.length > 0 && shown.length === 0 && (
         <div className="empty" data-testid="deck-filter-empty">
           No Thread matches “{filter.trim()}”. It searches each row's title, its runtime
-          and the directory it ran in.
+          and the directory it ran in. <strong>Clear</strong> shows every Thread again.
         </div>
       )}
       {groups.map((group) => (

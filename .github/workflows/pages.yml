@@ -1,0 +1,91 @@
+# The project page at quintinbotes.github.io/tervin.
+#
+# One static file and no build step, which is the whole design: a landing page that
+# needed a toolchain would be a second thing to keep working, and the one claim it makes
+# that could go stale — what each install route delivers — is checked against the tree by
+# `ui/src/design/docs-consistency.test.ts` on the README it was written from, not here.
+#
+# Deploying from `main` only. A page describing a release is a page that should not
+# describe a branch, and every other branch that touches `site/` is checked by the
+# pull_request trigger below without publishing anything.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+  pull_request:
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+  # So a page can be republished after a release rewrites what the routes deliver,
+  # without an empty commit to trigger it.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time, and a superseded one is not cancelled: a half-finished
+# publish that loses to a newer one leaves the site as it was, which is correct, but
+# cancelling mid-upload does not.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The page is hand-written HTML, so what is worth checking is that it is
+      # well-formed and that every link in it resolves. An unclosed tag is the failure a
+      # static page actually has, and it is invisible until somebody opens the page.
+      #
+      # `xmllint --html` is an HTML4 parser: it does not know `main`, `header`, `section`
+      # or `footer`, and it does not know inline SVG, so it reports every one of them as
+      # an invalid tag. Those are the parser's age rather than the page's faults, and
+      # they are filtered by name — a list rather than a blanket, so a genuinely unknown
+      # element still fails.
+      - name: The page parses
+        run: |
+          errors=$(xmllint --html --noout site/index.html 2>&1 \
+            | grep "parser error" \
+            | grep -vE "Tag (main|header|section|footer|nav|article|aside|svg|path) invalid" \
+            || true)
+          if [ -n "$errors" ]; then
+            echo "$errors"
+            exit 1
+          fi
+      - name: No link points at nothing
+        run: |
+          # Relative links only: an external one going 404 is somebody else's repository
+          # changing, and failing this lane for it would make the lane one people ignore.
+          grep -oE 'href="[^"#][^"]*"' site/index.html \
+            | sed 's/href="//;s/"//' \
+            | grep -vE '^(https?:|mailto:|data:)' \
+            | while read -r target; do
+                if [ ! -e "site/$target" ]; then
+                  echo "site/index.html links $target, which is not in site/"
+                  exit 1
+                fi
+              done
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
