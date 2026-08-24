@@ -408,7 +408,14 @@ export function TasksSurface({
               . Tervin reads them and runs none of them: a sequence lists every line
               before it sends any, and you consent to the whole of it. Background work
               below is this session&rsquo;s own, and is the only thing here Tervin
-              started.
+              started.{" "}
+              {/* Said because the word means two things in this product and a reader
+                  arriving from the Plan surface has just used the other one. Their six
+                  steps went to an agent, so what they are looking for is one Thread on
+                  Agents — and a surface called Tasks that lists neither is a surface
+                  that looks broken rather than one that is about something else. */}
+              <strong>A plan&rsquo;s steps are not listed here.</strong> Those run inside
+              a Thread, which is on Agents.
             </div>
             <Sequences
               list={list}
