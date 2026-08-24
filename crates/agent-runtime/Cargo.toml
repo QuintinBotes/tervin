@@ -18,7 +18,7 @@ uuid.workspace = true
 chrono.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
-block-engine = { version = "0.1.0", path = "../block-engine" }
+block-engine = { version = "1.0.0", path = "../block-engine" }
 toml = "1.1.4"
 shell-words.workspace = true
 dirs = "6.0.0"

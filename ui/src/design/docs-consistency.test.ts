@@ -210,6 +210,16 @@ interface VersionSite {
   file: string;
   where: string;
   version: string;
+  /**
+   * Which of the two things a version here describes.
+   *
+   * `build` is read by the release build itself — the tag is compared against it and the
+   * bundle is named from it — so it carries the release being *prepared*. `npm` is read by
+   * somebody installing, and can only name a release that already exists, because the
+   * digest beside it has to describe the file at that URL. They move at different times on
+   * purpose; see `versionDisagreement`.
+   */
+  half: "build" | "npm";
 }
 
 /**
@@ -257,23 +267,32 @@ function versionSites(source: Reader): VersionSite[] {
       file: "Cargo.toml",
       where: "[workspace.package] version",
       version: workspaceVersion(source),
+      half: "build",
     },
     {
       file: "crates/tervin-app/tauri.conf.json",
       where: ".version — the bundle's filename and CFBundleShortVersionString",
       version: (JSON.parse(source("crates/tervin-app/tauri.conf.json")) as { version?: string })
         .version!,
+      half: "build",
     },
     {
       file: "packaging/npm/package.json",
       where: ".version — what a `npm publish` from this tree would publish",
       version: (JSON.parse(source("packaging/npm/package.json")) as { version?: string }).version!,
+      half: "npm",
     },
-    { file: "packaging/npm/manifest.json", where: ".version", version: manifest.version! },
+    {
+      file: "packaging/npm/manifest.json",
+      where: ".version",
+      version: manifest.version!,
+      half: "npm",
+    },
     {
       file: "packaging/npm/manifest.json",
       where: ".baseUrl — the release the launcher downloads from",
       version: tag[1]!,
+      half: "npm",
     },
   ];
 
@@ -293,6 +312,7 @@ function versionSites(source: Reader): VersionSite[] {
       file: "packaging/npm/manifest.json",
       where: `.artifacts["${platform}"].file`,
       version: found[1]!,
+      half: "npm",
     });
   }
 
@@ -310,11 +330,12 @@ function versionSites(source: Reader): VersionSite[] {
  * move. Told only "these disagree", the next person bumps the one the failure printed first
  * and runs into the second half of the same release.
  */
-function versionsDisagreeMessage(sites: VersionSite[]): string {
-  const listed = sites.map((site) => `  ${site.version}  ${site.file}  ${site.where}`).join("\n");
+function versionsDisagreeMessage(sites: VersionSite[], lede: string): string {
+  const listed = sites
+    .map((site) => `  ${site.version}  ${site.half.padEnd(5)}  ${site.file}  ${site.where}`)
+    .join("\n");
   return (
-    `The version the next release will carry is written in ${sites.length} places and they no ` +
-    `longer agree:\n${listed}\n\n` +
+    `${lede}\n\n${listed}\n\n` +
     `A release is cut from a tag and .github/workflows/release.yml's Version step compares ` +
     `that tag against Cargo.toml and crates/tervin-app/tauri.conf.json. Nothing compares it ` +
     `to packaging/npm/. The bundle takes its filename and its CFBundleShortVersionString from ` +
@@ -326,8 +347,80 @@ function versionsDisagreeMessage(sites: VersionSite[]): string {
     `(the first publish cannot use trusted publishing, because npm will not accept a publisher for a package that does not exist yet) and takes what is written here, where a stale ` +
     `baseUrl or artifact name is a 404 at install time rather than a mismatch anyone can see. ` +
     `packaging/release.sh refuses the first pair before it builds and its closing checklist ` +
-    `names the rest. Move all of them, or none.`
+    `names the rest.\n\n` +
+    `The two halves move at different times and the \`half\` column above says which is ` +
+    `which. \`build\` moves first, before the tag. \`npm\` cannot move with it: the digest ` +
+    `beside each artifact has to describe the file at that URL, and that file does not ` +
+    `exist until the release publishes it. So \`npm\` may sit on the released version while ` +
+    `\`build\` is ahead — that is a release in progress, not drift — and it must catch up ` +
+    `as soon as the release exists. What is never allowed is \`npm\` naming a version that ` +
+    `was neither released nor is being built, because that is a 404 at install time.`
   );
+}
+
+/**
+ * What is wrong with the versions in this tree, as the instruction — or `null`.
+ *
+ * A function, rather than the assertion inline, so the positive control below trips *this*
+ * and not a proxy for it. A tripwire that asserts on the shape of `versionSites` can pass
+ * while the rule it is guarding has stopped firing.
+ *
+ * **Why this is not "they must all agree".** That is what it said, and it cannot be
+ * satisfied while a release is being prepared — which made it a rule that forbids every
+ * first release rather than one that catches drift. The chain is closed: a `v1.0.0` release
+ * only exists once `.github/workflows/release.yml` runs against a tag, its Version step
+ * reads `Cargo.toml` from that commit, so `Cargo.toml` must say 1.0.0 *before* the release;
+ * and `packaging/npm/manifest.json` cannot say 1.0.0 until that same release has published
+ * the `SHA256SUMS.txt` its digest is read from. The v0.1.0 digest in that file records
+ * having been done in exactly that order. The tree has to pass through the window.
+ *
+ * So the rule is about the hazard instead of the symmetry. Each half must agree with
+ * itself, and the npm half must name a release somebody can actually install from: either
+ * the one that shipped (`releasedVersion()`, read from the cask the release workflow
+ * writes) or the one being built. It is quiet through the window, and it goes red the
+ * moment the release publishes — because the cask moves to the new version then, which is
+ * the same moment the digest becomes readable. It asks for the update when the update is
+ * possible, and not before.
+ */
+function versionDisagreement(source: Reader): string | null {
+  const sites = versionSites(source);
+  const distinct = (half: VersionSite["half"]) => [
+    ...new Set(sites.filter((site) => site.half === half).map((site) => site.version)),
+  ];
+
+  const build = distinct("build");
+  if (build.length > 1) {
+    return versionsDisagreeMessage(
+      sites,
+      `Cargo.toml and crates/tervin-app/tauri.conf.json disagree about the version this ` +
+        `tree would build, and .github/workflows/release.yml refuses that pair:`,
+    );
+  }
+
+  const npm = distinct("npm");
+  if (npm.length > 1) {
+    return versionsDisagreeMessage(
+      sites,
+      `packaging/npm/ disagrees with itself about which release it installs. Every version ` +
+        `in it — the package, the manifest, the tag in .baseUrl and each artifact name — is ` +
+        `read by the launcher as one answer:`,
+    );
+  }
+
+  const published = releasedVersion(source);
+  if (npm[0] !== build[0] && npm[0] !== published) {
+    return versionsDisagreeMessage(
+      sites,
+      `packaging/npm/ installs ${npm[0]}, which is neither the released version ` +
+        `(${published}, per Casks/tervin.rb) nor the one this tree builds (${build[0]}). ` +
+        `Either it has not caught up with a release that has landed, in which case ` +
+        `\`npx tervin\` installs an old Tervin and says nothing about it, or it names a tag ` +
+        `nobody published, which is a 404 at install time. Both are fixed the same way and ` +
+        `neither is visible from inside the file:`,
+    );
+  }
+
+  return null;
 }
 
 // ----------------------------------------- what the routes deliver until a release moves
@@ -1502,10 +1595,43 @@ describe("the documents agree about the release", () => {
 });
 
 describe("one version, in every place the next release is assembled from", () => {
-  it("every_file_the_next_release_takes_a_version_from_carries_the_same_one", () => {
-    const sites = versionSites(read);
-    const distinct = [...new Set(sites.map((site) => site.version))];
-    expect(distinct, versionsDisagreeMessage(sites)).toHaveLength(1);
+  it("every_file_the_next_release_takes_a_version_from_names_a_release_that_can_exist", () => {
+    expect(versionDisagreement(read) ?? "").toBe("");
+  });
+
+  it("the_npm_half_may_lag_while_a_release_is_being_prepared_and_not_after_it_lands", () => {
+    // The window this rule exists to allow, and the moment it has to stop allowing it —
+    // asserted rather than described, because the whole value of the change is that the
+    // second one still fires. Both trees are built from the real one, so neither can drift
+    // from the shape `versionSites` reads.
+    const npmAt = (version: string): Reader => {
+      const was = releasedVersion();
+      return (file) =>
+        file.startsWith("packaging/npm/") ? read(file).split(was).join(version) : read(file);
+    };
+    const caskAt = (version: string): Reader => {
+      const was = releasedVersion();
+      return (file) =>
+        file === "Casks/tervin.rb" ? read(file).split(was).join(version) : read(file);
+    };
+    const both = (a: Reader, b: Reader): Reader => (file) =>
+      file.startsWith("packaging/npm/") ? a(file) : b(file);
+
+    const building = workspaceVersion(read);
+    const shipped = releasedVersion();
+
+    // Preparing a release: the build half has moved, npm still names what is installable.
+    expect(versionDisagreement(both(npmAt(shipped), caskAt(shipped)))).toBeNull();
+
+    // The release lands — the workflow rewrites the cask — and npm is now the only thing
+    // naming the old one. This is the state that must be red, and it arrives at the same
+    // moment the digest npm needs becomes readable.
+    expect(versionDisagreement(both(npmAt(shipped), caskAt(building)))).toContain(
+      "packaging/npm/",
+    );
+
+    // And a version nobody released and nobody is building stays refused either way.
+    expect(versionDisagreement(both(npmAt("7.7.7"), caskAt(shipped)))).toContain("404");
   });
 
   it("the_workspace_package_json_publishes_nothing_so_its_version_is_not_in_that_set", () => {
@@ -3279,25 +3405,40 @@ describe("the rules catch the contradiction coming back", () => {
     // One at a time, because that is how it happens: each of these is edited by a different
     // step of preparing a release — the crate version, the bundle, the npm package, the
     // manifest the launcher downloads by — and the tree looks deliberate after any one of them.
-    const current = workspaceVersion(read);
     const files = [
       "Cargo.toml",
       "crates/tervin-app/tauri.conf.json",
       "packaging/npm/package.json",
       "packaging/npm/manifest.json",
     ];
+    // What each file declares *now*, rather than the workspace's version applied to all
+    // four. This replaced `workspaceVersion(read)` wherever it appeared in the file being
+    // bumped, which substitutes nothing at all in a file that carries a different version
+    // — `packaging/npm/package.json` during a release, where the crate has moved and the
+    // package has not — and the bump then never reached the rule it is meant to trip.
+    const baseline = versionSites(read);
     for (const bumped of files) {
+      const own = baseline.find((site) => site.file === bumped)?.version;
+      expect(own, `${bumped} declares no version for this rule to bump`).toBeDefined();
       const scratch: Reader = (file) =>
-        file === bumped ? read(file).split(current).join("9.9.9") : read(file);
-      const sites = versionSites(scratch);
-      expect(
-        [...new Set(sites.map((site) => site.version))],
-        `${bumped} bumped on its own left the rule green`,
-      ).toHaveLength(2);
+        file === bumped ? read(file).split(own!).join("9.9.9") : read(file);
+      const message = versionDisagreement(scratch);
+
+      // **The rule itself, not the shape of what it reads.** This asserted on the distinct
+      // versions `versionSites` returned, which is a proxy: it stays true for a rule that
+      // has stopped firing. It now trips `versionDisagreement`, so a change that makes the
+      // rule permissive fails here instead of going quiet.
+      //
+      // It also asserted exactly two distinct versions, which is only right while the tree
+      // already agrees on one — and the tree legitimately does not during a release.
+      // A tripwire that only works while the thing it guards is already green goes dark
+      // exactly when it is needed. What it is for is that a bump in one file leaves
+      // something the rule can see, and that holds from any starting point.
+      expect(message, `${bumped} bumped on its own left the rule green`).not.toBeNull();
+      expect(message, `${bumped} bumped on its own did not reach the rule`).toContain("9.9.9");
 
       // The message has to send the reader to the files that did *not* move, or the next
       // bump is the second half of the same release.
-      const message = versionsDisagreeMessage(sites);
       for (const stale of files.filter((file) => file !== bumped)) {
         expect(message).toContain(stale);
       }
@@ -3310,7 +3451,10 @@ describe("the rules catch the contradiction coming back", () => {
       file === "packaging/npm/manifest.json"
         ? read(file).replace(/"version": "[^"]+"/, '"version": "9.9.9"')
         : read(file);
-    expect([...new Set(versionSites(partial).map((site) => site.version))]).toHaveLength(2);
+    // Unaffected by which version the manifest starts on: the replacement is by shape.
+    const partialVersions = [...new Set(versionSites(partial).map((site) => site.version))];
+    expect(partialVersions).toContain("9.9.9");
+    expect(partialVersions.length).toBeGreaterThan(1);
 
     // An artifact renamed out of the shape the release workflow uploads is not a stale
     // version, and saying "they agree" about a filename nobody publishes would be worse than
