@@ -1065,6 +1065,40 @@ export function writeToPane(paneId: string, text: string): boolean {
 }
 
 /**
+ * The bytes ⇧Enter should send, or null for a keystroke this does not claim.
+ *
+ * xterm sends a bare `\r` for Enter whether or not Shift is held, so ⇧Enter and Enter
+ * are the same keystroke to every program in the pane. In a shell that is merely
+ * redundant; in an agent CLI it means the prompt is submitted at the moment the user
+ * meant to start a second line, and there is no way to type a paragraph. `ESC CR` is
+ * what those CLIs read as a newline, and it is what Claude Code's `/terminal-setup`
+ * configures iTerm2 and VS Code to send — this is the same arrangement, made by a
+ * terminal that does not need to be configured into it.
+ *
+ * Sending it unconditionally is safe in the two shells that matter, and that was
+ * checked on a real one rather than reasoned about: zsh binds `^[^M` to
+ * `self-insert-unmeta`, which puts a literal newline in the line buffer — the multi-line
+ * command you wanted — and bash's readline leaves the sequence unbound, where it does
+ * nothing at all. Neither submits. Nothing that submitted before stops submitting,
+ * because Enter itself is untouched.
+ *
+ * The modifier exclusions are not defensive noise. ⌘⇧Enter is `pane.zoom` and never
+ * reaches here; ⌃ and ⌥ with Return are sequences a program may be listening for, and
+ * claiming them would be this function deciding what they mean inside vim.
+ *
+ * Exported, and separate from the handler that calls it, because the decision is the
+ * part worth pinning: a real xterm in jsdom would test that `attachCustomKeyEventHandler`
+ * was called, not which keystrokes it answers.
+ */
+export function newlineWithoutSubmitting(event: KeyboardEvent): string | null {
+  if (event.type !== "keydown") return null;
+  if (event.key !== "Enter") return null;
+  if (!event.shiftKey) return null;
+  if (event.metaKey || event.ctrlKey || event.altKey) return null;
+  return "\x1b\r";
+}
+
+/**
  * The session id this pane's input may be sent to, or null when there is none to reach.
  *
  * One place rather than a check at each write site, because "which pane do I write to"
@@ -2556,6 +2590,24 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // Unicode 11 widths: without it, CJK and emoji misalign the whole grid.
       term.loadAddon(new Unicode11Addon());
       term.unicode.activeVersion = "11";
+
+      // ⇧Enter starts a line instead of submitting one. See `newlineWithoutSubmitting`.
+      //
+      // Through `term.input` rather than `api.ptyWrite`, because that is the door
+      // `onData` watches: the bytes are attributed to the user, so they fan out to a
+      // broadcast group exactly as typing does and are not mistaken for an answer
+      // written back on a program's behalf.
+      term.attachCustomKeyEventHandler((event) => {
+        const bytes = newlineWithoutSubmitting(event);
+        if (bytes === null) return true;
+        // xterm does not do this for a key it has been told to ignore, and without it
+        // the newline is also typed into the helper textarea that backs composition.
+        event.preventDefault();
+        term.input(bytes);
+        // False, so xterm does not go on to send its own `\r` and submit the line this
+        // has just added a newline to.
+        return false;
+      });
 
       // Renderer selection.
       //
