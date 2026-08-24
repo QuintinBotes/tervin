@@ -3,7 +3,11 @@
 **/*.rs.bk
 
 # Node
+# Both forms: the trailing slash alone matches a *directory*, and a symlink named
+# node_modules is not one. A worktree linked to the main checkout got committed that
+# way, and the merge back replaced the real directory with a link to itself.
 node_modules/
+node_modules
 .pnpm-store/
 
 # Build output
