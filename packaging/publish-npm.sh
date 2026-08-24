@@ -185,7 +185,51 @@ if [ "$MODE" = "rehearsal" ]; then
 fi
 
 echo "==> The publish"
-(cd packaging/npm && npm publish --access public)
+# npm answers 403 rather than prompting when the account requires two-factor for writes and
+# the CLI is holding a token that is not itself 2FA-verified. That is what broke the first
+# v0.1.0 attempt and the first v1.0.0 one, both after every check above had passed — the
+# script rehearsed a publish it could not perform, which is the one shape of rehearsal worth
+# nothing.
+#
+# Asked for here, immediately before the send, because the code is valid for about thirty
+# seconds and there is nothing left to fail in between. Read from the terminal rather than
+# taken as an argument: `--otp=123456` on the command line is written to shell history and
+# is visible in `ps` for the length of the publish.
+OTP=""
+if [ -t 0 ]; then
+  printf 'npm one-time password, or Enter if this token bypasses 2FA: '
+  read -r OTP
+  echo
+fi
+
+set +e
+if [ -n "$OTP" ]; then
+  (cd packaging/npm && npm publish --access public --otp="$OTP")
+else
+  (cd packaging/npm && npm publish --access public)
+fi
+PUBLISHED=$?
+set -e
+
+if [ "$PUBLISHED" -ne 0 ]; then
+  echo >&2
+  echo "The publish did not happen, and nothing partial was sent: npm builds the tarball" >&2
+  echo "and sends it in one request." >&2
+  echo >&2
+  echo "If the error above is a 403 naming two-factor authentication, the account requires" >&2
+  echo "it for writes and one of these fixes it:" >&2
+  echo >&2
+  echo "  - Run this again and enter the code from your authenticator at the prompt." >&2
+  echo "    A blank answer was accepted above and sends no --otp at all." >&2
+  echo "  - Or create a granular access token with Bypass 2FA enabled — it cannot be" >&2
+  echo "    added to an existing token — give it Read and write on tervin, and" >&2
+  echo "    npm login with it." >&2
+  echo >&2
+  echo "Trusted publishing is the answer for every release after this one, and cannot be" >&2
+  echo "the answer for this one: npm will not accept a publisher for a package that does" >&2
+  echo "not exist yet." >&2
+  exit 1
+fi
 
 echo
 echo "Published as ${WHO}. Two follow-ups on the accounts, so this stays the last hand"
