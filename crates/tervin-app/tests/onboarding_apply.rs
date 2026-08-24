@@ -544,3 +544,65 @@ fn a_project_name_decodes_to_the_folder_that_is_actually_there() {
         folders[0].source
     );
 }
+
+/// The decoder asks about paths; it does not list directories.
+///
+/// Not a style point. It listed every directory along the way, so resolving one entry
+/// under the home directory listed the whole of it and an entry beginning `-Volumes-`
+/// listed every mounted share — which on macOS is a burst of permission prompts for
+/// Downloads, Documents and network volumes, raised by a survey the user cannot connect
+/// to anything they just did.
+///
+/// A directory with mode `0o111` is that situation in miniature and a real one rather
+/// than a stand-in: the kernel permits traversal and `stat` of a name you already know,
+/// and refuses `read_dir`. An implementation that lists cannot find what is inside; one
+/// that asks can. So this fails against the code it replaced, which is the only way a
+/// test of this claim is worth having.
+#[test]
+#[cfg(unix)]
+fn a_folder_is_found_without_listing_the_directory_that_holds_it() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new();
+    let real = fixture.mkdir("code/unlistable/widget");
+    let closed = fixture.path().join("code").join("unlistable");
+    fixture.mkdir(&format!(
+        ".claude/projects/{}",
+        real.display().to_string().replace(['/', '.'], "-")
+    ));
+
+    // Searchable, not readable. Restored before any assertion runs, so a failure here
+    // does not leave a directory the fixture's own cleanup cannot remove.
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o111))
+        .expect("the fixture directory should be chmod-able");
+    let listable = std::fs::read_dir(&closed).is_ok();
+    let survey = onboarding::survey(onboarding::SurveyInputs {
+        home: Some(fixture.path()),
+        shell_dir: fixture.path(),
+        discovered: &[],
+        index_root: None,
+        index_truncated: false,
+    });
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o755))
+        .expect("the fixture directory should be chmod-able back");
+
+    // Root ignores the mode bits, so under `sudo cargo test` the directory is listable
+    // and this proves nothing. Said rather than silently passing.
+    if listable {
+        eprintln!("skipped: this process can list a 0o111 directory, so it is likely root");
+        return;
+    }
+
+    let paths: Vec<String> = survey
+        .folders
+        .unwrap_or_default()
+        .iter()
+        .map(|f| f.path.clone())
+        .collect();
+    assert_eq!(
+        paths,
+        vec![real.display().to_string()],
+        "the folder is reachable by name, so it must be offered without the holding \
+         directory ever being listed"
+    );
+}

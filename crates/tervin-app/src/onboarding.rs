@@ -307,6 +307,18 @@ const MAX_FOLDERS: usize = 20;
 /// hundred dashes from listing a hundred directories.
 const MAX_PATH_COMPONENTS: usize = 32;
 
+/// How many paths the project-name search may ask the filesystem about, per entry.
+///
+/// Depth is bounded by [`MAX_PATH_COMPONENTS`]; this bounds *width*, which that cannot.
+/// Every dash in an encoded name was a `/`, a `.` or a literal `-`, and the search tries
+/// each — so the branching is exponential in the number of dashes even though almost
+/// every branch dies at its first question. A real path asks a few dozen: the longest on
+/// this machine, `-Users-q-repos-mews-agent-plugins`, resolves in well under a hundred.
+/// A directory named with a hundred dashes is a thing someone can create, and this is
+/// what stops one costing the survey an unbounded number of questions before concluding
+/// the folder is not there.
+const MAX_CANDIDATES: usize = 1_024;
+
 /// How long a shell gets to print its version.
 ///
 /// `--version` prints a compiled-in string and returns; nothing about it sources an rc
@@ -447,32 +459,92 @@ fn decode_project_dir(encoded: &str) -> Option<PathBuf> {
     // Absolute paths only. A relative one would resolve against whatever directory this
     // process happens to be in, which is not where it came from.
     let tail = encoded.strip_prefix('-').filter(|t| !t.is_empty())?;
-    resolve_encoded(Path::new("/"), tail, 0)
+    let mut budget = MAX_CANDIDATES;
+    resolve_encoded(Path::new("/"), tail, 0, &mut budget)
 }
 
-fn resolve_encoded(base: &Path, tail: &str, depth: usize) -> Option<PathBuf> {
+/// Resolve `tail` under `base` by asking about paths, never by listing directories.
+///
+/// This listed every directory along the way and compared each child's re-encoded name
+/// against what was left. It found the right answer and read far too much to get there:
+/// resolving one entry under the home directory listed the whole of it, and an entry
+/// beginning `-Volumes-` listed every mounted share. On macOS that is a burst of
+/// permission prompts — Downloads, Documents, network volumes — raised by a survey the
+/// user did not connect to anything they had just done, which is the trust cost
+/// `tervin_core::paths::protects` exists to avoid one directory over.
+///
+/// Guarding the walk was the wrong shape, because these are folders the user genuinely
+/// worked in and refusing to offer one is not better than asking. Not needing to look is
+/// the fix. Each `-` was a `/`, a `.`, or a literal `-`, so instead of listing a
+/// directory to see what is there, each possibility is *tried* — `is_dir` on one exact
+/// path — and a branch that does not exist is abandoned. Resolving
+/// `-Users-ada-repos-my-app` now asks about five paths and lists nothing.
+///
+/// The doc comment on [`decode_project_dir`] already promised this: "Nothing is opened:
+/// this reads directory *names* and stats what they decode to." It describes what the
+/// code does now.
+///
+/// Separator first, so `~/repos/my/app` is preferred to `~/repos/my.app` and that to
+/// `~/repos/my-app` when more than one exists. Which one wins was already unspecified —
+/// the caller draws the path it resolved to and lets it be unticked for exactly that
+/// reason — so this fixes an order rather than changing a guarantee.
+fn resolve_encoded(base: &Path, tail: &str, depth: usize, budget: &mut usize) -> Option<PathBuf> {
     if depth >= MAX_PATH_COMPONENTS {
         return None;
     }
-    for entry in std::fs::read_dir(base).ok()?.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        if !entry.path().is_dir() {
-            continue;
+    resolve_component(base, String::new(), tail, depth, budget)
+}
+
+/// One component of the path, built up across the dashes that turned out to be inside it.
+fn resolve_component(
+    base: &Path,
+    mut name: String,
+    rest: &str,
+    depth: usize,
+    budget: &mut usize,
+) -> Option<PathBuf> {
+    let Some(dash) = rest.find('-') else {
+        // The last component. Nothing follows it, so it either names a directory or the
+        // whole branch was wrong.
+        name.push_str(rest);
+        spend(budget)?;
+        let candidate = base.join(&name);
+        return candidate.is_dir().then_some(candidate);
+    };
+
+    let (head, after) = (&rest[..dash], &rest[dash + 1..]);
+    name.push_str(head);
+
+    // The dash was a separator: this component ends here.
+    spend(budget)?;
+    let candidate = base.join(&name);
+    if candidate.is_dir() {
+        if let Some(found) = resolve_encoded(&candidate, after, depth + 1, budget) {
+            return Some(found);
         }
-        let name = name.replace('.', "-");
-        if name == tail {
-            return Some(entry.path());
-        }
-        // The separator is consumed here rather than in the comparison above, so a
-        // sibling whose name merely starts with the same letters is not followed.
-        if let Some(rest) = tail.strip_prefix(&name).and_then(|r| r.strip_prefix('-')) {
-            if let Some(found) = resolve_encoded(&entry.path(), rest, depth + 1) {
-                return Some(found);
-            }
+    }
+
+    // Or it was part of the name. `.` before `-` only because a dotted component is the
+    // commoner of the two; both are tried and neither costs a listing.
+    for inside in ['.', '-'] {
+        let mut longer = name.clone();
+        longer.push(inside);
+        if let Some(found) = resolve_component(base, longer, after, depth, budget) {
+            return Some(found);
         }
     }
     None
+}
+
+/// Spend one filesystem question, or refuse to ask any more.
+///
+/// Every dash multiplies the branches three ways, so a pathological name — a hundred
+/// dashes, which is a thing a directory can be called — would otherwise ask an
+/// unbounded number of questions before concluding the folder is not there.
+/// [`MAX_PATH_COMPONENTS`] bounds depth and cannot bound width.
+fn spend(budget: &mut usize) -> Option<()> {
+    *budget = budget.checked_sub(1)?;
+    Some(())
 }
 
 /// Read a set of discoveries as claims about this machine, dropping the ones that are
