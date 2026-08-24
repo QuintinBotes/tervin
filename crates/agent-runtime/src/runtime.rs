@@ -13,8 +13,22 @@ use tokio::sync::mpsc;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RuntimeError {
-    #[error("`{0}` was not found on PATH")]
-    NotInstalled(String),
+    /// A spawn that failed with `NotFound`, and the honest sentence about why.
+    ///
+    /// The message is carried rather than derived from the variant, because deriving
+    /// it is what went wrong. This read `"`{0}` was not found on PATH"` — one fixed
+    /// clause for three different situations — until a released Tervin told a user
+    /// with Claude Code installed that it was not. Their login shell took longer than
+    /// the probe's budget, so Tervin had searched launchd's four directories, found
+    /// nothing, and stated an absence it had never established.
+    ///
+    /// `tervin_core::binaries::Located` is the one place that knows which of the three
+    /// it is, and `crate::path::not_installed` is what asks it. Discovery has been
+    /// guarded against this exact wording since the same bug was fixed there —
+    /// `unavailable_runtimes_are_listed_with_an_explanation` in `registry.rs` fails on
+    /// a bare "not found on PATH" — and the launch path simply never got the guard.
+    #[error("{message}")]
+    NotInstalled { binary: String, message: String },
     #[error("failed to start {runtime}: {source}")]
     Launch {
         runtime: String,

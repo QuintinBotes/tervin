@@ -445,7 +445,10 @@ impl ClaudeCodeRuntime {
             .spawn()
             .map_err(|e| {
                 if e.kind() == std::io::ErrorKind::NotFound {
-                    RuntimeError::NotInstalled(binary.clone())
+                    // The OS says "no such file". What Tervin is entitled to say
+                    // about *why* depends on which PATHs it actually searched — see
+                    // `crate::path::not_installed`.
+                    crate::path::not_installed(&binary, &config.env)
                 } else {
                     RuntimeError::Launch {
                         runtime: "claude-code".to_string(),
