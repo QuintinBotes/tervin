@@ -229,6 +229,34 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
     ? `proposed ${new Date(proposed.at).toLocaleTimeString([], { hour12: false })}`
     : "";
 
+  // **Above every early return, because this is a hook.**
+  //
+  // It sat below them and crashed the workspace on the first render that took one:
+  // "Rendered more hooks than during the previous render". React counts hooks by call
+  // order, so a `useEffect` after a conditional `return` is a different count on the
+  // renders that return early — and this surface returns early twice, for no Thread and
+  // for no plan.
+  //
+  // What it does: keep the document and the steps taken out of it saying the same thing.
+  // They must not drift — the document is what "Run it in a new Thread" hands over, so a
+  // list left in the old order would decide what actually ran. Only where the steps came
+  // *from* a document; a plan that arrived as steps from `ExitPlanMode` has no prose to
+  // keep in step with.
+  useEffect(() => {
+    if (!tookSteps || steps.length === 0) return;
+    const source = draft ?? proposed?.rawText;
+    if (!source) return;
+    const rewritten = applyStepsToMarkdown(
+      source,
+      steps.filter((step) => !step.skipped).map((step) => step.description),
+    );
+    if (rewritten !== source) setDraft(rewritten);
+    // `draft` is written here and read here, and adding it re-runs on its own write.
+    // `proposed?.at` for the reason the reset above uses it: `proposed` is rebuilt on
+    // every store update, and this effect must run when the *steps* move.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [steps, tookSteps, proposed?.at]);
+
   if (!thread) {
     return (
       // Centred as a block, because this is the whole of the surface rather than a
@@ -330,21 +358,6 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
    * Only where the steps came *from* a document. A plan that arrived as steps from
    * `ExitPlanMode` has no prose to keep in step with.
    */
-  useEffect(() => {
-    if (!tookSteps || steps.length === 0) return;
-    const source = draft ?? proposed?.rawText;
-    if (!source) return;
-    const rewritten = applyStepsToMarkdown(
-      source,
-      steps.filter((step) => !step.skipped).map((step) => step.description),
-    );
-    if (rewritten !== source) setDraft(rewritten);
-    // `draft` is written here and read here, and adding it re-runs on its own write.
-    // `proposed?.at` for the reason the reset above uses it: `proposed` is rebuilt on
-    // every store update, and this effect must run when the *steps* move.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [steps, tookSteps, proposed?.at]);
-
   const edited =
     steps.some((step, i) => step.index !== i) ||
     steps.some((step) => step.skipped) ||

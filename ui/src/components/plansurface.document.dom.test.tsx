@@ -382,4 +382,45 @@ describe("a plan the agent wrote as a document", () => {
     // plan link, so this call cannot be pointed anywhere.
     expect(save).toHaveBeenCalledWith("thr_doc", "# Rewritten\n\n1. One\n2. Two\n");
   });
+
+  it("survives_gaining_a_thread_after_rendering_without_one", () => {
+    // The crash this file did not catch, and the transition that causes it: **no Thread
+    // first, then a Thread.** React counts hooks by call order, so a `useEffect` placed
+    // after a conditional `return` runs on one render and not the other — the second
+    // render then has more hooks than the first and React tears the tree down with
+    // "Rendered more hooks than during the previous render".
+    //
+    // Every other test here mounts with a Thread already selected, which is why they all
+    // passed while the workspace could not render. Clicking Plan on a Deck row is exactly
+    // this order: the surface draws its empty state, then the Thread arrives.
+    useWorkspace.setState({ activeThreadId: null, threads: {} });
+    const { container, rerender } = render(<PlanSurface narrow={false} />);
+    expect(container.textContent).toContain("No Thread selected");
+
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    expect(() => {
+      act(() => {
+        show(view);
+        rerender(<PlanSurface narrow={false} />);
+      });
+    }, "a hook after an early return tears the workspace down").not.toThrow();
+
+    expect(container.querySelector('[data-testid="plan-document"]')).not.toBeNull();
+  });
+
+  it("survives_losing_its_thread_again", () => {
+    // The other direction, for completeness: more hooks then fewer is the same defect
+    // reported as "Rendered fewer hooks than expected".
+    const view = documentPlan(true);
+    show(view);
+    const { container, rerender } = render(<PlanSurface narrow={false} />);
+    expect(() => {
+      act(() => {
+        useWorkspace.setState({ activeThreadId: null, threads: {} });
+        rerender(<PlanSurface narrow={false} />);
+      });
+    }).not.toThrow();
+    expect(container.textContent).toContain("No Thread selected");
+  });
 });
