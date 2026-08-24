@@ -350,6 +350,17 @@ source; **nothing yet inspects a published `.app` and confirms the plugin is not
 it**, which is the stronger claim and is not being made here. Build from source with
 `--features e2e` and you have opted into that port; nothing else turns it on.
 
+**The desktop lane runs in CI, and that is now observed rather than hoped.** It had
+never been read: the suite drives the real window through a WebDriver server compiled
+into the app, and whether a GitHub runner would give that process a session in which a
+window could be created and painted was a question nobody could answer by reasoning. On
+2026-08-24 the first run opened a window on `macos-14` and executed 49 scenarios,
+including the permission gate against the assembled application. What does *not* run
+there is the two specs that compare a frame against a committed picture: the baselines
+were taken on a 2x display and the runner reports 1, so every comparison refused —
+correctly, and by design. A picture is a claim about a display and is checked on one
+that can hold it.
+
 **`tervin://` links, which navigate and cannot run.** A built Tervin claims the `tervin`
 url scheme, so macOS hands it any link on that scheme — from a page in a browser, a
 message, a document — with nothing behind it but a click on text that need not say where

@@ -84,10 +84,36 @@ const RESTART_THE_APP = ["persistence.e2e.ts", "reattach.e2e.ts"];
  */
 const FIRST = ["appearance.e2e.ts", "visual.e2e.ts"];
 
+/**
+ * Specs that compare a frame against a committed picture, and the one place they are
+ * not run.
+ *
+ * `TERVIN_E2E_NO_PICTURES=1` drops them. CI sets it, and the reason is a measurement
+ * from the first run of this lane on a GitHub runner: the baselines were taken on a 2x
+ * display and `macos-14` reports 1, so `refuseUnlessComparable` refused all twenty-three
+ * comparisons — correctly, naming the scale factor, writing no diff, and failing the
+ * scenario, which is what that mechanism is designed to do.
+ *
+ * That design is not changed here and the refusal still fails wherever these specs run.
+ * What changes is which machines run them, because the alternative was a lane that is
+ * red on every commit for a reason that is never about Tervin — and this job's own
+ * comment in `ci.yml` argues against exactly that: "the kind of red people learn to
+ * skip". A picture is a claim about a display, so it is checked on a display that can
+ * hold it.
+ *
+ * **The rest of the lane still runs in CI**, which is the half worth having there: a
+ * real window, a real WKWebView, a real PTY, the permission gate against the assembled
+ * application. The first run executed forty-nine scenarios and ten of twelve spec files
+ * passed, which answered the question that job was created to ask.
+ */
+const PICTURE_SPECS = ["visual.e2e.ts", "appearance.e2e.ts"];
+
 function specsInOrder(): string[] {
+  const withoutPictures = process.env.TERVIN_E2E_NO_PICTURES === "1";
   const files = fs
     .readdirSync(configDir)
     .filter((name) => name.endsWith(".e2e.ts"))
+    .filter((name) => !(withoutPictures && PICTURE_SPECS.includes(name)))
     .sort();
   const pinned = [...FIRST, ...RESTART_THE_APP];
   const first = FIRST.filter((name) => files.includes(name));

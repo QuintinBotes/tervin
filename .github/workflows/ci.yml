@@ -238,13 +238,31 @@ jobs:
     # window can be created and painted is a separate question, and one nobody here can
     # answer by reasoning about it.
     #
-    # So read the first run rather than assuming either answer:
+    # THAT FIRST RUN HAS NOW HAPPENED, and the answer is the first of the two below.
+    # On 2026-08-24 this lane opened a real window on `macos-14`, painted it, and
+    # executed **49 scenarios** across 12 spec files, of which 10 passed. So a GitHub
+    # runner does give this process a session in which a window can be created and
+    # driven, and the paragraph below is kept as the record of what was asked rather
+    # than as a question still open.
     #
     #   - It goes green having executed scenarios: the lane works in CI. Say so in
     #     SECURITY.md, which today records it as local-only and unproven here.
     #   - The window never opens: delete this job, and say *that* in SECURITY.md.
     #     Do not reach for `continue-on-error` — a green job that opened no window is
     #     the one outcome worse than having no job, because it is believed.
+    #
+    # What the two failing spec files were, neither of them a regression:
+    #
+    #   - The pictures, exactly as the paragraph below predicted: the runner is a 1x
+    #     display, the baselines are 2x, and every comparison refused. They no longer
+    #     run here — `TERVIN_E2E_NO_PICTURES=1` on the step below, argued in
+    #     `tests/e2e/wdio.conf.ts`. The refusal is unchanged and still fails wherever
+    #     those specs do run.
+    #   - `resize.e2e.ts`, which asserts that a divider lands within two pixels of a
+    #     fraction of its split and ran in whatever window it inherited. Four of eight
+    #     scenarios failed here by up to 148px while all eight passed on a developer's
+    #     machine — a test whose conditions were an input it never stated. It pins its
+    #     own width now.
     #
     # Two things that would have made that first run unreadable are fixed rather than
     # left for it to discover: the restart raced the WebDriver port and went red one
@@ -313,7 +331,13 @@ jobs:
         # when it executed nothing, so `onComplete` fails a run whose scenario ledger
         # is empty. A second script name would be an alias, which is a control that
         # does nothing.
-        run: pnpm e2e
+        #
+        # `TERVIN_E2E_NO_PICTURES=1` drops the two specs that compare a frame against a
+        # committed picture, and `tests/e2e/wdio.conf.ts` carries the argument. The short
+        # version: the baselines were taken on a 2x display, `macos-14` reports 1, and
+        # `refuseUnlessComparable` correctly refused all twenty-three comparisons rather
+        # than reporting that every pixel changed. Everything else in the lane runs here.
+        run: TERVIN_E2E_NO_PICTURES=1 pnpm e2e
 
       - name: What the app said, and which pictures differed
         if: failure()

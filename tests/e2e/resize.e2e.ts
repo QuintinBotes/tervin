@@ -41,6 +41,7 @@
 import { Key } from "webdriverio";
 import { browser, expect } from "@wdio/globals";
 import { keepOnlyOnePane, openTerminalSurface, paneCount } from "./pane";
+import { setCssWidth } from "./visual";
 
 /** The divider's boundary and its split's box, as the page lays them out. */
 interface Geometry {
@@ -120,8 +121,26 @@ async function dragThrough(path: number[], handle = DIVIDER): Promise<void> {
   await point("pointerup", path[path.length - 1]!, false, handle);
 }
 
+/**
+ * The width every drag below is arithmetic about.
+ *
+ * These specs assert that a divider lands within two pixels of a target expressed as a
+ * fraction of the split, and they used to run in whatever window they inherited. That
+ * held on a developer's machine and did not on a GitHub runner: four of the eight
+ * scenarios failed there by up to 148px while all eight passed locally, which is the
+ * signature of a test whose conditions are an input it never states.
+ *
+ * 1440 is `tauri.conf.json`'s own window width, so this is the arrangement the product
+ * is drawn at rather than one invented here, and it is comfortably above `NARROW` — the
+ * explorer column scenarios need a window that is not collapsing anything.
+ */
+const DRAG_CSS_WIDTH = 1440;
+/** Tall enough for a split and a status rail, and short enough for any runner. */
+const DRAG_CSS_HEIGHT = 900;
+
 describe("resizing a split", () => {
   before(async () => {
+    await setCssWidth(DRAG_CSS_WIDTH, DRAG_CSS_HEIGHT);
     await openTerminalSurface();
     await keepOnlyOnePane();
     // `mod+d` is Split right (keymap.ts:139) — the vertical divider this drags.
@@ -241,6 +260,7 @@ async function column(): Promise<{ width: number; left: number; rowWidth: number
 
 describe("resizing the file explorer's column", () => {
   before(async () => {
+    await setCssWidth(DRAG_CSS_WIDTH, DRAG_CSS_HEIGHT);
     await openTerminalSurface();
     const open = await $('[data-testid="explorer-column"]').isExisting();
     // ⇧⌘E, the one route the keymap gives it.

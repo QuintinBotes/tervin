@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -90,6 +90,37 @@ describe("the NUL-byte sweep the document prints", () => {
    * rather than alone. The bound is here to catch a snippet that hangs, not to time one.
    */
   it("finds exactly the files grep will not read as text", { timeout: 30_000 }, () => {
+    // The sweep is a claim about how `grep -I` answers, and the answer is not the same
+    // everywhere. Under an empty pattern, the `grep` macOS ships treats a file holding a
+    // NUL as binary and exits 1 — which is what makes the sweep able to name it. GNU
+    // grep matches the empty pattern and exits 0, so the same snippet reports nothing at
+    // all and this comparison fails on a document that is correct for the platform it
+    // says it is for.
+    //
+    // Probed rather than assumed from `process.platform`, because that is the wrong
+    // question twice over: CI runs this lane on ubuntu-latest, and a macOS with a
+    // different `grep` first on its PATH — `ugrep` and GNU `grep` are both one `brew
+    // install` away — answers like the Linux one while claiming to be a Mac.
+    //
+    // Returning early rather than failing is this repository's standard for a test that
+    // needs something the machine does not have.
+    const probe = join(tmpdir(), `tervin-grep-probe-${process.pid}`);
+    try {
+      writeFileSync(probe, Buffer.from([0x61, 0x00, 0x62, 0x0a]));
+      const answers = spawnSync("grep", ["-qI", "", probe], { env: { ...process.env, LC_ALL: "C" } });
+      // 1 is "no line matched", which under `-I` and an empty pattern means binary.
+      // Anything else — 0 from a grep that matched it as text — means the sweep in the
+      // document cannot distinguish the two here, and there is nothing to compare.
+      if (answers.status !== 1) return;
+    } finally {
+      try {
+        rmSync(probe, { force: true });
+      } catch {
+        // The probe file is in the system temporary directory and is the size of a
+        // word; a failure to remove it is not a fact about the sweep.
+      }
+    }
+
     // NUL-separated, like the snippet: `git ls-files` prints a path with a space in it
     // as one line and the shell's word splitting turned it into two names that do not
     // exist. This check read the same list, so it agreed with the snippet about two

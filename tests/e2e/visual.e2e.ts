@@ -865,11 +865,18 @@ describe("The pictures committed beside this suite", () => {
       await pinWidth(width.cssWidth);
       const bar = await browser.execute(probeForTopBarControls);
       // A bar with nothing in it would report no overlap and pass, which is the one way
-      // this could be green about nothing. Four at 720 — the identity, the collapsed
-      // surface nav, the agent profile and Settings — and eleven at 1440, where the nav
-      // is seven labels again and `Search` is back.
+      // this could be green about nothing. Five at 720 — the mark, the branch, the
+      // collapsed surface nav, the agent profile and Settings — and twelve at 1440, where
+      // the nav is seven labels again and `Search` is back.
+      //
+      // It was four and eleven. The identity was one button holding the mark, the
+      // project's name, the branch and the changed count; the name is gone and the rest
+      // split in two, because the mark opens the palette and git state opens Review and
+      // those are different questions. The branch half is drawn only while the focused
+      // pane is inside the repository that status describes — which it is here, since the
+      // fixture opens on its own checkout.
       expect(`${width.cssWidth}: ${bar.controls.length} controls`).toBe(
-        `${width.cssWidth}: ${width.cssWidth < NARROW_DECLARED_IN_APP ? 4 : 11} controls`,
+        `${width.cssWidth}: ${width.cssWidth < NARROW_DECLARED_IN_APP ? 5 : 12} controls`,
       );
       const overlaps = overlappingControls(bar.controls);
       console.log(

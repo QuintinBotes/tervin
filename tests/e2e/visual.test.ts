@@ -360,6 +360,15 @@ describe("A run whose conditions are not the baseline's", () => {
   });
 
   it("reads_the_conditions_off_the_machine_rather_than_off_a_constant", () => {
+    // macOS only, and returning early rather than failing is this repository's standard
+    // for a test that needs something the machine does not have. `observedConditions`
+    // reads the operating system version from `sw_vers`, which exists on no other
+    // platform — and the thing being asserted is that the record comes from the machine,
+    // so substituting a value for the machine that is not there would assert the
+    // opposite. CI runs the UI lane on ubuntu-latest, where this is not a fact about
+    // Tervin at all.
+    if (process.platform !== "darwin") return;
+
     // `sw_vers` rather than a hard-coded string, and the viewport rather than the
     // width the baseline is named for: both halves of a condition record have to come
     // from the run that took the picture or the refusal is a comparison of two guesses.
