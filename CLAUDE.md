@@ -324,11 +324,11 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-Pre-1.0 and in development. v0.1.0 is released — the `curl` installer and Homebrew work,
-`npx tervin` is not published. Local data formats are not stable; the SQLite schema gains
-columns as features land. macOS is the only exercised platform — Linux and Windows are
-not claimed. There is no compatibility to preserve yet, which makes this the best time
-to replace a decision that is wrong.
+v1.0.0 is released — the `curl` installer and Homebrew work, `npx tervin` is not
+published. The number is not a stability promise: local data formats are still not stable
+and the SQLite schema gains columns as features land. macOS is the only exercised platform
+— Linux and Windows are not claimed. There is no compatibility to preserve yet, which
+makes this the best time to replace a decision that is wrong.
 
 ## Further reading
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tervin — the agent-native terminal workspace</title>
-<meta name="description" content="A terminal that treats coding agents as first-class inhabitants, and never lies to you about what they are doing. Pre-1.0, macOS, open source.">
+<meta name="description" content="A terminal that treats coding agents as first-class inhabitants, and never lies to you about what they are doing. v1.0.0, macOS, open source.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cpath d='M39 22h20v84H39l11-42z' fill='%23E5E8E5'/%3E%3Cpath d='M89 22H69v84h20L78 64z' fill='%23AEB5B1'/%3E%3Cpath d='M61 22h6v84h-6z' fill='%2368AEA5'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -183,12 +183,14 @@ footer a:hover { color:var(--ink); }
 
 <section class="notice">
   <h2>In development — read this before installing</h2>
-  <p><strong>v0.1.0 is released, and not every route works.</strong> Every route that
-  installs rather than builds hands you v0.1.0, tagged 2026-08-02 — older than most of
-  what this page describes. To run the current work, build it from source.</p>
+  <p><strong>v1.0.0 is released, and the installable routes now carry what this page
+  describes.</strong> Tagged 2026-08-24. For the three weeks before it, every route handed
+  you v0.1.0 while this page described a tree nobody could download; that gap is closed.
+  The version number is not a stability promise — local data formats still move.</p>
   <p><strong><code>npx tervin</code> does not work yet</strong>, and not because anything
-  is broken: the package is not on the registry. Publishing it today would work
-  mechanically and hand you the August build from a route that looked like it succeeded.</p>
+  is broken: the package is not on the registry. npm will not accept a trusted publisher
+  for a package that does not exist, so the first publish is a hand one and it has not
+  been made.</p>
   <p><strong>Nothing here has been used in anger.</strong> The test suite is substantial
   and the awkward paths are covered deliberately, but a test suite is not a user.</p>
   <p><strong>macOS only, in practice.</strong> The code is written for Unix generally and
@@ -254,15 +256,30 @@ capable than it is gets declined even when the code is good.</p>
 </ul>
 
 <h2 id="install">Install</h2>
-<p>Homebrew, with the tap first. Homebrew 6 refuses a third-party tap until you trust it,
-and prints no prompt — so the trust line is part of the route rather than a footnote.</p>
+<p>The installer is the shortest route: no tap, no trust step, no Gatekeeper prompt. It
+verifies the published checksum and refuses to install without one.</p>
+<pre><span class="p">$</span> curl -fsSL https://raw.githubusercontent.com/QuintinBotes/tervin/main/packaging/install.sh | sh</pre>
+
+<p>Or Homebrew, tap first. Homebrew 6 refuses a third-party tap until you trust it and
+prints no prompt, so the trust line is part of the route rather than a footnote. It is
+stored per machine, in <code>~/.homebrew/trust.json</code>, and there is nothing this
+project can ship that grants it on your behalf — that is what the mechanism is for. You
+run it once and it persists.</p>
 <pre><span class="p">$</span> brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
 <span class="p">$</span> brew trust quintinbotes/tervin
-<span class="p">$</span> brew install --formula tervin</pre>
+<span class="p">$</span> brew install --cask --no-quarantine tervin</pre>
 
-<p>Or the installer, which verifies the published checksum and refuses to install without
-one:</p>
-<pre><span class="p">$</span> curl -fsSL https://raw.githubusercontent.com/QuintinBotes/tervin/main/packaging/install.sh | sh</pre>
+<p><strong><code>--no-quarantine</code> is not optional on this route.</strong> The build
+is unsigned, so without it macOS refuses to open the app and offers a dialog whose
+highlighted button is <em>Move to Bin</em> — which deletes what you just installed, while
+<code>brew list --cask</code> goes on reporting it present. Watched happening on macOS
+26.6.2 with v1.0.0. If you have already hit it, the bundle is in your Trash.</p>
+
+<p><code>--cask</code> downloads the built <code>.dmg</code> and takes seconds.
+<code>--formula</code> compiles the whole workspace from that tag's source, takes about
+seven minutes, and is the only route that puts <code>tervin</code> on your
+<code>PATH</code>. The <code>curl</code> installer above sets no quarantine flag at all,
+which is why it is listed first.</p>
 
 <h3>What each route actually delivers</h3>
 <div class="scroll">
@@ -271,10 +288,10 @@ one:</p>
     <tr><th>Route</th><th>Delivers</th><th>Gatekeeper</th><th><code>tervin</code> on PATH</th></tr>
   </thead>
   <tbody>
-    <tr><td><code>curl … install.sh | sh</code></td><td>v0.1.0</td><td class="yes">No</td><td class="no">No</td></tr>
-    <tr><td><code>brew install --formula</code></td><td>v0.1.0, compiled from that tag</td><td class="yes">No</td><td class="yes">Yes</td></tr>
-    <tr><td><code>brew install --cask</code></td><td>v0.1.0</td><td class="no">Yes, once</td><td class="no">No</td></tr>
-    <tr><td><code>.dmg</code> from a browser</td><td>v0.1.0</td><td class="no">Yes, once</td><td class="no">No</td></tr>
+    <tr><td><code>curl … install.sh | sh</code></td><td>v1.0.0</td><td class="yes">No</td><td class="no">No</td></tr>
+    <tr><td><code>brew install --formula</code></td><td>v1.0.0, compiled from that tag</td><td class="yes">No</td><td class="yes">Yes</td></tr>
+    <tr><td><code>brew install --cask</code></td><td>v1.0.0</td><td class="no">Yes, once</td><td class="no">No</td></tr>
+    <tr><td><code>.dmg</code> from a browser</td><td>v1.0.0</td><td class="no">Yes, once</td><td class="no">No</td></tr>
     <tr><td><code>npx tervin</code></td><td class="no">Nothing — not on the registry</td><td>—</td><td class="no">No</td></tr>
     <tr><td>Build from source</td><td>Your checkout</td><td class="yes">No</td><td class="no">No</td></tr>
   </tbody>

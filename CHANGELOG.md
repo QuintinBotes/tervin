@@ -3,11 +3,12 @@
 Notable changes, newest first. Kept by hand rather than generated from commits: a commit
 log says what changed, and this is for what it means to someone using it.
 
-## Unreleased
+## 1.0.0
 
-Work done since the first public build. None of it is in a release anyone can install:
-v0.1.0 is still the only tag, so everything below is what a build from source has and a
-downloaded one does not.
+Everything below shipped on 2026-08-24 and is what the installable routes now hand you.
+It was written against v0.1.0, which had been the only tag since 2026-08-02, and for most
+of that time each entry was true of a build from source and of nothing anyone could
+download. This release is what closed that gap.
 
 ### `tervin.ps1` has been executed for the first time, and it does not close a Block
 
