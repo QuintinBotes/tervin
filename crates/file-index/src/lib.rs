@@ -286,7 +286,10 @@ fn list_dir(
 // need them and did not have them — `agent_runtime::instructions::discover`, which
 // walks the same tree from the same root looking for `AGENTS.md`. Re-exported under the
 // names this crate already used so the walker and its tests read as they did.
-use tervin_core::paths::{protects, PROTECTED_HOME_DIRS};
+// `PROTECTED_HOME_DIRS` itself is imported by `protection_tests` rather than here: the
+// walker asks `protects` and never reads the list, so a crate-level import of it is
+// unused outside `cfg(test)` and `-D warnings` refuses the build.
+use tervin_core::paths::protects;
 
 /// Whether a directory holds anything at all.
 ///
@@ -1346,6 +1349,10 @@ mod tests {
 #[cfg(test)]
 mod protection_tests {
     use super::*;
+    // The list the walker does not need but its tests do: they assert the refusal for
+    // every name on it, so a name added in `tervin-core` is covered here without an
+    // edit — which is the point of there being one list.
+    use tervin_core::paths::PROTECTED_HOME_DIRS;
 
     fn home() -> PathBuf {
         dirs::home_dir().expect("no home directory")
