@@ -97,6 +97,20 @@ mod completion {
         complete(line, cwd).into_iter().map(|c| c.value).collect()
     }
 
+    /// **This test and the two below complete in Tervin's own checkout, so its git state
+    /// is an input to them.**
+    ///
+    /// That is deliberate — the claim is about the *user's* compsys answering in a real
+    /// repository, and a fixture repo with no history is not one — but it has a cost that
+    /// is invisible until it is paid. zsh's `_git` reads the repository's state before it
+    /// offers anything, and while a merge, rebase or cherry-pick is in progress it does
+    /// not offer `--amend` for `git commit`, because amending mid-merge is not the same
+    /// operation. All three tests then fail on a list of flags that is otherwise correct,
+    /// which reads as a completion driver that has broken and is not one.
+    ///
+    /// Found by running the suite with an uncommitted merge in the tree, and diagnosed
+    /// twice as far as the flag list before the state was the suspect. If these three
+    /// fail together and nothing else does, check `git status` before reading any code.
     #[test]
     fn git_commit_dash_returns_the_flags_the_users_own_compsys_knows() {
         if !zsh_present() {
