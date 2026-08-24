@@ -2024,6 +2024,15 @@ export interface StoredThread {
   resume_id?: string | null;
   created_at: string;
   updated_at: string;
+  /**
+   * Whether this Thread ever proposed a plan.
+   *
+   * Answered by the event store rather than written onto the Thread row, because it is a
+   * fact about the events — a flag on the row would be a second place to disagree about
+   * whether a plan exists. The Deck offers a route to the Plan surface on the strength of
+   * it, and only on the strength of it.
+   */
+  has_plan: boolean;
 }
 
 /**
@@ -2039,6 +2048,16 @@ export interface StoredThread {
  * Blocks survive. A command an agent ran is the same kind of thing as one you ran, and
  * forgetting the conversation is not a reason to lose the command history it produced.
  */
+/**
+ * Write a revised plan back to the file the agent wrote it to.
+ *
+ * A Thread is named, never a path: the host takes the path from that Thread's own
+ * `plan.proposed` link, so this cannot be pointed anywhere. Answers with the path it
+ * wrote, which is what the surface says back.
+ */
+export const planSave = (threadId: string, text: string) =>
+  invoke<string>("plan_save", { threadId, text });
+
 export const threadForget = (threadId: string) =>
   invoke<number>("thread_forget", { threadId });
 

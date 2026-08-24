@@ -24,6 +24,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { installBrowserGaps, resetWorkspace, setWindowWidth } from "../app.harness";
+import * as api from "../lib/api";
 import { useWorkspace, type ThreadView } from "../lib/store";
 import { PlanSurface } from "./PlanSurface";
 
@@ -351,5 +352,34 @@ describe("a plan the agent wrote as a document", () => {
       container.querySelectorAll('[draggable="true"]').length,
       "the extraction was thrown away by a re-render rather than by a new plan",
     ).toBe(3);
+  });
+
+  it("offers_to_write_the_revision_back_to_the_agents_own_file", async () => {
+    // The surface's copy and the file became two documents at the first edit, and the
+    // file is the one that outlives the window — so a reorder that never reaches it is
+    // a reorder that is lost. Reported as "the numbering in the original doc should
+    // also be updated".
+    const save = vi.spyOn(api, "planSave").mockResolvedValue(PLAN_PATH);
+    show(documentPlan(true));
+    const { container } = render(<PlanSurface narrow={false} />);
+
+    const button = container.querySelector<HTMLButtonElement>('[data-testid="plan-save-file"]');
+    expect(button, "no route to save the plan back").not.toBeNull();
+    // Nothing changed yet, so there is nothing to write and the control says so.
+    expect(button!.disabled).toBe(true);
+    expect(button!.getAttribute("title")).toContain("Nothing has been changed");
+
+    const box = container.querySelector<HTMLTextAreaElement>('[data-testid="plan-document"]')!;
+    act(() => {
+      fireEvent.change(box, { target: { value: "# Rewritten\n\n1. One\n2. Two\n" } });
+    });
+    expect(button!.disabled).toBe(false);
+
+    act(() => {
+      button!.click();
+    });
+    // A Thread is named, never a path: the host takes the path from that Thread's own
+    // plan link, so this call cannot be pointed anywhere.
+    expect(save).toHaveBeenCalledWith("thr_doc", "# Rewritten\n\n1. One\n2. Two\n");
   });
 });

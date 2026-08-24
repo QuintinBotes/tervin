@@ -152,6 +152,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
    */
   const [draft, setDraft] = useState<string | null>(null);
   const [tookSteps, setTookSteps] = useState(false);
+  const [savingPlan, setSavingPlan] = useState(false);
   const [selected, setSelected] = useState(0);
   const [dragging, setDragging] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -587,6 +588,35 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                       Take out its {availableSteps.length} steps
                     </button>
                   )}
+                  {/* Writing the revision back to the agent's own file.
+                      The surface's copy and the file were two documents the moment the
+                      first edit landed, and the file is the one that outlives the
+                      window — so a reorder that never reaches it is a reorder that is
+                      lost. Explicit rather than automatic: this overwrites what the
+                      agent wrote, and a save that happened on every keystroke would be
+                      Tervin editing an agent's record without being asked. */}
+                  {proposed.path && (
+                    <button
+                      className="btn btn-xs"
+                      data-testid="plan-save-file"
+                      disabled={savingPlan || planText === proposed.rawText}
+                      title={
+                        planText === proposed.rawText
+                          ? "Nothing has been changed yet"
+                          : `Write this back to ${proposed.path}, replacing what the agent wrote`
+                      }
+                      onClick={() => {
+                        setSavingPlan(true);
+                        void api
+                          .planSave(thread.id, planText)
+                          .then((written) => s.pushNotice(`Plan saved to ${written}.`))
+                          .catch((e) => s.pushNotice(describeError(e)))
+                          .finally(() => setSavingPlan(false));
+                      }}
+                    >
+                      {savingPlan ? "Saving…" : "Save to the file"}
+                    </button>
+                  )}
                   {proposed.path && (
                     <span className="meta truncate grow selectable" title={proposed.path}>
                       On disk at <span className="mono">{proposed.path}</span>
@@ -744,8 +774,16 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                 Previously the only button sent a *revision* and was disabled until
                 something had been edited — so a plan you simply agreed with offered
                 nothing to press, and the surface gave no clue what happened next. */}
-            <button
-              className="btn btn-primary"
+            {/* Approve and Send are for a Thread that is still there to answer. On one
+                that has ended they can never act — its process died with its window —
+                and a dim control that will never come alive is furniture with a tooltip.
+                Asked directly: "Send and approved buttons are still disabled in the plan
+                screen why?". They are not drawn there; what is left is the control that
+                works, which is running the plan in a new Thread. */}
+            {thread.info?.running && (
+              <>
+                <button
+                  className="btn btn-primary"
               disabled={busy || !awaitingDecision}
               onClick={() => void approve()}
               title={
@@ -766,8 +804,10 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                   : "Reorder, edit or skip a step first"
               }
             >
-              {busy ? "Sending…" : "Send revised plan"}
-            </button>
+                  {busy ? "Sending…" : "Send revised plan"}
+                </button>
+              </>
+            )}
             {/* The reason the two controls above can or cannot act, and it has to be
                 readable without a hover.
 

@@ -440,7 +440,18 @@ export function AgentDeck() {
             // says nothing about a checkout rather than assuming the default held.
             const placement = placementNote(t.placement, t.info?.metadata?.cwd);
             return (
-              <div key={t.id} className="row deck-row" style={{ width: "100%" }}>
+              <div
+                key={t.id}
+                className="row deck-row"
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  // The row's own inset, so the controls sit inside the same edge the
+                  // button's content does rather than against the panel wall.
+                  paddingRight: "var(--sp-3)",
+                  gap: "var(--sp-2)",
+                }}
+              >
               <button
                 className="row grow"
                 onClick={() => {
@@ -454,7 +465,21 @@ export function AgentDeck() {
                   s.setSurface("agents");
                 }}
                 style={{
-                  width: "100%",
+                  // Not `width: 100%`. The row used to be the whole of a Deck entry, so
+                  // taking all of it was right; it now shares one with the controls
+                  // beside it, and a child insisting on the full width paints straight
+                  // over them — "completedPlan", "Plaidle". `minWidth: 0` as well,
+                  // because a flex child does not shrink below its content without it
+                  // and the summary column is long.
+                  flex: 1,
+                  minWidth: 0,
+                  // Clip rather than paint over the controls beside it. The columns
+                  // inside are fixed widths that used to have the whole row; with Plan
+                  // and Forget taking their share they no longer fit, and a flex child
+                  // whose contents overflow draws them outside its box — "claude-codePlan",
+                  // "Forgidle". The summary column already truncates; this is what stops
+                  // the fixed ones escaping.
+                  overflow: "hidden",
                   padding: "var(--sp-2) var(--sp-3)",
                   borderBottom: "1px solid var(--tervin-line)",
                   gap: "var(--sp-2)",
@@ -563,9 +588,33 @@ export function AgentDeck() {
                   process nothing on screen accounts for. Revealed on hover or focus, like
                   the file tree's own row control, so the Deck is not a column of delete
                   buttons. */}
+              {/* A route to the plan, where there is one.
+                  Offered on the strength of an answer rather than a guess: a live
+                  Thread's events are right here, and a row read back from disk has
+                  `hasPlan` from the event store because its events are not loaded. A
+                  Thread with no plan gets no link, because a route to an empty surface
+                  is the control this product spends its time removing. */}
+              {(t.hasPlan || t.events.some((e) => e.payload.type === "plan.proposed")) && (
+                <button
+                  className="btn btn-xs btn-ghost"
+                  style={{ flex: "none" }}
+                  data-testid="deck-open-plan"
+                  title="Open this Thread's plan"
+                  onClick={() => {
+                    // The events have to be there for the Plan surface to find the
+                    // proposal, and a stored row has none until it is opened.
+                    if (t.storedOnly) void s.openStoredThread(t.id);
+                    else s.setActiveThread(t.id);
+                    s.setSurface("plan");
+                  }}
+                >
+                  Plan
+                </button>
+              )}
               {t.storedOnly && (
                 <button
                   className="btn btn-xs btn-ghost tree-row-action"
+                  style={{ flex: "none" }}
                   data-testid="deck-forget-thread"
                   title={`Forget "${t.title}" — its timeline goes, the Blocks it produced stay`}
                   onClick={() => void s.forgetThread(t.id)}

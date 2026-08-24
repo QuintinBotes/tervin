@@ -26,6 +26,7 @@ function stored(id: string, state: string, extra: Partial<api.StoredThread> = {}
     cwd: "/repo",
     created_at: "2026-08-24T10:00:00Z",
     updated_at: "2026-08-24T10:30:00Z",
+    has_plan: false,
     ...extra,
   } as api.StoredThread;
 }
@@ -127,5 +128,20 @@ describe("the Threads a relaunched window knows about", () => {
     vi.spyOn(api, "threadsRecent").mockResolvedValue([]);
     await useWorkspace.getState().loadRecentThreads();
     expect(useWorkspace.getState().threadsLoaded).toBe("loaded");
+  });
+
+  it("carries_whether_a_stored_thread_ever_proposed_a_plan", async () => {
+    // The Deck offers a route to the Plan surface on the strength of this, and a stored
+    // row's events are not loaded — so the question is answered by the event store
+    // rather than guessed at, and a Thread with no plan gets no route.
+    vi.spyOn(api, "threadsRecent").mockResolvedValue([
+      stored("planned", "completed", { has_plan: true }),
+      stored("plain", "completed"),
+    ]);
+
+    await useWorkspace.getState().loadRecentThreads();
+
+    expect(useWorkspace.getState().threads.planned!.hasPlan).toBe(true);
+    expect(useWorkspace.getState().threads.plain!.hasPlan).toBe(false);
   });
 });

@@ -3778,6 +3778,84 @@ pub struct KeptWorktree {
 /// Read from git rather than from [`AppState::worktrees`], and that is the point: a
 /// worktree kept because it held uncommitted work outlives the Tervin that made it,
 /// and a list assembled from running Threads would show none of them after a restart.
+/// Write a revised plan back to the file the agent wrote it to.
+///
+/// **The caller names a Thread, never a path.** That is the whole of this command's
+/// safety argument and it is why it exists instead of a general `fs_write`. The path
+/// comes from Tervin's own record — the `Link::File` on that Thread's most recent
+/// `plan.proposed`, which was written when the host *observed* the agent writing the
+/// file — so a UI that has been tricked into asking for something else has nothing to
+/// ask with. There is no traversal to defend against because there is no path parameter.
+///
+/// Three further refusals, none of which is the primary one:
+///
+/// - The Thread must have proposed a plan that named a file. `ExitPlanMode` names none,
+///   and a Thread with no plan has nothing to save.
+/// - The file must already exist and be a regular file. This updates what the agent
+///   wrote; it does not create files, and a path that has become a directory or a
+///   symlink to one is refused rather than followed.
+/// - The write is atomic — a temporary file beside it, then a rename. A half-written
+///   plan is worse than an unchanged one, and this is the agent's own record.
+///
+/// Not gated through Tervin Rules: the destructive actions the rules engine exists for
+/// are the ones an *agent* takes on a user's files. This is the user editing a document
+/// in front of them and pressing save.
+#[tauri::command]
+pub async fn plan_save(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+    text: String,
+) -> Result<String> {
+    let store = state.store.clone();
+    let id = tervin_core::ThreadId::from(thread_id);
+    blocking(move || {
+        let events = store.thread_events(&id, 5000)?;
+        let path = events
+            .iter()
+            .rev()
+            .find(|e| {
+                matches!(
+                    e.payload,
+                    tervin_core::events::EventPayload::PlanProposed { .. }
+                )
+            })
+            .and_then(|e| {
+                e.links.iter().find_map(|link| match link {
+                    tervin_core::events::Link::File { path, .. } => Some(path.clone()),
+                    _ => None,
+                })
+            })
+            .ok_or_else(|| {
+                CommandError::new(
+                    "no_plan_file",
+                    "This Thread's plan was not written to a file, so there is nothing to save it \
+                     back to.",
+                )
+            })?;
+
+        let target = PathBuf::from(&path);
+        let meta = std::fs::symlink_metadata(&target)
+            .map_err(|e| CommandError::new("no_such_path", format!("{}: {e}", target.display())))?;
+        if !meta.is_file() {
+            return Err(CommandError::new(
+                "not_a_file",
+                format!("{} is not a regular file.", target.display()),
+            ));
+        }
+
+        // Beside it, so the rename cannot cross a filesystem and fall back to a copy.
+        let temp = target.with_extension("tervin-tmp");
+        std::fs::write(&temp, text.as_bytes())
+            .map_err(|e| CommandError::new("write_failed", format!("{}: {e}", temp.display())))?;
+        std::fs::rename(&temp, &target).map_err(|e| {
+            let _ = std::fs::remove_file(&temp);
+            CommandError::new("write_failed", format!("{}: {e}", target.display()))
+        })?;
+        Ok(path)
+    })
+    .await
+}
+
 /// Forget one Thread: its row, its events, and everything they reached through.
 ///
 /// Blocks are deliberately kept. A command an agent ran is the same kind of thing as one
@@ -3826,12 +3904,41 @@ pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize
 pub async fn threads_recent(
     state: State<'_, Arc<AppState>>,
     limit: Option<usize>,
-) -> Result<Vec<tervin_core::thread::Thread>> {
+) -> Result<Vec<RecentThread>> {
     let store = state.store.clone();
     // Sixty is about two screens of Deck at the row height it draws, which is more than
     // anyone scrolls and far less than a long-lived project accumulates.
     let limit = limit.unwrap_or(60).min(500);
-    blocking(move || Ok(store.list_threads(limit)?)).await
+    blocking(move || {
+        let threads = store.list_threads(limit)?;
+        let ids: Vec<_> = threads.iter().map(|t| t.id.clone()).collect();
+        // One question for the whole page rather than one per row: the Deck draws sixty
+        // and sixty round trips to answer "is there a plan" would be sixty for a link.
+        let with_plans = store.threads_with_plans(&ids)?;
+        Ok(threads
+            .into_iter()
+            .map(|thread| RecentThread {
+                has_plan: with_plans.contains(thread.id.as_str()),
+                thread,
+            })
+            .collect())
+    })
+    .await
+}
+
+/// A stored Thread, plus the one thing the Deck cannot tell from the row itself.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct RecentThread {
+    #[serde(flatten)]
+    pub thread: tervin_core::thread::Thread,
+    /// Whether this Thread ever proposed a plan.
+    ///
+    /// A fact about its events, not about the row — so it is answered by the event store
+    /// rather than written onto the Thread, where it would be a second place to disagree
+    /// about whether a plan exists. The Deck offers a route to the Plan surface on the
+    /// strength of it, and a route offered where there is nothing to show is the kind of
+    /// control this product spends its time removing.
+    pub has_plan: bool,
 }
 
 /// Accumulation is the cost of never forcing a removal, so it is made visible rather

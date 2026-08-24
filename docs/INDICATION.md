@@ -71,7 +71,7 @@ node -e '
 
 **Counts, as of 20.1's re-run.** 27 asynchronous store actions · 38 `.catch(() => {})`
 hits, of which 3 are this document's own back-references written into comments, so 35
-live sites · 29 binding-free `catch {}` · 45 `disabled={…}` expressions · 21 timers and
+live sites · 29 binding-free `catch {}` · 46 `disabled={…}` expressions · 21 timers and
 9 `requestAnimationFrame` calls · 391 distinct field names across the exported
 interfaces in `api.ts`.
 
@@ -256,8 +256,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-45 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 45 are below, grouped where one component disables several controls on one
+46 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 46 are below, grouped where one component disables several controls on one
 condition — the approval sheet's six buttons are one row here because they are one
 decision. The model is the `thread-turn-limit` row in `ThreadPanel.tsx`: an amber line
 carrying the runtime's own reason verbatim, an entry saying who is holding the prompt,
@@ -287,6 +287,7 @@ what to do with either answer.
 | `ThreadPanel` — Send | busy, no text, or a turn is in flight on a runtime that would refuse a second one | the amber turn-limit line quoting the runtime, and the button reads "Hold" when it will hold rather than send | present |
 | `ThreadPanel` — End Thread confirm, Hand off | busy | "Ending…", "Preparing…" | present |
 | `PlanSurface` — Approve, Send revised plan | busy, or the agent is not waiting on a decision, or nothing has been edited | "Sending…", plus a `title` per button naming the unmet condition | present |
+| `PlanSurface` — Save to the file | nothing has been changed yet, or a save is in flight | a `title` naming which of the two, and the label reads "Saving…" while it is | added by spec 39's follow-up |
 | `PlanSurface` — Run it in a new Thread | the plan is empty, or one is already being sent | a `title` saying the plan goes to the composer and that nothing is sent until Send. Dim only where there is no plan to run, which is a state this surface is almost never in | added by spec 39's follow-up |
 | `Notebook` — New notebook, Export, Save, Run | an empty name, an unsaved file, no changes, or a pane that cannot report | a `title` per button — *title only* | present, with the caveat above |
 | `Workflows` — Run | another sequence is running, or the pane cannot report a step's result | the footer sentence, which is on screen and not a tooltip | present |

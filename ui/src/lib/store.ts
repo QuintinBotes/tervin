@@ -2363,6 +2363,13 @@ export interface ThreadView {
    * most of which are never looked at.
    */
   storedOnly?: boolean;
+  /**
+   * Whether this Thread ever proposed a plan, as the event store answered.
+   *
+   * Only set on a row read back from disk, where the events are not loaded and the
+   * question cannot be asked of them. A live Thread's events are right there.
+   */
+  hasPlan?: boolean;
   interruptedByRestart?: {
     /** The state it was in when the window closed, recorded verbatim. */
     wasDoing: string;
@@ -4729,6 +4736,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
           // at launch would be the whole history in memory for rows most of which are
           // never opened.
           storedOnly: true,
+          hasPlan: row.has_plan,
         };
       }
       return {

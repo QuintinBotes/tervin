@@ -1349,6 +1349,39 @@ impl Store {
         Ok(out)
     }
 
+    /// Which of these Threads ever proposed a plan.
+    ///
+    /// Asked as one question rather than per row: the Deck draws sixty of them and sixty
+    /// round trips to answer "is there a plan" would be sixty for a link. `events_thread`
+    /// indexes the column this filters on, and `kind` is indexed too.
+    ///
+    /// A set rather than a flag on the Thread, because it is a fact about the *events*
+    /// and the Thread row is written by a different path — putting it there would give
+    /// two places to disagree about whether a plan exists.
+    pub fn threads_with_plans(
+        &self,
+        ids: &[ThreadId],
+    ) -> Result<std::collections::HashSet<String>> {
+        if ids.is_empty() {
+            return Ok(std::collections::HashSet::new());
+        }
+        let conn = self.conn.lock();
+        let places = std::iter::repeat_n("?", ids.len())
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut stmt = conn.prepare(&format!(
+            "SELECT DISTINCT thread_id FROM events \
+             WHERE kind = 'plan.proposed' AND thread_id IN ({places})"
+        ))?;
+        let params = rusqlite::params_from_iter(ids.iter().map(|id| id.as_str()));
+        let rows = stmt.query_map(params, |r| r.get::<_, String>(0))?;
+        let mut out = std::collections::HashSet::new();
+        for row in rows {
+            out.insert(row?);
+        }
+        Ok(out)
+    }
+
     /// Record that a Thread has moved to a new state.
     ///
     /// The row is written once by `thread_start` and was never written again, so every
