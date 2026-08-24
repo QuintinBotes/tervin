@@ -202,28 +202,54 @@ if [ -t 0 ]; then
   echo
 fi
 
+# Redirected and then printed, rather than piped into `tee`. A pipeline's exit status is the
+# *last* command's, so `npm publish | tee` reports tee's success and a 403 reads as a clean
+# publish — the same trap `.github/workflows/release.yml` documents at its own publish step.
+LOG="$(mktemp -t tervin-publish)"
+trap 'rm -f "$LOG"' EXIT
+
 set +e
 if [ -n "$OTP" ]; then
-  (cd packaging/npm && npm publish --access public --otp="$OTP")
+  (cd packaging/npm && npm publish --access public --otp="$OTP") > "$LOG" 2>&1
 else
-  (cd packaging/npm && npm publish --access public)
+  (cd packaging/npm && npm publish --access public) > "$LOG" 2>&1
 fi
 PUBLISHED=$?
 set -e
+cat "$LOG"
 
 if [ "$PUBLISHED" -ne 0 ]; then
   echo >&2
   echo "The publish did not happen, and nothing partial was sent: npm builds the tarball" >&2
-  echo "and sends it in one request." >&2
+  echo "and sends it in one request, so after a refusal the version does not exist." >&2
   echo >&2
-  echo "If the error above is a 403 naming two-factor authentication, the account requires" >&2
-  echo "it for writes and one of these fixes it:" >&2
-  echo >&2
-  echo "  - Run this again and enter the code from your authenticator at the prompt." >&2
-  echo "    A blank answer was accepted above and sends no --otp at all." >&2
-  echo "  - Or create a granular access token with Bypass 2FA enabled — it cannot be" >&2
-  echo "    added to an existing token — give it Read and write on tervin, and" >&2
-  echo "    npm login with it." >&2
+  # Two 403s, and they need opposite fixes. Told apart rather than described together,
+  # because the first attempt at v1.0.0 hit one and the second hit the other, and a message
+  # covering both sent the reader back to the answer they had just finished trying.
+  if grep -qi "bypass 2fa\|two-factor" "$LOG"; then
+    echo "npm refused because the account requires two-factor authentication for writes." >&2
+    echo >&2
+    echo "  - Run this again and enter the code from your authenticator at the prompt." >&2
+    echo "    A blank answer sends no --otp at all, which is what a bypass token wants." >&2
+    echo "  - Or use a token that bypasses 2FA. Bypass cannot be added to an existing" >&2
+    echo "    token, so that means a new one." >&2
+  elif grep -qi "may not perform that action" "$LOG"; then
+    echo "npm accepted the credentials and refused the action, so this is the token's" >&2
+    echo "scope rather than its validity — \`npm whoami\` answering proves only the first." >&2
+    echo >&2
+    echo "For a package that does not exist yet, that is almost always the whole cause: a" >&2
+    echo "granular access token is scoped by picking packages from a list of the ones you" >&2
+    echo "already have, and a name nobody has published cannot be on it. Such a token can" >&2
+    echo "never authorise the first publish of a new name." >&2
+    echo >&2
+    echo "  - A granular token with Read and write on *all* packages, or" >&2
+    echo "  - a classic Automation token, which carries full write access and bypasses 2FA." >&2
+    echo >&2
+    echo "Scope it down to tervin alone after this publish, when there is a tervin to" >&2
+    echo "scope it to — or delete it outright and use trusted publishing, below." >&2
+  else
+    echo "npm's own error is above. This script has nothing to add to it." >&2
+  fi
   echo >&2
   echo "Trusted publishing is the answer for every release after this one, and cannot be" >&2
   echo "the answer for this one: npm will not accept a publisher for a package that does" >&2
