@@ -303,6 +303,17 @@ const SITES: Site[] = [
   },
 
   {
+    file: "components/AgentDeck.tsx",
+    says: "No Thread matches",
+    kind: "list",
+    // The route out of a filter is the filter: the sentence names the three fields it
+    // searched, so the reader can see why their query missed rather than guessing. A
+    // chord would be the wrong offer — nothing is missing, the query is just narrow, and
+    // this list is full behind it.
+    routes: [{ prose: "It searches each row's title, its runtime and the directory" }],
+  },
+
+  {
     file: "components/BlocksPanel.tsx",
     says: "No Blocks yet.",
     kind: "list",

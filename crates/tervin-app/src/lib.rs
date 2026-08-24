@@ -1062,7 +1062,9 @@ pub fn run() -> anyhow::Result<()> {
             commands::thread_stop,
             commands::thread_worktrees,
             commands::threads_recent,
+            commands::plan_read,
             commands::plan_save,
+            commands::thread_rename,
             commands::thread_forget,
             commands::threads_forget_all,
             // background work

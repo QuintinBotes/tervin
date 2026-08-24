@@ -154,11 +154,22 @@ function cell(el: Element | undefined) {
   return { lineNo, content: whole.slice(lineNo.length) };
 }
 
-/** Every side-by-side row as a left/right pair. */
+/**
+ * Every side-by-side row as a left/right pair.
+ *
+ * Zipped from the two columns rather than read off one `diff-pair` element. The
+ * rendering is column-major now — a flex row of two independently scrolling halves,
+ * because a scroller per *cell* drew a macOS scrollbar inside every overflowing line —
+ * so the pairing is by index, which is also what keeps the two halves opposite each
+ * other on screen. The claim asserted is unchanged: row *n* of the left is the removal
+ * that row *n* of the right replaces.
+ */
 function pairedRows(view: RenderResult) {
-  return view
-    .getAllByTestId("diff-pair")
-    .map((pair) => ({ left: cell(pair.children[0]), right: cell(pair.children[1]) }));
+  const left = [...view.getByTestId("diff-left").children];
+  const right = [...view.getByTestId("diff-right").children];
+  // A mismatch would silently shorten every assertion below rather than failing here.
+  expect(left.length).toBe(right.length);
+  return left.map((el, i) => ({ left: cell(el), right: cell(right[i]) }));
 }
 
 describe("choosing a diff rendering", () => {

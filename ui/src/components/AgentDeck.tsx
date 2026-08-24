@@ -283,9 +283,32 @@ export function AgentDeck() {
   // Empty groups are dropped rather than drawn empty, for the reason the waiting chip
   // is absent rather than zeroed: a heading that is always present and sometimes says
   // nothing teaches the eye to stop reading it.
+  /**
+   * What the reader has typed into the filter, and what it matches.
+   *
+   * A workspace accumulates Threads faster than anything else in this product — a dozen
+   * inside an afternoon, most of them named by their first prompt, several of them
+   * "Pew pew" — and the Deck had no way to narrow them. Asked for as "I think we need
+   * search / filtering ... in the agent pane".
+   *
+   * Case-insensitive substring over the title, the runtime and the directory, which are
+   * the three things a row is actually scanned for. Not fuzzy: the file picker's matcher
+   * exists for finding one path in fifty thousand, and a list of a dozen rows wants the
+   * opposite — a query that either matches or plainly does not, so an empty result is
+   * information rather than a hint that the matcher is being clever.
+   */
+  const [filter, setFilter] = useState("");
+  const query = filter.trim().toLowerCase();
+  const matches = (t: (typeof threads)[number]): boolean =>
+    query === "" ||
+    [t.title, t.runtimeId, t.info?.metadata?.cwd].some((field) =>
+      (field ?? "").toLowerCase().includes(query),
+    );
+
+  const shown = threads.filter(matches);
   const groups = GROUPS.map((group) => ({
     ...group,
-    rows: threads.filter((t) => deckGroup(t.state) === group.id),
+    rows: shown.filter((t) => deckGroup(t.state) === group.id),
   })).filter((group) => group.rows.length > 0);
   // Read from the binding rather than written here, where it was written in an order
   // `formatChord` does not emit and would have gone stale the first time anyone moved
@@ -303,6 +326,14 @@ export function AgentDeck() {
   // covers every project, and offered only when there is something to clear — a control
   // that would delete nothing is one that says nothing.
   const [clearing, setClearing] = useState(false);
+  /**
+   * The Thread being renamed, and what has been typed so far.
+   *
+   * Null when nobody is renaming, which is nearly always. Held here rather than per row
+   * so that starting a second rename ends the first — two open editors over one list is
+   * two answers to "what is this called".
+   */
+  const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
   const storedCount = threads.filter((t) => t.storedOnly).length;
 
   const newThread = (
@@ -363,6 +394,32 @@ export function AgentDeck() {
     </div>
   );
 
+  /**
+   * The filter box, drawn only where it has something to do.
+   *
+   * Two rows do not need narrowing and a control that would change nothing is one this
+   * design system calls furniture. The threshold is five, which is about where the list
+   * stops fitting the eye in one pass.
+   */
+  const filterBox = threads.length >= 5 && (
+    <div className="row" style={{ padding: "0 var(--sp-3) var(--sp-2)", gap: "var(--sp-2)" }}>
+      <input
+        className="input grow"
+        data-testid="deck-filter"
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+        placeholder="Filter by title, runtime or directory"
+        aria-label="Filter Threads"
+        spellCheck={false}
+      />
+      {query !== "" && (
+        <span className="meta" data-testid="deck-filter-count">
+          {shown.length} of {threads.length}
+        </span>
+      )}
+    </div>
+  );
+
   // The empty line is about Threads and stays true whatever Tervin is doing in the
   // background, so it is drawn beside the task group rather than instead of it: a
   // workspace with no agents in it can still be indexing a project, and a surface that
@@ -403,7 +460,17 @@ export function AgentDeck() {
     // timeline. The name is the surface's own word for it.
     <div className="col" role="region" aria-label="Deck" style={{ minHeight: 0 }}>
       {newThread}
+      {filterBox}
       {emptyThreads}
+      {/* A query that matches nothing is said out loud rather than left as a blank
+          column, which reads identically to a workspace that has no Threads — and this
+          one has plenty, which is the whole reason the box is on screen. */}
+      {threads.length > 0 && shown.length === 0 && (
+        <div className="empty" data-testid="deck-filter-empty">
+          No Thread matches “{filter.trim()}”. It searches each row's title, its runtime
+          and the directory it ran in.
+        </div>
+      )}
       {groups.map((group) => (
         <Fragment key={group.id}>
           {/* A dense row in the section-label rung, not a band and not a card: the
@@ -490,9 +557,58 @@ export function AgentDeck() {
               >
                 <span className={`dot dot-${status.tone}`} />
                 <span className="col truncate" style={{ width: TITLE_COLUMN, flex: "none" }}>
-                  <span className="truncate" title={t.title}>
-                    {t.title}
-                  </span>
+                  {renaming?.id === t.id ? (
+                    // Committed on Enter or on losing focus, abandoned on Escape — the
+                    // same three answers the tab strip's rename gives, because a reader
+                    // who has learned one should not have to learn the other.
+                    //
+                    // `stopPropagation` on the pointer events: this input sits inside the
+                    // row's own button, and a click meant for the caret would otherwise
+                    // select the Thread underneath it.
+                    <input
+                      className="input"
+                      data-testid="deck-rename-input"
+                      autoFocus
+                      value={renaming.value}
+                      onChange={(e) => setRenaming({ id: t.id, value: e.target.value })}
+                      onClick={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onBlur={() => {
+                        if (renaming.value.trim()) void s.renameThread(t.id, renaming.value);
+                        setRenaming(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          e.currentTarget.blur();
+                        }
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          setRenaming(null);
+                        }
+                        // The Deck's own chords must not fire while a name is being
+                        // typed: this is a text field inside a list that answers keys.
+                        e.stopPropagation();
+                      }}
+                      aria-label={`Rename ${t.title}`}
+                      spellCheck={false}
+                      style={{ width: "100%" }}
+                    />
+                  ) : (
+                    // Double-click to rename, which is where a person reaches first and
+                    // costs no width in a row that has none to give. The button beside
+                    // the row carries the same action for anyone not using a pointer.
+                    <span
+                      className="truncate"
+                      title={`${t.title}\nDouble-click to rename`}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setRenaming({ id: t.id, value: t.title });
+                      }}
+                    >
+                      {t.title}
+                    </span>
+                  )}
                   {/* The Deck is where Threads are compared, and two Threads with
                       similar titles in different directories are otherwise identical
                       rows. Which one is pointed at your repo matters more than either
@@ -609,6 +725,24 @@ export function AgentDeck() {
                   }}
                 >
                   Plan
+                </button>
+              )}
+              {/* The same action the title's double-click carries, reachable without a
+                  pointer. `tree-row-action` keeps it out of the row until the row is
+                  hovered, focused or selected, so it costs no width in a list that is
+                  read by scanning. */}
+              {renaming?.id !== t.id && (
+                <button
+                  className="btn btn-xs btn-ghost tree-row-action"
+                  style={{ flex: "none" }}
+                  data-testid="deck-rename-thread"
+                  title={`Give "${t.title}" a name of your own`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRenaming({ id: t.id, value: t.title });
+                  }}
+                >
+                  Rename
                 </button>
               )}
               {t.storedOnly && (

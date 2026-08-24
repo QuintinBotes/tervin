@@ -113,7 +113,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
     // Empty on a fresh profile, which is ordinary and simply draws no links.
     api.blockHostsAll().then(setBlockHosts).catch(() => {});
     void refreshForwards();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, []);
 
   // Poll only while a connection is running: an exit must appear without a click.

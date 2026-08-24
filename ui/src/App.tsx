@@ -420,7 +420,6 @@ export default function App() {
         s.refreshWorkspaceDir(),
         s.refreshGit(),
         s.refreshBlocks(),
-        s.refreshAgents(),
         // Both task producers run inside `AppState::new`, before there is a window to
         // announce to, so the startup index walk and the retention prune are already
         // over by the time the subscription below exists. Read once here or they are
@@ -437,6 +436,20 @@ export default function App() {
       // pane back for it. Not part of `restoreSession` either — that is gated on a
       // setting about panes.
       void s.loadRecentThreads();
+      // Agent discovery, which is not waited on either, and this line is the one with a
+      // measurement behind it. It spawns a subprocess per configured agent and probes
+      // four local model endpoints over HTTP, and inside the `Promise.all` above it
+      // measured 3351 ms of a 4006 ms cold start on the owner's machine — the whole of
+      // the window between the bundle evaluating and the first pane's shell, because
+      // `Promise.all` waits for the slowest of seven and the other six were done in
+      // 100 ms. Moving it here took the same measurement to 627 ms, medians of nine
+      // launches of a release bundle either side.
+      //
+      // Safe to not wait on because nothing that opens a pane reads what it writes:
+      // `agentsDiscovery` starts `null` and Settings is its only reader, which already
+      // draws the state where the probe has not answered. `refreshTerminalProfiles`
+      // above is the one that genuinely must land first, and it still does.
+      void s.refreshAgents();
       // Last session first, falling back to one fresh pane. Both are idempotent in
       // the store, so a remount or a double-invoked effect cannot open a second pane.
       const restored = await s.restoreSession((saved) => ({
@@ -1707,7 +1720,26 @@ function TopBar({
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const active = activeThreadCount(s);
   const awaitingPlan = threadsAwaitingPlan(s).length;
-  const git = s.gitStatus;
+  // The branch, and only while the focused pane is somewhere it describes.
+  //
+  // `gitStatus` is the *project's* status: `git_status` confines the directory it is
+  // asked about to the project root, which is a boundary spec 13 put there and not one
+  // to widen for a label. So the status is about a repository that is still open while
+  // the pane may have walked out of it — `cd ~`, and the bar went on naming a branch and
+  // a changed count over a shell in a directory git has never heard of. The project's name
+  // having gone
+  // from beside it, there is nothing left to say *whose* branch that is, which makes a
+  // wrong one worse than none.
+  //
+  // Saying nothing is the answer rather than asking git about the pane's own directory:
+  // Tervin would have to reach outside the project to find out, and "no branch shown"
+  // is a true statement about what this bar knows.
+  const paneId = s.tabs.find((x) => x.id === s.activeTabId)?.activePaneId ?? null;
+  const paneCwd = paneId ? (s.panes[paneId]?.cwd ?? null) : null;
+  const projectRoot = s.environment?.project_root ?? null;
+  const paneInProject =
+    !paneCwd || !projectRoot || paneCwd === projectRoot || paneCwd.startsWith(projectRoot + "/");
+  const git = paneInProject ? s.gitStatus : null;
   const profile = s.agents?.profiles.find((p) => p.id === s.activeProfileId);
   const changed = git?.files.filter((f) => f.stage !== "untracked").length ?? 0;
   // The Deck's own derivation rather than a second filter over `s.tasks`, so the badge
@@ -1767,14 +1799,16 @@ function TopBar({
         gap: "var(--sp-3)",
       }}
     >
-      {/* Identity: mark, project, branch and the dirty count, in one target.
-          These were three controls — the mark, a project button and a git chip —
-          sitting next to each other saying one thing about one workspace. One
-          button says it once, and it opens the palette, which is where every
-          question that starts "which project…" or "which branch…" is answered.
-          Opening a *different* project moved to the palette with it, under
-          Workspace: it was this button's click before, and a button that now opens
-          the palette would have taken the only route to it away. */}
+      {/* Two targets, not one, and the split is the second correction to this control.
+          They were three controls, became one, and are two: the mark and the git state
+          raise different questions, so they cannot share a press. The mark is Tervin —
+          "what can I do" — and opens the palette, which is also still the only route to
+          *Open a different project*. The branch and the changed count are git state, and
+          the surface those are questions about is the one that shows the diff.
+
+          The branch is drawn at all only while the focused pane is inside the repository
+          it describes; `paneInProject` above says why. So this second button is absent
+          exactly when there would be nothing true for it to open Review about. */}
       <button
         className="btn"
         data-testid="identity"
@@ -1798,56 +1832,60 @@ function TopBar({
         // the page under Paper — which quietly deleted the outline on the widest control
         // in the bar. `.btn`'s own `--tervin-line` is the outline this and every other
         // shell button is meant to have.
-        //
-        // `flex` beside the `minWidth`, and without it the `minWidth` did nothing.
-        // `.btn` is `flex: 0 0 auto`, so this button never shrank whatever its minimum
-        // was, and the two `.truncate` spans inside it could never fire: the project sat
-        // at its 170px cap and the branch at its 130 whatever the window was. Spec 20.14
-        // measured the bar's rigid content at 895.80px into the 626px a 720px window
-        // leaves it, which is drawn past the window's right edge because nothing here
-        // wraps. Everything else in this bar is rigid on purpose — `.nav-item` and
-        // `.chip-waiting` are both `flex: 0 0 auto` and both say why — so this is the
-        // one control that can give way. `0 1 auto` rather than `1 1 auto`: it gives way
-        // under pressure and does not grow into space the bar would rather leave empty.
-        style={{ minWidth: 0, flex: "0 1 auto" }}
+        style={{ flex: "0 0 auto" }}
       >
-        <Mark size={16} />
-        {/* The project's name, not its path.
-            `shortenPath` gives `…/quintinbotes/tervin-testbed`, which at this 170px cap
-            truncates again to `…/quintinbotes/tervin-testb…` — so the tag spent its whole
-            width on a middle it does not need and then elided the one part that
-            identifies the project. Reported twice: once as "maybe make this only the
-            logo??", and again when the tag held a project the pane had left.
+        {/* The mark, and no project name beside it.
+            The name was asked for as "maybe make this only the logo??", answered with a
+            basename instead, and asked for a second time in the same words — so it is
+            the logo now. What made the name worse than nothing is the second half of
+            that report: the tag held a project the pane had left, so the widest control
+            in the bar was the one most likely to be stating something untrue.
 
-            A basename is what a person calls a checkout, it fits without truncating at
-            any realistic name length, and the full path is already in this button's
-            `title` beside the branch and the changed count. Two checkouts of one
-            repository do share a basename — `tervin` and `tervin-v1-work` do not, but
-            `tervin/` cloned twice would — and the path is one hover away for that. */}
-        <span className="truncate" style={{ maxWidth: 170 }}>
-          {projectName(s.environment?.project_root)}
-        </span>
-        {git && (
-          <>
-            <span className="dim" aria-hidden="true">
-              ·
-            </span>
-            <span className="mono truncate dim" style={{ maxWidth: 130 }}>
-              {git.detached ? "detached" : (git.branch ?? "no branch")}
-            </span>
-          </>
-        )}
-        {/* The dirty count, inside the identity rather than beside it: how many
-            files have changed is a fact about this project on this branch, and it
-            was already being read out of the same `gitStatus`. Amber because it is
-            the one part of the identity that is a state rather than a name. */}
-        {changed > 0 && (
-          <span className="row" style={{ gap: 3 }}>
-            <span className="dot dot-amber" />
-            <span className="mono tabular tone-amber">{changed}</span>
-          </span>
-        )}
+            Nothing is lost that was only here: the full path, the branch and the changed
+            count are all in this button's `title`, and the file explorer beside the well
+            names the directory it is showing. */}
+        <Mark size={16} />
       </button>
+
+      {git && (
+        <button
+          className="btn"
+          data-testid="identity-branch"
+          onClick={() => s.setSurface("review")}
+          title={[
+            git.detached ? "detached HEAD" : (git.branch ?? "no branch"),
+            changed > 0 ? `${changed} changed file${changed === 1 ? "" : "s"}` : null,
+            "Opens Review.",
+          ]
+            .filter(Boolean)
+            .join("\n")}
+          // `flex` beside the `minWidth`, and without it the `minWidth` did nothing.
+          // `.btn` is `flex: 0 0 auto`, so this button never shrank whatever its minimum
+          // was, and the `.truncate` span inside it could never fire: the branch sat at
+          // its 130px cap whatever the window was. Spec 20.14 measured the bar's rigid
+          // content at 895.80px into the 626px a 720px window leaves it, which is drawn
+          // past the window's right edge because nothing here wraps. Everything else in
+          // this bar is rigid on purpose — `.nav-item` and `.chip-waiting` are both
+          // `flex: 0 0 auto` and both say why — so this is the one control that can give
+          // way. `0 1 auto` rather than `1 1 auto`: it gives way under pressure and does
+          // not grow into space the bar would rather leave empty.
+          style={{ minWidth: 0, flex: "0 1 auto" }}
+        >
+          <span className="mono truncate dim" style={{ maxWidth: 130 }}>
+            {git.detached ? "detached" : (git.branch ?? "no branch")}
+          </span>
+          {/* The dirty count, inside the git control rather than beside it: how many
+              files have changed is a fact about this branch, and it was already being
+              read out of the same `gitStatus`. Amber because it is the one part of this
+              control that is a state rather than a name. */}
+          {changed > 0 && (
+            <span className="row" style={{ gap: 3 }}>
+              <span className="dot dot-amber" />
+              <span className="mono tabular tone-amber">{changed}</span>
+            </span>
+          )}
+        </button>
+      )}
 
       {/* Surface navigation: labels, and a 2px accent underline under the active
           one. Every entry here is a surface that exists — the list is `SURFACES`,

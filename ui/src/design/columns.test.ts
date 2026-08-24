@@ -1338,15 +1338,22 @@ function topBarOuterPadding(): number {
  *
  * Every item in this bar is `flex: 0 0 auto` — `.btn`, `.nav-item` and `.chip-waiting`
  * all declare it, each for a reason written beside the rule — with exactly one
- * exception, the identity button, which spec 20.14 gave `flex: 0 1 auto` so that the
- * `minWidth: 0` it had carried since 11.4 could finally do something. So this sum is
- * what the bar costs *after* the identity has elided its project and its branch to
- * nothing, which is the narrowest the bar can be made.
+ * exception, the branch button, which carries the `flex: 0 1 auto` spec 20.14 gave the
+ * identity so that a `minWidth: 0` could finally do something. So this sum is what the
+ * bar costs *after* the branch has elided its name to nothing, which is the narrowest
+ * the bar can be made.
  *
- * The identity's own floor is in it: the mark, the separator, and the dirty-count group,
- * none of which truncates. What is not in it is the `Search` button, which is absent
- * below `NARROW` — a duplicate of the identity button's own `setPalette(true)`, and the
- * only item here that is a second route to anything.
+ * Two controls now, not one. The identity was a single button holding the mark, the
+ * project's name, the branch and the dirty count; the name is gone — asked for twice as
+ * "maybe make this only the logo??" — and the rest split off, because the mark opens the
+ * palette and git state opens Review, which are different questions and cannot share a
+ * press. So the floor is the mark's own button, plus a branch button that is drawn at all
+ * only while the focused pane is inside the repository it describes.
+ *
+ * The branch button's floor is in it: the dirty-count group, which does not truncate.
+ * What is not in it is the `Search` button, which is absent below `NARROW` — a duplicate
+ * of the mark's own `setPalette(true)`, and the only item here that is a second route to
+ * anything.
  */
 function narrowTopBarFloor(): number {
   const btnBox = boxOf(".btn");
@@ -1354,32 +1361,25 @@ function narrowTopBarFloor(): number {
   const control = rung("--text-control");
   const secondary = rung("--text-secondary");
 
-  // The identity, elided: its 22px of padding and 2px of border, a 16px mark, the `·`
-  // between project and branch, and the amber dirty count — a 5px dot, a 3px gap and up
-  // to four digits of `tabular` figures. `.btn`'s own gap sits between each pair.
+  // The mark's button: its 22px of padding and 2px of border, and a 16px mark. Nothing
+  // in it truncates because there is nothing in it but the mark.
+  const mark = btnBox + 16;
+
+  // The branch button, elided: its own padding and border, and the amber dirty count —
+  // a 5px dot, a 3px gap and up to four digits of `tabular` figures. `.btn`'s own gap
+  // sits between each pair.
   //
-  // The two `.truncate` spans count as zero *only while the button is allowed to
-  // shrink*, which is read out of the source rather than assumed: a `.btn` is
-  // `flex: 0 0 auto`, and one that has not overridden it sits at its content width with
-  // both spans at their `maxWidth` caps whatever the window is. Reading it here is what
-  // makes this measurement fail on the regression rather than only the source check
-  // below.
-  const shrinkable = /data-testid="identity"[\s\S]{0,3000}?flex: "0 1 auto"/.test(APP);
-  const project = shrinkable ? 0 : Number(/<span className="truncate" style=\{\{ maxWidth: (\d+) \}\}/.exec(APP)![1]);
-  const branch = shrinkable ? 0 : Number(/<span className="mono truncate dim" style=\{\{ maxWidth: (\d+) \}\}/.exec(APP)![1]);
+  // The `.truncate` span counts as zero *only while the button is allowed to shrink*,
+  // which is read out of the source rather than assumed: a `.btn` is `flex: 0 0 auto`,
+  // and one that has not overridden it sits at its content width with the span at its
+  // `maxWidth` cap whatever the window is. Reading it here is what makes this
+  // measurement fail on the regression rather than only the source check below.
+  const shrinkable = /data-testid="identity-branch"[\s\S]{0,3000}?flex: "0 1 auto"/.test(APP);
+  const branch = shrinkable
+    ? 0
+    : Number(/<span className="mono truncate dim" style=\{\{ maxWidth: (\d+) \}\}/.exec(APP)![1]);
   const digits = width(SANS, "8888", control);
-  const identity =
-    btnBox +
-    16 +
-    project +
-    branch +
-    sp(2) +
-    width(SANS, "·", control) +
-    sp(2) +
-    5 +
-    3 +
-    digits +
-    sp(2) * 2;
+  const identity = mark + btnBox + branch + 5 + 3 + digits + sp(2) * 2;
 
   // The nav, collapsed. Below `NARROW` it is one `.btn` naming the current surface, so
   // the widest it can be is the widest label in the list — whichever surface you are
@@ -1402,9 +1402,10 @@ function narrowTopBarFloor(): number {
   const profile = btnBox + 5 + sp(2) + sp(2) + width(SANS, "▾", control);
   const settings = btnBox + width(SANS, "Settings", control);
 
-  // Six items with `--sp-3` between them; the live region between the spacer and the
-  // chip is `position: absolute` and out of flow, so it opens no gap.
-  return identity + nav + chip + profile + settings + sp(3) * 5;
+  // Seven items with `--sp-3` between them — the identity split into two — and the live
+  // region between the spacer and the chip is `position: absolute` and out of flow, so
+  // it opens no gap.
+  return identity + nav + chip + profile + settings + sp(3) * 6;
 }
 
 describe("the top bar, at the narrowest window the config permits", () => {

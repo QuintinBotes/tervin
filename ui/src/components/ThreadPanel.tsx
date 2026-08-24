@@ -696,6 +696,17 @@ export function ThreadPanel() {
     shareWorktree,
   );
 
+  /**
+   * How tall the composer starts, in lines.
+   *
+   * Six is the floor: a task worth giving an agent is rarely one line, and the box was
+   * three. Twenty-four is the ceiling, because the transcript above it is the thing a
+   * reader is trying to see and a composer that grows without bound takes the panel.
+   * Between them it follows the content, so a pasted plan opens readable and a one-line
+   * reply does not leave a hole under it.
+   */
+  const composerRows = Math.min(24, Math.max(6, prompt.split("\n").length + 1));
+
   return (
     // `width: 100%` and `minWidth: 0` are load-bearing: this renders as a flex item,
     // and a flex item with no width sizes to its content — which left the right-hand
@@ -1231,7 +1242,21 @@ export function ThreadPanel() {
                   ? "Reply to the agent…  @ attaches a file"
                   : "Describe a task. @ attaches a file, ⌘⏎ sends."
             }
-            rows={3}
+            // Sized to what is in it, between a floor of six lines and a ceiling of
+            // twenty-four.
+            //
+            // Three was the whole of it, which is enough for a sentence and hopeless for
+            // the case this box exists to make easy: a plan handed off from the Plan
+            // surface arrives as a file path, the plan document and the reader's chosen
+            // step order — hundreds of lines — and landed in a slot showing three of
+            // them. Reported as "make the initial size of the input pane bigger in
+            // agents especially when handing it off from plans".
+            //
+            // Counted rather than measured with a `scrollHeight` dance, because that
+            // needs a layout pass per keystroke and this box already re-renders on every
+            // one. A wrapped line is undercounted by it, which errs toward a box that is
+            // slightly too short rather than one that eats the transcript above it.
+            rows={composerRows}
             style={{ width: "100%", resize: "vertical", fontFamily: "inherit" }}
             aria-label="Prompt"
             data-testid="thread-composer"

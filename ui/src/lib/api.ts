@@ -2058,6 +2058,32 @@ export interface StoredThread {
 export const planSave = (threadId: string, text: string) =>
   invoke<string>("plan_save", { threadId, text });
 
+/**
+ * The plan file this Thread wrote, read back from disk.
+ *
+ * `planSave` writes the file and appends no event, so `plan.proposed`'s `raw_text` stays
+ * the agent's *first* proposal for ever — and the Plan surface, which reconstructs from
+ * events, showed a revised and saved plan as the original on the next mount. This is
+ * where the surface gets what the plan says now.
+ *
+ * `null` for the two ordinary absences: a Thread whose plan named no file, and a file
+ * that is no longer there. Both mean the same thing to the caller — fall back to the
+ * event. Not `fsReadText`, which is confined to the open project and correctly refuses a
+ * path under the user's home.
+ */
+export const planRead = (threadId: string) =>
+  invoke<string | null>("plan_read", { threadId });
+
+/**
+ * Give a Thread a name of your own, replacing the one taken from its first prompt.
+ *
+ * Answers with the name as it was stored — trimmed — which is what the caller draws, so
+ * a row cannot end up showing something the record does not hold. Refuses a blank name
+ * and one past the Deck's column, both by reason rather than by silently accepting it.
+ */
+export const threadRename = (threadId: string, title: string) =>
+  invoke<string>("thread_rename", { threadId, title });
+
 export const threadForget = (threadId: string) =>
   invoke<number>("thread_forget", { threadId });
 

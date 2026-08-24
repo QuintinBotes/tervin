@@ -17,7 +17,7 @@
  * the panel says so rather than implying it has taken control.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { deckGroup, threadStatus } from "../lib/threadstate";
@@ -88,6 +88,49 @@ const RAW_PLAN: React.CSSProperties = {
   wordBreak: "break-word",
 };
 
+/**
+ * What a reader has done to each Thread's plan, kept outside React.
+ *
+ * Switching surfaces unmounts this component, and the draft, the steps and the
+ * taken-out flag were all `useState` — so adding a sixth task, going to Agents to run
+ * it, and coming back showed the agent's original five with *Save to the file* disabled.
+ * Reported as "I added a 6th task ... then clicked back to the plan and it lost step 6,
+ * why is this happening, I thought we are persisting changes?".
+ *
+ * A module-level map rather than the workspace store, which is the idiom
+ * `handlesByPane` in `TerminalPane.tsx` already uses for the one thing that has to
+ * outlive a mount. Keyed by Thread and by the plan's own timestamp: a superseding plan
+ * has a later one, so a revision of the plan before it is not restored over it.
+ *
+ * **This is a session's memory, not the record.** The file on disk is what outlives the
+ * process, and *Save to the file* is still what writes it — deliberately, because that
+ * overwrites what an agent wrote. What this fixes is a revision lost between two clicks.
+ */
+/**
+ * Key prefix for which view a Thread's plan was last left in.
+ *
+ * In the settings store rather than in the module map beside it, because this is the one
+ * piece of it that has to outlive the process: a restart used to reopen every plan on the
+ * document with its steps to be taken out again.
+ */
+const PLAN_VIEW_KEY = "plan.view.";
+
+const revisions = new Map<
+  string,
+  { at: string; draft: string | null; steps: Step[]; tookSteps: boolean }
+>();
+
+/**
+ * Forget every revision this session is holding.
+ *
+ * For tests, which mount this surface many times against the same Thread id and the same
+ * plan timestamp — so without it, one case's edit is restored into the next one's fresh
+ * mount, which is the map working exactly as intended and ruinous for a suite.
+ */
+export function forgetPlanRevisions(): void {
+  revisions.clear();
+}
+
 export function PlanSurface({ narrow }: { narrow: boolean }) {
   const s = useWorkspace();
   const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
@@ -153,13 +196,70 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [tookSteps, setTookSteps] = useState(false);
   const [savingPlan, setSavingPlan] = useState(false);
+  /** What `proposed.path` holds on disk, which is what a saved revision is in. */
+  const [fileText, setFileText] = useState<string | null>(null);
+  /**
+   * Whether this Thread's plan was left in the steps view, read back from the database.
+   *
+   * The revision map above survives a surface switch and nothing else: it is module
+   * state, so a window restart — or, while this file is being edited, a hot reload —
+   * empties it, and the surface opened on the document with the steps to be taken out
+   * again. Asked for as "it should remember state, so if I have already extracted tasks
+   * previously it should remember that and show me the tasks with the file rendered in
+   * the middle".
+   *
+   * One boolean, not the steps. The order is already in the document, because a reorder
+   * is written into it, and the document is now read from the file — so taking the steps
+   * out again reproduces what was there. What is genuinely lost across a restart is which
+   * ones were skipped, and that is a smaller thing than the view being wrong every time.
+   */
+  const [wasTakenOut, setWasTakenOut] = useState<boolean | null>(null);
   const [selected, setSelected] = useState(0);
   const [dragging, setDragging] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
 
+  /**
+   * The last document this surface generated from the steps.
+   *
+   * The one thing that tells "the steps were reordered, so the list was rewritten" apart
+   * from "a person edited the document", which the two effects below would otherwise
+   * mistake for each other.
+   */
+  const writtenFromSteps = useRef<string | null>(null);
+
+  /**
+   * The exact steps array that was derived *from the document*, held by identity.
+   *
+   * This is what stops the two effects below from feeding each other. Without it, typing
+   * `6.` at the end of a list derived a sixth step, the rewrite wrote the list back out,
+   * the rewrite was read as another edit, and the round trip ran again on every keystroke
+   * — the reader saw `6. 6. 6.` growing along the line they were on and the caret thrown
+   * to the end of the document, because `setDraft` replaces the whole value.
+   *
+   * **Identity rather than a boolean, and that is the whole of why this works.** A flag
+   * consumed on first read is wrong under `React.StrictMode`, which double-invokes every
+   * effect in a development build: the first invocation spent the flag and the second saw
+   * it cleared and wrote anyway. Comparing the array a render was given against the array
+   * this recorded gives the same answer however many times the effect runs, and a drag
+   * still rewrites because `setSteps` builds a new array.
+   */
+  const stepsFromDocument = useRef<Step[] | null>(null);
+
   // Reset local edits whenever the agent proposes a new plan: keeping stale edits
   // over a superseded plan would show a plan nobody proposed.
   useEffect(() => {
+    // A revision this session already made to *this* plan comes back rather than being
+    // thrown away. `at` is the plan's identity: a superseding plan has a later one, so a
+    // revision of the previous plan is not restored over it.
+    const kept = thread ? revisions.get(thread.id) : undefined;
+    if (kept && proposed && kept.at === proposed.at) {
+      setSteps(kept.steps);
+      setDraft(kept.draft);
+      setTookSteps(kept.tookSteps);
+      setSelected(0);
+      return;
+    }
+
     setSteps(
       (proposed?.steps ?? []).map((step, index) => ({
         index,
@@ -184,6 +284,68 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [proposed?.at]);
 
+  // Which view this Thread's plan was left in, read once per Thread.
+  useEffect(() => {
+    if (!thread) {
+      setWasTakenOut(null);
+      return;
+    }
+    let live = true;
+    void api
+      .settingsGet(`${PLAN_VIEW_KEY}${thread.id}`)
+      .then((value) => {
+        if (live) setWasTakenOut(value === "steps");
+      })
+      // A read that could not be made is not a reason to lose the plan: the surface opens
+      // on the document, which is where it opened before this was remembered at all.
+      .catch(() => {
+        if (live) setWasTakenOut(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [thread]);
+
+  // Recorded whenever the reader moves between the two, so the next launch opens where
+  // they left it. Skipped while the answer is still in flight, or the first render would
+  // write "document" over a "steps" that had not arrived yet.
+  useEffect(() => {
+    if (!thread || wasTakenOut === null) return;
+    void api
+      .settingsSet(`${PLAN_VIEW_KEY}${thread.id}`, tookSteps ? "steps" : "document")
+      .catch(() => {});
+  }, [thread, tookSteps, wasTakenOut]);
+
+  // The file, read once per plan. Failures are silent on purpose: `plan_read` answers
+  // `null` for a Thread whose plan named no file and for a file that is gone, and both
+  // mean the same thing here — fall back to what the event carries, which is what this
+  // surface did before the file was consulted at all.
+  useEffect(() => {
+    if (!thread || !proposed?.path) {
+      setFileText(null);
+      return;
+    }
+    let live = true;
+    void api
+      .planRead(thread.id)
+      .then((text) => {
+        if (live) setFileText(text);
+      })
+      .catch(() => {
+        if (live) setFileText(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [thread, proposed?.path, proposed?.at]);
+
+  // And written back on every change, so the next mount has it. Cheap: three references
+  // into a map, on a surface whose renders are already driven by a 1500ms poll.
+  useEffect(() => {
+    if (!thread || !proposed) return;
+    revisions.set(thread.id, { at: proposed.at, draft, steps, tookSteps });
+  }, [thread, proposed, draft, steps, tookSteps]);
+
   /**
    * Whether this plan is a document rather than a list of steps.
    *
@@ -196,23 +358,93 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
    * anyway is a control that cannot act.
    */
   const documentPlan = Boolean(proposed && !tookSteps && proposed.rawText);
-  /** The plan as it stands: the agent's text, or the reader's edit of it. */
-  const planText = draft ?? proposed?.rawText ?? "";
+  /**
+   * The plan as it stands: the reader's edit, else the file, else the agent's text.
+   *
+   * The file sits between them because it is the only one of the three that survives the
+   * process. `plan_save` writes it and appends no event, so `proposed.rawText` is the
+   * agent's *first* proposal for ever — a plan revised, saved, and come back to after a
+   * restart read as the original, with *Save to the file* disabled because the surface
+   * and the file agreed about the wrong text.
+   */
+  const planText = draft ?? fileText ?? proposed?.rawText ?? "";
+  /**
+   * What "unchanged" means, which is the file where there is one.
+   *
+   * Every "is this edited yet" question compared against `proposed.rawText`, and that is
+   * the agent's first proposal rather than what the file holds — so after a save the
+   * surface still called itself edited and *Save to the file* stayed live over a file
+   * that already matched.
+   */
+  const baseText = fileText ?? proposed?.rawText ?? "";
+
+  // And taken out again on arrival, when that is where it was left and the document
+  // numbers its work. Gated on `wasTakenOut === true` rather than on truthiness, because
+  // `null` is "the answer has not come back yet" and acting on it would flip the view
+  // under a reader a moment after they arrived.
+  useEffect(() => {
+    if (wasTakenOut !== true || tookSteps || !documentPlan) return;
+    const available = stepsFromMarkdown(planText);
+    if (available.length === 0) return;
+    setSteps(
+      available.map((description, index) => ({
+        index,
+        description,
+        touches: [],
+        skipped: false,
+      })),
+    );
+    setSelected(0);
+    setTookSteps(true);
+     
+  }, [wasTakenOut, tookSteps, documentPlan, planText]);
+
 
   /**
    * What a new Thread would be asked to do.
    *
-   * The document where there is one, and the reader's own ordering where they took steps
-   * out — skipped steps left out, because skipping one and then handing over the full
-   * list is the surface disagreeing with itself.
+   * The plan file's path, the document itself, and — only when the reader has skipped
+   * something — the ordering they chose, each said as what it is.
+   *
+   * It was the numbered steps *instead of* the document whenever any had been taken out,
+   * which threw away the context, the constraints and the open questions and handed a
+   * new Thread a to-do list with no plan behind it.
    */
-  const planForNewThread =
-    steps.length > 0
-      ? steps
-          .filter((step) => !step.skipped)
-          .map((step, i) => `${i + 1}. ${step.description}`)
-          .join("\n")
-      : planText;
+  const planForNewThread = useMemo(() => {
+    const running = steps.filter((step) => !step.skipped);
+    const parts: string[] = [];
+
+    // The file first, where the plan came from one. It is the thing a new Thread can
+    // open, re-read as it works, and write back to — a copy pasted into a prompt is
+    // none of those. `ExitPlanMode` plans carry no file and this is simply absent.
+    if (proposed?.path) parts.push(`Plan file: ${proposed.path}`);
+
+    // Then the document itself, which is what was missing. Handing over only the
+    // extracted steps threw away everything a plan says that is not a numbered line —
+    // the context, the constraints, the open questions, the reason step 4 comes after
+    // step 3 — and those are most of why the plan was worth writing. Reported as "it
+    // should also pass through the actual plan file NOT just the tasks".
+    if (planText.trim()) parts.push(planText.trim());
+
+    // And last, the reader's own ordering, but only when it says something the document
+    // does not: steps taken out *and* some of them skipped. Repeating an unedited list
+    // back under a document that already contains it is noise.
+    //
+    // The sentence in front of it is doing real work. The document above still contains
+    // the skipped steps — it is the plan as written — so a bare numbered list under it
+    // would be two orderings with nothing saying which one governs. This says which.
+    if (running.length > 0 && running.length < steps.length) {
+      parts.push(
+        `Run only these steps, in this order. The plan above still contains the ones ` +
+          `left out, which were skipped deliberately:\n` +
+          running.map((step, i) => `${i + 1}. ${step.description}`).join("\n"),
+      );
+    }
+
+    // Nothing at all is possible — a plan with no text and no file — and the button is
+    // disabled on exactly that, which is what `.trim()` on this is asked.
+    return parts.join("\n\n");
+  }, [steps, planText, proposed?.path]);
   /**
    * Steps a reader *could* take out of this document, if it numbered its work.
    *
@@ -244,18 +476,84 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
   // keep in step with.
   useEffect(() => {
     if (!tookSteps || steps.length === 0) return;
+    // These steps were read out of the document, so writing them back would overwrite the
+    // line being typed and put the caret at the end of it. Nothing is cleared here: the
+    // comparison is idempotent, which is what a double-invoked effect needs.
+    if (steps === stepsFromDocument.current) return;
     const source = draft ?? proposed?.rawText;
     if (!source) return;
     const rewritten = applyStepsToMarkdown(
       source,
       steps.filter((step) => !step.skipped).map((step) => step.description),
     );
-    if (rewritten !== source) setDraft(rewritten);
+    if (rewritten !== source) {
+      // Recorded before it is written, so the effect below can tell this document apart
+      // from one a person typed. Without that the two effects push against each other:
+      // this one writes the steps into the text, that one reads the text back into the
+      // steps, and a skipped step — absent from what this writes — makes them disagree
+      // forever.
+      writtenFromSteps.current = rewritten;
+      setDraft(rewritten);
+    }
     // `draft` is written here and read here, and adding it re-runs on its own write.
     // `proposed?.at` for the reason the reset above uses it: `proposed` is rebuilt on
     // every store update, and this effect must run when the *steps* move.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [steps, tookSteps, proposed?.at]);
+
+  /**
+   * And the other direction: a task typed into the document becomes a step.
+   *
+   * Asked for as "when a new task is created auto extract it to the steps". Without it,
+   * adding a sixth numbered line while the steps are out left a document with six and a
+   * list with five, and the only way to reconcile them was to go back to the document
+   * and take the steps out again — losing every skip on the way.
+   *
+   * Guarded on `writtenFromSteps`, which is what stops the pair from oscillating: the
+   * effect above writes only the *unskipped* steps into the list, so reading that text
+   * straight back would delete every skipped step and then rewrite the document without
+   * it, on every render. A document this surface generated is skipped here; one a person
+   * typed is not.
+   *
+   * Skips survive by description. A step that is still in the document keeps whatever the
+   * reader decided about it, and only genuinely new lines arrive included — which is the
+   * behaviour asked for, since a task somebody has just written is one they mean to run.
+   */
+  useEffect(() => {
+    if (!tookSteps) return;
+    if (planText === writtenFromSteps.current) return;
+    // Empty descriptions dropped: a half-typed `6.` is a numbered line with nothing after
+    // it, and turning that into a step means a blank row appearing under the reader's
+    // hands one character before they have written anything.
+    const inDocument = stepsFromMarkdown(planText).filter((line) => line.trim() !== "");
+    if (inDocument.length === 0) return;
+
+    setSteps((current) => {
+      const decided = new Map(current.map((step) => [step.description, step.skipped]));
+      // Unchanged is not the same as equal-length: a rename keeps the count and has to
+      // reach the list, and returning `current` on a real change would drop it.
+      const next = inDocument.map((description, index) => ({
+        index,
+        description,
+        touches: current.find((step) => step.description === description)?.touches ?? [],
+        skipped: decided.get(description) ?? false,
+      }));
+      const same =
+        next.length === current.length &&
+        next.every(
+          (step, i) =>
+            step.description === current[i]!.description && step.skipped === current[i]!.skipped,
+        );
+      if (same) return current;
+      // Recorded by identity, so the rewrite effect above can tell this array from one a
+      // drag produced however many times either effect is invoked.
+      stepsFromDocument.current = next;
+      return next;
+    });
+    // `planText` is the input; `steps` is written here and reading it would re-run on
+    // this effect's own write.
+     
+  }, [planText, tookSteps]);
 
   if (!thread) {
     return (
@@ -337,6 +635,54 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
     );
   }
 
+  /**
+   * Writing the revision back to the agent's own file, in whichever view is on screen.
+   *
+   * One definition rendered twice rather than two copies, which is this repository's own
+   * rule about `SURFACES` — two lists cannot disagree if there is one.
+   *
+   * It used to be drawn inside the `documentPlan` block, and `documentPlan` is
+   * `!tookSteps`. So pressing *Take out its N steps* — the only route to a reorder —
+   * deleted the only control that writes the file, and every reorder after that point
+   * could not reach disk however many times it was made. Reported as "step reordering is
+   * still NOT updating the real plan, it just updates it in the UI". The rewrite effect
+   * above was working the whole time; there was nothing left to press.
+   *
+   * Still explicit rather than automatic, which the original comment is right about: this
+   * overwrites what the agent wrote, and a save on every drag would be Tervin editing an
+   * agent's record without being asked.
+   */
+  const saveToFile = proposed?.path ? (
+    <button
+      className="btn btn-xs"
+      data-testid="plan-save-file"
+      disabled={savingPlan || planText === baseText}
+      title={
+        planText === baseText
+          ? "Nothing has been changed yet"
+          : `Write this back to ${proposed.path}, replacing what the agent wrote`
+      }
+      onClick={() => {
+        setSavingPlan(true);
+        void api
+          .planSave(thread.id, planText)
+          .then((written) => {
+            // The file now holds what the draft did, so the draft stands down and the
+            // base moves. Without this the surface stays "edited" against an original
+            // that nothing will read again, and *Save to the file* stays enabled over a
+            // file that already matches.
+            setFileText(planText);
+            setDraft(null);
+            s.pushNotice(`Plan saved to ${written}.`);
+          })
+          .catch((e) => s.pushNotice(describeError(e)))
+          .finally(() => setSavingPlan(false));
+      }}
+    >
+      {savingPlan ? "Saving…" : "Save to the file"}
+    </button>
+  ) : null;
+
   /** Move a step, which is a proposal back to the agent rather than a command. */
   function reorder(from: number, to: number) {
     if (from === to) return;
@@ -364,7 +710,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
     // A document plan is revised by editing its text, not only by moving steps. Without
     // this, `Send revised plan` could never enable for one — which is what made the
     // whole surface read-only for the route that produces most plans.
-    (draft !== null && draft !== proposed?.rawText);
+    (draft !== null && draft !== baseText);
 
   // Bound outside the closure: a hoisted function body does not keep the
   // narrowing from the early returns above.
@@ -608,28 +954,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                       lost. Explicit rather than automatic: this overwrites what the
                       agent wrote, and a save that happened on every keystroke would be
                       Tervin editing an agent's record without being asked. */}
-                  {proposed.path && (
-                    <button
-                      className="btn btn-xs"
-                      data-testid="plan-save-file"
-                      disabled={savingPlan || planText === proposed.rawText}
-                      title={
-                        planText === proposed.rawText
-                          ? "Nothing has been changed yet"
-                          : `Write this back to ${proposed.path}, replacing what the agent wrote`
-                      }
-                      onClick={() => {
-                        setSavingPlan(true);
-                        void api
-                          .planSave(thread.id, planText)
-                          .then((written) => s.pushNotice(`Plan saved to ${written}.`))
-                          .catch((e) => s.pushNotice(describeError(e)))
-                          .finally(() => setSavingPlan(false));
-                      }}
-                    >
-                      {savingPlan ? "Saving…" : "Save to the file"}
-                    </button>
-                  )}
+                  {saveToFile}
                   {proposed.path && (
                     <span className="meta truncate grow selectable" title={proposed.path}>
                       On disk at <span className="mono">{proposed.path}</span>
@@ -659,6 +984,46 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                   }}
                 />
 
+              </div>
+            )}
+            {/* The same control, in the view where reordering happens.
+                A reorder rewrites the document through the effect above, and the file is
+                what outlives this window — so the steps view is exactly where a save has
+                to be reachable. `tookSteps` rather than `steps.length`: a plan that
+                arrived as steps from `ExitPlanMode` has no file behind it and `saveToFile`
+                is null there anyway. */}
+            {tookSteps && (
+              <div className="row" style={{ flex: "none", gap: "var(--sp-2)" }}>
+                {saveToFile}
+                {/* The way back, which did not exist: taking the steps out set a flag
+                    nothing cleared, so the editable document disappeared for the rest of
+                    the session and the only view left was read-only. Reported as "when
+                    steps are extracted there is no way to go back and edit the file".
+
+                    The steps are cleared with it rather than left standing, and that is
+                    safe rather than lossy: every reorder has already been written into
+                    the draft by the effect above, so the document this returns to is the
+                    one the steps describe. Leaving them would draw a list beside a
+                    document that is free to be edited out from under it. */}
+                <button
+                  className="btn btn-xs"
+                  data-testid="plan-back-to-document"
+                  title="Go back to the plan as a document, with every reorder already in it"
+                  onClick={() => {
+                    setSteps([]);
+                    setTookSteps(false);
+                    setSelected(0);
+                  }}
+                >
+                  Edit the document
+                </button>
+                {proposed.path && (
+                  <span className="meta truncate grow selectable" title={proposed.path}>
+                    {planText === baseText
+                      ? "The file matches these steps."
+                      : "These steps are not in the file yet."}
+                  </span>
+                )}
               </div>
             )}
             {steps.map((step, i) => (
@@ -885,7 +1250,14 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
             </span>
           </div>
 
-          <div className="grow" style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-6)" }}>
+          {/* `display: flex` down the column so the document editor below can take the
+              rest of the height. It was a plain scrolling block, which gave the textarea
+              nothing to be tall against — reported as "make the edit screen full height
+              please". `overflow: auto` stays for the step's own detail above it. */}
+          <div
+            className="col grow"
+            style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-6)", gap: 0 }}
+          >
             {!active ? (
               // "Select a step" is an instruction, and where a plan is a document
               // there is nothing to select — so it asks for something that cannot be
@@ -918,19 +1290,63 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                   </div>
                 )}
 
-                {proposed.rawText && (
-                  <div style={{ marginTop: "var(--sp-6)" }}>
+                {planText && (
+                  <div
+                    className="col"
+                    style={{ marginTop: "var(--sp-6)", flex: 1, minHeight: 0 }}
+                  >
                     <div className="label" style={{ marginBottom: "var(--sp-2)" }}>
-                      As the agent wrote it
+                      {planText === baseText
+                        ? "As the agent wrote it"
+                        : "The plan as it stands"}
                     </div>
-                    {/* Secondary here: the step beside it is what is being read, and
-                        this is the sentence it was parsed out of. */}
-                    <pre
+                    {/* `planText`, not `proposed.rawText`.
+                        This is the only view of the document once steps have been taken
+                        out — the editable one above is inside `documentPlan`, which is
+                        `!tookSteps` — so rendering the agent's original here meant every
+                        edit and every reorder was invisible from the moment the reader
+                        started working on them. Reported as adding a sixth task, watching
+                        the button offer six steps, and then seeing the document come back
+                        with the original five.
+
+                        The label moves with it rather than staying "As the agent wrote
+                        it", which would then be a caption stating the one thing about
+                        this text that is no longer true.
+
+                        Secondary in ink: the step beside it is what is being read, and
+                        this is the document it was parsed out of. */}
+                    {/* A `<textarea>`, not a `<pre>`.
+                        This is the only view of the document once steps have been taken
+                        out, so a read-only one meant the plan could not be edited at all
+                        from the moment a reader started working on it — reported in the
+                        same breath as the missing way back: "the middle pane is also not
+                        allowing edits".
+
+                        Editing here is safe against the rewrite effect above, which runs
+                        when the *steps* move rather than when this changes: prose edits
+                        survive, and the numbered list is re-derived from the steps if the
+                        steps are reordered afterwards, which is the whole point of the
+                        two being kept in agreement. */}
+                    <textarea
                       className="mono selectable"
-                      style={{ ...RAW_PLAN, color: "var(--tervin-ink-2)" }}
-                    >
-                      {proposed.rawText}
-                    </pre>
+                      data-testid="plan-step-document"
+                      value={planText}
+                      onChange={(e) => setDraft(e.target.value)}
+                      spellCheck={false}
+                      style={{
+                        ...RAW_PLAN,
+                        color: "var(--tervin-ink-2)",
+                        width: "100%",
+                        // Fills the column rather than standing at a fixed height with
+                        // the rest of the pane empty below it. `resize: none` for the
+                        // reason the document view's own editor gives: the box is the
+                        // size of its column, and a drag handle could only make it
+                        // smaller than the space it has.
+                        flex: 1,
+                        minHeight: 200,
+                        resize: "none",
+                      }}
+                    />
                   </div>
                 )}
               </>

@@ -239,6 +239,20 @@ export function ReviewPanel({ narrow = false }: { narrow?: boolean }) {
           row of `tervin/*` branches with nothing that ever mentioned either. */}
       {leftovers.length > 0 && <Leftovers worktrees={leftovers} />}
 
+      {/* Where this is a diff *of*, said out loud when the pane has walked out of it.
+          Reported as "the review pane is stuck on the last loaded": a `cd ~` left every
+          row below describing the project that was open, which is not stale — Review is
+          the project's diff and the project did not move — but it is unreadable, because
+          nothing on the surface said which directory the rows belong to while the shell
+          an inch away was somewhere else.
+
+          The project deliberately does not follow a pane into `~`: `project_root_for` in
+          `state.rs` declines a cwd at or above the home directory, because rooting the
+          project there means indexing the whole account and, on macOS, asking for Photos
+          and Music access from a terminal. So the honest answer is not to repoint Review
+          but to name what it is showing and say the pane is elsewhere. */}
+      <PaneElsewhere />
+
       {diffs.length === 0 ? (
         <div className="empty" data-testid="review-empty">
           {emptyStateFor(chosen, readable)}
@@ -367,6 +381,38 @@ function emptyStateFor(chosen: api.KeptWorktree | null, readable: api.KeptWorktr
  * to name it and the command that removes it, not to offer a control that would be
  * refused.
  */
+/**
+ * One line, drawn only while the focused pane is outside the project Review is showing.
+ *
+ * Silent in the ordinary case, which is the whole design: a banner that is always there
+ * is furniture, and this one exists to answer a question a reader only has when the two
+ * halves of the window disagree.
+ */
+function PaneElsewhere() {
+  const s = useWorkspace();
+  const paneId = s.tabs.find((x) => x.id === s.activeTabId)?.activePaneId ?? null;
+  const paneCwd = paneId ? (s.panes[paneId]?.cwd ?? null) : null;
+  const root = s.environment?.project_root ?? null;
+  if (!paneCwd || !root) return null;
+  if (paneCwd === root || paneCwd.startsWith(`${root}/`)) return null;
+
+  return (
+    <div
+      className="meta selectable"
+      data-testid="review-pane-elsewhere"
+      style={{
+        flex: "none",
+        padding: "var(--sp-1) var(--sp-3)",
+        borderBottom: "1px solid var(--tervin-line)",
+      }}
+    >
+      Showing <span className="mono">{root}</span>, which is the open project. The focused
+      pane is at <span className="mono">{paneCwd}</span> — outside it, so nothing below
+      describes that directory. Open it as a project from the palette to review it here.
+    </div>
+  );
+}
+
 function Leftovers({ worktrees }: { worktrees: api.KeptWorktree[] }) {
   const shown = worktrees.slice(0, LISTED_LEFTOVERS);
   const rest = worktrees.length - shown.length;
@@ -707,13 +753,36 @@ function Unified({ hunk }: { hunk: api.Hunk }) {
     <div
       className="mono selectable"
       data-testid="diff-unified"
-      style={{ fontSize: "var(--font-mono-size)" }}
+      // The hunk scrolls sideways, not each of its lines.
+      //
+      // Every line carried its own `overflowX: "auto"`, which is invisible on a machine
+      // set to overlay scrollbars and ruinous on one set to *Show scroll bars: Always*:
+      // macOS then draws a persistent horizontal scrollbar inside every line long enough
+      // to overflow, so a diff of ordinary prose came back as a stack of grey bars with
+      // the text behind them, and the space each bar reserves crushed the rows into one
+      // another. Reported as "diffs and reviews are fucked up in the display", with a
+      // screenshot of exactly that.
+      //
+      // One scroller here is also the right reading regardless: the lines of a hunk are
+      // one document, and scrolling them independently means line 12 and line 13 can be
+      // showing different columns of the same file.
+      style={{ fontSize: "var(--font-mono-size)", overflowX: "auto" }}
     >
       {hunk.lines.map((line, i) => (
         <div
           key={i}
           className="row"
-          style={{ background: bgFor(line.kind), whiteSpace: "pre", gap: 0 }}
+          // `max-content` so the row's tint reaches the end of the longest line rather
+          // than stopping at the viewport edge, and `100%` so a short line's tint still
+          // spans the full width. Without the pair, a scrolled hunk shows added lines
+          // whose green stops in mid-air.
+          style={{
+            background: bgFor(line.kind),
+            whiteSpace: "pre",
+            gap: 0,
+            width: "max-content",
+            minWidth: "100%",
+          }}
         >
           <span
             className="meta tabular"
@@ -730,7 +799,7 @@ function Unified({ hunk }: { hunk: api.Hunk }) {
           <span className="meta" style={{ width: SIGN_COLUMN, flex: "none" }}>
             {signFor(line.kind)}
           </span>
-          <span style={{ overflowX: "auto" }}>{line.content}</span>
+          <span>{line.content}</span>
         </div>
       ))}
     </div>
@@ -785,17 +854,47 @@ function SideBySide({ hunk }: { hunk: api.Hunk }) {
     <div
       className="mono selectable"
       data-testid="diff-side-by-side"
-      style={{ fontSize: "var(--font-mono-size)", display: "grid", gridTemplateColumns: "1fr 1fr" }}
+      // Two columns, each its own horizontal scroller, and that shape is the third
+      // attempt at this control.
+      //
+      // It was `overflowX: "auto"` on every *cell*, which on a machine set to *Show
+      // scroll bars: Always* drew a macOS scrollbar inside every line long enough to
+      // overflow — the reported "diffs and reviews are fucked up in the display".
+      // Replacing it with one scroller around a `width: max-content` grid fixed the bars
+      // and broke the layout instead: two `1fr` tracks under a max-content constraint
+      // take the widest line *each*, so the grid came out about twice the pane and the
+      // right half was pushed off the edge with only its line numbers showing.
+      //
+      // A flex row of two `1 1 0` columns is what does both. Each half is exactly half
+      // the pane whatever its longest line is, and each scrolls its own overflow — one
+      // scrollbar per side rather than one per line. Left and right rows stay opposite
+      // one another without a grid to hold them, because `white-space: pre` makes every
+      // row exactly one line tall and both columns are built from the same `rows`.
+      style={{ fontSize: "var(--font-mono-size)", display: "flex", alignItems: "stretch" }}
     >
-      {rows.map((row, i) => (
-        <div key={i} data-testid="diff-pair" style={{ display: "contents" }}>
+      <div
+        data-testid="diff-left"
+        style={{
+          // `minWidth: 0` or the column refuses to shrink below its content and the
+          // flex basis does nothing — the default `min-width: auto` on a flex item is
+          // exactly the trap that made the previous attempt overflow.
+          flex: "1 1 0",
+          minWidth: 0,
+          overflowX: "auto",
+          borderRight: "1px solid var(--tervin-line)",
+        }}
+      >
+        {rows.map((row, i) => (
           <div
+            key={i}
             style={{
               background: row.left ? bgFor(row.left.kind) : "transparent",
               whiteSpace: "pre",
-              overflowX: "auto",
-              borderRight: "1px solid var(--tervin-line)",
               padding: "0 var(--sp-1)",
+              // The tint reaches the end of the longest line rather than stopping at the
+              // viewport edge, and a short line's tint still spans the full width.
+              width: "max-content",
+              minWidth: "100%",
             }}
           >
             <span className="meta tabular" style={SIDE_GUTTER}>
@@ -803,12 +902,21 @@ function SideBySide({ hunk }: { hunk: api.Hunk }) {
             </span>
             {row.left?.content ?? ""}
           </div>
+        ))}
+      </div>
+      <div
+        data-testid="diff-right"
+        style={{ flex: "1 1 0", minWidth: 0, overflowX: "auto" }}
+      >
+        {rows.map((row, i) => (
           <div
+            key={i}
             style={{
               background: row.right ? bgFor(row.right.kind) : "transparent",
               whiteSpace: "pre",
-              overflowX: "auto",
               padding: "0 var(--sp-1)",
+              width: "max-content",
+              minWidth: "100%",
             }}
           >
             <span className="meta tabular" style={SIDE_GUTTER}>
@@ -816,8 +924,8 @@ function SideBySide({ hunk }: { hunk: api.Hunk }) {
             </span>
             {row.right?.content ?? ""}
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }

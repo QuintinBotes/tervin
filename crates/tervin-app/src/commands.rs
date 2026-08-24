@@ -3787,6 +3787,73 @@ pub struct KeptWorktree {
 /// file — so a UI that has been tricked into asking for something else has nothing to
 /// ask with. There is no traversal to defend against because there is no path parameter.
 ///
+/// The plan file this Thread wrote, read back from disk.
+///
+/// The companion to [`plan_save`] and the reason it exists: `plan_save` writes the file
+/// and appends no event, so `plan.proposed`'s `raw_text` stays the agent's *first*
+/// proposal for ever. The Plan surface reconstructs from events, so a plan a user had
+/// revised and saved came back as the agent's original on the next mount — the file was
+/// correct and the surface was the thing that was wrong.
+///
+/// A Thread is named, never a path, for [`plan_save`]'s reason: the host takes the path
+/// from that Thread's own `plan.proposed` link, so this cannot be pointed anywhere. In
+/// particular it is *not* [`fs_read_text`], which is confined to the open project — a
+/// runtime's plans directory is under the user's home and outside every project, so the
+/// confined reader refuses it correctly and is the wrong door.
+///
+/// `Ok(None)` rather than an error for the two ordinary absences: a Thread whose plan
+/// named no file (`ExitPlanMode` names none), and a file that has since been deleted or
+/// replaced by something that is not a regular file. Neither is a failure the surface
+/// can act on, and both mean the same thing to it — fall back to what the event carries.
+#[tauri::command]
+pub async fn plan_read(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+) -> Result<Option<String>> {
+    let store = state.store.clone();
+    let id = tervin_core::ThreadId::from(thread_id);
+    blocking(move || plan_file_text(&store, &id)).await
+}
+
+/// The body of [`plan_read`], `pub` and reachable without a webview.
+///
+/// Extracted for the reason [`follow_project`] is: a `#[tauri::command]` takes a `State`,
+/// a `State` exists only inside a webview call, and a rule about which file a Thread's
+/// plan is in is worth driving from a test rather than reading.
+pub fn plan_file_text(
+    store: &block_engine::Store,
+    id: &tervin_core::ThreadId,
+) -> Result<Option<String>> {
+    let events = store.thread_events(id, 5000)?;
+    let Some(path) = events
+        .iter()
+        .rev()
+        .find(|e| {
+            matches!(
+                e.payload,
+                tervin_core::events::EventPayload::PlanProposed { .. }
+            )
+        })
+        .and_then(|e| {
+            e.links.iter().find_map(|link| match link {
+                tervin_core::events::Link::File { path, .. } => Some(path.clone()),
+                _ => None,
+            })
+        })
+    else {
+        return Ok(None);
+    };
+
+    let target = PathBuf::from(&path);
+    // `symlink_metadata`, as `plan_save` uses: a plan path that has become a symlink to
+    // somewhere else is not this Thread's plan, and following it would read a file the
+    // link's author chose rather than the one the agent wrote.
+    match std::fs::symlink_metadata(&target) {
+        Ok(meta) if meta.is_file() => Ok(std::fs::read_to_string(&target).ok()),
+        _ => Ok(None),
+    }
+}
+
 /// Three further refusals, none of which is the primary one:
 ///
 /// - The Thread must have proposed a plan that named a file. `ExitPlanMode` names none,
@@ -3854,6 +3921,78 @@ pub async fn plan_save(
         Ok(path)
     })
     .await
+}
+
+/// Give a Thread a name of your own.
+///
+/// A Thread is titled from its first prompt, which is a reasonable guess and a poor name:
+/// a workspace accumulates a dozen inside an afternoon and several of them are called
+/// "Pew pew". Asked for as "the ability to name threads in the agent pane".
+///
+/// The title is the *user's* label and nothing reads it back as data — no runtime is told
+/// about it, no path is built from it, and no lookup keys on it — so the only thing worth
+/// refusing is a name that would make the row unreadable. An empty or blank name is
+/// refused rather than accepted and drawn as a gap; the length bound is `MAX_THREAD_TITLE`
+/// and exists because the Deck's title column is a fixed width and a paste of a whole plan
+/// into it would be silently truncated on every row for ever.
+///
+/// Not gated through Tervin Rules: the destructive actions the rules engine exists for
+/// are the ones an *agent* takes on a user's files. This is a person labelling their own
+/// record.
+#[tauri::command]
+pub async fn thread_rename(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+    title: String,
+) -> Result<String> {
+    let store = state.store.clone();
+    let id = tervin_core::ThreadId::from(thread_id);
+    blocking(move || rename_thread(&store, &id, &title)).await
+}
+
+/// How long a Thread's own name may be.
+///
+/// The Deck draws titles in a fixed column, so anything past this is elided on every row
+/// for the life of the Thread. Two hundred is far past any name somebody types and far
+/// short of a pasted document, which is the accident this bounds.
+pub const MAX_THREAD_TITLE: usize = 200;
+
+/// The body of [`thread_rename`], `pub` and reachable without a webview.
+///
+/// Extracted for the reason [`plan_file_text`] is: a `#[tauri::command]` takes a `State`,
+/// a `State` exists only inside a webview call, and the refusals are worth driving.
+pub fn rename_thread(
+    store: &block_engine::Store,
+    id: &tervin_core::ThreadId,
+    title: &str,
+) -> Result<String> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        return Err(CommandError::new(
+            "empty_title",
+            "A Thread's name cannot be blank. Clear the box to keep the name it has.",
+        ));
+    }
+    if trimmed.chars().count() > MAX_THREAD_TITLE {
+        return Err(CommandError::new(
+            "title_too_long",
+            format!(
+                "A Thread's name is at most {MAX_THREAD_TITLE} characters, and this one is \
+                 {}. The Deck draws it in a fixed column.",
+                trimmed.chars().count()
+            ),
+        ));
+    }
+
+    let Some(mut thread) = store.get_thread(id)? else {
+        return Err(CommandError::new(
+            "no_such_thread",
+            "That Thread is not in this workspace's record.",
+        ));
+    };
+    trimmed.clone_into(&mut thread.task_title);
+    store.upsert_thread(&thread)?;
+    Ok(thread.task_title)
 }
 
 /// Forget one Thread: its row, its events, and everything they reached through.

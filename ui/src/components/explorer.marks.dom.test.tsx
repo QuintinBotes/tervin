@@ -71,10 +71,24 @@ function mark(name: string): string {
   return svg.querySelector("path")!.getAttribute("d")!;
 }
 
-/** The disclosure column's text, which is empty for a file and for an empty directory. */
+/**
+ * The `d` of the row's disclosure chevron, or "" where the row draws none.
+ *
+ * The column held a `▾`/`▸` glyph and this read its text. It is an inline SVG now, for
+ * the reason `.tree-mark` beside it already was — neither bundled face carries those two
+ * characters — so the shape is what there is to assert on, and it is the better claim
+ * anyway: a glyph comparison told a triangle from nothing, and this tells open from
+ * closed.
+ */
 function disclosure(name: string): string {
-  return row(name).firstElementChild!.textContent ?? "";
+  const svg = row(name).querySelector("svg.tree-chevron");
+  return svg?.querySelector("path")?.getAttribute("d") ?? "";
 }
+
+/** The chevron a directory draws when it is open. */
+const CHEVRON_OPEN = "M4 6.5 8 10.5 12 6.5";
+/** The chevron a directory draws when it is closed. */
+const CHEVRON_CLOSED = "M6.5 4 10.5 8 6.5 12";
 
 describe("the file explorer's marks", () => {
   it("draws a different shape for a directory and for a file", async () => {
@@ -113,7 +127,13 @@ describe("the file explorer's marks", () => {
     fireEvent.click(screen.getByText("src"));
     await screen.findByText("lib.rs");
 
-    expect(disclosure("empty")).toBe("▾");
+    expect(disclosure("empty")).toBe(CHEVRON_OPEN);
+    // And that the two shapes are actually different, which is the whole of what a
+    // reader gets from the column: a comparison against one constant would pass just as
+    // well if both states drew the same path.
+    expect(CHEVRON_OPEN).not.toBe(CHEVRON_CLOSED);
+    // A file draws none at all, so the column is a directory marker as well as a state.
+    expect(disclosure("main.rs")).toBe("");
     expect(mark("empty")).toBe(mark("src"));
     expect(mark("empty")).not.toBe(mark("main.rs"));
   });

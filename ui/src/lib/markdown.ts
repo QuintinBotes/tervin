@@ -503,7 +503,7 @@ export function resolveTarget(raw: string): MdTarget {
   }
   // A control character in a destination is either an encoding accident or an attempt
   // to break a check that reads the string differently from whatever consumes it.
-  // eslint-disable-next-line no-control-regex
+   
   if (/[\u0000-\u001f\u007f]/.test(href)) {
     return { kind: "refused", reason: "This link's destination contains control characters." };
   }

@@ -106,6 +106,10 @@ async function settle(): Promise<void> {
  * arrive as a notice — which is the thing two of these tests are counting.
  */
 function quietRefreshes(): void {
+  // Background work is a list about the open project, so a move re-reads it. Without
+  // this the real command is called, fails for want of a bridge, and the failure notice
+  // lands beside the one these tests are about.
+  vi.spyOn(api, "tasksList").mockResolvedValue([]);
   vi.spyOn(api, "gitStatus").mockResolvedValue(null);
   vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
   vi.spyOn(api, "workspaceDir").mockResolvedValue({

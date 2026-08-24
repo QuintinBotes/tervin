@@ -35,7 +35,7 @@ import * as api from "../lib/api";
 import { CHROMES, applyChrome } from "../design/themes";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { HistorySurface } from "./HistorySurface";
-import { PlanSurface } from "./PlanSurface";
+import { PlanSurface, forgetPlanRevisions } from "./PlanSurface";
 import { ProjectInstructions } from "./ProjectInstructions";
 
 /** A source file, from either working directory vitest may be started in. */
@@ -184,6 +184,11 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  // The surface keeps a session's revisions outside React so a surface switch does not
+  // lose them; every case here mounts against the same Thread and would inherit the last
+  // one's edit.
+  forgetPlanRevisions();
+
   // The IPC boundary rather than the api module, for the reason
   // `history.host.dom.test.tsx` records: History's own effects go through the Tauri
   // client, and a spy on the wrapper would pass even if the wrapper sent nothing.
@@ -494,8 +499,15 @@ describe("the plan as the agent wrote it", () => {
     // at a button's corner and the other a bare `<pre>`, which matches the `monospace`
     // generic exactly and therefore falls back to the *webview's* default fixed font at
     // its default fixed size rather than to anything in this design system.
+    // Both are `<textarea>` now, for the same reason: this surface is where a plan gets
+    // edited, and the detail column was the only view of the document once the steps had
+    // been taken out — so a read-only box there meant the plan could not be edited at
+    // all. The treatment asserted below is what this test is about; the element carrying
+    // it is not.
     const withSteps = await settled(<PlanSurface narrow={false} />, "graphite");
-    const beside = Array.from(withSteps.container.querySelectorAll<HTMLElement>("pre"));
+    const beside = Array.from(
+      withSteps.container.querySelectorAll<HTMLElement>('[data-testid="plan-step-document"]'),
+    );
     expect(beside.length, "the detail column drew no raw plan").toBe(1);
     cleanup();
 

@@ -26,7 +26,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { installBrowserGaps, resetWorkspace, setWindowWidth } from "../app.harness";
 import * as api from "../lib/api";
 import { useWorkspace, type ThreadView } from "../lib/store";
-import { PlanSurface } from "./PlanSurface";
+import { PlanSurface, forgetPlanRevisions } from "./PlanSurface";
 
 const PLAN_PATH = "/Users/q/.claude/plans/plan-a-performance-review.md";
 const PLAN_MD = "## Verification\n\nRun `python3 -m unittest -v`.\n\n## Open question\n\n3a.";
@@ -86,6 +86,11 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  // The surface keeps a session's revisions outside React so a surface switch does not
+  // lose them; every case here mounts against the same Thread and would inherit the last
+  // one's edit.
+  forgetPlanRevisions();
+
   resetWorkspace();
   setWindowWidth(1400);
   vi.restoreAllMocks();
@@ -271,6 +276,209 @@ describe("a plan the agent wrote as a document", () => {
       "text/plain",
       "1",
     );
+  });
+
+  it("keeps_a_route_to_the_file_open_after_the_steps_have_been_taken_out", () => {
+    // The defect this closes, in one sentence: the save control lived inside the
+    // document block, the document block is `!tookSteps`, and taking the steps out is
+    // the only route to a reorder — so pressing *Take out its N steps* deleted the one
+    // control that writes the file, and every reorder after that could not reach disk.
+    // Reported as "step reordering is still NOT updating the real plan, it just updates
+    // it in the UI not the original plan document".
+    //
+    // The rewrite effect was working the whole time. There was nothing left to press,
+    // which is why nothing here caught it: every existing assertion about saving ran in
+    // the view where the button still existed.
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    show(view);
+    const { container } = render(<PlanSurface narrow={false} />);
+
+    expect(container.querySelector('[data-testid="plan-save-file"]')).toBeTruthy();
+    act(() => {
+      (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
+    expect(
+      container.querySelector('[data-testid="plan-save-file"]'),
+      "taking the steps out removed the only control that writes the file",
+    ).toBeTruthy();
+
+    // And it is live rather than merely present: a reorder has to enable it, or the
+    // control is drawn over a disabled state that says the file already matches.
+    const rows = () => Array.from(container.querySelectorAll('[draggable="true"]'));
+    act(() => {
+      fireEvent.dragStart(rows()[2]!, { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
+      fireEvent.drop(rows()[0]!, { dataTransfer: { getData: () => "2", dropEffect: "" } });
+    });
+    const save = container.querySelector<HTMLButtonElement>('[data-testid="plan-save-file"]');
+    expect(save!.disabled, "a reorder left the save control disabled").toBe(false);
+  });
+
+  it("shows_the_plan_as_it_stands_rather_than_the_agents_original_once_steps_are_out", () => {
+    // The second half of the same report: a sixth item was added to the document, the
+    // button correctly offered six steps, and after taking them out the document came
+    // back with the original five. The panel beside the steps rendered
+    // `proposed.rawText` — true to its "As the agent wrote it" label and the only view
+    // of the document left, so every edit and every reorder was invisible from the
+    // moment the reader began making them.
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    show(view);
+    const { container } = render(<PlanSurface narrow={false} />);
+
+    // A sixth line the agent never wrote, added the way a reader adds one.
+    const edited = `${NUMBERED_MD.trimEnd()}\n4. Write the number down\n`;
+    act(() => {
+      fireEvent.change(container.querySelector('[data-testid="plan-document"]')!, {
+        target: { value: edited },
+      });
+    });
+    act(() => {
+      (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
+
+    const shown = container.querySelector('[data-testid="plan-step-document"]')!.textContent ?? "";
+    expect(shown, "the panel fell back to the agent's original").toContain(
+      "Write the number down",
+    );
+  });
+
+  it("lets_a_reader_back_out_to_the_document_with_their_reorder_already_in_it", () => {
+    // Taking the steps out set a flag nothing cleared, so the editable document was gone
+    // for the rest of the session and the only remaining view was read-only. Reported as
+    // "when steps are extracted there is no way to go back and edit the file, and the
+    // middle pane is also not allowing edits".
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    show(view);
+    const { container } = render(<PlanSurface narrow={false} />);
+    act(() => {
+      (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
+    expect(container.querySelector('[data-testid="plan-document"]')).toBeNull();
+
+    // Move something, so the return trip has a change to carry.
+    const rows = () => Array.from(container.querySelectorAll('[draggable="true"]'));
+    act(() => {
+      fireEvent.dragStart(rows()[2]!, { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
+      fireEvent.drop(rows()[0]!, { dataTransfer: { getData: () => "2", dropEffect: "" } });
+    });
+
+    act(() => {
+      (container.querySelector('[data-testid="plan-back-to-document"]') as HTMLElement).click();
+    });
+
+    const editor = container.querySelector<HTMLTextAreaElement>('[data-testid="plan-document"]');
+    expect(editor, "there was no way back to the document").toBeTruthy();
+    // The reorder came with it. Returning to the agent's original would make the way
+    // back a way of losing work, which is worse than not having one.
+    expect(editor!.value.indexOf("Re-run the suite")).toBeLessThan(
+      editor!.value.indexOf("Read the failing test"),
+    );
+  });
+
+  it("takes_a_task_typed_into_the_document_straight_into_the_steps", () => {
+    // Asked for as "when a new task is created auto extract it to the steps". Without
+    // it, adding a numbered line while the steps were out left a document with six and a
+    // list with five, and the only way to reconcile them was to take the steps out again
+    // — losing every skip on the way.
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    show(view);
+    const { container } = render(<PlanSurface narrow={false} />);
+    act(() => {
+      (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
+    expect(container.querySelectorAll('[draggable="true"]').length).toBe(3);
+
+    // Skip one first, so the assertion also covers the half that makes this hard: the
+    // document is rewritten from the *unskipped* steps, so reading it straight back
+    // would delete the skipped one and the two effects would oscillate.
+    act(() => {
+      (Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent === "Skip",
+      ) as HTMLElement).click();
+    });
+
+    const editor = () =>
+      container.querySelector<HTMLTextAreaElement>('[data-testid="plan-step-document"]')!;
+    act(() => {
+      fireEvent.change(editor(), {
+        target: { value: `${editor().value.trimEnd()}\n4. Write the number down\n` },
+      });
+    });
+
+    const rows = Array.from(container.querySelectorAll('[draggable="true"]')).map(
+      (r) => (r.textContent ?? "").replace(/Skip|Include/g, "").trim(),
+    );
+    expect(rows.some((row) => row.includes("Write the number down")), rows.join(" | ")).toBe(
+      true,
+    );
+  });
+
+  it("leaves_the_document_exactly_as_typed_when_an_edit_derives_a_step", () => {
+    // The regression the guard exists for. Deriving a step from the document used to
+    // trigger the rewrite that writes the steps *into* the document, which was read as
+    // another edit, which derived again — so typing `6.` grew `6. 6. 6.` along the line
+    // under the reader's hands and threw the caret to the end, because `setDraft`
+    // replaces the whole value. Reported with a screenshot of exactly that.
+    //
+    // What is asserted is the property rather than the mechanism: after an edit, the
+    // document is the text that was typed and nothing else.
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    show(view);
+    const { container } = render(<PlanSurface narrow={false} />);
+    act(() => {
+      (container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
+
+    const editor = () =>
+      container.querySelector<HTMLTextAreaElement>('[data-testid="plan-step-document"]')!;
+    const typed = `${editor().value.trimEnd()}\n4. Write the number down\n`;
+    act(() => fireEvent.change(editor(), { target: { value: typed } }));
+
+    expect(editor().value, "the surface rewrote the document under the edit").toBe(typed);
+
+    // And again, because one pass proves nothing about a loop: a second edit on top of
+    // the first has to be just as untouched.
+    const twice = `${typed}5. And another\n`;
+    act(() => fireEvent.change(editor(), { target: { value: twice } }));
+    expect(editor().value).toBe(twice);
+  });
+
+  it("keeps_the_steps_and_the_edit_when_the_surface_is_left_and_come_back_to", () => {
+    // Leaving Plan unmounts this component, and the draft, the steps and the taken-out
+    // flag were all `useState`. Reported as adding a sixth task, going to Agents to run
+    // it, and coming back to the agent's original five with *Save to the file* disabled.
+    const view = documentPlan(true);
+    (view.events[0]!.payload as Record<string, unknown>).raw_text = NUMBERED_MD;
+    show(view);
+
+    const first = render(<PlanSurface narrow={false} />);
+    act(() => {
+      (first.container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
+    });
+    const editor = first.container.querySelector<HTMLTextAreaElement>(
+      '[data-testid="plan-step-document"]',
+    )!;
+    const typed = `${editor.value.trimEnd()}\n4. Write the number down\n`;
+    act(() => fireEvent.change(editor, { target: { value: typed } }));
+    expect(first.container.querySelectorAll('[draggable="true"]').length).toBe(4);
+
+    // Away, and back — which is what switching surfaces does to this component.
+    first.unmount();
+    const again = render(<PlanSurface narrow={false} />);
+
+    expect(
+      again.container.querySelectorAll('[draggable="true"]').length,
+      "the steps were lost between two clicks",
+    ).toBe(4);
+    expect(
+      again.container.querySelector<HTMLTextAreaElement>('[data-testid="plan-step-document"]')!
+        .value,
+      "the edit was lost between two clicks",
+    ).toBe(typed);
   });
 
   it("reorders_the_steps_a_drop_asks_it_to", () => {

@@ -1362,13 +1362,33 @@ select:focus {
 }
 
 /*
+ * The disclosure chevron, one column left of the file-type mark and drawn the same way.
+ *
+ * It carries its own `color` where `.tree-mark` deliberately does not. The mark is a
+ * statement about the row's own content and fades with it; the chevron is a control,
+ * and a control that faded to the ink of an ignored entry would be hardest to see on
+ * exactly the rows a reader is most likely to be hunting through. `muted` rather than
+ * `dim`, which this repository reserves for timestamps, keyboard hints and
+ * placeholders — none of which is a thing you press.
+ */
+.tree-chevron {
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  display: block;
+  margin: auto;
+  color: var(--tervin-muted);
+}
+
+/*
  * The file-type mark: monochrome, drawn from `currentColor`, and inline SVG rather than
  * a glyph.
  *
- * Not a font character, because ▾ and ▸ two lines above already fall through to the
- * system face — the advance of a mark the bundled faces do not carry is the platform's
- * to change, and a tree whose icon column rewidths on somebody else's machine is worse
- * than one with no icons. Not emoji and not a coloured circle: Paper Chrome rejects
+ * Not a font character, for the reason the chevron above is not one either — the advance
+ * of a mark the bundled faces do not carry is the platform's to change, and a tree whose
+ * icon column rewidths on somebody else's machine is worse than one with no icons. That
+ * argument was written here first and applied one column to the left the whole time;
+ * both are drawn now. Not emoji and not a coloured circle: Paper Chrome rejects
  * both outright, and this is neither — it takes the row's own ink, so an ignored entry's
  * mark is as quiet as its name.
  */

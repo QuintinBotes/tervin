@@ -11,7 +11,7 @@
     "typecheck": "pnpm typecheck:ui && pnpm typecheck:e2e",
     "typecheck:ui": "tsc --noEmit",
     "typecheck:e2e": "tsc -p tests/e2e/tsconfig.json --noEmit",
-    "lint": "eslint ui/src tests/e2e --max-warnings 7",
+    "lint": "eslint ui/src tests/e2e --max-warnings 4",
     "app": "tauri dev",
     "app:build": "tauri build",
     "test": "vitest run",

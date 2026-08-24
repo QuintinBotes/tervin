@@ -2609,6 +2609,13 @@ interface WorkspaceActions {
    * Optimistic: the row leaves the Deck at once and comes back if the delete failed,
    * because the press is about that row and the answer belongs to it.
    */
+  /**
+   * Give a Thread a name of your own, replacing the one taken from its first prompt.
+   *
+   * A workspace accumulates a dozen Threads inside an afternoon and several of them are
+   * called "Pew pew".
+   */
+  renameThread: (threadId: string, title: string) => Promise<void>;
   forgetThread: (threadId: string) => Promise<void>;
   /** Forget every Thread. Blocks survive. Not optimistic: this one cannot be undone. */
   forgetAllThreads: () => Promise<void>;
@@ -4642,6 +4649,28 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       .catch(() => {});
   },
 
+  renameThread: async (threadId, title) => {
+    // The host trims and bounds, and answers with what it stored — so the row is set from
+    // that answer rather than from what was typed. A control that showed a name the
+    // record does not hold is the same defect as a stale one, arrived at from the other
+    // side.
+    //
+    // Not optimistic, unlike `forgetThread` beside it: a rename is a small, instant write
+    // and a refusal has something to say — blank, or past the Deck's column — which a row
+    // that had already changed would be arguing with.
+    try {
+      const stored = await api.threadRename(threadId, title);
+      set((s) => {
+        const thread = s.threads[threadId];
+        return thread
+          ? { threads: { ...s.threads, [threadId]: { ...thread, title: stored } } }
+          : {};
+      });
+    } catch (e) {
+      get().pushNotice(describeError(e));
+    }
+  },
+
   forgetThread: async (threadId) => {
     // Off the Deck first, then off the disk. The row is what the person pressed on, so
     // it going is the answer to the press; a failed delete puts it back and says why,
@@ -5946,6 +5975,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     // `.tervin/` belongs to a directory, so the previous project's listing — and the
     // answer recorded for it — say nothing about this one.
     await get().refreshWorkspaceDir();
+    // And the background work, which was the one thing this list forgot. The index *is*
+    // rebuilt on the Rust side — `open_project` calls `reindex_project` — and that walk
+    // is a task, so a project change produces a new row. Nothing here read it back, so
+    // Tasks went on showing the previous project's index runs and never showed this
+    // one's: `cd ~/Projects/resume` and the surface still said
+    // `Index /Users/quintinbotes/Projects/tervin`, three times, with no row for where the
+    // reader actually was. Reported as "I am in a new folder and it still shows tervin
+    // specific things".
+    await get().refreshTasks();
     // The second thing the decision does not license: moving an agent's window in
     // silence. A Thread already running was spawned with a directory and keeps it —
     // nothing re-parents a live process — so what moved is where the *next* one starts.

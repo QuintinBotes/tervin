@@ -29,6 +29,12 @@ import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "./lib/store";
 
 /** The project the window opened in. */
+/** The last segment of a path, as the explorer's header draws it. */
+function basename(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+}
+
 const PROJECT = "/Users/dev/Projects/tervin";
 /** A second repository, and the directory inside it a pane `cd`s to. */
 const TESTBED = "/Users/dev/Projects/tervin-testbed";
@@ -38,6 +44,8 @@ const THREAD_CWD = `${PROJECT}/crates/block-engine`;
 
 /** Every listing the explorer was given, in order, by the path it asked about. */
 let listed: (string | null)[];
+/** How many times the task list was asked for, which is what a project move has to do. */
+let tasksAsked: number;
 /** Every directory the window asked the host to resolve a project for. */
 let followed: string[];
 
@@ -52,6 +60,7 @@ let followed: string[];
 function backend(): void {
   listed = [];
   followed = [];
+  tasksAsked = 0;
 
   vi.spyOn(api, "on").mockImplementation(() => Promise.resolve(() => {}));
 
@@ -74,6 +83,14 @@ function backend(): void {
   // what the test can see is that it was asked again at all.
   vi.spyOn(api, "fsListDir").mockImplementation(async (path) => {
     listed.push(path);
+    return [];
+  });
+
+  // Background work is a list about the open project — the index walk `open_project`
+  // starts is a task — so a move has to re-read it or the surface goes on describing the
+  // project that was left.
+  vi.spyOn(api, "tasksList").mockImplementation(async () => {
+    tasksAsked += 1;
     return [];
   });
 
@@ -216,6 +233,7 @@ describe("a cd that leaves the project", () => {
     await mountApp();
     await settle();
     const listedBefore = listed.length;
+    const tasksBefore = tasksAsked;
 
     // The pane the user is typing in reports a directory in a second checkout. Nothing
     // was pressed: this is the whole of the interaction that used to leave four surfaces
@@ -227,23 +245,38 @@ describe("a cd that leaves the project", () => {
     // 1. The tag in zone 1, which is the one the owner read as "which project is open".
     // Its face is shortened and its tooltip is not, so both are asserted: a face that
     // moved while the tooltip stayed is the same disagreement one control deep.
-    // The whole of the face, not a substring of it: `tervin` is a prefix of
-    // `tervin-testbed`, so a containment check here would go on passing for a
-    // tag that had not moved at all.
-    // The project's name rather than a shortened path: at the tag's 170px cap
-    // `…/quintinbotes/tervin-testbed` truncated again and elided the one part that
-    // identifies the checkout. The full path is still the first line of the title,
-    // asserted below.
-    expect(el("identity").textContent).toBe("tervin-testbed");
+    // The title, because the face no longer names the project at all: the tag was
+    // reduced to the mark after being reported twice — once as "maybe make this only
+    // the logo??" and again for holding a project the pane had left. What is asserted
+    // here is therefore that the *tooltip* moved, and that the face names no project,
+    // which is the claim that fails if a name is ever put back and left to go stale.
     expect(el("identity").title.split("\n")[0]).toBe(TESTBED);
+    expect(el("identity").textContent).not.toContain("tervin");
 
-    // 2. The explorer, which lists whatever the host now calls the project root. The
+    // 2. The background work, which is the list this move used to forget. The index is
+    // rebuilt on the Rust side and that walk is a task, so a move produces a new row —
+    // and nothing read it back, so Tasks kept showing the previous project's index runs
+    // and never showed this one's. Reported as "I am in a new folder and it still shows
+    // tervin specific things".
+    expect(
+      tasksAsked,
+      "a project move did not re-read the background work, so Tasks still describes the " +
+        "project that was left",
+    ).toBeGreaterThan(tasksBefore);
+
+    // 3. The explorer, which lists whatever the host now calls the project root. The
     // listing has to be *re-asked*: a tree that kept the old children would be drawing
     // the previous repository under the new repository's name.
     expect(listed.length).toBeGreaterThan(listedBefore);
-    expect(listed[listed.length - 1]).toBeNull();
-    expect(el("explorer-root").textContent).toBe("tervin-testbed");
-    expect(el("explorer-root").title).toBe(TESTBED);
+    // The path itself rather than `null`. `null` means "whatever the host calls the
+    // project root" to `fs_list_dir`, and it was the right question while this panel
+    // listed the project; it follows the focused pane now, so it has to name the
+    // directory it means or the header and the rows could describe different places.
+    expect(listed[listed.length - 1]).toBe(TESTBED_CWD);
+    // The explorer follows the focused pane rather than the project, so it names the
+    // directory the `cd` landed in — a subdirectory of the project that just moved.
+    expect(el("explorer-root").textContent).toBe(basename(TESTBED_CWD));
+    expect(el("explorer-root").title).toBe(TESTBED_CWD);
 
     // 3. Where the next Thread would write — the claim the finding was actually about,
     // and the reason a wrong root is a safety failure rather than a cosmetic one. Driven
@@ -295,15 +328,18 @@ describe("a cd that leaves the project", () => {
     expect(followed).toContain(`${PROJECT}/ui/src`);
     // Exact, for the reason the first case gives one way round: this one has to fail if
     // the tag followed the pane into a directory that is inside the project already open.
-    expect(el("identity").textContent).toBe("tervin");
     expect(el("identity").title.split("\n")[0]).toBe(PROJECT);
-    expect(el("explorer-root").textContent).toBe("tervin");
-    // Nothing to re-read: the project did not change, and a listing re-asked here would
-    // be the tree resetting itself under someone browsing it on every `cd`. The count
-    // before is asserted too, or this passes just as well against an explorer that never
-    // mounted and never asked about anything.
+    // The explorer is the surface that *does* follow the pane, so it names the
+    // subdirectory even though the project root did not move. That is the whole
+    // difference between the two: one answers "where am I", the other "what is open".
+    expect(el("explorer-root").textContent).toBe("src");
+    // The tree *does* re-read, and that is the change rather than a regression: the
+    // pane moved, and the panel that follows the pane has to follow it inside the
+    // project as well as out of it. What must not have moved is the project, which the
+    // two assertions above hold. The count before is asserted too, or this passes just
+    // as well against an explorer that never mounted and never asked about anything.
     expect(listedBefore).toBeGreaterThan(0);
-    expect(listed.length).toBe(listedBefore);
+    expect(listed[listed.length - 1]).toBe(`${PROJECT}/ui/src`);
 
     // And the rail says where the pane actually is, named under the project it is inside
     // — which is the sentence that stops this line reading as a second project.

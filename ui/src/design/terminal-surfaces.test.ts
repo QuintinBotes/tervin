@@ -134,7 +134,7 @@ function px(expression: string): number {
   if (!/^[\d\s.()+*/-]|px/.test(text)) throw new Error(`cannot measure "${expression}"`);
   const arithmetic = text.replace(/px/g, "");
   if (/[^\d\s.()+*/-]/.test(arithmetic)) throw new Error(`cannot measure "${expression}"`);
-  // eslint-disable-next-line no-new-func -- the input is this repository's own
+   
   // stylesheet, already narrowed to digits and arithmetic by the guard above.
   const value = Number(new Function(`return (${arithmetic})`)());
   if (!Number.isFinite(value)) throw new Error(`"${expression}" is not a length`);

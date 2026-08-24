@@ -42,7 +42,25 @@ export function FileExplorer() {
   const s = useWorkspace();
   const showHidden = s.appearance.explorerShowHidden;
   const showIgnored = s.appearance.explorerShowIgnored;
-  const root = s.environment?.project_root ?? null;
+  // Where the focused pane is, and the project only when no pane has said.
+  //
+  // It was the project root alone, and the report that changed it is the one this
+  // repository keeps making about itself: the surface said one thing while the shell an
+  // inch to its left said another. A pane sitting in `~` with the tree still listing the
+  // last project is a tree about somewhere the reader is not.
+  //
+  // Deliberately *not* the project root following the pane instead. `project_root_for`
+  // in `state.rs` declines a cwd at or above `~` — `carries_no_intent` — because rooting
+  // the *project* there means indexing the whole account, which is slow and on macOS
+  // asks for Photos and Music access from a terminal. That refusal is about the
+  // recursive walk and the confinement checks, and this is neither: the explorer lists
+  // one directory on demand through `fsListDir`, so following the pane into `~` costs
+  // one readdir of its immediate children and nothing is walked until somebody expands
+  // it. The project root, and with it where a Thread may write, is untouched here.
+  const activePaneCwd =
+    s.tabs.find((t) => t.id === s.activeTabId)?.activePaneId ?? null;
+  const paneCwd = activePaneCwd ? (s.panes[activePaneCwd]?.cwd ?? null) : null;
+  const root = paneCwd ?? s.environment?.project_root ?? null;
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   /** Children per directory, cached so collapsing and reopening is instant. */
@@ -82,7 +100,11 @@ export function FileExplorer() {
     // and a tree that came back still claiming a row is selected would be claiming it
     // about a file this panel is no longer showing.
     setSelected(null);
-    void load(null, ROOT);
+    // `root` rather than `null`. `null` means "the project root" to `fs_list_dir`, which
+    // was the same directory until this panel started following the focused pane, and is
+    // the whole of the bug if it is left: the header would name where the pane is while
+    // the rows underneath listed somewhere else.
+    void load(root, ROOT);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [root]);
 
@@ -129,7 +151,7 @@ export function FileExplorer() {
         {/* Named rather than left to the rows: the tree below is a listing of the open
             project, and which project that is now moves with the focused pane. */}
         <span className="meta truncate grow" data-testid="explorer-root" title={root ?? undefined}>
-          {root ? basename(root) : "No project"}
+          {displayRoot(root, s.environment?.home ?? null)}
         </span>
         <button
           className="btn btn-xs btn-ghost"
@@ -223,18 +245,13 @@ export function FileExplorer() {
               }}
             >
               <span
-                className="dim tabular"
-                // The 10px column still holds the triangle at the larger size: ▾ and ▸
-                // are absent from IBM Plex Sans, so both fall through to the system
-                // face, where the advance measures 5.05px at 10.5px — half the box.
-                // The column is fixed rather than fitted for that reason: the width
-                // of a fallback glyph is the platform's to change. Which characters
-                // are in which bundled face is measured in design/glyphs.test.ts,
-                // which holds an entry for these two; this comment is the call
-                // site's half of it, not the record.
-                style={{ width: 10, flex: "0 0 10px", fontSize: "var(--text-chip)" }}
+                // The column is fixed rather than fitted so that a file's row and a
+                // directory's row start their names at the same x. It stays 10px wide
+                // now that the chevron fills it, which it did not when a fallback glyph
+                // occupied half of it.
+                style={{ width: 10, flex: "0 0 10px", display: "flex" }}
               >
-                {entry.is_dir ? (expanded.has(entry.path) ? "▾" : "▸") : ""}
+                {entry.is_dir ? <Chevron open={expanded.has(entry.path)} /> : null}
               </span>
               <TreeMark isDir={entry.is_dir} open={expanded.has(entry.path)} />
               <span
@@ -323,6 +340,42 @@ export function FileExplorer() {
  * bundled faces do not carry these, and a fallback glyph's advance is the platform's to
  * change.
  */
+/**
+ * The disclosure chevron: pointing right when the directory is closed, down when it is
+ * open.
+ *
+ * Inline SVG rather than ▸ and ▾, which is the same argument `.tree-mark` in `base.css`
+ * already makes about the file-type mark one column to the right, and it applied here
+ * the whole time. Neither bundled face carries these two characters, so both fell
+ * through to the system face and measured 5.05px inside a reserved 10px column — half
+ * the box empty, at a weight and a shape the platform is free to change. Drawn instead
+ * it fills the column it was given, takes its stroke from the same 16-unit grid as the
+ * folder beside it, and cannot rewidth on somebody else's machine.
+ *
+ * A heavier stroke than `TreeMark`'s 1.25: this is a third of the area at the same
+ * scale, and at 1.25 it reads as a hairline rather than as a control you can press.
+ */
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <svg
+      className="tree-chevron"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      // Decorative, for the reason `TreeMark` gives: `role="treeitem"` and
+      // `aria-expanded` on the row above already say whether it opens and whether it is
+      // open, and a second announcement per row is noise in a tree being walked.
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d={open ? "M4 6.5 8 10.5 12 6.5" : "M6.5 4 10.5 8 6.5 12"} />
+    </svg>
+  );
+}
+
 function TreeMark({ isDir, open }: { isDir: boolean; open: boolean }) {
   // 13px box, 1.25px strokes, drawn on a 16-unit grid and scaled — the same weight as
   // the hairlines around it, so the marks sit in the panel rather than on top of it.
@@ -360,6 +413,20 @@ function TreeMark({ isDir, open }: { isDir: boolean; open: boolean }) {
  * as "Binary files differ" and every grep-shaped scan skips it without saying so.
  */
 const ROOT = "\u0000root";
+
+/**
+ * What to call the directory the tree is listing.
+ *
+ * A basename everywhere except the home directory, which basenames to the account name —
+ * "quintinbotes" reads as a folder somebody made rather than as the place `cd` with no
+ * argument goes. `~` is what the prompt two inches to the left calls it, and the full
+ * path is in the header's `title` either way.
+ */
+function displayRoot(root: string | null, home: string | null): string {
+  if (!root) return "No directory";
+  if (home && root === home) return "~";
+  return basename(root);
+}
 
 function basename(path: string): string {
   const parts = path.split("/").filter(Boolean);

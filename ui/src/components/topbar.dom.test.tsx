@@ -218,27 +218,71 @@ describe("the top command bar", () => {
     expect(useWorkspace.getState().paletteOpen).toBe(true);
   });
 
-  it("carries the project, the branch and the dirty count in that one button", async () => {
+/**
+ * Put the focused pane inside a directory, which the branch control now depends on.
+ *
+ * The bar draws git state only while the pane is somewhere the project's status
+ * describes, so a test that says nothing about where the pane is is a test about the
+ * absent case whether it meant to be or not.
+ */
+function panePointedAt(cwd: string): void {
+  const state = useWorkspace.getState();
+  const tab = state.tabs.find((x) => x.id === state.activeTabId);
+  const paneId = tab?.activePaneId;
+  if (!paneId) return;
+  useWorkspace.setState({
+    panes: { ...state.panes, [paneId]: { ...state.panes[paneId]!, cwd } },
+  });
+}
+
+  it("says the branch and the dirty count without naming the project at all", async () => {
     const { findByTestId } = await mountApp();
-    act(() =>
+    act(() => {
       useWorkspace.setState({
         environment: environment("/Users/dev/Projects/tervin"),
         gitStatus: repo("v1", 3),
-      }),
-    );
+      });
+      panePointedAt("/Users/dev/Projects/tervin");
+    });
 
+    // The mark alone. The project's name was here, was asked to be only the logo twice —
+    // the second time because the tag held a project the pane had left — and is gone. A
+    // name that is right most of the time is not what the widest control in the bar is
+    // for, and the path is still one hover away.
     const identity = await findByTestId("identity");
-    // The three targets this replaced said these three things separately.
-    // The project's name, not its path: the tag caps at 170px and a shortened path
-    // truncated again there, eliding the one part that says which checkout this is.
-    // The whole path is still in the title, asserted below.
-    expect(identity.textContent).toContain("tervin");
-    expect(identity.textContent).not.toContain("Projects/");
-    expect(identity.textContent).toContain("v1");
-    expect(identity.textContent).toContain("3");
-    // The full root is not shown — it is 60 characters of path in a 44px bar — so the
-    // button has to be able to say it when asked.
+    expect(identity.textContent).not.toContain("tervin");
     expect(identity.title).toContain("/Users/dev/Projects/tervin");
+
+    // Git state is its own target, because the mark opens the palette and this opens
+    // Review — different questions, so they cannot share a press.
+    const branch = await findByTestId("identity-branch");
+    expect(branch.textContent).toContain("v1");
+    expect(branch.textContent).toContain("3");
+  });
+
+  it("draws no branch at all when the focused pane has left the repository", async () => {
+    // `git_status` is confined to the project, so the status on hand describes a
+    // repository the pane may have walked out of — `cd ~` and the bar went on naming a
+    // branch over a shell in a directory git has never heard of. With the project's name
+    // no longer beside it there is nothing left to say whose branch it is, which makes a
+    // wrong one worse than none. Saying nothing is the answer rather than reaching
+    // outside the project to find out.
+    const { findByTestId, queryByTestId } = await mountApp();
+    act(() => {
+      useWorkspace.setState({
+        environment: environment("/Users/dev/Projects/tervin"),
+        gitStatus: repo("v1", 3),
+      });
+      panePointedAt("/Users/dev/Projects/tervin");
+    });
+    expect(await findByTestId("identity-branch")).toBeTruthy();
+
+    act(() => panePointedAt("/Users/dev"));
+
+    expect(
+      queryByTestId("identity-branch"),
+      "the bar named a branch over a pane outside the repository it describes",
+    ).toBeNull();
   });
 
   it("still reaches opening a different project, which was that button's old job", async () => {
