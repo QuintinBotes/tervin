@@ -175,8 +175,8 @@ Settings → Agents. Nothing is applied until *Apply and continue* is pressed, u
 row is enough to decline it, and the key-name rule above holds identically here — a
 discovered alias carrying `ANTHROPIC_API_KEY=sk-…` produces a profile naming the variable
 and not the value. `cargo test -p tervin-app --test onboarding_apply` drives all of that
-against throwaway home directories, including a real interactive zsh for the alias case;
-`docs/MANUAL-TEST.md` §0b is the same pass over a machine that really has two accounts.
+against throwaway home directories, including a real interactive zsh for the alias case.
+The same pass over a machine that really has two accounts has not been run.
 
 ## Finding the agent at all
 

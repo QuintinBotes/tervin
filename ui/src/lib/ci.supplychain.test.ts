@@ -48,7 +48,7 @@ const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
 const WORKFLOWS = join(REPO, ".github", "workflows");
 const CI = join(WORKFLOWS, "ci.yml");
 const DENY = join(REPO, "deny.toml");
-const TESTING = join(REPO, "docs", "TESTING.md");
+const ADVISORIES = join(REPO, "SECURITY.md");
 
 interface Use {
   /** Repository-relative path, so a failure can be opened without translating it. */
@@ -362,24 +362,24 @@ describe("the supply-chain lane", () => {
 
     expect(
       why,
-      "The `pnpm audit --prod` step in ci.yml does not point at docs/TESTING.md, which is " +
+      "The `pnpm audit --prod` step in ci.yml does not point at SECURITY.md, which is " +
         "where the advisories it excludes are named. Narrowing the subject is honest only " +
         "while the excluded part is written down somewhere a reader can find it.",
-    ).toContain("docs/TESTING.md");
+    ).toContain("SECURITY.md");
 
     // And that the document it points at actually names them, by advisory id. The number
     // of ids is deliberately not asserted: the dev tree's advisory set moves without any
     // commit here, and a floor on it would fail for an advisory being *fixed* as readily
     // as for one being dropped from the page.
-    const testing = readFileSync(TESTING, "utf8");
+    const advisories = readFileSync(ADVISORIES, "utf8");
     expect(
-      testing,
-      "docs/TESTING.md does not mention `pnpm audit --prod`, so the lane narrows its " +
+      advisories,
+      "SECURITY.md does not mention `pnpm audit --prod`, so the lane narrows its " +
         "subject and no page explains that it does.",
     ).toContain("pnpm audit --prod");
     expect(
-      testing.match(/GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}/g) ?? [],
-      "docs/TESTING.md names no advisory id. The excluded advisories have to be listed as " +
+      advisories.match(/GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}/g) ?? [],
+      "SECURITY.md names no advisory id. The excluded advisories have to be listed as " +
         "the specific things they are, not summarised as a count.",
     ).not.toEqual([]);
   });

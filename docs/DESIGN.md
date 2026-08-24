@@ -17,27 +17,13 @@ on the chrome; only tokens do** — `ui/src/app.chromeswitch.dom.test.tsx` prove
 switch writes custom properties on the root and touches no class and no inline
 style, and the surface tests mount their markup under each chrome and compare it.
 
-**The mockup in [`docs/reference/`](./reference/) is superseded, and it is kept as
-evidence rather than as a source of truth.** `tervin-workspace-v2.dc.html` is where
-the five-zone layout came from and is still worth reading for that. It is not a
-colour or a type reference: its root is
-`background:#141514; color:#E5E8E5; font-family:Geist,…`, its terminal region declares
-no fill of its own and inherits that page colour, and the boxes it does paint — a
-quoted command, the font preview — are painted the same `#141514`. That is the well
-equal to the panel, which is the one relationship Paper Chrome overturns, and it loads
-Geist and JetBrains Mono from Google Fonts, neither of which the app bundles. Its
-`line` is
-`#323634`, which is where the border hexes this document published until spec 20.15
-came from. Read it for where things are, never for what colour they are.
-
-**The v3 build is not in this repository, and nothing here is it under another
-name.** `Tervin Workspace v3.dc.html` is the reference build
-[`docs/v1/specs/20-design-pass.md`](./v1/specs/20-design-pass.md) names, and spec
-20.15 was written to land it in `docs/reference/` and repoint this paragraph at it.
-It could not be: the file is not in the tree. So the pointer stays on v2 with the
-warning above it, `docs/MANUAL-TEST.md` §10g records the one exit criterion that
-needs a rendered pixel to check, and where a value below cites the brief rather than
-the build, that is why.
+**No mockup ships with this repository, and this document is the reference.** A
+superseded v2 build used to sit under a reference directory — it was where the five-zone
+layout came from, and it was a standing trap for anyone who read it for colour: it
+painted the well the same `#141514` as the panel, which is the one relationship Paper
+Chrome overturns, and it loaded two typefaces the app does not bundle. It is gone, and
+so is the pointer that sent readers to it. Where a value below cites the design brief
+rather than a rendered build, that is why.
 
 That absence is what makes the arrangement below the right one anyway. This document
 is checked against the code rather than against a build somebody would have to trust.
@@ -194,7 +180,7 @@ inside an opaque window looks like opacity in a screenshot while showing Tervin'
 own background rather than the desktop, which is a capability claimed instead of
 held. Settings states this where the slider would be. Inactive-pane dimming is
 different and is built — it is a statement about Tervin's own panes and asks the
-window server for nothing. Reasoning in `COMPETITIVE-SPEC.md` §3.6.
+window server for nothing.
 
 ## Terminal palettes, including the ones Tervin did not write
 
@@ -262,7 +248,7 @@ They are **reported, not corrected**, which is this document's own rule about co
 applied to the chrome as well as to a theme — and because the values are Paper Chrome's
 own, so re-picking them is the design authority's call rather than a measurement's. The
 narrowest pair that *passes* is the 10.5px section label on `panel2` under Paper, at
-4.58:1. `docs/MANUAL-TEST.md` §10p is where the three are looked at by eye.
+4.58:1. The three have not been looked at by eye.
 
 ## Type
 
@@ -785,8 +771,7 @@ reads `waiting` or `running` rather than wearing an icon.
 
 ## Fonts in the desktop app
 
-The one mockup in [`docs/reference/`](./reference/) loads Geist and JetBrains Mono
-from Google Fonts. The shipped app bundles neither of those. It bundles **IBM
+The shipped app bundles **IBM
 Plex Sans** for the interface and **IBM Plex Mono** for event tags and section
 labels, as
 `woff2` taken from `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono`:

@@ -359,8 +359,8 @@ of "exited", "exit status" or "finished".
   instead, because `AppState::panes` is keyed on the pane id alone and the second attach
   replaces the first's builder and channel. That rule has to be decided before a second
   window is drawn, which is why the fan-out being finished is not the same as stage 3
-  being close. `COMPETITIVE-SPEC.md` §3.8 records the decision not to build it and what
-  it would take.
+  being close. The decision not to build it stands, and an ownership rule on the socket
+  is what it would take.
 
 ## Blocks
 
@@ -400,8 +400,7 @@ against — and `start_command` restarts the line count, so a hit is numbered fr
 of the command it happened in. Both fall out of being on this side of the boundary.
 
 **A trigger's highlight is anchored to a Block, and there is deliberately no decoration
-in the live pane.** COMPETITIVE-SPEC.md §3.6 makes the argument in full for hand-written
-notes and it holds unchanged here: a pane's scrollback lives inside xterm, is re-wrapped
+in the live pane.** The argument is the one hand-written notes were refused on: a pane's scrollback lives inside xterm, is re-wrapped
 on every resize, and is keyed by a pane id minted per process, so a row index against it
 points at different text after the next restore and says nothing about having moved.
 There is a second reason particular to triggers. A match is reported as an event, and an
@@ -850,11 +849,11 @@ What has been driven end to end is a real nested `zsh` — offered the line, tak
 and forming Blocks again with the exact command text, in
 `tervin-app/tests/blocks_end_to_end.rs` — and real installs typed at real zsh, fish and
 nushell prompts in `shell-integration/tests/remote_install.rs`. **No test opens an SSH
-connection or starts a container**; `docs/TESTING.md` says what that leaves unobserved.
+connection or starts a container**, which leaves a genuinely foreign host unobserved.
 
 ### Completion is the user's own shell answering, and three shells need three drivers
 
-`COMPETITIVE-SPEC.md` §3.2 weighed the alternatives and rejected both: a shipped corpus
+Two alternatives were weighed and both rejected: a shipped corpus
 of completion specs goes stale and knows nothing about internal tools, and running
 `--help` executes an arbitrary program out of `PATH` in order to find out what its flags
 are — fish parses man pages specifically to avoid that. zsh's compsys already knows every
@@ -1080,8 +1079,8 @@ is typed.
 So the claim the route earns is that the line judged is the line run and that the deny,
 denied-at-the-sheet, edited-command and word-we-do-not-know paths each send nothing. All
 four are exercised in `palette.zellij.dom.test.tsx`, together with an approval that
-arrives from the macOS banner rather than from the sheet, and `docs/MANUAL-TEST.md` §1m
-carries the half that needs a person and a real session.
+arrives from the macOS banner rather than from the sheet. The half that needs a person
+and a real session has not been driven.
 
 A zellij pane is the one consent case in the interface where a picker's own safeguard —
 the line landing at your prompt, where you can read it — is unavailable, because there is
@@ -1147,9 +1146,9 @@ stopped working is exactly the thing a user would otherwise notice only by its a
 ## The project's `.tervin/` is somebody else's text
 
 The three files above are ones the user wrote on their own machine. `.tervin/` is not.
-It is committed to the repository — that is the entire point of it, since
-`COMPETITIVE-SPEC.md` §4.4 refuses Warp Drive's synced half and offers git as the
-answer instead — so it arrives with `git clone`, from whoever wrote it, and every file
+It is committed to the repository — that is the entire point of it, because the synced
+half of a hosted equivalent is refused and git is the answer offered instead — so it
+arrives with `git clone`, from whoever wrote it, and every file
 in it is a command line. The boundary is therefore drawn around the directory rather
 than around any one surface that reads it.
 

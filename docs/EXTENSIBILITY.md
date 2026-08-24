@@ -13,14 +13,14 @@ The review priced this gap as "every capability must be first-party forever; tri
 data, not extensibility." The first half needs a more precise sentence, because behaviour
 already arrives from outside the binary along four routes:
 
-- **Triggers** (COMPETITIVE-SPEC.md §3.5): a regex over every line a pane produces, whose
+- **Triggers**: a regex over every line a pane produces, whose
   actions are rows of data — notify, capture to the Block, run a command, start a Thread;
   a fifth value, `highlight`, is accepted, performed nowhere, and says so where it is
   shown. The `run` action reaches Tervin Rules as an unattended actor whose denial
   actually denies, a Thread starts only with its own per-trigger opt-in, and a set
   committed as `.tervin/triggers.toml` matches on open but its acting halves stay off
   until the directory's bytes are consented to.
-- **`.tervin/`** (COMPETITIVE-SPEC.md §4.4): workflows, notebooks, saved commands and
+- **`.tervin/`**: workflows, notebooks, saved commands and
   layouts that arrive with `git clone` from whoever wrote them. Consent is recorded over
   a SHA-256 of the bytes that were shown, every workflow step runs through the gate on
   the route where a denial genuinely denies, and the crate that parses the directory
@@ -29,7 +29,7 @@ already arrives from outside the binary along four routes:
 - **Agents**: any ACP agent over a real pipe, Claude Code, Codex, local models. A new
   agent is not a plugin — it is a process on the far side of a protocol, which is exactly
   why the gate can stand between them. The instruction files and MCP config the ecosystem
-  already writes are read where they are (COMPETITIVE-SPEC.md §4.2), not through a
+  already writes are read where they are, not through a
   Tervin-shaped registry.
 - **Outside code** — the two surfaces this decision waited for. `tervin ctl` is four
   verbs over a local socket, off by default, and off means there is no socket. A fill
@@ -104,8 +104,8 @@ is which is the point of this page:
 
 - **In-process plugins are refused, permanently.** This is not pre-1.0 caution: the gate
   and the honesty rule structurally cannot survive arbitrary code inside the process or
-  pixels Tervin did not draw, and no date changes that. The refusal is now an entry in
-  COMPETITIVE-SPEC.md §5, re-affirmable like the others — finding it attractive again
+  pixels Tervin did not draw, and no date changes that. The refusal is now an entry on
+  this page, re-affirmable like every other refusal — finding it attractive again
   means arguing with this page, not rediscovering the idea.
 - **A sandboxed, out-of-process API is no-for-now, not never.** The bar for revisiting,
   written down so a future argument starts here instead of from scratch: a post-1.0

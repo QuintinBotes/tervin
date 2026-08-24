@@ -77,7 +77,7 @@ jobs:
         #
         # `--no-fail-fast` is not a nicety here. Without it `cargo test` stops at the
         # first binary that fails and never runs the rest, so the run reports a smaller
-        # suite rather than an interrupted one — docs/TESTING.md records the case, where
+        # suite rather than an interrupted one — SECURITY.md records the case, where
         # one red binary left four unexecuted and reported 729 tests where the truth was
         # 746. That is indistinguishable from the failure the step below exists to catch,
         # so the flag has to be on for the count underneath it to mean anything.
@@ -142,7 +142,7 @@ jobs:
         # `cargo audit` fails on a vulnerability and warns on the rest. Read on 2026-08-20
         # it exits 0 with seventeen warnings — sixteen unmaintained crates and one
         # unsoundness, all of them in the GTK3 stack Tauri carries for Linux or under
-        # `tauri-utils` — named in docs/TESTING.md so the silence here is readable rather
+        # `tauri-utils` — named in SECURITY.md so the silence here is readable rather
         # than assumed. The date is on that sentence because the database moves under it:
         # a warning count with no date reads as a promise instead of an observation.
         run: cargo audit
@@ -218,7 +218,7 @@ jobs:
         # So this narrows what is audited and says which packages were left out.
         # `--audit-level=critical` over the whole tree would also go green, and would be
         # the dishonest version of the same line: green by lowering the bar rather than
-        # by naming the subject. The five are written down in docs/TESTING.md, and
+        # by naming the subject. The five are written down in SECURITY.md, and
         # `ui/src/lib/ci.supplychain.test.ts` fails if a threshold flag appears here.
         run: pnpm audit --prod
 
@@ -241,8 +241,8 @@ jobs:
     # So read the first run rather than assuming either answer:
     #
     #   - It goes green having executed scenarios: the lane works in CI. Say so in
-    #     docs/TESTING.md, which today records it as local-only and unproven here.
-    #   - The window never opens: delete this job, and say *that* in docs/TESTING.md.
+    #     SECURITY.md, which today records it as local-only and unproven here.
+    #   - The window never opens: delete this job, and say *that* in SECURITY.md.
     #     Do not reach for `continue-on-error` — a green job that opened no window is
     #     the one outcome worse than having no job, because it is believed.
     #
@@ -262,7 +262,7 @@ jobs:
     # `refuseUnlessComparable`). That is the designed answer and it is why there is no
     # second job and no matrix here: the alternative is a lane that reports "everything
     # changed" about a display, which is the kind of red people learn to skip. Read a
-    # refusal as "these pictures are not comparable here", and see docs/TESTING.md for
+    # refusal as "these pictures are not comparable here", and see SECURITY.md for
     # what could then be claimed and what could not.
     runs-on: macos-14
     # Generous enough for a cold Tauri build of the whole workspace, short enough that a

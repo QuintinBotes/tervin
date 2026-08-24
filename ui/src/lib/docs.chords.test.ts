@@ -100,54 +100,6 @@ const NOT_TERVINS: Record<string, Record<string, string>> = {
       "carry ⌥, which is the same reason `keymap.ts` gives for leaving it to the shell.",
     "⌘→": "readline's line-end, the other half of that sentence.",
   },
-  "docs/COMPETITIVE-SPEC.md": {
-    "⇧↑":
-      "Ghostty's default for `adjust_selection`, quoted in §3 as the non-modal half " +
-      "Tervin refuses and as what binding it unprefixed costs.",
-    "⌘→":
-      "Ghostty's own default for `text:\\x05`, quoted as the evidence that `text:` is " +
-      "a shipped idiom rather than a curiosity.",
-    "⌘Y":
-      "the first chord of `⌘Y ⌘P`, an illustration of what a two-chord sequence looks " +
-      "like. Neither is bound, which is what makes the pair safe to illustrate with.",
-    "⌘P": "the second chord of that same illustration.",
-    "⌘V":
-      "the platform's paste. `keymap.ts` records ⌘C and ⌘V as deliberately absent from " +
-      "the table: both belong to the webview.",
-    "⌘Q":
-      "macOS quits the application. The paragraph is about what the persistence lane " +
-      "does *not* drive, which is the menu's own quit.",
-  },
-  "docs/MANUAL-TEST.md": {
-    "⇧⌘K":
-      "the chord the reader records over Command palette. It is bound to nothing by " +
-      "default and has to be: a box proving an override takes effect cannot be " +
-      "recorded onto a chord that already worked.",
-    "⌃C": "the shell's interrupt, sent to the program in the pane rather than read here.",
-    "⌘H": "macOS hides the application.",
-    "⌘M": "macOS minimises the window.",
-    "⌘Q": "macOS quits the application.",
-    "⌘Space": "Spotlight's, as an example of a chord another application already holds.",
-    "⌥⌘Space":
-      "the global hotkey the reader chooses in Settings. A user's chord, and the field " +
-      "says **Not set** until they pick one.",
-    "⌘V": "the platform's paste, as above.",
-  },
-  "docs/TESTING.md": {
-    "⌘Q":
-      "macOS quits the application. The note is about the flush-on-close path a " +
-      "`SIGTERM` does not take.",
-  },
-  "docs/v1/specs/19-onboarding-disclosure.md": {
-    "⌘P":
-      "quoted, not written. The section is headed *Per source, the mockup's actual " +
-      "copy* and transcribes what the v3 onboarding mockup said about importing VS " +
-      "Code's settings; correcting a transcription makes it a worse record of the " +
-      "thing it transcribes.",
-    "⌘⇧P":
-      "the other half of that quotation, and the reason this table is keyed by the " +
-      "spelling as written rather than by the chord it resolves to.",
-  },
 };
 
 /**
@@ -276,22 +228,24 @@ describe("the chords the documentation prints", () => {
     // a scan that read nothing, which is the failure mode a coverage floor exists for.
     // The floors are well under what the tree holds, so they bound a broken scan rather
     // than pinning how many chords the documentation is allowed to print.
+    // The floors moved with the tree, not with an opinion: the specifications, the
+    // research and the two long checklists are no longer in the repository, and most of
+    // the chords the documentation printed were in them. What a floor still has to do is
+    // fail on a scan that read nothing.
     const files = documents();
-    expect(files.length).toBeGreaterThanOrEqual(40);
-    expect(scanned.rows.length).toBeGreaterThanOrEqual(150);
+    expect(files.length).toBeGreaterThanOrEqual(10);
+    expect(scanned.rows.length).toBeGreaterThanOrEqual(40);
 
-    // One per shape the walk has to reach: the repository root, `docs/` itself, and a
-    // directory two levels down — the last being where two specifications wrote Tervin's
-    // own chords backwards and where nothing was looking.
+    // One per shape the walk has to reach: the repository root and `docs/` itself. The
+    // third — a directory two levels down, where two specifications wrote Tervin's own
+    // chords backwards and where nothing was looking — has no example left to name.
     expect(files).toContain("README.md");
     expect(files).toContain("docs/DESIGN.md");
-    expect(files).toContain("docs/v1/specs/08-input-parity.md");
-    expect(files).not.toContain("docs/v1/research/docs-drift.md");
 
     // And the documents with the most chords in them are actually being read, which a
     // file list alone does not prove: `documents()` could return them while the scan
     // returned nothing for each.
-    for (const file of ["README.md", "docs/DESIGN.md", "docs/MANUAL-TEST.md"]) {
+    for (const file of ["README.md", "docs/DESIGN.md"]) {
       expect(
         scanned.rows.filter((row) => row.file === file).length,
         `the scan found no chords at all in ${file}`,

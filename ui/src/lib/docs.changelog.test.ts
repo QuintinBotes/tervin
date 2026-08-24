@@ -64,9 +64,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SPEC_EVIDENCE, type SpecProof } from "./spec-evidence";
 
 const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
 const CHANGELOG = readFileSync(join(REPO, "CHANGELOG.md"), "utf8");
@@ -83,77 +82,6 @@ function unreleased(): string {
 }
 
 const UNRELEASED = unreleased();
-
-/**
- * How `## Unreleased` accounts for each specification in `docs/v1/specs/`.
- *
- * A `RegExp` is a heading the section has to carry; a string is why it carries none.
- * The keys are asserted against the directory, so a specification that lands with no
- * entry fails here rather than being noticed by whoever next reads the file end to end.
- *
- * Deliberately matched against headings only. What a heading covers is a judgement — one
- * entry legitimately describes two specs' worth of work, and one spec legitimately lands
- * as three entries — and a check that tried to hold the bullets underneath would be
- * pinning prose that is still being written.
- */
-const SPECS_IN_THE_CHANGELOG: Record<string, RegExp | string> = {
-  "00-hardening-audit.md": /### The webview asks the OS for less/,
-  "01-terminal-hygiene.md": /### Tabs have a bell, a close, a title and an order/,
-  "02-keybindings.md": /### Every keybinding is editable/,
-  "03-completion.md": /### Completion comes from your own shell/,
-  "04-blocks-remote.md": /### Blocks over SSH and inside nested shells/,
-  "05-profiles-appearance.md": /### Themes you can edit, profiles you can save/,
-  "06-workflows.md": /### A project's own `\.tervin\/`/,
-  "07-triggers.md": /### Triggers watch a pane's output/,
-  "08-input-parity.md": /### Scrollback you can move a cursor over/,
-  "09-daemon.md": /### Panes that outlive the window/,
-  "10-linux.md": /### macOS is the platform, and Linux is deferred/,
-  "11-agent-ux.md": /### An agent that is busy says so/,
-  "12-docs-truth.md":
-    "a pass for claims that are false, which corrects entries rather than adding one. " +
-    "An entry announcing that the documentation is now accurate would be the only " +
-    "kind of entry this project cannot check.",
-  "13-security-sweep.md":
-    "a re-audit of code that already shipped. What it changed is filed under the entry " +
-    "for the thing it changed; a sweep that found nothing has nothing to announce.",
-  "14-terminal-baseline.md": /### A pane can move without ending its shell/,
-  "15-ia-rail-inspector.md": /### The workspace has five zones/,
-  "16-tasks-and-deck.md": /### Threads run in parallel, each in its own worktree/,
-  "17-universal-search.md": /### One search across Blocks, prompts, files, commits/,
-  "18-macos-integration.md": /### macOS integration/,
-  "19-onboarding-disclosure.md": /### Onboarding, and how much Tervin explains/,
-  "20-design-pass.md": /### Paper Chrome/,
-  "21-new-surfaces.md": /### Debug and Tasks/,
-  "22-token-baseline.md":
-    "a repair of the design tokens Paper Chrome is drawn from, filed under Paper Chrome " +
-    "because that is the change a reader saw.",
-  "23-e2e-verification.md": /### The assembled application is tested now/,
-  "24-docs-describe-what-exists.md":
-    "the pass that wrote this section. A specification whose output is the changelog " +
-    "cannot also be an entry in it.",
-  "25-install-routes.md": /### `npx tervin` is not published/,
-  "27-local-runtimes.md": /### A model endpoint survives a relaunch/,
-  "28-thread-truth.md": /### The Thread panel shows what the stream actually carries/,
-  // These four are why the rule below this table exists. All four sat here as prose
-  // saying they were written down and not built — "a file explorer nobody can open",
-  // "announces nothing until code lands" — for the whole time their code was in the
-  // tree, and no assertion could ever have said so.
-  "29-explorer-and-notifications.md": /### A file explorer column, opened by a chord/,
-  "30-reach.md": /### Tervin can check whether a newer version exists/,
-  "31-power-terminal.md": /### tmux control mode, a program's own progress number/,
-  "32-automation.md": /### Tervin can be driven from outside itself/,
-  "35-zellij.md": /### zellij sessions take four actions/,
-  "36-project-root.md": /### The project root follows the focused pane, and every surface reads the one answer/,
-  "37-agent-surface-truth.md": /### A control is offered only where it can act, and a refusal looks like one/,
-  "38-feels-native.md": /### Resizing that tracks the pointer, and a file tree that reads like one/,
-  "39-say-what-it-does.md": /### Surfaces that say what they are, to a reader who did not write the code/,
-  "33-docs-sweep.md":
-    "a documentation pass over the gap programme; corrects entries rather than adding " +
-    "one, same rule as 12-docs-truth.",
-  "34-security-review.md":
-    "a re-audit, same rule as 13-security-sweep: what it changes is filed under the " +
-    "entry for the thing it changed.",
-};
 
 /**
  * Every capability an adapter reports as `Unsupported`, per runtime.
@@ -220,19 +148,6 @@ const RUNTIMES: [string, string, RegExp][] = [
   ["ACP", "crates/agent-runtime/src/acp/mod.rs", /\bACP\b/],
   ["a local model", "crates/agent-runtime/src/local/mod.rs", /local model/i],
 ];
-
-/**
- * Whether the file that proves a specification landed is here, and still proves it.
- *
- * `holds` is what separates a file that arrived with the work from one that was already
- * there under a different name — `tmux_control.rs` would still exist with control mode
- * ripped out of it, and existence alone would go on answering yes.
- */
-function inTheTree(evidence: SpecProof): boolean {
-  const path = join(REPO, evidence.proof);
-  if (!existsSync(path)) return false;
-  return evidence.holds ? evidence.holds.test(readFileSync(path, "utf8")) : true;
-}
 
 /** Every `- ` bullet in the file, flattened, since a claim wraps across lines. */
 const BULLETS = CHANGELOG.split(/\n(?=[-*] )/).map((b) => b.replace(/\s+/g, " "));
@@ -335,104 +250,13 @@ describe("the changelog files work under the release that shipped it", () => {
     ).toEqual([]);
   });
 
-  it("every_specification_that_landed_has_an_entry_or_a_reason_it_has_none", () => {
-    const specs = readdirSync(join(REPO, "docs", "v1", "specs"))
-      .filter((name) => name.endsWith(".md"))
-      .sort();
-    expect(specs.length, "docs/v1/specs holds no specifications").toBeGreaterThan(20);
-
-    expect(
-      Object.keys(SPECS_IN_THE_CHANGELOG).sort(),
-      `docs/v1/specs gained or lost a specification. Name the heading Unreleased owes ` +
-        `it, or write down why it owes none — a documentation pass and a security sweep ` +
-        `genuinely do not have an entry, and saying so is a different thing from an ` +
-        `entry nobody wrote.`,
-    ).toEqual(specs);
-
-    const unwritten = Object.entries(SPECS_IN_THE_CHANGELOG)
-      .filter(([, entry]) => entry instanceof RegExp && !entry.test(UNRELEASED))
-      .map(([spec]) => spec);
-
-    expect(
-      unwritten,
-      `A specification landed and Unreleased has no heading for it. Unreleased is what a ` +
-        `reader takes as the list of what they do not have yet, so work missing from it ` +
-        `is work they will not know arrived.`,
-    ).toEqual([]);
-  });
-
-  it("no_spec_stays_recorded_as_unbuilt_once_the_file_that_proves_it_is_in_the_tree", () => {
-    // The recurrence this closes: a prose answer in the table above is accepted
-    // unconditionally, so building the thing it says was not built changes nothing here.
-    // 29, 30, 31 and 32 each shipped against a placeholder still describing them as
-    // planned, and the guard was green for all four.
-    const recordedAsUnbuilt = Object.entries(SPECS_IN_THE_CHANGELOG).filter(
-      ([, entry]) => typeof entry === "string",
-    );
-
-    const unanswered = recordedAsUnbuilt
-      .filter(([spec]) => !(spec in SPEC_EVIDENCE))
-      .map(([spec]) => spec);
-
-    expect(
-      unanswered,
-      `A specification is recorded above as owing Unreleased no entry, and ` +
-        `ui/src/lib/spec-evidence.ts does not say what in the tree would contradict that. ` +
-        `Name the file whose presence means the code landed — the anchor may be a ` +
-        `prediction, and a prediction is the point, because it is what reddens this on the ` +
-        `commit that builds it — or write down why no file can settle it, which is the ` +
-        `honest answer for a documentation pass and a security re-audit.`,
-    ).toEqual([]);
-
-    const contradicted = recordedAsUnbuilt
-      .map(([spec]) => [spec, SPEC_EVIDENCE[spec]!] as const)
-      .filter((pair): pair is readonly [string, SpecProof] => typeof pair[1] !== "string")
-      .filter(([, evidence]) => inTheTree(evidence))
-      .map(([spec, evidence]) => `${spec} — ${evidence.proof} is here: ${evidence.built}`);
-
-    expect(
-      contradicted,
-      `A specification is recorded above as needing no entry, and the file that proves it ` +
-        `landed is in the tree:\n\n  ${contradicted.join("\n  ")}\n\n` +
-        `Unreleased is read as the list of what the next build holds. Write the entry for ` +
-        `what arrived, grouped by what a reader would look for, and replace the sentence ` +
-        `above with the heading it has to carry.`,
-    ).toEqual([]);
-  });
-
-  it("the_anchors_behind_that_rule_are_all_still_in_the_tree", () => {
-    // Without this the rule turns itself off in silence: a renamed proof reads as a
-    // specification that never landed, which is exactly the answer a stale placeholder
-    // wants. Held only for the specifications this file already records as built — for one
-    // still recorded as unbuilt the anchor is a prediction, and an absent file is the state
-    // the rule exists to watch rather than a defect. That case is unguarded and says so:
-    // a prediction renamed before its code lands stays quiet, and nothing here can see it.
-    for (const [spec, evidence] of Object.entries(SPEC_EVIDENCE)) {
-      expect(
-        existsSync(join(REPO, "docs", "v1", "specs", spec)),
-        `spec-evidence.ts keys on ${spec}, which is not in docs/v1/specs — an anchor for a ` +
-          `specification nobody can open holds nothing.`,
-      ).toBe(true);
-
-      if (typeof evidence === "string") continue;
-      if (!(SPECS_IN_THE_CHANGELOG[spec] instanceof RegExp)) continue;
-
-      expect(
-        existsSync(join(REPO, evidence.proof)),
-        `${evidence.proof} is gone, and it is what says ${spec} landed: ${evidence.built}. ` +
-          `Either the work was removed — in which case the entry above goes too — or the ` +
-          `file moved and the anchor has to follow it.`,
-      ).toBe(true);
-
-      if (evidence.holds) {
-        expect(
-          source(evidence.proof),
-          `${evidence.proof} no longer matches ${evidence.holds.source}, so it has stopped ` +
-            `being evidence that ${spec} landed: ${evidence.built}.`,
-        ).toMatch(evidence.holds);
-      }
-    }
-  });
+  // Three rules stood here, all keyed on `docs/v1/specs/`: every specification had to have
+  // an entry under Unreleased or a written reason it had none, a specification recorded as
+  // unbuilt had to stop being recorded that way once the file proving it appeared, and the
+  // anchors behind both had to still be in the tree. That directory is no longer in the
+  // repository, so all three have no subject — not a weaker one, none. They are deleted
+  // rather than loosened, because a rule that reads an empty list is a rule that passes
+  // by finding nothing.
 
   it("no_entry_claims_a_capability_the_model_reports_as_unsupported", () => {
     // The levels are read rather than assumed: this test holds prose to the type, so it

@@ -129,6 +129,79 @@ instant reject.
 - If something is unverified, write it in the PR. That is always acceptable;
   discovering it later is not.
 
+## Releasing, and publishing to npm
+
+Both of these lived in documents that are no longer in the tree. They are kept here
+because two machine-checked guards read them, and because they are the two procedures
+whose cost of being got wrong is a package on a public registry that cannot be cleanly
+unpublished.
+
+**The order is forced rather than preferred.** `packaging/npm/package.json` downloads a
+release artefact rather than carrying one, so publishing before a release exists makes
+`npx tervin` work mechanically while handing the caller an older build. A route that
+works and delivers something months old is worse than the honest absence there is now,
+because an absence does not pretend.
+
+1. **Cut the release that carries the work.** `packaging/release.sh` builds, tests and
+   prints every checksum; tagging is what makes `.github/workflows/release.yml` upload
+   the assets and `SHA256SUMS.txt` beside them. The npm job in that workflow is
+   `needs: build` for this reason — a package pointing at assets that do not exist yet
+   is a broken `npx` for however long the gap lasts.
+2. **Point `packaging/npm/` at that release.** Both files, and seven readings between
+   them: `package.json`'s `version`, and in `manifest.json` the `version`, the tag inside
+   `baseUrl`, each architecture's `file`, and each architecture's `sha256`. The digest is
+   published beside the artefact, so read it rather than typing it:
+
+   ```sh
+   V=0.2.0   # the tag that was just released
+   curl -fsSL "https://github.com/QuintinBotes/tervin/releases/download/v${V}/SHA256SUMS.txt"
+   ```
+
+   Both architectures take the same universal tarball, so both `sha256` fields carry the
+   `Tervin-${V}-macos-universal.tar.gz` line from that file.
+3. **Rehearse.** One command, and the bare spelling *is* the rehearsal:
+
+   ```sh
+   packaging/publish-npm.sh
+   ```
+
+   It runs every check in order and sends nothing.
+4. **Publish.** The same command with the one flag that acts outward:
+
+   ```sh
+   packaging/publish-npm.sh --for-real
+   ```
+
+   It reruns the whole rehearsal first — the real publish is always behind a passing one
+   — and ends with `npm publish --access public`. `--dry-run --for-real` in either order
+   exits 2 and sends nothing, because a line recalled from history with a flag added
+   still reads as the rehearsal it was.
+
+Afterwards, add a GitHub Actions trusted publisher on npmjs.com for repository
+`QuintinBotes/tervin` and workflow `release.yml`, then `gh secret delete NPM_TOKEN`. The
+order is forced: npm will not accept a trusted publisher for a package that does not
+exist, so the first publish is a hand one and every publish after it comes from the
+workflow.
+
+### The digests, recorded against the artefact each was taken over
+
+Three 64-character strings that differ nowhere a reader's eye stops, and the way a wrong
+one gets shipped is by pasting the neighbouring line's. So they are recorded by artefact
+name, and `ui/src/design/docs-consistency.test.ts` holds `packaging/npm/manifest.json` to
+the row for the file it says it downloads. A rule asking only whether a digest appears
+*somewhere* would accept the DMG's in the npm manifest, and every other guard on that
+path sees 64 lowercase hex characters and agrees.
+
+**A number nobody wrote down observing is configuration.** When you prepare a release,
+download the asset, run `shasum -a 256` over it, and put the artefact's name and what
+came back into this table in the same edit that puts the digest in the manifest.
+
+| Artefact, as the file is named where it is downloaded | sha256 recorded 2026-08-18 | Pinned in |
+| --- | --- | --- |
+| `v0.1.0.tar.gz` | `837efbe8137138fb8f9f5807a13965cf676c94e7803cca3ad3867afbf923c650` | `Formula/tervin.rb` |
+| `Tervin_0.1.0_universal.dmg` | `11e296e265fd14ad24591f99d32685cc39686182c439ef55bb9b63dad64c5ca8` | `Casks/tervin.rb` |
+| `Tervin-0.1.0-macos-universal.tar.gz` | `21a287103f9b1e0e836f2fe709321adf17392f67028a1b1687117f9749ffc107` | `packaging/install.sh`, `packaging/npm/manifest.json` |
+
 ## Reporting a bug
 
 Include the platform, the shell, and whether shell integration was active. For

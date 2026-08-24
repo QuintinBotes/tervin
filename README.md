@@ -29,8 +29,8 @@ you about what they are doing.
 > installs only from a `package-lock.json`, which no tagged tree carries — and the install
 > was watched failing exactly there. Until the pnpm repair on this branch reaches `main`,
 > the route a user can reach still fails on its own first line, for everybody. The cask has
-> still not been run as a route. `docs/MANUAL-TEST.md` §11 records per route what was
-> observed and what was not.
+> still not been run as a route. What each route delivered when somebody ran it is
+> recorded in the route table below.
 >
 > <!-- Deleted by the release that carries this work, not by a tidy-up.
 >      ui/src/design/docs-consistency.test.ts fails if it goes early or stays late. -->
@@ -405,8 +405,8 @@ when the fixture drops, then drives the exact `ssh` argument list Tervin builds 
 real PTY into a login zsh carrying the real hook — and watches two Blocks close over that
 connection with their real exit codes and the far side's own name on them. A machine
 without `sshd` skips rather than going red. What that does not reach is a genuinely foreign
-host — its own sshd build, its own login chain, real latency — or a container, and
-`docs/MANUAL-TEST.md` is where those two boxes still sit.
+host — its own sshd build, its own login chain, real latency — or a container. Neither has
+been driven, and that is stated rather than left to be discovered.
 
 ## `cd` knows where you have been
 
@@ -468,7 +468,7 @@ Watching a pane is not free, and the measured cost is the first trigger rather t
 fiftieth: plain build output that matches nothing runs at 655 MiB/s with none and
 218 MiB/s with fifty, and going from ten to fifty is 7% of that. Fifty patterns are one
 pass over the line rather than fifty, which is why the set can grow cheaply once it
-exists. [PERFORMANCE.md](docs/PERFORMANCE.md) has the corpora and what is still unmeasured.
+exists. The corpora and the benchmark commands are in `crates/*/benches`.
 
 **notify** puts one line in the rail. **capture** annotates the Block the match happened
 in, findable afterwards by the trigger's name. **run** dispatches its command through
@@ -847,8 +847,8 @@ What a checksum does not give you that a signature would is stated plainly in
 [SECURITY.md](SECURITY.md#why-unsigned-is-a-decision-not-a-gap), rather than left implied.
 
 **One route hands you the `tervin` command, and it is the Homebrew formula.** The
-documentation uses it bare — `tervin daemon start` above, and again in
-[docs/TESTING.md](docs/TESTING.md) — and `brew install --formula tervin` is the only route
+documentation uses it bare — `tervin daemon start` above — and `brew install --formula
+tervin` is the only route
 that installs a shim your shell can find. That shim runs the binary inside the bundle for
 `tervin daemon …`, `tervin man` and `tervin completions …`, and opens the app for
 everything else, because `open` returns as soon as macOS has started the process and would
@@ -975,12 +975,7 @@ TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime -- the_real_cli_honours_a_refus
   testing standard, which is stricter than usual for a reason.
 - **[AGENTS.md](docs/AGENTS.md)** covers using agents: picking a runtime, multiple
   accounts, reading the permission status, MCP, and handing work between agents.
-- **[PERFORMANCE.md](docs/PERFORMANCE.md)**: measured throughput for the three hot
-  paths, and the one limit that is still real.
 - **[SECURITY.md](SECURITY.md)**: the threat model, and how to report something.
-- **[COMPETITIVE-SPEC.md](docs/COMPETITIVE-SPEC.md)**: an in-depth review of every terminal
-  people actually use, what Tervin lacks against each, and the specification for what comes
-  next. Includes what Tervin should refuse to build.
 - **[COMPONENTS.md](docs/COMPONENTS.md)**: every component and its pinned geometry,
   including the dialogs the design brief never names.
 - **[INDICATION.md](docs/INDICATION.md)**: what the interface is allowed to say about work
@@ -990,11 +985,6 @@ TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime -- the_real_cli_honours_a_refus
   refused permanently rather than deferred.
 - **[UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md)**: why one composer addresses two
   destinations and detects neither — the argument, written before the box was built.
-- **[TESTING.md](docs/TESTING.md)** and **[MANUAL-TEST.md](docs/MANUAL-TEST.md)**: what the
-  automated suite proves, what it does not, and the script for the parts only a person can
-  check.
-- **[HANDOFF.md](docs/HANDOFF.md)**: how this repository is worked on across sessions, and
-  what the next person should not have to rediscover.
 
 ## Status
 
@@ -1028,8 +1018,8 @@ What is deliberately incomplete, and tracked rather than hidden:
   command id from another application does not name anything Tervin can do.
   Terminal.app's palette is reported as a refusal with the reason rather than decoded: its
   colours are archived `NSColor` objects, and the sixteen can be typed into the theme
-  editor by hand. The flow claims none of these, and they are written down here and in
-  `docs/MANUAL-TEST.md` §0b so the absence is not rediscovered as a defect.
+  editor by hand. The flow claims none of these, and they are written down here so the
+  absence is not rediscovered as a defect.
 - **CLI flag completions for a command your shell knows nothing about.** The design
   question is settled and the driver shipped: ⌘E asks your own shell rather than carrying
   spec data, each answer arrives with its own support level, and a shell Tervin cannot

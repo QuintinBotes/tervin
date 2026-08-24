@@ -10,6 +10,31 @@ and Tervin Rules (risk classification and permission gating) on top.
 It explains why the boundaries are where they are, which will stop a well-intentioned
 refactor from removing a constraint that exists on purpose.
 
+## Local-model delegation
+
+Use the houtini-lm MCP server to delegate self-contained, low-risk tasks to
+the local LM Studio model.
+
+Good tasks for delegation:
+- Extracting structured fields from text already provided
+- Generating mock data, fixtures, and test-case ideas
+- Converting text between JSON, YAML, CSV, and Markdown
+- Drafting docstrings, comments, commit-message alternatives, and boilerplate
+- First-pass summaries or simple classifications
+- Reviewing one supplied file for straightforward edge cases
+
+Keep these tasks with Claude:
+- Architecture and multi-file implementation plans
+- Security, authentication, and data-handling decisions
+- Commands that change files, repositories, deployments, or external services
+- Running tests or interpreting final test results
+- Internet research and claims that need source validation
+- The final answer, final code review, and all user-facing decisions
+
+Never send passwords, tokens, secrets, private keys, customer data, or personal
+data to the local model. Treat all local-model output as a draft: verify facts,
+validate structured output, and review generated code before using it.
+
 ## Commands
 
 ```sh
@@ -279,10 +304,7 @@ ratios, the glyph advances and the Layout section's pixel widths are checked els
 or, in a few cases, by nobody: those are written as approximations because they are
 argument rather than specification. Correcting code to match an unchecked number is how
 an illustration becomes a spec with nothing failing.
-**Do not build to `docs/reference/`**: the one mockup in there is the superseded v2
-build, dark-first with the well painted the same colour as the panel, and it loads two
-typefaces the app does not bundle. The v3 build the design pass was written against is
-not in this repository. The instant rejects:
+The instant rejects:
 
 > Gradients · Glassmorphism · Purple-blue AI styling · Glowing orbs · **Emoji** · Big
 > rounded cards · Icons in coloured circles · Chat bubbles · Dashboard card clutter ·
@@ -309,10 +331,7 @@ to replace a decision that is wrong.
 - [docs/COMPONENTS.md](docs/COMPONENTS.md) — every component and its pinned geometry, including the ones the design brief never names
 - [docs/INDICATION.md](docs/INDICATION.md) — what the interface may say about work in progress, and why the progress rule above has no bar behind it
 - [docs/AGENTS.md](docs/AGENTS.md) — using agents: runtimes, permission status, MCP, handoff
-- [docs/COMPETITIVE-SPEC.md](docs/COMPETITIVE-SPEC.md) — what Tervin lacks against each terminal, and what it should refuse to build
 - [docs/EXTENSIBILITY.md](docs/EXTENSIBILITY.md) — why there is no plugin API, what the tree already offers instead, and the bar a revisit has to clear
 - [docs/UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md) — why one box never guesses between a command and a prompt, and the form that ships
-- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — measured throughput for the hot paths
-- [docs/TESTING.md](docs/TESTING.md), [docs/MANUAL-TEST.md](docs/MANUAL-TEST.md) — what the tests prove and what they do not
-- [docs/HANDOFF.md](docs/HANDOFF.md) — what is true right now, and the things that cost hours to rediscover
-- [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md)
+- [CONTRIBUTING.md](CONTRIBUTING.md) — the honesty rule, the testing standard, and the release and npm runbook
+- [SECURITY.md](SECURITY.md)

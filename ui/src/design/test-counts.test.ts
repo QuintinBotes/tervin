@@ -44,7 +44,7 @@ function repoRoot(): string {
   // Six is well past the deepest directory the suite is ever run from and shallow
   // enough that a wrong answer is a thrown error rather than a scan of the filesystem.
   for (let up = 0; up < 6; up += 1) {
-    if (existsSync(join(dir, "docs", "TESTING.md"))) return dir;
+    if (existsSync(join(dir, "docs", "ARCHITECTURE.md"))) return dir;
     dir = dirname(dir);
   }
   throw new Error(`no repository root above ${process.cwd()}`);
@@ -55,21 +55,11 @@ const ROOT = repoRoot();
 /** The generated file every one of these documents is expected to defer to. */
 const GENERATED = "test-counts.json";
 
-/** `docs/TESTING.md` keeps dated history; nothing else does. */
-const TESTING = "docs/TESTING.md";
-
 /** Documents that tell somebody to run the suite, or report on having run it. */
-const DOCUMENTS = [
-  "README.md",
-  "CONTRIBUTING.md",
-  "CLAUDE.md",
-  TESTING,
-  "docs/HANDOFF.md",
-  "docs/v1/RESUME.md",
-];
+const DOCUMENTS = ["README.md", "CONTRIBUTING.md", "CLAUDE.md"];
 
-/** The four whose command block is load-bearing here, so a scan that finds none is a bug. */
-const RUN_THE_SUITE = ["README.md", "CONTRIBUTING.md", "CLAUDE.md", TESTING];
+/** The three whose command block is load-bearing here, so a scan that finds none is a bug. */
+const RUN_THE_SUITE = DOCUMENTS;
 
 function lines(document: string): string[] {
   return readFileSync(join(ROOT, ...document.split("/")), "utf8").split("\n");
@@ -88,13 +78,6 @@ function lines(document: string): string[] {
  */
 const A_COUNT = /(?<![=\w.\-/])\d[\d,]*(?:\s+\w+)?\s+(?:tests?|vitest)\b/i;
 
-/**
- * The same, plus the shape a runner prints: `680 passed`, `Tests  319 passed (319)`.
- *
- * Only used inside `docs/TESTING.md`'s fenced blocks, where pasted runner output is the
- * whole point and `passed` cannot be mistaken for prose.
- */
-const A_MEASUREMENT = /(?<![=\w.\-/])\d[\d,]*(?:\s+\w+)?\s+(?:tests?|vitest|passed)\b/i;
 
 /** A line that tells the reader to run one of the two suites. */
 const RUNS_A_SUITE = /(?:^|[\s`|;&(])(?:cargo\s+test|(?:npx\s+|pnpm\s+(?:exec\s+)?)?vitest)\b/;
@@ -195,10 +178,13 @@ describe("no document publishes a test count of its own", () => {
     ).toEqual([]);
   });
 
-  it("only_the_testing_page_carries_a_count_at_all", () => {
-    // The other five have nowhere to date a number from. `docs/TESTING.md` §2 does, and its
-    // history is exempted by the test below rather than by not looking.
-    const offences = DOCUMENTS.filter((d) => d !== TESTING).flatMap((document) =>
+  it("no_document_carries_a_count_at_all", () => {
+    // This was "only the testing page carries a count", because `docs/TESTING.md` §2 kept
+    // dated measurements and had somewhere to say which run each came from. That page is
+    // gone, and with it the one exemption — so the rule is now the simpler and stronger
+    // one it always wanted to be: none of these three has anywhere to date a number from,
+    // so none of them may print one.
+    const offences = DOCUMENTS.flatMap((document) =>
       lines(document).flatMap((text, at) =>
         A_COUNT.test(text) ? [{ document, line: at + 1, text: text.trim() }] : [],
       ),
@@ -207,8 +193,7 @@ describe("no document publishes a test count of its own", () => {
       offences,
       `A test count is published in a document that has no way to say when it was ` +
         `measured, so a reader takes it as the number now:\n${report(offences)}\n\n` +
-        `${REGENERATE} docs/TESTING.md §2 is the one place a figure may stay, and only ` +
-        `inside a block that names the run it came from.`,
+        `${REGENERATE}`,
     ).toEqual([]);
   });
 
@@ -226,61 +211,6 @@ describe("no document publishes a test count of its own", () => {
     }
   });
 
-  it("each_document_points_at_the_generated_file_rather_than_at_nothing", () => {
-    // Deleting a number and putting nothing in its place answers the honesty rule and
-    // strands the reader who wanted it. Both halves, or neither.
-    for (const document of [TESTING, "docs/HANDOFF.md", "docs/v1/RESUME.md"]) {
-      expect(
-        lines(document).join("\n"),
-        `${document} used to publish a test count and no longer does, but it does not say ` +
-          `where the count went. Link docs/${GENERATED}.`,
-      ).toContain(GENERATED);
-    }
-  });
-});
-
-describe("the history docs/TESTING.md keeps", () => {
-  /** Fenced blocks holding a measurement, with the prose that introduces each. */
-  function measurements(): { line: number; introduction: string; block: string }[] {
-    const text = lines(TESTING);
-    return fences(text)
-      .filter((fence) =>
-        text.slice(fence.opens + 1, fence.closes).some((line) => A_MEASUREMENT.test(line)),
-      )
-      .map((fence) => ({
-        line: fence.opens + 1,
-        // Six lines: the introductions in §2 run to three, and a paragraph reflow must not
-        // be able to push the sentence that dates a block out of reach of the block.
-        introduction: text.slice(Math.max(0, fence.opens - 6), fence.opens).join(" "),
-        block: text.slice(fence.opens + 1, fence.closes).join("\n"),
-      }));
-  }
-
-  it("every_figure_still_names_the_run_it_was_measured_on", () => {
-    const undated = measurements().filter(
-      ({ introduction }) => !/\b(measured|verified)\b/i.test(introduction),
-    );
-    expect(
-      undated,
-      `A block in docs/TESTING.md prints a test count without the sentence above it saying ` +
-        `which run produced it:\n` +
-        `${undated.map((m) => `  docs/TESTING.md:${m.line}\n${m.block}`).join("\n")}\n\n` +
-        `The figures on that page are kept because a total that only moves up is the ` +
-        `argument the section makes, and that argument needs each one dated. An undated ` +
-        `one is just a stale current count. ${REGENERATE}`,
-    ).toEqual([]);
-  });
-
-  it("the_dated_measurements_are_still_in_the_page_to_be_checked", () => {
-    // Four when this was written, and the section's argument needs at least a sequence. A
-    // page that had lost them would pass the test above by having nothing to date.
-    expect(
-      measurements().length,
-      `docs/TESTING.md §2 no longer carries its dated measurements. They are the evidence ` +
-        `for the claim that a lower total is the alarm; without them the rule is an ` +
-        `assertion. Restore them, or move the argument somewhere it can still be read.`,
-    ).toBeGreaterThanOrEqual(4);
-  });
 });
 
 describe("the guard catches the number coming back", () => {

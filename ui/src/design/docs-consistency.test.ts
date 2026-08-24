@@ -106,7 +106,7 @@ function repoRoot(): string {
   // Six is well past the deepest directory the suite is ever run from and shallow
   // enough that a wrong answer is a thrown error rather than a scan of the filesystem.
   for (let up = 0; up < 6; up += 1) {
-    if (existsSync(join(dir, "docs", "TESTING.md"))) return dir;
+    if (existsSync(join(dir, "docs", "ARCHITECTURE.md"))) return dir;
     dir = dirname(dir);
   }
   throw new Error(`no repository root above ${process.cwd()}`);
@@ -146,22 +146,16 @@ const NOTICES = [
   "SECURITY.md",
   "docs/AGENTS.md",
   "docs/ARCHITECTURE.md",
-  "docs/PERFORMANCE.md",
-  "docs/COMPETITIVE-SPEC.md",
-  "docs/TESTING.md",
-  "docs/HANDOFF.md",
 ];
 
 /** Everything a reader could take a claim about the release from. */
-const DOCUMENTS = [...NOTICES, "docs/MANUAL-TEST.md", "docs/DESIGN.md", "docs/INDICATION.md"];
+const DOCUMENTS = [...NOTICES, "docs/DESIGN.md", "docs/INDICATION.md"];
 
 /** Documents that tell somebody which commands to run, plus the script that runs them. */
 const COMMANDS = [
   "README.md",
   "CONTRIBUTING.md",
   "CLAUDE.md",
-  "docs/TESTING.md",
-  "docs/MANUAL-TEST.md",
   ".github/pull_request_template.md",
   "packaging/release.sh",
 ];
@@ -1326,7 +1320,7 @@ function editJson(dir: string, name: string, change: (json: NpmJson) => void): v
 }
 
 /**
- * Every digest `docs/MANUAL-TEST.md` §11 records, keyed by the artefact it was taken over.
+ * Every digest `docs/MANUAL-TEST.md` the table records, keyed by the artefact it was taken over.
  *
  * A table rather than the page, because the question a rule has to ask is "is this the digest
  * for *this file*" and the page holds three that differ nowhere an eye stops. Rows are read as
@@ -1335,7 +1329,7 @@ function editJson(dir: string, name: string, change: (json: NpmJson) => void): v
  */
 function recordedDigests(): Map<string, string> {
   const found = new Map<string, string>();
-  for (const line of read("docs/MANUAL-TEST.md").split("\n")) {
+  for (const line of read("CONTRIBUTING.md").split("\n")) {
     const row = /^\|\s*`([^`]+)`\s*\|\s*`([0-9a-f]{64})`\s*\|/.exec(line);
     if (row) found.set(row[1]!, row[2]!);
   }
@@ -1893,7 +1887,7 @@ describe("the tap comes before the install that needs it", () => {
 describe("no route is offered that a fresh clone cannot take", () => {
   /**
    * The same three documents the tap rule reads, for the same reason: these are where the
-   * routes are *offered*. `docs/MANUAL-TEST.md` §11 records what `cargo install` did when
+   * routes are *offered*. `docs/MANUAL-TEST.md` the table records what `cargo install` did when
    * somebody ran it and is evidence rather than an instruction, so holding it to this rule
    * would fail it for keeping the finding that removed the row.
    */
@@ -2270,7 +2264,7 @@ describe("the npm package cannot publish a checksum nobody computed", () => {
       `CHANGELOG.md files ${pending.length} entries under ## Unreleased and ` +
         `packaging/npm/check-manifest.js lets the publish through. Every field in those two ` +
         `files can be right about a release this tree has already moved past; that is the ` +
-        `one thing about a hand publish that is not a typo, and docs/HANDOFF.md § Publishing ` +
+        `one thing about a hand publish that is not a typo, and CONTRIBUTING.md § Releasing ` +
         `is prose rather than a gate.`,
     ).toBe(1);
     expect(
@@ -2307,7 +2301,7 @@ describe("the npm package cannot publish a checksum nobody computed", () => {
       `packaging/npm/package.json no longer runs check-manifest.js as prepublishOnly, so ` +
         `nothing stands between \`npm publish\` and the registry. prepublishOnly rather than ` +
         `prepack because it runs for a publish and for its --dry-run, which is the rehearsal ` +
-        `docs/HANDOFF.md § Publishing has the owner read before the real one.`,
+        `CONTRIBUTING.md § Releasing has the owner read before the real one.`,
     ).toMatch(/check-manifest\.js/);
 
     expect(
@@ -2338,7 +2332,7 @@ describe("the npm package cannot publish a checksum nobody computed", () => {
     // configuration. `docs/MANUAL-TEST.md` §11 is where somebody wrote down fetching the
     // artefact and running `shasum` over it, so that is what the manifest is held against.
     //
-    // By name, and this is the half that was missing. §11 records three digests — a source
+    // By name, and this is the half that was missing. the table records three digests — a source
     // tarball, a DMG and the tar.gz this package downloads — and asking only whether a digest
     // appears *anywhere* on that page accepts any of the three in either field here. Pasting
     // the DMG's is the mistake three lines of a table make easy, and every other guard on the
@@ -2353,18 +2347,18 @@ describe("the npm package cannot publish a checksum nobody computed", () => {
       .filter(([, artifact]) => recorded.get(artifact.file) !== artifact.sha256)
       .map(
         ([platform, artifact]) =>
-          `${platform}: ${artifact.file} carries ${artifact.sha256}, and §11 records ` +
+          `${platform}: ${artifact.file} carries ${artifact.sha256}, and the table records ` +
           `${recorded.get(artifact.file) ?? "no digest against that name at all"}`,
       );
     expect(
       wrong,
-      `packaging/npm/manifest.json carries a digest docs/MANUAL-TEST.md does not record ` +
+      `packaging/npm/manifest.json carries a digest CONTRIBUTING.md does not record ` +
         `against the file it says it downloads:\n  ${wrong.join("\n  ")}\n\n` +
         `check-manifest.js can tell a digest from a placeholder and cannot tell a right one ` +
         `from a wrong one — a wrong one is a package that refuses to install, discovered by ` +
         `whoever runs \`npx tervin\` first, in a version that cannot be unpublished cleanly. ` +
         `If you are preparing a release, download the asset, run \`shasum -a 256\` over it, ` +
-        `and put the artefact's name and what came back into §11's table in the same edit ` +
+        `and put the artefact's name and what came back into that table in the same edit ` +
         `that puts the digest here. A number nobody wrote down observing is configuration.`,
     ).toEqual([]);
   });
@@ -2538,7 +2532,7 @@ describe("no release page offers the npm route before the package is on the regi
    * README's own record that `npx tervin` does not work.
    *
    * The only place in this repository that fact can live: whether a name exists on a registry
-   * is not something a file here can observe, and `docs/MANUAL-TEST.md` §11 records the 404 as
+   * is not something a file here can observe, and `docs/MANUAL-TEST.md` the table records the 404 as
    * an observation on a date rather than as the state today. README is not itself held to the
    * rule below — it is the file making the statement, and its route table answers the question
    * per row rather than offering the command.
@@ -2588,7 +2582,7 @@ describe("no release page offers the npm route before the package is on the regi
 
 describe("the npm publish is one guarded command", () => {
   /**
-   * The four files docs/HANDOFF.md § Publishing requires the tarball to carry, and nothing
+   * The four files CONTRIBUTING.md § Releasing requires the tarball to carry, and nothing
    * else. `check-manifest.js` polices its own absence from `files`; this is the whole list,
    * which is what the script holds the pack against.
    */
@@ -2966,13 +2960,13 @@ describe("the npm publish is one guarded command", () => {
   });
 
   it("the_runbook_hands_the_owner_the_one_command_rather_than_the_sequence_it_replaced", () => {
-    // The script exists so the order in docs/HANDOFF.md § Publishing is enforced rather
+    // The script exists so the order in CONTRIBUTING.md § Releasing is enforced rather
     // than remembered; a runbook that stopped naming it would send the owner back to the
     // sequence by hand, with every guard above sitting unused beside it.
-    const handoff = read("docs/HANDOFF.md");
+    const handoff = read("CONTRIBUTING.md");
     expect(
       handoff,
-      `docs/HANDOFF.md § Publishing no longer names packaging/publish-npm.sh, so the ` +
+      `CONTRIBUTING.md § Releasing no longer names packaging/publish-npm.sh, so the ` +
         `rehearsal and its guards go unrun on the one publish that is by hand.`,
     ).toContain("packaging/publish-npm.sh");
     expect(

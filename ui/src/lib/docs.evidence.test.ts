@@ -103,15 +103,10 @@ const CITATIONS: Citation[] = MARKDOWN.flatMap((path) =>
  * exempting the file, because a research document is as able to cite one of Tervin's
  * own tests as any other document, and an exemption would stop checking those too.
  */
-const NOT_A_NAME_IN_THE_SOURCE = [
-  "docs/MANUAL-TEST.md → blk_from_another_machine",
-  "docs/v1/research/terminal-briefs.md → enable_checksum_rectangular_area",
-  "docs/v1/research/terminal-briefs.md → hide_tab_bar_if_only_one_tab",
-  "docs/v1/research/terminal-briefs.md → ssh_tmux_deprecation_notice_pending",
-  "docs/v1/research/terminal-briefs.md → tab_bar_at_bottom",
-  "docs/v1/research/terminal-briefs.md → use_fancy_tab_bar",
-  "docs/v1/research/terminal-briefs.md → use_ssh_tmux_wrapper",
-  "docs/v1/research/terminal-briefs.md → vim_unnamed_system_clipboard",
+const NOT_A_NAME_IN_THE_SOURCE : string[] = [
+  // Empty, and it emptied itself: every entry named a document that is no longer in the
+  // repository. What is left is the flat claim — a document naming a test names one that
+  // exists — with nothing excused from it.
 ];
 
 /**
@@ -124,14 +119,11 @@ const NOT_A_NAME_IN_THE_SOURCE = [
  * accident that quietly drops its section from this check.
  */
 const CLAIMS = [
+  // One, where there were four. The other three sections were in documents that are no
+  // longer in the repository; this is the one place the claim is still made, and it is
+  // the one that matters most — a crate-level document is where an implementer reads
+  // what the supervisor guarantees.
   { file: "docs/ARCHITECTURE.md", heading: "## The pane supervisor", until: /^## / },
-  {
-    file: "docs/COMPETITIVE-SPEC.md",
-    heading: "### 3.8 Detach and reattach: processes that survive",
-    until: /^### /,
-  },
-  { file: "docs/TESTING.md", heading: "### 4.3 Session restore", until: /^### / },
-  { file: "docs/MANUAL-TEST.md", heading: "## 10d. Panes that outlive the window", until: /^## / },
 ];
 
 /** One section's text, from its heading to the next heading at that level. */
@@ -164,9 +156,12 @@ describe("evidence named in the documentation", () => {
   it("reads_enough_names_that_a_broken_scan_cannot_pass_as_a_clean_one", () => {
     // Without this, a path mistake or a regex that matches nothing would compare two
     // empty lists and report a clean bill of health for a scan that read nothing.
-    expect(MARKDOWN.length).toBeGreaterThan(20);
+    // The floors moved with the documentation set, not with an opinion: the two long
+    // checklists and the research that cited most of these tests are no longer in the
+    // tree. What a floor still has to do is fail on a scan that read nothing.
+    expect(MARKDOWN.length).toBeGreaterThan(10);
     expect(SOURCE.length).toBeGreaterThan(200);
-    expect(CITATIONS.length).toBeGreaterThan(50);
+    expect(CITATIONS.length).toBeGreaterThan(20);
 
     // Three that must resolve, one per shape the scan has to handle: a Rust test, a
     // WebdriverIO scenario, and a test binary named without its extension.

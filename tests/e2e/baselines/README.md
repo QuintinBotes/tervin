@@ -144,7 +144,7 @@ nothing at all. With no difference pending it exits non-zero too: that state mea
 run matched every picture, and regenerating from it would overwrite one nobody had a reason
 to touch.
 
-`docs/v1/specs/23-e2e-verification.md` §23.7 asks for "a documented way to regenerate
+The specification this was built to asked for "a documented way to regenerate
 baselines that requires the diff to be looked at, because a one-command blind regeneration
 is how a visual suite stops being one". What that command cannot do is make anybody open
 the diff. It makes the diff exist, name the surface, and be the thing whose name you have

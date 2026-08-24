@@ -275,8 +275,7 @@ only* are the ones it would matter for. They are `Notebook`'s four buttons and
 `RemoteIntegration`'s Install. Neither was changed here: both carry a well-written
 sentence that may or may not be reachable, which is a smaller problem than the one this
 sweep was chasing, and rewriting five controls on an unverified premise is how a sweep
-turns into a redesign. `docs/MANUAL-TEST.md` §10c is one hover that settles it, and says
-what to do with either answer.
+turns into a redesign. One hover settles it, and nobody has done that hover.
 
 | Control | Why it is dim | Says so by | Verdict |
 |---|---|---|---|

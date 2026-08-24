@@ -35,7 +35,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { CHROMES, applyChrome, type ChromeTheme } from "./themes";
 import { ACTION_STATUS, DEFAULT_BINDINGS, parseChord, sameChord } from "../lib/keymap";
@@ -561,36 +561,20 @@ describe("the keyboard table docs/DESIGN.md publishes", () => {
 });
 
 describe("the reference pointer", () => {
-  it("names_a_mockup_that_is_in_the_tree_and_says_it_is_superseded", () => {
-    // `fonts.test.ts` already fails on a link to a file that is not there. What is
-    // added here is the honesty half: the file is there, and the document has to say
-    // what it is — the v2 build, superseded, with the well painted the same colour as
-    // the panel, which is the relationship Paper Chrome overturns. A pointer that
-    // resolves and still leads an implementer to dark-first Geist chrome is the
-    // defect spec 20.15 names, and it is invisible to a link check.
-    const held = readdirSync(join(DOCS, "reference"));
-    expect(held, "docs/reference/ no longer holds exactly the v2 mockup")
-      .toEqual(["tervin-workspace-v2.dc.html"]);
-
-    const paragraph = FLOW.slice(FLOW.indexOf("The mockup in"), FLOW.indexOf("The v3 build"));
-    expect(paragraph.length, "the paragraph about the mockup has moved or gone")
-      .toBeGreaterThan(200);
-    expect(paragraph).toContain("tervin-workspace-v2.dc.html");
-    expect(paragraph).toContain("superseded");
-    expect(paragraph).toContain("the well equal to the panel");
-  });
-
-  it("states_that_the_v3_build_is_absent_rather_than_pointing_at_it", () => {
-    // The spec's own instruction was to land `Tervin Workspace v3.dc.html` here and
-    // repoint the document at it. It is not in the repository, so the absence is
-    // written down — a stated absence is correct and a silent one is a defect.
-    expect(FLOW).toContain("The v3 build is not in this repository");
+  it("points_at_no_mockup_at_all_now_that_none_ships", () => {
+    // Two rules stood here: one holding the pointer paragraph to naming the v2 build and
+    // calling it superseded, and one recording that the v3 build was absent. Both existed
+    // because a pointer that resolves can still lead an implementer to dark-first chrome
+    // with the well painted the same colour as the panel — a defect invisible to a link
+    // check. `docs/reference/` is gone, so the honest guard is the opposite one: the
+    // document must not send anybody to a directory that is not there.
+    expect(existsSync(join(DOCS, "reference"))).toBe(false);
     expect(
-      readdirSync(join(DOCS, "reference")).some((name) => /v3/i.test(name)),
-      `The v3 build has landed in docs/reference/. That is the change spec 20.15 ` +
-        `could not make: repoint the pointer paragraph at it and delete the ` +
-        `paragraph recording its absence, and delete this assertion with them.`,
-    ).toBe(false);
+      DESIGN_MD,
+      `docs/DESIGN.md points at docs/reference/, which is not in the tree. If a reference ` +
+        `build is being brought back, say which build it is and what about it is ` +
+        `superseded — a pointer that only resolves is what this rule replaced.`,
+    ).not.toContain("docs/reference/");
   });
 
   it("does_not_call_the_system_dark_first", () => {
@@ -615,11 +599,13 @@ describe("the reference pointer", () => {
     // all, is what decides which of two disagreeing authorities gets built to.
     expect(CLAUDE_MD).toContain("docs/DESIGN.md");
     expect(CLAUDE_MD).toContain("Paper Chrome");
+    // It used to require a warning against building to `docs/reference/`, which held a
+    // superseded mockup an agent could find first and build dark-first chrome from. That
+    // directory is gone, so the warning would be a pointer to nothing — and the rule
+    // becomes the one that matters now: CLAUDE.md must not send anybody there either.
     expect(
-      CLAUDE_MD.replace(/\s+/g, " "),
-      `CLAUDE.md does not warn against building to docs/reference/. It holds the ` +
-        `superseded v2 mockup and nothing else; an agent that finds it first builds ` +
-        `dark-first Geist chrome no matter what the tokens say.`,
-    ).toContain("Do not build to `docs/reference/`");
+      CLAUDE_MD,
+      `CLAUDE.md points at docs/reference/, which is not in the tree.`,
+    ).not.toContain("docs/reference/");
   });
 });

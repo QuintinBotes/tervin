@@ -9,6 +9,92 @@ Work done since the first public build. None of it is in a release anyone can in
 v0.1.0 is still the only tag, so everything below is what a build from source has and a
 downloaded one does not.
 
+### A cold start is 627 ms, and the three seconds in the middle of it were one call
+
+- **`refreshAgents()` was inside the boot `Promise.all` and cost 3351 ms of a 4006 ms
+  cold start.** Agent discovery spawns a subprocess per configured agent and probes four
+  local model endpoints over HTTP; the other six startup calls in that `Promise.all` were
+  all done inside 100 ms, and `Promise.all` waits for the slowest. So the first pane's
+  shell was held behind a probe of things nobody had asked about yet. It is fired
+  unawaited now, beside the Deck's history: nothing that opens a pane reads what it
+  writes, and Settings — its only reader — already draws the state where the probe has
+  not answered. Medians of nine launches of a release bundle either side, on one machine:
+  **4006 ms → 627 ms**.
+- **The WKWebView "crash" during startup was a misplaced log line in a dependency, not a
+  crash.** `tauri-runtime-wry` emits `log::debug!("web content process terminated")`
+  *outside* the closure it belongs to, so it fires once per launch when the webview is
+  *built*. The handler it belongs to calls `webview.reload()` and logs `"webview
+  reloaded"`, which has never appeared in any run here. Nothing was being paid twice, and
+  the suspicion is retired rather than carried.
+- **The login-shell PATH probe is the user's own rc files, measured.** 1050 ms median
+  against 21 ms under a throwaway HOME, nine runs each under identical load. It is no
+  longer on the pre-window path — the whole segment from the first Rust log line to the
+  webview being built is 148 ms.
+
+### Documentation cut to what describes the product
+
+- **Seven paths removed**, with the checks that read them repaired rather than deleted
+  wholesale: the competitive review, the handoff, both long checklists, the performance
+  page, the superseded design mockup, and the whole `docs/v1/` programme — its
+  specifications, research and harness. What is left is the seven documents that describe
+  what the code does.
+- **Two things were moved rather than lost, because a machine-checked guard read each.**
+  The release and npm runbook, and the table of published artefact digests, are now in
+  `CONTRIBUTING.md`; the five accepted `pnpm audit` advisories are named by id in
+  `SECURITY.md` beside the entry that accepts them. A guard that reads an empty list is a
+  guard that passes by finding nothing, so the rules that had no subject left were
+  deleted and the rest were repointed.
+- **Nineteen test files repaired, sixty-two dangling cross-references cleared.** Every
+  `FILE.md §N` in the tree resolves, and the recorded exceptions list is empty for the
+  first time.
+
+### The Plan surface can actually be worked in
+
+- **Taking the steps out deleted the only control that writes the file.** *Save to the
+  file* was drawn inside the document view, and the document view is "the steps have not
+  been taken out" — so the one route to a reorder removed the one route to disk, and
+  every reorder after that could not reach the file however many times it was made.
+- **The plan is read from the file, not from the event.** `plan_save` writes the file and
+  appends no event, so `plan.proposed`'s `raw_text` is the agent's *first* proposal for
+  ever — a revised, saved plan came back as the original after a restart, with *Save to
+  the file* disabled because the surface and the file agreed about the wrong text. A new
+  `plan_read` command answers with what the file holds, and is not `fs_read_text`, which
+  is confined to the open project and correctly refuses a path under the user's home.
+- **A task typed into the document becomes a step, and the two no longer fight.** The
+  document-to-steps and steps-to-document effects fed each other: typing `6.` grew
+  `6. 6. 6.` along the line under the reader's hands and threw the caret to the end. The
+  guard is an identity comparison rather than a consumed flag, because `React.StrictMode`
+  double-invokes every effect in a development build and a one-shot flag is spent by the
+  first pass.
+- **A way back out of the steps view, an editable document beside them, and the view a
+  reader left it in remembered across restarts.**
+
+### Things that were drawn wrong
+
+- **Every diff line had its own horizontal scrollbar.** `overflow-x: auto` was on each
+  line, so a machine set to *Show scroll bars: Always* drew a scrollbar over the text of
+  every line long enough to overflow. Unified scrolls as one hunk; side-by-side is two
+  independently scrolling halves, each exactly half the pane.
+- **The file explorer follows the focused pane**, draws its disclosure as an inline SVG
+  chevron rather than a glyph no bundled face carries, and calls the home directory `~`.
+- **The top bar is the mark and the branch, in two controls.** The mark opens the palette;
+  the branch opens Review, and is drawn only while the focused pane is inside the
+  repository that status describes — `git_status` is confined to the project, so a pane
+  that has walked out is a pane the bar knows nothing about.
+- **A project change re-reads the background work.** The index walk `open_project` starts
+  is a task, and nothing read the list back — so Tasks went on naming the previous
+  project's index runs and never showed the new one's.
+
+### Threads can be found and named
+
+- **A filter over the Deck**, matching a row's title, its runtime and the directory it ran
+  in, drawn only once there are five rows to narrow.
+- **A Thread can be given a name of your own**, by double-clicking its title or through
+  the Rename control on the row. A blank name and one past the Deck's column are refused
+  with the reason rather than accepted and drawn as a gap.
+- **The composer opens at six lines and grows to twenty-four**, so a plan handed off from
+  the Plan surface arrives readable instead of in a three-line slot.
+
 ### The project root follows the focused pane, and every surface reads the one answer
 
 - **Four surfaces disagreed about which project was open, and the one deciding where an
@@ -387,7 +473,7 @@ downloaded one does not.
   `ui/src/design/docs-consistency.test.ts`, with `curl` and `npm` stubbed on `PATH` as
   the only two reaches outward; on this tree the command refuses today, naming
   `CHANGELOG.md`'s `## Unreleased` entries, which is the publish order enforced rather
-  than described. `docs/HANDOFF.md` § Publishing steps 3–4 now name the one command.
+  than described. `CONTRIBUTING.md` § Releasing names the one command.
   That suite is the only thing in the repository that runs the script — never with
   `--for-real`, and its one run on the real tree with the real `PATH` is the refusal
   above, which arrives before the script's first reach outward. No automation runs it at
@@ -422,7 +508,7 @@ downloaded one does not.
   pinned `10.32.1` inside the sandbox, the v0.1.0 tag built in 7 minutes, the `bin/tervin`
   shim resolved on `PATH`, and `daemon status` through it reached a binary that opened the
   workspace rather than answering — the exact prediction the README's route table makes
-  for that version. `docs/MANUAL-TEST.md` §11 holds the transcript, and the run was then
+  for that version. The run was then
   uninstalled, untapped and diffed clean against a pre-run listing.
 - **Homebrew 6 refuses an untrusted third-party tap outright, with no interactive
   prompt** — *"Refusing to load formula … from untrusted tap"*, on a real PTY as much as
@@ -1089,10 +1175,10 @@ downloaded one does not.
   than described**, and the status banner no longer says nothing has been tagged: v0.1.0 is
   tagged, and its checksum manifest and Homebrew cask and formula went with it.
 
-### Every install route was run, and `MANUAL-TEST.md` records what each delivered
+### Every install route was run, and what each delivered was recorded
 
-- **Every route the README offers now has a row saying what version arrived**, in
-  `docs/MANUAL-TEST.md` §11. Not a checkbox: each row is what somebody observed when they
+- **Every route the README offers now has a row saying what version arrived.**
+  Not a checkbox: each row is what somebody observed when they
   ran the route against the real v0.1.0 release, and what they could not observe from a
   machine that has already run Tervin. **Every route that installs rather than builds
   delivers 0.1.0** — the mechanism the README describes is accurate and what arrives is
@@ -1243,7 +1329,7 @@ downloaded one does not.
   launcher now refuses rather than fetching 13 MB it cannot verify. `npm publish --dry-run`
   fails on the tree as it stood, naming both architectures' fields, and succeeds on this one
   with four files in the tarball and the guard not among them. Nothing was published:
-  `docs/HANDOFF.md` § Publishing is that sequence written down for the owner to run.
+  `CONTRIBUTING.md` § Releasing is that sequence written down for the owner to run.
 - **The README says what an install route hands you, and a rule is what will delete that
   sentence.** Every route in the table but "Build from source" fetches or compiles v0.1.0:
   the `curl` installer and the cask download that release's artefacts, and the formula

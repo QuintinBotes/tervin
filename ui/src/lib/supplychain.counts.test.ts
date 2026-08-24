@@ -1,7 +1,7 @@
 /**
  * The one number in the supply-chain lane that is a fact about this repository.
  *
- * `docs/TESTING.md`'s supply-chain section and the comment above the audit steps in
+ * `SECURITY.md`'s supply-chain section and the comment above the audit steps in
  * `.github/workflows/ci.yml` both describe what the lane covers, and both name the size
  * of the dependency graph to do it: "over the 611 crates in `Cargo.lock`", "is anything
  * in the 611 crates under it now known to be dangerous". Nobody re-derives a number in
@@ -26,7 +26,7 @@
  * Nor does it claim the count matches what `cargo audit` prints. It did on 2026-08-20 —
  * 611 `[[package]]` stanzas, "Scanning Cargo.lock for vulnerabilities (611 crate
  * dependencies)" — but confirming that needs the tool and the network, so the equality is
- * recorded in docs/TESTING.md rather than asserted here.
+ * recorded in SECURITY.md rather than asserted here.
  *
  * It lives under `ui/` because that is vitest's root, not because it is about the UI.
  */
@@ -42,7 +42,7 @@ const LOCK = join(REPO, "Cargo.lock");
  * The two pages that state the count, repository-relative so a failure names a path that
  * can be opened without translating it.
  */
-const PAGES = ["docs/TESTING.md", ".github/workflows/ci.yml"];
+const PAGES = ["SECURITY.md", ".github/workflows/ci.yml"];
 
 /**
  * Packages in `Cargo.lock`.

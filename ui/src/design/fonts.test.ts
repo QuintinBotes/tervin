@@ -386,43 +386,26 @@ describe("the claim docs/DESIGN.md makes about them", () => {
     ).toEqual([...new Set(FACES.map((face) => face.weight))].sort());
   });
 
-  it("names Geist, Inter and JetBrains Mono nowhere but the paragraph about the mockups", () => {
-    // The three families this document claimed for the app and the app never had.
-    // Two of them are still true of the mockups in docs/reference, so the sentence
-    // describing the mockups survives and the next test checks it. Anywhere else,
-    // these names are the regression coming back.
+  it("names Geist, Inter and JetBrains Mono nowhere at all", () => {
+    // The three families this document claimed for the app and the app never had. Two of
+    // them were true of the v2 mockup, so one paragraph describing that mockup used to be
+    // exempt. The mockup is no longer in the tree and neither is the paragraph, so the
+    // exemption goes with them and the rule is the flat one it always wanted to be.
     //
-    // Paragraphs rather than lines: a sentence wraps, and the name and the word
-    // "mockups" landing on different lines is a reflow, not a claim about the app.
-    const stray = DESIGN_MD.split(/\n\s*\n/).filter(
-      (paragraph) =>
-        /\bGeist\b|\bJetBrains Mono\b|\bInter\b/.test(paragraph) &&
-        !/\bmockups?\b/.test(paragraph),
+    // Paragraphs rather than lines, because a sentence wraps and a reflow is not a claim
+    // about the app.
+    const stray = DESIGN_MD.split(/\n\s*\n/).filter((paragraph) =>
+      /\bGeist\b|\bJetBrains Mono\b|\bInter\b/.test(paragraph),
     );
 
     expect(
       stray,
-      `docs/DESIGN.md names Geist, Inter or JetBrains Mono outside the paragraph ` +
-        `about the mockups. None of the three is bundled. If one is being adopted, ` +
-        `bundle it in design/fonts.css first — the standard is that the claim ` +
-        `follows the thing working, not the other way round.`,
+      `docs/DESIGN.md names Geist, Inter or JetBrains Mono. None of the three is ` +
+        `bundled. If one is being adopted, bundle it in design/fonts.css first — the ` +
+        `standard is that the claim follows the thing working, not the other way round.`,
     ).toEqual([]);
   });
 
-  it("describes the mockups' own fonts as the mockups actually load them", () => {
-    // Closes the loop on the one sentence that is allowed to name them: it is a
-    // statement about a file in this repository, so it is checkable like the rest.
-    const mockup = readFileSync(
-      join(DOCS, "reference", "tervin-workspace-v2.dc.html"),
-      "utf8",
-    );
-    const link = /https:\/\/fonts\.googleapis\.com\/css2\?[^"']+/.exec(mockup);
-
-    expect(link, "the layout mockup no longer loads anything from Google Fonts")
-      .not.toBeNull();
-    expect(link![0]).toContain("family=Geist");
-    expect(link![0]).toContain("family=JetBrains+Mono");
-  });
 
   it("links only files that exist", () => {
     // The other half of the same defect: the fonts paragraph linked

@@ -631,13 +631,18 @@ describe("SECURITY.md against the code it describes", () => {
     // the page it sends the reader to still holds them, and that the lane still narrows
     // its subject rather than its threshold.
     expect(KNOWN_GAPS).toContain("`pnpm audit --prod`");
-    expect(KNOWN_GAPS).toContain("`docs/TESTING.md` §2");
-    const testing = read("docs/TESTING.md");
+    // It used to point at a page that held the five and is no longer in the tree, so the
+    // list moved into the entry rather than being dropped: an accepted advisory named as
+    // a count instead of an id is exactly what this rule refuses.
+    expect(KNOWN_GAPS.match(/GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}/g) ?? []).toHaveLength(5);
+    // The two whose reach is the argument for accepting them at all: one in the e2e
+    // harness a developer runs, one under the build tool. Named rather than counted,
+    // in the entry itself now that the page they were on is gone.
     for (const advisory of ["GHSA-jmr9-qjv8-65gv", "GHSA-2v37-7h3g-55p8"]) {
       expect(
-        testing,
-        `SECURITY.md sends a reader to docs/TESTING.md for the advisories the audit ` +
-          `step does not read, and ${advisory} is no longer named there.`,
+        KNOWN_GAPS,
+        `SECURITY.md accepts the advisories the audit step does not read, and ` +
+          `${advisory} is no longer named beside that acceptance.`,
       ).toContain(advisory);
     }
     expect(read(".github/workflows/ci.yml")).toContain("pnpm audit --prod");
@@ -821,7 +826,10 @@ describe("SECURITY.md against the code it describes", () => {
     // drive it, which is the day the claim above stops being the strongest one available.
     expect(read("crates/tervin-app/Info.plist")).toContain("NSAppleScriptEnabled");
     expect(KNOWN_GAPS).toContain("NSAppleScriptEnabled");
-    expect(KNOWN_GAPS).toContain("`docs/MANUAL-TEST.md` §9n");
+    // It named the manual pass that would close this. That page is no longer in the tree,
+    // so what is held is the claim itself: the entry has to still say nothing has
+    // observed it, which is the sentence that changes on the day something does.
+    expect(KNOWN_GAPS).toContain("has been observed by nothing");
   });
 
   it("the_update_replys_bound_is_the_constant_the_check_enforces", () => {

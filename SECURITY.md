@@ -122,8 +122,8 @@ happened, because approving anyway would make the setting a claim Tervin does no
 on exactly the actions the claim was about. `bypassPermissions` above is the reason this
 is a gate and not a convenience: it is only worth having if it cannot be waved through.
 No test has seen the prompt — a fingerprint needs a finger — so everything around it is
-asserted by `crates/tervin-app/tests/approval_decision_path.rs` and the prompt itself is
-`docs/MANUAL-TEST.md` §9l.
+asserted by `crates/tervin-app/tests/approval_decision_path.rs`, and the prompt itself
+has not been driven by anything.
 
 ## Data handling
 
@@ -911,12 +911,11 @@ item somebody forgot; they are the places where this document's claims run out.
   says which of them should assemble the Blocks — so two windows in two processes would
   each record the same command into one database. Tervin builds one window and nothing
   drives two, so this is read out of the code rather than watched happening. *Closed by*
-  an ownership rule on the socket, which `COMPETITIVE-SPEC.md` §3.8 has as the first
-  thing its stage 3 needs.
+  an ownership rule on the socket, which is the first thing a second window would need.
 - **No test has seen the Touch ID prompt.** A fingerprint needs a finger. Everything
   around the gate is asserted — that denying is never gated, that an unconfirmed prompt
   writes no audit row and leaves the request pending, that a machine which cannot ask
-  refuses rather than approving — and the prompt itself is `docs/MANUAL-TEST.md` §9l.
+  refuses rather than approving. The prompt itself has been driven by nothing.
   *Closed by* a run on enrolled hardware, recorded with what was seen.
 - **The outbound-call scan is a tripwire, not a proof of absence.** It fails on the
   introduction of a construct it names, in a file it reads. A call assembled at runtime,
@@ -929,15 +928,28 @@ item somebody forgot; they are the places where this document's claims run out.
   above limit how much of it is fed in; they do not change what parses it. *Closed by* a
   pure-Rust YAML parser that reads Warp's published format, which does not exist today.
 - **Five known advisories sit in dependencies the green audit step does not read.**
+  On the Rust side the lane reads the whole graph: `cargo audit` runs over the 611 crates
+  in `Cargo.lock`, the workspace's own included, and that is the number the acceptance
+  below is scoped against rather than a subset somebody chose. On the JavaScript side it
+  does not, and this is that.
   `pnpm audit --prod` exits 0; `pnpm audit` over the whole tree does not. Four of the
   five are in the WebdriverIO harness that drives the desktop suite and the fifth is
   under `vite`, so none is in `dependencies` and none is in what a user installs — the
   lane narrows its *subject* rather than lowering its threshold, and says which five it
   is accepting. What that leaves uncovered is a developer or a CI runner executing
   `pnpm e2e`, where `extract-zip` unpacking a hostile archive would run with that
-  person's privileges. The table, with severity, advisory id and path, is in
-  `docs/TESTING.md` §2. *Closed by* a WebdriverIO release that no longer reaches them,
-  or by dropping the harness — neither of which is a change anybody can make here.
+  person's privileges. The five, by the specific things they are rather than as a count:
+
+  | Severity | Package | Advisory | Reached through |
+  | --- | --- | --- | --- |
+  | high | `serialize-javascript` | `GHSA-5c6j-r48x-rmvq` (RCE via `RegExp.flags`) | `@wdio/mocha-framework` → `mocha` |
+  | moderate | `serialize-javascript` | `GHSA-qj8w-gfj5-8c6v` (CPU exhaustion) | `@wdio/mocha-framework` → `mocha` |
+  | high | `extract-zip` | `GHSA-jmr9-qjv8-65gv` (symlink path traversal) | `@wdio/cli` → `@puppeteer/browsers` |
+  | high | `deepmerge-ts` | `GHSA-ggr8-5vv4-36mx` (stack exhaustion) | `@wdio/cli` → `@wdio/config` |
+  | high | `nanoid` | `GHSA-2v37-7h3g-55p8` (infinite loop at size zero) | `vite` → `postcss` |
+
+  *Closed by* a WebdriverIO release that no longer reaches them, or by dropping the
+  harness — neither of which is a change anybody can make here.
 - **One regular expression in this product is not run by the engine the rest relies
   on.** Triggers and rule patterns go through Rust's `regex`, which cannot backtrack, so
   a catastrophic pattern finishes instead of hanging. Find-in-terminal does not:
@@ -961,7 +973,7 @@ item somebody forgot; they are the places where this document's claims run out.
   front of both verbs are each asserted, but every one of those either reads the source
   or drives the function a handler calls. `NSAppleScriptEnabled` lives in a bundle's
   `Info.plist` and a test binary has no bundle, so whether macOS delivers an event to
-  this process at all is `docs/MANUAL-TEST.md` §9n and nothing else. *Closed by* a run
+  this process at all has been observed by nothing. *Closed by* a run
   on the built app recorded with what was seen — the same shape as the Touch ID entry
   above, and for the same reason.
 - **An unclassified tmux control line reaches the log and no surface.** Keeping it
