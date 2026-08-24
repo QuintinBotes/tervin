@@ -91,9 +91,35 @@ mod completion {
         std::env::current_dir().expect("a working directory")
     }
 
+    /// Whether this machine's zsh has anything to say about `git commit -` at all.
+    ///
+    /// The three cache tests below all assert that a *real* answer was cached, and the
+    /// non-empty check in each is load-bearing: without it a cache that answered every
+    /// question with an empty list would pass them. That check needs a machine whose
+    /// compsys actually offers something, and a GitHub runner is not one — the first
+    /// time this suite ran there, zsh offered nothing for that prefix from the
+    /// repository root while `shell-integration`'s direct-drive tests, which ask the
+    /// same question the same way, passed on the same machine.
+    ///
+    /// So the question is put through the direct route first, with a generous budget and
+    /// no cache anywhere near it. Nothing offered means this machine cannot demonstrate
+    /// the claim and the test returns early; something offered means the cache is
+    /// required to produce it, which is the guard those tests exist for. Probing rather
+    /// than skipping on a platform name matters here: what decides it is which
+    /// completions are installed, not which operating system is running.
+    fn zsh_answers_the_probe() -> bool {
+        shell_integration::completion::zsh_completions(
+            "git commit -",
+            &here(),
+            &search_path(),
+            DRIVE_BUDGET,
+        )
+        .is_ok_and(|candidates| !candidates.is_empty())
+    }
+
     #[test]
     fn a_second_identical_prefix_does_not_spawn_a_second_shell() {
-        if !zsh_present() {
+        if !zsh_present() || !zsh_answers_the_probe() {
             return;
         }
         let cache = CompletionCache::new();
@@ -127,7 +153,7 @@ mod completion {
 
     #[test]
     fn a_changed_path_discards_what_the_old_path_answered() {
-        if !zsh_present() {
+        if !zsh_present() || !zsh_answers_the_probe() {
             return;
         }
         let cache = CompletionCache::new();
@@ -182,7 +208,7 @@ mod completion {
 
     #[test]
     fn a_cached_answer_returns_inside_one_frame() {
-        if !zsh_present() {
+        if !zsh_present() || !zsh_answers_the_probe() {
             return;
         }
         let cache = CompletionCache::new();
