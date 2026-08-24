@@ -101,25 +101,38 @@ mod completion {
     /// repository root while `shell-integration`'s direct-drive tests, which ask the
     /// same question the same way, passed on the same machine.
     ///
-    /// So the question is put through the direct route first, with a generous budget and
-    /// no cache anywhere near it. Nothing offered means this machine cannot demonstrate
-    /// the claim and the test returns early; something offered means the cache is
-    /// required to produce it, which is the guard those tests exist for. Probing rather
-    /// than skipping on a platform name matters here: what decides it is which
-    /// completions are installed, not which operating system is running.
-    fn zsh_answers_the_probe() -> bool {
-        shell_integration::completion::zsh_completions(
+    /// So the question is put through the same shell the cache would pick, driven
+    /// directly with a generous budget and no cache anywhere near it. Nothing offered
+    /// means this machine cannot demonstrate the claim and the test returns early;
+    /// something offered means the cache is still required to produce it, which is the
+    /// guard those tests exist for — a cache that answered everything with an empty list
+    /// cannot make this probe empty, because the probe does not go through it.
+    ///
+    /// **`completion_shell`, not `zsh_completions`, and the first attempt at this got it
+    /// wrong.** It probed zsh by name, which passed on a runner whose `$SHELL` is bash —
+    /// so the probe answered, the shipped route drove bash instead, and bash 3.2 with no
+    /// git completion registered had nothing to say. Probing a different shell from the
+    /// one under test is not a probe. What decides this is which shell the user runs and
+    /// which completions it has, never which operating system is running.
+    fn the_users_shell_answers_the_probe() -> bool {
+        let path = search_path();
+        let Ok(shell) = shell_integration::completion::completion_shell(&path) else {
+            return false;
+        };
+        shell_integration::completion::completions_from(
+            &shell,
             "git commit -",
             &here(),
-            &search_path(),
+            &path,
+            NO_HELP,
             DRIVE_BUDGET,
         )
-        .is_ok_and(|candidates| !candidates.is_empty())
+        .is_ok_and(|answer| !answer.candidates.is_empty())
     }
 
     #[test]
     fn a_second_identical_prefix_does_not_spawn_a_second_shell() {
-        if !zsh_present() || !zsh_answers_the_probe() {
+        if !zsh_present() || !the_users_shell_answers_the_probe() {
             return;
         }
         let cache = CompletionCache::new();
@@ -153,7 +166,7 @@ mod completion {
 
     #[test]
     fn a_changed_path_discards_what_the_old_path_answered() {
-        if !zsh_present() || !zsh_answers_the_probe() {
+        if !zsh_present() || !the_users_shell_answers_the_probe() {
             return;
         }
         let cache = CompletionCache::new();
@@ -208,7 +221,7 @@ mod completion {
 
     #[test]
     fn a_cached_answer_returns_inside_one_frame() {
-        if !zsh_present() || !zsh_answers_the_probe() {
+        if !zsh_present() || !the_users_shell_answers_the_probe() {
             return;
         }
         let cache = CompletionCache::new();
