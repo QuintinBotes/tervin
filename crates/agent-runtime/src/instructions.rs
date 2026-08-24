@@ -480,7 +480,7 @@ pub fn discover(project_root: &Path, home: &Path) -> Discovered {
     }
 
     // Nested files, bounded.
-    let (nested, truncated) = walk_nested(project_root);
+    let (nested, truncated) = walk_nested(project_root, home);
     out.truncated = truncated;
     out.files.extend(nested);
 
@@ -519,7 +519,11 @@ fn file_size(path: &Path) -> Option<u64> {
 /// Only `AGENTS.md`, `CLAUDE.md` and `CLAUDE.local.md`, because those are the ones a
 /// runtime resolves per directory. A nested `.cursorrules` is not a thing Cursor
 /// looks for, so reporting one would imply a mechanism that does not exist.
-fn walk_nested(root: &Path) -> (Vec<InstructionFile>, bool) {
+///
+/// `home` is taken rather than discovered so the walk can refuse to wander into the
+/// folders macOS guards — see the `protects` call below, and
+/// [`tervin_core::paths::protects_under`] for why the rule is not this crate's own.
+fn walk_nested(root: &Path, home: &Path) -> (Vec<InstructionFile>, bool) {
     let mut out = Vec::new();
     let mut truncated = false;
     let mut visited = 0usize;
@@ -555,7 +559,22 @@ fn walk_nested(root: &Path) -> (Vec<InstructionFile>, bool) {
                 .map(|t| t.is_dir())
                 .unwrap_or_else(|_| path.is_dir());
             if is_real_dir {
-                if !SKIP_DIRS.contains(&name.as_str()) && !name.starts_with('.') {
+                // Never descend into a folder the operating system guards.
+                //
+                // Not an optimisation, and not about the budget. Tervin opens at the
+                // home directory when no project is chosen, so `root` is `~` for
+                // anyone who has not picked one — and this walk then read
+                // `~/Pictures`, which on macOS means a Photo Library prompt raised by
+                // opening Settings → Agents. `~/Music` and `~/Documents` do the same.
+                // A permission prompt a user cannot connect to anything they just did
+                // spends trust that did not need spending, and a page about agent
+                // profiles is about as disconnected as it gets.
+                //
+                // Only *incidental* descent is refused: someone whose project really
+                // is `~/Documents/work` opened it themselves, and `protects_under`
+                // returns false for a root already inside one of these.
+                let protected = tervin_core::paths::protects_under(root, &path, home);
+                if !protected && !SKIP_DIRS.contains(&name.as_str()) && !name.starts_with('.') {
                     subdirs.push(path);
                 }
                 continue;
@@ -999,6 +1018,69 @@ mod tests {
             .find(|f| f.kind == InstructionKind::ClaudeMd)
             .expect("the user-level CLAUDE.md should be found");
         assert_eq!(f.scope, Scope::User);
+    }
+
+    /// The bug this guard exists for. Tervin opens at the home directory when no
+    /// project has been chosen, so `project_root` is `~` for anyone who has not picked
+    /// one — and this walk then read `~/Pictures`, which on macOS is a Photo Library
+    /// prompt. It arrived while somebody was reading Settings → Agents, a page with no
+    /// connection to their photos at all. `file-index` had refused these folders since
+    /// it hit the same wall; this walk had never been told.
+    #[test]
+    fn a_project_root_that_is_the_home_directory_does_not_walk_the_folders_macos_guards() {
+        let home = TempDir::new("guardedhome");
+        home.write("repos/app/CLAUDE.md", "a real project\n");
+        // Not a real Photos library, and it does not need to be: the refusal is by
+        // name, one level below the home directory, before anything inside is read.
+        home.write(
+            "Pictures/Photos Library.photoslibrary/CLAUDE.md",
+            "do not read me\n",
+        );
+        home.write("Documents/notes/AGENTS.md", "nor this\n");
+        home.write("Music/set/CLAUDE.md", "nor this\n");
+
+        let d = discover(home.path(), home.path());
+        let found: Vec<String> = d
+            .files
+            .iter()
+            .filter_map(|f| match &f.scope {
+                Scope::Nested { relative_dir } => Some(relative_dir.clone()),
+                _ => None,
+            })
+            .collect();
+
+        // The point is not that the walk stops — it is that it still does its job.
+        assert!(
+            found.iter().any(|d| d.contains("repos")),
+            "a project below ~ must still be found: {found:?}"
+        );
+        for guarded in ["Pictures", "Documents", "Music"] {
+            assert!(
+                !found.iter().any(|d| d.starts_with(guarded)),
+                "the walk reached ~/{guarded}, which is a permission prompt: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_project_the_user_opened_inside_a_guarded_folder_is_still_read() {
+        // The other half, and the reason this is not simply a list of banned names.
+        // Someone who opened `~/Documents/work` asked for it, and one expected prompt
+        // for a directory they named is not the failure above.
+        let home = TempDir::new("openedhome");
+        home.write("Documents/work/CLAUDE.md", "root\n");
+        home.write("Documents/work/api/CLAUDE.md", "nested\n");
+        let root = home.path().join("Documents").join("work");
+
+        let d = discover(&root, home.path());
+        assert!(
+            d.files.iter().any(|f| matches!(
+                &f.scope,
+                Scope::Nested { relative_dir } if relative_dir.contains("api")
+            )),
+            "a project inside a guarded folder must still be walked: {:?}",
+            d.files
+        );
     }
 
     #[test]
