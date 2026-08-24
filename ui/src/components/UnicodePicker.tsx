@@ -160,8 +160,8 @@ export function UnicodePicker() {
           }}
         >
           <span className="meta grow">
-            Enter fills the pane; it does not run. The character lands at the cursor, as
-            typed.
+            Enter types it into the pane; it does not run. The character lands at the
+            cursor, as typed.
           </span>
           <span className="meta">
             <Shortcut action="overlay.close" otherwise="Close below" />

@@ -381,7 +381,9 @@ function FillForm({
           Back
         </button>
         <button className="btn btn-xs" data-testid="saved-command-fill" onClick={() => onSubmit(entries)}>
-          Fill in the pane
+          {/* What the click does, in the verb that cannot be mistaken for running.
+              Spec 39.3 took the invariant's own word off every control that wore it. */}
+          Type into the pane
         </button>
       </div>
     </>

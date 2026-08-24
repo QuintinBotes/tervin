@@ -53,7 +53,10 @@ const BRIEFING = [
 ].join("\n");
 
 /** The counts the owner saw in their own notice. */
-const SUMMARY = "4 file(s), 12 command(s), 0 problem(s)";
+// In words, and with no "0 problems": spec 39.1 found that a line of counts reads as
+// the output of a summariser, and a zero in it reads as a clean bill of health when it
+// only means the Thread recorded no diagnostic. `handoff.rs::describe` writes this.
+const SUMMARY = "carries 4 files, 12 commands";
 
 /**
  * A Thread as the store holds one: launched by Tervin, idle, ready for another turn.
@@ -109,6 +112,11 @@ function backend(): void {
     integration_note: null,
   });
   vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
+  // Spied so "nothing was transmitted" is a claim about the two routes text can leave
+  // by, rather than about a string in a notice. Neither is expected to be reached while
+  // a handoff is only prepared.
+  vi.spyOn(api, "threadSend").mockResolvedValue(undefined as never);
+  vi.spyOn(api, "threadStart").mockResolvedValue(undefined as never);
 }
 
 beforeAll(() => {
@@ -202,13 +210,24 @@ describe("the composer's draft", () => {
     // Landed, whole, in the box the notice is about to name.
     expect(openComposer().value).toBe(BRIEFING);
 
-    const said = notices().find((line) => line.includes("Handoff ready"));
+    const said = notices().find((line) => line.includes("briefing for the next agent"));
     expect(said).toBeDefined();
     // Where it went, not only that it exists — the briefing is below the fold of the
     // panel and going to look for it is what used to destroy it.
     expect(said).toContain("composer");
+    // What it is, before what is in it. Nothing was distilled; the record was copied,
+    // and the line saying so is what stops the counts reading as a summary.
+    expect(said).toContain("rather than summarised");
+    expect(said).toContain(SUMMARY);
     // The honest half, kept: preparing a handoff sends nothing anywhere.
     expect(said).toContain("Nothing has been shared yet");
+
+    // Spec 39.1's other half, asserted as behaviour rather than as a sentence. The
+    // notice says nothing has been shared; this is what makes that true — no route out
+    // of this window was taken, and the only call was the one that built the briefing.
+    // A test that checked only the wording would go on passing if the text were sent.
+    expect(api.threadSend).not.toHaveBeenCalled();
+    expect(api.threadStart).not.toHaveBeenCalled();
 
     await lookAwayAndBack();
 
@@ -298,7 +317,7 @@ describe("the composer's draft", () => {
     await handOff();
 
     expect(openComposer().value).toBe(BRIEFING);
-    const said = notices().find((line) => line.includes("Handoff ready"));
+    const said = notices().find((line) => line.includes("briefing for the next agent"));
     expect(said).toContain("composer");
   });
 });

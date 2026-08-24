@@ -137,7 +137,12 @@ function read(rel: string): string {
  * make the depth never return to zero, which fails loudly rather than silently.
  */
 function emptyBlocks(source: string): { line: number; block: string }[] {
-  const open = /<div\s+className="empty(?:-row)?[^"]*"/g;
+  // `empty` and `empty-row` are the two empty *states*; anything after them is another
+  // class on the same element, which is why the tail is there. It has to require the
+  // space: `[^"]*` alone also swallowed `empty-surface`, the layout wrapper spec 39.2
+  // added — so the wrapper was enumerated as a site, took its inner block's entry, and
+  // left the real empty state reported as unrecorded. A container is not an empty state.
+  const open = /<div\s+className="empty(?:-row)?(?:\s[^"]*)?"/g;
   const out: { line: number; block: string }[] = [];
   for (let m = open.exec(source); m !== null; m = open.exec(source)) {
     let depth = 0;

@@ -389,13 +389,30 @@ impl ContextBundle {
     }
 
     /// A one-line description for the UI.
+    ///
+    /// In words, and the reason is that this line is read as a claim about what Tervin
+    /// did. `"2 file(s), 12 command(s), 0 problem(s)"` reads as the output of a
+    /// summariser — as though something had been condensed — when what it counts is the
+    /// contents of a record that was copied. Reported that way, and the fix is to say
+    /// what it is: this many things were carried across, and nothing was distilled.
+    ///
+    /// `0 problem(s)` is the worst of the three. A zero in a list of counts reads as a
+    /// clean bill of health, and it is nothing of the kind — it means the Thread
+    /// recorded no diagnostic, which is also what a Thread that never ran a build
+    /// records. So the absent case is written as an absence rather than as a zero.
     pub fn describe(&self) -> String {
-        format!(
-            "{} file(s), {} command(s), {} problem(s)",
-            self.files_touched.len(),
-            self.commands.len(),
-            self.problems.len()
-        )
+        let plural =
+            |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let mut parts = vec![
+            plural(self.files_touched.len(), "file", "files"),
+            plural(self.commands.len(), "command", "commands"),
+        ];
+        // Named only when there are some. "no problems recorded" would be a claim about
+        // the code; the absence of the clause is the honest form of the same fact.
+        if !self.problems.is_empty() {
+            parts.push(plural(self.problems.len(), "problem", "problems"));
+        }
+        format!("carries {}", parts.join(", "))
     }
 }
 

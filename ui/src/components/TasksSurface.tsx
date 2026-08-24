@@ -373,6 +373,43 @@ export function TasksSurface({
           </div>
 
           <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+            {/* Provenance before the list, because the list on its own reads as
+                Tervin's.
+
+                Reported as *"Where the hell does the tasks feed from? It seems to be
+                prepopulated with some random shit."* It is not random and nothing here
+                could run: every sequence is a file in `.tervin/workflows/` that arrived
+                with the repository, each row is marked *Never run from Tervin*, and
+                consent is per sequence. All of that was already true and all of it was
+                below the fold — the surface led with the rows and buried the trust
+                boundary, so it read as "Tervin found these for you" rather than "this
+                repository brought these, and none of them can run".
+
+                It also says what the word covers, because the surface holds three
+                different things and the Deck holds a fourth view of one of them. One
+                line at the top is what spec 39.4 asks for and is cheaper than three
+                headings each explaining themselves. */}
+            <div
+              className="meta"
+              data-testid="tasks-provenance"
+              style={{
+                padding: "var(--sp-3) var(--sp-6)",
+                borderBottom: "1px solid var(--tervin-line)",
+                textWrap: "pretty",
+              }}
+            >
+              Sequences and triggers are files committed in{" "}
+              <code className="mono">.tervin/</code> by whoever wrote{" "}
+              {list?.project_root ? (
+                <span className="mono">{basename(list.project_root)}</span>
+              ) : (
+                "the open project"
+              )}
+              . Tervin reads them and runs none of them: a sequence lists every line
+              before it sends any, and you consent to the whole of it. Background work
+              below is this session&rsquo;s own, and is the only thing here Tervin
+              started.
+            </div>
             <Sequences
               list={list}
               problem={listProblem}
@@ -1158,4 +1195,10 @@ function StepDetail({
       </div>
     </div>
   );
+}
+
+/** The last segment of a path, which is what a project is called. */
+function basename(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? path;
 }

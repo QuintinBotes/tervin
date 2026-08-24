@@ -147,8 +147,7 @@ const SPECS_IN_THE_CHANGELOG: Record<string, RegExp | string> = {
     "written 2026-08-22 from the owner's first real session and not yet built; announces nothing until code lands.",
   "37-agent-surface-truth.md": /### A control is offered only where it can act, and a refusal looks like one/,
   "38-feels-native.md": /### Resizing that tracks the pointer, and a file tree that reads like one/,
-  "39-say-what-it-does.md":
-    "written 2026-08-22 from the owner's first real session and not yet built; announces nothing until code lands.",
+  "39-say-what-it-does.md": /### Surfaces that say what they are, to a reader who did not write the code/,
   "33-docs-sweep.md":
     "a documentation pass over the gap programme; corrects entries rather than adding " +
     "one, same rule as 12-docs-truth.",

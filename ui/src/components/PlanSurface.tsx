@@ -156,18 +156,23 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
 
   if (!thread) {
     return (
-      <div className="empty">
-        No Thread selected.{" "}
-        <Shortcut action="surface.agents" otherwise="The surface switcher above" /> opens
-        Agents, where a Thread starts; when the agent proposes a plan it appears here,
-        with every step and the files it expects to touch, before anything is written.
+      // Centred as a block, because this is the whole of the surface rather than a
+      // panel's missing rows. `.empty-surface` carries the argument.
+      <div className="empty-surface">
+        <div className="empty">
+          No Thread selected.{" "}
+          <Shortcut action="surface.agents" otherwise="The surface switcher above" /> opens
+          Agents, where a Thread starts; when the agent proposes a plan it appears here,
+          with every step and the files it expects to touch, before anything is written.
+        </div>
       </div>
     );
   }
 
   if (!proposed) {
     return (
-      <div className="empty">
+      <div className="empty-surface">
+        <div className="empty">
         {/* Not "<title> has not proposed a plan": a title is derived from the first
             prompt, so it is arbitrary user text and reads as gibberish mid-sentence.
             The Thread is already named in the header above this panel. */}
@@ -224,6 +229,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
               : "."}
           </>
         )}
+      </div>
       </div>
     );
   }

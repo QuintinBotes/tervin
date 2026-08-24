@@ -2037,6 +2037,32 @@ select:focus {
   text-wrap: pretty;
 }
 
+/*
+ * An empty state that is the whole of a surface, rather than a panel's missing rows.
+ *
+ * `.empty` above is a paragraph, and where a panel draws one in place of its list that
+ * is exactly right: it sits where the first row would, and the panel's own frame says
+ * what the region is. A full-screen surface has no frame. Drawn there, the same
+ * paragraph is one narrow column of text at the top-left of an otherwise blank window,
+ * laid out at a plan's own width — so it reads as content that happens to be short
+ * rather than as a surface with nothing on it. That is finding #14, and the text it was
+ * reported against was already correct: it is the placement that says the wrong thing.
+ *
+ * The block is centred and the sentence inside it is not. Centred text is the reflex
+ * here and it is wrong for this: these are two and three sentences long, and a 62ch
+ * measure with a ragged left edge is harder to read than the same paragraph left
+ * aligned. What has to be centred is the *block*, so the eye lands on it and reads the
+ * surface as empty.
+ */
+.empty-surface {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .empty-row {
   padding: var(--sp-2) var(--sp-6);
   color: var(--tervin-muted);

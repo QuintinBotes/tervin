@@ -929,7 +929,7 @@ export function ThreadPanel() {
               data-testid="composer-route-terminal"
               aria-pressed={route === "terminal"}
               onClick={() => chooseRoute("terminal")}
-              title="Fill the focused pane's prompt with the text. It does not run — Return at the prompt runs it. ⌘I flips the route."
+              title="Types the text at the focused pane's prompt. Nothing runs until you press Return there. ⌘I flips the route."
               style={{
                 borderColor: route === "terminal" ? "var(--tervin-accent)" : undefined,
                 color: route === "terminal" ? "var(--tervin-accent)" : undefined,
@@ -1226,7 +1226,7 @@ export function ThreadPanel() {
             // whatever it had been rebound to and be wrong.
             placeholder={
               route === "terminal"
-                ? "Write one line. ⌘⏎ fills the pane's prompt and does not run — Return at the prompt runs it."
+                ? "Write one line. ⌘⏎ types it at the pane's prompt; nothing runs until you press Return there."
                 : continuesThread
                   ? "Reply to the agent…  @ attaches a file"
                   : "Describe a task. @ attaches a file, ⌘⏎ sends."
@@ -1346,8 +1346,8 @@ export function ThreadPanel() {
             // naming an agent beside a button that sends to none would be the fake
             // parity DESIGN.md rejects.
             <span className="meta truncate grow" data-testid="thread-route-note">
-              Fills the focused pane&rsquo;s prompt; it does not run. Return at the
-              prompt runs it.
+              Types this at the focused pane&rsquo;s prompt. Nothing runs until you
+              press Return there.
             </span>
           ) : (
             <span className="meta truncate grow" data-testid="thread-profile-line">
@@ -1378,7 +1378,14 @@ export function ThreadPanel() {
               ? // Named for what the click does — the one thing this button must
                 // never read here is "Send", which is a claim about a wire this
                 // route deliberately stays off.
-                "Fill the pane"
+                //
+                // It read "Fill the pane" until spec 39.3, and that was an internal
+                // invariant — *a picker fills the pane and does not run* — worn as a
+                // label. The rule is right and stays; the wording assumed the reader
+                // knew it, and the report was "I did not know what the hell it meant".
+                // "Type" is the verb for the thing that happens and, usefully, the one
+                // verb that cannot be mistaken for running.
+                "Type into the pane"
               : busy
                 ? "Working…"
                 : holdsPrompt
@@ -2040,7 +2047,14 @@ function HandoffButton({ threadId }: { threadId: string }) {
             // stopping at "ready" sends the reader off to look for it, which is the one
             // action that used to destroy it.
             s.pushNotice(
-              `Handoff ready (${handoff.summary}). It is in the composer below, which now starts a new Thread rather than continuing this one: read it, pick an agent, then send. Nothing has been shared yet.`,
+              // Says what a handoff *is* before it says what is in it. Nothing was
+              // summarised — the record was copied — and a line leading with counts
+              // reads as though something had been distilled, which is what it was
+              // reported as. The last sentence is the load-bearing one and stays last.
+              `A briefing for the next agent is in the composer below — it ${handoff.summary}, ` +
+                `copied from this Thread's own record rather than summarised. The composer ` +
+                `now starts a new Thread rather than continuing this one: read it, edit it if ` +
+                `you like, pick an agent, then send. Nothing has been shared yet.`,
             );
           })
           .catch((e) => s.pushNotice(describeError(e)))

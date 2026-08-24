@@ -9,6 +9,50 @@ Work done since the first public build. None of it is in a release anyone can in
 v0.1.0 is still the only tag, so everything below is what a build from source has and a
 downloaded one does not.
 
+### Surfaces that say what they are, to a reader who did not write the code
+
+- **A handoff says what it is before it says what is in it.** Pressing *Hand off* built a
+  briefing and announced it as `2 file(s), 12 command(s), 0 problem(s)`, which reads as the
+  output of a summariser — and `0 problem(s)` reads as a clean bill of health when it only
+  means the Thread recorded no diagnostic, which is also what a Thread that never ran a
+  build records. Nothing is summarised: the Thread's own record is copied. The line says
+  that now, in words, and the absent case is written as an absence rather than as a zero.
+  **The decision the specification asked for, made deliberately: a handoff stays a
+  composer prefill and does not become a plan.** The Plan surface means one thing — a plan
+  the agent proposed by calling `ExitPlanMode` — and a briefing for the *next* agent is
+  not that; putting it there would make the surface mean two things and neither clearly.
+  Nothing is transmitted before Send, and that is now asserted as behaviour rather than as
+  a sentence: the test checks no send route was called, so a check on the wording alone
+  cannot go on passing if the text were sent.
+- **An empty Plan surface reads as an empty surface.** The paragraph was correct and its
+  placement was not: `.empty` is a panel's missing rows, sitting where the first row would,
+  and a full-screen surface has no frame to make that legible — so a true, well-written
+  sentence sat in the top-left corner of a blank window at a plan's own width and read as
+  content that happened to be short. `.empty-surface` centres the block; the sentence
+  inside it stays left-aligned, because a 62ch measure with a ragged left edge is harder to
+  read, and what needs centring is the block.
+- **No control is named after the invariant it upholds.** *Fill the pane* is Tervin's own
+  shorthand for a rule that is right and stays — a picker fills the pane and only a
+  sequence consented to in full submits — and it had become a button label, so the control
+  named the guarantee instead of the effect. Reported as "I did not know what the hell it
+  meant". Every such control now says what pressing it does, and the sentence that nothing
+  runs until you press Return is still beside each one. A test holds both halves.
+- **The Tasks surface says where its rows came from, above the rows.** "Where the hell
+  does the tasks feed from? It seems to be prepopulated with some random shit." It is not
+  random and none of it could run: every sequence is a file in `.tervin/` that arrived with
+  the repository, and consent is per sequence. All of that was already true and all of it
+  was below the list, so it read as "Tervin found these for you". One line at the top now
+  says which project committed them, that Tervin runs none of them, and which of the three
+  things on the surface is the one Tervin did start.
+- **A discovered runtime's dot says what was observed.** It was a bare green dot, and what
+  it knows is narrower than "this works": the binary resolved somewhere Tervin can run it.
+  Discovery is not evidence that an agent functions — which is the honesty rule's own
+  distinction — so the dot carries the sentence rather than leaving it to the colour.
+  *The setting the report described, "auto enable newly discovered agent profiles", does
+  not exist.* Reading the panel was the specification's first instruction and it settles
+  the finding: nothing is adopted automatically, each candidate has its own **Add profile**
+  button, and the panel says so. The product already does the defensible thing.
+
 ### A control is offered only where it can act, and a refusal looks like one
 
 - **A control that cannot show reasoning is no longer offered.** It was offered

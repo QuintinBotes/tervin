@@ -3370,7 +3370,30 @@ function AgentsSection() {
             {discovery!.discovered.map((d) => (
               <div key={d.runtime_id} style={{ padding: "var(--sp-2)" }}>
                 <div className="row" style={{ gap: "var(--sp-2)" }}>
-                  <span className={`dot ${d.available ? "dot-green" : "dot-muted"}`} />
+                  {/* A bare coloured dot claims whatever the reader takes it to mean,
+                      and what this one knows is narrower than "this agent works":
+                      `available` is `path.is_some()` — the binary resolved somewhere
+                      Tervin can run it. Discovery is not evidence that the agent
+                      functions, which is the honesty rule's own distinction between a
+                      thing being configured and a thing being observed working, so the
+                      dot says what it observed rather than leaving it to the colour.
+                      The row's notes below carry `Located`'s wording for the other
+                      three answers — not installed, installed where Tervin cannot see
+                      it, and could not check — which are three different asks. */}
+                  <span
+                    className={`dot ${d.available ? "dot-green" : "dot-muted"}`}
+                    role="img"
+                    aria-label={
+                      d.available
+                        ? "Its binary resolves on this machine"
+                        : "No binary for it resolved"
+                    }
+                    title={
+                      d.available
+                        ? `Tervin found ${d.display_name}'s binary where it can run it. That is where it is, not proof that it works — nothing has run it yet.`
+                        : `Tervin did not resolve a binary for ${d.display_name}. The note below says which of the reasons it is.`
+                    }
+                  />
                   {/* Truncated as well, though the shipped vocabulary fits: the list
                       also holds an ACP agent registered from the form below, whose
                       display name is whatever the user typed. */}

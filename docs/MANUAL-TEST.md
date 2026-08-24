@@ -14,10 +14,10 @@ usually a real Claude account, a real remote host, or a judgement only a person
 can make. Where every box in a section has the same reason it is stated once,
 under the heading, rather than repeated on each line.
 
-## Status of this pass: 9 of 873 done
+## Status of this pass: 9 of 877 done
 
 Stated here rather than left to be discovered by counting, because the number changes
-what the rest of this page means. **864 boxes are unticked.** Nine are ticked, and those
+what the rest of this page means. **868 boxes are unticked.** Nine are ticked, and those
 nine are the *(automated)* ones the desktop suite covers — so **no box on this page has
 been ticked by a person looking at a screen.**
 
@@ -26,7 +26,7 @@ checklist this long:
 
 ```sh
 grep -c '^- \[x\]' docs/MANUAL-TEST.md    # 9
-grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 864
+grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 868
 ```
 
 What that leaves unproven is not evenly spread. These are the exit criteria of shipped
@@ -1926,6 +1926,27 @@ for the test, and a colour only an eye can judge.*
       does what you expect.
 - [ ] `scratch.txt` (untracked) and `src/inventory.py` (modified) are both
       visible and distinguishable.
+
+- [ ] Open the Plan surface with no Thread selected, then with a Thread that has
+      proposed nothing. Both read as an empty surface — the sentence sits in the middle
+      of the space rather than in the top-left corner — and neither looks like a plan
+      that happens to be short. *`surfaces.saywhat.dom.test.tsx` asserts the placement;
+      whether it reads as empty is a judgement only an eye makes.*
+- [ ] Hover the inspector's close button, then close the inspector while the pointer is
+      still on it. No "Close the inspector" tooltip is left painted over the surface
+      underneath. *Reported in the same screenshot as the empty Plan surface and
+      **not fixed here**: a native tooltip is drawn by the engine, nothing in the DOM
+      records that one is open, and no test in this repository can see it. If it does
+      persist, that is a finding about this WebKit and the fix is to stop using a
+      `title` on that control — which costs the hover hint, so it is a trade to make
+      with the answer in hand rather than before it.*
+- [ ] Press **Hand off** on a Thread that has done some work. The notice says a briefing
+      is in the composer, what it carries, that it was copied rather than summarised, and
+      that nothing has been shared. Read the composer: it is prose with headings, not a
+      data structure. Nothing reaches any agent until you press Send.
+- [ ] Open **Tasks** in a repository that has a `.tervin/` directory. The line above the
+      list names that repository, says Tervin runs none of its sequences, and says which
+      of the three kinds of row Tervin itself started.
 
 ## 3b. Reading a document
 

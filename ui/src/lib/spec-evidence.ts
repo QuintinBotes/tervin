@@ -86,7 +86,6 @@ export const NOT_YET_RUN: readonly string[] = [
   // below stays quiet until the code lands and then reddens on the commit that lands
   // it. That is the whole mechanism — a placeholder that expires by itself.
   "36-project-root.md",
-  "39-say-what-it-does.md",
 ];
 
 /** The file that means a specification's code is in the tree, and what arrived with it. */
@@ -198,12 +197,21 @@ export const SPEC_EVIDENCE: Record<string, SpecProof | string> = {
       "a divider that tracks the pointer, a resizable explorer column, and a tree that " +
       "reads as a tree rather than a table of records",
   },
+  // The prediction that was wrong, kept as a note because being wrong is what it was
+  // for. It named `docs/HANDOFF-FORMAT.md`, on the reading that a handoff would become a
+  // document with a format worth writing down. The specification asked for that to be
+  // *decided* rather than assumed, and the decision went the other way: a handoff stays a
+  // composer prefill, because the Plan surface means "a plan the agent proposed" and a
+  // briefing for the next agent is not one. So there is no such file and there should not
+  // be, and the anchor moves to something the work did produce.
   "39-say-what-it-does.md": {
-    proof: "docs/HANDOFF-FORMAT.md",
+    proof: "ui/src/design/base.css",
+    holds: /\.empty-surface\b/,
     built:
-      "a handoff a person can read, an empty Plan surface that looks empty, controls that " +
-      "say what they do rather than naming an invariant, and a Tasks surface that says " +
-      "which repository brought its rows",
+      "a handoff that says what it is before what is in it and sends nothing before Send, " +
+      "an empty surface placed as one, controls named after what they do rather than after " +
+      "the invariant they uphold, and a Tasks surface that says which repository brought " +
+      "its rows",
   },
   "35-zellij.md": {
     proof: "crates/session-manager/src/zellij.rs",

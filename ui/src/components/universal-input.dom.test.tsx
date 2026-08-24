@@ -145,7 +145,7 @@ describe("one composer, two explicit routes", () => {
     // The button says what a click does before it is clicked. "Send" here would be a
     // claim about a wire this route stays off.
     const send = container.querySelector('[data-testid="thread-send"]');
-    expect(send?.textContent).toBe("Fill the pane");
+    expect(send?.textContent).toBe("Type into the pane");
 
     const box = composer(container);
     fireEvent.change(box, { target: { value: "echo hello from the composer" } });
@@ -200,7 +200,7 @@ describe("one composer, two explicit routes", () => {
     expect(pressedRoute(container)).toBe("terminal");
     fireEvent.change(box, { target: { value: "ls -la" } });
     const send = container.querySelector<HTMLButtonElement>('[data-testid="thread-send"]')!;
-    expect(send.textContent).toBe("Fill the pane");
+    expect(send.textContent).toBe("Type into the pane");
     expect(send.disabled).toBe(false);
 
     fireEvent.click(send);

@@ -279,8 +279,17 @@ const SPECS_IN_THE_README: Record<string, RegExp | RegExp[] | string | Described
       "is filed in CHANGELOG.md. A README section would be announcing that resizing " +
       "works.",
   ),
-  "39-say-what-it-does.md":
-    "written 2026-08-22 and not built. A README line would describe behaviour nobody can use yet; the reader is owed nothing until code lands.",
+  // Wording, placement and one deliberate decision about what a handoff is. A README
+  // does not describe its own labels, and the one thing here that *is* a claim about the
+  // product — what a handoff produces and that nothing leaves before Send — the README
+  // already makes where it describes Threads.
+  "39-say-what-it-does.md": elsewhere(
+    "a handoff that reads as a briefing, an empty surface that reads as empty, controls " +
+      "named after what they do, and a Tasks surface that says which repository brought " +
+      "its rows. The decision about where a handoff goes is argued in " +
+      "docs/v1/specs/39-say-what-it-does.md and its outcome is filed in CHANGELOG.md; " +
+      "what a `.tervin/` directory is and what consent covers is docs/ARCHITECTURE.md's.",
+  ),
   "32-automation.md": [
     /\*\*`tervin ctl` is a socket beside the daemon's, and it is off until you turn it on\.\*\*/,
     /The gate is what this surface is for, rather than an apology for it/,
