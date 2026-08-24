@@ -102,10 +102,19 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
           steps?: { description: string; touches?: string[] }[];
           raw_text?: string | null;
         };
+        // The file it was written to, where there is one. The plans-directory route
+        // links the event to the file it observed being written — so the plan on this
+        // surface and the document on disk are the same thing, and the surface can
+        // hand a reader to it rather than leaving prose it cannot render or edit.
+        // `ExitPlanMode` carries no file, and this is null there.
+        const file = event.links.find(
+          (link) => (link as { target?: string }).target === "file",
+        ) as { path?: string } | undefined;
         return {
           at: event.ts,
           steps: payload.steps ?? [],
           rawText: payload.raw_text ?? null,
+          path: typeof file?.path === "string" ? file.path : null,
         };
       }
     }
@@ -149,6 +158,19 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
     );
     setSelected(0);
   }, [proposed]);
+
+  /**
+   * Whether this plan is a document rather than a list of steps.
+   *
+   * The two routes a plan arrives by produce different shapes and the surface has to
+   * stop pretending otherwise. `ExitPlanMode` carries steps. A plan the agent *writes*
+   * — into the runtime's plans directory, which is the route that works from a Thread
+   * not started in plan mode — is markdown, and `plan.proposed` deliberately carries no
+   * steps for it, because splitting the prose would attribute a structure the agent did
+   * not state. Every step affordance is furniture over that one, and each one drawn
+   * anyway is a control that cannot act.
+   */
+  const documentPlan = Boolean(proposed && steps.length === 0 && proposed.rawText);
 
   const revision = proposed
     ? `proposed ${new Date(proposed.at).toLocaleTimeString([], { hour12: false })}`
@@ -330,13 +352,21 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
    */
   const working = deckGroup(thread.state) === "working";
 
+  // Why the two controls below can or cannot act. Both arms that mention revising say
+  // "the steps", and a plan written as a document has none — `edited` only becomes true
+  // when a step is moved or skipped, so on those plans "Send revised plan" can never
+  // enable and a sentence offering it is describing a control that is not there.
   const guidance = !thread.info?.running
     ? "This Thread has ended. The plan is kept as a record."
     : awaitingDecision
-      ? "The agent is waiting. Approve, revise the steps, or hand off from the Thread header."
+      ? documentPlan
+        ? "The agent is waiting. Approve it, or edit the file above and tell the agent to re-read it."
+        : "The agent is waiting. Approve, revise the steps, or hand off from the Thread header."
       : working
         ? "The agent has moved on from this plan and is working. Nothing to approve."
-        : "The agent has stopped and nothing here is gated. Revising the steps sends them back as a prompt.";
+        : documentPlan
+          ? "The agent has stopped and nothing here is gated. This plan is a document, so there are no steps to revise — edit the file above instead."
+          : "The agent has stopped and nothing here is gated. Revising the steps sends them back as a prompt.";
 
   const active = steps[selected];
   // The same value the Deck row, the Thread header and the status rail draw. A plan
@@ -378,12 +408,40 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                 nothing at all — an empty column under a heading saying a plan had
                 been proposed. Showing the text as written is strictly better than
                 showing that the parse failed. */}
-            {steps.length === 0 && proposed.rawText && (
+            {documentPlan && (
               <div className="col" style={{ gap: "var(--sp-2)", padding: "var(--sp-3)" }}>
                 <span className="meta">
-                  This plan is not written as a list, so there are no steps to
-                  reorder. It is shown as the agent wrote it.
+                  This plan is a document rather than a list of steps, so there is
+                  nothing here to reorder or skip. It is shown below as the agent wrote
+                  it — markdown, unrendered, because the source is what was written.
                 </span>
+                {/* The two things a reader wants next, and neither was reachable: the
+                    prose was drawn as source with no way to read it laid out, and both
+                    decision buttons are for step plans — `edited` only ever becomes true
+                    when a step is moved or skipped, so "Send revised plan" could never
+                    enable for a plan with no steps. Reported as both: "this is rendered
+                    as a markdown" and "I also cannot edit the plan from here".
+
+                    A plan written to disk *is* a file, so the routes are the file's.
+                    Rendering reuses the viewer the product already has rather than a
+                    second renderer on this surface, and editing is the file being
+                    edited — which is also what the agent will re-read. */}
+                {proposed.path && (
+                  <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
+                    <button
+                      className="btn btn-xs"
+                      data-testid="plan-open-rendered"
+                      onClick={() => s.setMarkdownFile(proposed.path!)}
+                      title="Read it laid out, in Tervin's markdown view"
+                    >
+                      Read it rendered
+                    </button>
+                    <span className="meta truncate grow selectable" title={proposed.path}>
+                      Edit it where it lives:{" "}
+                      <span className="mono">{proposed.path}</span>
+                    </span>
+                  </div>
+                )}
                 {/* No colour override: here the raw text is the plan rather than a
                     reference beside one, so it reads at the body ink. */}
                 <pre className="mono selectable" style={RAW_PLAN}>
@@ -462,9 +520,19 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
               </div>
             ))}
 
-            <div className="meta" style={{ padding: "var(--sp-4) var(--sp-6)" }}>
-              Drag a step to reorder.
-            </div>
+            {/* Only where there is something to drag.
+                Drawn unconditionally, it sat *under* a plan that had already said
+                "this plan is not written as a list, so there are no steps to reorder"
+                *above* it — two sentences contradicting each other with the plan
+                between them, so which one you believed depended on how far you had
+                scrolled. Reported that way: "I see instructions to redrag but what
+                should I redrag?". A plan written as a document has no steps at all,
+                and one step cannot be reordered against nothing. */}
+            {steps.length > 1 && (
+              <div className="meta" style={{ padding: "var(--sp-4) var(--sp-6)" }}>
+                Drag a step to reorder.
+              </div>
+            )}
           </div>
 
           <div
@@ -505,10 +573,25 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
             >
               {busy ? "Sending…" : "Send revised plan"}
             </button>
-            {/* One short line. The previous wording was three sentences in a column
-                narrow enough to break them into single words, which is its own way
-                of saying nothing. */}
-            <span className="meta grow truncate" title={guidance}>
+            {/* The reason the two controls above can or cannot act, and it has to be
+                readable without a hover.
+
+                It shared the buttons' row under `.truncate`, so at any ordinary width it
+                elided — "The agent has stopped and nothing here is gated. Revisi…" — and
+                the half that was cut is the half that says what to do instead. The full
+                sentence was in the `title`, which is the same mistake the inspector
+                toggle made: a hover is asked of a reader who is trying to find out why a
+                button is dead, not of one who has already decided to press it.
+
+                `flexBasis: 100%` rather than dropping `grow`: the row wraps, so this
+                takes its own line under the buttons and wraps there instead of breaking
+                a column narrow enough to put one word per line — which is what the
+                wording before it did, and is its own way of saying nothing. */}
+            <span
+              className="meta selectable"
+              data-testid="plan-guidance"
+              style={{ flexBasis: "100%", textWrap: "pretty" }}
+            >
               {guidance}
             </span>
           </div>
@@ -519,13 +602,25 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
           <div className="panel-header">
             <span className="label">Step</span>
             <span className="meta truncate grow">
-              {active ? active.description : "No step selected"}
+              {active
+                ? active.description
+                : documentPlan
+                  ? "This plan has no steps"
+                  : "No step selected"}
             </span>
           </div>
 
           <div className="grow" style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-6)" }}>
             {!active ? (
-              <div className="meta">Select a step to see what it says.</div>
+              // "Select a step" is an instruction, and where a plan is a document
+              // there is nothing to select — so it asks for something that cannot be
+              // done and reads as a control that is broken. Which of the two is true
+              // is a fact about the plan, not about what has been clicked.
+              <div className="meta">
+                {documentPlan
+                  ? "The agent wrote this plan as a document rather than as a list of steps, so there is nothing to select here. The whole of it is in the column on the left."
+                  : "Select a step to see what it says."}
+              </div>
             ) : (
               <>
                 <p
