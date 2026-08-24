@@ -9,7 +9,7 @@
 # outputs. This script is for the *first* publish —
 # the one npm forces to be by hand, because a trusted publisher cannot be added to a
 # package that does not exist — which is exactly the publish where every field is whatever
-# somebody typed. docs/HANDOFF.md § Publishing is the runbook; this is its checks made
+# somebody typed. CONTRIBUTING.md § Releasing is the runbook; this is its checks made
 # mechanical, in its order.
 #
 # The bare command is the rehearsal: every guard runs, `npm publish --dry-run` runs, and
@@ -90,7 +90,7 @@ echo
 echo "==> The published checksums, read rather than typed"
 # Each sha256 in manifest.json is a claim about a line in the release's own SHA256SUMS.txt.
 # This is a transcription check, not a trust chain — whoever could rewrite the release
-# rewrites both sides of it — and it exists because HANDOFF already says "read it rather
+# rewrites both sides of it — and it exists because the runbook already says "read it rather
 # than typing it" and a sentence cannot refuse. What it catches is the one hand-publish
 # mistake nothing structural can see: a digest pasted from the wrong row, the wrong
 # release, or the wrong clipboard, which bin/tervin.js then turns into a package that
@@ -137,14 +137,14 @@ if ! WHO="$(npm whoami 2>&1)"; then
   echo "  ${WHO}" >&2
   echo "Run: npm login" >&2
   echo "then run this script again. The publish is the one step that needs the owner's" >&2
-  echo "own account (docs/HANDOFF.md § Publishing, step 4)." >&2
+  echo "own account (CONTRIBUTING.md § Releasing, step 4)." >&2
   exit 1
 fi
 echo "npm answers: ${WHO}"
 
 echo
 echo "==> The rehearsal"
-# What a publish would carry, from npm's own answer. HANDOFF § Publishing has the owner
+# What a publish would carry, from npm's own answer. CONTRIBUTING.md § Releasing has the owner
 # read four names out of the dry-run's notice text; this is that reading made mechanical —
 # from `npm pack --dry-run --json` rather than the notice lines, because the notice is a
 # display format that has moved between npm majors and the JSON is the shape npm commits
@@ -189,7 +189,7 @@ echo "==> The publish"
 
 echo
 echo "Published as ${WHO}. Two follow-ups on the accounts, so this stays the last hand"
-echo "publish (docs/HANDOFF.md § Publishing, step 4):"
+echo "publish (CONTRIBUTING.md § Releasing, step 4):"
 echo "  - npmjs.com > tervin > Settings: add a GitHub Actions trusted publisher for"
 echo "    repository QuintinBotes/tervin, workflow release.yml"
 echo "  - gh secret delete NPM_TOKEN --repo QuintinBotes/tervin"

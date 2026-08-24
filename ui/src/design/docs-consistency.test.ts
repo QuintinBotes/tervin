@@ -1443,6 +1443,20 @@ interface Spoiled {
 }
 
 /**
+ * The version `packaging/npm/` currently carries, so the cases below move with a release.
+ *
+ * Three of them spoiled the manifest by replacing the literal `"0.1.0"`. A release makes
+ * that substitution match nothing, and a spoil that changes nothing is a case asserting
+ * that an unmodified manifest is refused — which it is not. They went red on the first
+ * release after they were written, having been green for the wrong reason before it.
+ */
+const NPM_VERSION = (JSON.parse(read("packaging/npm/manifest.json")) as { version: string })
+  .version;
+
+/** For building the expectations below around a version that has dots in it. */
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
  * The five, each of which a `npm publish` would otherwise carry to the registry.
  *
  * All five are hand-edit failures rather than build failures: the `npm` job in
@@ -1473,7 +1487,9 @@ const SPOILED: Spoiled[] = [
   {
     what: "package.json bumped for the new release and manifest.json left behind",
     spoil: (dir) => editJson(dir, "package.json", (pkg) => (pkg.version = "9.9.9")),
-    names: /package\.json version is 9\.9\.9 and manifest\.json version is 0\.1\.0/,
+    names: new RegExp(
+      `package\\.json version is 9\\.9\\.9 and manifest\\.json version is ${escapeRe(NPM_VERSION)}`,
+    ),
   },
   {
     what: "everything moved except the tag the launcher downloads from",
@@ -1482,18 +1498,20 @@ const SPOILED: Spoiled[] = [
       editJson(dir, "manifest.json", (manifest) => {
         manifest.version = "9.9.9";
         for (const artifact of Object.values(manifest.artifacts ?? {})) {
-          artifact.file = artifact.file.replace("0.1.0", "9.9.9");
+          artifact.file = artifact.file.replace(NPM_VERSION, "9.9.9");
         }
       });
     },
-    names: /baseUrl downloads from tag v0\.1\.0 and this package is version 9\.9\.9/,
+    names: new RegExp(
+      `baseUrl downloads from tag v${escapeRe(NPM_VERSION)} and this package is version 9\\.9\\.9`,
+    ),
   },
   {
     what: "an artifact still named for the previous release",
     spoil: (dir) =>
       editJson(dir, "manifest.json", (manifest) => {
         for (const artifact of Object.values(manifest.artifacts ?? {})) {
-          artifact.file = artifact.file.replace("0.1.0", "0.0.9");
+          artifact.file = artifact.file.replace(NPM_VERSION, "0.0.9");
         }
       }),
     names: /artifacts\["darwin-arm64"\]\.file is "Tervin-0\.0\.9-macos-universal\.tar\.gz"/,
@@ -1602,36 +1620,42 @@ describe("one version, in every place the next release is assembled from", () =>
   it("the_npm_half_may_lag_while_a_release_is_being_prepared_and_not_after_it_lands", () => {
     // The window this rule exists to allow, and the moment it has to stop allowing it —
     // asserted rather than described, because the whole value of the change is that the
-    // second one still fires. Both trees are built from the real one, so neither can drift
-    // from the shape `versionSites` reads.
-    const npmAt = (version: string): Reader => {
-      const was = releasedVersion();
-      return (file) =>
-        file.startsWith("packaging/npm/") ? read(file).split(was).join(version) : read(file);
+    // second one still fires.
+    //
+    // Every state is built from the real tree by naming all three versions, rather than by
+    // leaving one of them as whatever the tree happens to carry. The first draft did the
+    // latter and passed only while this repository was itself mid-release; it went red the
+    // hour v1.0.0 landed, which is the same trap the two controls further down fell into.
+    const PREVIOUS = "0.9.0";
+    const NEXT = "1.9.0";
+    const tree = (npm: string, cask: string, build: string): Reader => {
+      const npmWas = versionSites(read).find((site) => site.half === "npm")!.version;
+      const buildWas = workspaceVersion(read);
+      return (file) => {
+        if (file.startsWith("packaging/npm/")) return read(file).split(npmWas).join(npm);
+        if (file === "Casks/tervin.rb")
+          return read(file).replace(/^(\s*version\s+)"[^"]+"/m, `$1"${cask}"`);
+        if (file === "Cargo.toml")
+          return read(file).replace(`version = "${buildWas}"`, `version = "${build}"`);
+        if (file === "crates/tervin-app/tauri.conf.json")
+          return read(file).split(`"version": "${buildWas}"`).join(`"version": "${build}"`);
+        return read(file);
+      };
     };
-    const caskAt = (version: string): Reader => {
-      const was = releasedVersion();
-      return (file) =>
-        file === "Casks/tervin.rb" ? read(file).split(was).join(version) : read(file);
-    };
-    const both = (a: Reader, b: Reader): Reader => (file) =>
-      file.startsWith("packaging/npm/") ? a(file) : b(file);
-
-    const building = workspaceVersion(read);
-    const shipped = releasedVersion();
 
     // Preparing a release: the build half has moved, npm still names what is installable.
-    expect(versionDisagreement(both(npmAt(shipped), caskAt(shipped)))).toBeNull();
+    expect(versionDisagreement(tree(PREVIOUS, PREVIOUS, NEXT))).toBeNull();
 
     // The release lands — the workflow rewrites the cask — and npm is now the only thing
     // naming the old one. This is the state that must be red, and it arrives at the same
     // moment the digest npm needs becomes readable.
-    expect(versionDisagreement(both(npmAt(shipped), caskAt(building)))).toContain(
-      "packaging/npm/",
-    );
+    expect(versionDisagreement(tree(PREVIOUS, NEXT, NEXT))).toContain("packaging/npm/");
+
+    // Caught up, which is where a release ends and where this tree sits between them.
+    expect(versionDisagreement(tree(NEXT, NEXT, NEXT))).toBeNull();
 
     // And a version nobody released and nobody is building stays refused either way.
-    expect(versionDisagreement(both(npmAt("7.7.7"), caskAt(shipped)))).toContain("404");
+    expect(versionDisagreement(tree("7.7.7", PREVIOUS, NEXT))).toContain("404");
   });
 
   it("the_workspace_package_json_publishes_nothing_so_its_version_is_not_in_that_set", () => {
@@ -3474,56 +3498,92 @@ describe("the rules catch the contradiction coming back", () => {
     expect(npmInvocations("npx vitest run")).toEqual(["npx vitest"]);
   });
 
+  /**
+   * The tree as it is while a release is pending, built rather than read.
+   *
+   * Both controls below used the real tree: one asserted it *was* behind, the other made it
+   * caught up and asserted the sentence then outlived its gap. That worked for as long as
+   * this repository happened to be mid-release, and stopped the hour v1.0.0 shipped and the
+   * paragraph was correctly deleted — the first release these two were written for turned
+   * both of them red, which is the opposite of what a control is for.
+   *
+   * So the state is constructed. The cask sits a release behind what `Cargo.toml` builds,
+   * `CHANGELOG.md` has an open `## Unreleased` with an entry under it, and README's notice
+   * carries the sentence naming what the routes deliver. Every one of those is what the
+   * files actually looked like on 2026-08-23, and none of them depends on today's tree.
+   */
+  const PENDING = "0.9.0";
+  function treeAwaitingARelease(file: string): string {
+    if (file === "Casks/tervin.rb") {
+      return read(file).replace(/^(\s*version\s+)"[^"]+"/m, `$1"${PENDING}"`);
+    }
+    if (file === "CHANGELOG.md") {
+      return read(file).replace(/\n## [\d.]+/, "\n## Unreleased\n\n### Something not yet shipped");
+    }
+    if (file === "README.md") {
+      // Into the notice itself, as a quoted line, because `statusNotice` reads the
+      // blockquote under the anchor and nothing else in the file counts.
+      return read(file).replace(
+        /^(> \*\*v[\d.]+ is released)/m,
+        `> **Every route that installs rather than builds delivers v${PENDING}.** To run\n` +
+          `> what is written here, build it: *${BUILD_SECTION}*, below.\n>\n$1`,
+      );
+    }
+    return read(file);
+  }
+
   it("the_sentence_about_what_a_route_delivers_is_caught_when_it_goes_before_the_release_does", () => {
+    const pending = treeAwaitingARelease;
+
     // The line, not the paragraph: what a tidy-up deletes is the claim, and the sentences
     // under it read as a note about Homebrew afterwards. Read through the same helpers the
     // rule runs, so a rewritten `statusNotice` or `DELIVERS` is exercised here too.
     const tidied: Reader = (file) =>
       file !== "README.md"
-        ? read(file)
-        : read("README.md")
+        ? pending(file)
+        : pending("README.md")
             .split("\n")
             .filter((line) => !DELIVERS.test(line.replace(/^\s*(?:>\s?)+/, "")))
             .join("\n");
 
     expect(
-      routesAreBehind(read).length,
-      "nothing is behind this tree, so this control is proving nothing",
+      routesAreBehind(pending).length,
+      "the fixture is not behind, so this control is proving nothing",
     ).toBeGreaterThan(0);
-    expect(DELIVERS.exec(statusNotice(read))).not.toBeNull();
+    expect(DELIVERS.exec(statusNotice(pending))).not.toBeNull();
     expect(DELIVERS.exec(statusNotice(tidied))).toBeNull();
 
     // And the reader is told which fact holds the paragraph there, not merely that it is
     // required — the version half and the changelog half are fixed by different edits.
-    const told = staleRouteSentenceMissing(routesAreBehind(read), releasedVersion());
+    const told = staleRouteSentenceMissing(routesAreBehind(pending), releasedVersion(pending));
     expect(told).toContain("## Unreleased");
     expect(told).toContain(BUILD_SECTION);
   });
 
   it("a_release_that_carries_this_work_makes_the_same_sentence_the_failure", () => {
-    // The tree as it stands after the release this paragraph is waiting for: the version
-    // bumped, the changelog's pending section renamed to the version that shipped it, and
-    // the cask rewritten by .github/workflows/release.yml from the tag.
-    const shipped = "0.2.0";
+    // The release the paragraph was waiting for, applied to the fixture above: the cask
+    // rewritten by .github/workflows/release.yml from the tag, and the changelog's pending
+    // section renamed to the version that shipped it. README is left untouched, so the
+    // paragraph is still there and is now describing nothing.
+    const shipped = workspaceVersion(read);
     const released: Reader = (file) => {
       if (file === "Casks/tervin.rb") {
         return read(file).replace(/^(\s*version\s+)"[^"]+"/m, `$1"${shipped}"`);
       }
-      if (file === "Cargo.toml") {
-        return read(file).replace(/^version = "[^"]+"/m, `version = "${shipped}"`);
+      if (file === "CHANGELOG.md") {
+        return treeAwaitingARelease(file).replace("\n## Unreleased", `\n## ${shipped}`);
       }
-      if (file === "CHANGELOG.md") return read(file).replace("\n## Unreleased", `\n## ${shipped}`);
-      return read(file);
+      return treeAwaitingARelease(file);
     };
     expect(releasedVersion(released)).toBe(shipped);
     expect(routesAreBehind(released)).toEqual([]);
-    // README is untouched, so the paragraph is still there and is now describing nothing.
     expect(DELIVERS.exec(statusNotice(released))).not.toBeNull();
 
     // Half a release is still behind, which is the reason two facts are read rather than
     // one: between the version bump and the tag, the cask still installs the old artefact
     // and the changelog has already been rolled over.
-    const midway: Reader = (file) => (file === "Casks/tervin.rb" ? read(file) : released(file));
+    const midway: Reader = (file) =>
+      file === "Casks/tervin.rb" ? treeAwaitingARelease(file) : released(file);
     expect(routesAreBehind(midway)).toHaveLength(1);
     expect(routesAreBehind(midway)[0]).toContain("release is being prepared");
   });

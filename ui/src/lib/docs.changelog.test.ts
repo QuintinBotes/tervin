@@ -72,16 +72,31 @@ const CHANGELOG = readFileSync(join(REPO, "CHANGELOG.md"), "utf8");
 
 const source = (path: string): string => readFileSync(join(REPO, path), "utf8");
 
-/** The `## Unreleased` section, from its heading to the next version's. */
-function unreleased(): string {
-  const start = CHANGELOG.indexOf("\n## Unreleased");
-  expect(start, "CHANGELOG.md has no Unreleased section").toBeGreaterThan(-1);
-  const rest = CHANGELOG.slice(start + "\n## Unreleased".length);
-  const end = rest.indexOf("\n## ");
-  return end === -1 ? rest : rest.slice(0, end);
+/**
+ * The newest section of the changelog, from its heading to the next one's.
+ *
+ * `## Unreleased` while a release is open, and the version that shipped it afterwards.
+ * This read `## Unreleased` alone and asserted it existed — at module scope, so its
+ * absence took the whole file out rather than one test. But that heading is deliberately
+ * temporary: a release renames it to the version it carried, which is what `## 1.0.0`
+ * above is. So every rule in this file stopped running at the exact moment its entries
+ * turned from somebody's intention into a published claim, which is when they matter most.
+ *
+ * Naming the section is not what any rule here is about. They are about what the newest
+ * entries say a runtime can do, and those entries are the same paragraphs either side of
+ * the rename.
+ */
+function newestSection(): string {
+  const start = CHANGELOG.indexOf("\n## ");
+  expect(start, "CHANGELOG.md has no sections").toBeGreaterThan(-1);
+  const rest = CHANGELOG.slice(start + "\n## ".length);
+  // Past the heading's own line, so the section's name is not part of its body.
+  const body = rest.slice(rest.indexOf("\n"));
+  const end = body.indexOf("\n## ");
+  return end === -1 ? body : body.slice(0, end);
 }
 
-const UNRELEASED = unreleased();
+const NEWEST = newestSection();
 
 /**
  * Every capability an adapter reports as `Unsupported`, per runtime.
@@ -318,7 +333,7 @@ describe("the changelog files work under the release that shipped it", () => {
         "entry of its own or a level that was quietly promoted",
     ).toBeGreaterThan(0);
 
-    const entry = /### macOS integration\n([\s\S]*?)\n### /.exec(UNRELEASED)?.[1];
+    const entry = /### macOS integration\n([\s\S]*?)\n### /.exec(NEWEST)?.[1];
     expect(entry, "Unreleased no longer has a macOS integration entry").toBeDefined();
 
     // The caveat in the notes, not a paraphrase of it: a reader who is told a banner
@@ -363,8 +378,12 @@ describe("the changelog files work under the release that shipped it", () => {
     }
 
     // Without this, a path mistake would compare an empty string against every claim and
-    // report all three tests clean for a file it never read.
-    expect(BY_VERSION.has("Unreleased"), "CHANGELOG.md has no Unreleased section").toBe(true);
+    // report all three tests clean for a file it never read. The proxy was an `Unreleased`
+    // section, which is the one heading a release deliberately renames away — so the guard
+    // against reading nothing went red for a file that had been read perfectly well. What
+    // it needs to know is that the parse produced sections, and both released versions and
+    // an open `Unreleased` are sections.
+    expect([...BY_VERSION.keys()], "CHANGELOG.md parsed into no sections").not.toEqual([]);
     expect(CHANGELOG.length).toBeGreaterThan(10_000);
   });
 });
