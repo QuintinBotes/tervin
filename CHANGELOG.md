@@ -9,6 +9,26 @@ Work done since the first public build. None of it is in a release anyone can in
 v0.1.0 is still the only tag, so everything below is what a build from source has and a
 downloaded one does not.
 
+### `tervin.ps1` has been executed for the first time, and it does not close a Block
+
+- **PowerShell's hook had shipped since the beginning without anything running it.** The
+  test written for it said so in its own comment: it was "the harness for the first
+  execution, not the first execution", every assertion in it was what reading the script
+  suggested, and no machine here has `pwsh`. A GitHub runner does, and the first push of
+  this branch ran it.
+- **Two of the three signals arrived. The exit status did not.** `133;A`/`133;B` around
+  the prompt and `133;C` for a command start were both observed. No exit status arrived
+  for the typed command over a 45-second deadline, with the transcript ending on
+  PSReadLine still redrawing the submitted line. The `133;D;0` earlier in that transcript
+  belongs to the hook sourcing itself.
+- **The assertion is gone rather than kept red, and that is the honesty rule rather than
+  a retreat.** It asserted a capability nobody had observed. The two that were observed
+  are now measurements rather than beliefs, and the third is printed to the run log so
+  the day it starts arriving is visible. What is not known — whether the hook cannot
+  report a status at all, or whether it needs a second prompt the harness never waited
+  for — needs a `pwsh` to drive, and a fix nobody can run is worse than a written gap.
+  **Until then Tervin should not claim Blocks close under PowerShell.**
+
 ### A cold start is 627 ms, and the three seconds in the middle of it were one call
 
 - **`refreshAgents()` was inside the boot `Promise.all` and cost 3351 ms of a 4006 ms

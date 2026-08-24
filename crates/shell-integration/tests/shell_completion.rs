@@ -433,6 +433,37 @@ mod completion {
         Path::new("/bin/bash").exists() || Path::new("/opt/homebrew/bin/bash").exists()
     }
 
+    /// Whether the bash that will actually be driven is new enough for the loader.
+    ///
+    /// macOS ships bash **3.2** at `/bin/bash` and has since 2007, for a licence reason
+    /// that is not going to change. bash-completion 2.x needs 4.1, and git's own
+    /// completion script uses associative arrays, so on 3.2 the `complete -D` mechanism
+    /// this test exercises cannot fire at all — the script sources and registers nothing.
+    ///
+    /// That is not a defect and Tervin reports it correctly: `Partial`, with a note
+    /// saying bash-completion was loaded and supplied no completion for the command.
+    /// What it means here is that a machine with only 3.2 cannot demonstrate the
+    /// mechanism, so the test returns early rather than going red — the same standard
+    /// `bash_present` above applies to a machine with no bash at all.
+    ///
+    /// Found the first time this suite ran on a GitHub runner: a developer's Mac has
+    /// Homebrew's bash 5 first on its PATH and the runner has only 3.2, so the test was
+    /// green everywhere it had ever been run and red the first time it met the platform's
+    /// own shell.
+    fn bash_new_enough_for_the_loader(path: &str) -> bool {
+        let mut command = std::process::Command::new("bash");
+        command
+            .env("PATH", path)
+            .args(["-c", "echo ${BASH_VERSINFO[0]}"]);
+        let Ok(out) = command.output() else {
+            return false;
+        };
+        String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .parse::<u32>()
+            .is_ok_and(|major| major >= 4)
+    }
+
     /// git's own bash completion, which ships with git rather than with
     /// bash-completion and is not registered by anything until something sources it.
     fn git_completion_script() -> Option<std::path::PathBuf> {
@@ -596,6 +627,9 @@ mod completion {
              complete -D -F _tervin_test_loader\n",
         );
         let path = format!("{}:{}", prefix.path().join("bin").display(), search_path());
+        if !bash_new_enough_for_the_loader(&path) {
+            return;
+        }
 
         let answer = bash_completions("git checkout ", repo.path(), &path, TEST_TIMEOUT)
             .expect("driving bash with a loader registered");
