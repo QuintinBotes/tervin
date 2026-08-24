@@ -39,7 +39,7 @@
 //! hidden: an ACP agent blocked on `session/request_permission` is a strictly
 //! stronger gate than this one.
 
-use crate::runtime::{ArbiterDecision, PermissionArbiter};
+use crate::runtime::{ArbiterDecision, ArbiterRequest, PermissionArbiter};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -296,12 +296,15 @@ impl HookHandler for ArbiterHandler {
     async fn decide(&self, request: &HookRequest) -> HookDecision {
         let decision = self
             .arbiter
-            .decide(
-                &self.thread_id,
-                &request.tool_name,
-                &request.tool_input,
-                &request.cwd,
-            )
+            .decide(ArbiterRequest {
+                thread_id: &self.thread_id,
+                // A hook only ever fires for Claude Code: this module writes the
+                // settings file that registers it.
+                runtime_id: super::RUNTIME_ID,
+                tool_name: &request.tool_name,
+                input: &request.tool_input,
+                cwd: &request.cwd,
+            })
             .await;
 
         let decision = match decision {
@@ -965,15 +968,13 @@ mod tests {
 
     #[async_trait::async_trait]
     impl PermissionArbiter for AsyncArbiter {
-        async fn decide(
-            &self,
-            _thread_id: &ThreadId,
-            tool_name: &str,
-            _input: &Value,
-            _cwd: &str,
-        ) -> ArbiterDecision {
+        async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
             tokio::task::yield_now().await;
-            if tool_name == self.deny_tool {
+            // The runtime a hook fires for is Claude Code and nothing else. Asserted
+            // here rather than in a test of its own because this is the only place a
+            // hook decision can observe it, and the name reaches the approval sheet.
+            assert_eq!(request.runtime_id, super::super::RUNTIME_ID);
+            if request.tool_name == self.deny_tool {
                 ArbiterDecision::Deny {
                     reason: "the rules say no".into(),
                 }

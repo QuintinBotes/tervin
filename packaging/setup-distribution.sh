@@ -37,6 +37,9 @@ say "2. The Homebrew tap"
 ok "this repository is the tap (Casks/, Formula/)"
 todo "users install with:"
 todo "  brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin"
+# Homebrew 6 refuses formulae and casks from an untrusted third-party tap — observed on
+# 6.0.17, with no interactive prompt — so the offer has to carry the consent step too.
+todo "  brew trust quintinbotes/tervin"
 todo "  brew install --cask tervin"
 
 say "3. Letting the release workflow update the tap"

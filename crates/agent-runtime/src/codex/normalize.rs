@@ -46,21 +46,34 @@ const MAX_TEXT: usize = 16 * 1024;
 /// State carried across lines, since an event alone does not say what turn it belongs to.
 pub struct CodexNormalizer {
     agent: AgentIdentity,
+    /// Tervin's Thread, stamped on every event this produces.
+    ///
+    /// Named apart from `codex_session` below on purpose. The two were both called
+    /// "thread id" once, one Codex's and one Tervin's, and what that cost was every
+    /// Codex event in a real profile recorded against no Thread at all while the field
+    /// that *was* set made the file read as though they were.
+    tervin_thread: tervin_core::ThreadId,
     cwd: String,
     project: Option<String>,
-    /// The thread id Codex reported, which is also its resume handle.
-    thread_id: Option<String>,
+    /// The id Codex reported for its own session, which is also its resume handle.
+    codex_session: Option<String>,
     /// Lines that were not JSON, or were JSON of a shape this build cannot use.
     unrecognised: usize,
 }
 
 impl CodexNormalizer {
-    pub fn new(agent: AgentIdentity, cwd: impl Into<String>, project: Option<String>) -> Self {
+    pub fn new(
+        agent: AgentIdentity,
+        tervin_thread: tervin_core::ThreadId,
+        cwd: impl Into<String>,
+        project: Option<String>,
+    ) -> Self {
         Self {
             agent,
+            tervin_thread,
             cwd: cwd.into(),
             project,
-            thread_id: None,
+            codex_session: None,
             unrecognised: 0,
         }
     }
@@ -68,7 +81,7 @@ impl CodexNormalizer {
     /// Codex's own session id, once it has reported one. This is what `codex exec resume`
     /// takes, so it doubles as the resume handle.
     pub fn session_id(&self) -> Option<&str> {
-        self.thread_id.as_deref()
+        self.codex_session.as_deref()
     }
 
     pub fn unrecognised(&self) -> usize {
@@ -76,7 +89,11 @@ impl CodexNormalizer {
     }
 
     fn event(&self, summary: impl Into<String>, payload: EventPayload) -> TervinEvent {
-        let mut event = TervinEvent::new(self.agent.clone(), summary, payload);
+        // Stamped here as well as at the session's send, which is not redundant: this
+        // type is public, and a second consumer of it would otherwise reproduce the
+        // orphaning with nothing failing.
+        let mut event = TervinEvent::new(self.agent.clone(), summary, payload)
+            .with_thread(self.tervin_thread.clone());
         event.project = self.project.clone();
         event.cwd = Some(self.cwd.clone());
         event
@@ -103,7 +120,7 @@ impl CodexNormalizer {
 
         match parsed {
             Envelope::ThreadStarted { thread_id } => {
-                self.thread_id = Some(thread_id.clone());
+                self.codex_session = Some(thread_id.clone());
                 vec![self.event(
                     "Session started · codex".to_string(),
                     EventPayload::ThreadStarted {
@@ -127,17 +144,44 @@ impl CodexNormalizer {
                 // Only when Codex actually reported usage. A cost event with zeroes reads
                 // as "this turn was free", which is a different claim from "not reported".
                 if let Some(usage) = usage {
+                    // Codex counts the cached prefix *inside* `input_tokens`; Anthropic
+                    // counts it beside them, and `CostSnapshot`'s four token fields are
+                    // the Anthropic shape — disjoint, so that a reader adding them up
+                    // gets tokens processed rather than one bucket twice. The cached
+                    // prefix therefore comes out of the input count here, which is the
+                    // same `non_cached_input` codex-rs computes for its own display.
+                    // `saturating_sub` rather than `-`: a cached count larger than the
+                    // input count is not a shape Codex has produced, and if a release
+                    // ever does produce it the honest answer is zero fresh input, not a
+                    // number in the exabytes.
+                    let cached = usage.cached_input_tokens;
+                    let fresh_input = match (usage.input_tokens, cached) {
+                        (Some(total), Some(cached)) => Some(total.saturating_sub(cached)),
+                        // No input count to take it out of: reporting the cache read on
+                        // its own says what was observed and invents nothing.
+                        (input, _) => input,
+                    };
                     out.push(self.event(
-                        format!(
-                            "{} in, {} out",
-                            usage.input_tokens.unwrap_or(0),
-                            usage.output_tokens.unwrap_or(0)
-                        ),
+                        match cached {
+                            // The same numbers as the snapshot, so a timeline row and
+                            // the status rail cannot describe one turn two ways.
+                            Some(cached) if cached > 0 => format!(
+                                "{} in, {} cache read, {} out",
+                                fresh_input.unwrap_or(0),
+                                cached,
+                                usage.output_tokens.unwrap_or(0)
+                            ),
+                            _ => format!(
+                                "{} in, {} out",
+                                fresh_input.unwrap_or(0),
+                                usage.output_tokens.unwrap_or(0)
+                            ),
+                        },
                         EventPayload::CostUpdated {
                             snapshot: tervin_core::events::CostSnapshot {
-                                input_tokens: usage.input_tokens,
+                                input_tokens: fresh_input,
                                 output_tokens: usage.output_tokens,
-                                cache_read_tokens: usage.cached_input_tokens,
+                                cache_read_tokens: cached,
                                 cache_write_tokens: None,
                                 // Codex reports tokens, not money. Deriving a figure from
                                 // a price list that changes would be worse than none.
@@ -652,9 +696,50 @@ mod tests {
     fn normalizer() -> CodexNormalizer {
         CodexNormalizer::new(
             AgentIdentity::new("codex", "Codex", Tier::Structured),
+            tervin_core::ThreadId::new(),
             "/proj",
             Some("proj".to_string()),
         )
+    }
+
+    #[test]
+    fn every_event_the_normalizer_builds_names_the_thread_it_belongs_to() {
+        // This type is public, so the session's own stamp does not cover it: a second
+        // consumer would otherwise rebuild the orphaning with nothing failing. The two
+        // ids here are the trap the original bug fell into — `codex_session` is Codex's
+        // and is *also* set, which is what made the events look attributed.
+        let tervin_thread = tervin_core::ThreadId::new();
+        let mut n = CodexNormalizer::new(
+            AgentIdentity::new("codex", "Codex", Tier::Structured),
+            tervin_thread.clone(),
+            "/proj",
+            Some("proj".to_string()),
+        );
+
+        let mut produced = Vec::new();
+        for line in [
+            REAL_THREAD_STARTED,
+            REAL_TURN_STARTED,
+            REAL_ITEM_ERROR,
+            REAL_TURN_FAILED,
+        ] {
+            produced.extend(n.line(line));
+        }
+        assert!(
+            produced.len() >= 3,
+            "expected events to check, got {}",
+            produced.len()
+        );
+        for event in &produced {
+            assert_eq!(
+                event.thread_id.as_ref(),
+                Some(&tervin_thread),
+                "{} was built against no Thread",
+                event.payload.kind()
+            );
+        }
+        // And Codex's own id is the other one, still learned and still not confused.
+        assert_eq!(n.session_id(), Some("019fc392-d9b6-7731-abd6-7e6d5804184d"));
     }
 
     fn kinds(events: &[TervinEvent]) -> Vec<&'static str> {
@@ -919,13 +1004,47 @@ mod tests {
         assert_eq!(kinds(&events), vec!["cost.updated", "thread.completed"]);
         match &events[0].payload {
             EventPayload::CostUpdated { snapshot } => {
-                assert_eq!(snapshot.input_tokens, Some(1200));
+                assert_eq!(snapshot.input_tokens, Some(300));
                 assert_eq!(snapshot.cache_read_tokens, Some(900));
                 // Codex reports tokens, never money.
                 assert_eq!(snapshot.total_cost_usd, None);
             }
             other => panic!("expected cost.updated, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn the_cached_prefix_is_not_counted_as_input_as_well() {
+        // Codex's 1,200 input tokens *include* the 900 it served from cache, so a reader
+        // adding `CostSnapshot`'s token fields up — which the status rail does, and which
+        // `CostSnapshot` documents as safe — must arrive at the 1,540 this turn processed
+        // and not at 2,440. This is the whole of the difference between the two token
+        // vocabularies, and it is the adapter's job rather than the reader's.
+        let mut n = normalizer();
+        let events =
+            n.line(r#"{"type":"turn.completed","usage":{"input_tokens":1200,"output_tokens":340,"cached_input_tokens":900}}"#);
+        let EventPayload::CostUpdated { snapshot } = &events[0].payload else {
+            panic!("expected cost.updated, got {:?}", events[0].payload);
+        };
+        let processed = snapshot.input_tokens.unwrap_or(0)
+            + snapshot.output_tokens.unwrap_or(0)
+            + snapshot.cache_read_tokens.unwrap_or(0)
+            + snapshot.cache_write_tokens.unwrap_or(0);
+        assert_eq!(processed, 1540);
+        // And the timeline row says the same thing the sum does, rather than repeating
+        // Codex's overlapping figures beside a corrected snapshot.
+        assert_eq!(events[0].summary, "300 in, 900 cache read, 340 out");
+
+        // No cached prefix: the input count is Codex's own, untouched.
+        let mut n = normalizer();
+        let events = n
+            .line(r#"{"type":"turn.completed","usage":{"input_tokens":1200,"output_tokens":340}}"#);
+        let EventPayload::CostUpdated { snapshot } = &events[0].payload else {
+            panic!("expected cost.updated, got {:?}", events[0].payload);
+        };
+        assert_eq!(snapshot.input_tokens, Some(1200));
+        assert_eq!(snapshot.cache_read_tokens, None);
+        assert_eq!(events[0].summary, "1200 in, 340 out");
     }
 
     #[test]

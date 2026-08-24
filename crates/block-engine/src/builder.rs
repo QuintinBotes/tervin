@@ -12,10 +12,14 @@
 use crate::model::{
     Block, BlockOutput, BlockStatus, GitContext, DEFAULT_MAX_SPILL, MAX_INLINE_OUTPUT,
 };
+use crate::nested::{self, NestedEnvironment};
 use crate::parse;
+use crate::trigger::{CompiledTriggers, Fired, TriggerScanner};
+use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 use terminal_core::{AgentActivity, CommandMeta, PendingMarker, PtyChunk, ShellSignal};
 use tervin_core::{BlockId, PaneId, SessionId, ThreadId};
@@ -43,7 +47,27 @@ pub enum BlockEvent {
     ///
     /// Surfaced rather than performed: honouring it blindly would let anything
     /// running — including a process on a remote host — take the local clipboard.
-    ClipboardRequested { selection: String, bytes: Vec<u8> },
+    ///
+    /// The pane and the host travel with it because between them they *are* the
+    /// question. A write arriving over SSH is a different decision from one a local
+    /// script made, and an answer worth keeping is an answer about a named machine —
+    /// neither of which could be asked when the event carried only the bytes.
+    ClipboardRequested {
+        pane_id: PaneId,
+        host: String,
+        selection: String,
+        bytes: Vec<u8>,
+    },
+    /// A program asked to *read* the system clipboard via OSC 52.
+    ///
+    /// Carried so the refusal can be shown rather than being silent. Tervin never
+    /// answers a clipboard read, and this event is the only thing that happens as a
+    /// result: there is deliberately no field here a consumer could reply with.
+    ClipboardReadRefused {
+        pane_id: PaneId,
+        host: String,
+        selection: String,
+    },
     /// An agent running inside the pane reported its own lifecycle.
     ///
     /// Carried through the Block engine because it arrives in the same byte stream
@@ -63,7 +87,122 @@ pub enum BlockEvent {
         title: String,
         body: String,
     },
+    /// The program in the pane named itself via OSC 0 or OSC 2.
+    ///
+    /// Not a Block, and carried here for the same reason as `AgentActivity`: it arrives
+    /// in the pane's byte stream and the builder is the one thing that already sees
+    /// every signal. The pane id travels with it because a title only means anything
+    /// once you know which pane is wearing it.
+    ///
+    /// Emitted only when the title actually changed — see `last_title`.
+    TitleChanged { pane_id: PaneId, title: String },
+    /// What this pane can currently see of the shell at its prompt changed.
+    ///
+    /// Emitted only on a change, so a pane that never leaves its own shell never
+    /// sends one — see [`PaneIntegration`] for what each state is backed by.
+    IntegrationChanged {
+        pane_id: PaneId,
+        state: PaneIntegration,
+    },
+    /// A trigger the user wrote matched a line this pane displayed.
+    ///
+    /// Says what matched and nothing else: the actions a trigger names are performed
+    /// by whoever holds the trigger set, not here. Today that is the notify action —
+    /// the in-app notice rail — and the capture action, which turns this into a note on
+    /// the Block named below.
+    ///
+    /// `block_id` is `None` for a pane with no Block open, which is not an edge case:
+    /// a pane opened as `ssh build-server`, and every pane in
+    /// [`PaneIntegration::Unreported`], never opens one, and a trigger on a remote
+    /// build's errors is exactly the case with nothing else watching it. Such a match
+    /// is notified and not captured: an annotation is a range of a Block's stored
+    /// output, and here there is none.
+    ///
+    /// `line` is `None` in the same case, and for a reason of its own. A line number
+    /// only means something against a numbering someone can find, and the only one is
+    /// `block_output`'s — line 1 is the first line of a Block's output. With no Block
+    /// there is no such numbering, and reporting the pane's own running count would be
+    /// a number that points at no row.
+    TriggerFired {
+        pane_id: PaneId,
+        block_id: Option<BlockId>,
+        trigger_id: String,
+        trigger_name: String,
+        line: Option<u32>,
+        /// The matched line, escape sequences already off — the text a reader saw.
+        text: String,
+    },
+    /// Matches this pane found and did not report.
+    ///
+    /// The rate cap in [`TriggerScanner`] is what keeps a trigger on a word every line
+    /// contains from handing the interface a list nobody can read. Carried rather than
+    /// dropped in silence: a number is the honest form of "there were more of these
+    /// than anyone can read", and silence is the form that makes a timeline look
+    /// complete when it is not.
+    TriggersSuppressed { pane_id: PaneId, count: u32 },
 }
+
+/// What Tervin can see of the shell that owns a pane's prompt.
+///
+/// The builder has always known this and has never said it: `is_synced` has been
+/// on it since the beginning with no caller anywhere, so a pane that stopped
+/// producing Blocks looked exactly like a pane where nothing was being typed. The
+/// difference matters because one of them is Tervin working and the other is
+/// Tervin blind, and only the pane can tell them apart.
+///
+/// The initial value is [`Reporting`](PaneIntegration::Reporting) and is never
+/// announced, which is what keeps the announcement honest: every `Reporting` that
+/// reaches a consumer follows an OSC 133 mark that actually arrived, rather than
+/// an assumption made when the pane opened. Whether a hook was *installed* is a
+/// separate question with a separate answer — `pty_spawn` reports that — and
+/// installing one is not evidence that it loaded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum PaneIntegration {
+    /// OSC 133 marks are arriving, so Blocks form.
+    ///
+    /// `host` is whatever OSC 7 last said — a name this pane was told by the shell
+    /// reporting to it, never one taken from a command line.
+    Reporting { host: String },
+    /// The command that opened the running Block hands the prompt somewhere
+    /// Tervin's hook may not reach, and nothing has yet been heard from inside it.
+    ///
+    /// A hypothesis about a command line, named as one. `ssh build-server` may
+    /// reach a host that already has the hook, in which case the far side's first
+    /// mark corrects this to `Reporting` before anyone had to guess.
+    Entered {
+        env: NestedEnvironment,
+        command: String,
+    },
+    /// Confirmed: bytes have come back from inside that command and no mark came
+    /// with them, so nothing in the pane is reporting prompt boundaries any more.
+    ///
+    /// This is where a `docker exec` shell, a nested `zsh` and an SSH hop to an
+    /// unhooked host all end up. Commands typed from here produce no Blocks, and
+    /// saying so is the point of the whole enum — the alternative is a pane that
+    /// quietly stops working.
+    Unreported {
+        env: NestedEnvironment,
+        command: String,
+    },
+}
+
+/// Longest title carried through, in characters.
+///
+/// The OSC scanner accepts a 64KB payload, which is the right bound for a sequence
+/// that might be a base64 clipboard write and the wrong one for something a tab strip
+/// shows about twenty characters of. A title long enough to fill this is a program
+/// misusing the sequence, and keeping the rest would cost an IPC message and a store
+/// entry per change for characters nothing will ever draw. Truncated on a character
+/// boundary so the result is still a string.
+const MAX_TITLE_CHARS: usize = 256;
+
+/// What a pane running on this machine is called.
+///
+/// A name rather than an `Option<String>` because it travels to the UI as the identity a
+/// clipboard answer is remembered against, and "no host" is not something a permission
+/// can be keyed to. `describeHost` in the workspace turns it back into "this machine".
+const LOCAL_HOST: &str = "local";
 
 /// Where the builder is in the prompt/command cycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +255,23 @@ pub struct BlockBuilder {
     /// recognise, these bytes were marker and must be dropped; if it turns out to
     /// be something else, they were real output and get flushed.
     marker_carry: Vec<u8>,
+    /// The last title announced for this pane, so an unchanged one stays quiet.
+    ///
+    /// zsh's default prompt rewrites the title before every prompt and again before
+    /// every command, almost always with the same string. Unfiltered, that is an IPC
+    /// message and a store write per prompt redraw saying nothing changed.
+    last_title: Option<String>,
+    /// What the pane can currently see, so only changes are announced.
+    integration: PaneIntegration,
+
+    /// The trigger set this pane matches against.
+    ///
+    /// Shared rather than owned: the set is one answer that belongs to the
+    /// application, and a pane holding its own copy would go on matching a pattern the
+    /// user had just deleted. Replaced whole by [`BlockBuilder::set_triggers`].
+    triggers: Arc<CompiledTriggers>,
+    /// The partial line, the partial escape sequence and the fire budget, per pane.
+    scanner: TriggerScanner,
 
     spill_dir: PathBuf,
     max_spill: u64,
@@ -131,7 +287,7 @@ impl BlockBuilder {
         Self {
             pane_id,
             session_id,
-            host: "local".to_string(),
+            host: LOCAL_HOST.to_string(),
             cwd: cwd.into(),
             shell: None,
             project: None,
@@ -143,8 +299,50 @@ impl BlockBuilder {
             alternate_screen: false,
             alt_screen_bytes: 0,
             marker_carry: Vec::new(),
+            last_title: None,
+            integration: PaneIntegration::Reporting {
+                host: LOCAL_HOST.to_string(),
+            },
+            // Nothing until someone hands this pane a set. A builder that matched
+            // against a default would be matching against whatever the default was.
+            triggers: Arc::new(CompiledTriggers::empty()),
+            scanner: TriggerScanner::new(),
             spill_dir: spill_dir.into(),
             max_spill: DEFAULT_MAX_SPILL,
+        }
+    }
+
+    /// Match this pane's output against a compiled trigger set.
+    ///
+    /// Replaceable while the pane is open, and taken by `Arc` for both halves of that:
+    /// the set is compiled once for the whole application, and a pane that kept a copy
+    /// of an older one would keep firing a trigger the user had deleted for as long as
+    /// it stayed open. Swapping it disturbs neither the line count nor the fire budget.
+    pub fn set_triggers(&mut self, triggers: Arc<CompiledTriggers>) {
+        self.triggers = triggers;
+    }
+
+    /// The pane was opened to run a command rather than to run a shell.
+    ///
+    /// `ssh build-server` typed at a prompt and a pane *launched* as `ssh
+    /// build-server` are the same handoff seen from two places, and only the first
+    /// has a local shell to bracket it. [`BlockBuilder::start_command`] is the other
+    /// way into [`PaneIntegration::Entered`], and it runs on a `133;C` mark — which a
+    /// pane opened on `ssh` never sees, because nothing local is running. Without
+    /// this, the app's own connect path is the one place a pane can never say Blocks
+    /// have stopped forming, which is exactly where it is most often true.
+    ///
+    /// Assigned rather than announced. The constructor's initial state is not
+    /// announced either, and nothing has been observed yet: the first event this pane
+    /// sends is the promotion to [`PaneIntegration::Unreported`], which is the first
+    /// thing here that bytes have backed. A far side that already has the hook sends
+    /// a mark instead, and `Entered` is replaced without ever having been shown.
+    pub fn set_launch_command(&mut self, argv: &[String]) {
+        if let Some(env) = nested::classify_argv(argv) {
+            self.integration = PaneIntegration::Entered {
+                env,
+                command: argv.join(" "),
+            };
         }
     }
 
@@ -200,6 +398,17 @@ impl BlockBuilder {
                 None => {
                     // The marker began in an earlier chunk; the carried bytes are
                     // its head and must not be captured.
+                    //
+                    // Nothing is dropped by advancing the cursor past it, and that
+                    // rests on a guarantee from the pump rather than on luck: a
+                    // sequence open at the start of a chunk is the first thing in
+                    // that chunk that can end, so `cursor` is still 0 here. When
+                    // the head is inside these bytes — a marker split across two
+                    // reads of one chunk — the pump reports it as `Some` instead,
+                    // and the arm above cuts at it. Before it did, this line was
+                    // discarding every byte between the cursor and the marker,
+                    // which is a command's own output going missing with nothing
+                    // said.
                     self.marker_carry.clear();
                 }
             }
@@ -245,6 +454,11 @@ impl BlockBuilder {
     /// running forever.
     pub fn on_session_end(&mut self, exit_code: Option<i32>) -> Vec<BlockEvent> {
         let mut events = Vec::new();
+        // A pane that never opened a Block — one launched as `ssh host` — reaches the
+        // end of its output here and nowhere else, so this is the only chance its last
+        // line has to be matched. Harmless when a Block is open: `finish_command`
+        // flushes too, and the second flush finds an empty buffer.
+        self.flush_triggers(&mut events);
         if self.current.is_some() {
             self.finish_command(exit_code, &mut events);
         }
@@ -261,6 +475,10 @@ impl BlockBuilder {
                     self.finish_command(None, events);
                 }
                 self.phase = Phase::AtPrompt;
+                // The way back from a nested shell, and the one a person actually
+                // types: `exit` ends the far side, the outer shell draws its prompt,
+                // and this is the mark it draws it with.
+                self.integration_reporting(events);
             }
 
             ShellSignal::PromptEnd => {
@@ -276,13 +494,23 @@ impl BlockBuilder {
                     self.finish_command(*exit_code, events);
                 }
                 self.phase = Phase::AtPrompt;
+                // The command that held the prompt has ended and something reported
+                // its status, which is the same evidence a prompt mark carries.
+                self.integration_reporting(events);
             }
 
             ShellSignal::Cwd { host, path } => {
                 self.cwd = path.clone();
-                if let Some(h) = host {
-                    self.host = h.clone();
-                }
+                // Assigned on every OSC 7, including the ones naming no remote host.
+                // `None` means this machine — `remote_host` returns it for the local
+                // hostname and for `localhost` — and reading that as "unchanged" left a
+                // pane stuck on the last host it had ever visited for the rest of its
+                // life. That was cosmetic while the host only decorated a finished Block.
+                // It stopped being cosmetic when a clipboard grant started being keyed to
+                // it: `exit` from an SSH session, and a local script's OSC 52 write was
+                // covered by a decision the user made about a build server, and announced
+                // as having come from one.
+                self.host = host.clone().unwrap_or_else(|| LOCAL_HOST.to_string());
                 if self.phase == Phase::Unsynced {
                     self.phase = Phase::AtPrompt;
                 }
@@ -291,6 +519,12 @@ impl BlockBuilder {
                     cwd: path.clone(),
                     host: host.clone(),
                 });
+                // Deliberately no integration transition here, in either direction.
+                // OSC 7 is not a 133 mark: plenty of shells that will never produce a
+                // Block announce their directory, and reading that as integration is
+                // the configuration-shaped claim the honesty rule refuses. The host a
+                // pane reports *for* is refreshed by the next mark instead, which in
+                // the hook's own precmd is the very next sequence in the stream.
             }
 
             ShellSignal::Meta { meta } => {
@@ -326,8 +560,25 @@ impl BlockBuilder {
 
             ShellSignal::ClipboardWriteRequested { selection, bytes } => {
                 events.push(BlockEvent::ClipboardRequested {
+                    pane_id: self.pane_id.clone(),
+                    // Whatever OSC 7 last said about this pane, or `local` if it never
+                    // said anything — so the answer is remembered about the machine the
+                    // program is actually running on rather than about the pane, which
+                    // travels somewhere else the moment someone types `ssh`.
+                    host: self.host.clone(),
                     selection: selection.clone(),
                     bytes: bytes.clone(),
+                });
+            }
+
+            ShellSignal::ClipboardReadRequested { selection } => {
+                // No reply is prepared here or anywhere else. The event exists so the
+                // refusal reaches a person; the program is left unanswered, which is
+                // what OSC 52 reads get and what they will keep getting.
+                events.push(BlockEvent::ClipboardReadRefused {
+                    pane_id: self.pane_id.clone(),
+                    host: self.host.clone(),
+                    selection: selection.clone(),
                 });
             }
 
@@ -350,9 +601,70 @@ impl BlockBuilder {
                 });
             }
 
-            // Titles are the shell's business, not a Block's.
-            ShellSignal::Title { .. } | ShellSignal::Hyperlink { .. } => {}
+            ShellSignal::Title { title } => {
+                // Deliberately does not touch Block state: a title says what the
+                // program calls itself, not that anything ran. It is forwarded rather
+                // than dropped because the pane's tab is the only place a terminal
+                // title has ever been shown, and nothing else in the pipeline sees it.
+                let title: String = title.chars().take(MAX_TITLE_CHARS).collect();
+                if self.last_title.as_deref() != Some(title.as_str()) {
+                    self.last_title = Some(title.clone());
+                    events.push(BlockEvent::TitleChanged {
+                        pane_id: self.pane_id.clone(),
+                        title,
+                    });
+                }
+            }
+
+            // A hyperlink is an attribute of the text being drawn. The renderer has
+            // already applied it by the time this arrives, and a Block has nothing to
+            // add to it.
+            ShellSignal::Hyperlink { .. } => {}
+
+            // Progress is read off the chunk by the host, deliberately not through
+            // here: this consume path pauses on the alternate screen, and a TUI
+            // installer at 42% is exactly who reports progress. A Block records what
+            // ran and what came of it; a percentage mid-flight is current state, not
+            // record.
+            ShellSignal::Progress { .. } => {}
         }
+    }
+
+    /// Announce what the pane can see, and only when it is different.
+    fn set_integration(&mut self, next: PaneIntegration, events: &mut Vec<BlockEvent>) {
+        if self.integration == next {
+            return;
+        }
+        self.integration = next.clone();
+        events.push(BlockEvent::IntegrationChanged {
+            pane_id: self.pane_id.clone(),
+            state: next,
+        });
+    }
+
+    /// A 133 mark arrived, so whatever sent it is reporting prompt boundaries.
+    ///
+    /// This is the whole return path, and it covers more than leaving an SSH
+    /// session: the far side of a hop may already have the hook, in which case its
+    /// first mark says so and no guess about the command line survives.
+    fn integration_reporting(&mut self, events: &mut Vec<BlockEvent>) {
+        let host = self.host.clone();
+        self.set_integration(PaneIntegration::Reporting { host }, events);
+    }
+
+    /// Turn the hypothesis in `Entered` into the observation in `Unreported`.
+    ///
+    /// A discriminant test in the common case, because this sits on the output
+    /// path: every captured chunk of every command passes through it.
+    fn confirm_unreported(&mut self, events: &mut Vec<BlockEvent>) {
+        let PaneIntegration::Entered { env, command } = &self.integration else {
+            return;
+        };
+        let confirmed = PaneIntegration::Unreported {
+            env: env.clone(),
+            command: command.clone(),
+        };
+        self.set_integration(confirmed, events);
     }
 
     fn start_command(&mut self, events: &mut Vec<BlockEvent>) {
@@ -363,6 +675,16 @@ impl BlockBuilder {
 
         let meta = self.pending_meta.take().unwrap_or_default();
         let command = meta.command.unwrap_or_default();
+
+        // Read before the Block takes the text: the command line is the only thing
+        // that states a handoff, because entering SSH or a container shell produces
+        // no marker of its own. `None` is the ordinary case and says nothing about
+        // the pane — the mark that opened this Block already did, which is why the
+        // other arm returns to `Reporting` rather than staying silent.
+        let entered = nested::classify(&command).map(|env| PaneIntegration::Entered {
+            env,
+            command: command.clone(),
+        });
 
         let mut block = Block::new(
             self.pane_id.clone(),
@@ -376,6 +698,9 @@ impl BlockBuilder {
         block.git = self.git.clone();
         block.thread_id = self.thread_id.clone();
 
+        // This Block's output starts here, and so does the only line numbering a hit
+        // can be reported against — see [`TriggerScanner::restart_lines`].
+        self.scanner.restart_lines();
         self.phase = Phase::Executing;
         events.push(BlockEvent::Started(block.clone()));
         self.current = Some(InFlight {
@@ -386,27 +711,67 @@ impl BlockBuilder {
             written: 0,
             truncated: false,
         });
+
+        match entered {
+            Some(state) => self.set_integration(state, events),
+            None => self.integration_reporting(events),
+        }
     }
 
     fn append_output(&mut self, bytes: &[u8], events: &mut Vec<BlockEvent>) {
         if bytes.is_empty() {
             return;
         }
-        // Outside a command there is nothing to capture: prompts, and the shell's
-        // own redraws, are not Block content.
-        let Some(flight) = self.current.as_mut() else {
-            return;
-        };
-
         // A full-screen program (vim, less, htop) repaints the whole screen
         // continuously. Storing that would fill a Block with cursor movement and
         // bury whatever the command actually produced, so it is counted and
         // summarised instead. The renderer still receives every byte.
         if self.alternate_screen {
-            self.alt_screen_bytes += bytes.len() as u64;
+            if self.current.is_some() {
+                self.alt_screen_bytes += bytes.len() as u64;
+            }
             return;
         }
 
+        // Bytes came back from inside the command that took the prompt, and no mark
+        // came with them. That is the observation `Entered` was waiting for, and it
+        // is why nothing here runs on a clock: promotion is driven by the pane
+        // producing output, so it happens exactly as fast as the far side does.
+        //
+        // Deliberately after the alternate-screen return above. A full-screen
+        // program repainting says nothing about who owns the prompt, and the state
+        // being described is the prompt's.
+        //
+        // Deliberately *before* the "is a Block open" return below, which it used to
+        // sit after. A pane opened as `ssh build-server` — `set_launch_command` — has
+        // no open Block and never will have one, because nothing local brackets
+        // anything there; requiring one meant the app's own connect path could not
+        // reach `Unreported` at all.
+        self.confirm_unreported(events);
+
+        // Triggers, matched against the same marker-free span the Block captures.
+        //
+        // Here rather than in the PTY pump because this is the one place that already
+        // receives output with Tervin's own OSC sequences split out of it — so a
+        // pattern cannot match a `133;C` the user never saw, and cannot be written to
+        // depend on one.
+        //
+        // Deliberately *after* the alternate-screen return above. A full-screen program
+        // repaints with cursor movement rather than producing output, so a pattern
+        // evaluated against it would match whatever the redraw happened to leave on a
+        // line; capture stops there for the same reason.
+        //
+        // Deliberately *before* the "is a Block open" return below. A pane opened as
+        // `ssh build-server`, and every pane in `PaneIntegration::Unreported`, never
+        // opens a Block at all — and a trigger on a remote build's errors is exactly
+        // the case with nothing else watching it.
+        self.match_triggers(bytes, events);
+
+        // Outside a command there is nothing to capture: prompts, and the shell's
+        // own redraws, are not Block content.
+        let Some(flight) = self.current.as_mut() else {
+            return;
+        };
         flight.written += bytes.len() as u64;
 
         // Fill the inline buffer first; it is what the row stores and what a
@@ -446,7 +811,57 @@ impl BlockBuilder {
         });
     }
 
+    /// Feed one span of displayed bytes to the trigger scanner.
+    ///
+    /// Fed even when no trigger is compiled, which costs the assembler on every pane.
+    /// The alternative is worse than the cost: the scanner's line count is what a hit
+    /// reports, and skipping the feed while the set is empty would number every line
+    /// after a user switched a trigger on as though the command had started there.
+    fn match_triggers(&mut self, bytes: &[u8], events: &mut Vec<BlockEvent>) {
+        let fired = self.scanner.feed(&self.triggers, bytes);
+        self.report_fired(fired, events);
+    }
+
+    /// Evaluate the line the scanner is still holding, because nothing more is coming.
+    ///
+    /// Output is not obliged to end in a newline — `printf 'error: no newline'` does
+    /// not — so the last line of a command is only ever matched because of this.
+    fn flush_triggers(&mut self, events: &mut Vec<BlockEvent>) {
+        let fired = self.scanner.finish(&self.triggers);
+        self.report_fired(fired, events);
+    }
+
+    /// Turn what the scanner found into events, and say what it could not report.
+    fn report_fired(&self, fired: Fired, events: &mut Vec<BlockEvent>) {
+        if fired.is_empty() {
+            return;
+        }
+        let block_id = self.current.as_ref().map(|f| f.block.id.clone());
+        for hit in fired.hits {
+            events.push(BlockEvent::TriggerFired {
+                pane_id: self.pane_id.clone(),
+                block_id: block_id.clone(),
+                trigger_id: hit.trigger_id,
+                trigger_name: hit.trigger_name,
+                // Reported only where a reader could find the row it names — see
+                // [`BlockEvent::TriggerFired`].
+                line: block_id.is_some().then_some(hit.line),
+                text: hit.text,
+            });
+        }
+        if fired.suppressed > 0 {
+            events.push(BlockEvent::TriggersSuppressed {
+                pane_id: self.pane_id.clone(),
+                count: fired.suppressed,
+            });
+        }
+    }
+
     fn finish_command(&mut self, exit_code: Option<i32>, events: &mut Vec<BlockEvent>) {
+        // Before the Block is taken, so a final line without a newline is matched while
+        // there is still a Block for the hit to name.
+        self.flush_triggers(events);
+
         let Some(mut flight) = self.current.take() else {
             return;
         };
@@ -509,33 +924,30 @@ fn open_spill(dir: &Path, block_id: &BlockId) -> Option<(PathBuf, File)> {
 mod tests {
     use super::*;
     use base64::Engine as _;
-    use terminal_core::{OscScanner, PositionedSignal};
+    use terminal_core::{ChunkAssembler, PositionedSignal};
 
-    /// Build a chunk the way the PTY pump does, so tests exercise the real
-    /// offset arithmetic rather than hand-written offsets.
+    /// Build a chunk with the PTY pump's own assembler, so these tests are
+    /// governed by the same offset arithmetic the product runs.
+    ///
+    /// This helper used to hand-write that arithmetic, which is why it agreed with
+    /// the pump about an answer they were both getting wrong: a marker split
+    /// across two reads of one chunk arrived with no start offset, and the `None`
+    /// arm of [`BlockBuilder::consume`] read that as "the head is in an earlier
+    /// chunk" and discarded the output in front of it.
     fn chunk(pane: &PaneId, bytes: &[u8]) -> PtyChunk {
-        let mut scanner = OscScanner::new();
-        let signals = scanner
-            .feed_indexed(bytes)
-            .into_iter()
-            .filter_map(|hit| {
-                terminal_core::signals::parse(&hit.payload).map(|signal| PositionedSignal {
-                    start: hit.start_offset,
-                    end: hit.end_offset,
-                    signal,
-                })
-            })
-            .collect();
-        PtyChunk {
-            pane_id: pane.clone(),
-            bytes: bytes.to_vec(),
-            signals,
-            pending_marker: scanner.pending_marker(),
-            mode_changes: scanner.mode_changes().to_vec(),
-            queries: Vec::new(),
-            color_scheme_updates: false,
-            alternate_screen: false,
+        chunk_from_reads(pane, &[bytes])
+    }
+
+    /// The same, from several PTY reads coalesced into one chunk.
+    ///
+    /// A read boundary falls wherever the kernel put it, so this is how a test
+    /// puts one somewhere specific — inside a marker, most of all.
+    fn chunk_from_reads(pane: &PaneId, reads: &[&[u8]]) -> PtyChunk {
+        let mut batch = ChunkAssembler::new();
+        for read in reads {
+            batch.push(read);
         }
+        batch.take(pane.clone(), false, false)
     }
 
     fn b64(s: &str) -> String {
@@ -605,6 +1017,68 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_output_in_front_of_a_completion_mark_that_split_across_two_reads() {
+        // The read boundary lands inside `133;D`, which is where it lands whenever a
+        // command's output fills the read buffer and its completion mark arrives on
+        // the next read — so this is the burst case, not an exotic one.
+        //
+        // The bytes are identical to the single-read stream; only where the reads
+        // were cut differs. Anything but `out` here is output the pipeline saw,
+        // carried into the chunk, and then dropped on the floor.
+        let (mut b, pane) = builder();
+        let head = format!(
+            "\x1b]7373;cmd={}\x07\x1b]133;C\x07out\x1b]133",
+            b64("false")
+        );
+        let events = b.consume(&chunk_from_reads(
+            &pane,
+            &[head.as_bytes(), b";D;1\x07\x1b]133;A\x07user@host $ "],
+        ));
+        let finished = events
+            .iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(b) => Some(b),
+                _ => None,
+            })
+            .expect("no Finished event");
+
+        assert_eq!(
+            finished.output.inline,
+            b"out",
+            "output before the split marker was dropped: {:?}",
+            finished.output.inline_text()
+        );
+        assert_eq!(finished.status, BlockStatus::Failed);
+        assert!(!finished.output.inline_text().contains("user@host"));
+    }
+
+    #[test]
+    fn keeps_the_output_in_front_of_a_mark_split_between_esc_and_its_introducer() {
+        // One byte narrower than the case above, and lost the same way until the
+        // scanner learned to report a head it had seen only the `ESC` of.
+        let (mut b, pane) = builder();
+        let head = format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07out\x1b", b64("false"));
+        let events = b.consume(&chunk_from_reads(
+            &pane,
+            &[head.as_bytes(), b"]133;D;1\x07"],
+        ));
+        let finished = events
+            .iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(b) => Some(b),
+                _ => None,
+            })
+            .expect("no Finished event");
+
+        assert_eq!(
+            finished.output.inline,
+            b"out",
+            "output before the split marker was dropped: {:?}",
+            finished.output.inline_text()
+        );
+    }
+
+    #[test]
     fn ignores_output_produced_outside_a_command() {
         // A bare Enter, or the shell redrawing its prompt, must not create or
         // pollute a Block.
@@ -619,7 +1093,7 @@ mod tests {
     fn handles_a_cycle_split_across_chunks() {
         // Real PTY reads split anywhere, including mid-escape-sequence.
         let (mut b, pane) = builder();
-        let mut scanner = OscScanner::new();
+        let mut batch = ChunkAssembler::new();
         let full = format!(
             "\x1b]7373;cmd={}\x07\x1b]133;C\x07part-one part-two\x1b]133;D;0\x07",
             b64("ls -la")
@@ -630,27 +1104,8 @@ mod tests {
         let split = bytes.len() - 5;
         let mut all_events = Vec::new();
         for piece in [&bytes[..split], &bytes[split..]] {
-            let signals = scanner
-                .feed_indexed(piece)
-                .into_iter()
-                .filter_map(|hit| {
-                    terminal_core::signals::parse(&hit.payload).map(|signal| PositionedSignal {
-                        start: hit.start_offset,
-                        end: hit.end_offset,
-                        signal,
-                    })
-                })
-                .collect();
-            all_events.extend(b.consume(&PtyChunk {
-                pane_id: pane.clone(),
-                bytes: piece.to_vec(),
-                signals,
-                pending_marker: scanner.pending_marker(),
-                mode_changes: scanner.mode_changes().to_vec(),
-                queries: Vec::new(),
-                color_scheme_updates: false,
-                alternate_screen: false,
-            }));
+            batch.push(piece);
+            all_events.extend(b.consume(&batch.take(pane.clone(), false, false)));
         }
 
         let finished = all_events
@@ -730,6 +1185,100 @@ mod tests {
         assert_eq!(finished.host, "mac");
     }
 
+    /// Every title this consumption announced, in order.
+    fn titles(events: &[BlockEvent]) -> Vec<String> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                BlockEvent::TitleChanged { title, .. } => Some(title.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_unchanged_title_is_announced_once_and_a_changed_one_again() {
+        let (mut b, pane) = builder();
+
+        // Both spellings, because OSC 0 sets icon *and* window title while OSC 2 sets
+        // only the window title — the shell picks one and Tervin shows the same tab
+        // either way.
+        assert_eq!(
+            titles(&b.consume(&chunk(&pane, b"\x1b]0;build\x07"))),
+            ["build"]
+        );
+
+        // The reason this filter exists: zsh's default prompt rewrites the title before
+        // every prompt and again before every command, nearly always with the string it
+        // just wrote. Announced each time, that is an IPC message per prompt redraw
+        // reporting no change.
+        assert!(
+            titles(&b.consume(&chunk(&pane, b"\x1b]0;build\x07"))).is_empty(),
+            "the same title announced twice"
+        );
+        assert!(
+            titles(&b.consume(&chunk(&pane, b"\x1b]2;build\x07"))).is_empty(),
+            "OSC 2 re-announced a title OSC 0 had already set"
+        );
+
+        assert_eq!(
+            titles(&b.consume(&chunk(&pane, b"\x1b]0;deploy\x07"))),
+            ["deploy"]
+        );
+        // And back again: de-duplication is against the last title, not a set of every
+        // title ever seen, or a shell alternating between two would go quiet.
+        assert_eq!(
+            titles(&b.consume(&chunk(&pane, b"\x1b]0;build\x07"))),
+            ["build"]
+        );
+    }
+
+    #[test]
+    fn a_title_does_not_open_or_close_a_block() {
+        // The title arm used to drop the signal entirely, and the risk in forwarding it
+        // is that it starts participating in the prompt/command cycle. A shell titles
+        // itself in the middle of a running command; if that were treated as a boundary
+        // the command's output would be cut in half.
+        let (mut b, pane) = builder();
+        let events = b.consume(&chunk(
+            &pane,
+            format!(
+                "\x1b]7373;cmd={}\x07\x1b]133;C\x07before\x1b]0;make\x07after\x1b]133;D;0\x07",
+                b64("make")
+            )
+            .as_bytes(),
+        ));
+
+        assert_eq!(titles(&events), ["make"]);
+        let finished = events
+            .iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(b) => Some(b),
+                _ => None,
+            })
+            .expect("no Finished event");
+        assert_eq!(finished.output.inline, b"beforeafter");
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(e, BlockEvent::Started(_)))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_title_longer_than_a_tab_can_show_is_cut_on_a_character_boundary() {
+        // 64KB is what the OSC scanner accepts, and holding that per pane for something
+        // a tab strip shows twenty characters of is a cost with no reader.
+        let (mut b, pane) = builder();
+        let long = "é".repeat(MAX_TITLE_CHARS + 40);
+        let events = b.consume(&chunk(&pane, format!("\x1b]0;{long}\x07").as_bytes()));
+        let announced = titles(&events);
+        assert_eq!(announced.len(), 1);
+        assert_eq!(announced[0].chars().count(), MAX_TITLE_CHARS);
+    }
+
     #[test]
     fn surfaces_clipboard_writes_instead_of_performing_them() {
         let (mut b, pane) = builder();
@@ -738,6 +1287,72 @@ mod tests {
             e,
             BlockEvent::ClipboardRequested { bytes, .. } if bytes == b"secret"
         )));
+    }
+
+    #[test]
+    fn a_clipboard_write_says_which_pane_and_which_machine_asked() {
+        // The answer is a decision about one program on one machine, and neither could
+        // be named while the event carried only the bytes: every request looked the
+        // same, so an answer could not be remembered and a write arriving over SSH read
+        // exactly like one from a local script.
+        let (mut b, pane) = builder();
+
+        let local = b.consume(&chunk(&pane, b"\x1b]52;c;bG9jYWw=\x07"));
+        assert!(local.iter().any(|e| matches!(
+            e,
+            BlockEvent::ClipboardRequested { pane_id, host, .. }
+                if pane_id == &pane && host == "local"
+        )));
+
+        // Same pane, after an OSC 7 saying its shell is somewhere else. The host on the
+        // request has to follow, or an answer given about this machine would silently
+        // cover a remote one.
+        b.consume(&chunk(&pane, b"\x1b]7;file://build-server-07/srv\x07"));
+        let remote = b.consume(&chunk(&pane, b"\x1b]52;c;cmVtb3Rl\x07"));
+        assert!(remote.iter().any(|e| matches!(
+            e,
+            BlockEvent::ClipboardRequested { host, .. } if host == "build-server-07"
+        )));
+    }
+
+    #[test]
+    fn a_pane_that_leaves_an_ssh_session_asks_as_this_machine_again() {
+        // The half that was missing, and it is the dangerous half. `remote_host` answers
+        // `None` for the local machine, and the builder only assigned on `Some` — so a
+        // pane that had ever run `ssh` kept that hostname for the rest of its life. After
+        // `exit`, a local script's OSC 52 write was covered by an "always allow" the user
+        // had granted to a build server, and the rail named the build server while
+        // describing something that happened here. Both halves are wrong on their own.
+        let (mut b, pane) = builder();
+        b.consume(&chunk(&pane, b"\x1b]7;file://build-server-07/srv\x07"));
+
+        // `exit`: the local shell redraws its prompt and reports where it is. zsh sends
+        // the hostname, which `remote_host` recognises as this machine and drops.
+        b.consume(&chunk(&pane, b"\x1b]7;file://localhost/Users/dev\x07"));
+        let local = b.consume(&chunk(&pane, b"\x1b]52;c;bG9jYWw=\x07"));
+
+        assert!(local.iter().any(|e| matches!(
+            e,
+            BlockEvent::ClipboardRequested { host, .. } if host == "local"
+        )));
+    }
+
+    #[test]
+    fn a_clipboard_read_is_reported_as_refused_rather_than_dropped() {
+        let (mut b, pane) = builder();
+        let events = b.consume(&chunk(&pane, b"\x1b]52;c;?\x07"));
+
+        // Reported, so someone can be told why the program is waiting…
+        assert!(events.iter().any(|e| matches!(
+            e,
+            BlockEvent::ClipboardReadRefused { pane_id, selection, .. }
+                if pane_id == &pane && selection == "c"
+        )));
+        // …and never turned into a write, which is the shape that would put the local
+        // clipboard's contents on a path towards the program that asked for them.
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e, BlockEvent::ClipboardRequested { .. })));
     }
 
     #[test]
@@ -850,6 +1465,543 @@ mod tests {
             note.contains("KB") || note.contains("MB"),
             "note was {note:?}"
         );
+    }
+
+    /// Every integration state this consumption announced, in order.
+    fn integration(events: &[BlockEvent]) -> Vec<PaneIntegration> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                BlockEvent::IntegrationChanged { state, .. } => Some(state.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The stream a shell produces for one submitted command that is still running.
+    fn submitted(command: &str) -> String {
+        format!("\x1b]7373;cmd={}\x07\x1b]133;C\x07", b64(command))
+    }
+
+    fn reporting(host: &str) -> PaneIntegration {
+        PaneIntegration::Reporting {
+            host: host.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_pane_handed_to_an_unhooked_shell_says_so_and_says_when_it_is_back() {
+        let (mut b, pane) = builder();
+
+        // An ordinary local command changes nothing about what the pane can see, and
+        // must not spend an event per command saying so.
+        let quiet = b.consume(&chunk(
+            &pane,
+            format!(
+                "{}hi\r\n\x1b]133;D;0\x07\x1b]133;A\x07",
+                submitted("echo hi")
+            )
+            .as_bytes(),
+        ));
+        assert!(
+            integration(&quiet).is_empty(),
+            "a local command announced a change: {:?}",
+            integration(&quiet)
+        );
+
+        // `ssh build-server` with no remote command: after this, the prompt belongs
+        // to a shell Tervin did not launch. Nothing has been heard from it yet, so
+        // this is still only what the command line said.
+        let entering = b.consume(&chunk(&pane, submitted("ssh build-server").as_bytes()));
+        match integration(&entering).as_slice() {
+            [PaneIntegration::Entered { env, command }] => {
+                assert_eq!(env.kind, crate::NestedKind::Ssh);
+                assert_eq!(env.target.as_deref(), Some("build-server"));
+                assert_eq!(command, "ssh build-server");
+            }
+            other => panic!("expected one hypothesis, got {other:?}"),
+        }
+
+        // The far side answers with bytes and no mark. That is the confirmation, and
+        // it is what makes this deterministic: no clock decides it, the far side does.
+        let confirmed = b.consume(&chunk(&pane, b"Last login: Tue Aug 12\r\nbuild-server% "));
+        match integration(&confirmed).as_slice() {
+            [PaneIntegration::Unreported { env, command }] => {
+                assert_eq!(env.kind, crate::NestedKind::Ssh);
+                assert_eq!(command, "ssh build-server");
+            }
+            other => panic!("expected the confirmation, got {other:?}"),
+        }
+
+        // Everything after it is the same state, and saying it again per chunk would
+        // put an IPC message on every line of remote output.
+        let more = b.consume(&chunk(&pane, b"total 0\r\ndrwxr-xr-x  2 deploy\r\n"));
+        assert!(
+            integration(&more).is_empty(),
+            "the same state was announced twice: {:?}",
+            integration(&more)
+        );
+
+        // `exit`: ssh ends and the local shell draws its prompt. The mark it draws
+        // with is the evidence that this pane can see again.
+        let back = b.consume(&chunk(&pane, b"\x1b]133;A\x07"));
+        assert_eq!(integration(&back), vec![reporting("local")]);
+    }
+
+    #[test]
+    fn a_far_side_that_reports_corrects_the_guess_rather_than_being_called_blind() {
+        // The case that makes `Entered` a separate state rather than an immediate
+        // verdict: with the hook installed on the far side, the pane is not blind at
+        // all, and the only honest way to find out is to let it answer.
+        let (mut b, pane) = builder();
+        b.consume(&chunk(&pane, submitted("ssh build-server").as_bytes()));
+
+        // The remote hook's own precmd: its directory, then its prompt mark.
+        let answered = b.consume(&chunk(
+            &pane,
+            b"\x1b]7;file://build-server-07/srv\x07\x1b]133;A\x07",
+        ));
+        assert_eq!(
+            integration(&answered),
+            vec![reporting("build-server-07")],
+            "a host that reports was still described as unreported"
+        );
+    }
+
+    #[test]
+    fn a_full_screen_program_is_not_a_shell_boundary_and_announces_nothing() {
+        // `vim` takes the screen, not the prompt. Its redraws are the loudest thing
+        // in the byte stream, and if they counted as "output from inside a command
+        // that took the prompt" every editor session would announce a lost pane.
+        let (mut b, pane) = builder();
+        let start = b.consume(&chunk(&pane, submitted("vim notes.md").as_bytes()));
+        assert!(integration(&start).is_empty());
+
+        let redraws = b.consume(&PtyChunk {
+            pane_id: pane.clone(),
+            bytes: vec![b'\x1b'; 8192],
+            signals: vec![],
+            pending_marker: PendingMarker::None,
+            mode_changes: vec![],
+            queries: Vec::new(),
+            color_scheme_updates: false,
+            alternate_screen: true,
+        });
+        assert!(integration(&redraws).is_empty());
+
+        let done = b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
+        assert!(
+            integration(&done).is_empty(),
+            "editing a file changed what the pane claims to see: {:?}",
+            integration(&done)
+        );
+    }
+
+    #[test]
+    fn a_host_a_command_line_named_never_becomes_the_panes_host() {
+        // The line between the two halves of this feature. `ssh build-server` is a
+        // claim made by text a user typed; OSC 7 is a report from a shell that is
+        // running. Only the second may name a Block, or a typo in a command line
+        // would file work against a machine that was never contacted.
+        let (mut b, pane) = builder();
+        b.consume(&chunk(&pane, submitted("ssh build-server").as_bytes()));
+        let confirmed = b.consume(&chunk(&pane, b"build-server% "));
+        assert!(matches!(
+            integration(&confirmed).as_slice(),
+            [PaneIntegration::Unreported { env, .. }]
+                if env.target.as_deref() == Some("build-server")
+        ));
+
+        // Back at the local prompt, with no OSC 7 having said anything else: the
+        // pane reports for this machine, and so does the next Block.
+        let back = b.consume(&chunk(&pane, b"\x1b]133;D;0\x07\x1b]133;A\x07"));
+        assert_eq!(integration(&back), vec![reporting("local")]);
+
+        let events = b.consume(&chunk(
+            &pane,
+            format!("{}\x1b]133;D;0\x07", submitted("pwd")).as_bytes(),
+        ));
+        let finished = events
+            .iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(b) => Some(b),
+                _ => None,
+            })
+            .expect("no Finished event");
+        assert_eq!(finished.host, "local");
+    }
+
+    #[test]
+    fn a_directory_report_from_a_shell_tervin_cannot_see_is_not_evidence_of_integration() {
+        // Shells announce their directory without being asked — a stock Linux zsh
+        // does it from `/etc/profile.d` — and none of that produces a Block. Reading
+        // OSC 7 as integration would upgrade the pane on someone else's
+        // configuration rather than on anything Tervin observed.
+        let (mut b, pane) = builder();
+        b.consume(&chunk(&pane, submitted("ssh build-server").as_bytes()));
+        b.consume(&chunk(&pane, b"build-server% "));
+
+        let cwd = b.consume(&chunk(&pane, b"\x1b]7;file://build-server-07/srv\x07"));
+        assert!(
+            integration(&cwd).is_empty(),
+            "a directory report was taken as integration: {:?}",
+            integration(&cwd)
+        );
+
+        // A real mark, and only then: the host it reports for is the one OSC 7 gave,
+        // because that is the one a running shell stated.
+        let mark = b.consume(&chunk(&pane, b"\x1b]133;A\x07"));
+        assert_eq!(integration(&mark), vec![reporting("build-server-07")]);
+    }
+
+    #[test]
+    fn a_nested_shell_is_announced_before_the_first_command_is_lost_in_it() {
+        // The local case, and the one a person hits without meaning to. `zsh` inside
+        // an injected pane starts a shell that reads the user's own configuration —
+        // Tervin restores `ZDOTDIR` on purpose — so the hook is not there and every
+        // command typed from here forms no Block. The pane says that before the
+        // first one is lost rather than after several have been.
+        let (mut b, pane) = builder();
+        let entering = b.consume(&chunk(&pane, submitted("zsh").as_bytes()));
+        assert!(matches!(
+            integration(&entering).as_slice(),
+            [PaneIntegration::Entered { env, .. }] if env.kind == crate::NestedKind::Subshell
+        ));
+
+        let confirmed = b.consume(&chunk(&pane, b"dev@mac ~ %% "));
+        assert!(matches!(
+            integration(&confirmed).as_slice(),
+            [PaneIntegration::Unreported { env, .. }] if env.kind == crate::NestedKind::Subshell
+        ));
+
+        // `exit`, and the outer shell reports the nested shell's own status.
+        let back = b.consume(&chunk(&pane, b"\x1b]133;D;0\x07"));
+        assert_eq!(integration(&back), vec![reporting("local")]);
+    }
+
+    #[test]
+    fn a_pane_opened_as_an_ssh_connection_says_no_blocks_without_a_local_shell_to_say_it() {
+        // The app's own connect path, and the one that had no voice at all: a pane
+        // launched as `ssh` has no local shell, so no `133;C` ever opens a Block and
+        // `start_command` — the only other way into `Entered` — never runs. The pane
+        // stayed in its initial `Reporting { local }` for ever while reporting
+        // nothing, which is the one state that must never be reached by assumption.
+        let (mut b, pane) = builder();
+        let argv: Vec<String> = ["ssh", "-t", "-o", "SendEnv=LC_TERVIN", "build-server"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        b.set_launch_command(&argv);
+
+        // Seeding announces nothing: nothing has come back yet, and `ssh` may be
+        // reaching a host that has the hook.
+        assert!(b.consume(&chunk(&pane, b"")).is_empty());
+
+        // The far side's first bytes with no mark among them are the observation.
+        let confirmed = b.consume(&chunk(&pane, b"deploy@build-server:~$ "));
+        match integration(&confirmed).as_slice() {
+            [PaneIntegration::Unreported { env, command }] => {
+                assert_eq!(env.kind, crate::NestedKind::Ssh);
+                assert_eq!(env.target.as_deref(), Some("build-server"));
+                assert_eq!(command, "ssh -t -o SendEnv=LC_TERVIN build-server");
+            }
+            other => panic!("an ssh pane never said Blocks were not forming: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_far_side_that_already_has_the_hook_corrects_the_launch_command_before_it_is_shown() {
+        // The other half of the reason `set_launch_command` assigns rather than
+        // announces. A host with the hook installed marks its first prompt, and the
+        // pane must never have claimed otherwise — an offer to install what is
+        // already there is a question with no true answer.
+        let (mut b, pane) = builder();
+        b.set_launch_command(&["ssh".to_string(), "build-server".to_string()]);
+
+        let marked = b.consume(&chunk(&pane, b"\x1b]133;A\x07"));
+        assert_eq!(integration(&marked), vec![reporting("local")]);
+    }
+
+    #[test]
+    fn a_pane_opened_on_a_program_that_is_not_a_handoff_is_left_alone() {
+        // tmux starts a shell that re-reads this pane's environment, which is where
+        // the injected hook lives, and an agent CLI has no prompt at all. Seeding
+        // either would put a permanent "no Blocks" on a pane that reports fine.
+        for argv in [vec!["tmux", "new-session", "-A"], vec!["claude"]] {
+            let (mut b, pane) = builder();
+            b.set_launch_command(&argv.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+            let output = b.consume(&chunk(&pane, b"some output\r\n"));
+            assert!(
+                integration(&output).is_empty(),
+                "{argv:?} was read as a handoff: {:?}",
+                integration(&output)
+            );
+        }
+    }
+
+    /// A compiled set from `(name, pattern)` pairs, as `set_triggers` takes it.
+    fn triggers(patterns: &[(&str, &str)]) -> Arc<CompiledTriggers> {
+        let list: Vec<crate::Trigger> = patterns
+            .iter()
+            .map(|(name, pattern)| crate::Trigger::new(*name, *pattern))
+            .collect();
+        let (compiled, problems) = CompiledTriggers::compile(&list);
+        assert!(problems.is_empty(), "unexpected problems: {problems:?}");
+        Arc::new(compiled)
+    }
+
+    /// Every match this consumption reported, as (trigger, line, text).
+    fn fired(events: &[BlockEvent]) -> Vec<(String, Option<u32>, String)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                BlockEvent::TriggerFired {
+                    trigger_name,
+                    line,
+                    text,
+                    ..
+                } => Some((trigger_name.clone(), *line, text.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The Block each match named, in order.
+    fn fired_blocks(events: &[BlockEvent]) -> Vec<Option<BlockId>> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                BlockEvent::TriggerFired { block_id, .. } => Some(block_id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_match_inside_a_command_names_the_open_block_and_the_line_within_it() {
+        // Both halves of what makes a hit findable. The Block is where the output was
+        // stored, and the line number is counted the way `block_output` numbers it —
+        // from the first line the command printed, not from the first line this pane
+        // has ever shown.
+        let (mut b, pane) = builder();
+        b.set_triggers(triggers(&[("Rust error", r"^error\[E\d+\]:")]));
+
+        // A prompt first, so the count has something to be wrong by if it were not
+        // restarted where the Block starts.
+        b.consume(&chunk(&pane, b"\x1b]133;A\x07dev@mac ~ % cargo build\r\n"));
+
+        let events = b.consume(&chunk(
+            &pane,
+            format!(
+                "\x1b]7373;cmd={}\x07\x1b]133;C\x07error[E0308]: mismatched types\r\n   --> src/a.rs:3:9\r\n\x1b]133;D;101\x07",
+                b64("cargo build")
+            )
+            .as_bytes(),
+        ));
+
+        assert_eq!(
+            fired(&events),
+            vec![(
+                "Rust error".to_string(),
+                Some(1),
+                "error[E0308]: mismatched types".to_string()
+            )]
+        );
+
+        let started = events
+            .iter()
+            .find_map(|e| match e {
+                BlockEvent::Started(block) => Some(block.id.clone()),
+                _ => None,
+            })
+            .expect("no Started event");
+        assert_eq!(fired_blocks(&events), vec![Some(started)]);
+    }
+
+    #[test]
+    fn a_pane_that_never_opens_a_block_still_fires_and_names_no_line() {
+        // The `ssh build-server` pane, which has no local shell to bracket anything and
+        // will never produce a Block. A trigger is the only thing watching that output,
+        // so it has to fire — and it has to say plainly that there is no row to point
+        // at, rather than reporting the pane's own running count as though there were.
+        let (mut b, pane) = builder();
+        b.set_triggers(triggers(&[("Rust error", "^error:")]));
+        b.set_launch_command(&["ssh".to_string(), "build-server".to_string()]);
+
+        let events = b.consume(&chunk(&pane, b"building\r\nerror: mismatched types\r\n"));
+
+        assert_eq!(
+            fired(&events),
+            vec![(
+                "Rust error".to_string(),
+                None,
+                "error: mismatched types".to_string()
+            )]
+        );
+        assert_eq!(fired_blocks(&events), vec![None]);
+        assert!(b.open_block_id().is_none(), "a Block formed after all");
+    }
+
+    #[test]
+    fn a_full_screen_program_fires_nothing_while_it_owns_the_screen() {
+        // `less` on a build log paints the word `error:` onto the screen over and over
+        // as someone scrolls. Those bytes are a repaint, not output, and matching them
+        // would fire a trigger per keystroke — which is why capture stops here too.
+        let (mut b, pane) = builder();
+        b.set_triggers(triggers(&[("Rust error", "^error:")]));
+
+        let while_up = b.consume(&PtyChunk {
+            pane_id: pane.clone(),
+            bytes: b"error: mismatched types\r\n".to_vec(),
+            signals: vec![],
+            pending_marker: PendingMarker::None,
+            mode_changes: vec![],
+            queries: Vec::new(),
+            color_scheme_updates: false,
+            alternate_screen: true,
+        });
+        assert!(
+            fired(&while_up).is_empty(),
+            "a repaint fired a trigger: {:?}",
+            fired(&while_up)
+        );
+
+        // And the negative above is not vacuous: the same line, once the program has
+        // given the screen back, is a match.
+        let after = b.consume(&chunk(&pane, b"error: mismatched types\r\n"));
+        assert_eq!(fired(&after).len(), 1, "{:?}", fired(&after));
+    }
+
+    #[test]
+    fn a_pattern_cannot_match_the_marker_bytes_the_builder_removed() {
+        // Why matching lives here and not in the PTY pump. Tervin's own OSC sequences
+        // are split out of the byte stream at this point, so a trigger sees what a
+        // reader saw. Written against the two the shell hook sends on every command: a
+        // pattern that could match those would fire on every command in every pane.
+        let (mut b, pane) = builder();
+        b.set_triggers(triggers(&[
+            ("Prompt mark", "133;"),
+            ("Command mark", "7373"),
+            ("Real output", "^hello$"),
+        ]));
+
+        let events = b.consume(&chunk(
+            &pane,
+            format!(
+                "\x1b]7373;cmd={}\x07\x1b]133;C\x07hello\r\n\x1b]133;D;0\x07",
+                b64("echo hello")
+            )
+            .as_bytes(),
+        ));
+
+        assert_eq!(
+            fired(&events),
+            vec![("Real output".to_string(), Some(1), "hello".to_string())],
+            "a marker Tervin wrote reached a user's pattern"
+        );
+    }
+
+    #[test]
+    fn the_last_line_of_a_command_fires_even_without_a_newline_after_it() {
+        // `printf 'error: no newline'` is output, and it is the line a person is most
+        // likely to be watching for: the one a command ended on.
+        let (mut b, pane) = builder();
+        b.set_triggers(triggers(&[("Rust error", "^error:")]));
+
+        let running = b.consume(&chunk(
+            &pane,
+            format!(
+                "\x1b]7373;cmd={}\x07\x1b]133;C\x07error: no newline",
+                b64("printf 'error: no newline'")
+            )
+            .as_bytes(),
+        ));
+        assert!(fired(&running).is_empty(), "fired on an unfinished line");
+
+        let done = b.consume(&chunk(&pane, b"\x1b]133;D;1\x07"));
+        assert_eq!(
+            fired(&done),
+            vec![(
+                "Rust error".to_string(),
+                Some(1),
+                "error: no newline".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_flood_of_matches_is_capped_and_what_was_not_reported_is_counted() {
+        // The cliff the spec asks not to leave unstated, at the place it is actually
+        // paid: one builder per pane, on the pump thread. A trigger on a word every
+        // line of a build contains must not hand the interface a hit per line — and
+        // what it dropped is a number, never silence.
+        let (mut b, pane) = builder();
+        b.set_triggers(triggers(&[("Every line", "line")]));
+
+        let flood: String = (0..20_000).map(|i| format!("line {i}\r\n")).collect();
+        let events = b.consume(&chunk(&pane, flood.as_bytes()));
+
+        let hits = fired(&events).len() as u32;
+        let suppressed: u32 = events
+            .iter()
+            .filter_map(|e| match e {
+                BlockEvent::TriggersSuppressed { count, .. } => Some(*count),
+                _ => None,
+            })
+            .sum();
+
+        assert!(hits < 20_000, "every one of 20,000 matches was reported");
+        assert!(suppressed > 0, "the cap dropped nothing but reported none");
+        assert_eq!(
+            hits + suppressed,
+            20_000,
+            "matches went missing without being counted"
+        );
+        // What got through is the start of the flood, so the first thing that went
+        // wrong is what is reported rather than the last.
+        assert_eq!(fired(&events)[0].2, "line 0");
+    }
+
+    #[test]
+    fn a_set_swapped_under_an_open_pane_replaces_what_that_pane_matches() {
+        // A pane holding its own copy of the set would go on firing a trigger the user
+        // deleted for as long as it stayed open, which is why the set is shared and
+        // replaceable rather than passed to the constructor.
+        let (mut b, pane) = builder();
+        b.set_triggers(triggers(&[("Rust error", "^error:")]));
+        assert_eq!(fired(&b.consume(&chunk(&pane, b"error: one\r\n"))).len(), 1);
+
+        b.set_triggers(triggers(&[("Warning", "^warning:")]));
+        let after = b.consume(&chunk(&pane, b"error: two\r\nwarning: three\r\n"));
+        assert_eq!(
+            fired(&after),
+            vec![("Warning".to_string(), None, "warning: three".to_string())],
+            "the deleted trigger was still matching"
+        );
+    }
+
+    #[test]
+    fn a_pane_with_no_triggers_reports_nothing_and_still_builds_blocks() {
+        // The default state of every pane, and the one that must cost nothing visible.
+        let (mut b, pane) = builder();
+        let events = b.consume(&chunk(
+            &pane,
+            format!(
+                "\x1b]7373;cmd={}\x07\x1b]133;C\x07error: nobody is watching\r\n\x1b]133;D;1\x07",
+                b64("cargo build")
+            )
+            .as_bytes(),
+        ));
+
+        assert!(fired(&events).is_empty());
+        let finished = events
+            .iter()
+            .find_map(|e| match e {
+                BlockEvent::Finished(block) => Some(block),
+                _ => None,
+            })
+            .expect("no Finished event");
+        assert_eq!(finished.output.inline, b"error: nobody is watching\r\n");
     }
 
     #[test]

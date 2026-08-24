@@ -1,0 +1,349 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * What a tab is called, and who is allowed to decide.
+ *
+ * Tab titles were frozen at creation: every tab read "Shell" forever, while the OSC 0
+ * and OSC 2 sequences that every shell already sends were parsed into
+ * `ShellSignal::Title` and then dropped by the only thing that saw them. So a pane
+ * running `vim` and a pane sitting at a prompt were indistinguishable in the strip.
+ *
+ * Three sources now decide, and the order between them is the behaviour worth testing:
+ *
+ *   - a name someone typed, which is pinned and outranks everything;
+ *   - the title of the pane the tab is focused on, which follows focus rather than
+ *     picking a winner between two shells in a split;
+ *   - the tab's own name, for a pane whose program has never said anything.
+ *
+ * The event is delivered here to whatever actually subscribed to `pane://title`, so a
+ * handler that stopped filtering on the pane id — the mistake that made `pane://cwd`
+ * silently do nothing for as long as it existed — fails here rather than passing on a
+ * fixture. `pty_spawn` has no Rust behind it in this lane and answers in the shape the
+ * backend defines; the arrangement is `app.tabclose.dom.test.tsx`'s, for the reason
+ * given there.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent } from "@testing-library/react";
+import * as api from "./lib/api";
+import {
+  installBrowserGaps,
+  mountApp,
+  resetWorkspace,
+  setWindowWidth,
+} from "./app.harness";
+import { tabDisplayTitle, useWorkspace, type Pane } from "./lib/store";
+import { leaf, serialise } from "./lib/panes";
+import { SESSION_VERSION } from "./lib/session";
+
+/** Every handler currently subscribed, by event name. */
+let listeners: Map<string, Set<(payload: unknown) => void>>;
+/** The directory each spawned pane was opened in, in spawn order. */
+let spawnedIn: string[];
+
+/** The directory `App`'s own `makePane` gives a fresh pane when nothing is known. */
+const FIRST_PANE = ".";
+/** The id the backend hands back for that pane. */
+const FIRST_BACKEND = `backend-${FIRST_PANE}`;
+
+function backend(): void {
+  listeners = new Map();
+  spawnedIn = [];
+
+  vi.spyOn(api, "on").mockImplementation((event, handler) => {
+    const set = listeners.get(event) ?? new Set();
+    set.add(handler as (payload: unknown) => void);
+    listeners.set(event, set);
+    return Promise.resolve(() => {
+      set.delete(handler as (payload: unknown) => void);
+    });
+  });
+
+  vi.spyOn(api, "ptySpawn").mockImplementation(async (request) => {
+    const key = request.cwd ?? "";
+    spawnedIn.push(key);
+    return {
+      pane_id: `backend-${key}`,
+      shell: "zsh",
+      integration_installed: true,
+      integration_note: null,
+    };
+  });
+
+  vi.spyOn(api, "ptyClose").mockResolvedValue(undefined);
+  vi.spyOn(api, "blocksQuery").mockResolvedValue([]);
+}
+
+/** Deliver a backend event to everything listening for it. */
+async function emit(event: string, payload: unknown): Promise<void> {
+  await act(async () => {
+    for (const handler of listeners.get(event) ?? []) handler(payload);
+  });
+  await settle();
+}
+
+/**
+ * Let the browser catch up.
+ *
+ * The pane starts its shell from a pair of frame callbacks, so this drains the timer
+ * queue rather than waiting a duration. A ceiling, not an expectation.
+ */
+async function settle(ticks = 4): Promise<void> {
+  await act(async () => {
+    for (let i = 0; i < ticks; i++) await new Promise((resolve) => setTimeout(resolve, 1));
+  });
+}
+
+/** Wait until `count` panes have spawned, or fail saying how far it got. */
+async function panesReady(count: number): Promise<void> {
+  for (let i = 0; i < 60 && spawnedIn.length < count; i++) await settle(1);
+  if (spawnedIn.length < count) {
+    throw new Error(`only ${spawnedIn.length} of ${count} panes called pty_spawn`);
+  }
+  // One more round for the `.then` that records the backend's pane id.
+  await settle();
+}
+
+/** What each tab in the strip reads, left to right. */
+function stripTitles(container: HTMLElement): string[] {
+  return [...container.querySelectorAll('[role="tab"] .truncate')].map(
+    (el) => el.textContent ?? "",
+  );
+}
+
+/** The nth tab's button. */
+function tabAt(container: HTMLElement, index: number): HTMLElement {
+  const tabs = [...container.querySelectorAll<HTMLElement>('[role="tab"]')];
+  const tab = tabs[index];
+  if (!tab) throw new Error(`no tab at index ${index}; the strip has ${tabs.length}`);
+  return tab;
+}
+
+/** The rename field, or null when nothing is being renamed. */
+function renameField(container: HTMLElement): HTMLInputElement | null {
+  return container.querySelector<HTMLInputElement>('input[aria-label="Tab name"]');
+}
+
+/** Double-click a tab, type a name, and answer with `key`. */
+async function renameTo(container: HTMLElement, index: number, name: string, key: string) {
+  await act(async () => {
+    fireEvent.doubleClick(tabAt(container, index));
+  });
+  const field = renameField(container);
+  if (!field) throw new Error("double-clicking the tab opened no rename field");
+  await act(async () => {
+    fireEvent.change(field, { target: { value: name } });
+    fireEvent.keyDown(field, { key });
+  });
+  await settle(1);
+}
+
+beforeAll(() => {
+  installBrowserGaps();
+  setWindowWidth(1400);
+});
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  resetWorkspace();
+});
+
+// `App` listens on `window` with capture, so a surviving instance would answer the
+// next test's keys as well as its own.
+afterEach(cleanup);
+
+describe("a title the program in the pane sets", () => {
+  it("names_the_tab_the_pane_is_in", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    expect(stripTitles(container)).toEqual(["Shell"]);
+
+    await emit("pane://title", { paneId: FIRST_BACKEND, title: "build" });
+    expect(stripTitles(container)).toEqual(["build"]);
+
+    // And it keeps following: the shell rewrites the title at the next prompt, and the
+    // tab going back to what the shell says is the whole of the unpinned behaviour.
+    await emit("pane://title", { paneId: FIRST_BACKEND, title: "~/proj" });
+    expect(stripTitles(container)).toEqual(["~/proj"]);
+  });
+
+  it("goes_back_to_the_tabs_own_name_when_the_program_clears_it", async () => {
+    // `printf '\033]0;\007'` is a program putting the title back, not renaming the tab
+    // to nothing. A tab with an empty label is unclickable in practice and says less
+    // than "Shell" does.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await emit("pane://title", { paneId: FIRST_BACKEND, title: "build" });
+    await emit("pane://title", { paneId: FIRST_BACKEND, title: "" });
+    expect(stripTitles(container)).toEqual(["Shell"]);
+  });
+
+  it("is_ignored_when_it_names_a_pane_this_one_is_not", async () => {
+    // The backend names a pane by the id it generated in `pty_spawn`; the store keys
+    // panes by the id the UI made before the shell existed. A listener that stopped
+    // comparing them would retitle every tab in the workspace from whichever pane
+    // spoke last, and nothing else in the suite would notice.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await emit("pane://title", { paneId: "backend-some-other-pane", title: "not mine" });
+    expect(stripTitles(container)).toEqual(["Shell"]);
+  });
+
+  it("follows_the_focused_pane_rather_than_whichever_shell_spoke_last", async () => {
+    // Two panes in one tab, retitling independently. A strip that showed the most
+    // recent title would flicker between them while both are at a prompt; showing the
+    // focused pane's is a question with one answer.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    const second: Pane = {
+      id: "pane-second",
+      title: "Shell",
+      cwd: "/second",
+      threadId: null,
+      exited: false,
+      exitCode: null,
+      bell: false,
+    };
+    await act(async () => {
+      useWorkspace.getState().addPane(second);
+    });
+    await panesReady(2);
+
+    await emit("pane://title", { paneId: FIRST_BACKEND, title: "first" });
+    await emit("pane://title", { paneId: "backend-/second", title: "second" });
+    // `addPane` focuses the pane it added.
+    expect(stripTitles(container)).toEqual(["second"]);
+
+    const firstPaneId = Object.keys(useWorkspace.getState().panes).find((id) => id !== second.id);
+    if (!firstPaneId) throw new Error("the workspace lost the pane it started with");
+    await act(async () => {
+      useWorkspace.getState().setActivePane(firstPaneId);
+    });
+    expect(stripTitles(container)).toEqual(["first"]);
+  });
+});
+
+describe("a name someone typed", () => {
+  it("survives_the_next_title_the_program_sets", async () => {
+    // The reason renaming pins at all. Without it a rename would last until the next
+    // prompt, which is to say a fraction of a second.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await emit("pane://title", { paneId: FIRST_BACKEND, title: "build" });
+    await renameTo(container, 0, "deploy", "Enter");
+    expect(stripTitles(container)).toEqual(["deploy"]);
+    expect(renameField(container)).toBeNull();
+
+    await emit("pane://title", { paneId: FIRST_BACKEND, title: "build" });
+    expect(stripTitles(container)).toEqual(["deploy"]);
+  });
+
+  it("is_not_taken_when_the_rename_is_cancelled", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await emit("pane://title", { paneId: FIRST_BACKEND, title: "build" });
+    await renameTo(container, 0, "deploy", "Escape");
+
+    expect(renameField(container)).toBeNull();
+    expect(stripTitles(container)).toEqual(["build"]);
+    // And Escape must not have pinned it either — a cancelled rename that quietly
+    // froze the title would be worse than one that took.
+    await emit("pane://title", { paneId: FIRST_BACKEND, title: "test" });
+    expect(stripTitles(container)).toEqual(["test"]);
+  });
+
+  it("is_given_back_to_the_pane_by_renaming_to_nothing", async () => {
+    // The only way out of a pin. A control with no undo is one people stop using.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await renameTo(container, 0, "deploy", "Enter");
+    await emit("pane://title", { paneId: FIRST_BACKEND, title: "build" });
+    expect(stripTitles(container)).toEqual(["deploy"]);
+
+    await renameTo(container, 0, "   ", "Enter");
+    expect(stripTitles(container)).toEqual(["build"]);
+  });
+
+  it("replaces_the_tab_rather_than_nesting_a_field_inside_a_button", async () => {
+    // A `<button>` may not contain interactive content, and this is the case where
+    // that stops being pedantry: a text field inside a control that answers Space by
+    // activating would end the rename halfway through a name with a space in it.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await act(async () => {
+      fireEvent.doubleClick(tabAt(container, 0));
+    });
+    const field = renameField(container);
+    expect(field).not.toBeNull();
+    expect(field!.closest("button")).toBeNull();
+
+    await act(async () => {
+      fireEvent.change(field!, { target: { value: "two words" } });
+      fireEvent.keyDown(field!, { key: "Enter" });
+    });
+    expect(stripTitles(container)).toEqual(["two words"]);
+  });
+});
+
+describe("a pinned name after a restart", () => {
+  it("comes_back_pinned_from_a_saved_session", async () => {
+    // The claim the pin is for: quit, relaunch, and the tab is still called what it was
+    // called — and still immune to the first title the fresh shell sets.
+    backend();
+    const snapshot = JSON.stringify({
+      version: SESSION_VERSION,
+      savedAt: "2026-08-12T00:00:00.000Z",
+      tabs: [
+        {
+          title: "deploy",
+          titlePinned: true,
+          tree: serialise(leaf("saved-pane")),
+          activePaneId: "saved-pane",
+        },
+      ],
+      panes: [{ id: "saved-pane", title: "Shell", cwd: "/proj" }],
+      activeTabIndex: 0,
+    });
+    vi.spyOn(api, "workspaceLoad").mockResolvedValue(snapshot);
+
+    const restored = await useWorkspace.getState().restoreSession((saved) => ({
+      id: `fresh-${saved.id}`,
+      title: saved.title,
+      cwd: saved.cwd,
+      threadId: null,
+      exited: false,
+      exitCode: null,
+      bell: false,
+    }));
+    expect(restored).toBe(true);
+
+    const shown = () => {
+      const s = useWorkspace.getState();
+      return tabDisplayTitle(s.tabs[0]!, s.panes);
+    };
+    expect(useWorkspace.getState().tabs[0]!.titlePinned).toBe(true);
+    expect(shown()).toBe("deploy");
+
+    // The fresh shell in the restored pane names itself, and the tab does not move.
+    await act(async () => {
+      useWorkspace.getState().setPaneTitle("fresh-saved-pane", "~/proj");
+    });
+    expect(shown()).toBe("deploy");
+  });
+});

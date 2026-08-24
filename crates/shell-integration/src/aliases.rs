@@ -316,6 +316,25 @@ fn enumeration_command(shell: Shell) -> (Vec<String>, &'static str) {
             ],
             "pwsh",
         ),
+        // `-l` is required for the same reason `-i` is on zsh: nushell skips
+        // config.nu for a plain `-c`, so aliases the user defined would be
+        // invisible and every one of them would classify as its own command.
+        //
+        // Each branch prints explicitly. nushell auto-prints only the final
+        // expression of a script, so a `;`-separated first half is evaluated and
+        // discarded — which reads exactly like a user with no aliases.
+        Shell::Nushell => (
+            vec![
+                s("-l"),
+                s("-c"),
+                s(
+                    "scope aliases | each {|a| print $\"($a.name)=($a.expansion)\"} | ignore; \
+                   scope commands | where type == \"custom\" \
+                   | each {|c| print $\"\\u{1}fn\\u{1}($c.name)\"} | ignore",
+                ),
+            ],
+            "nu",
+        ),
     }
 }
 

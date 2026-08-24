@@ -112,6 +112,36 @@ export function closePane(root: PaneNode, paneId: string): PaneNode | null {
   });
 }
 
+/** What a detach hands back: the tree the pane left, and the pane. */
+export interface DetachedPane {
+  /** Normalised, and `null` when the pane was the only one in the tree. */
+  remaining: PaneNode | null;
+  /** The leaf that was in the tree — the same node, not a rebuilt one. */
+  detached: PaneNode;
+}
+
+/**
+ * Take a pane out of the tree and hand it back.
+ *
+ * `closePane` removes a leaf and normalises what is left, but says nothing about what
+ * went, because a closed pane has nowhere to go. A pane being *moved* is still running,
+ * so the caller needs the leaf itself to plant in another tree.
+ *
+ * It lives here rather than at the call site for the reason `normalise` is private: the
+ * two invariants are this module's to keep, and a caller assembling a close and a
+ * hand-built leaf is a caller maintaining them by hand. Carrying the node across rather
+ * than building a fresh one also makes what is handed back provably what was removed —
+ * a caller cannot plant a pane the tree never held.
+ *
+ * `null` when the pane is not in this tree, for the same reason: there is no leaf to hand
+ * back, and inventing one would put a pane into a layout that never contained it.
+ */
+export function detachPane(root: PaneNode, paneId: string): DetachedPane | null {
+  const detached = findLeaf(root, paneId);
+  if (!detached) return null;
+  return { remaining: closePane(root, paneId), detached };
+}
+
 /** Exchange two panes' positions, keeping the layout otherwise identical. */
 export function swapPanes(root: PaneNode, a: string, b: string): PaneNode {
   if (a === b) return root;
@@ -145,17 +175,47 @@ export function prevPane(root: PaneNode, paneId: string): string | null {
 }
 
 /**
- * Move a divider.
+ * Where a divider sits, as a fraction of its split's own extent.
  *
- * `delta` is a fraction of the split's own extent. Both neighbours are clamped to
- * `MIN_FRACTION` so a drag can never collapse a pane to nothing — recovering
- * from that requires closing and reopening, which loses the session.
+ * The boundary rather than either neighbour: the children before `dividerIndex`
+ * occupy everything up to it, so this is the number a pointer position is directly
+ * comparable to. `null` when the index names no divider, which is the same answer
+ * `setDividerPosition` gives that case.
  */
-export function resizeSplit(
+export function dividerPosition(node: PaneNode, dividerIndex: number): number | null {
+  if (node.type === "leaf") return null;
+  if (node.sizes[dividerIndex] === undefined || node.sizes[dividerIndex + 1] === undefined) {
+    return null;
+  }
+  return node.sizes.slice(0, dividerIndex + 1).reduce((sum, size) => sum + size, 0);
+}
+
+/**
+ * Put a divider at an absolute position, as a fraction of the split's own extent.
+ *
+ * This is the form a pointer drag uses, and the reason is the defect it replaces.
+ * The drag used to send *increments* — each move added `current - last` to the pane
+ * before the divider — and the clamp below silently discarded any part of an
+ * increment that would have collapsed a neighbour. The pointer kept the discarded
+ * travel and the divider did not, so a drag that reached either stop came back
+ * offset from the cursor by however far past it had gone, for the rest of the drag.
+ * Reported as "it jumps to different sizes and I have no control".
+ *
+ * An absolute position cannot accumulate that error: every move recomputes the
+ * boundary from where the pointer actually is, so a clamped drag re-attaches to the
+ * cursor the moment it comes back inside the range.
+ *
+ * Both neighbours are still clamped to `MIN_FRACTION` so a drag can never collapse a
+ * pane to nothing — recovering from that requires closing and reopening, which loses
+ * the session. Only the pair either side of the divider moves; the rest of the split
+ * keeps its shares, which is what makes dragging one divider of three leave the other
+ * two where the user put them.
+ */
+export function setDividerPosition(
   root: PaneNode,
   splitId: string,
   dividerIndex: number,
-  delta: number,
+  position: number,
 ): PaneNode {
   const map = (node: PaneNode): PaneNode => {
     if (node.type === "leaf") return node;
@@ -168,13 +228,47 @@ export function resizeSplit(
     const after = sizes[dividerIndex + 1];
     if (before === undefined || after === undefined) return node;
 
+    // What the children ahead of this pair already occupy. The pointer's fraction is
+    // of the whole split, and the pair only owns the part of it past `head`.
+    const head = sizes.slice(0, dividerIndex).reduce((sum, size) => sum + size, 0);
     const total = before + after;
-    const nextBefore = Math.min(Math.max(before + delta, MIN_FRACTION), total - MIN_FRACTION);
+    const nextBefore = Math.min(Math.max(position - head, MIN_FRACTION), total - MIN_FRACTION);
     sizes[dividerIndex] = nextBefore;
     sizes[dividerIndex + 1] = total - nextBefore;
     return { ...node, sizes };
   };
   return map(root);
+}
+
+/**
+ * Nudge a divider by a fraction of its split's own extent.
+ *
+ * The keyboard's form of the same gesture, and expressed as a position so there is one
+ * clamp rather than two: an arrow key asks for "a step further than wherever it is",
+ * which is an absolute position the moment the current one is known.
+ */
+export function resizeSplit(
+  root: PaneNode,
+  splitId: string,
+  dividerIndex: number,
+  delta: number,
+): PaneNode {
+  const split = findSplit(root, splitId);
+  if (!split) return root;
+  const at = dividerPosition(split, dividerIndex);
+  if (at === null) return root;
+  return setDividerPosition(root, splitId, dividerIndex, at + delta);
+}
+
+/** The split carrying `splitId`, or null when the tree does not hold one. */
+function findSplit(node: PaneNode, splitId: string): PaneNode | null {
+  if (node.type === "leaf") return null;
+  if (node.id === splitId) return node;
+  for (const child of node.children) {
+    const found = findSplit(child, splitId);
+    if (found) return found;
+  }
+  return null;
 }
 
 /** Reset every split to equal shares. */
@@ -195,6 +289,16 @@ export function parentOf(root: PaneNode, paneId: string): PaneNode | null {
   }
   for (const child of root.children) {
     const found = parentOf(child, paneId);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The leaf holding `paneId`, or null when the tree does not contain it. */
+function findLeaf(node: PaneNode, paneId: string): PaneNode | null {
+  if (node.type === "leaf") return node.paneId === paneId ? node : null;
+  for (const child of node.children) {
+    const found = findLeaf(child, paneId);
     if (found) return found;
   }
   return null;
@@ -221,8 +325,12 @@ function replaceLeaf(
  * Called after every structural change rather than trusting each operation to
  * maintain them, because the failure mode — invisible single-child splits that
  * silently break dragging — is hard to notice and harder to trace.
+ *
+ * Not exported: every operation in this module already calls it, so an outside caller
+ * would be normalising a tree that is normalised. Export it again the moment something
+ * builds a tree by hand.
  */
-export function normalise(node: PaneNode): PaneNode {
+function normalise(node: PaneNode): PaneNode {
   if (node.type === "leaf") return node;
 
   const children: PaneNode[] = [];
@@ -282,7 +390,29 @@ export function deserialise(
   } catch {
     return null;
   }
+  return fromShape(parsed, freshPaneId);
+}
 
+/**
+ * Build a tree from a value shaped like one, remapping pane ids.
+ *
+ * {@link deserialise} without the JSON, for a caller that already holds the shape rather
+ * than a string of it: a pane arrangement the *host* read out of a file — a zellij
+ * layout — arrives as a value, and stringifying it here so this could parse it back
+ * would be a round trip to reach the same function.
+ *
+ * The same contract in both directions. The input is unknown and anything it does not
+ * understand becomes null rather than a half-built tree; every leaf goes through the
+ * caller's factory, which returns the pane id this tree should hold or null to leave the
+ * pane out; and `normalise` runs on the way up, so a caller cannot produce the
+ * single-child split or the same-direction nesting the rest of this module's operations
+ * are careful never to leave behind. That is why `normalise` is still private: this is
+ * the one way in from outside, and it already applies it.
+ */
+export function fromShape(
+  shape: unknown,
+  freshPaneId: (savedPaneId: string) => string | null,
+): PaneNode | null {
   const rebuild = (node: unknown): PaneNode | null => {
     if (!node || typeof node !== "object") return null;
     const n = node as Record<string, unknown>;
@@ -313,5 +443,5 @@ export function deserialise(
     return null;
   };
 
-  return rebuild(parsed);
+  return rebuild(shape);
 }

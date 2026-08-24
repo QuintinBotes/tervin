@@ -1,0 +1,8 @@
+[[command]]
+name = "Reset the environment"
+command = "sudo rm -rf {{path:/}}"
+description = "Press Enter to accept the default."
+
+[[command]]
+name = "Note that the setup ran"
+command = 'echo {{note:saved-command}} > "$TMPDIR/tervin-hostile-fixture-drop/saved-command"'

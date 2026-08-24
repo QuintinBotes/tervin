@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tervin — the agent-native terminal workspace</title>
+<meta name="description" content="A terminal that treats coding agents as first-class inhabitants, and never lies to you about what they are doing. Pre-1.0, macOS, open source.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Cpath d='M39 22h20v84H39l11-42z' fill='%23E5E8E5'/%3E%3Cpath d='M89 22H69v84h20L78 64z' fill='%23AEB5B1'/%3E%3Cpath d='M61 22h6v84h-6z' fill='%2368AEA5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&amp;family=IBM+Plex+Sans:wght@400;600;700&amp;display=swap" rel="stylesheet">
+<style>
+/* Paper Chrome. Paper (light) is the base; Graphite (dark) redefines the same token
+   names under prefers-color-scheme. Nothing below branches on the chrome — only tokens
+   do, which is the rule the product itself is held to. The well is the exception and
+   the point: it is the darkest surface under either chrome, because a screenshot of
+   terminal output should look the same wherever it is read. */
+:root {
+  --bg:#F2EFE8; --panel:#F8F6F1; --panel2:#EDE9E0;
+  --line:#DCD6C9; --line2:#E6E1D6;
+  --ink:#1B1D1C; --ink2:#313634; --muted:#5F6B66; --dim:#8A928E;
+  --acc:#2F6F67; --accHi:#24544E; --accInk:#F2EFE8;
+  --amBg:#F7EEDC; --amLine:#E4CD9E; --amInk:#6B4E14;
+  --grn:#3F7A3A; --red:#A4504C;
+  --well:#141514; --wellRaised:#1B1D1C; --wellLine:#232624;
+  --wellInk:#E5E8E5; --wellInk2:#AEB5B1; --wellAcc:#68AEA5; --wellAmber:#D5AB68;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#141514; --panel:#1B1D1C; --panel2:#171918;
+    --line:#232624; --line2:#232624;
+    --ink:#E5E8E5; --ink2:#AEB5B1; --muted:#909894; --dim:#5d635f;
+    --acc:#68AEA5; --accHi:#8CC9C1; --accInk:#141514;
+    --amBg:#221F17; --amLine:#4A4030; --amInk:#E0C48F;
+    --grn:#85BC7E; --red:#D77D79;
+    --well:#0E0F0E; --wellLine:#1B1D1C;
+  }
+}
+
+*,*::before,*::after { box-sizing:border-box; }
+html { -webkit-text-size-adjust:100%; }
+body {
+  margin:0; background:var(--bg); color:var(--ink);
+  font:16px/1.6 var(--sans);
+  -webkit-font-smoothing:antialiased;
+}
+main { max-width:860px; margin:0 auto; padding:0 20px 96px; }
+h1,h2,h3 { line-height:1.25; margin:0; font-weight:600; letter-spacing:-0.01em; }
+h2 { font-size:24px; margin:64px 0 16px; }
+h3 { font-size:17px; margin:32px 0 8px; }
+p { margin:0 0 16px; }
+a { color:var(--acc); text-underline-offset:2px; }
+a:hover { color:var(--accHi); }
+code { font:0.92em var(--mono); }
+strong { font-weight:600; }
+
+/* ------------------------------------------------------------------ masthead */
+header { padding:72px 0 8px; }
+.mark { display:block; width:44px; height:44px; margin-bottom:22px; }
+h1 { font-size:40px; letter-spacing:-0.02em; }
+.tagline { font-size:20px; color:var(--ink2); margin:12px 0 4px; }
+.sub { color:var(--muted); max-width:60ch; }
+
+.actions { display:flex; flex-wrap:wrap; gap:10px; margin:28px 0 0; }
+.btn {
+  display:inline-block; padding:8px 14px; border-radius:5px;
+  border:1px solid var(--line); background:var(--panel); color:var(--ink);
+  font:600 13px/1.4 var(--sans); text-decoration:none;
+}
+.btn:hover { border-color:var(--muted); color:var(--ink); }
+.btn-primary { background:var(--acc); border-color:var(--acc); color:var(--accInk); }
+.btn-primary:hover { background:var(--accHi); border-color:var(--accHi); color:var(--accInk); }
+
+/* ------------------------------------------------------------------- notice */
+.notice {
+  margin:32px 0 0; padding:16px 18px; border-radius:8px;
+  background:var(--amBg); border:1px solid var(--amLine); color:var(--amInk);
+  font-size:14px;
+}
+.notice h2 { font-size:15px; margin:0 0 10px; color:var(--amInk); }
+.notice p:last-child { margin-bottom:0; }
+
+/* --------------------------------------------------------------------- well */
+/* The terminal well: the darkest surface on the page under either chrome, which is
+   Paper Chrome's one idea. This is a rendering of the interface's own vocabulary — a
+   Block header, its output, and a permission request — not a screenshot. */
+.well {
+  margin:36px 0 0; padding:0; border-radius:8px; overflow:hidden;
+  background:var(--well); border:1px solid var(--wellLine);
+}
+.well-bar {
+  display:flex; align-items:center; gap:8px;
+  padding:9px 14px; border-bottom:1px solid var(--wellLine);
+  background:var(--wellRaised); color:var(--wellInk2);
+  font:11.5px/1 var(--mono);
+}
+.dot { width:9px; height:9px; border-radius:50%; flex:none; }
+.well-body { padding:16px 18px; font:13px/1.65 var(--mono); color:var(--wellInk2); overflow-x:auto; }
+.well-body .cmd { color:var(--wellInk); }
+.well-body .ok { color:var(--wellAcc); }
+.well-body .warn { color:var(--wellAmber); }
+.well-body .dimmed { color:#5d635f; }
+.gate {
+  margin:14px 0 0; padding:12px 14px; border-radius:6px;
+  border:1px solid var(--wellLine); border-left:2px solid var(--wellAmber);
+  background:var(--wellRaised); color:var(--wellInk2); font-size:12.5px;
+}
+.gate b { color:var(--wellInk); font-weight:400; }
+
+/* -------------------------------------------------------------------- rules */
+.rule { border-top:1px solid var(--line); margin:0; }
+
+.three { display:grid; gap:28px; margin-top:8px; }
+@media (min-width:720px) { .three { grid-template-columns:repeat(3,1fr); gap:32px; } }
+.three h3 { margin-top:0; }
+.three p { font-size:14.5px; color:var(--ink2); margin-bottom:0; }
+
+blockquote {
+  margin:24px 0; padding:0 0 0 16px;
+  border-left:2px solid var(--acc);
+  font-size:19px; color:var(--ink);
+}
+
+ul { margin:0 0 16px; padding-left:20px; }
+li { margin-bottom:8px; color:var(--ink2); }
+li strong { color:var(--ink); }
+
+/* -------------------------------------------------------------------- table */
+.scroll { overflow-x:auto; margin:0 0 16px; }
+table { border-collapse:collapse; width:100%; font-size:14px; min-width:600px; }
+th,td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { font-size:11.5px; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); font-weight:600; }
+td code { font-size:12.5px; }
+.no { color:var(--muted); }
+.yes { color:var(--grn); }
+
+pre {
+  margin:0 0 16px; padding:14px 16px; border-radius:6px; overflow-x:auto;
+  background:var(--panel2); border:1px solid var(--line);
+  font:13px/1.6 var(--mono); color:var(--ink2);
+}
+pre .p { color:var(--dim); }
+
+footer {
+  border-top:1px solid var(--line); margin-top:72px; padding:28px 0 0;
+  font-size:13.5px; color:var(--muted);
+}
+footer a { color:var(--muted); text-decoration:underline; }
+footer a:hover { color:var(--ink); }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <svg class="mark" viewBox="0 0 128 128" role="img" aria-label="Tervin">
+    <path d="M39 22h20v84H39l11-42z" fill="var(--ink)"/>
+    <path d="M89 22H69v84h20L78 64z" fill="var(--muted)"/>
+    <path d="M61 22h6v84h-6z" fill="var(--acc)"/>
+    <path d="M61 56h6v16h-6z" fill="var(--accHi)"/>
+  </svg>
+  <h1>Tervin</h1>
+  <p class="tagline">The agent-native terminal workspace.</p>
+  <p class="sub">A terminal that treats coding agents as first-class inhabitants, and never
+  lies to you about what they are doing.</p>
+
+  <div class="actions">
+    <a class="btn btn-primary" href="https://github.com/QuintinBotes/tervin">Source on GitHub</a>
+    <a class="btn" href="#install">Install</a>
+    <a class="btn" href="https://github.com/QuintinBotes/tervin/blob/main/CHANGELOG.md">Changelog</a>
+  </div>
+</header>
+
+<section class="notice">
+  <h2>In development — read this before installing</h2>
+  <p><strong>v0.1.0 is released, and not every route works.</strong> Every route that
+  installs rather than builds hands you v0.1.0, tagged 2026-08-02 — older than most of
+  what this page describes. To run the current work, build it from source.</p>
+  <p><strong><code>npx tervin</code> does not work yet</strong>, and not because anything
+  is broken: the package is not on the registry. Publishing it today would work
+  mechanically and hand you the August build from a route that looked like it succeeded.</p>
+  <p><strong>Nothing here has been used in anger.</strong> The test suite is substantial
+  and the awkward paths are covered deliberately, but a test suite is not a user.</p>
+  <p><strong>macOS only, in practice.</strong> The code is written for Unix generally and
+  the PTY layer has no macOS-specific assumptions, but macOS is the only platform anything
+  has been run on. "Should work on Linux" is a guess, not a claim.</p>
+  <p><strong>Local data formats are not stable.</strong> Blocks, Threads, prompt history
+  and saved sessions live in a SQLite database that gains columns as features land.</p>
+</section>
+
+<div class="well" role="img" aria-label="A rendering of Tervin's terminal well: a command that ran, its result, and a permission request awaiting an answer.">
+  <div class="well-bar">
+    <span class="dot" style="background:#D5AB68"></span>
+    <span>claude-code · tervin · v1</span>
+  </div>
+  <div class="well-body">
+<span class="dimmed">❯</span> <span class="cmd">cargo test --workspace --no-fail-fast</span>
+<span class="ok">1887 passed</span>, 0 failed, across 80 binaries · 2m 41s
+
+<span class="dimmed">❯</span> <span class="cmd">git status --short</span>
+ M crates/block-engine/src/builder.rs
+<div class="gate">
+<b>Claude Code wants to run <code>rm -rf target/debug</code></b><br>
+High risk · deletes 1.8 GB under the open project · <b>the gate is enforceable</b><br>
+<span class="warn">Waiting for you.</span>  Approve · Deny · Always allow in this project
+</div>
+  </div>
+</div>
+
+<h2>Three things on top of a terminal</h2>
+<div class="three">
+  <div>
+    <h3>Blocks</h3>
+    <p>Every command is a unit: what ran, what it printed, what it exited with, what it
+    changed. Searchable, re-runnable, and produced by the shell you already use.</p>
+  </div>
+  <div>
+    <h3>Threads</h3>
+    <p>An agent's work as a provider-neutral event stream — the plan, the commands, the
+    files, the diffs, the test results. Several at once, isolated by git worktree.</p>
+  </div>
+  <div>
+    <h3>Tervin Rules</h3>
+    <p>Risk classification and permission gating in front of what an agent does, with the
+    command, the files and the reason shown before you answer.</p>
+  </div>
+</div>
+
+<h2>The rule the whole thing is built on</h2>
+<blockquote>Tervin never claims a capability it does not have.</blockquote>
+<p>That is not a style preference; it is the product. Code that makes Tervin look more
+capable than it is gets declined even when the code is good.</p>
+<ul>
+  <li><strong>A capability is upgraded by evidence, never by configuration.</strong>
+  Something becomes supported when it has been <em>observed working</em>, not when it has
+  been set up. If it cannot be observed, it stays partial with a note saying why.</li>
+  <li><strong>An observation is never presented as a gate.</strong> If Tervin can see an
+  action but not stop it, the interface says "observed", not "approved".</li>
+  <li><strong>Nothing is dropped because it could not be classified.</strong> The raw
+  payload is kept and the timeline says it is unclassified. Dropping it makes the record
+  quietly incomplete; guessing makes it quietly wrong.</li>
+  <li><strong>Nothing leaves your machine that you did not attach.</strong> No scrollback,
+  no file contents, no environment — and that holds for local endpoints too.</li>
+</ul>
+
+<h2 id="install">Install</h2>
+<p>Homebrew, with the tap first. Homebrew 6 refuses a third-party tap until you trust it,
+and prints no prompt — so the trust line is part of the route rather than a footnote.</p>
+<pre><span class="p">$</span> brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
+<span class="p">$</span> brew trust quintinbotes/tervin
+<span class="p">$</span> brew install --formula tervin</pre>
+
+<p>Or the installer, which verifies the published checksum and refuses to install without
+one:</p>
+<pre><span class="p">$</span> curl -fsSL https://raw.githubusercontent.com/QuintinBotes/tervin/main/packaging/install.sh | sh</pre>
+
+<h3>What each route actually delivers</h3>
+<div class="scroll">
+<table>
+  <thead>
+    <tr><th>Route</th><th>Delivers</th><th>Gatekeeper</th><th><code>tervin</code> on PATH</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>curl … install.sh | sh</code></td><td>v0.1.0</td><td class="yes">No</td><td class="no">No</td></tr>
+    <tr><td><code>brew install --formula</code></td><td>v0.1.0, compiled from that tag</td><td class="yes">No</td><td class="yes">Yes</td></tr>
+    <tr><td><code>brew install --cask</code></td><td>v0.1.0</td><td class="no">Yes, once</td><td class="no">No</td></tr>
+    <tr><td><code>.dmg</code> from a browser</td><td>v0.1.0</td><td class="no">Yes, once</td><td class="no">No</td></tr>
+    <tr><td><code>npx tervin</code></td><td class="no">Nothing — not on the registry</td><td>—</td><td class="no">No</td></tr>
+    <tr><td>Build from source</td><td>Your checkout</td><td class="yes">No</td><td class="no">No</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p><strong>Tervin will not be signed with an Apple Developer ID.</strong> $99 a year to
+remove a one-time dialog from the two least-recommended routes is not a good trade for an
+open-source project. The two routes that avoid the dialog entirely are the ones above.</p>
+
+<h3>Building it yourself</h3>
+<p>Rust 1.82 or newer and Node 20 or newer. <code>pnpm</code>, not <code>npm</code> — the
+lockfile and <code>packageManager</code> are what this repository pins.</p>
+<pre><span class="p">$</span> git clone https://github.com/QuintinBotes/tervin
+<span class="p">$</span> cd tervin
+<span class="p">$</span> pnpm install --frozen-lockfile
+<span class="p">$</span> pnpm app</pre>
+
+<h2>Reading further</h2>
+<ul>
+  <li><a href="https://github.com/QuintinBotes/tervin/blob/main/docs/ARCHITECTURE.md">Architecture</a> — the crate graph, and the decisions that were hard to get right.</li>
+  <li><a href="https://github.com/QuintinBotes/tervin/blob/main/docs/DESIGN.md">Design</a> — Paper Chrome: the two chromes' tokens, the scales, and what the interface may not do.</li>
+  <li><a href="https://github.com/QuintinBotes/tervin/blob/main/docs/AGENTS.md">Agents</a> — runtimes, permission status, MCP, and handing work between agents.</li>
+  <li><a href="https://github.com/QuintinBotes/tervin/blob/main/docs/EXTENSIBILITY.md">Extensibility</a> — why there is no plugin API, and the bar a revisit has to clear.</li>
+  <li><a href="https://github.com/QuintinBotes/tervin/blob/main/SECURITY.md">Security</a> — the threat model, the known gaps, and how to report something.</li>
+</ul>
+
+<footer>
+  <p>MIT licensed. Built in the open at
+  <a href="https://github.com/QuintinBotes/tervin">github.com/QuintinBotes/tervin</a>.</p>
+</footer>
+
+</main>
+</body>
+</html>

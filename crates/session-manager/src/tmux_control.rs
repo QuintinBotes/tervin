@@ -1,0 +1,1023 @@
+//! tmux control mode (`tmux -C`), stage one.
+//!
+//! The one deliberate exception to this crate's "attach, do not reimplement" rule,
+//! and a narrow one: Tervin still runs the user's own `tmux` binary — their config,
+//! their keybindings, their server — but speaks the control-mode protocol to it over
+//! pipes instead of rendering its screen into a single pane. That is what lets a
+//! tmux window become a Tervin tab and a tmux pane a Tervin split. The protocol is
+//! implemented; the multiplexer is not.
+//!
+//! What stage one covers, and what it does not, is stated once in [`capability_for`]
+//! and shown to the user verbatim — see the honesty rule. The wire format was
+//! established against a real tmux 3.7c rather than from documentation: octal
+//! escaping in `%output` covers bytes below 0x20 and the backslash itself, and
+//! everything else — including raw non-UTF-8 bytes — passes through untouched, which
+//! is why this module reads the stream as bytes and never as `String` lines.
+//! `tests/tmux_control.rs` drives that binary over a private socket and is where
+//! every claim in this paragraph is re-observed.
+
+use std::borrow::Cow;
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use tervin_core::binaries::Located;
+use tervin_core::CapabilityLevel;
+
+/// How long an attach may take before it is reported as a failure.
+///
+/// An attach is one round trip to a local socket and the reply arrives in
+/// milliseconds; the only thing this bound covers is a wedged server, and ten seconds
+/// is long enough that a machine under real load does not produce a false "could not
+/// attach" while short enough that a test against a hung server fails instead of
+/// hanging the suite.
+const ATTACH_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long a command waits for its reply, for the same reasons as [`ATTACH_TIMEOUT`].
+/// A dead connection is not what this covers — EOF fails every pending command
+/// immediately — only a server that has stopped answering without hanging up.
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Bytes of input per `send-keys` command.
+///
+/// Each byte costs three characters on the control line (`68 `), so this keeps a large
+/// paste from becoming one enormous line through tmux's command parser while costing
+/// at most one extra command per 128 bytes. Keystrokes — the common case — always fit
+/// in one.
+const SEND_KEYS_CHUNK: usize = 128;
+
+/// What the control-mode stream said, one line at a time.
+///
+/// `Unclassified` is the honesty rule applied to a protocol: tmux emits more
+/// notification kinds than stage one handles (`%window-pane-changed`,
+/// `%subscription-changed`, …), and a line this module cannot classify is carried
+/// whole rather than dropped, so the caller can at least log that something was said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Notification {
+    /// Bytes a pane wrote, already decoded from tmux's octal escaping.
+    Output {
+        pane: String,
+        bytes: Vec<u8>,
+    },
+    WindowAdd {
+        window: String,
+    },
+    /// The window is gone — tmux watched its panes end and said so. This is an
+    /// observation, unlike [`Notification::Exit`], which says only that *this client*
+    /// stopped seeing the session.
+    WindowClose {
+        window: String,
+    },
+    WindowRenamed {
+        window: String,
+        name: String,
+    },
+    /// The window's layout string changed. Stage one parses geometry from
+    /// `list-panes` instead of this string; it is carried for the caller that wants it.
+    LayoutChange {
+        window: String,
+        layout: String,
+    },
+    SessionChanged {
+        session: String,
+        name: String,
+    },
+    /// The control-mode client is ending. Says nothing about any process inside the
+    /// session — they keep running under the server — which is why the app maps this
+    /// onto the supervisor-lost pattern rather than onto an exit.
+    Exit {
+        reason: Option<String>,
+    },
+    Unclassified {
+        line: String,
+    },
+}
+
+/// One command's reply, body kept as bytes.
+///
+/// Bytes rather than `String` because a `capture-pane` body is pane content: raw
+/// escape sequences and, for a pane holding non-UTF-8 output, raw bytes a lossy
+/// conversion would rewrite into U+FFFD — three different bytes than the pane holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    pub number: u64,
+    /// Body lines joined with `\n`, exactly as tmux sent them.
+    pub body: Vec<u8>,
+    /// Whether the envelope closed with `%error` rather than `%end`.
+    pub error: bool,
+}
+
+impl Reply {
+    /// The body for callers that expect text, lossily.
+    pub fn text(&self) -> Cow<'_, str> {
+        String::from_utf8_lossy(&self.body)
+    }
+}
+
+/// What one parsed line is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Parsed {
+    Reply(Reply),
+    Notification(Notification),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ControlError {
+    #[error("could not start tmux in control mode: {0}")]
+    Spawn(String),
+    /// tmux answered `%error`. The body is tmux's own sentence.
+    #[error("tmux refused: {0}")]
+    Refused(String),
+    /// The control-mode connection is over — `%exit`, EOF, or the child died.
+    #[error("tmux control mode ended: {0}")]
+    Ended(String),
+    /// No reply within [`COMMAND_TIMEOUT`]; the server stopped answering without
+    /// hanging up, so nothing more precise was observed.
+    #[error("tmux did not answer within {}s", COMMAND_TIMEOUT.as_secs())]
+    TimedOut,
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+/// Decode `%output` data: `\ooo` (exactly three octal digits) is a byte, and
+/// everything else — including raw high bytes — is itself.
+///
+/// This is the line a hostile stream is handled on. A backslash that does not open a
+/// three-digit octal escape is not something tmux 3.7c emits, so it is kept literally
+/// rather than guessed at: dropping it would silently eat pane content, and treating
+/// `\9` as an escape would invent bytes the pane never wrote. Three digits can reach
+/// `\777`; anything above 0o377 is not a byte and is likewise kept literally.
+pub fn decode_output(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len());
+    let mut i = 0;
+    while i < data.len() {
+        let b = data[i];
+        if b != b'\\' {
+            out.push(b);
+            i += 1;
+            continue;
+        }
+        let digits = data.get(i + 1..i + 4);
+        let value = digits.and_then(|d| {
+            if d.iter().all(|c| (b'0'..=b'7').contains(c)) {
+                let v = (u16::from(d[0] - b'0') << 6)
+                    | (u16::from(d[1] - b'0') << 3)
+                    | u16::from(d[2] - b'0');
+                u8::try_from(v).ok()
+            } else {
+                None
+            }
+        });
+        match value {
+            Some(byte) => {
+                out.push(byte);
+                i += 4;
+            }
+            None => {
+                out.push(b'\\');
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// The stateful line parser: `%begin`/`%end`/`%error` envelopes and notifications.
+#[derive(Debug, Default)]
+pub struct Parser {
+    /// The open envelope, when inside one: its number and the body lines so far.
+    reply: Option<(u64, Vec<Vec<u8>>)>,
+}
+
+impl Parser {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Feed one line, without its trailing newline.
+    pub fn feed(&mut self, line: &[u8]) -> Option<Parsed> {
+        if let Some((number, mut body)) = self.reply.take() {
+            // Inside an envelope only the matching `%end`/`%error` closes it; every
+            // other line is body. Matching on the command number is what keeps a
+            // captured pane that happens to contain the text `%end` from truncating
+            // the reply it appears inside — an attacker would have to also guess the
+            // server's own command counter.
+            if let Some(closing) = envelope_close(line, number) {
+                let mut joined = Vec::new();
+                for (i, l) in body.iter().enumerate() {
+                    if i > 0 {
+                        joined.push(b'\n');
+                    }
+                    joined.extend_from_slice(l);
+                }
+                return Some(Parsed::Reply(Reply {
+                    number,
+                    body: joined,
+                    error: closing,
+                }));
+            }
+            body.push(line.to_vec());
+            self.reply = Some((number, body));
+            return None;
+        }
+
+        if let Some(rest) = line.strip_prefix(b"%begin ") {
+            // `%begin <timestamp> <number> <flags>`.
+            let text = String::from_utf8_lossy(rest);
+            let number = text
+                .split_whitespace()
+                .nth(1)
+                .and_then(|n| n.parse::<u64>().ok())
+                .unwrap_or(0);
+            self.reply = Some((number, Vec::new()));
+            return None;
+        }
+
+        // `%output` before the general notification parse, at byte level: its payload
+        // may hold raw non-UTF-8 bytes a string conversion would rewrite.
+        if let Some(rest) = line.strip_prefix(b"%output ") {
+            let space = rest.iter().position(|&b| b == b' ');
+            if let Some(space) = space {
+                let pane = String::from_utf8_lossy(&rest[..space]).into_owned();
+                let bytes = decode_output(&rest[space + 1..]);
+                return Some(Parsed::Notification(Notification::Output { pane, bytes }));
+            }
+        }
+
+        Some(Parsed::Notification(notification(line)))
+    }
+}
+
+/// Whether `line` closes an envelope numbered `number`; `Some(true)` for `%error`.
+fn envelope_close(line: &[u8], number: u64) -> Option<bool> {
+    for (prefix, error) in [(&b"%end "[..], false), (&b"%error "[..], true)] {
+        if let Some(rest) = line.strip_prefix(prefix) {
+            let text = String::from_utf8_lossy(rest);
+            if text
+                .split_whitespace()
+                .nth(1)
+                .and_then(|n| n.parse::<u64>().ok())
+                == Some(number)
+            {
+                return Some(error);
+            }
+        }
+    }
+    None
+}
+
+/// Classify a notification line that is not `%output`.
+fn notification(line: &[u8]) -> Notification {
+    let text = String::from_utf8_lossy(line).into_owned();
+    let mut words = text.splitn(3, ' ');
+    let head = words.next().unwrap_or("");
+    let first = words.next();
+    let rest = words.next();
+    match (head, first, rest) {
+        ("%window-add", Some(w), _) => Notification::WindowAdd { window: w.into() },
+        // Both spellings, because the one a real 3.7c was observed emitting for
+        // `kill-window` on the attached session is `%unlinked-window-close` — tmux
+        // unlinks the window before it closes it, so at close time it is "unlinked"
+        // even to the client watching the session it was killed in. A window this
+        // client never mapped is ignored downstream, so hearing about a genuinely
+        // unlinked one costs nothing.
+        ("%window-close" | "%unlinked-window-close", Some(w), _) => {
+            Notification::WindowClose { window: w.into() }
+        }
+        ("%window-renamed", Some(w), Some(name)) => Notification::WindowRenamed {
+            window: w.into(),
+            name: name.into(),
+        },
+        ("%layout-change", Some(w), Some(layout)) => Notification::LayoutChange {
+            window: w.into(),
+            layout: layout.into(),
+        },
+        ("%session-changed", Some(s), Some(name)) => Notification::SessionChanged {
+            session: s.into(),
+            name: name.into(),
+        },
+        ("%exit", reason, _) => Notification::Exit {
+            reason: reason.map(String::from),
+        },
+        _ => Notification::Unclassified { line: text },
+    }
+}
+
+/// A window as `list-windows` reports it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Window {
+    /// tmux's own id, `@N`. Stable for the window's life, unlike its index.
+    pub id: String,
+    pub name: String,
+    pub active: bool,
+}
+
+/// A pane as `list-panes -s` reports it, with the geometry the layout mapping needs.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PaneRef {
+    /// tmux's own id, `%N`. The target every command about this pane names.
+    pub id: String,
+    pub window: String,
+    pub active: bool,
+    pub width: u16,
+    pub height: u16,
+    pub left: u16,
+    pub top: u16,
+    /// The pane's working directory as tmux reports it — an observation of the
+    /// server's, not a guess of ours, and current only as of the listing.
+    pub path: String,
+}
+
+/// How to reach the session.
+#[derive(Debug, Clone, Default)]
+pub struct Attach {
+    pub session: String,
+    /// A private server socket (`tmux -S`). Tests use one so they never touch the
+    /// user's own server; the product leaves it `None` for the default socket.
+    pub socket: Option<PathBuf>,
+    /// A config file (`tmux -f`). Tests pass `/dev/null` so the machine's own
+    /// `~/.tmux.conf` cannot change what a test observes.
+    pub config: Option<PathBuf>,
+    /// The binary to run. `None` resolves `tmux` through [`tervin_core::binaries`],
+    /// the same answer every other launch in this crate uses.
+    pub binary: Option<PathBuf>,
+}
+
+/// Told every notification, on the reader thread, in stream order.
+pub type EventSink = Arc<dyn Fn(Notification) + Send + Sync>;
+
+type PendingReply = Box<dyn FnOnce(Result<Reply, ControlError>) + Send>;
+
+/// A live control-mode connection to one session.
+pub struct ControlMode {
+    child: Mutex<Child>,
+    stdin: Mutex<ChildStdin>,
+    /// Replies are matched to commands strictly in order, so this queue and the
+    /// write order must agree — [`ControlMode::dispatch`] pushes under the stdin
+    /// lock to keep them so.
+    pending: Arc<Mutex<VecDeque<PendingReply>>>,
+    ended: Arc<AtomicBool>,
+}
+
+impl ControlMode {
+    /// Attach, and return only once the server has acknowledged it.
+    ///
+    /// The acknowledgment is the empty `%begin`/`%end` pair tmux sends every control
+    /// client first; waiting for it here is what turns "the session does not exist"
+    /// into an error from this call rather than a broken pipe on the first command.
+    pub fn attach(spec: &Attach, sink: EventSink) -> Result<Self, ControlError> {
+        let binary = match &spec.binary {
+            Some(path) => path.clone(),
+            // Resolved lazily: a spec that names its binary — every test in
+            // `tests/tmux_control.rs` does — must not pay for a login-shell probe to
+            // learn something it already stated.
+            None => binary_or_refusal(&tervin_core::binaries::locate("tmux"))?,
+        };
+
+        let mut command = Command::new(&binary);
+        if let Some(socket) = &spec.socket {
+            command.arg("-S").arg(socket);
+        }
+        if let Some(config) = &spec.config {
+            command.arg("-f").arg(config);
+        }
+        command
+            .arg("-C")
+            .arg("attach-session")
+            .arg("-t")
+            .arg(&spec.session)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            // A Tervin that is itself running inside tmux inherits `TMUX`, and tmux
+            // refuses to attach under it ("sessions should be nested with care").
+            // This client is pipes, not a nested terminal, so the refusal does not
+            // apply to what is actually happening.
+            .env_remove("TMUX");
+
+        let mut child = command
+            .spawn()
+            .map_err(|e| ControlError::Spawn(format!("{}: {e}", binary.display())))?;
+
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| ControlError::Spawn("no pipe to tmux stdin".to_string()))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| ControlError::Spawn("no pipe from tmux stdout".to_string()))?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| ControlError::Spawn("no pipe from tmux stderr".to_string()))?;
+
+        // Collected so an attach that dies before its acknowledgment can say why in
+        // tmux's own words — "no server running on …" beats "connection ended".
+        let stderr_text = Arc::new(Mutex::new(String::new()));
+        {
+            let stderr_text = Arc::clone(&stderr_text);
+            std::thread::spawn(move || {
+                let mut text = String::new();
+                let mut reader = stderr;
+                let _ = reader.read_to_string(&mut text);
+                *lock(&stderr_text) = text;
+            });
+        }
+
+        let pending: Arc<Mutex<VecDeque<PendingReply>>> = Arc::new(Mutex::new(VecDeque::new()));
+        let ended = Arc::new(AtomicBool::new(false));
+
+        // The acknowledgment's closure goes in before the reader starts, so the first
+        // reply has somewhere to land whatever order the threads run in.
+        let (ack_send, ack_recv) = mpsc::sync_channel::<Result<Reply, ControlError>>(1);
+        lock(&pending).push_back(Box::new(move |reply| {
+            let _ = ack_send.send(reply);
+        }));
+
+        {
+            let pending = Arc::clone(&pending);
+            let ended = Arc::clone(&ended);
+            let stderr_text = Arc::clone(&stderr_text);
+            std::thread::spawn(move || {
+                read_stream(stdout, &pending, &ended, &stderr_text, sink);
+            });
+        }
+
+        let control = Self {
+            child: Mutex::new(child),
+            stdin: Mutex::new(stdin),
+            pending,
+            ended,
+        };
+
+        match ack_recv.recv_timeout(ATTACH_TIMEOUT) {
+            Ok(Ok(_)) => Ok(control),
+            Ok(Err(e)) => Err(e),
+            Err(_) => Err(ControlError::TimedOut),
+        }
+    }
+
+    /// Send a command and block for its reply. `%error` comes back as
+    /// [`ControlError::Refused`] with tmux's own sentence.
+    pub fn command(&self, cmd: &str) -> Result<Reply, ControlError> {
+        let (send, recv) = mpsc::sync_channel::<Result<Reply, ControlError>>(1);
+        self.dispatch(
+            cmd,
+            Box::new(move |reply| {
+                let _ = send.send(reply);
+            }),
+        )?;
+        match recv.recv_timeout(COMMAND_TIMEOUT) {
+            Ok(result) => result,
+            Err(_) => Err(ControlError::TimedOut),
+        }
+    }
+
+    /// Send a command whose reply is handled on the reader thread, in stream order.
+    ///
+    /// This ordering is the reason the method exists: a caller that binds an output
+    /// channel and then captures the pane's current content needs "everything before
+    /// this reply is in the capture; everything after it is live" to be exact, and
+    /// only the thread that reads the stream can make that statement.
+    pub fn command_with(
+        &self,
+        cmd: &str,
+        on_reply: impl FnOnce(Result<Reply, ControlError>) + Send + 'static,
+    ) -> Result<(), ControlError> {
+        self.dispatch(cmd, Box::new(on_reply))
+    }
+
+    fn dispatch(&self, cmd: &str, on_reply: PendingReply) -> Result<(), ControlError> {
+        // A newline inside a command would desync the reply queue from the write
+        // order — the one invariant reply matching rests on — so it is refused here
+        // rather than trusted never to happen.
+        if cmd.contains('\n') || cmd.contains('\r') {
+            return Err(ControlError::Refused(
+                "a control-mode command cannot contain a newline".to_string(),
+            ));
+        }
+        if self.ended.load(Ordering::Acquire) {
+            return Err(ControlError::Ended("the connection is closed".to_string()));
+        }
+        // The stdin lock is held across the pending push and the write so two callers
+        // cannot interleave them: replies are matched to commands by order alone.
+        let mut stdin = lock(&self.stdin);
+        lock(&self.pending).push_back(on_reply);
+        stdin.write_all(cmd.as_bytes())?;
+        stdin.write_all(b"\n")?;
+        stdin.flush()?;
+        Ok(())
+    }
+
+    /// Type bytes into a pane, as hex so every byte survives tmux's own parser.
+    ///
+    /// Fire-and-forget on purpose: this sits on the keystroke path, where a round
+    /// trip per key would put socket latency in front of typing. A refused send-keys
+    /// means the pane is gone, and the notification stream says so separately.
+    pub fn send_bytes(&self, pane: &str, bytes: &[u8]) -> Result<(), ControlError> {
+        for chunk in bytes.chunks(SEND_KEYS_CHUNK) {
+            let mut cmd = String::with_capacity(20 + chunk.len() * 3);
+            cmd.push_str("send-keys -H -t ");
+            cmd.push_str(pane);
+            for byte in chunk {
+                cmd.push_str(&format!(" {byte:02x}"));
+            }
+            self.command_with(&cmd, |_| {})?;
+        }
+        Ok(())
+    }
+
+    /// Ask tmux to resize a pane. Advisory: the layout decides what it can honour,
+    /// which is part of why the capability note says geometry is approximate.
+    pub fn resize_pane(&self, pane: &str, cols: u16, rows: u16) -> Result<(), ControlError> {
+        self.command_with(
+            &format!("resize-pane -t {pane} -x {cols} -y {rows}"),
+            |_| {},
+        )
+    }
+
+    /// State this client's size. Without one a control client counts for nothing in
+    /// tmux's window sizing and a session with no other client stays at 80×24.
+    pub fn refresh_client_size(&self, cols: u16, rows: u16) -> Result<(), ControlError> {
+        self.command_with(&format!("refresh-client -C {cols}x{rows}"), |_| {})
+    }
+
+    pub fn list_windows(&self) -> Result<Vec<Window>, ControlError> {
+        // Name last: it is the one field a user controls, and `splitn` leaves
+        // whatever it contains — commas included — intact. The format is quoted
+        // because tmux parses a command line the way it parses a config line, where
+        // an unquoted `#` opens a comment — `-F #{…}` is a real parse error a real
+        // 3.7c answered with "-F expects an argument".
+        let reply =
+            self.command("list-windows -F '#{window_id},#{window_active},#{window_name}'")?;
+        let text = reply.text().into_owned();
+        Ok(text
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.splitn(3, ',');
+                Some(Window {
+                    id: fields.next()?.to_string(),
+                    active: fields.next()? == "1",
+                    name: fields.next().unwrap_or("").to_string(),
+                })
+            })
+            .collect())
+    }
+
+    pub fn list_panes(&self) -> Result<Vec<PaneRef>, ControlError> {
+        // Quoted for the same comment-parsing reason as `list_windows`. The path is
+        // last for the reason the window name is: it is the one field that can hold
+        // commas, and `splitn` leaves the final field whole.
+        let reply = self.command(
+            "list-panes -s -F \
+             '#{pane_id},#{window_id},#{pane_active},#{pane_width},#{pane_height},#{pane_left},#{pane_top},#{pane_current_path}'",
+        )?;
+        let text = reply.text().into_owned();
+        Ok(text
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.splitn(8, ',');
+                Some(PaneRef {
+                    id: fields.next()?.to_string(),
+                    window: fields.next()?.to_string(),
+                    active: fields.next()? == "1",
+                    width: fields.next()?.parse().ok()?,
+                    height: fields.next()?.parse().ok()?,
+                    left: fields.next()?.parse().ok()?,
+                    top: fields.next()?.parse().ok()?,
+                    path: fields.next().unwrap_or("").to_string(),
+                })
+            })
+            .collect())
+    }
+
+    /// Detach cleanly. The session and everything in it keeps running; the stream
+    /// answers with `%exit` and then ends.
+    pub fn detach(&self) -> Result<(), ControlError> {
+        self.command_with("detach-client", |_| {})
+    }
+
+    /// Whether the stream has ended — `%exit`, EOF, or the child dying.
+    pub fn is_ended(&self) -> bool {
+        self.ended.load(Ordering::Acquire)
+    }
+}
+
+/// The capture command for one pane: current screen, escape sequences included, so
+/// what the user sees on bind is what the pane actually shows.
+pub fn capture_pane_command(pane: &str) -> String {
+    format!("capture-pane -p -e -t {pane}")
+}
+
+impl Drop for ControlMode {
+    fn drop(&mut self) {
+        // Killing the client never touches the server or the session — that is the
+        // entire design of tmux — so this is safe on every path, and after a clean
+        // detach the child has already exited and the kill is a no-op. The wait is
+        // what reaps it either way.
+        let mut child = lock(&self.child);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+/// The reader thread: parse the stream, hand replies to their commands in order,
+/// hand notifications to the sink, and fail every pending command when the stream ends.
+fn read_stream(
+    stdout: std::process::ChildStdout,
+    pending: &Mutex<VecDeque<PendingReply>>,
+    ended: &AtomicBool,
+    stderr_text: &Mutex<String>,
+    sink: EventSink,
+) {
+    let mut parser = Parser::new();
+    let mut reader = BufReader::new(stdout);
+    let mut line = Vec::new();
+    let mut exit_seen = false;
+
+    loop {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        if line.last() == Some(&b'\n') {
+            line.pop();
+        }
+        if line.last() == Some(&b'\r') {
+            line.pop();
+        }
+        match parser.feed(&line) {
+            Some(Parsed::Reply(reply)) => {
+                if let Some(on_reply) = lock(pending).pop_front() {
+                    if reply.error {
+                        on_reply(Err(ControlError::Refused(reply.text().into_owned())));
+                    } else {
+                        on_reply(Ok(reply));
+                    }
+                }
+            }
+            Some(Parsed::Notification(n)) => {
+                if matches!(n, Notification::Exit { .. }) {
+                    exit_seen = true;
+                    ended.store(true, Ordering::Release);
+                }
+                sink(n);
+            }
+            None => {}
+        }
+    }
+
+    ended.store(true, Ordering::Release);
+    // Every command still waiting gets the truth rather than a timeout, in tmux's own
+    // words where it left any.
+    let reason = {
+        let text = lock(stderr_text);
+        if text.trim().is_empty() {
+            "the connection ended".to_string()
+        } else {
+            text.trim().to_string()
+        }
+    };
+    let mut queue = lock(pending);
+    while let Some(on_reply) = queue.pop_front() {
+        on_reply(Err(ControlError::Ended(reason.clone())));
+    }
+    drop(queue);
+    // EOF without `%exit` — the child was killed, or the server died — is still the
+    // stream ending, and the sink hears it exactly once either way.
+    if !exit_seen {
+        sink(Notification::Exit {
+            reason: Some(reason),
+        });
+    }
+}
+
+/// A poisoned lock here means another thread panicked mid-update; the state each
+/// lock guards (a queue, a string) is valid at every intermediate point, so
+/// continuing is strictly better than compounding one panic with another.
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What control mode can and cannot do, on the machine as it stands.
+pub fn capability() -> CapabilityLevel {
+    capability_for(&tervin_core::binaries::locate("tmux"))
+}
+
+/// The same answer, decided from what the search for tmux established — separated so
+/// a test can hold every arm without needing a machine in any of them.
+///
+/// **The argument is the [`Located`] and not a path, because the two absent answers are
+/// not the same claim.** This took an `Option<&Path>`, which spells `NotInstalled` and
+/// `Unproven` identically, and so said "tmux was not found on either PATH Tervin checks
+/// … install tmux" in the one case where Tervin had not checked both: a Finder-launched
+/// bundle whose login-shell probe failed reads only the four launchd directories, and a
+/// user with a Homebrew tmux and sessions running in it was told to install it.
+/// CLAUDE.md pins that distinction — `Unproven { reason }` is never collapsed into
+/// `NotInstalled`, which is an observation and requires the login shell to have answered
+/// — and an `Option` in this position cannot hold it.
+///
+/// The observation half of each sentence comes from [`Located::note`] rather than being
+/// written again here, for the reason that method exists: three copies of this wording
+/// drifting apart is how the original PATH bug stayed three separate bugs. Only the
+/// action is this module's, because only this module knows what the user would be
+/// acting on.
+pub fn capability_for(tmux: &Located) -> CapabilityLevel {
+    match tmux {
+        Located::OnPath(_) | Located::OnLoginPath(_) => CapabilityLevel::partial(
+            "Stage one, exercised against tmux 3.7c: attaching renders the session's \
+             windows as tabs and its panes as splits, typing reaches the session, output \
+             streams back, and detaching leaves everything running for the next attach. \
+             Not yet: creating or moving tmux windows from Tervin, Block capture in \
+             control-mode panes, exact split geometry, zellij, and flow control beyond \
+             pipe backpressure.",
+        ),
+        // Absence established: both PATHs were read and neither had it, so the action
+        // is the one that changes the answer.
+        Located::NotInstalled => CapabilityLevel::unsupported(format!(
+            "{} Control mode runs your own tmux binary; install tmux, then Rescan in \
+             Connections.",
+            note(tmux)
+        )),
+        // Absence *not* established. Unsupported all the same — control mode needs a
+        // binary to run and there is no path to hand a spawn — but the reason says
+        // which of the two searches did not happen, and asks for the thing that would
+        // let it happen rather than for an install the user may already have done.
+        Located::Unproven { .. } => CapabilityLevel::unsupported(format!(
+            "{} Control mode runs your own tmux binary and there is no path to start one \
+             with. Open Tervin from a terminal, so it inherits your shell's PATH, then \
+             Rescan in Connections.",
+            note(tmux)
+        )),
+    }
+}
+
+/// The tmux an attach will run, or the sentence saying why there is none.
+///
+/// The sentence is [`capability_for`]'s rather than a second one written at the attach
+/// site, because it is the same fact — tmux did not resolve — and the attach site made
+/// the same mistake for the same reason: handed an `Option`, it said "not found on
+/// either PATH Tervin checks" for an answer that means Tervin could not read the second
+/// one. Taking the [`Located`] rather than resolving inside is what lets a test hold an
+/// answer this machine is not in; every machine with tmux installed would otherwise skip
+/// the only claim worth making here.
+fn binary_or_refusal(found: &Located) -> Result<PathBuf, ControlError> {
+    match found.path() {
+        Some(path) => Ok(path.to_path_buf()),
+        None => Err(ControlError::Spawn(
+            capability_for(found)
+                .note()
+                .unwrap_or("tmux did not resolve")
+                .to_string(),
+        )),
+    }
+}
+
+/// [`Located::note`] for tmux, which is `Some` for every arm this file asks it about.
+///
+/// `note` answers `None` for a binary on Tervin's own PATH — there is nothing worth
+/// saying about the ordinary case — and both callers sit inside arms where that cannot
+/// be the answer.
+fn note(tmux: &Located) -> String {
+    tmux.note("tmux").unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn octal_escapes_decode_to_the_bytes_tmux_meant() {
+        // The escapes a real tmux 3.7c was observed emitting: ESC, CR, LF, BS, and
+        // the backslash itself as \134.
+        assert_eq!(
+            decode_output(b"\\033[1m\\015\\012\\010\\134rest"),
+            b"\x1b[1m\r\n\x08\\rest"
+        );
+    }
+
+    #[test]
+    fn a_backslash_not_forming_an_octal_escape_survives_literally() {
+        // A hostile or truncated stream must corrupt nothing beyond itself: no byte
+        // invented, no byte dropped.
+        assert_eq!(decode_output(b"a\\x41b"), b"a\\x41b");
+        assert_eq!(decode_output(b"tail\\"), b"tail\\");
+        assert_eq!(decode_output(b"two\\40z"), b"two\\40z");
+        // Three octal digits above 0o377 are not a byte, so they are not treated as one.
+        assert_eq!(decode_output(b"\\777"), b"\\777");
+    }
+
+    #[test]
+    fn utf8_and_high_bytes_pass_through_untouched() {
+        // Observed on the wire: é arrives as its two raw bytes, and a lone 0x80 —
+        // invalid UTF-8 — arrives raw too. Decoding must not be a string operation.
+        assert_eq!(decode_output("é".as_bytes()), "é".as_bytes());
+        assert_eq!(decode_output(&[b'x', 0x80, b'y']), &[b'x', 0x80, b'y']);
+    }
+
+    #[test]
+    fn an_envelope_closes_only_on_its_own_number() {
+        let mut parser = Parser::new();
+        assert_eq!(parser.feed(b"%begin 1700000000 42 0"), None);
+        // A pane whose content happens to contain an %end line for some other
+        // command number must not truncate the reply it appears inside.
+        assert_eq!(parser.feed(b"%end 1700000000 41 0"), None);
+        assert_eq!(parser.feed(b"real line"), None);
+        let parsed = parser.feed(b"%end 1700000000 42 0");
+        assert_eq!(
+            parsed,
+            Some(Parsed::Reply(Reply {
+                number: 42,
+                body: b"%end 1700000000 41 0\nreal line".to_vec(),
+                error: false,
+            }))
+        );
+    }
+
+    #[test]
+    fn an_error_envelope_is_a_reply_that_says_so() {
+        let mut parser = Parser::new();
+        assert_eq!(parser.feed(b"%begin 1700000000 7 0"), None);
+        assert_eq!(parser.feed(b"no sessions"), None);
+        let parsed = parser.feed(b"%error 1700000000 7 0");
+        assert_eq!(
+            parsed,
+            Some(Parsed::Reply(Reply {
+                number: 7,
+                body: b"no sessions".to_vec(),
+                error: true,
+            }))
+        );
+    }
+
+    #[test]
+    fn a_notification_stage_one_does_not_know_is_kept_whole_not_dropped() {
+        // `%window-pane-changed` is real 3.7c traffic this module does not classify.
+        let mut parser = Parser::new();
+        assert_eq!(
+            parser.feed(b"%window-pane-changed @0 %1"),
+            Some(Parsed::Notification(Notification::Unclassified {
+                line: "%window-pane-changed @0 %1".to_string(),
+            }))
+        );
+    }
+
+    #[test]
+    fn the_notifications_stage_one_maps_parse_to_their_fields() {
+        let mut parser = Parser::new();
+        assert_eq!(
+            parser.feed(b"%output %3 hi\\015"),
+            Some(Parsed::Notification(Notification::Output {
+                pane: "%3".to_string(),
+                bytes: b"hi\r".to_vec(),
+            }))
+        );
+        assert_eq!(
+            parser.feed(b"%window-renamed @0 a name with spaces"),
+            Some(Parsed::Notification(Notification::WindowRenamed {
+                window: "@0".to_string(),
+                name: "a name with spaces".to_string(),
+            }))
+        );
+        assert_eq!(
+            parser.feed(b"%exit"),
+            Some(Parsed::Notification(Notification::Exit { reason: None }))
+        );
+        assert_eq!(
+            parser.feed(b"%session-changed $0 probe"),
+            Some(Parsed::Notification(Notification::SessionChanged {
+                session: "$0".to_string(),
+                name: "probe".to_string(),
+            }))
+        );
+    }
+
+    #[test]
+    fn a_killed_window_is_heard_under_both_spellings_tmux_uses() {
+        // `kill-window` on the attached session arrives as `%unlinked-window-close`
+        // on a real 3.7c; `%window-close` is the documented sibling. A host that
+        // listened for only one would keep a tab for a window tmux already ended.
+        let mut parser = Parser::new();
+        for line in [&b"%window-close @2"[..], &b"%unlinked-window-close @2"[..]] {
+            assert_eq!(
+                parser.feed(line),
+                Some(Parsed::Notification(Notification::WindowClose {
+                    window: "@2".to_string(),
+                }))
+            );
+        }
+    }
+
+    #[test]
+    fn the_capability_is_partial_with_the_note_when_tmux_exists_and_unsupported_with_a_reason_when_not(
+    ) {
+        // The honesty rule as a type: both arms carry their sentence, and neither is
+        // a bare level.
+        match capability_for(&Located::OnPath(PathBuf::from("/usr/bin/tmux"))) {
+            CapabilityLevel::Partial { note } => {
+                for named in ["tmux 3.7c", "Block capture", "zellij", "detach"] {
+                    assert!(note.contains(named), "the note no longer names {named}");
+                }
+            }
+            other => panic!("expected Partial, got {other:?}"),
+        }
+        // Found only through the login shell is still found, and control mode runs it
+        // from there. An arm that read this as absent would hide the feature on every
+        // Finder-launched bundle with a Homebrew tmux — which is most of them.
+        assert!(
+            capability_for(&Located::OnLoginPath(PathBuf::from(
+                "/opt/homebrew/bin/tmux"
+            )))
+            .is_usable(),
+            "a tmux found on the login shell's PATH is a tmux control mode can run"
+        );
+        match capability_for(&Located::NotInstalled) {
+            CapabilityLevel::Unsupported { reason } => {
+                assert!(
+                    reason.contains("install tmux"),
+                    "the reason stopped saying what to do: {reason}"
+                );
+            }
+            other => panic!("expected Unsupported, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_login_shell_that_did_not_answer_is_never_reported_as_a_tmux_that_is_not_there() {
+        // The case the whole `Located` argument exists for. Absent from the PATH this
+        // process inherited, with the login shell's PATH unread — so nothing has been
+        // established about whether tmux is installed, and a user with a Homebrew tmux
+        // and sessions running in it is in exactly this state on a Finder-launched
+        // bundle whose shell probe failed.
+        let unproven = Located::Unproven {
+            reason: "$SHELL is not set".to_string(),
+        };
+        let CapabilityLevel::Unsupported { reason } = capability_for(&unproven) else {
+            panic!("control mode cannot run without a path, so the level is still Unsupported");
+        };
+
+        // What it must not say, and both halves matter. "Not found on either PATH" is a
+        // claim about a search that did not happen; "install tmux" is advice to someone
+        // who may have installed it already, on a machine where the install is not what
+        // is wrong.
+        assert!(
+            !reason.contains("install tmux"),
+            "an unproven absence was given the advice for an established one: {reason}"
+        );
+        assert!(
+            !reason.contains("was not found on either PATH"),
+            "an unchecked PATH was reported as a checked one: {reason}"
+        );
+        // And what it must: that the second search did not happen, in whose words, and
+        // the thing that would let it happen.
+        assert!(
+            reason.contains(tervin_core::binaries::ABSENCE_NOT_ESTABLISHED),
+            "the reason no longer says the absence was not established: {reason}"
+        );
+        assert!(
+            reason.contains("$SHELL is not set"),
+            "the reason the probe failed is dropped: {reason}"
+        );
+        assert!(
+            reason.contains("Open Tervin from a terminal"),
+            "the reason stopped saying what would answer the question: {reason}"
+        );
+    }
+
+    #[test]
+    fn the_attach_refusal_says_the_same_thing_the_capability_says() {
+        // Two surfaces, one fact. They were separate sentences and both were the wrong
+        // one; a user who reads "not found on either PATH" in Connections and then
+        // something else again when the attach fails is reading two answers to the same
+        // question — and on the unproven machine both answers are about a search that
+        // did not happen.
+        for found in [
+            Located::NotInstalled,
+            Located::Unproven {
+                reason: "the login shell did not answer in time".to_string(),
+            },
+        ] {
+            let Err(ControlError::Spawn(said)) = binary_or_refusal(&found) else {
+                panic!("{found:?} resolves to no path, so an attach cannot start anything");
+            };
+            assert_eq!(
+                said,
+                capability_for(&found).note().unwrap_or_default(),
+                "the attach path is writing its own sentence again"
+            );
+        }
+        // And a resolution is passed straight through, whichever PATH answered.
+        let tmux = PathBuf::from("/opt/homebrew/bin/tmux");
+        assert_eq!(
+            binary_or_refusal(&Located::OnLoginPath(tmux.clone())).ok(),
+            Some(tmux)
+        );
+    }
+}

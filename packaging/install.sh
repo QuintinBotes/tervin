@@ -195,6 +195,18 @@ if xattr "$DEST/$APP" 2>/dev/null | grep -q 'com.apple.quarantine'; then
   warn "warnings that matter."
 fi
 
+# The symlink below is printed and never run. This script installs one bundle into one
+# directory the user named, and a bin directory is neither — writing there on someone's behalf
+# is the same class of act as editing an rc file, which Tervin also refuses to do. Saying
+# where the binary is costs a reader nothing and leaves the decision theirs. It is said at
+# all because the documentation uses the bare command: "tervin daemon start" is in the README
+# and in docs/TESTING.md, and only the Homebrew formula installs a shim that resolves it.
+#
+# ~/.local/bin rather than /usr/local/bin, which is what this printed before. /usr/local/bin
+# is root:wheel on a Mac that has never installed Intel Homebrew — Apple silicon puts the
+# prefix at /opt/homebrew and leaves /usr/local alone — so that line failed with "Permission
+# denied" for the reader, three paragraphs after this script's own header promises it never
+# uses sudo. A line the user can run is worth more than the conventional directory.
 cat <<EOF
 
 Installed $DEST/$APP
@@ -204,6 +216,57 @@ Installed $DEST/$APP
 Nothing was quarantined, so it will open without a Gatekeeper dialog. Tervin is not signed
 with an Apple Developer ID, and this route is recommended precisely because it does not need
 to be: macOS applies quarantine in the downloading application, and curl does not set it.
+
+The tervin command is inside the bundle, and this script does not put it on your PATH:
+
+  $DEST/$APP/Contents/MacOS/tervin
+
+That path is what the documentation spells "tervin" bare. Only Homebrew's formula route
+installs a shim your shell can find, and it needs a tap first — see Installing in the README.
+Nothing here writes outside the directory above and nothing here edits a shell rc file, so if
+you want the short form the symlink is yours to make. Into a directory you own, because this
+script never uses sudo and /usr/local/bin belongs to root unless Intel Homebrew has been
+installed:
+
+  mkdir -p ~/.local/bin
+  ln -s "$DEST/$APP/Contents/MacOS/tervin" ~/.local/bin/tervin
+
+~/.local/bin is on PATH in some shells and not in others. "command -v tervin" in a new one is
+the check.
+
+The same binary writes its own manual page and shell completions, so they can never
+describe a build other than the one that emitted them. The Homebrew formula route
+installs them into its prefix; on this route the files are yours to place, from the
+same in-bundle path:
+
+  "$DEST/$APP/Contents/MacOS/tervin" man > tervin.1     # then: man ./tervin.1
+  "$DEST/$APP/Contents/MacOS/tervin" completions zsh    # save as _tervin on your fpath
+  "$DEST/$APP/Contents/MacOS/tervin" completions bash   # source it from your bashrc
+  "$DEST/$APP/Contents/MacOS/tervin" completions fish   # save in ~/.config/fish/completions
+EOF
+
+# Said only for the version it is true of, and named as one version rather than as a
+# comparison: 0.1.0 is the only release there is, so a "$V is older than X" test here would be
+# a version-compare written in POSIX sh to answer a question with a single answer. The daemon
+# did not exist when 0.1.0 was built — `strings` on its Contents/MacOS/tervin finds the word
+# `daemon` not once — and `man` and `completions` arrived later still, with spec 30.3. `main`
+# in that binary falls through to opening the workspace for any argument it does not
+# recognise, so handing it any of the three opens a window and blocks the terminal instead of
+# reporting an unknown subcommand. Said right under the path it is about, because that path
+# is what a reader has just been handed. The release that carries these words deletes this
+# branch, and docs/MANUAL-TEST.md §11 is where the observation is written down.
+if [ "$V" = "0.1.0" ]; then
+  cat <<'EOF'
+
+That path cannot answer "tervin daemon start", "tervin man" or "tervin completions" on this
+release. None of those subcommands existed when 0.1.0 was built, so the binary opens the
+workspace when handed one rather than reporting a word it does not know. The documentation
+describes them against the current source; build from a checkout if you need them before the
+next release.
+EOF
+fi
+
+cat <<EOF
 
 Tervin is pre-1.0. Local data formats are not stable yet, so treat the database in
 ~/Library/Application Support/tervin as something you can lose.

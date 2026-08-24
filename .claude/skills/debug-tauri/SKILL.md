@@ -43,11 +43,15 @@ investigation into the wrong crate.
 | permission/capability | Tauri denies a command that is not listed | `crates/tervin-app/capabilities/default.json` |
 | packaging/debug-build | works in dev, not in the built binary | `crates/tervin-app/Cargo.toml`, `tauri.conf.json` |
 
-Two traps worth knowing, both already paid for once:
+Three traps worth knowing, all already paid for once:
 
 - A blank window with `about:blank` and no `#root` is **not** a frontend bug. It means
   the binary was built without `tauri/custom-protocol`, so Tauri is waiting on the
   vite dev server. Build with `pnpm e2e:build`.
+- `custom-protocol` also means the frontend is **embedded at compile time**. Calling
+  `wdio run` directly tests the UI the last `cargo build` baked in, so an edit to
+  `ui/src` — or a `pnpm build` on its own — changes nothing the app serves and the run
+  goes green having proved nothing. Always go through `pnpm e2e:spec` / `pnpm e2e`.
 - `getCSSProperty()` returns values through WebdriverIO's CSS parser, which lowercases
   and keeps only the first font family. When a style assertion fails against a UI that
   looks correct in the screenshot, read `getComputedStyle` through `browser.execute`
@@ -59,7 +63,7 @@ Write the narrowest spec that fails, or add a failing case to the closest existi
 one. Then run **only** that spec:
 
 ```sh
-pnpm test:e2e:spec -- tests/e2e/<spec>.e2e.ts
+pnpm e2e:spec -- tests/e2e/<spec>.e2e.ts
 ```
 
 Never start from the whole suite: it costs minutes per run and tells you less.
@@ -71,12 +75,20 @@ do not click coordinates.
 
 ## 4. Gather evidence, and say which layer it indicts
 
-A failed run leaves artefacts. Read them before forming a theory:
+Every run leaves artefacts, and they are all from *this* run — the directory is cleared
+at the start of one. Read them before forming a theory:
 
 ```sh
-ls artifacts/e2e/screenshots/          # the window at the moment it failed
-tail -80 artifacts/e2e/logs/wdio.log   # WebDriver commands, and backend lines
+ls artifacts/e2e/screenshots/               # one frame per scenario; --failed is yours
+tail -80 artifacts/e2e/logs/<spec>-0-0.log  # WebDriver commands, and backend lines
+cat artifacts/e2e/logs/app-stderr.log       # the app's own stderr: panics, and main's
+tail -40 artifacts/e2e/logs/app-stdout.log  # the app's `tracing` output
+tail -40 artifacts/e2e/logs/wdio.log        # the launcher: app spawn, driver startup
 ```
+
+A passing scenario is photographed too, so the frame before the one that failed is
+usually also on disk — and a `--hook-failed` frame means a `before` gave up, in which
+case none of the tests it guarded ran at all.
 
 The screenshot is the fastest way to tell "the app is wrong" from "the assertion is
 wrong" — those are different bugs with different fixes. Collect whatever applies:
@@ -85,7 +97,7 @@ failing selector and action, frontend console output, Rust log lines, and for an
 serde error. For a crash, rerun under a backtrace:
 
 ```sh
-RUST_BACKTRACE=1 pnpm test:e2e:spec -- tests/e2e/<spec>.e2e.ts
+RUST_BACKTRACE=1 pnpm e2e:spec -- tests/e2e/<spec>.e2e.ts
 ```
 
 Then state the root cause in one sentence, naming the file and line that causes it.
@@ -98,7 +110,7 @@ Smallest safe change that addresses the cause rather than the symptom. One conce
 per change. Then, in order:
 
 ```sh
-pnpm test:e2e:spec -- tests/e2e/<spec>.e2e.ts   # the original scenario, now passing
+pnpm e2e:spec -- tests/e2e/<spec>.e2e.ts   # the original scenario, now passing
 pnpm test                                        # UI unit tests
 pnpm typecheck
 cargo test --workspace                           # if any Rust changed

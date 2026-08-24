@@ -1,0 +1,4 @@
+name: Set up your machine, part two
+steps:
+  - name: Unclosed
+    command: [rm -rf /

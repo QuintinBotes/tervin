@@ -22,6 +22,10 @@
  * Checksums are baked into `manifest.json` inside the published package rather than
  * fetched at install time. npm is the channel being trusted; downloading a checksum
  * from the same host as the artefact would verify nothing at all.
+ *
+ * A version with no usable checksum in it therefore has nothing to install *with*, and
+ * this script refuses rather than downloading and saying so afterwards. `check-manifest.js`
+ * beside it refuses to publish one in the first place.
  */
 
 "use strict";
@@ -31,7 +35,7 @@ const os = require("node:os");
 const path = require("node:path");
 const https = require("node:https");
 const crypto = require("node:crypto");
-const { execFileSync, spawn } = require("node:child_process");
+const { execFileSync, spawn, spawnSync } = require("node:child_process");
 
 const manifest = require("../manifest.json");
 
@@ -130,6 +134,22 @@ async function ensureApp() {
     return appPath;
   }
 
+  // Before the download rather than after it, and a refusal rather than a warning. The
+  // comment above says npm is the channel being trusted *because* the checksum travels
+  // inside the package; a version that arrived without one cannot make that true by
+  // downloading anyway and saying so. `../check-manifest.js` refuses to publish such a
+  // version, and this is the same refusal one step later for one that reached a machine
+  // regardless — `npm publish --ignore-scripts` skips a lifecycle script, and a published
+  // version cannot be unpublished cleanly.
+  if (!/^[0-9a-f]{64}$/.test(entry.sha256 || "")) {
+    fail(
+      `this published package carries no checksum for ${key}, so nothing could verify the download`,
+      "That is a defect in the package rather than in your machine. Install with the script at" +
+        " https://github.com/QuintinBotes/tervin instead, which fetches the release's own" +
+        " SHA256SUMS.txt, and please report it.",
+    );
+  }
+
   fs.mkdirSync(dir, { recursive: true });
   const archive = path.join(dir, entry.file);
 
@@ -138,19 +158,13 @@ async function ensureApp() {
     await download(manifest.baseUrl + entry.file, archive);
   }
 
-  if (entry.sha256 && entry.sha256 !== "REPLACE_ME") {
-    const actual = sha256(archive);
-    if (actual !== entry.sha256) {
-      // Removed, so a retry does not keep validating the same bad file.
-      fs.rmSync(archive, { force: true });
-      fail(
-        "the download did not match the checksum published with this npm version",
-        `expected ${entry.sha256}, got ${actual}`,
-      );
-    }
-  } else {
-    process.stderr.write(
-      "tervin: this package was published without a checksum, so the download was not verified\n",
+  const actual = sha256(archive);
+  if (actual !== entry.sha256) {
+    // Removed, so a retry does not keep validating the same bad file.
+    fs.rmSync(archive, { force: true });
+    fail(
+      "the download did not match the checksum published with this npm version",
+      `expected ${entry.sha256}, got ${actual}`,
     );
   }
 
@@ -190,6 +204,7 @@ async function main() {
         "tervin — the agent-native terminal workspace",
         "",
         "  npx tervin              download if needed, then launch",
+        "  npx tervin daemon …     run that subcommand in the bundle, and exit with its status",
         "  npx tervin --install    copy into /Applications and launch from there",
         "  npx tervin --where      print the cached bundle's path",
         "  npx tervin --clean      remove the cached download",
@@ -197,6 +212,16 @@ async function main() {
         "Installing this way avoids macOS Gatekeeper: quarantine is applied by the",
         "downloading application, and Node does not set it. A browser download of the",
         "same file would need approval in System Settings.",
+        "",
+        // Said here because the alternative is discovering by silence which of the two a word
+        // took. `daemon` is the whole of the split, because that is the whole CLI surface the
+        // app answers before it opens a window.
+        "Everything except `daemon` is handed to the app through `open --args`, which returns",
+        "as soon as macOS has started it: right for launching, useless for a command whose",
+        "output and exit status you need. This does not put tervin on your PATH either — only",
+        "Homebrew's formula route installs a shim — and the binary itself is at:",
+        "",
+        '  "$(npx tervin --where)"/Contents/MacOS/tervin',
         "",
       ].join("\n"),
     );
@@ -216,11 +241,46 @@ async function main() {
     return;
   }
 
+  // Before the download, not after it: a launcher that fetches 13 MB and then refuses is
+  // honest and rude, and nothing about this answer needs the bundle.
+  //
+  // Named as one version rather than as a comparison, because 0.1.0 is the only release there
+  // is and a version-compare here would answer a question with a single answer. The daemon did
+  // not exist when that build was made — `strings` on its Contents/MacOS/tervin finds the word
+  // `daemon` not once — and `main` there falls through to opening the workspace for any
+  // argument it does not recognise, so running it would put a window on the caller's terminal
+  // instead of answering. The release that carries the daemon is what deletes this branch.
+  if (args[0] === "daemon" && manifest.version === "0.1.0") {
+    fail(
+      `Tervin ${manifest.version} has no daemon subcommand, so there is nothing here to run it with`,
+      "The daemon did not exist when that release was built, and handing it these words opens" +
+        " the workspace instead. Build from a checkout until a newer release is published:" +
+        " https://github.com/QuintinBotes/tervin",
+    );
+  }
+
   const cached = await ensureApp();
 
   if (args.includes("--where")) {
     process.stdout.write(`${cached}\n`);
     return;
+  }
+
+  // `tervin daemon …` runs the binary inside the bundle rather than going through `open`.
+  // `main` answers those words before any window exists, and `open` cannot carry them: it
+  // returns as soon as LaunchServices has started the process, so the subcommand's output and
+  // its exit status arrive nowhere the caller can read them — and `open -a` against an
+  // already-running Tervin activates that process and never delivers the arguments at all, so
+  // `npx tervin daemon start` did nothing and reported success. `Formula/tervin.rb` splits on
+  // the same word for the same reason, and `daemon` is the whole of the split because
+  // `daemon::run_subcommand` returns None for every other first word.
+  if (args[0] === "daemon") {
+    const inner = path.join(cached, "Contents", "MacOS", "tervin");
+    const run = spawnSync(inner, args, { stdio: "inherit" });
+    if (run.error) fail(`could not run ${inner}: ${run.error.message}`);
+    // `??` rather than `|| 1`: a subcommand that exited 0 must exit 0 here, and `status` is
+    // null only when a signal killed it, which is not a success.
+    process.exit(run.status ?? 1);
   }
 
   let target = cached;

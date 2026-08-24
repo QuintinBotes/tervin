@@ -13,9 +13,15 @@
  *  - **Dragging is tracked on `window`, not the handle.** A fast drag outsends
  *    pointer events to the handle element, and the divider would stick.
  *
- * A zoomed pane is rendered alone rather than by resizing its siblings to nothing:
- * xterm reflows on every resize, so animating panes to zero would reflow every
- * shell in the tab.
+ * A zoomed pane is not rendered *alone*: the tree renders as it always does and the
+ * branches without the zoomed pane in them are hidden with `display: none`, exactly as
+ * `TerminalSurface` hides the tabs you are not looking at. Two reasons, and the second is
+ * the load-bearing one. Siblings keep their boxes, so nothing is animated to zero and
+ * only the zoomed pane reflows. And they keep their *components*: rendering the zoomed
+ * pane by itself unmounted every other pane in the tab, and `TerminalPane`'s unmount
+ * closes the PTY — so ⇧⌘↵ ended every other shell in the tab and un-zooming started
+ * fresh ones in their place, losing whatever was running. A hidden pane measures zero, and
+ * `safeFit` declines to resize it: the `ResizeObserver` fits it when the box comes back.
  */
 
 import { useCallback, useEffect, useRef } from "react";
@@ -24,16 +30,20 @@ import {
   type PaneNode,
   type SplitDirection,
 } from "../lib/panes";
-import { useWorkspace } from "../lib/store";
+import { beginAxisDrag } from "../lib/drag";
+import { clampPaneDim, useKeymap, useWorkspace } from "../lib/store";
 import { TerminalPane } from "./TerminalPane";
 
 interface Props {
   node: PaneNode;
   activePaneId: string | null;
-  /** Set when one pane is zoomed; only that pane renders. */
+  /** Set when one pane is zoomed; the rest of the tab is hidden, not unmounted. */
   zoomedPaneId: string | null;
   onFocus: (paneId: string) => void;
+  /** A keyboard nudge: a step relative to where the divider is now. */
   onResize: (splitId: string, dividerIndex: number, delta: number) => void;
+  /** A pointer drag: where the divider should be, as a fraction of its split. */
+  onMoveDivider: (splitId: string, dividerIndex: number, position: number) => void;
 }
 
 export function PaneTree({
@@ -42,21 +52,11 @@ export function PaneTree({
   zoomedPaneId,
   onFocus,
   onResize,
+  onMoveDivider,
 }: Props) {
-  // A zoomed pane replaces the whole tree, which is also why zooming costs one
-  // reflow rather than one per pane.
-  if (zoomedPaneId) {
-    const exists = listPanes(node).includes(zoomedPaneId);
-    if (exists) {
-      return (
-        <PaneLeaf
-          paneId={zoomedPaneId}
-          active={activePaneId === zoomedPaneId}
-          onFocus={onFocus}
-        />
-      );
-    }
-  }
+  // A zoom naming a pane that is not in this tree is not a zoom — it belongs to another
+  // tab, or to a pane that has since closed.
+  const zoomed = zoomedPaneId && listPanes(node).includes(zoomedPaneId) ? zoomedPaneId : null;
 
   if (node.type === "leaf") {
     return (
@@ -70,6 +70,15 @@ export function PaneTree({
 
   return (
     <div
+      // The box a divider inside this split measures itself against.
+      //
+      // It cannot be reached with `parentElement`: each child is wrapped in a
+      // `display: contents` div below, so a divider's parent is that wrapper — an
+      // element that generates no box, and whose `getBoundingClientRect` is therefore
+      // either empty or the union of whatever it holds. Measuring against it put the
+      // divider up to 129px from the pointer in a real window while every jsdom test
+      // passed, because a stub on `parentElement` is a stub on the wrapper.
+      data-split={node.id}
       style={{
         display: "flex",
         flexDirection: node.direction,
@@ -81,37 +90,48 @@ export function PaneTree({
         minHeight: 0,
       }}
     >
-      {node.children.map((child, index) => (
-        <div key={child.id} style={{ display: "contents" }}>
-          {index > 0 && (
-            <Divider
-              direction={node.direction}
-              onDrag={(delta) => onResize(node.id, index - 1, delta)}
-            />
-          )}
-          <div
-            style={{
-              // Basis carries the ratio; grow stays at 0 so content cannot
-              // influence a pane's size.
-              flexGrow: 0,
-              flexShrink: 1,
-              flexBasis: `${(node.sizes[index] ?? 1 / node.children.length) * 100}%`,
-              display: "flex",
-              minWidth: 0,
-              minHeight: 0,
-              overflow: "hidden",
-            }}
-          >
-            <PaneTree
-              node={child}
-              activePaneId={activePaneId}
-              zoomedPaneId={null}
-              onFocus={onFocus}
-              onResize={onResize}
-            />
+      {node.children.map((child, index) => {
+        // The one branch that leads to the zoomed pane takes the whole split; the rest
+        // are hidden rather than removed, so their shells keep running.
+        const holdsZoom = zoomed !== null && listPanes(child).includes(zoomed);
+        return (
+          <div key={child.id} style={{ display: "contents" }}>
+            {/* Nothing to drag while one pane fills the split. */}
+            {index > 0 && zoomed === null && (
+              <Divider
+                direction={node.direction}
+                onMove={(position) => onMoveDivider(node.id, index - 1, position)}
+                onNudge={(delta) => onResize(node.id, index - 1, delta)}
+              />
+            )}
+            <div
+              style={{
+                // Basis carries the ratio; grow stays at 0 so content cannot
+                // influence a pane's size. The zoomed branch is the exception: it grows
+                // into the space the hidden ones have given up.
+                flexGrow: holdsZoom ? 1 : 0,
+                flexShrink: 1,
+                flexBasis: holdsZoom
+                  ? "auto"
+                  : `${(node.sizes[index] ?? 1 / node.children.length) * 100}%`,
+                display: zoomed !== null && !holdsZoom ? "none" : "flex",
+                minWidth: 0,
+                minHeight: 0,
+                overflow: "hidden",
+              }}
+            >
+              <PaneTree
+                node={child}
+                activePaneId={activePaneId}
+                zoomedPaneId={zoomed}
+                onFocus={onFocus}
+                onResize={onResize}
+                onMoveDivider={onMoveDivider}
+              />
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -127,6 +147,12 @@ function PaneLeaf({
 }) {
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
   const remote = useWorkspace((s) => s.panes[paneId]?.remote ?? false);
+  const dim = useWorkspace((s) => clampPaneDim(s.appearance.inactivePaneDim));
+  // Null once the action has been unbound, and the notice then stops at "Process
+  // exited." A pane carries no close control of its own, so with the chord gone the
+  // only route left is closing the tab — which is a worse sentence to write than none,
+  // and a chord that closes nothing is worse than both.
+  const closeChord = useKeymap().keysFor("pane.close");
 
   return (
     <div
@@ -136,7 +162,27 @@ function PaneLeaf({
         minWidth: 0,
         minHeight: 0,
         // The focused pane is marked by a hairline, not a glow or a shadow.
-        outline: active ? "1px solid var(--tervin-accent)" : "none",
+        //
+        // It is deliberately not the focus ring, and it deliberately did not move with
+        // it: `base.css`'s `:focus-visible` is 2px at `+2` and this stays 1px at `-1`.
+        // A focus ring says which control a press acts on and is drawn outside the box
+        // so it cannot be mistaken for the box's own edge. This says which of two or
+        // four panes the keystrokes are going to, it is drawn *on* the well's border
+        // pixel, and `[data-pane]` is given the well's radius in `base.css` precisely so
+        // it follows the corner rather than cutting across it. Two pixels outside the
+        // box would leave that corner and land in the divider between panes.
+        //
+        // The well's accent rather than the chrome's, because `outline-offset: -1` puts
+        // this ring on the well's own border pixel — the dark side of the edge is what
+        // it is read against under both chromes, and Paper's chrome accent is a dark
+        // teal that all but disappears there. See `base.css`'s `[data-pane]` rule for
+        // why the ring follows the well's corner at all.
+        //
+        // The trade, stated rather than hidden: a remote label or an exit notice takes
+        // one `--h-20` rung off the top or bottom of this box, and there the ring
+        // crosses chrome, not the well, and reads weaker under Paper. The well is the
+        // rest of the pane in every case, which is the side of the trade worth having.
+        outline: active ? "1px solid var(--tervin-well-accent)" : "none",
         outlineOffset: -1,
         position: "relative",
       }}
@@ -144,36 +190,61 @@ function PaneLeaf({
     >
       {remote && (
         <div
-          className="row"
-          style={{
-            flex: "none",
-            height: 18,
-            padding: "0 var(--sp-3)",
-            background: "var(--tervin-raised)",
-            borderBottom: "1px solid var(--tervin-line)",
-          }}
+          className="row pane-bar"
+          // Height, inset and fill are `.pane-bar` in `base.css`, shared with the exit
+          // notice below — the two bars framing one pane used to draw two different
+          // greys. The edge stays here, because it is the half that differs: this bar
+          // is above the well and rules along its bottom, that one is below it and
+          // rules along its top.
+          style={{ borderBottom: "1px solid var(--tervin-line)" }}
         >
           {/* A remote pane is labelled: a destructive command here is not the
               same action as the same command locally. */}
-          <span className="label" style={{ fontSize: 10 }}>
-            remote
-          </span>
+          <span className="label">remote</span>
         </div>
       )}
       <TerminalPane paneId={paneId} active={active} onFocus={() => onFocus(paneId)} />
       {exited && (
         <div
-          className="row"
-          style={{
-            flex: "none",
-            padding: "var(--sp-1) var(--sp-3)",
-            borderTop: "1px solid var(--tervin-line)",
-            background: "var(--tervin-panel)",
-          }}
+          className="row pane-bar"
+          data-testid="pane-exited"
+          style={{ borderTop: "1px solid var(--tervin-line)" }}
         >
           <span className="dot dot-muted" />
-          <span className="meta">Process exited. ⌘W closes this pane.</span>
+          <span className="meta">
+            {closeChord ? `Process exited. ${closeChord} closes this pane.` : "Process exited."}
+          </span>
         </div>
+      )}
+      {/*
+        Inactive-pane dimming: a layer over the pane, not `opacity` on the pane itself.
+        The pane holds xterm's canvas and, on the default renderer, a WebGL context, and
+        a group opacity on that box makes the compositor re-blend the terminal on every
+        frame it paints. A sibling layer composites once and leaves the grid alone.
+
+        Mounted for the focused pane too, at zero, because that is what the fade in
+        `base.css` runs on: a layer that only appeared on the pane losing focus would
+        arrive already dimmed and there would be no transition to make. Nothing is
+        rendered at all while the preference is off, which is the default — the layer is
+        the cost of asking for it, not the resting state of every pane.
+      */}
+      {dim > 0 && (
+        <div
+          className="pane-dim"
+          data-testid="pane-dim"
+          style={{
+            position: "absolute",
+            inset: 0,
+            // The terminal's background rather than the chrome's, so a light theme
+            // fades a pane out toward its own paper instead of tinting it.
+            background: "var(--tervin-well)",
+            opacity: active ? 0 : dim,
+            // Load-bearing. Clicking an inactive pane is how it becomes the active one,
+            // and a layer that took the click would leave every dimmed pane
+            // unreachable by mouse — including the click that would undim it.
+            pointerEvents: "none",
+          }}
+        />
       )}
     </div>
   );
@@ -182,66 +253,64 @@ function PaneLeaf({
 /**
  * A draggable divider.
  *
- * 5px hit area, teal while hovered or dragging, per the design system. Pointer
- * capture is on `window` so a fast drag cannot outrun the handle and leave the
- * divider stuck to the cursor.
+ * 5px line, 15px hit area, teal while hovered or dragging, per the design system.
+ *
+ * The drag is `beginAxisDrag`, which tracks the pointer absolutely; what this adds is
+ * the split's own extent as the denominator, because a divider's position is a
+ * fraction of the split it is in and not of the window. That box is found with
+ * `closest("[data-split]")` and deliberately not with `parentElement`: each child of a
+ * split is wrapped in a `display: contents` div, which generates no box, so a divider's
+ * parent is an element with no width to be a fraction of.
+ *
+ * `onMove` receives that fraction. It used to receive an increment, and the difference
+ * is the defect: see `setDividerPosition` in `../lib/panes`, which explains what the
+ * accumulated form did when a drag reached a clamp.
  */
 function Divider({
   direction,
-  onDrag,
+  onMove,
+  onNudge,
 }: {
   direction: SplitDirection;
-  onDrag: (delta: number) => void;
+  onMove: (position: number) => void;
+  onNudge: (delta: number) => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
-  const dragging = useRef(false);
+  // Ending a drag that is still live when this unmounts. Zooming a pane removes every
+  // divider in the tab mid-gesture, and listeners left behind by an element that no
+  // longer exists go on resizing a split nobody is touching.
+  const cancel = useRef<(() => void) | null>(null);
 
   const onPointerDown = useCallback(
     (event: React.PointerEvent) => {
+      const handle = ref.current;
+      // `closest`, never `parentElement`: see `data-split` on the split's flex box.
+      const container = handle?.closest("[data-split]");
+      if (!handle || !container) return;
       event.preventDefault();
-      dragging.current = true;
-      ref.current?.setAttribute("data-dragging", "true");
 
-      // Measured against the parent, because the delta is a fraction of the
-      // split's own extent rather than of the window.
-      const parent = ref.current?.parentElement;
-      const extent =
-        direction === "row"
-          ? (parent?.getBoundingClientRect().width ?? 1)
-          : (parent?.getBoundingClientRect().height ?? 1);
-
-      let last = direction === "row" ? event.clientX : event.clientY;
-
-      const move = (e: PointerEvent) => {
-        if (!dragging.current) return;
-        const current = direction === "row" ? e.clientX : e.clientY;
-        const delta = (current - last) / Math.max(extent, 1);
-        last = current;
-        if (delta !== 0) onDrag(delta);
-      };
-
-      const up = () => {
-        dragging.current = false;
-        ref.current?.removeAttribute("data-dragging");
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
-        window.removeEventListener("pointercancel", up);
-        document.body.style.cursor = "";
-      };
-
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
-      window.addEventListener("pointercancel", up);
-      // Hold the resize cursor for the whole drag, even over a child pane.
-      document.body.style.cursor = direction === "row" ? "col-resize" : "row-resize";
+      cancel.current?.();
+      handle.setAttribute("data-dragging", "true");
+      cancel.current = beginAxisDrag({
+        event: event.nativeEvent,
+        handle,
+        container,
+        axis: direction === "row" ? "x" : "y",
+        onMove: (position, extent) => onMove(position / extent),
+        onEnd: () => {
+          handle.removeAttribute("data-dragging");
+          cancel.current = null;
+        },
+      });
     },
-    [direction, onDrag],
+    [direction, onMove],
   );
 
-  // Never leave a listener or a hijacked cursor behind on unmount.
+  // Never leave a live drag behind on unmount; `beginAxisDrag` restores the cursor and
+  // the selection it borrowed as part of ending.
   useEffect(() => {
     return () => {
-      document.body.style.cursor = "";
+      cancel.current?.();
     };
   }, []);
 
@@ -258,12 +327,12 @@ function Divider({
       onKeyDown={(e) => {
         const step = 0.02;
         if (direction === "row") {
-          if (e.key === "ArrowLeft") onDrag(-step);
-          else if (e.key === "ArrowRight") onDrag(step);
+          if (e.key === "ArrowLeft") onNudge(-step);
+          else if (e.key === "ArrowRight") onNudge(step);
           else return;
         } else {
-          if (e.key === "ArrowUp") onDrag(-step);
-          else if (e.key === "ArrowDown") onDrag(step);
+          if (e.key === "ArrowUp") onNudge(-step);
+          else if (e.key === "ArrowDown") onNudge(step);
           else return;
         }
         e.preventDefault();

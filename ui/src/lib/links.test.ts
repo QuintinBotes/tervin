@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expandSelection, findLinks, pasteNeedsConfirmation } from "./links";
+import { KIND_NOUNS, expandSelection, findLinks, pasteNeedsConfirmation } from "./links";
 
 const kinds = (line: string) => findLinks(line).map((l) => l.kind);
 const texts = (line: string) => findLinks(line).map((l) => l.text);
@@ -123,34 +123,93 @@ describe("findLinks", () => {
 });
 
 describe("expandSelection", () => {
-  it("expands to a whole path rather than a dotted fragment", () => {
-    const line = "edit crates/auth/src/token.rs now";
-    const index = line.indexOf("token");
-    const { start, end } = expandSelection(line, index);
-    expect(line.slice(start, end)).toBe("crates/auth/src/token.rs");
+  /**
+   * `DEFAULT_APPEARANCE.wordSeparators`, written out rather than imported.
+   *
+   * These are pure-logic tests in the `node` environment and the store pulls the whole
+   * app in behind it. The string is the terminal's, not this module's — the last test
+   * in this group is the one that proves the cut follows whatever it is handed.
+   */
+  const SEPARATORS = " ()[]{}',\"`;<>";
+
+  /** A rustc-shaped line: a location, a plain word, and whitespace between them. */
+  const LINE = "see src/main.rs:42:8 here";
+
+  it("widens a click inside a location to the whole location", () => {
+    // The point of the feature: `src/main.rs:42:8` is one thing, and a word cut on
+    // separators would hand back `src/main.rs:42:8` only by accident and `main` on any
+    // separator list that contains a dot.
+    const span = expandSelection(LINE, LINE.indexOf("main"), SEPARATORS);
+    expect(span.text).toBe("src/main.rs:42:8");
+    expect(span.kind).toBe("file");
+    expect(LINE.slice(span.start, span.end)).toBe(span.text);
   });
 
-  it("expands to a whole url", () => {
-    const line = "open https://example.com/a/b?c=1 please";
-    const { start, end } = expandSelection(line, line.indexOf("example"));
-    expect(line.slice(start, end)).toBe("https://example.com/a/b?c=1");
+  it("widens from either end of a location and not from the character past it", () => {
+    const start = LINE.indexOf("src");
+    const end = start + "src/main.rs:42:8".length;
+
+    // Inclusive at the first character, inclusive at the last. The kind is asserted as
+    // well as the text: `/`, `.` and `:` are not separators — a path has to select as one
+    // token — so a word cut would return this same string here and only the kind
+    // separates "found the location" from "ran off the end of a word and stopped".
+    expect(expandSelection(LINE, start, SEPARATORS)).toMatchObject({
+      text: "src/main.rs:42:8",
+      kind: "file",
+    });
+    expect(expandSelection(LINE, end - 1, SEPARATORS)).toMatchObject({
+      text: "src/main.rs:42:8",
+      kind: "file",
+    });
+    // And exclusive at `end`, which is the space after it — one past the last character
+    // is outside the link, so this is the line rather than the location.
+    expect(expandSelection(LINE, end, SEPARATORS).kind).toBeNull();
   });
 
-  it("expands to a word when there is no link", () => {
-    const line = "the quick brown fox";
-    const { start, end } = expandSelection(line, line.indexOf("quick"));
-    expect(line.slice(start, end)).toBe("quick");
+  it("widens a click in ordinary text to the word around it", () => {
+    const span = expandSelection(LINE, LINE.indexOf("here") + 1, SEPARATORS);
+    expect(span.text).toBe("here");
+    // Not a path, not a URL: a control naming this would be naming something it is not.
+    expect(span.kind).toBeNull();
   });
 
-  it("selects a single separator when the cursor is on one", () => {
-    const line = "a b";
-    expect(expandSelection(line, 1)).toEqual({ start: 1, end: 2 });
+  it("widens a click on whitespace to the whole line", () => {
+    // There is no word under a space. The empty span would be the literal answer and it
+    // would read as a gesture that did nothing.
+    const span = expandSelection(LINE, LINE.indexOf(" "), SEPARATORS);
+    expect(span).toEqual({ start: 0, end: LINE.length, text: LINE, kind: null });
   });
 
-  it("is safe at the boundaries", () => {
-    expect(expandSelection("abc", -1)).toEqual({ start: -1, end: -1 });
-    expect(expandSelection("abc", 99)).toEqual({ start: 99, end: 99 });
-    expect(expandSelection("", 0)).toEqual({ start: 0, end: 0 });
+  it("widens a click past the end of the text to the whole line", () => {
+    // Where a click in the empty space to the right of a line lands: the buffer row is
+    // longer than the text on it.
+    expect(expandSelection(LINE, LINE.length + 12, SEPARATORS).text).toBe(LINE);
+    expect(expandSelection("", 0, SEPARATORS)).toEqual({
+      start: 0,
+      end: 0,
+      text: "",
+      kind: null,
+    });
+  });
+
+  it("cuts a word on the separators it is given, not on a set of its own", () => {
+    // The terminal's `wordSeparator` is configurable, and this is what keeps an
+    // expansion and a double-click on the same word from selecting differently.
+    const line = "alpha-beta gamma";
+    const index = line.indexOf("beta");
+    expect(expandSelection(line, index, " ").text).toBe("alpha-beta");
+    expect(expandSelection(line, index, " -").text).toBe("beta");
+  });
+
+  it("names every kind it can return", () => {
+    // The context menu offers "Select ${noun}". A kind with no noun would reach it as
+    // "Select undefined", which is why the record is exhaustive rather than a lookup.
+    for (const link of findLinks(
+      'open /a/b.rs:3 https://x.com dev@x.com 127.0.0.1:8080 PROJ-12 9f3a1c7 File "m.py", line 4',
+    )) {
+      expect(KIND_NOUNS[link.kind].length).toBeGreaterThan(0);
+    }
+    expect(Object.keys(KIND_NOUNS)).toHaveLength(7);
   });
 });
 

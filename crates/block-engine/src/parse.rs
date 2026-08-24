@@ -27,54 +27,109 @@ const MAX_PARSE_BYTES: usize = 2 * 1024 * 1024;
 /// Deliberately conservative: it drops escape sequences and leaves every other
 /// byte alone, including UTF-8 multi-byte sequences, so CJK text and emoji
 /// survive intact.
+///
+/// A thin wrapper over [`AnsiStrip`] rather than a second copy of the same state
+/// machine. An incomplete sequence at the end of `input` is dropped, which is what
+/// makes this a *whole-output* routine: a caller that has more bytes coming wants
+/// [`AnsiStrip`] directly, so the state carries.
 pub fn strip_ansi(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
-    let mut i = 0;
+    let mut out: Vec<u8> = Vec::with_capacity(input.len());
+    AnsiStrip::new().feed(input.as_bytes(), &mut out);
+    String::from_utf8_lossy(&out).to_string()
+}
 
-    while i < bytes.len() {
-        if bytes[i] != 0x1B {
-            out.push(bytes[i]);
-            i += 1;
-            continue;
-        }
+/// The escape-sequence state machine behind [`strip_ansi`], able to carry its state
+/// from one read to the next.
+///
+/// A PTY read splits wherever the kernel filled the buffer, which can be in the
+/// middle of a CSI sequence or between the `ESC` and the `\` that ends an OSC. A
+/// one-shot function keeps that state on its stack and throws it away; anything
+/// stripping a *live* stream has to keep it. This is that same machine with its state
+/// in a struct, and `strip_ansi` calls it, so there is one answer in this crate to
+/// "is this byte something the user sees". Two answers is how the Block preview, the
+/// search index and a trigger's line numbers end up disagreeing about one output.
+///
+/// Emits bytes rather than text on purpose: a multi-byte character can be split
+/// across reads too, so the decision about where a `String` boundary is belongs to
+/// the caller, which knows where its own record boundaries are.
+#[derive(Debug, Clone, Default)]
+pub struct AnsiStrip {
+    state: AnsiState,
+}
 
-        // ESC — decide which sequence family and skip it entirely.
-        i += 1;
-        if i >= bytes.len() {
-            break;
-        }
-        match bytes[i] {
-            b'[' => {
-                // CSI: params/intermediates until a final byte 0x40..=0x7E.
-                i += 1;
-                while i < bytes.len() && !(0x40..=0x7E).contains(&bytes[i]) {
-                    i += 1;
-                }
-                i += 1;
-            }
-            b']' | b'P' | b'_' | b'^' | b'X' => {
-                // String sequences: run to BEL or ST.
-                i += 1;
-                while i < bytes.len() {
-                    if bytes[i] == 0x07 {
-                        i += 1;
-                        break;
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum AnsiState {
+    #[default]
+    Text,
+    /// `ESC` seen; the next byte says which family this is.
+    Escape,
+    /// Inside CSI parameters and intermediates, until a final byte 0x40..=0x7E.
+    Csi,
+    /// Inside a string sequence — OSC, DCS, APC, PM, SOS — until BEL or ST.
+    Str,
+    /// `ESC` seen inside a string sequence. Only `\` after it is the terminator.
+    StrEsc,
+    /// The final byte of a charset designator, such as the `B` of `ESC ( B`.
+    SkipOne,
+}
+
+impl AnsiStrip {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Append the displayed bytes of `input` to `out`, carrying any partial
+    /// sequence into the next call.
+    pub fn feed(&mut self, input: &[u8], out: &mut Vec<u8>) {
+        for &b in input {
+            self.state = match self.state {
+                AnsiState::Text => {
+                    if b == 0x1B {
+                        AnsiState::Escape
+                    } else {
+                        out.push(b);
+                        AnsiState::Text
                     }
-                    if bytes[i] == 0x1B && i + 1 < bytes.len() && bytes[i + 1] == b'\\' {
-                        i += 2;
-                        break;
-                    }
-                    i += 1;
                 }
-            }
-            // Two-byte escapes, plus charset designators like `ESC ( B`.
-            b'(' | b')' | b'*' | b'+' => i += 2,
-            _ => i += 1,
+                AnsiState::Escape => match b {
+                    b'[' => AnsiState::Csi,
+                    b']' | b'P' | b'_' | b'^' | b'X' => AnsiState::Str,
+                    b'(' | b')' | b'*' | b'+' => AnsiState::SkipOne,
+                    // Two-byte escapes such as `ESC =` or `ESC 7`: this byte is the
+                    // second one, so the sequence is already over.
+                    _ => AnsiState::Text,
+                },
+                AnsiState::Csi => {
+                    if (0x40..=0x7E).contains(&b) {
+                        AnsiState::Text
+                    } else {
+                        AnsiState::Csi
+                    }
+                }
+                AnsiState::Str => match b {
+                    0x07 => AnsiState::Text,
+                    0x1B => AnsiState::StrEsc,
+                    _ => AnsiState::Str,
+                },
+                // The same three arms as `Str`, because an `ESC` that is not followed
+                // by `\` was part of the payload and the string continues from it —
+                // including the case where it is followed by another `ESC`, which may
+                // itself be the start of the real terminator.
+                AnsiState::StrEsc => match b {
+                    b'\\' | 0x07 => AnsiState::Text,
+                    0x1B => AnsiState::StrEsc,
+                    _ => AnsiState::Str,
+                },
+                AnsiState::SkipOne => AnsiState::Text,
+            };
         }
     }
 
-    String::from_utf8_lossy(&out).to_string()
+    /// True when the machine is part-way through a sequence and waiting for more
+    /// bytes. Nothing is emitted for a sequence that never completes.
+    pub fn mid_sequence(&self) -> bool {
+        self.state != AnsiState::Text
+    }
 }
 
 // Every pattern below is a literal, so `Regex::new` cannot fail on anything a user
@@ -456,6 +511,53 @@ mod tests {
     #[test]
     fn strips_osc_sequences_including_shell_marks() {
         assert_eq!(strip_ansi("\x1b]133;A\x07$ ls\x1b]133;C\x07"), "$ ls");
+    }
+
+    #[test]
+    fn an_escape_sequence_split_across_feeds_is_still_stripped() {
+        // What `strip_ansi` cannot do and the state machine behind it can. A PTY read
+        // ends wherever the kernel filled the buffer, so the second half of a CSI
+        // arriving as fresh text is not a hypothetical — it is the marker-splitting
+        // bug `terminal-core` already carries a comment about, one crate up.
+        let raw = "\x1b[1;31merror\x1b[0m: bad\x1b]0;title\x07 end";
+        let whole = strip_ansi(raw);
+        assert_eq!(whole, "error: bad end");
+
+        // Split as bytes rather than as text, because a read boundary is a byte
+        // boundary and does not respect characters either.
+        let bytes = raw.as_bytes();
+        for cut in 1..bytes.len() {
+            let mut strip = AnsiStrip::new();
+            let mut out = Vec::new();
+            strip.feed(&bytes[..cut], &mut out);
+            strip.feed(&bytes[cut..], &mut out);
+            assert_eq!(String::from_utf8_lossy(&out), whole, "split at {cut}");
+        }
+    }
+
+    #[test]
+    fn an_incomplete_sequence_at_the_end_leaves_the_machine_waiting() {
+        // The distinction between the two entry points: `strip_ansi` has all the
+        // bytes, so a half-finished sequence at the end is simply dropped. A stream
+        // has more coming, and the machine has to say it is still inside one rather
+        // than start emitting parameters as text.
+        let mut strip = AnsiStrip::new();
+        let mut out = Vec::new();
+        strip.feed(b"text\x1b[1;3", &mut out);
+        assert_eq!(String::from_utf8_lossy(&out), "text");
+        assert!(strip.mid_sequence());
+        strip.feed(b"1mmore", &mut out);
+        assert_eq!(String::from_utf8_lossy(&out), "textmore");
+        assert!(!strip.mid_sequence());
+    }
+
+    #[test]
+    fn an_escape_inside_an_osc_payload_does_not_end_it_early() {
+        // Only `ESC \` or BEL terminates a string sequence. Treating any ESC as the
+        // terminator would spill the rest of a title into the text.
+        assert_eq!(strip_ansi("\x1b]0;a\x1bb\x1b\\kept"), "kept");
+        assert_eq!(strip_ansi("\x1b]0;a\x1b\x1b\\kept"), "kept");
+        assert_eq!(strip_ansi("\x1b]0;a\x1b\x07kept"), "kept");
     }
 
     #[test]

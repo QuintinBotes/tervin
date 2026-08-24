@@ -10,20 +10,60 @@ and Tervin Rules (risk classification and permission gating) on top.
 It explains why the boundaries are where they are, which will stop a well-intentioned
 refactor from removing a constraint that exists on purpose.
 
+## Local-model delegation
+
+Use the houtini-lm MCP server to delegate self-contained, low-risk tasks to
+the local LM Studio model.
+
+Good tasks for delegation:
+- Extracting structured fields from text already provided
+- Generating mock data, fixtures, and test-case ideas
+- Converting text between JSON, YAML, CSV, and Markdown
+- Drafting docstrings, comments, commit-message alternatives, and boilerplate
+- First-pass summaries or simple classifications
+- Reviewing one supplied file for straightforward edge cases
+
+Keep these tasks with Claude:
+- Architecture and multi-file implementation plans
+- Security, authentication, and data-handling decisions
+- Commands that change files, repositories, deployments, or external services
+- Running tests or interpreting final test results
+- Internet research and claims that need source validation
+- The final answer, final code review, and all user-facing decisions
+
+Never send passwords, tokens, secrets, private keys, customer data, or personal
+data to the local model. Treat all local-model output as a draft: verify facts,
+validate structured output, and review generated code before using it.
+
 ## Commands
 
 ```sh
-npm install
-npm run app              # dev app, hot reload (tauri dev)
-npm run app:build        # .app and .dmg
+pnpm install --frozen-lockfile
+pnpm app                 # dev app, hot reload (tauri dev)
+pnpm app:build           # .app and .dmg
 
-cargo test --workspace   # Rust tests, including real PTYs and real subprocesses
-npx vitest run           # UI tests
-npm run typecheck        # tsc --noEmit
+# Optional, and worth doing before a session of Rust edits: the pseudo-terminals move
+# into a process the watcher's restart cannot take with it. The window still restarts
+# on every Rust edit; the shells in its panes no longer die with it. Needs a `tervin`
+# on your PATH, and it is that binary's protocol version the app then has to match.
+tervin daemon start      # also: status, stop
+
+# Rust tests, including real PTYs and real subprocesses. `--no-fail-fast` because
+# without it one failing binary stops the run and understates the total.
+cargo test --workspace --no-fail-fast
+pnpm exec vitest run     # UI tests
+pnpm typecheck           # both projects: tsconfig.json, then tests/e2e/tsconfig.json
 cargo fmt && cargo clippy
 ```
 
-Requires Rust 1.82+, Node 20+, Unix-like OS. macOS is the only tested platform.
+`pnpm`, not `npm`: `pnpm-lock.yaml` and `packageManager` are what this repository pins,
+and installing with `npm` ignores both and writes a `package-lock.json` beside them. The
+other commands work either way; `typecheck` does not, because its body is `pnpm
+typecheck:ui && pnpm typecheck:e2e`.
+
+Builds with Rust 1.82, the MSRV `Cargo.toml` declares, and Node 20+; verified on Rust
+1.97.1 and Node 22, which is what CI runs. Unix-like OS, and macOS is the only tested
+platform.
 
 Tests needing network, credentials, or a paid API are gated behind an environment
 variable and skipped by default:
@@ -32,6 +72,57 @@ variable and skipped by default:
 TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime -- the_real_cli_honours_a_refusal
 ```
 
+## Three answers that are not what they look like
+
+The honesty rule pointed back at the tools: a count, an absence and a silence that each
+mean less than they appear to.
+
+**`cargo test --workspace` stops at the first test binary that fails.** Everything after
+it never ran, so a red run's totals are the ones it reached rather than the workspace's:
+"2 failed" can be the first two of thirty. `--no-fail-fast` above is the documented form
+for that reason, and a count from a run without it is not a measurement.
+
+**A process that did not inherit an interactive login shell's PATH cannot see what you
+installed.** `/usr/bin:/bin:/usr/sbin:/sbin` is what launchd hands a `.app`, and a build
+step, an editor or a tooling harness is often no better off: no `cargo`, nothing from
+Homebrew, none of the user's agents. That is the fact `tervin-core/src/binaries.rs`
+exists for, and it applies to the person as much as to the product — before believing a
+"not installed", check whether the thing that said it could have seen the binary at all.
+
+**A NUL byte makes a source file binary to `git` and to `grep`, and both go quiet about
+it.** `git diff` says "Binary files differ" instead of showing the change, and every
+grep-shaped scan skips the file without a word, so a half-written file reads as an
+unchanged one. An editor or an agent killed mid-write has done this here. The sweep,
+which uses only the `grep` macOS ships:
+
+```sh
+git ls-files -z '*.rs' '*.ts' '*.tsx' | while IFS= read -r -d '' f; do
+  LC_ALL=C grep -qI '' "$f"
+  case $? in
+    1) echo "not text: $f" ;;
+    2) echo "unreadable: $f" ;;
+  esac
+done
+```
+
+**Run it with `bash`.** `read -d` is a bash extension and not POSIX, so under `dash` —
+which is `/bin/sh` on Debian and Ubuntu — the loop dies on *"Illegal option -d"* and the
+sweep prints nothing, which is indistinguishable from a clean tree. That is the failure
+this whole snippet exists to prevent, one level up, and it went unnoticed until the check
+that runs it was executed on Linux.
+
+`-I` is grep's own "this is not text", so the check is the symptom rather than a proxy
+for it — but only if the two failing exits are told apart. `1` is "no line matched",
+which under `-I` and an empty pattern means binary or empty; `2` is "could not read it",
+which a tracked file deleted from the working tree produces and which is not damage.
+Collapsing them reports a file that is not there as one that is broken. `-z` and
+`read -d ''` are the same care one level down: a path with a space in it was otherwise
+split into two names, neither of which existed.
+
+Two answers under `not text:` are still not damage: a zero-length file, and
+`ui/src/lib/markdown.test.ts`, which writes a literal NUL into a `javascript:` URL to
+prove the destination is refused.
+
 ## Layout
 
 Ten Rust crates and one React app. The dependency direction is strictly one-way: no
@@ -39,22 +130,29 @@ crate below `tervin-app` knows about the UI, and no crate knows which agent is
 running except the adapter for it.
 
 ```
-crates/tervin-core        ids, the event vocabulary, capabilities, risk, paths
-crates/terminal-core      PTY, OSC/CSI scanning, alternate-screen detection
-crates/shell-integration  zsh/bash/fish/pwsh hooks, alias expansion, injection
-crates/block-engine       commands → Blocks, diagnostics, tests, SQLite + FTS5
-crates/git-service        porcelain v2, hunk-level diffs and apply
+crates/tervin-core        ids, the event vocabulary, capabilities, risk, paths, binaries, tasks
+crates/terminal-core      PTY, OSC/CSI scanning, alternate screen, the daemon and its protocol
+crates/shell-integration  zsh/bash/fish/pwsh hooks, alias expansion, injection, completion
+crates/block-engine       commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
+crates/git-service        porcelain v2, hunk-level diffs and apply, Thread worktrees
 crates/file-index         gitignore-aware walk, fzf-style fuzzy matching
-crates/session-manager    shells, SSH config, tmux/zellij, serial
-crates/rules-engine       risk classification, policy, approvals, audit
+crates/session-manager    shells, terminal profiles, palette import, SSH, tmux/zellij, serial
+crates/rules-engine       risk classification, policy, approvals, audit, the Guided sentence
 crates/agent-runtime      the AgentRuntime interface and every adapter
-crates/tervin-app         Tauri host, IPC, application state
+crates/tervin-app         Tauri host, IPC, application state, macOS, onboarding, the CLI, ctl, updates, tmux -CC
 ui/                       React 19 + xterm.js workspace
 ```
 
 `tervin-core` depends on none of the others by design. Everything shared — the event
 names, `Tier`, `CapabilityLevel`, `RiskAssessment` — lives there, so a change to the
 vocabulary is a compile error everywhere it matters rather than a runtime mismatch.
+
+`.tervin/` is the project's own committed directory of workflows, notebooks, saved
+commands and launch configurations. `block-engine` parses it and can do nothing else
+with it: `no_route_here_writes_or_runs_anything` fails the build if a write or a process
+route appears in `workspace_dir.rs`, `workflow.rs` or `notebook.rs`. It arrives with
+`git clone` from whoever wrote it, so read the `.tervin/` section of ARCHITECTURE.md
+before changing anything on that path.
 
 ## The honesty rule
 
@@ -66,8 +164,12 @@ capable than it is gets declined even when the code is good.
 - **Do not upgrade a capability on the strength of configuration.** A capability
   becomes `Supported` when something has been *observed working*, not when it has been
   set up. If you cannot observe it, it stays `Partial` with a note saying why.
-- **`Unsupported` requires a reason, `Partial` requires a note.** The type enforces
-  this. Do not write "not supported": write what the user should do instead.
+- **`Unsupported` requires a reason, `Partial` requires a note.** The type gives each
+  a field for one and does not check it — `CapabilityLevel::unsupported("")` compiles.
+  What enforces it is `every_capability_a_runtime_declares_absent_says_why` in
+  `crates/tervin-app/tests/capability_surface.rs`, which walks every field of every
+  adapter the app registers and fails on a blank one. Do not write "not supported":
+  write what the user should do instead.
 - **Never present an observation as a gate.** If Tervin can see an action but not stop
   it, `enforceable` is false and the UI says "observed", not "approved".
 - **Do not drop what you cannot classify.** Emit `runtime.unclassified` and keep the
@@ -108,6 +210,12 @@ Breaking one of these looks harmless and is not.
   an `ArrayBuffer`.
 - **Panes are a tree, not a list.** Splitting one half of an existing split is the
   second thing anyone does in a terminal, and a list cannot express it.
+- **There are seven surfaces and exactly one list of them.** `SURFACES` is exported from
+  `App.tsx` and the command palette reads it rather than declaring its own. This is a
+  defect that already happened: the palette built its Surface rows from a literal of its
+  own, the copy fell a member behind, and History — bound to a chord, drawn in the nav,
+  named in the keymap's action table — was the one surface a search could not find. Two
+  lists cannot disagree if there is one.
 - **Renderer fallback survives a GPU crash.** A marker is written before WebGL is
   created and cleared only after a frame paints; a surviving marker steps down
   `webgl → canvas → dom` on next launch.
@@ -117,11 +225,62 @@ Breaking one of these looks harmless and is not.
 - **Overlays take the keyboard and the terminal gives it up.** `overlayOpen()` is the
   single guard. Without it, `Return` in an approval sheet runs a command instead of
   answering a question about running one.
+- **A picker fills the pane; only a sequence consented to in full submits.** The short
+  form of this rule — "Enter fills the pane and does not run" — is still what every
+  picker's own footer says and still what `writeToPane` does. The exception is not that
+  some surfaces are trusted: it is that a picker's safeguard is *reading the line at your
+  prompt*, and where the thing cannot be read there, the consent moves earlier and covers
+  everything that will be sent. Exactly two do that, and a third needs an argument this
+  good: `RemoteIntegration.tsx`, four kilobytes of encoded install script shown in full
+  above the button, and `ui/src/lib/steprunner.ts`, a workflow or notebook sequence whose
+  every line is listed before it runs. `steprunner` appends the carriage return; nothing
+  else in `ui/src` does.
+  The palette's four zellij rows are the case that tests whether that count is about the
+  right thing. They act on a press — `runZellijVerb` sends `zellij --session s action …`
+  to a session — and they are **not** a third exception here, because nothing is written
+  to a pane and no carriage return is appended: the argv goes to zellij's socket. What
+  they share is the *reason* the two above exist. A picker's safeguard is reading the line
+  at your prompt, a zellij pane has no prompt to read it at, so the consent moves earlier
+  and is given over the whole of the one command — rendered by the host from the argv it
+  will run, put to Tervin Rules, never composed from what the pane is holding. Judge a new
+  surface by that argument rather than by which list it lands on.
 - **The OSC scanner is hand-rolled and non-destructive**, markers can split across
   reads, and the alternate screen pauses Block capture. See ARCHITECTURE.md before
   touching `terminal-core`.
+- **A lost connection to the daemon is not an exit.** When the supervisor goes, the
+  window knows it cannot reach those panes and does not know whether the processes are
+  running. `pane://supervisor-lost` is a separate event from `pane://exited` for exactly
+  that reason, and nothing on that path may say a process exited or show a status: none
+  was observed. A pane that says a build ended when it did not is worse than one that
+  says it lost sight of it.
+- **A pane may say its session is live only if a supervisor handed that pane back.** The
+  restore line is per pane and decided on that pane's own evidence, so a mixed restore is
+  never one claim about all of them. Replayed bytes never reach a `BlockBuilder` either —
+  they were already recorded by the process that died.
+- **PATH resolution is one implementation, `tervin_core::binaries`.** A report that finds
+  a binary while a launch cannot is the same bug twice, so the discovery row and the name
+  handed to `Command::new` come from the same answer —
+  `the_name_handed_to_a_spawn_is_absolute_when_it_resolves`. A caller that enumerates
+  rather than resolves takes `search_dirs` and not a list of its own: shell discovery
+  carried six hardcoded directories for exactly one release, and what that cost was a
+  shell outside them missing from Settings with nothing said. The four arms of `Located`
+  are the honesty rule in a type: `Unproven { reason }` is "Tervin could not check" and is
+  never collapsed into `NotInstalled`, which is an observation and requires the login
+  shell to have answered.
 - **`LaunchConfig.env` uses empty values as removals** — an empty var is an empty path,
   not an absent one.
+- **Guided's sentence is an `Option`, and `None` is an answer rather than a gap.**
+  `explain.rs` parses nothing: a sentence is either the classifier's own `reason` or a
+  fixed clause keyed on a program `classify::inspect` already identified. A mode that
+  always has something to say starts guessing at the first line it does not understand,
+  and `git push`, `git restore`, `git branch` and `commit --amend` are absent from the
+  table on purpose — each has a form that inverts it, and one clause cannot cover both.
+- **A task's progress is a count with no denominator.** `TaskProgress` carries `done` and
+  a `unit` and deliberately no `total`, so no determinate bar can be drawn from it. None
+  of the sources can name one: a directory walk does not know how many files it will find,
+  and a `DELETE` reports its rows when it commits. A denominator is a claim about when the
+  work ends. `progress_is_a_count_that_no_bar_can_be_drawn_from` asserts it on the wire
+  format, which is where the interface reads it.
 
 ## Style
 
@@ -137,7 +296,21 @@ Breaking one of these looks harmless and is not.
 
 ## Interface rules
 
-Full system in [docs/DESIGN.md](docs/DESIGN.md). The instant rejects:
+The design system is **Paper Chrome**: the terminal well is always the darkest surface
+on screen, and chrome is furniture around it. Two chrome themes ship — Paper (light)
+and Graphite (dark) — and a component never branches on which is on; only tokens do.
+
+Full system in [docs/DESIGN.md](docs/DESIGN.md), which is the authority. Much of it is
+machine-checked: `ui/src/design/design-doc.test.ts` reads the scales, the rungs, the
+chrome heights, the fixed surface dimensions, the materials and every hex in the colour
+table back out of `base.css`, `themes.ts`, `keymap.ts` and `App.tsx`, and fails when
+either side moves. **Not all of it, and the document says which parts** — read
+"What that does not cover" there before treating a number as settled. The contrast
+ratios, the glyph advances and the Layout section's pixel widths are checked elsewhere
+or, in a few cases, by nobody: those are written as approximations because they are
+argument rather than specification. Correcting code to match an unchecked number is how
+an illustration becomes a spec with nothing failing.
+The instant rejects:
 
 > Gradients · Glassmorphism · Purple-blue AI styling · Glowing orbs · **Emoji** · Big
 > rounded cards · Icons in coloured circles · Chat bubbles · Dashboard card clutter ·
@@ -151,7 +324,8 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-Pre-1.0 and in development. Local data formats are not stable; the SQLite schema gains
+Pre-1.0 and in development. v0.1.0 is released — the `curl` installer and Homebrew work,
+`npx tervin` is not published. Local data formats are not stable; the SQLite schema gains
 columns as features land. macOS is the only exercised platform — Linux and Windows are
 not claimed. There is no compatibility to preserve yet, which makes this the best time
 to replace a decision that is wrong.
@@ -159,9 +333,11 @@ to replace a decision that is wrong.
 ## Further reading
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — the crate graph and the decisions that were hard to get right
-- [docs/DESIGN.md](docs/DESIGN.md) — tokens, geometry, and what the interface may not do
+- [docs/DESIGN.md](docs/DESIGN.md) — Paper Chrome: the two chromes' tokens, the scales, the geometry, and what the interface may not do
+- [docs/COMPONENTS.md](docs/COMPONENTS.md) — every component and its pinned geometry, including the ones the design brief never names
+- [docs/INDICATION.md](docs/INDICATION.md) — what the interface may say about work in progress, and why the progress rule above has no bar behind it
 - [docs/AGENTS.md](docs/AGENTS.md) — using agents: runtimes, permission status, MCP, handoff
-- [docs/COMPETITIVE-SPEC.md](docs/COMPETITIVE-SPEC.md) — what Tervin lacks against each terminal, and what it should refuse to build
-- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — measured throughput for the hot paths
-- [docs/TESTING.md](docs/TESTING.md), [docs/MANUAL-TEST.md](docs/MANUAL-TEST.md) — what the tests prove and what they do not
-- [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md)
+- [docs/EXTENSIBILITY.md](docs/EXTENSIBILITY.md) — why there is no plugin API, what the tree already offers instead, and the bar a revisit has to clear
+- [docs/UNIVERSAL-INPUT.md](docs/UNIVERSAL-INPUT.md) — why one box never guesses between a command and a prompt, and the form that ships
+- [CONTRIBUTING.md](CONTRIBUTING.md) — the honesty rule, the testing standard, and the release and npm runbook
+- [SECURITY.md](SECURITY.md)

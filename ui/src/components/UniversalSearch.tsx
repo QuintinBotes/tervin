@@ -1,0 +1,1424 @@
+/**
+ * Universal search: one query over every store Tervin keeps.
+ *
+ * The palette is for *doing* and this is for *finding*, which is the distinction spec 17
+ * draws and the reason the two are separate overlays rather than two modes of one. The
+ * palette's rows are things you can perform right now; these are things that happened —
+ * a command run in a pane that is closed, a prompt from a Thread that ended, a file you
+ * have not opened yet, a commit somebody made last week. It is not ⌘F either: that
+ * searches the buffer in front of you, in the frontend, and this asks the host.
+ *
+ * An overlay and not a sixth surface. `Surface` and the nav are spec 15's five zones;
+ * searching is something you do over the workspace and leave, so it takes the screen,
+ * answers, and puts you back where you were.
+ *
+ * ## One source is not the host's
+ *
+ * Scrollback is searched here, in the renderer, and it has to be: a pane's buffer lives
+ * inside its xterm instance and never enters React state or crosses IPC, which is one of
+ * the load-bearing invariants rather than an implementation detail. There is no store to
+ * ask, so `searchScrollback` walks the panes themselves. It is drawn first, because it is
+ * the only group about what is on screen right now, and its heading says what separates
+ * it from ⌘F: that searches the one pane in front of you, this one searches all of them.
+ *
+ * ## Grouped, and never ranked across groups
+ *
+ * `search_all` answers source by source and says so: a FTS5 rank, a fuzzy path score and
+ * a commit date are not comparable numbers, and interleaving them would be a claim about
+ * relevance nobody computed. So the host's sections are drawn in the order the host
+ * reports them, each with its own heading and its own count, and the arrow keys walk the
+ * flat list that produces.
+ *
+ * ## What an empty section says
+ *
+ * Three different facts, and a box that drew them the same way would be telling the user
+ * "nothing matched" about a store it never read.
+ *
+ * - **Unavailable.** The source could not be asked at all — outside a repository there
+ *   are no commits, and Tervin keeps no session record to search. The host's own
+ *   sentence is printed and the count says "not searched" rather than "0 matches".
+ * - **Partial.** The source was searched but not in full: a project index cut short at
+ *   its cap, a commit log read only to its bound. Printed whether or not there were
+ *   matches, because it qualifies both a zero and a number.
+ * - **No match.** Nothing in a store that was fully read. Then the sentence says what
+ *   was searched and what would put something there, which is what `docs/DESIGN.md`
+ *   asks an empty state for.
+ *
+ * ## Nothing here runs anything
+ *
+ * `TESTING.md` 4.5 is the rule for every picker and it holds here: a Block row writes its
+ * command on the focused pane's prompt unrun, a file row writes its path, a commit row
+ * writes `git show`. A prompt row opens the Thread it belongs to and a scrollback row
+ * opens the pane the line is in, scrolled to it — which is opening a place, the other
+ * thing a picker may do.
+ *
+ * Return with nothing selected does nothing at all, and that is deliberately unlike the
+ * palette, whose empty state offers to put the query itself on the prompt. The palette is
+ * a list of things to do and that offer is the smallest of them; this is a list of things
+ * that happened, and "I could not find it" is not a reason to type it at a shell.
+ *
+ * ## The filters, and what they cannot narrow
+ *
+ * Spec 17.3 asks for eight: project, branch, host, date, status, agent, tag and content
+ * type. Seven of them can be set from this box today. The eighth is **tag**, and it is a
+ * declared gap rather than a missing line of code: the filter travels, the host applies
+ * it and SQLite narrows on it, but nothing in the shipping interface writes a tag —
+ * `block_set_tags` is on the UNWIRED list in `lib/ipc.registered.test.ts` — so the
+ * vocabulary is empty on every install and the control that reads it is drawn nowhere.
+ * Written here rather than left to be discovered by somebody counting the chips.
+ *
+ * The interesting half of the work is what happens to a
+ * source that cannot answer one. A path in the project index has no branch; a prompt has
+ * no exit status; a line of live scrollback has none of the eight. Searching those anyway
+ * would list rows under a filter that did not apply to them, and hiding their sections
+ * would make the answer look complete — so a source asked a question it cannot answer is
+ * reported as *not searched*, with the sentence naming the filter that stood it down.
+ * The host decides that for its four sources and writes the sentence; this file decides
+ * it for the one source that is not the host's, and says the same kind of thing.
+ *
+ * Content type is the one filter with no such sentence, because the person who set it is
+ * the reason the source is missing. A kind that was not asked for is simply not reported.
+ *
+ * Two vocabularies deliberately do not come from where you would expect. Branches come
+ * from the Blocks, not from `git branch`: the branch somebody comes back looking for is
+ * very often the one that was merged and deleted, and a live listing would hide exactly
+ * those. Agents come from what has actually run, not from the configured profiles, which
+ * is the honesty rule — a runtime that is set up but has never run is a filter with no
+ * answer behind it.
+ *
+ * A control whose every setting shows the same rows is a control that does nothing, so
+ * each vocabulary decides for itself whether it is worth a control at all. The thresholds
+ * differ and the reason each one differs is written beside it in `Filters`.
+ */
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as api from "../lib/api";
+import { listPanes } from "../lib/panes";
+import { describeError, tabDisplayTitle, useKeymap, useWorkspace } from "../lib/store";
+import { commitHint } from "./CommandPalette";
+import { quoteForShell } from "./FileExplorer";
+import { currentProject } from "./HistorySurface";
+import {
+  SCROLLBACK_SEARCH_LINES,
+  revealPaneLine,
+  searchScrollback,
+  searchablePanes,
+  writeToPane,
+  type ScrollbackHit,
+} from "./TerminalPane";
+
+/**
+ * How long the box waits after a keystroke before asking the host.
+ *
+ * The same 140ms the History surface and the prompt search use, rather than the palette's
+ * 60ms, and the difference is what the two queries cost. The palette's per-keystroke read
+ * is one fuzzy rank over the file index; this is four stores in one pass — two FTS5
+ * queries, that same rank, and a `git log` of up to five hundred commits — so a keystroke
+ * here buys considerably more work than a keystroke there.
+ */
+const DEBOUNCE_MS = 140;
+
+/**
+ * Most hits any one source may contribute.
+ *
+ * Per source rather than overall, which is the host's own parameter: one noisy store
+ * cannot then crowd the others out of the answer. Twenty is a section somebody scrolls
+ * rather than skips, and four of them is already more than a screen. The host clamps at
+ * two hundred; a query that wants more of one kind wants a filter, which is 17.3.
+ */
+const PER_SOURCE_LIMIT = 20;
+
+/**
+ * Most lines any one pane may put in the Scrollback group.
+ *
+ * Five rather than the twenty a host source gets, because this group is divided between
+ * panes and the host's are not: six open panes at twenty apiece would be a hundred and
+ * twenty rows of one source stacked above four sources of twenty, and the pane that
+ * happened to be printing a build log would be nearly all of them. Five is enough to show
+ * that a pane holds the thing and few enough that every pane holding it still appears.
+ *
+ * Exported for the test that asserts a noisy pane cannot crowd a quiet one out, so the
+ * claim is checked against the bound rather than against a number written twice.
+ */
+export const SCROLLBACK_ROWS_PER_PANE = 5;
+
+/**
+ * The kinds of thing this box searches, which is the spec's "content type" filter.
+ *
+ * `scrollback` is in the list and is not one of the host's sources: it is scanned in this
+ * process, because a pane's buffer never leaves its xterm instance. A control that named
+ * the four host sources and left it out would be a filter that says "only Blocks" and
+ * still draws lines of terminal output above them.
+ *
+ * `sessions` is deliberately absent. It is a declared absence rather than a source —
+ * offering it would be a control that can only ever produce the sentence saying why there
+ * is nothing behind it.
+ */
+const CONTENT_KINDS = ["scrollback", "blocks", "prompts", "files", "commits"] as const;
+
+type ContentKind = (typeof CONTENT_KINDS)[number];
+
+/** What each content-type chip says, and what it promises. */
+const CONTENT_LABELS: Record<ContentKind, [string, string]> = {
+  scrollback: ["Scrollback", "What the open panes are holding right now"],
+  blocks: ["Blocks", "Commands you have run, with their output and exit codes"],
+  prompts: ["Prompts", "What you asked agents, and what they answered"],
+  files: ["Files", "Paths in the open project's index"],
+  commits: ["Commits", "This repository's recent history"],
+};
+
+/**
+ * How far back a date filter reaches, as a whole number of days.
+ *
+ * Words rather than a calendar, and the same argument History makes for having no date
+ * picker: the question is "recently", and two clicks through a month grid is a worse way
+ * to say it than one word. Days rather than calendar boundaries, so "the past week" means
+ * the last seven days wherever the week is thought to start.
+ */
+const WITHIN: { id: string; label: string; days: number | null }[] = [
+  { id: "any", label: "Any time", days: null },
+  { id: "day", label: "Past day", days: 1 },
+  { id: "week", label: "Past week", days: 7 },
+  { id: "month", label: "Past month", days: 30 },
+];
+
+/**
+ * The eight filters as this box holds them.
+ *
+ * Booleans where the control is a chip and a value where it is a list, which is the shape
+ * the controls take rather than the shape the host's request takes — `toRequest` is the
+ * one place the two are converted, so a chip cannot come to mean something the host was
+ * never sent.
+ */
+interface FilterState {
+  /** The spec's project filter, as the only project this workspace can name. */
+  thisProject: boolean;
+  failed: boolean;
+  errors: boolean;
+  branch: string | null;
+  agent: string | null;
+  host: string | null;
+  tag: string | null;
+  /** An id from [`WITHIN`]. */
+  within: string;
+  /** Empty means every kind, which is what an untouched control should mean. */
+  kinds: ContentKind[];
+}
+
+const NO_FILTERS: FilterState = {
+  thisProject: false,
+  failed: false,
+  errors: false,
+  branch: null,
+  agent: null,
+  host: null,
+  tag: null,
+  within: "any",
+  kinds: [],
+};
+
+/** The vocabularies the list controls are built from, read once when the box opens. */
+interface Vocabularies {
+  branches: string[];
+  agents: string[];
+  hosts: string[];
+  tags: string[];
+  /**
+   * Which of the four could not be read, and why — or null when all four answered.
+   *
+   * Carried rather than collapsed into an empty list, for the reason the whole of this
+   * file exists: a vocabulary with nothing in it and a vocabulary nothing could ask are
+   * different facts, and both draw as no control. Without this, a locked database took
+   * the Branch and Agent filters off the screen while the Blocks group went on
+   * reporting matches, so nothing said a store had gone unread.
+   */
+  unread: string | null;
+}
+
+const NO_VOCABULARY: Vocabularies = {
+  branches: [],
+  agents: [],
+  hosts: [],
+  tags: [],
+  unread: null,
+};
+
+/**
+ * What the box says about a vocabulary it could not read.
+ *
+ * Names the controls rather than the calls, because the control is what is missing from
+ * the screen, and gives the host's own reason rather than a general failure — a locked
+ * database and a schema error want different things done about them. Distinct reasons
+ * only: four calls into one store fail with one message, and printing it four times
+ * would read as four separate faults.
+ */
+function vocabularyUnread(failed: { control: string; reason: string }[]): string | null {
+  if (failed.length === 0) return null;
+  const controls = failed.map((f) => f.control);
+  const last = controls.pop();
+  const named = controls.length > 0 ? `${controls.join(", ")} and ${last}` : last;
+  // Punctuated here because the reason is the store's own text and arrives either way —
+  // `CommandError`'s messages end in a stop, a thrown `TypeError`'s does not, and the
+  // sentence after this one runs straight into it.
+  const stopped = (reason: string) =>
+    /[.!?]$/.test(reason.trim()) ? reason.trim() : `${reason.trim()}.`;
+  const reasons = [...new Set(failed.map((f) => stopped(f.reason)))].join(" ");
+  return (
+    `The ${named} filter${failed.length === 1 ? "" : "s"} could not be built: ${reasons} ` +
+    `${failed.length === 1 ? "It is" : "They are"} missing here because a read failed, ` +
+    `not because there is nothing to choose from.`
+  );
+}
+
+/**
+ * Whether anything is set that narrows *which* results come back, as opposed to which
+ * kinds are asked for.
+ *
+ * The distinction matters to exactly one caller and it is not cosmetic: content type
+ * decides whether a source is asked, and every other filter decides whether a source that
+ * cannot answer it has to stand down.
+ */
+function isNarrowed(f: FilterState): boolean {
+  return (
+    f.thisProject ||
+    f.failed ||
+    f.errors ||
+    f.branch !== null ||
+    f.agent !== null ||
+    f.host !== null ||
+    f.tag !== null ||
+    f.within !== "any"
+  );
+}
+
+/** The filters as the host takes them, with the date window resolved against now. */
+function toRequest(f: FilterState): api.SearchFilters {
+  const days = WITHIN.find((w) => w.id === f.within)?.days ?? null;
+  return {
+    project: f.thisProject ? currentProject() : null,
+    branch: f.branch,
+    host: f.host,
+    agent: f.agent,
+    since: days === null ? null : new Date(Date.now() - days * 86_400_000).toISOString(),
+    until: null,
+    statuses: f.failed ? ["failed"] : [],
+    tags: f.tag ? [f.tag] : [],
+    errors_only: f.errors,
+    // Scrollback is not the host's to search, so it never travels. An explicit selection
+    // of scrollback alone means the host is not asked at all — see the effect.
+    kinds: f.kinds.filter((k): k is Exclude<ContentKind, "scrollback"> => k !== "scrollback"),
+  };
+}
+
+/** What one section of the results is, before the host has answered anything. */
+interface Section {
+  /** The heading, which is the kind every row under it is. */
+  heading: string;
+  /** Which hits belong under it, or null for a source that never produces one. */
+  kind: api.SearchHit["kind"] | null;
+  /** What was searched, and what would put something here. */
+  empty: (query: string) => string;
+}
+
+/**
+ * The five sources, by the name the host reports each under.
+ *
+ * Keyed rather than ordered: the order is the host's, read off `SearchResults.sources`,
+ * because that is also the order `hits` arrives in and a second ordering here would be
+ * free to disagree with it.
+ */
+const SECTIONS: Record<api.SearchSource, Section> = {
+  blocks: {
+    heading: "Blocks",
+    kind: "block",
+    // The sentence History already gives for the same absence, because it is the same
+    // absence: a workspace with no Blocks in it has a shell that is not reporting, and
+    // saying "no matches" to somebody in that state answers the wrong question.
+    empty: (query) =>
+      `No Block matches “${query}”. Blocks need shell integration, which Tervin injects ` +
+      `per pane — open a terminal, run something, and the command, its output and its ` +
+      `exit code are searchable here.`,
+  },
+  prompts: {
+    heading: "Prompts",
+    kind: "prompt",
+    // The exclusion is named rather than left to be discovered. Somebody searching for a
+    // phrase they remember an agent producing, and not finding it, is owed the reason.
+    empty: (query) =>
+      `No prompt or reply matches “${query}”. Every Thread's prompts and what agents ` +
+      `answered are kept and searchable; an agent's reasoning is deliberately left out ` +
+      `of the index, so a phrase that appeared only there is not findable.`,
+  },
+  files: {
+    heading: "Files",
+    kind: "file",
+    empty: (query) =>
+      `No file matches “${query}”. The index walks the open project and honours ` +
+      `.gitignore, so a file outside the project root, or one git is told to ignore, ` +
+      `is not searched.`,
+  },
+  commits: {
+    heading: "Commits",
+    kind: "commit",
+    empty: (query) =>
+      `No commit matches “${query}”. Subjects, author names and the start of a sha are ` +
+      `searched, over this repository's recent history.`,
+  },
+  sessions: {
+    heading: "Sessions",
+    // No hit variant, and none is coming: the source exists to report why it cannot
+    // answer. See `SearchSource` in `lib/api.ts`.
+    kind: null,
+    // Never drawn while the host declares this source unavailable, which it does on
+    // every query. Written anyway rather than left blank, so a build where sessions
+    // start answering shows a sentence instead of an empty box.
+    empty: (query) => `No session matches “${query}”.`,
+  },
+};
+
+/** One drawn result: what it says, and what activating it does. */
+interface Row {
+  key: string;
+  /** Position in the flat list the arrow keys walk. */
+  index: number;
+  label: string;
+  /** A command, a path or a sha is mono; a prompt and a commit subject are prose. */
+  mono: boolean;
+  hint: string | null;
+  activate: () => void;
+}
+
+/**
+ * One section as it is drawn.
+ *
+ * A local shape rather than a `SourceReport` with rows beside it, because the Scrollback
+ * group is not one of the host's sources and casting it into one would be this interface
+ * claiming the host said something it never said.
+ */
+interface DrawnSection {
+  /** The name in the test ids, and the key. The host's own for a host source. */
+  source: string;
+  heading: string;
+  /** What the source found, which is its own count and not the number of rows drawn. */
+  matches: number;
+  /** True when that count is the number asked for rather than the number there are. */
+  atLimit: boolean;
+  unavailable: string | null;
+  partial: string | null;
+  empty: (query: string) => string;
+  rows: Row[];
+}
+
+/**
+ * What a scan of the panes came back with.
+ *
+ * The pane count is carried beside the hits because an empty list means two different
+ * things — every pane was read and none matched, or there was no pane to read — and a
+ * group that drew them the same way would be reporting an absence in something nothing
+ * looked at. Read in the same tick as the hits, so the two cannot disagree.
+ */
+interface ScrollbackAnswer {
+  hits: ScrollbackHit[];
+  panes: number;
+  /**
+   * Why the panes were not read, when they were not.
+   *
+   * The same field the host puts on its own reports, filled by this file for the one
+   * source the host has no part in. A line of terminal output carries no branch, no exit
+   * status and no agent, so any narrowing filter stands this source down — and it says
+   * which one, rather than quietly returning nothing and reading as "no match".
+   */
+  unavailable: string | null;
+}
+
+export function UniversalSearch() {
+  const s = useWorkspace();
+  const findChord = useKeymap().keysFor("search.open");
+  const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
+  const [filters, setFilters] = useState<FilterState>(NO_FILTERS);
+  const [vocabulary, setVocabulary] = useState<Vocabularies>(NO_VOCABULARY);
+  const [results, setResults] = useState<api.SearchResults | null>(null);
+  const [scrollback, setScrollback] = useState<ScrollbackAnswer | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const selectedRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  // Once when the box opens, never per keystroke: these are four `SELECT DISTINCT`s and
+  // the answer cannot change while a modal has the keyboard.
+  //
+  // `allSettled` rather than `all`, and the failures are kept rather than turned into
+  // empty lists. One store that cannot answer must not stand the other three down, and a
+  // control that could not be built must not be drawn as a control there was nothing to
+  // build — that is the same claim the sections below make about a source that could not
+  // be searched, one row of the interface higher up.
+  useEffect(() => {
+    let cancelled = false;
+    const controls = ["Branch", "Agent", "Host", "Tag"];
+    void Promise.allSettled([
+      api.blockBranchesAll(),
+      api.blockAgentsAll(),
+      api.blockHostsAll(),
+      api.blockTagsAll(),
+    ]).then((settled) => {
+      if (cancelled) return;
+      const read = settled.map((r) => (r.status === "fulfilled" ? r.value : []));
+      const failed = settled.flatMap((r, i) =>
+        r.status === "rejected"
+          ? [{ control: controls[i]!, reason: describeError(r.reason) }]
+          : [],
+      );
+      setVocabulary({
+        branches: read[0]!,
+        agents: read[1]!,
+        hosts: read[2]!,
+        tags: read[3]!,
+        unread: vocabularyUnread(failed),
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // One query per pause in typing, and none at all for an empty box: the host reads an
+  // empty query as "no request" and answers every source with nothing, so asking would
+  // be a round trip whose answer is five empty sections claiming a search happened.
+  useEffect(() => {
+    const text = query.trim();
+    setIndex(0);
+    if (!text) {
+      setResults(null);
+      setScrollback(null);
+      setFailure(null);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    let cancelled = false;
+    const handle = setTimeout(() => {
+      const request = toRequest(filters);
+      const wanted = (kind: ContentKind) =>
+        filters.kinds.length === 0 || filters.kinds.includes(kind);
+
+      // On the same pause as the host query rather than on every keystroke: the scan
+      // walks up to `SCROLLBACK_SEARCH_LINES` rows per open pane, which is not work to
+      // repeat per character even though it never leaves the renderer.
+      //
+      // No options, which is a choice rather than an omission: this box has one field and
+      // no modes, so the query is compared case-insensitively and not as a whole word —
+      // which is what the host's own sources do with the same string. Matching case is
+      // what ⌘F is for, and it is one pane at a time on purpose.
+      //
+      // A narrowing filter stands this source down without reading a single pane. A line
+      // of terminal output has no branch, no exit status and no agent, so scanning anyway
+      // would put rows under a filter that says nothing about them.
+      const standDown = isNarrowed(filters) ? scrollbackCannotAnswer(filters) : null;
+      setScrollback(
+        !wanted("scrollback")
+          ? null
+          : {
+              panes: searchablePanes().length,
+              hits: standDown ? [] : searchScrollback(text, {}, SCROLLBACK_ROWS_PER_PANE),
+              unavailable: standDown,
+            },
+      );
+
+      // Nothing to ask the host when the only kind wanted is the one it does not hold.
+      // Skipped rather than sent, because an empty `kinds` means "all of them" on the
+      // wire and sending one would search everything the user just excluded.
+      if (request.kinds?.length === 0 && filters.kinds.length > 0) {
+        setResults(null);
+        setFailure(null);
+        setSearching(false);
+        return;
+      }
+
+      api
+        .searchAll(text, PER_SOURCE_LIMIT, request)
+        .then((next) => {
+          if (cancelled) return;
+          setResults(next);
+          setFailure(null);
+        })
+        .catch((error) => {
+          if (cancelled) return;
+          // The whole call failed, which is not the same as a source that could not
+          // answer — those arrive inside a successful result and are drawn per section.
+          // Said rather than swallowed: this box has room for the reason, unlike the
+          // palette's one line per row.
+          setResults(null);
+          setFailure(describeError(error));
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
+    }, DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
+  }, [query, filters]);
+
+  const view = useMemo(() => {
+    const sections: DrawnSection[] = [];
+    const rows: Row[] = [];
+    /** The pane every row that fills one fills: the focused pane of the active tab. */
+    const focusedPane = (): string | null =>
+      s.tabs.find((t) => t.id === s.activeTabId)?.activePaneId ?? null;
+    /**
+     * Put a command line on the focused pane's prompt, unrun.
+     *
+     * No newline is written here, ever. The surface is switched first because a line
+     * typed into a pane nobody is looking at cannot be read before Return is pressed,
+     * and reading it first is the whole of what "fills and does not run" is worth.
+     */
+    const fill = (command: string) => {
+      const pane = focusedPane();
+      if (pane === null) {
+        s.pushNotice(`There is no focused pane to put “${command}” in.`);
+        return;
+      }
+      s.setSurface("terminal");
+      writeToPane(pane, command);
+    };
+
+    // First, and from this process rather than from the host. It is the only group about
+    // what is on screen right now, and it is the one that answers before a round trip.
+    if (scrollback !== null) {
+      const drawn: Row[] = scrollback.hits.map((hit, i) => ({
+        // A pane and a row is unique: one row is drawn per line, not per match in it.
+        key: `scrollback.${hit.paneId}.${hit.line}`,
+        index: rows.length + i,
+        label: hit.text,
+        mono: true,
+        hint: whereIs(hit.paneId, s),
+        activate: () => {
+          // Opening a place, not running anything. `setActivePane` selects the tab
+          // holding the pane as well, so a line found in a tab nobody is looking at
+          // brings that tab forward — and the scroll goes last, after the pane it moves
+          // is the one on screen.
+          s.setSurface("terminal");
+          s.setActivePane(hit.paneId);
+          if (!revealPaneLine(hit.paneId, hit.line)) {
+            // Closed between the search and the click. Said, rather than a row that did
+            // nothing when it was pressed.
+            s.pushNotice("That pane has closed, so its scrollback is no longer there.");
+          }
+        },
+      }));
+      rows.push(...drawn);
+      sections.push({
+        source: "scrollback",
+        // The heading carries the scope, because that is the whole difference between
+        // this group and ⌘F, and a reader who does not know it will assume the smaller
+        // of the two.
+        heading: "Scrollback across panes",
+        matches: scrollback.hits.length,
+        // The bound here is per pane, and it is stated in `partial` below rather than
+        // squeezed into a count that would then be describing something else.
+        atLimit: false,
+        // A filter it cannot answer takes precedence over having no panes: the panes were
+        // never going to be read, so saying they are missing would name the wrong reason.
+        unavailable:
+          scrollback.unavailable ??
+          (scrollback.panes === 0
+            ? "No pane has a terminal yet, so there is no scrollback to search. A tab " +
+              "that has never been on screen has not started a shell."
+            : null),
+        partial:
+          scrollback.unavailable !== null || scrollback.panes === 0
+            ? null
+            : scrollbackBound(scrollback.panes, findChord),
+        empty: (query) =>
+          `No line on screen matches “${query}”. This reads what the open panes are ` +
+          `holding, so a command whose pane has been closed is not here — it is under ` +
+          `Blocks, which is searched by the same query.`,
+        rows: drawn,
+      });
+    }
+
+    for (const report of results?.sources ?? []) {
+      // A source this build has no section for is named rather than dropped: the host is
+      // then newer than the interface, and a silently missing section is how a search
+      // comes to look complete while answering with part of itself.
+      const known: Section | undefined = SECTIONS[report.source];
+      const section: Section = known ?? {
+        heading: report.source,
+        kind: null,
+        empty: () =>
+          `This build does not know what the “${report.source}” source searches, so it ` +
+          `cannot say what would match here. The host is newer than this interface.`,
+      };
+      const hits = section.kind
+        ? (results?.hits ?? []).filter((hit) => hit.kind === section.kind)
+        : [];
+      const drawn: Row[] = hits.map((hit, i) => {
+        const row = rowFor(hit, fill, s);
+        return { ...row, index: rows.length + i };
+      });
+      rows.push(...drawn);
+      sections.push({
+        source: report.source,
+        heading: section.heading,
+        matches: report.matches,
+        atLimit: report.matches >= PER_SOURCE_LIMIT,
+        unavailable: report.unavailable,
+        partial: report.partial,
+        empty: section.empty,
+        rows: drawn,
+      });
+    }
+    return { sections, rows };
+  }, [results, scrollback, findChord, s]);
+
+  // Keeps the selected row on screen when the list is longer than the box, which it very
+  // often is: five sources at `PER_SOURCE_LIMIT` apiece, plus `SCROLLBACK_ROWS_PER_PANE`
+  // per open pane, inside 72vh. Without it ArrowDown walked the selection past the fold
+  // and Return activated a row nobody had read — which is the whole of what "fills the
+  // pane and does not run it" is worth. The same guard `CompletionMenu` uses for the
+  // same effect: jsdom implements no `scrollIntoView` at all.
+  useEffect(() => {
+    selectedRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [index, view.rows.length]);
+
+  const close = () => s.setUniversalSearch(false);
+
+  /** Do what a row offers, and close: the box has answered the question it was open for. */
+  function activate(row: Row) {
+    row.activate();
+    close();
+  }
+
+  /**
+   * Take the selected row, or do nothing.
+   *
+   * Nothing rather than a fallback: with no row selected there is nothing this box knows
+   * enough about to act on, and the palette's offer to type the query at a prompt belongs
+   * to the palette. See the header.
+   */
+  function activateSelected() {
+    const row = view.rows[index];
+    if (row) activate(row);
+  }
+
+  return (
+    <div
+      className="overlay-scrim"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Search everywhere"
+      onClick={close}
+      style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="overlay-surface col"
+        style={{ width: "min(760px, 94vw)", maxHeight: "72vh" }}
+      >
+        <input
+          ref={inputRef}
+          data-testid="universal-search-input"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            // Escape is deliberately absent: `App`'s window handler answers it in capture
+            // and consumes it, so a branch here would never be reached.
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              // Clamped at zero as well as at the end: with no rows, `length - 1` is -1,
+              // and an index of -1 would leave the next ArrowUp walking further backwards
+              // out of a list that has nothing in it.
+              setIndex((i) => Math.min(i + 1, Math.max(0, view.rows.length - 1)));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setIndex((i) => Math.max(i - 1, 0));
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              activateSelected();
+            }
+          }}
+          placeholder="Search scrollback, Blocks, prompts, files and commits"
+          aria-label="Search everywhere"
+          spellCheck={false}
+          style={{
+            border: "none",
+            borderBottom: "1px solid var(--tervin-line)",
+            borderRadius: 0,
+            padding: "var(--sp-3) var(--sp-4)",
+            // The size of a surface title, not the `.title` role: the palette's search
+            // line takes the same decision one overlay over, for the same reason.
+            fontSize: "var(--text-title)",
+            background: "transparent",
+          }}
+        />
+
+        <Filters
+          state={filters}
+          onChange={setFilters}
+          vocabulary={vocabulary}
+          project={currentProject()}
+        />
+
+        <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+          {view.sections.length === 0 ? (
+            <div className="empty">
+              Type to search what the open panes are holding, the commands you have run,
+              the prompts and replies of every Thread, the files in this project, and this
+              repository's commits. Each group below reports what it searched, so an empty
+              one says whether nothing matched or nothing could be asked. The controls
+              above narrow the answer, and a source that cannot answer one of them says
+              which — a path has no branch and a line of output has no exit status.
+            </div>
+          ) : (
+            <>
+              {/* Above the groups rather than instead of them: the panes are searched in
+                  this process and answer whether or not the host does, and a box that
+                  hid their group on a failed round trip would be throwing away the one
+                  answer it still had. What the failure cost is named, so a Scrollback
+                  group standing alone is not read as a complete search. */}
+              {failure !== null && (
+                <div className="empty" data-testid="universal-search-failure">
+                  {failure} Blocks, prompts, files and commits were not searched.
+                </div>
+              )}
+              {view.sections.map((section) => (
+                <Group
+                  key={section.source}
+                  section={section}
+                  query={query.trim()}
+                  index={index}
+                  selectedRef={selectedRef}
+                  onHover={setIndex}
+                  onActivate={activate}
+                />
+              ))}
+            </>
+          )}
+        </div>
+
+        <div
+          className="row"
+          style={{
+            flex: "none",
+            padding: "var(--sp-2) var(--sp-3)",
+            borderTop: "1px solid var(--tervin-line)",
+            gap: "var(--sp-2)",
+          }}
+        >
+          <span className="meta grow">
+            Enter fills the focused pane and does not run it. A prompt opens its Thread; a
+            line of scrollback opens the pane it is in.
+          </span>
+          {/* Said rather than left to be inferred from a list that has not changed yet:
+              between a keystroke and an answer, the rows on screen are the previous
+              query's. */}
+          {searching && <span className="meta">Searching…</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The width of the word naming each filter row.
+ *
+ * Fixed rather than intrinsic, so the first chip of both rows starts at the same x and the
+ * two read as one block instead of two ragged lines. Measured from the shipped
+ * `ibm-plex-sans-latin-400-normal.woff2` by summing hmtx advances at `--text-meta`'s
+ * 11.5px: "Search" is 35.67px and "Narrow" 37.98px, so 42 is the longer of the two with
+ * enough left over that a hinting engine rounding upward cannot clip it.
+ */
+const ROW_LABEL = 42;
+
+/**
+ * The eight filters, in two rows because they are two different kinds of question.
+ *
+ * The first asks *which kinds of thing*, and every chip in it is a member of a set —
+ * pressing one narrows to it, pressing it again puts it back. The second asks *which of
+ * those*, and every control in it is a property of a result. Running them together in one
+ * wrapping row would put "Prompts" and "Failed" side by side as though they were the same
+ * kind of choice, and they are not: one decides what is searched, the other what counts
+ * as a match.
+ *
+ * A control appears only where its vocabulary can produce a different answer. That is the
+ * rule History states for its host control and it applies to all four list controls here,
+ * with the thresholds differing for a reason given at each one.
+ */
+function Filters({
+  state,
+  onChange,
+  vocabulary,
+  project,
+}: {
+  state: FilterState;
+  onChange: (next: FilterState) => void;
+  vocabulary: Vocabularies;
+  /** The open project, or null when the workspace is not pointed at one. */
+  project: string | null;
+}) {
+  const set = (patch: Partial<FilterState>) => onChange({ ...state, ...patch });
+  const toggleKind = (kind: ContentKind) =>
+    set({
+      kinds: state.kinds.includes(kind)
+        ? state.kinds.filter((k) => k !== kind)
+        : [...state.kinds, kind],
+    });
+
+  return (
+    <div
+      className="col"
+      style={{
+        flex: "none",
+        gap: "var(--sp-1)",
+        padding: "var(--sp-2) var(--sp-3)",
+        borderBottom: "1px solid var(--tervin-line)",
+      }}
+    >
+      <div className="row" style={{ gap: "var(--sp-1)", flexWrap: "wrap" }}>
+        <span className="meta" style={{ width: ROW_LABEL, flex: "none" }}>
+          Search
+        </span>
+        {CONTENT_KINDS.map((kind) => {
+          const [label, hint] = CONTENT_LABELS[kind];
+          // Nothing pressed means everything, so no chip is drawn as selected until one
+          // is — a row where all five look chosen would say the same thing as a row where
+          // none do, in a louder voice.
+          const on = state.kinds.includes(kind);
+          return (
+            <Chip
+              key={kind}
+              testId={`universal-search-kind-${kind}`}
+              on={on}
+              onToggle={() => toggleKind(kind)}
+              label={label}
+              hint={`${hint}. With nothing chosen, every kind is searched.`}
+            />
+          );
+        })}
+      </div>
+
+      <div className="row" style={{ gap: "var(--sp-1)", flexWrap: "wrap" }}>
+        <span className="meta" style={{ width: ROW_LABEL, flex: "none" }}>
+          Narrow
+        </span>
+        {/* Absent rather than inert where there is no project: the workspace has no root
+            until `environment` lands, and a chip that sends no project when pressed is a
+            control that changes nothing. */}
+        {project !== null && (
+          <Chip
+            testId="universal-search-filter-project"
+            on={state.thisProject}
+            onToggle={() => set({ thisProject: !state.thisProject })}
+            label="This project"
+            hint={`Only results recorded in ${project}, the project that is currently open`}
+          />
+        )}
+        <Chip
+          testId="universal-search-filter-failed"
+          on={state.failed}
+          onToggle={() => set({ failed: !state.failed })}
+          label="Failed"
+          hint="Only Blocks that exited non-zero"
+        />
+        <Chip
+          testId="universal-search-filter-errors"
+          on={state.errors}
+          onToggle={() => set({ errors: !state.errors })}
+          label="Errors"
+          hint="Only Blocks whose output held at least one error, including ones that still exited zero"
+        />
+
+        {/* One branch is still worth a control, and one machine is not, which is the
+            difference between two columns. `host` is NOT NULL, so every Block has one and
+            a single-entry vocabulary can only ever select every row. `git_branch` is
+            nullable — a Block from a pane outside a repository has none — so choosing
+            the one branch there is separates the Blocks that ran on it from the ones
+            that ran nowhere in particular. */}
+        {vocabulary.branches.length > 0 && (
+          <Picker
+            testId="universal-search-filter-branch"
+            label="Branch"
+            all="Any branch"
+            value={state.branch}
+            options={vocabulary.branches}
+            onChange={(branch) => set({ branch })}
+            hint="The branch checked out when the command ran. Branches come from what was recorded, so one that has since been deleted is still here."
+          />
+        )}
+        {vocabulary.agents.length > 0 && (
+          <Picker
+            testId="universal-search-filter-agent"
+            label="Agent"
+            all="Any agent"
+            value={state.agent}
+            options={vocabulary.agents}
+            onChange={(agent) => set({ agent })}
+            hint="Only what one agent's Threads produced. A command typed in a plain pane has no Thread and is not here."
+          />
+        )}
+        {/* Below two machines there is nothing to choose between, and a control whose
+            every setting shows the same rows is a control that does nothing. The same
+            threshold History uses, for the same reason. */}
+        {vocabulary.hosts.length > 1 && (
+          <Picker
+            testId="universal-search-filter-host"
+            label="Host"
+            all="Any host"
+            value={state.host}
+            options={vocabulary.hosts}
+            onChange={(host) => set({ host })}
+            hint="Only commands recorded on one machine. A Block's host is what OSC 7 last reported in its pane."
+          />
+        )}
+        {/* Empty on *every* install today, not just a fresh one, because nothing in the
+            interface writes a tag: the column, the `LIKE` clause and `block_set_tags` are
+            all real and tested, and no shipping caller invokes the command — which
+            `ipc.registered.test.ts` asserts by name. So this control is written and
+            unreachable, which the header says out loud rather than leaving it to be
+            counted. What it must not do is appear with nothing behind it. */}
+        {vocabulary.tags.length > 0 && (
+          <Picker
+            testId="universal-search-filter-tag"
+            label="Tag"
+            all="Any tag"
+            value={state.tag}
+            options={vocabulary.tags}
+            onChange={(tag) => set({ tag })}
+            hint="Only Blocks carrying one tag"
+          />
+        )}
+
+        <select
+          data-testid="universal-search-filter-within"
+          value={state.within}
+          aria-label="Within"
+          title="How far back to look. Blocks and prompts are filtered by when they were recorded; a commit by when it was made."
+          onChange={(e) => set({ within: e.target.value })}
+          style={pickerStyle(state.within !== "any")}
+        >
+          {WITHIN.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* A control that is missing because its vocabulary could not be read, said where
+          the control would have been. Every other absence in this row is a decision — one
+          machine, no branches recorded — and those are silent on purpose; this one is a
+          store that went unread, and drawing it the same way is what would let a locked
+          database read as a history with nothing in it. */}
+      {vocabulary.unread !== null && (
+        <div
+          className="meta"
+          data-testid="universal-search-vocabulary-unread"
+          style={{ textWrap: "pretty" }}
+        >
+          {vocabulary.unread}
+        </div>
+      )}
+
+      {/* The limit of the agent filter, said where it is set rather than left to be
+          inferred from a shorter list. A `title` alone would be a hover, which is no
+          answer at all for somebody driving this from the keyboard. */}
+      {state.agent !== null && (
+        <div
+          className="meta"
+          data-testid="universal-search-agent-caveat"
+          style={{ textWrap: "pretty" }}
+        >
+          Only what {state.agent}'s Threads ran. A command you typed in a plain pane has no
+          Thread, so it is not here even if it matches.
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A filter chip: on, off, and saying which it is to a screen reader as well as to an eye. */
+function Chip({
+  testId,
+  on,
+  onToggle,
+  label,
+  hint,
+}: {
+  testId: string;
+  on: boolean;
+  onToggle: () => void;
+  label: string;
+  hint: string;
+}) {
+  return (
+    <button
+      data-testid={testId}
+      className="btn btn-xs"
+      onClick={onToggle}
+      title={hint}
+      aria-pressed={on}
+      style={{
+        borderColor: on ? "var(--tervin-accent)" : undefined,
+        color: on ? "var(--tervin-accent)" : undefined,
+      }}
+    >
+      {label}
+    </button>
+  );
+}
+
+/**
+ * How a list control is sized.
+ *
+ * To the chips beside it rather than to the form controls elsewhere: a 12.5px control two
+ * pixels taller than its neighbours reads as a different kind of thing in a row where it
+ * is the same kind of thing. Lifted from History's host control, which made the same call.
+ */
+function pickerStyle(on: boolean) {
+  return {
+    height: "var(--h-22)",
+    padding: "0 var(--sp-3)",
+    fontSize: "var(--text-meta)",
+    borderColor: on ? "var(--tervin-accent)" : undefined,
+    color: on ? "var(--tervin-accent)" : undefined,
+  } as const;
+}
+
+/** One value out of a vocabulary, or none of them. */
+function Picker({
+  testId,
+  label,
+  all,
+  value,
+  options,
+  onChange,
+  hint,
+}: {
+  testId: string;
+  label: string;
+  /** What "no choice" reads as, which is a sentence rather than a blank row. */
+  all: string;
+  value: string | null;
+  options: string[];
+  onChange: (value: string | null) => void;
+  hint: string;
+}) {
+  return (
+    <select
+      data-testid={testId}
+      value={value ?? ""}
+      aria-label={label}
+      title={hint}
+      onChange={(e) => onChange(e.target.value || null)}
+      style={pickerStyle(value !== null)}
+    >
+      <option value="">{all}</option>
+      {options.map((name) => (
+        <option key={name} value={name}>
+          {name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/**
+ * How a section's sentence is spaced.
+ *
+ * `.empty` for the colour, the 12px rung, the 62ch measure and the pretty wrapping — all
+ * of which this wants — but not its 22px padding: that is sized for a sentence that owns
+ * a whole panel, and five of them stacked would push the last group off the screen. The
+ * rows' own padding instead, so the sentence lines up with the rows above it.
+ */
+const SECTION_NOTE = { padding: "var(--sp-2) var(--sp-4) var(--sp-4)" } as const;
+
+/** One source's heading, count, rows, and whatever it has to say about being empty. */
+function Group({
+  section,
+  query,
+  index,
+  selectedRef,
+  onHover,
+  onActivate,
+}: {
+  section: DrawnSection;
+  query: string;
+  index: number;
+  /**
+   * Attached to the selected row, wherever in the five groups it happens to be.
+   *
+   * One ref shared across every group rather than one per group, because the selection
+   * is one position in the flat list the arrow keys walk — and it is the box, not the
+   * group, that has to scroll it into view.
+   */
+  selectedRef: React.Ref<HTMLButtonElement>;
+  onHover: (index: number) => void;
+  onActivate: (row: Row) => void;
+}) {
+  return (
+    <div data-testid={`universal-search-group-${section.source}`}>
+      <div
+        className="row"
+        style={{
+          padding: "var(--sp-2) var(--sp-4)",
+          gap: "var(--sp-2)",
+          borderTop: "1px solid var(--tervin-hairline)",
+        }}
+      >
+        <span className="label">{section.heading}</span>
+        <span className="meta grow" data-testid={`universal-search-count-${section.source}`}>
+          {countLabel(section)}
+        </span>
+      </div>
+
+      {section.unavailable !== null ? (
+        // The source's own sentence, in place of the rows it has none of. A section
+        // drawing "0 matches" here would be reporting an absence in a store nothing read.
+        <div
+          className="empty"
+          data-testid={`universal-search-unavailable-${section.source}`}
+          style={SECTION_NOTE}
+        >
+          {section.unavailable}
+        </div>
+      ) : section.rows.length > 0 ? (
+        section.rows.map((row) => (
+          <button
+            key={row.key}
+            data-testid="universal-search-result"
+            className="row"
+            ref={row.index === index ? selectedRef : undefined}
+            onMouseEnter={() => onHover(row.index)}
+            // The row that was clicked, not the row that was selected. A pointer normally
+            // moves over a row before pressing it and the hover above has already made
+            // them the same, but the two can be told apart — a click with no pointer
+            // motion before it — and a picker that then acted on a different row would be
+            // filling a pane with a command nobody pointed at.
+            onClick={() => onActivate(row)}
+            style={{
+              width: "100%",
+              padding: "var(--sp-2) var(--sp-4)",
+              gap: "var(--sp-2)",
+              background: row.index === index ? "var(--tervin-hover)" : "transparent",
+              borderLeft:
+                row.index === index
+                  ? "2px solid var(--tervin-accent)"
+                  : "2px solid transparent",
+              textAlign: "left",
+            }}
+          >
+            <span className={row.mono ? "truncate grow mono" : "truncate grow"}>
+              {row.label}
+            </span>
+            {row.hint && (
+              <span className="meta truncate" style={{ maxWidth: 220 }}>
+                {row.hint}
+              </span>
+            )}
+          </button>
+        ))
+      ) : section.matches > 0 ? (
+        // Counted by the source and drawn by nothing here, which this build cannot happen
+        // to do today: every source it knows maps to a hit variant it knows. Said out
+        // loud rather than left as a count with no rows under it.
+        <div
+          className="empty"
+          data-testid={`universal-search-undrawn-${section.source}`}
+          style={SECTION_NOTE}
+        >
+          This source reported {section.matches} match{section.matches === 1 ? "" : "es"}{" "}
+          and this build could not draw {section.matches === 1 ? "it" : "them"}.
+        </div>
+      ) : (
+        <div
+          className="empty"
+          data-testid={`universal-search-empty-${section.source}`}
+          style={SECTION_NOTE}
+        >
+          {section.empty(query)}
+        </div>
+      )}
+
+      {/* What a count from this source does not rule out, drawn whether or not there
+          were matches: a bounded search that found three has the same gap behind it as
+          one that found none. */}
+      {section.partial !== null && (
+        <div
+          className="meta"
+          data-testid={`universal-search-partial-${section.source}`}
+          style={{ padding: "0 var(--sp-4) var(--sp-2)", textWrap: "pretty" }}
+        >
+          {section.partial}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What the heading says beside a source's name.
+ *
+ * "not searched" rather than a number for a source that could not be asked, because zero
+ * is a measurement and there was no measurement. A count that has hit the per-source
+ * limit says so: twenty matches out of twenty asked for is not twenty matches in the
+ * store, and a bare number there would be the same overstatement `partial` exists to
+ * prevent one layer down.
+ */
+function countLabel(section: DrawnSection): string {
+  if (section.unavailable !== null) return "not searched";
+  const counted = `${section.matches} match${section.matches === 1 ? "" : "es"}`;
+  return section.atLimit ? `${counted} · the most asked for` : counted;
+}
+
+/**
+ * Where a line was found, in the two names the workspace already gives that pane.
+ *
+ * The tab first, because that is what the strip says and what activating the row will
+ * switch to; the pane's own title second, which is the only thing telling two halves of a
+ * split apart. Both are read the way the rest of the interface reads them — `oscTitle`
+ * before the name Tervin gave it — so a row here and the tab strip cannot disagree about
+ * what a pane is called.
+ */
+function whereIs(paneId: string, s: ReturnType<typeof useWorkspace.getState>): string {
+  const tab = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+  const pane = s.panes[paneId];
+  // A pane with a terminal but no record is a pane closing while the box is open. Named
+  // as gone rather than left blank, which would read as a row belonging nowhere.
+  if (!tab || !pane) return "a pane that has closed";
+  return `${tabDisplayTitle(tab, s.panes)} · ${pane.oscTitle ?? pane.title}`;
+}
+
+/**
+ * What a count from the panes does not rule out.
+ *
+ * Three bounds and they are three different absences, so all three are said. Drawn
+ * whether or not anything matched, which is what `partial` is for one layer down: a
+ * capped scan that found two has the same gap behind it as one that found none.
+ *
+ * The line bound is read from the constant that enforces it, so the sentence cannot come
+ * to name a number the scan does not use.
+ */
+/**
+ * Which filter stood the panes down, in the host's own register.
+ *
+ * The same sentence shape `search_everything` writes for its four sources, and written
+ * here for the same reason: this source is scanned in the renderer, so nothing on the
+ * host side knows it exists to speak for it. Every filter is named because a line of
+ * scrollback answers none of them — a pane holds text, and text has no branch, no exit
+ * status, no tag and no agent.
+ */
+function scrollbackCannotAnswer(f: FilterState): string {
+  const set: string[] = [];
+  if (f.thisProject) set.push("project");
+  if (f.branch !== null) set.push("branch");
+  if (f.host !== null) set.push("host");
+  if (f.agent !== null) set.push("agent");
+  if (f.within !== "any") set.push("date");
+  if (f.failed) set.push("status");
+  if (f.tag !== null) set.push("tag");
+  if (f.errors) set.push("errors");
+  const last = set.pop();
+  const named = set.length > 0 ? `${set.join(", ")} and ${last}` : last;
+  return (
+    `Not searched, because a pane holds text and nothing about where it came from — ` +
+    `no branch, no machine, no exit status, no agent. ${named} ` +
+    `${set.length > 0 ? "are" : "is"} set. Clear it to search the open panes again.`
+  );
+}
+
+function scrollbackBound(panes: number, findChord: string | null): string {
+  const find = findChord
+    ? `${findChord} searches the pane in front of you and all of it.`
+    : "Find in terminal searches the pane in front of you and all of it.";
+  return (
+    `${panes} pane${panes === 1 ? "" : "s"} searched: the most recent ` +
+    `${SCROLLBACK_SEARCH_LINES.toLocaleString()} lines of each, and at most ` +
+    `${SCROLLBACK_ROWS_PER_PANE} matching lines listed per pane, so one busy pane cannot ` +
+    `crowd out a quiet one. A tab you have not opened has no terminal to search. ${find}`
+  );
+}
+
+/**
+ * One hit as a row: what it says, and what activating it does.
+ *
+ * Every branch either fills the focused pane or opens the surface the thing lives on.
+ * Nothing here submits anything — see the header.
+ */
+function rowFor(
+  hit: api.SearchHit,
+  fill: (command: string) => void,
+  s: ReturnType<typeof useWorkspace.getState>,
+): Omit<Row, "index"> {
+  switch (hit.kind) {
+    case "block": {
+      const block = hit.block;
+      return {
+        key: `block.${block.id}`,
+        label: block.command,
+        mono: true,
+        // The project it ran in, falling back to the machine: a Block found by searching
+        // everything is very often from somewhere other than where you are standing.
+        hint: [block.status, block.project ?? block.host].filter(Boolean).join(" · "),
+        activate: () => fill(block.command),
+      };
+    }
+    case "prompt": {
+      const prompt = hit.prompt;
+      return {
+        key: `prompt.${prompt.event_id}`,
+        label: prompt.text,
+        mono: false,
+        // Who said it first, because that is what tells a question from an answer at a
+        // glance, then the runtime it was said to.
+        hint: [
+          prompt.kind === "user.prompted" ? "you" : "agent",
+          prompt.runtime_id,
+        ].join(" · "),
+        activate: () => {
+          if (!prompt.thread_id) {
+            // Recorded outside a Thread, which the schema allows. There is nothing to
+            // open, and saying so beats a row that did nothing when it was pressed.
+            s.pushNotice("This was recorded without a Thread, so there is none to open.");
+            return;
+          }
+          // Loaded from the event store: the Thread may have ended long ago and only
+          // exist on disk. The same route the prompt history's own Open Thread takes.
+          void s
+            .openStoredThread(prompt.thread_id)
+            .then(() => s.setSurface("agents"))
+            .catch((error) => s.pushNotice(describeError(error)));
+        },
+      };
+    }
+    case "file": {
+      const file = hit.file;
+      return {
+        key: `file.${file.path}`,
+        label: file.path,
+        mono: true,
+        // The palette's own wording for the same two acts, so a path found in either
+        // list promises the same thing.
+        hint: file.is_dir ? "cd" : "open",
+        activate: () =>
+          fill(file.is_dir ? `cd ${quoteForShell(file.path)}` : quoteForShell(file.path)),
+      };
+    }
+    case "commit": {
+      const commit = hit.commit;
+      return {
+        key: `commit.${commit.sha}`,
+        label: commit.subject,
+        mono: false,
+        hint: commitHint(commit),
+        // The short sha is hex, so there is nothing here to quote.
+        activate: () => fill(`git show ${commit.short_sha}`),
+      };
+    }
+  }
+}

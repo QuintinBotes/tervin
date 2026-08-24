@@ -21,6 +21,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
+import { Shortcut } from "./Shortcut";
 import { writeToPane } from "./TerminalPane";
 
 /** "3d", "2h", "now" — enough to judge whether a command is still current. */
@@ -78,34 +79,21 @@ export function CommandHistory() {
 
   return (
     <div
+      className="overlay-scrim"
       role="dialog"
       aria-modal="true"
       aria-label="Command history"
       onClick={close}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb, var(--tervin-bg) 70%, transparent)",
-        display: "grid",
-        placeItems: "start center",
-        paddingTop: "12vh",
-        zIndex: 160,
-      }}
+      style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="col"
-        style={{
-          width: "min(760px, 94vw)",
-          maxHeight: "72vh",
-          background: "var(--tervin-panel)",
-          border: "1px solid var(--tervin-line)",
-          borderRadius: "var(--radius-lg)",
-          overflow: "hidden",
-        }}
+        className="overlay-surface col"
+        style={{ width: "min(760px, 94vw)", maxHeight: "72vh" }}
       >
         <input
           ref={inputRef}
+          data-testid="command-history-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -140,14 +128,26 @@ export function CommandHistory() {
         <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
           {hits.length === 0 ? (
             <div className="empty">
-              {query
-                ? `No command you have run matches “${query}”.`
-                : "Commands appear here as you run them, across every pane and project."}
+              {query ? (
+                `No command you have run matches “${query}”.`
+              ) : (
+                // The offer is the way back to the pane rather than a way to open one.
+                // ⌘T resolves from here — `Keymap.resolve` falls back to the `global`
+                // bindings inside an overlay — but it would put a shell *behind* this
+                // picker, which is a chord that appears to do nothing. This list fills
+                // up by running commands, and the pane is where that happens.
+                <>
+                  Commands appear here as you run them, across every pane and project.{" "}
+                  <Shortcut action="overlay.close" otherwise="Close below" /> returns to
+                  the pane.
+                </>
+              )}
             </div>
           ) : (
             hits.map((hit, i) => (
               <div
                 key={hit.command}
+                data-testid="command-history-result"
                 className="block-row"
                 role="button"
                 tabIndex={-1}
@@ -213,7 +213,7 @@ export function CommandHistory() {
               {project} only
             </button>
           )}
-          <button className="btn btn-xs" onClick={close}>
+          <button className="btn btn-xs" data-testid="command-history-close" onClick={close}>
             Close
           </button>
         </div>

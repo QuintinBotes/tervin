@@ -1,0 +1,18 @@
+// The tab example from zellij's own documentation, verbatim:
+// https://zellij.dev/documentation/creating-a-layout.html, retrieved 2026-08-20
+// against zellij 0.44.3. These three lines are the only thing added to it.
+
+layout {
+    tab // a tab with a single pane
+    tab {
+        // a tab with three horizontal panes
+        pane
+        pane
+        pane
+    }
+    tab name="my third tab" split_direction="vertical" {
+        // a tab with a name and two vertical panes
+        pane
+        pane
+    }
+}

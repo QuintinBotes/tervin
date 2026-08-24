@@ -3,7 +3,11 @@
 **/*.rs.bk
 
 # Node
+# Both forms: the trailing slash alone matches a *directory*, and a symlink named
+# node_modules is not one. A worktree linked to the main checkout got committed that
+# way, and the merge back replaced the real directory with a link to itself.
 node_modules/
+node_modules
 .pnpm-store/
 
 # Build output
@@ -15,6 +19,12 @@ node_modules/
 
 # Local scratch
 *.log
+# ...except the two committed under `scripts/fixtures/`, which are not scratch: they are
+# real `cargo test` output that `test-counts.test.ts` runs the counter against, and the
+# rule above silently kept them out of every fresh checkout. A fixture named for the tool
+# that produced it is worth more than one renamed to dodge a glob, so the exception is
+# here rather than a `.txt` extension that would make the log look like prose.
+!scripts/fixtures/*.log
 .DS_Store
 .probe/
 

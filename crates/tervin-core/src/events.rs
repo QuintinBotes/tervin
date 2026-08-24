@@ -200,14 +200,32 @@ pub enum DecisionAuthority {
 
 /// Token and cost accounting, all fields optional because most runtimes report
 /// only some of it and Tervin must not invent the rest.
+///
+/// **The four token fields are disjoint, and that is a contract on adapters rather
+/// than an observation about providers.** Every reader adds them up to get "tokens
+/// this turn processed" — the status rail does, and so does `context_used` below — so
+/// a bucket that overlaps another is counted twice and the interface reports a spend
+/// larger than the one the provider stated.
+///
+/// The two vocabularies in use disagree about this, which is why it has to be written
+/// down. Anthropic reports `input_tokens`, `cache_read_input_tokens` and
+/// `cache_creation_input_tokens` as three separate counts because it bills them at
+/// three different rates; those map straight across. OpenAI reports
+/// `cached_input_tokens` as a *subset* of `input_tokens`, so an adapter for it has to
+/// take the cached prefix out of the input count before filling these in — see
+/// `codex::normalize`, which does.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CostSnapshot {
+    /// Input tokens the model actually read, **excluding** anything counted below as
+    /// a cache read or a cache write.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_tokens: Option<u64>,
+    /// Tokens served from a prompt cache rather than read as fresh input.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_read_tokens: Option<u64>,
+    /// Tokens written into a prompt cache for a later turn to read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_write_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -261,6 +279,24 @@ pub enum EventPayload {
         /// Set when the message came from a subagent rather than the root task.
         #[serde(skip_serializing_if = "Option::is_none")]
         parent_tool_use_id: Option<String>,
+    },
+
+    /// How much reasoning a runtime has produced, as a running count.
+    ///
+    /// A meter and never a trace. Claude Code's `thinking_tokens` carries an
+    /// estimate and its delta and no text at all — 381 of them in the session this
+    /// was written from, every one with the same six keys — so the honest thing to
+    /// model is the measure. `agent.message { is_reasoning: true }` stays the only
+    /// member of this vocabulary that is reasoning a reader can read, and anything
+    /// wanting the words must go there rather than here.
+    #[serde(rename = "reasoning.progress")]
+    ReasoningProgress {
+        /// The runtime's own running total, which it restates rather than accumulates.
+        /// Named `estimated` because the runtime names it that: it is a count of
+        /// tokens it has not shown, arrived at without a tokeniser at this end.
+        estimated_tokens: u64,
+        /// How much of that total arrived with this report.
+        delta: u64,
     },
 
     #[serde(rename = "plan.proposed")]
@@ -511,6 +547,7 @@ impl EventPayload {
             Self::UserPrompted { .. } => "user.prompted",
             Self::ContextAttached { .. } => "context.attached",
             Self::AgentMessage { .. } => "agent.message",
+            Self::ReasoningProgress { .. } => "reasoning.progress",
             Self::PlanProposed { .. } => "plan.proposed",
             Self::PlanApproved { .. } => "plan.approved",
             Self::ToolRequested { .. } => "tool.requested",
@@ -541,8 +578,33 @@ impl EventPayload {
         }
     }
 
+    /// The Thread state this payload announces, or `None` if it announces none.
+    ///
+    /// Three payloads say a Thread changed state and only one of them is named for it.
+    /// A consumer that matches on `ThreadState` alone therefore never learns that a
+    /// Thread finished: `ThreadCompleted` and `ThreadFailed` carry the result, and the
+    /// adapters push those rather than a second state event. The host bridge did exactly
+    /// that, so a Thread that had finished cleanly went on reading as working — an
+    /// interface claiming a state it had been told was over.
+    ///
+    /// One derivation rather than one per reader, for the reason the surface list is one
+    /// list: two that can disagree eventually do. `lastThreadState` in the UI is the
+    /// other reader, and `the_two_readings_of_a_finished_thread_agree` holds them level.
+    pub fn announces_state(&self) -> Option<ThreadState> {
+        match self {
+            Self::ThreadState { state } => Some(*state),
+            Self::ThreadCompleted { .. } => Some(ThreadState::Completed),
+            Self::ThreadFailed { .. } => Some(ThreadState::Failed),
+            _ => None,
+        }
+    }
+
     /// Whether this event should pull a user's attention. Used to keep the Deck
     /// and notifications quiet: state churn and reasoning are not notable.
+    ///
+    /// `reasoning.progress` is absent from the list on purpose and not by omission.
+    /// It is a heartbeat — hundreds a turn in an ordinary session — and a heartbeat
+    /// that raises the Deck or a notification is an alarm with nothing behind it.
     pub fn is_notable(&self) -> bool {
         matches!(
             self,
@@ -556,5 +618,105 @@ impl EventPayload {
                     ..
                 }
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_finished_thread_announces_that_it_finished() {
+        // The defect: a reader matching only on the variant named for state learns
+        // every working state and never the terminal one, because the payload that
+        // says a Thread finished is the one carrying its result.
+        let completed = EventPayload::ThreadCompleted {
+            result: None,
+            duration_ms: Some(1),
+            cost: None,
+        };
+        assert_eq!(completed.announces_state(), Some(ThreadState::Completed));
+        assert!(
+            completed.announces_state().is_some_and(|s| s.is_terminal()),
+            "a completed Thread must not go on reading as working"
+        );
+    }
+
+    #[test]
+    fn a_failed_thread_announces_that_it_failed() {
+        let failed = EventPayload::ThreadFailed {
+            reason: "no".to_string(),
+            recoverable: Some(false),
+        };
+        assert_eq!(failed.announces_state(), Some(ThreadState::Failed));
+    }
+
+    #[test]
+    fn an_event_about_something_other_than_state_announces_none() {
+        // The guard in the other direction: widening this to anything that merely
+        // accompanies a state change would make the Deck follow tool traffic.
+        let message = EventPayload::AgentMessage {
+            text: "hello".to_string(),
+            is_reasoning: false,
+            parent_tool_use_id: None,
+        };
+        assert_eq!(message.announces_state(), None);
+    }
+
+    #[test]
+    fn the_reasoning_meter_travels_under_its_own_name_and_carries_no_text() {
+        // Asserted on the wire format, because that is what the store writes and what
+        // the interface reads back. Two claims in one: the name is `reasoning.progress`
+        // and survives a round trip, and the payload has exactly two numbers on it. A
+        // `text` field appearing here would be the mistake this variant exists to
+        // prevent — the runtime that feeds it sends no reasoning text at all, so any
+        // words on this event would have been invented somewhere between.
+        let payload = EventPayload::ReasoningProgress {
+            estimated_tokens: 392,
+            delta: 42,
+        };
+        assert_eq!(payload.kind(), "reasoning.progress");
+
+        let json = serde_json::to_value(&payload).expect("the meter should serialise");
+        let object = json.as_object().expect("a payload is an object");
+        assert_eq!(
+            object.get("type").and_then(|t| t.as_str()),
+            Some("reasoning.progress"),
+            "the tag the UI switches on"
+        );
+        let mut fields: Vec<&str> = object.keys().map(String::as_str).collect();
+        fields.sort_unstable();
+        assert_eq!(fields, vec!["delta", "estimated_tokens", "type"]);
+
+        let back: EventPayload =
+            serde_json::from_value(json).expect("the meter should deserialise");
+        match back {
+            EventPayload::ReasoningProgress {
+                estimated_tokens,
+                delta,
+            } => {
+                assert_eq!(estimated_tokens, 392);
+                assert_eq!(delta, 42);
+            }
+            other => panic!("got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_reasoning_heartbeat_never_pulls_attention() {
+        // 381 of these arrived in one recorded session. Notable would mean 381 Deck
+        // entries and 381 notifications for a turn that had not finished a thing, so
+        // the absence from `is_notable` is load-bearing rather than an oversight.
+        assert!(!EventPayload::ReasoningProgress {
+            estimated_tokens: 2950,
+            delta: 100,
+        }
+        .is_notable());
+        // The neighbour that is notable, so the assertion above is not vacuous.
+        assert!(EventPayload::PlanProposed {
+            steps: Vec::new(),
+            raw_text: None,
+        }
+        .is_notable());
     }
 }

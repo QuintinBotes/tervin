@@ -1,0 +1,102 @@
+name: Tag on version change
+
+# Cuts the tag that `release.yml` reacts to, and only when the version has actually
+# moved. It is deliberately not "tag every green build on main".
+#
+# One tag produces a GitHub release, an npm publish and a Homebrew tap update. An npm
+# publish is effectively permanent — a version number, once taken, is never reusable even
+# after `npm unpublish` — so the cost of tagging too often is not noise, it is a burned
+# version number and a release nobody meant to ship. The version changing is the one
+# signal that somebody decided to release; a build passing is not.
+#
+# "The version changed" is read as "no tag names this version yet". That is the same
+# question stated in the form git can answer without a diff, and it is idempotent: a
+# re-run, a revert-and-reapply, or a second push that leaves the version alone all find
+# the tag present and do nothing.
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    # Three conditions, and each one is load-bearing.
+    #
+    # `conclusion == 'success'`: `workflow_run` fires on failure and cancellation too, and
+    # a tag pushed from a red main publishes a broken release to a registry that will not
+    # take the version number back.
+    #
+    # `event == 'push'`: CI also runs on `pull_request`. A pull request from a fork would
+    # otherwise reach this job, which holds `contents: write`.
+    #
+    # `head_repository == repository`: belt and braces on the same point. A run whose head
+    # is a fork never tags this repository.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit CI actually tested, not whatever main points at now. `workflow_run`
+          # arrives after the fact and main may have moved on, so tagging the branch tip
+          # would put a release on a commit no green run ever covered.
+          ref: ${{ github.event.workflow_run.head_sha }}
+          # Tags are the whole question this job asks, and a shallow clone has none.
+          fetch-depth: 0
+
+      - name: Tag when the version is one no tag names yet
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+
+          CARGO_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if [ -z "$CARGO_VERSION" ]; then
+            echo "::error::no version found in Cargo.toml"
+            exit 1
+          fi
+
+          # The same agreement release.yml requires, checked here instead of three hours
+          # and one publish later. The .dmg is named from tauri.conf.json and the release
+          # is numbered from Cargo.toml, so a bump to one and not the other ships an
+          # artefact whose filename contradicts the release it sits in.
+          TAURI_VERSION="$(node -p 'require("./crates/tervin-app/tauri.conf.json").version')"
+          NPM_VERSION="$(node -p 'require("./package.json").version')"
+          if [ "$TAURI_VERSION" != "$CARGO_VERSION" ] || [ "$NPM_VERSION" != "$CARGO_VERSION" ]; then
+            echo "::error::versions disagree — Cargo.toml ${CARGO_VERSION}, tauri.conf.json ${TAURI_VERSION}, package.json ${NPM_VERSION}. Nothing is tagged until they are one number."
+            exit 1
+          fi
+
+          TAG="v${CARGO_VERSION}"
+
+          # `git tag -l` on a full clone answers from what was fetched. Asked of the
+          # remote as well, because the authority on "does this release exist" is the
+          # remote, and a local answer would let two runs race into the same tag.
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null \
+            || [ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
+            echo "${TAG} already exists — the version has not moved, so there is nothing to release."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Annotated, so the tag carries who made it and why. `release.yml` reads the
+          # version from Cargo.toml and checks it against this name, so a tag that
+          # disagreed with the tree would stop there rather than ship.
+          git tag -a "${TAG}" "${HEAD_SHA}" \
+            -m "${TAG}
+
+          Tagged automatically because the workspace version changed and CI was green on
+          ${HEAD_SHA}. Cutting this tag is what starts release.yml."
+
+          git push origin "refs/tags/${TAG}"
+          echo "Pushed ${TAG} at ${HEAD_SHA}. release.yml takes it from here."

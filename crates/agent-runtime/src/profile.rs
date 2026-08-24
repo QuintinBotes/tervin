@@ -42,6 +42,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use tervin_core::binaries::run_briefly;
 
 /// Variables that select which account or configuration an agent uses.
 ///
@@ -98,10 +99,25 @@ pub struct AgentProfile {
     pub runtime_id: String,
     /// Executable to run. Resolved on `PATH` when not absolute.
     pub binary: String,
+    /// The address this profile talks to, for a profile that runs no binary at all.
+    ///
+    /// Set only by [`Self::for_endpoint`]. A model endpoint is reached over HTTP, so
+    /// `binary` is empty for one of these and there is nothing else on the profile
+    /// that says which server it is — the id is a slug and the name is whatever the
+    /// user typed. It is a label and not the address the adapter uses: the
+    /// `[[endpoint]]` block holds that, and [`crate::registry::RuntimeRegistry`]
+    /// builds the adapter from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
     /// Arguments placed before Tervin's own.
     #[serde(default)]
     pub args: Vec<String>,
     /// Environment applied after scrubbing. `~` is expanded in values.
+    ///
+    /// Written to `agents.toml` with its values, and the one place a credential-shaped
+    /// value can be at rest in that file. See [`ProfileConfig::save_to`] for why it is
+    /// kept rather than filtered, and [`Self::secrets_from_env`] for the field that
+    /// keeps a value out of the file entirely.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     /// Names of variables whose *values* Tervin refuses to hold.
@@ -136,8 +152,56 @@ impl AgentProfile {
             name: "Claude Code".to_string(),
             runtime_id: "claude-code".to_string(),
             binary: "claude".to_string(),
+            endpoint: None,
             args: Vec::new(),
             env: BTreeMap::new(),
+            secrets_from_env: Vec::new(),
+            model: None,
+            permission_mode: None,
+            badge: None,
+            sensitive: false,
+        }
+    }
+
+    /// The profile that makes a saved endpoint selectable.
+    ///
+    /// Persisting an endpoint is not the same as being able to use it. A Thread is
+    /// started from a profile and from nothing else — `thread_start` resolves its
+    /// adapter with `profile.runtime_id` — so an endpoint with a `[[endpoint]]` block
+    /// and no profile is registered, discovered, listed in the survey, and impossible
+    /// to pick. Both records are built from one [`SavedEndpoint`] here rather than at
+    /// the call site, so the address in the picker and the address the adapter talks
+    /// to cannot come apart.
+    ///
+    /// `binary` stays empty because this profile launches no process.
+    /// `thread_start` filters an empty binary out of the [`crate::LaunchConfig`] it
+    /// builds, and [`crate::local::LocalModelRuntime`] reads none of it: it is an
+    /// HTTP client.
+    ///
+    /// Nothing here upgrades an endpoint into an agent. What the picker draws beside
+    /// it is the runtime's tier, and [`crate::local::LocalModelRuntime`] declares
+    /// [`tervin_core::Tier::Conversational`] — it answers, and it cannot act. That is a
+    /// claim about another crate's interface, so it is named rather than assumed:
+    /// `tervin_app::commands::AgentsOverview` carries the tier per runtime id, and
+    /// `ui/src/app.profilepicker.dom.test.tsx` is what fails if the row stops drawing
+    /// it. It did not draw it when this comment was first written, and a row for
+    /// something that cannot act looked exactly like a row for something that can.
+    pub fn for_endpoint(endpoint: &SavedEndpoint) -> Self {
+        Self {
+            // The registry registers the adapter under the endpoint's id, so this is
+            // also the `runtime_id` that has to resolve for a Thread to start.
+            id: endpoint.id.clone(),
+            name: endpoint.name.clone(),
+            runtime_id: endpoint.id.clone(),
+            binary: String::new(),
+            endpoint: Some(endpoint.base_url.clone()),
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            // Deliberately not `api_key_env`. A secret named on the profile makes
+            // `missing_secrets` refuse to start a Thread when the variable is unset,
+            // and an endpoint that wants no key is the ordinary case — a local server
+            // usually has none. The registry resolves the name when it builds the
+            // adapter; see [`crate::registry::RuntimeRegistry::apply_saved_endpoints`].
             secrets_from_env: Vec::new(),
             model: None,
             permission_mode: None,
@@ -258,6 +322,12 @@ impl AgentProfile {
         if let Some(first) = self.secrets_from_env.first() {
             return format!("{first} from your environment");
         }
+        // An endpoint profile has no executable, and the line below would describe it
+        // by the one thing it does not have: "binary: ". The address is what tells two
+        // endpoints apart, and it is the thing a reader can check.
+        if let Some(url) = &self.endpoint {
+            return format!("endpoint: {url}");
+        }
         if self.binary != "claude" {
             return format!("binary: {}", self.binary);
         }
@@ -265,14 +335,57 @@ impl AgentProfile {
     }
 }
 
+/// A model endpoint the user added by hand.
+///
+/// Endpoints live in `agents.toml` beside profiles rather than in a file of their own
+/// because they answer the same question a profile does — *which* thing an agent
+/// picker offers — and one document means one thing to read, write and watch.
+///
+/// This is deliberately not the shape [`crate::local::LocalEndpoint`] has. That type
+/// carries an `install_hint`, which only makes sense for an endpoint Tervin ships a
+/// suggestion for, and it carries no key at all because the runtime holds the key in
+/// memory. What is persisted is the address and, at most, the *name* of the variable
+/// the key comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedEndpoint {
+    /// Runtime id, which is what the registry registers the adapter under. An id that
+    /// matches one Tervin ships replaces it, so an endpoint moved to another port is
+    /// corrected rather than duplicated.
+    pub id: String,
+    /// What the picker shows.
+    pub name: String,
+    /// Base URL, with or without the `/v1` suffix. [`crate::local::normalise_base_url`]
+    /// accepts it written the way a person types it.
+    pub base_url: String,
+    /// Name of the variable holding the key — never the key.
+    ///
+    /// The same rule as [`AgentProfile::secrets_from_env`] and for the same reason:
+    /// writing a bearer token into `agents.toml` would be a secret at rest in a
+    /// plain file, and the decision on record is that Tervin stores the name and
+    /// reads the value from its own environment when the adapter is built. An
+    /// endpoint whose variable is unset still loads and still works against a server
+    /// that wants no key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key_env: Option<String>,
+}
+
 /// The on-disk profile set.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+///
+/// `PartialEq` so a reload can ask whether the file now says something *different*
+/// rather than merely that it was written. Tervin writes this file itself from
+/// Settings, and a watcher that acted on every write would answer the user's own save
+/// with a reload of the value they just saved.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProfileConfig {
     /// Profile id used when none is chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_profile: Option<String>,
     #[serde(default, rename = "profile")]
     pub profiles: Vec<AgentProfile>,
+    /// Model endpoints the user added. `serde(default)` so every `agents.toml`
+    /// written before this existed still parses as one with no endpoints.
+    #[serde(default, rename = "endpoint")]
+    pub endpoints: Vec<SavedEndpoint>,
 }
 
 impl ProfileConfig {
@@ -286,23 +399,70 @@ impl ProfileConfig {
     ///
     /// A malformed file is reported rather than silently replaced, so a typo
     /// never quietly discards a user's configuration.
+    ///
+    /// This answers the *startup* question — "what should Tervin begin with" — where a
+    /// bootstrap is the only answer available. It is the wrong answer once something is
+    /// already running, which is why [`Self::read`] exists beside it.
     pub fn load() -> (Self, Option<String>) {
         let path = Self::path();
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            return (Self::bootstrap(), None);
-        };
-        match toml::from_str::<Self>(&text) {
-            Ok(mut config) => {
-                if config.profiles.is_empty() {
-                    config.profiles.push(AgentProfile::default_claude());
-                }
-                (config, None)
-            }
-            Err(e) => (
-                Self::bootstrap(),
-                Some(format!("{} could not be parsed: {e}", path.display())),
-            ),
+        match Self::read(&path) {
+            Ok(config) => (config, None),
+            // No file yet is not a fault: the first run writes one.
+            Err(_) if !path.exists() => (Self::bootstrap(), None),
+            Err(e) => (Self::bootstrap(), Some(e)),
         }
+    }
+
+    /// Read and parse one profile file, with no fallback of any kind.
+    ///
+    /// [`Self::load`] turns a malformed file into a bootstrap because at startup there
+    /// is nothing else to run with. A *reload* has something else — the profiles that
+    /// were working a second ago — and substituting a bootstrap there would discard a
+    /// user's whole configuration the moment they saved a half-typed line. So this
+    /// hands back the parser's own error, with the file named, and leaves the choice of
+    /// what to keep to the caller.
+    ///
+    /// An empty `[[profile]]` list still yields the default profile, exactly as `load`
+    /// does. Startup and reload must not disagree about what an empty file means, or
+    /// the picker would hold one agent until the file was next touched and none after.
+    pub fn read(path: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("{} could not be read: {e}", path.display()))?;
+        let mut config = toml::from_str::<Self>(&text)
+            .map_err(|e| format!("{} could not be parsed: {e}", path.display()))?;
+        if config.profiles.is_empty() {
+            config.profiles.push(AgentProfile::default_claude());
+        }
+        config.give_every_endpoint_a_profile();
+        Ok(config)
+    }
+
+    /// Give any saved endpoint that has no profile the one that makes it selectable.
+    ///
+    /// [`Self::adding_endpoint`] writes both records, so an endpoint added under
+    /// Settings arrives with its profile already beside it. A `[[endpoint]]` block
+    /// somebody typed into `agents.toml` does not — and hand-editing that file is a
+    /// supported route, watched and reloaded while Tervin runs. Without this the
+    /// endpoint is registered, discovered, listed under Discovered runtimes, and
+    /// impossible to start: a Thread comes from a profile and from nothing else, and
+    /// `thread_start` resolves its adapter with `profile.runtime_id`, so there is
+    /// nothing for it to resolve. That is the exact failure [`AgentProfile::for_endpoint`]
+    /// exists to make impossible, reachable through the one door it was not applied to.
+    ///
+    /// Done on the way in rather than at the call sites, so both doors — startup and the
+    /// watcher's reload — are the same door.
+    ///
+    /// Matched on `runtime_id` and not on `id`, because `runtime_id` is what has to
+    /// resolve. A profile the user wrote themselves, under whatever id they liked, is
+    /// already what this is for and is left alone.
+    fn give_every_endpoint_a_profile(&mut self) {
+        let missing: Vec<AgentProfile> = self
+            .endpoints
+            .iter()
+            .filter(|e| !self.profiles.iter().any(|p| p.runtime_id == e.id))
+            .map(AgentProfile::for_endpoint)
+            .collect();
+        self.profiles.extend(missing);
     }
 
     /// A starting configuration, including any profiles discoverable from an
@@ -317,7 +477,55 @@ impl ProfileConfig {
         Self {
             default_profile: Some("claude".to_string()),
             profiles,
+            // Nothing to import: an endpoint is added by hand, and there is no
+            // existing setup on the machine to read one out of.
+            endpoints: Vec::new(),
         }
+    }
+
+    /// This configuration with a new profile set, and everything else kept.
+    ///
+    /// Settings edits profiles and sends back only profiles, so the obvious way to
+    /// apply that — construct a `ProfileConfig` from the two fields that arrived —
+    /// silently drops every field the panel does not know about. That is not a
+    /// hypothetical: `agents.toml` now also holds `[[endpoint]]`, and building the
+    /// config literally would have deleted every saved endpoint the first time
+    /// somebody pressed Save on an unrelated profile. The knowledge of what else is
+    /// in the file belongs to the type that owns the file, so a field added later is
+    /// carried forward by construction rather than by a caller remembering to.
+    pub fn replacing_profiles(
+        &self,
+        profiles: Vec<AgentProfile>,
+        default_profile: Option<String>,
+    ) -> Self {
+        Self {
+            default_profile,
+            profiles,
+            ..self.clone()
+        }
+    }
+
+    /// This configuration with an endpoint added, and the profile that makes it
+    /// choosable added beside it.
+    ///
+    /// Two records for one endpoint, written together here rather than by the caller.
+    /// The `[[endpoint]]` block is what the registry rebuilds an adapter from after a
+    /// restart; the `[[profile]]` is what the composer's agent picker lists, and
+    /// `thread_start` accepts nothing else. Writing one without the other is the
+    /// defect this exists to make impossible — an endpoint that is saved, registered,
+    /// discovered, and cannot be started.
+    ///
+    /// Both are replaced rather than appended. The id is derived from the name the
+    /// user typed, so adding the same name again with a different address is that
+    /// server having moved, not a second one.
+    pub fn adding_endpoint(&self, endpoint: SavedEndpoint) -> Self {
+        let profile = AgentProfile::for_endpoint(&endpoint);
+        let mut next = self.clone();
+        next.endpoints.retain(|e| e.id != endpoint.id);
+        next.profiles.retain(|p| p.id != profile.id);
+        next.endpoints.push(endpoint);
+        next.profiles.push(profile);
+        next
     }
 
     pub fn save(&self) -> std::io::Result<PathBuf> {
@@ -344,11 +552,34 @@ impl ProfileConfig {
                       # `secrets_from_env` names variables read from the environment Tervin was\n\
                       # launched in. Tervin never writes their values here.\n\
                       #\n\
+                      # A value you write into a profile's `env` is kept: it is written back\n\
+                      # exactly as you left it, credential-shaped or not, because dropping it\n\
+                      # would delete configuration you typed. Use `secrets_from_env` for a\n\
+                      # value you would rather was not in a file. This file is owner-only.\n\
+                      #\n\
+                      # Each `[[endpoint]]` is a model endpoint you added. Its address is written\n\
+                      # here so it is still there after a restart, and the `[[profile]]` beside it\n\
+                      # is what puts it in the agent picker. `api_key_env` is the name of the\n\
+                      # variable its key is read from, at use time; the key itself is never\n\
+                      # written to this file.\n\
+                      #\n\
                       # Switch with the command palette, the composer's agent picker, or\n\
                       # `tervin agent --profile <id>`.\n\n";
         // Owner-only: this file says which account each agent runs as, and the user
         // may well add a value to `env` by hand that they would not want readable by
         // every other account on the machine.
+        //
+        // That mode is also what carries the one exception to no-secret-at-rest. Every
+        // path where *Tervin* turns something typed into something persisted drops the
+        // value and keeps the name: `parse_alias_line` for an adopted alias, and
+        // [`SavedEndpoint`], which has no field for a key at all. `AgentProfile::env`
+        // is the exception, because the value there is not Tervin's to remove — it was
+        // hand-written into this file, and `agents_save_profiles` rewrites the whole
+        // file on any save at all, so filtering here would delete a user's credential
+        // the first time they picked a different default profile. The decision is
+        // therefore: keep it, say so in the header above, and rely on the mode.
+        // `a_value_hand_written_into_a_profiles_env_is_kept_and_the_file_stays_owner_only`
+        // is what fails if either half of that stops being true.
         tervin_core::paths::write_private(path, format!("{header}{text}"))?;
         Ok(path.to_path_buf())
     }
@@ -389,12 +620,25 @@ pub struct ImportCandidate {
 ///    Protocol whose binary is on `PATH`, because a structured integration that
 ///    the user has to hand-configure is one most people will never find.
 pub fn import_candidates() -> Vec<ImportCandidate> {
+    import_candidates_in(dirs::home_dir().as_deref())
+}
+
+/// [`import_candidates`] with the home directory named rather than discovered.
+///
+/// Only the config-directory scan takes it, because that is the only source here that
+/// is a question about one directory: the other three ask the machine — its PATH, its
+/// login shell's aliases — and mean the same thing whichever home is being surveyed.
+///
+/// It is a parameter so a caller can survey a home that is not this process's without
+/// setting `$HOME`, which is a process-wide change that every other thread and every
+/// other test would see.
+pub fn import_candidates_in(home: Option<&Path>) -> Vec<ImportCandidate> {
     let mut out: Vec<ImportCandidate> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
 
     for candidate in candidates_from_aliases()
         .into_iter()
-        .chain(candidates_from_config_dirs())
+        .chain(candidates_from_config_dirs(home))
         .chain(candidates_from_acp_agents())
         .chain(candidates_from_codex())
     {
@@ -415,7 +659,7 @@ pub fn import_candidates() -> Vec<ImportCandidate> {
 /// profile that appeared on its own would not give them that.
 fn candidates_from_codex() -> Vec<ImportCandidate> {
     let binary = crate::codex::runtime::DEFAULT_BINARY;
-    let Some(path) = crate::which(binary) else {
+    let Some(path) = crate::path::which(binary) else {
         return Vec::new();
     };
     vec![ImportCandidate {
@@ -424,6 +668,7 @@ fn candidates_from_codex() -> Vec<ImportCandidate> {
             name: "Codex".to_string(),
             runtime_id: "codex".to_string(),
             binary: binary.to_string(),
+            endpoint: None,
             // `exec --json` belongs to the adapter, not the profile: a user who removed
             // it from here would get a session that produces no events at all.
             args: Vec::new(),
@@ -444,13 +689,14 @@ fn candidates_from_acp_agents() -> Vec<ImportCandidate> {
     crate::acp::known_acp_agents()
         .into_iter()
         .filter_map(|spec| {
-            let path = crate::which(&spec.binary)?;
+            let path = crate::path::which(&spec.binary)?;
             Some(ImportCandidate {
                 profile: AgentProfile {
                     id: spec.runtime_id.clone(),
                     name: spec.display_name.clone(),
                     runtime_id: spec.runtime_id,
                     binary: spec.binary,
+                    endpoint: None,
                     // The ACP flag belongs to the adapter, not the profile: putting
                     // it here would let a user remove it and get a silent hang.
                     args: Vec::new(),
@@ -469,50 +715,6 @@ fn candidates_from_acp_agents() -> Vec<ImportCandidate> {
 
 /// How long the user's shell gets to list its aliases before Tervin stops caring.
 const ALIAS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-
-/// Run a command, collect its standard output, and give up after `limit`.
-///
-/// `std::process::Command` offers no timeout, and the one thing worse than a
-/// discovery that finds nothing is a discovery that never returns. Returns `None`
-/// if the command could not start, ran out of time, or was killed — all of which
-/// mean the same thing to every caller here: no answer.
-fn run_briefly(command: &mut std::process::Command, limit: std::time::Duration) -> Option<Vec<u8>> {
-    let mut child = command
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .ok()?;
-
-    // Drain the pipe on another thread. A child that fills the pipe buffer blocks
-    // until someone reads it, so waiting for exit without draining would be waiting
-    // for a child that is itself waiting for us.
-    let mut pipe = child.stdout.take()?;
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = std::io::Read::read_to_end(&mut pipe, &mut buf);
-        let _ = tx.send(buf);
-    });
-
-    let deadline = std::time::Instant::now() + limit;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(25));
-            }
-            // Out of time, or a child that cannot be waited on at all. Kill it either
-            // way: whatever the rc files are still doing, nobody is waiting for it now.
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
-
-    rx.recv_timeout(limit).ok()
-}
 
 /// Ask the user's shell for its aliases and parse agent-launching ones.
 ///
@@ -624,6 +826,7 @@ fn parse_alias_line(line: &str) -> Option<(String, AgentProfile)> {
             name: pretty_name(name),
             runtime_id,
             binary,
+            endpoint: None,
             args,
             env,
             secrets_from_env,
@@ -636,11 +839,11 @@ fn parse_alias_line(line: &str) -> Option<(String, AgentProfile)> {
 }
 
 /// Offer a profile per `~/.claude-*` configuration directory.
-fn candidates_from_config_dirs() -> Vec<ImportCandidate> {
-    let Some(home) = dirs::home_dir() else {
+fn candidates_from_config_dirs(home: Option<&Path>) -> Vec<ImportCandidate> {
+    let Some(home) = home else {
         return Vec::new();
     };
-    let Ok(entries) = std::fs::read_dir(&home) else {
+    let Ok(entries) = std::fs::read_dir(home) else {
         return Vec::new();
     };
 
@@ -677,6 +880,7 @@ fn candidates_from_config_dirs() -> Vec<ImportCandidate> {
                 name: pretty_name(&id),
                 runtime_id: "claude-code".to_string(),
                 binary: "claude".to_string(),
+                endpoint: None,
                 args: Vec::new(),
                 env,
                 secrets_from_env: Vec::new(),
@@ -882,6 +1086,7 @@ mod tests {
         let config = ProfileConfig {
             default_profile: Some("claude-work".to_string()),
             profiles: vec![profile],
+            endpoints: Vec::new(),
         };
         let dir = scratch_dir();
         let path = config
@@ -1060,6 +1265,7 @@ mod tests {
         let config = ProfileConfig {
             default_profile: None,
             profiles: vec![AgentProfile::default_claude()],
+            endpoints: Vec::new(),
         };
         let profiles = config
             .save_to(&dir.join("agents.toml"))
@@ -1080,6 +1286,58 @@ mod tests {
                 mode
             );
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_value_hand_written_into_a_profiles_env_is_kept_and_the_file_stays_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        // The one exception to no-secret-at-rest, decided rather than asserted around.
+        // `agents_save_profiles` rewrites this whole file from the profile set Settings
+        // hands back, and Settings hands back the set it was shown — so a key the user
+        // typed into `[profile.env]` themselves passes through here on the next save of
+        // anything at all, including the default-profile radio. Filtering it would
+        // delete configuration nobody asked Tervin to touch, and would do it silently.
+        let mut profile = AgentProfile::default_claude();
+        profile.env.insert(
+            "ANTHROPIC_API_KEY".to_string(),
+            "sk-the-users-own".to_string(),
+        );
+
+        let dir = scratch_dir();
+        let path = ProfileConfig::default()
+            .replacing_profiles(vec![profile], Some("claude".to_string()))
+            .save_to(&dir.join("agents.toml"))
+            .expect("saving the profile set failed");
+        let text = std::fs::read_to_string(&path).expect("the file should be readable");
+
+        assert!(
+            text.contains("sk-the-users-own"),
+            "a value the user wrote into `env` must survive a save that was not about it:\n{text}"
+        );
+        // Read from the file rather than from the header constant, because the point is
+        // that the user is told at the place they would find the value: a rule with an
+        // exception nobody is told about is not one they can act on.
+        assert!(
+            text.contains("exactly as you left it"),
+            "the file must say that `env` values are written back verbatim:\n{text}"
+        );
+
+        // The mode is the whole of the mitigation, so it is asserted here as well as in
+        // `the_profile_file_is_owner_only` — that test is about the file, this one is
+        // about the value in it, and the argument for keeping the value needs both.
+        let mode = std::fs::metadata(&path)
+            .expect("the file should exist")
+            .permissions()
+            .mode();
+        assert_eq!(
+            mode & 0o077,
+            0,
+            "a file that keeps a hand-written credential must not be readable beyond \
+             its owner: {mode:o}"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1158,6 +1416,7 @@ mod tests {
         let mut config = ProfileConfig {
             default_profile: Some("claude-work".to_string()),
             profiles: vec![AgentProfile::default_claude()],
+            endpoints: Vec::new(),
         };
         let mut work = AgentProfile::default_claude();
         work.id = "claude-work".to_string();
@@ -1172,6 +1431,323 @@ mod tests {
         let parsed: ProfileConfig = toml::from_str(&text).unwrap();
         assert_eq!(parsed.profiles.len(), 2);
         assert_eq!(parsed.default_or_first().unwrap().id, "claude-work");
+    }
+
+    /// A profile set carrying one endpoint, for the tests that go through the file.
+    fn config_with_endpoint(endpoint: SavedEndpoint) -> ProfileConfig {
+        ProfileConfig {
+            default_profile: None,
+            profiles: vec![AgentProfile::default_claude()],
+            endpoints: vec![endpoint],
+        }
+    }
+
+    /// A real one-shot HTTP server answering `/v1/models`, and its port.
+    ///
+    /// Hand-written over a real socket rather than a stubbed client, because both
+    /// tests below make a claim about what the server received — and a stub would be
+    /// asserting against the code under test. Joining the handle yields the request
+    /// exactly as it arrived.
+    fn a_server_that_answers_once() -> (u16, std::thread::JoinHandle<String>) {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let port = listener.local_addr().expect("a bound address").port();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("one connection");
+            // Read to the blank line rather than to EOF: the probe sends a GET and
+            // then waits for a response, so waiting for it to close would deadlock.
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") {
+                match stream.read(&mut byte) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => request.push(byte[0]),
+                }
+            }
+            let body = r#"{"data":[{"id":"a-model"}]}"#;
+            let _ = stream.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+            String::from_utf8_lossy(&request).into_owned()
+        });
+        (port, handle)
+    }
+
+    #[tokio::test]
+    async fn an_endpoint_saved_to_disk_is_registered_when_the_registry_is_rebuilt() {
+        // The defect in one test. An endpoint added by hand went into a `Vec` in
+        // memory, and the next launch built a registry that had never heard of it —
+        // so this goes the long way round, through the file, rather than asserting on
+        // the value it just constructed.
+        let (port, served) = a_server_that_answers_once();
+        let base_url = format!("http://127.0.0.1:{port}/v1");
+        let config = config_with_endpoint(SavedEndpoint {
+            id: "my-endpoint".to_string(),
+            name: "My endpoint".to_string(),
+            base_url: base_url.clone(),
+            api_key_env: None,
+        });
+        let dir = scratch_dir();
+        let path = config
+            .save_to(&dir.join("agents.toml"))
+            .expect("saving the profile set failed");
+
+        let reloaded = ProfileConfig::read(&path).expect("the written file should parse");
+        let mut registry = crate::registry::RuntimeRegistry::new(None);
+        registry.apply_saved_endpoints(&reloaded.endpoints);
+
+        let found = registry
+            .get("my-endpoint")
+            .expect("an endpoint saved to disk must be in a registry built after a restart")
+            .discover()
+            .await;
+        let request = served.join().expect("the server thread should not panic");
+
+        assert_eq!(
+            found.path.as_deref(),
+            Some(base_url.as_str()),
+            "the address must survive the round trip intact, or the endpoint is listed \
+             and points somewhere else"
+        );
+        assert!(
+            !request.to_ascii_lowercase().contains("authorization"),
+            "an endpoint that names no variable must send no credential:\n{request}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_added_endpoint_is_selectable_as_a_profile() {
+        // Persisting an endpoint is not the same as being able to use it. The composer
+        // lists profiles and nothing else, and `thread_start` resolves its adapter from
+        // `profile.runtime_id` — so an endpoint saved without a profile is registered,
+        // discovered, listed in Settings, and cannot start a Thread. This takes the
+        // route a restart takes: through the file, into a registry built from nothing,
+        // and on into a live session started from the profile alone.
+        let (port, served) = a_server_that_answers_once();
+        let base_url = format!("http://127.0.0.1:{port}/v1");
+        let dir = scratch_dir();
+        let path = ProfileConfig {
+            default_profile: None,
+            profiles: vec![AgentProfile::default_claude()],
+            endpoints: Vec::new(),
+        }
+        .adding_endpoint(SavedEndpoint {
+            id: "my-endpoint-model".to_string(),
+            name: "My endpoint".to_string(),
+            base_url: base_url.clone(),
+            api_key_env: None,
+        })
+        .save_to(&dir.join("agents.toml"))
+        .expect("saving the profile set failed");
+
+        let reloaded = ProfileConfig::read(&path).expect("the written file should parse");
+        assert_eq!(
+            reloaded.profiles.len(),
+            2,
+            "the endpoint's profile is written beside the agents already configured, \
+             not instead of them"
+        );
+        let profile = reloaded
+            .get("my-endpoint-model")
+            .expect("an added endpoint must leave a profile behind, or nothing can pick it")
+            .clone();
+        assert_eq!(
+            profile.describe(),
+            format!("endpoint: {base_url}"),
+            "the picker's line for an endpoint has to say where it points: there is no \
+             binary for it to be described by, and `binary: ` describes it by what it \
+             does not have"
+        );
+
+        let mut registry = crate::registry::RuntimeRegistry::new(None);
+        registry.apply_saved_endpoints(&reloaded.endpoints);
+        let runtime = registry.get(&profile.runtime_id).expect(
+            "the profile's runtime_id must resolve in a registry built after a restart, \
+             or `thread_start` refuses it with `no_adapter`",
+        );
+
+        // Spelled the way `thread_start` spells it: an empty binary is no binary, and
+        // not an empty argv[0] handed to a spawn.
+        let mut config =
+            crate::LaunchConfig::new(tervin_core::ThreadId::new(), dir.display().to_string());
+        config.binary = Some(profile.binary.clone()).filter(|b| !b.trim().is_empty());
+        assert!(
+            config.binary.is_none(),
+            "an endpoint profile launches no process, so it must hand a spawn nothing"
+        );
+
+        let launched = runtime
+            .launch(config)
+            .await
+            .expect("a Thread must start against the endpoint the profile names");
+        let request = served.join().expect("the server thread should not panic");
+
+        assert!(
+            request.starts_with("GET /v1/models "),
+            "the session must have been started against the saved address, and this is \
+             the only evidence of that which comes from outside the code under test:\n{request}"
+        );
+        assert_eq!(
+            launched.session.capabilities().tier,
+            tervin_core::Tier::Conversational,
+            "a profile must not promote an endpoint into an agent: what the picker \
+             draws beside it is the tier, and this one cannot act"
+        );
+    }
+
+    #[test]
+    fn an_endpoints_key_is_named_in_the_file_and_never_written_into_it() {
+        // A sentinel rather than a plausible-looking key, so a hit anywhere in the
+        // file can only have come from this variable.
+        const VAR: &str = "TERVIN_TEST_ENDPOINT_KEY";
+        const SENTINEL: &str = "value-that-must-not-be-written-to-disk";
+        std::env::set_var(VAR, SENTINEL);
+
+        let config = config_with_endpoint(SavedEndpoint {
+            id: "keyed".to_string(),
+            name: "A remote endpoint".to_string(),
+            base_url: "https://models.example.invalid/v1".to_string(),
+            api_key_env: Some(VAR.to_string()),
+        });
+        let dir = scratch_dir();
+        let path = config
+            .save_to(&dir.join("agents.toml"))
+            .expect("saving the profile set failed");
+
+        let written = std::fs::read(&path).expect("the file should be readable");
+        let text = String::from_utf8_lossy(&written);
+        assert!(
+            !text.contains(SENTINEL),
+            "a key's value must never reach agents.toml:\n{text}"
+        );
+        assert!(
+            text.contains(VAR),
+            "the variable's name is the whole of what gets stored, and without it the \
+             endpoint cannot authenticate at all:\n{text}"
+        );
+        assert!(
+            text.contains("[[endpoint]]"),
+            "the header this file carries tells the reader to look for `[[endpoint]]`, \
+             so that is what has to be written:\n{text}"
+        );
+    }
+
+    #[test]
+    fn saving_profiles_from_settings_leaves_a_saved_endpoint_where_it_was() {
+        // Settings sends back profiles and a default, and nothing else — so a save
+        // that rebuilt the config from those two fields wrote a file with no
+        // `[[endpoint]]` in it and took the user's endpoints with it. The route here
+        // is the real one: replace the profiles, write the file, read it back.
+        let config = config_with_endpoint(SavedEndpoint {
+            id: "lm-studio-model".to_string(),
+            name: "LM Studio".to_string(),
+            base_url: "http://127.0.0.1:1234/v1".to_string(),
+            api_key_env: Some("LM_STUDIO_KEY".to_string()),
+        });
+
+        let mut edited = AgentProfile::default_claude();
+        edited.id = "claude-work".to_string();
+        edited.name = "Claude · Work".to_string();
+        let saved = config.replacing_profiles(vec![edited], Some("claude-work".to_string()));
+
+        let dir = scratch_dir();
+        let path = saved
+            .save_to(&dir.join("agents.toml"))
+            .expect("saving the profile set failed");
+        let reloaded = ProfileConfig::read(&path).expect("the written file should parse");
+
+        assert_eq!(
+            reloaded.endpoints.len(),
+            1,
+            "editing a profile must not remove an endpoint the panel never showed"
+        );
+        assert_eq!(
+            reloaded.endpoints[0].base_url, "http://127.0.0.1:1234/v1",
+            "the endpoint has to come back pointing where it did"
+        );
+        assert_eq!(
+            reloaded.endpoints[0].api_key_env.as_deref(),
+            Some("LM_STUDIO_KEY"),
+            "the variable name is the endpoint's only route to a key; losing it \
+             breaks authentication as thoroughly as losing the address"
+        );
+        assert!(
+            reloaded.profiles.iter().any(|p| p.id == "claude-work"),
+            "the profile the panel sent is the one that got written: {:?}",
+            reloaded.profiles.iter().map(|p| &p.id).collect::<Vec<_>>()
+        );
+        assert_eq!(reloaded.default_profile.as_deref(), Some("claude-work"));
+        assert!(
+            !reloaded.profiles.iter().any(|p| p.id == "claude"),
+            "the profile the panel replaced is gone, or nothing was replaced"
+        );
+
+        // And the endpoint came back *selectable*, which is the half the assertion here
+        // used to forbid. The panel's list carries no profile for it in this fixture,
+        // and a `[[endpoint]]` block somebody typed by hand carries none either, so
+        // `read` supplies one — see `give_every_endpoint_a_profile`. Requiring the
+        // profile list to be exactly what the panel sent would be requiring the file to
+        // be readable back as an endpoint with an address, a row under Discovered
+        // runtimes, and no way to start a Thread on it.
+        assert!(
+            reloaded
+                .profiles
+                .iter()
+                .any(|p| p.runtime_id == "lm-studio-model"),
+            "the endpoint survived the save and nothing can reach it: {:?}",
+            reloaded
+                .profiles
+                .iter()
+                .map(|p| (&p.id, &p.runtime_id))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_saved_endpoints_key_is_read_from_the_environment_at_use_time() {
+        // The other half of the test above: the file holds a name, and the name still
+        // has to produce a request the server accepts. Nothing but the variable is
+        // written down, so if this passes the key was read from the environment.
+        const VAR: &str = "TERVIN_TEST_WIRE_KEY";
+        const SENTINEL: &str = "wire-sentinel-key";
+        std::env::set_var(VAR, SENTINEL);
+
+        let (port, served) = a_server_that_answers_once();
+        let config = config_with_endpoint(SavedEndpoint {
+            id: "wired".to_string(),
+            name: "A keyed endpoint".to_string(),
+            base_url: format!("http://127.0.0.1:{port}/v1"),
+            api_key_env: Some(VAR.to_string()),
+        });
+        let dir = scratch_dir();
+        let path = config
+            .save_to(&dir.join("agents.toml"))
+            .expect("saving the profile set failed");
+        let reloaded = ProfileConfig::read(&path).expect("the written file should parse");
+        let mut registry = crate::registry::RuntimeRegistry::new(None);
+        registry.apply_saved_endpoints(&reloaded.endpoints);
+
+        let found = registry
+            .get("wired")
+            .expect("the saved endpoint must be registered")
+            .discover()
+            .await;
+        let request = served.join().expect("the server thread should not panic");
+
+        assert!(
+            request.contains(&format!("Bearer {SENTINEL}")),
+            "the key named in the file must be resolved from the environment and sent:\n{request}"
+        );
+        assert!(
+            found.available,
+            "a server that answered must be reported as available: {:?}",
+            found.notes
+        );
     }
 
     #[test]

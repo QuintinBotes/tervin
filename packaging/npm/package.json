@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "commonjs",
   "bin": { "tervin": "bin/tervin.js" },
+  "scripts": { "prepublishOnly": "node ./check-manifest.js" },
   "files": ["bin/", "manifest.json", "README.md"],
   "engines": { "node": ">=20" },
   "keywords": ["terminal", "agent", "claude", "acp", "developer-tools"],

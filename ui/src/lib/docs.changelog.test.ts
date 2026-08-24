@@ -1,0 +1,370 @@
+/**
+ * An entry in the changelog is filed under the release that shipped it.
+ *
+ * `v0.1.0` was tagged with twenty-one entries sitting above the `## 0.1.0` heading, under
+ * `## Unreleased`, describing the work that build is made of. A reader deciding whether to
+ * install it was therefore told that everything in it was unreleased — the honesty rule
+ * pointed the other way for once, understating rather than overstating, and it is the same
+ * defect either way: the file said something about what exists that was not true.
+ *
+ * Two of those sentences said it outright and are gone: *"Everything below is unreleased."*
+ * and an orphan mid-way through the SSH-keys entry beginning *"No version has been
+ * tagged"*. Both were written before the tag existed and neither survived it.
+ *
+ * ## Why a released version's contents are pinned here
+ *
+ * [`SHIPPED_IN_0_1_0`] is the list, written out. Pinning a set of headings is usually how
+ * a test becomes an obstacle rather than a check, and the exception is exactly this one: a
+ * released version's entries are the one part of a changelog that never legitimately
+ * changes again, because they describe a build somebody already has. Anything added from
+ * now on belongs under `## Unreleased`.
+ *
+ * The alternative was to read `git show v0.1.0:CHANGELOG.md` and compare against the real
+ * tag, which is the better test and does not survive CI: `actions/checkout` fetches one
+ * commit and no tags, so the check would skip in the one place it most needs to run. It
+ * was run by hand at the time of the move, and the set below is what it returned.
+ *
+ * ## What `## Unreleased` is held to
+ *
+ * A list of headings asserted against itself proves only that somebody edited two files,
+ * so nothing here pins the *wording* of an entry. What is held is the four ways this
+ * section can be wrong rather than merely unfinished:
+ *
+ * - **It is grouped by what a reader would look for, never by spec number.** The numbering
+ *   is an implementation detail of how the work was scheduled, and a heading carrying one
+ *   sends a reader to a document they do not have.
+ * - **Every specification that landed has an entry.** This used to rest on review alone,
+ *   and the phrase it rested on — "`## Unreleased` describes the commits" — is not
+ *   something a reader can check. [`SPECS_IN_THE_CHANGELOG`] is what makes it checkable:
+ *   a spec is either named by a heading here or written down as needing none.
+ * - **It never claims a capability the capability model reports as absent.** This is the
+ *   honesty rule in prose, which is the easier half to break and the harder half to
+ *   notice. It used to be asserted for exactly one capability — Codex's
+ *   `native_permission_bridge` — while every other absence in the model went unchecked.
+ *   It now runs over every `Unsupported` capability of every adapter, and separately over
+ *   the instance that was in fact wrong: the three `Partial` Notification Center rows say
+ *   in their own notes that delivery cannot be observed outside the built bundle, and the
+ *   macOS entry described the banners without it. The two halves are checked differently
+ *   on purpose, because `Unsupported` and `Partial` are different claims — see
+ *   [`unsupportedCapabilities`]. Both read the level from the source rather than trusting
+ *   it, so the day one is genuinely earned they stop enforcing a sentence that has become
+ *   false.
+ * - **A "not built" answer stops being accepted the moment the code is in the tree.** The
+ *   rule above accepts two kinds of answer, and only one of them is checked: a `RegExp` is
+ *   held to the document, and a prose string is held to nothing, because there is no
+ *   property of a sentence that says whether it is still true. So a specification recorded
+ *   as unbuilt stayed recorded that way through its own commit, four times — the explorer,
+ *   the update check, tmux control mode and the control socket all landed while this table
+ *   still said they had not, with every guard green. `spec-evidence.ts` is the missing
+ *   half: it names, per specification, the file whose presence means the code arrived, so
+ *   the placeholder becomes a claim about the tree instead of a sentence about somebody's
+ *   intention.
+ *
+ * It lives under `ui/` because that is vitest's root, not because it is about the UI.
+ */
+
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
+const CHANGELOG = readFileSync(join(REPO, "CHANGELOG.md"), "utf8");
+
+const source = (path: string): string => readFileSync(join(REPO, path), "utf8");
+
+/** The `## Unreleased` section, from its heading to the next version's. */
+function unreleased(): string {
+  const start = CHANGELOG.indexOf("\n## Unreleased");
+  expect(start, "CHANGELOG.md has no Unreleased section").toBeGreaterThan(-1);
+  const rest = CHANGELOG.slice(start + "\n## Unreleased".length);
+  const end = rest.indexOf("\n## ");
+  return end === -1 ? rest : rest.slice(0, end);
+}
+
+const UNRELEASED = unreleased();
+
+/**
+ * Every capability an adapter reports as `Unsupported`, per runtime.
+ *
+ * Both spellings, because both are in use: `codex/runtime.rs` writes the variant with
+ * its field, and the others go through the `unsupported` constructor.
+ *
+ * `Unsupported` and not `Partial`, and the difference is the whole design of the check.
+ * `Unsupported` means no sentence about that capability can be true, so the word
+ * appearing beside the runtime's name is enough to fail. `Partial` means it does this
+ * much with that caveat — Claude Code's permission bridge is `Partial` and the entry
+ * describing it is correct — so the question there is whether the *caveat* travelled,
+ * which is a different sentence per capability and is asserted one instance at a time
+ * below. Treating the two alike flagged Claude Code's gate, which is real, and would
+ * have been loosened until it caught nothing.
+ *
+ * A closure named once and used for half the fields — `let cannot_act = || …` in the
+ * local adapter — reaches those fields through a call rather than through this pattern,
+ * so the list is a floor. It is the fields written out that a changelog sentence is most
+ * likely to be about, which is what this is for.
+ */
+function unsupportedCapabilities(path: string): string[] {
+  const found = [
+    ...source(path).matchAll(/(\w+):\s*CapabilityLevel::(?:Unsupported|unsupported)\b/g),
+  ].map(([, field]) => field!);
+  return [...new Set(found)];
+}
+
+/**
+ * How a capability's absence would be phrased in a changelog entry.
+ *
+ * `null` where no sentence in a changelog could plausibly claim it: nobody writes "and
+ * it reports its tier". The keys are held to `Capabilities`, so a new capability has to
+ * be given a word here — or an explicit `null` — before it can be described anywhere.
+ */
+const CAPABILITY_IN_PROSE: Record<string, RegExp | null> = {
+  tier: null,
+  plan_mode: /\bplan mode\b/i,
+  resume: /\bresum(?:e|es|ed|ing)\b/i,
+  tool_events: null,
+  file_edits: null,
+  native_permission_bridge: /\bgat(?:e|es|ed|ing)\b/i,
+  mcp: null,
+  hooks: null,
+  subagents: /\bsubagents?\b/i,
+  // "shows the agent's reasoning" is a sentence somebody will write, and for the runtime
+  // most people use it would be false — Claude Code reports how much it thought and
+  // never a word of it. The pattern is deliberately the *promise* rather than the noun:
+  // a changelog may say a Thread has a reasoning counter without claiming the text.
+  reasoning_text: /\b(?:show|shows|showing|display|displays)\b[^.]{0,40}\breasoning\b/i,
+  image_input: null,
+  cost_reporting: null,
+  model_selection: null,
+  remote_execution: null,
+  multi_turn: null,
+  concurrent_turns: /\bconcurrent turns?\b/i,
+  interrupt: null,
+};
+
+/** The runtimes, as the adapter that declares them and the name prose calls them. */
+const RUNTIMES: [string, string, RegExp][] = [
+  ["Codex", "crates/agent-runtime/src/codex/runtime.rs", /codex/i],
+  ["Claude Code", "crates/agent-runtime/src/claude/mod.rs", /claude code/i],
+  ["ACP", "crates/agent-runtime/src/acp/mod.rs", /\bACP\b/],
+  ["a local model", "crates/agent-runtime/src/local/mod.rs", /local model/i],
+];
+
+/** Every `- ` bullet in the file, flattened, since a claim wraps across lines. */
+const BULLETS = CHANGELOG.split(/\n(?=[-*] )/).map((b) => b.replace(/\s+/g, " "));
+
+/** Whether the clause leading up to `index` denies rather than asserts. */
+function denied(bullet: string, index: number): boolean {
+  // A window of characters is not enough: "Codex is not offered another runtime's
+  // aliases. Tervin Rules gate every command it runs" carries a "not" belonging to the
+  // sentence before, and reads as exoneration when the claim is the plainest possible.
+  const clause = bullet.slice(0, index).split(/[.;:!?]\s/).pop() ?? "";
+  return /\b(cannot|can not|can't|never|not|no|nothing|without)\b/i.test(clause);
+}
+
+/** Every `###` entry, keyed by the `##` version heading it sits under. */
+function entriesByVersion(text: string): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  let version: string | null = null;
+  for (const line of text.split("\n")) {
+    if (line.startsWith("## ")) {
+      version = line.slice(3).trim();
+      found.set(version, []);
+    } else if (line.startsWith("### ") && version !== null) {
+      found.get(version)!.push(line.slice(4).trim());
+    }
+  }
+  return found;
+}
+
+const BY_VERSION = entriesByVersion(CHANGELOG);
+
+/**
+ * The twenty-one entries that describe the first public build, in file order.
+ *
+ * Read out of `git show v0.1.0:CHANGELOG.md` rather than retyped, so this is what the tag
+ * actually contains and not what somebody remembered it containing.
+ */
+const SHIPPED_IN_0_1_0 = [
+  "A sticky header says which command you are reading",
+  "Search every command you have ever run",
+  "Fixed: two defects in the test suite from an earlier conflict resolution",
+  "SSH keys: knowing before it asks",
+  "Codex, read over `codex exec --json`",
+  "Saved commands, with the parts that change named",
+  "`cd` knows where you have been",
+  "Fixed: a pane's directory never updated after it opened",
+  "Commands an agent ran are Blocks now",
+  "Programs in a pane are told when the theme changes",
+  "The workspace comes back when you reopen it",
+  "Agents you start yourself are now part of the workspace",
+  "Every component is reachable, and tested where it mounts",
+  "The permission gates became real",
+  "One adapter for every ACP agent",
+  "Local models",
+  "Moving work between agents",
+  "History",
+  "Prompt editing",
+  "Layout",
+  "Fixed",
+];
+
+describe("the changelog files work under the release that shipped it", () => {
+  it("every_entry_that_shipped_in_the_first_public_build_is_filed_under_it", () => {
+    expect(
+      BY_VERSION.get("0.1.0"),
+      `The 0.1.0 section no longer holds exactly the entries the tag shipped. Every one ` +
+        `of them describes something in a build that is already installed, so it belongs ` +
+        `under 0.1.0 and nowhere else; work done since the tag goes under Unreleased.`,
+    ).toEqual(SHIPPED_IN_0_1_0);
+  });
+
+  it("unreleased_never_holds_an_entry_a_released_version_already_shipped", () => {
+    // The move failing halfway, or being made as a copy, both land here. Either one tells
+    // a reader that something they can install is still to come.
+    const released = new Set(
+      [...BY_VERSION].filter(([version]) => version !== "Unreleased").flatMap(([, e]) => e),
+    );
+    const misfiled = (BY_VERSION.get("Unreleased") ?? []).filter((entry) => released.has(entry));
+
+    expect(
+      misfiled,
+      `An entry is under Unreleased and also under a version that shipped. A reader ` +
+        `takes Unreleased as the list of what they do not have yet.`,
+    ).toEqual([]);
+  });
+
+  it("no_entry_is_filed_under_the_spec_number_that_scheduled_it", () => {
+    // Three shapes, because the number arrives three ways in this repository's own prose:
+    // "Spec 07", the slice form "24.3b", and the section sign the other documents cite
+    // with. A heading is the whole test — the numbering is allowed in a body sentence
+    // explaining where a decision is written down, and is never how work is grouped.
+    const numbered = [...CHANGELOG.matchAll(/^### (.+)$/gm)]
+      .map((match) => match[1]!.trim())
+      .filter((heading) => /\bspec\b\s*\d|§\s*\d|\b\d+\.\d+[a-z]?\b/i.test(heading));
+
+    expect(
+      numbered,
+      `A changelog entry is titled by the spec that scheduled it. Spec numbers mean ` +
+        `something to whoever ordered the work and nothing to whoever reads this file, ` +
+        `so entries group by what a reader would look for.`,
+    ).toEqual([]);
+  });
+
+  // Three rules stood here, all keyed on `docs/v1/specs/`: every specification had to have
+  // an entry under Unreleased or a written reason it had none, a specification recorded as
+  // unbuilt had to stop being recorded that way once the file proving it appeared, and the
+  // anchors behind both had to still be in the tree. That directory is no longer in the
+  // repository, so all three have no subject — not a weaker one, none. They are deleted
+  // rather than loosened, because a rule that reads an empty list is a rule that passes
+  // by finding nothing.
+
+  it("no_entry_claims_a_capability_the_model_reports_as_unsupported", () => {
+    // The levels are read rather than assumed: this test holds prose to the type, so it
+    // has to stop holding a sentence the moment the type says the sentence is true. The
+    // day Codex grows a permission bridge, an entry saying so is the news rather than a
+    // false claim, and this stands down for it by itself.
+    const fields = /pub struct Capabilities \{([\s\S]*?)\n\}/.exec(
+      source("crates/tervin-core/src/capability.rs"),
+    )?.[1];
+    expect(fields, "capability.rs no longer declares Capabilities where this looks").toBeDefined();
+    const declared = [...fields!.matchAll(/pub (\w+):/g)].map(([, name]) => name!);
+
+    expect(
+      Object.keys(CAPABILITY_IN_PROSE).sort(),
+      `Capabilities gained or lost a field. Say how a changelog sentence would claim it ` +
+        `— or that no sentence could, which is the honest answer for most of them. ` +
+        `Leaving it out is how this check came to cover one capability out of fifteen.`,
+    ).toEqual([...declared].sort());
+
+    const claiming: string[] = [];
+    for (const [runtime, adapter, named] of RUNTIMES) {
+      for (const capability of unsupportedCapabilities(adapter)) {
+        const phrase = CAPABILITY_IN_PROSE[capability];
+        if (!phrase) continue;
+        for (const bullet of BULLETS) {
+          if (!named.test(bullet)) continue;
+          for (const match of bullet.matchAll(new RegExp(phrase.source, phrase.flags + "g"))) {
+            if (denied(bullet, match.index!)) continue;
+            claiming.push(`${runtime}.${capability}: ${bullet.slice(0, 160)}`);
+          }
+        }
+      }
+    }
+
+    expect(
+      claiming,
+      `A changelog bullet names a runtime and one of its capabilities with nothing ` +
+        `denying it, while that runtime's adapter reports the capability as Partial or ` +
+        `Unsupported. Documentation is held to the capability model as hard as code is: ` +
+        `the reason the level exists is already written in the adapter, so use those ` +
+        `words rather than softer ones.`,
+    ).toEqual([]);
+  });
+
+  it("no_entry_describes_a_notification_as_delivered_while_every_row_says_it_is_partial", () => {
+    // The second instance, and the one that was actually wrong. All three Notification
+    // Center rows are `Partial`, and each note says the same thing: macOS gives a
+    // process with no application bundle no notification centre, so delivery is
+    // observable from the built bundle alone. The entry described banners grouping and
+    // carrying buttons and said none of it.
+    const macos = source("crates/tervin-app/src/macos.rs");
+    const rows = /fn notification_rows\(\) -> Vec<MacosRow> \{([\s\S]*?)\n\}/.exec(macos)?.[1];
+    expect(rows, "macos.rs no longer builds notification_rows where this looks").toBeDefined();
+
+    const caveated = [...rows!.matchAll(/MacosRow::caveated\(\s*\n\s*"(\w+)"/g)].map(([, id]) => id!);
+    expect(
+      caveated.length,
+      "no notification row is Partial any more, which is either an upgrade worth an " +
+        "entry of its own or a level that was quietly promoted",
+    ).toBeGreaterThan(0);
+
+    const entry = /### macOS integration\n([\s\S]*?)\n### /.exec(UNRELEASED)?.[1];
+    expect(entry, "Unreleased no longer has a macOS integration entry").toBeDefined();
+
+    // The caveat in the notes, not a paraphrase of it: a reader who is told a banner
+    // groups finished Threads and not that no test has ever seen one arrive has been
+    // told the capable half of a `Partial`.
+    expect(
+      entry!.replace(/\s+/g, " "),
+      `The macOS entry describes Notification Center without the limit every one of its ` +
+        `rows carries: delivery is observed from the built Tervin.app alone, because a ` +
+        `process with no application bundle gets no notification centre from macOS. ` +
+        `${caveated.length} rows say so in their own note, and the entry is where a ` +
+        `reader would otherwise conclude the banners are proven.`,
+    ).toMatch(/built `?Tervin\.app`? alone|from the built `?Tervin\.app`? only/);
+  });
+
+  it("an_entry_is_written_once_rather_than_under_two_headings", () => {
+    // Two headings for one piece of work is what a section assembled from a commit log
+    // produces, and it reads as twice the work having happened. Scoped per version, since
+    // two releases may each carry a group of the same shape — and the check above, which
+    // reads a repeated title as an entry filed twice, is why this version's group of
+    // defects is named for the release it followed rather than "Fixed" a second time.
+    const repeated = [...BY_VERSION].flatMap(([version, entries]) =>
+      entries
+        .filter((entry, index) => entries.indexOf(entry) !== index)
+        .map((entry) => `${version}: ${entry}`),
+    );
+
+    expect(repeated, `A changelog heading appears twice under one version.`).toEqual([]);
+  });
+
+  it("the_changelog_never_says_nothing_has_been_tagged", () => {
+    // Both sentences were true when they were written and were falsified by `git tag`,
+    // which is the failure mode a changelog is most prone to: prose about the state of
+    // the project, aging inside a file that is otherwise about individual changes.
+    for (const claim of ["Everything below is unreleased", "No version has been tagged"]) {
+      expect(
+        CHANGELOG,
+        `CHANGELOG.md says "${claim}", and v0.1.0 is tagged. A sentence about what has ` +
+          `been published belongs where it can be checked, not in a section heading's ` +
+          `preamble where it outlives the fact it described.`,
+      ).not.toContain(claim);
+    }
+
+    // Without this, a path mistake would compare an empty string against every claim and
+    // report all three tests clean for a file it never read.
+    expect(BY_VERSION.has("Unreleased"), "CHANGELOG.md has no Unreleased section").toBe(true);
+    expect(CHANGELOG.length).toBeGreaterThan(10_000);
+  });
+});

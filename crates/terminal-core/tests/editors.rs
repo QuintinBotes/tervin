@@ -10,6 +10,8 @@
 //! on what comes back, including that Tervin's alternate-screen detection fires so
 //! Block capture pauses instead of storing a megabyte of redraws.
 
+mod harness;
+
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -76,6 +78,9 @@ impl Session {
                         self.modes.push((change.mode, change.enabled));
                     }
                 }
+                // Not a claim this file makes: an editor takes the terminal out of
+                // canonical mode, so it never reports one. `secure_input.rs` asserts that.
+                Ok(PtyEvent::SecureInput { .. }) => continue,
                 Ok(PtyEvent::Exited { .. }) => return done(self),
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(_) => break,
@@ -89,10 +94,6 @@ impl Session {
         // Editors process one keystroke at a time; typing faster than they read
         // makes a test flaky rather than fast.
         std::thread::sleep(Duration::from_millis(120));
-    }
-
-    fn saw_mode(&self, mode: PrivateMode, enabled: bool) -> bool {
-        self.modes.iter().any(|&(m, e)| m == mode && e == enabled)
     }
 }
 
@@ -110,28 +111,11 @@ fn have(program: &str) -> bool {
 
 #[test]
 fn vim_enters_the_alternate_screen_and_leaves_it_cleanly() {
-    // The signal Block capture depends on. Without it, opening vim inside a
-    // command stores every screen redraw as that command's output.
-    if !have("vim") {
-        return;
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let mut vim = Session::start("vim", &["-u", "NONE", "-N", "scratch.txt"], dir.path());
-
-    assert!(
-        vim.wait_for(|s| s.alt_screen && s.saw_mode(PrivateMode::AlternateScreen, true)),
-        "vim did not enter the alternate screen. Modes seen: {:?}",
-        vim.modes
-    );
-
-    // `:q!` leaves without writing.
-    vim.send(b"\x1b");
-    vim.send(b":q!\r");
-
-    assert!(
-        vim.wait_for(|s| s.saw_mode(PrivateMode::AlternateScreen, false) || !s.alt_screen),
-        "vim did not leave the alternate screen"
-    );
+    // Written in `harness::claims` rather than here, because `daemon_client.rs`
+    // makes the same claim about a pane opened through the socket and two copies of
+    // it would be two chances to weaken one of them. The `Session` below still
+    // serves the tests that are about this process and nothing else.
+    harness::claims::vim_enters_the_alternate_screen_and_leaves_it_cleanly(&harness::InProcess);
 }
 
 #[test]
@@ -194,9 +178,13 @@ fn vim_survives_a_resize() {
 }
 
 #[test]
-fn vim_enables_mouse_reporting_when_asked() {
-    // Mouse reporting decides whether a click goes to the program or starts a
-    // selection, so Tervin has to observe the mode rather than guess.
+fn vim_turning_the_mouse_on_does_not_disturb_the_screen_state() {
+    // `:set mouse=a` emits a run of DEC private modes Tervin decodes none of — 1000,
+    // 1002, 1003, 1006 — because nothing above this crate reads them: xterm owns the
+    // pointer inside a pane and answers that question locally. What must not happen is
+    // the skipping costing a mode that *is* load-bearing, so this asserts the alternate
+    // screen is still the state the scanner reports afterwards. Get that wrong and Block
+    // capture resumes inside vim, storing a screenful of redraws as a command's output.
     if !have("vim") {
         return;
     }
@@ -206,15 +194,18 @@ fn vim_enables_mouse_reporting_when_asked() {
 
     vim.send(b"\x1b");
     vim.send(b":set mouse=a\r");
+    // Something to pump: the assertion is about what the mode run left behind, and the
+    // session only reads chunks while it is waiting for one.
+    vim.send(b"ihello\x1b");
+    vim.wait_for(|s| s.text.contains("hello"));
 
-    let saw = vim.wait_for(|s| s.saw_mode(PrivateMode::MouseReporting, true));
-
+    let still_alt = vim.alt_screen;
     vim.send(b"\x1b");
     vim.send(b":q!\r");
 
     assert!(
-        saw,
-        "mouse reporting was never observed. Modes: {:?}",
+        still_alt,
+        "the alternate screen was lost across the mouse modes. Modes: {:?}",
         vim.modes
     );
 }
@@ -222,62 +213,21 @@ fn vim_enables_mouse_reporting_when_asked() {
 #[test]
 fn control_keys_reach_the_program_rather_than_the_terminal() {
     // Ctrl-A, Ctrl-E, Ctrl-K and Ctrl-W all mean something in readline and emacs.
-    // If Tervin swallowed them the shell would be unusable, so this asserts they
-    // arrive as control bytes and take effect.
-    let dir = tempfile::tempdir().unwrap();
-    let mut sh = Session::start("/bin/sh", &[], dir.path());
-    std::thread::sleep(Duration::from_millis(500));
-
-    // Type a line, then use Ctrl-U (kill line) and retype. If the control byte is
-    // swallowed, the original text survives and the echo shows it.
-    sh.send(b"echo SHOULD-NOT-APPEAR");
-    sh.send(b"\x15"); // Ctrl-U
-    sh.send(b"echo control-keys-ok\r");
-
-    assert!(
-        sh.wait_for(|s| s.text.contains("control-keys-ok")),
-        "the retyped command never ran"
-    );
-    // The killed text must not have been executed.
-    let executed_original = sh
-        .text
-        .lines()
-        .any(|line| line.trim() == "SHOULD-NOT-APPEAR");
-    assert!(
-        !executed_original,
-        "Ctrl-U did not reach the shell; the original line ran. Output:\n{}",
-        sh.text
-    );
+    // If Tervin swallowed them the shell would be unusable.
+    //
+    // Written in `harness::claims` rather than here because it is not a claim about
+    // this process: a keystroke has to survive the socket as well, and until it was
+    // moved nothing said a control byte typed into a daemon-owned pane arrived as one.
+    harness::claims::a_control_byte_reaches_the_child_unaltered(&harness::InProcess);
 }
 
 #[test]
 fn escape_reaches_the_program() {
     // Escape is a real keystroke that vim depends on. A UI that treats it purely
-    // as "close the overlay" breaks modal editing.
-    if !have("vim") {
-        return;
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("esc.txt");
-    let mut vim = Session::start("vim", &["-u", "NONE", "-N", "esc.txt"], dir.path());
-    assert!(vim.wait_for(|s| s.alt_screen), "vim never started");
-
-    // Insert, then Escape, then a normal-mode command. The command only works if
-    // Escape actually left insert mode.
-    vim.send(b"iabc");
-    vim.send(b"\x1b");
-    vim.send(b":wq\r");
-
-    let deadline = Instant::now() + TIMEOUT;
-    while Instant::now() < deadline && !file.exists() {
-        let _ = vim.wait_for(|_| false);
-    }
-
-    let written = std::fs::read_to_string(&file).unwrap_or_default();
-    assert!(
-        written.contains("abc") && !written.contains(":wq"),
-        "Escape did not leave insert mode; the command was typed as text. File: {written:?}"
-    );
+    // as "close the overlay" breaks modal editing — and a transport that treats it
+    // as the start of a sequence to parse breaks it the same way, which is why this
+    // is a shared claim and not a test about this process.
+    harness::claims::escape_reaches_a_full_screen_program(&harness::InProcess);
 }
 
 #[test]

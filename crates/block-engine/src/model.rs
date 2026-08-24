@@ -249,6 +249,38 @@ impl Block {
     }
 }
 
+/// Longest an annotation may be, in bytes.
+///
+/// Two kilobytes is several paragraphs about one region of output, far more than
+/// anyone writes against a line range. The ceiling is here for the reason
+/// [`crate::saved::MAX_TEMPLATE`] has one: so a pasted log cannot quietly become an
+/// annotation, and so one row cannot grow without a bound.
+pub const MAX_ANNOTATION: usize = 2 * 1024;
+
+/// A note attached to a range of lines inside one Block's output.
+///
+/// The anchor is what makes this possible at all. A Block's output is written once
+/// when the command ends and never rewritten, so "lines 12 to 14" means the same
+/// region after a relaunch as it did when it was written. Live scrollback has no
+/// anchor of that kind — a restored pane is keyed by an id minted per process, and
+/// reflow moves every row when the window changes width — so an annotation on output
+/// no Block owns is refused rather than anchored to something that drifts. The reason
+/// is written out in full on [`crate::store::Store::add_annotation`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Annotation {
+    pub id: String,
+    pub block_id: BlockId,
+    /// First line of the region: 1-based and inclusive, counted over the output as the
+    /// `block_output` command returns it — escape sequences already removed, which is
+    /// the same text the panel draws. Counting over the raw bytes would put the anchor
+    /// somewhere else wherever a sequence and a newline meet.
+    pub first_line: u32,
+    /// Last line of the region, inclusive. Equal to `first_line` for a single line.
+    pub last_line: u32,
+    pub text: String,
+    pub created_at: Timestamp,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

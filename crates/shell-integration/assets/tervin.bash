@@ -63,8 +63,6 @@ __tervin_precmd() {
   return $exit_code
 }
 
-trap '__tervin_preexec' DEBUG
-
 # Chain onto any existing PROMPT_COMMAND rather than replacing it.
 case ";${PROMPT_COMMAND};" in
   *";__tervin_precmd;"*) ;;
@@ -81,6 +79,16 @@ esac
 if [[ "$PS1" != *"133;B"* ]]; then
   PS1="${PS1}\[\033]133;B\007\]"
 fi
+
+# The trap goes on last, once this file has nothing left to run.
+#
+# Installed above the `case` it used to sit above, the trap fired for that `case`
+# itself and reported `case ";${PROMPT_COMMAND};" in` as the submitted command —
+# one OSC 7373 and one 133;C/133;D pair at the start of every bash pane, naming a
+# line the user never typed. The block engine happened to discard it because the
+# next prompt start arrived before the finish mark, so nothing was ever visible;
+# it was still Tervin reporting a command that did not exist.
+trap '__tervin_preexec' DEBUG
 
 __tervin_report_cwd
 __tervin_osc "133;A"

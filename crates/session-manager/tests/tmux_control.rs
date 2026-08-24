@@ -1,0 +1,377 @@
+//! Control mode against a real tmux, which is the only thing that can prove it.
+//!
+//! Every test here speaks the control-mode protocol to the machine's own tmux over
+//! a private socket in a tempdir (`-S`), with `-f /dev/null` so nobody's
+//! `~/.tmux.conf` changes what a test observes, and `kill-server` on drop so no
+//! server outlives its test. The user's own tmux server is never touched. A machine
+//! without tmux returns early rather than failing — the suite stays green for a
+//! contributor who never installed it, and the capability code is what tells the
+//! user so.
+
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use session_manager::tmux_control::{Attach, ControlMode, Notification};
+
+/// How long a test waits for output the shell is already producing.
+///
+/// Generous because a loaded CI machine schedules the shell, tmux, and this test
+/// process against each other; the wait ends at the first matching byte, so the
+/// ceiling is only ever paid by a genuine failure.
+const OUTPUT_WAIT: Duration = Duration::from_secs(15);
+
+fn tmux_binary() -> Option<PathBuf> {
+    tervin_core::binaries::locate("tmux")
+        .path()
+        .map(|p| p.to_path_buf())
+}
+
+/// A private tmux server for one test: its own socket, no config, killed on drop.
+struct TestServer {
+    binary: PathBuf,
+    socket: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+impl TestServer {
+    fn start(session: &str) -> Option<Self> {
+        let binary = tmux_binary()?;
+        let dir = tempfile::tempdir().ok()?;
+        let socket = dir.path().join("sock");
+        let server = Self {
+            binary,
+            socket,
+            _dir: dir,
+        };
+        // `sh` rather than the user's shell: the tests assert on bytes, and a
+        // configured zsh prompt writes escape sequences no assertion should have to
+        // dodge. `-x -y` pins a size so geometry assertions are about real numbers.
+        let status = server
+            .tmux()
+            .args([
+                "new-session",
+                "-d",
+                "-s",
+                session,
+                "-x",
+                "80",
+                "-y",
+                "24",
+                "/bin/sh",
+            ])
+            .status()
+            .ok()?;
+        status.success().then_some(server)
+    }
+
+    fn tmux(&self) -> Command {
+        let mut cmd = Command::new(&self.binary);
+        cmd.arg("-S").arg(&self.socket).arg("-f").arg("/dev/null");
+        // The tests may themselves run inside a tmux session; the plain CLI refuses
+        // to nest under an inherited $TMUX for a reason that does not apply to a
+        // scripted client on a private socket.
+        cmd.env_remove("TMUX");
+        cmd
+    }
+
+    fn attach_spec(&self, session: &str) -> Attach {
+        Attach {
+            session: session.to_string(),
+            socket: Some(self.socket.clone()),
+            config: Some(PathBuf::from("/dev/null")),
+            binary: Some(self.binary.clone()),
+        }
+    }
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        let _ = self.tmux().arg("kill-server").status();
+    }
+}
+
+/// Everything the sink heard, kept in stream order for the assertions.
+#[derive(Clone, Default)]
+struct Heard {
+    notifications: Arc<Mutex<Vec<Notification>>>,
+}
+
+impl Heard {
+    fn sink(&self) -> session_manager::tmux_control::EventSink {
+        let notifications = Arc::clone(&self.notifications);
+        Arc::new(move |n| {
+            notifications.lock().unwrap().push(n);
+        })
+    }
+
+    /// All bytes heard so far for one pane, concatenated in arrival order.
+    fn output_for(&self, pane: &str) -> Vec<u8> {
+        self.notifications
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|n| match n {
+                Notification::Output { pane: p, bytes } if p == pane => Some(bytes.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// Wait until the pane's accumulated output contains `needle`.
+    fn wait_for_output(&self, pane: &str, needle: &[u8]) -> Vec<u8> {
+        let deadline = Instant::now() + OUTPUT_WAIT;
+        loop {
+            let bytes = self.output_for(pane);
+            if bytes.windows(needle.len().max(1)).any(|w| w == needle) {
+                return bytes;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "no {:?} in pane {pane} output within {OUTPUT_WAIT:?}; got {:?}",
+                String::from_utf8_lossy(needle),
+                String::from_utf8_lossy(&bytes),
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    fn wait_for<F: Fn(&Notification) -> bool>(&self, what: &str, matches: F) -> Notification {
+        let deadline = Instant::now() + OUTPUT_WAIT;
+        loop {
+            if let Some(n) = self
+                .notifications
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|n| matches(n))
+            {
+                return n.clone();
+            }
+            assert!(
+                Instant::now() < deadline,
+                "no {what} notification within {OUTPUT_WAIT:?}"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+}
+
+#[test]
+fn an_attach_round_trips_the_sessions_windows_and_panes() {
+    let Some(server) = TestServer::start("shape") else {
+        return; // No tmux on this machine; the capability says so to the user.
+    };
+    // Two windows, the second split, built with the plain CLI before the control
+    // client ever connects — so what the attach reports is discovery, not an echo of
+    // anything this client did.
+    assert!(server
+        .tmux()
+        .args(["new-window", "-t", "shape", "-n", "second", "/bin/sh"])
+        .status()
+        .unwrap()
+        .success());
+    assert!(server
+        .tmux()
+        .args(["split-window", "-h", "-t", "shape:1", "/bin/sh"])
+        .status()
+        .unwrap()
+        .success());
+
+    let heard = Heard::default();
+    let control = ControlMode::attach(&server.attach_spec("shape"), heard.sink()).unwrap();
+
+    let windows = control.list_windows().unwrap();
+    assert_eq!(windows.len(), 2, "two windows were created: {windows:?}");
+    assert!(
+        windows.iter().any(|w| w.name == "second"),
+        "the named window came back by name: {windows:?}"
+    );
+    assert_eq!(
+        windows.iter().filter(|w| w.active).count(),
+        1,
+        "exactly one window is active: {windows:?}"
+    );
+
+    let panes = control.list_panes().unwrap();
+    assert_eq!(panes.len(), 3, "one pane plus a split pair: {panes:?}");
+    let second = windows.iter().find(|w| w.name == "second").unwrap();
+    let split: Vec<_> = panes.iter().filter(|p| p.window == second.id).collect();
+    assert_eq!(
+        split.len(),
+        2,
+        "the split window holds two panes: {panes:?}"
+    );
+    // The geometry is tmux's own: a horizontal split of an 80-column window puts the
+    // right pane at a left offset the left pane's width explains.
+    let left = split.iter().find(|p| p.left == 0).unwrap();
+    let right = split.iter().find(|p| p.left > 0).unwrap();
+    assert!(
+        right.left > left.width.saturating_sub(1),
+        "the right pane starts past the left one: {left:?} then {right:?}"
+    );
+}
+
+#[test]
+fn bytes_a_real_command_writes_arrive_decoded_through_output() {
+    let Some(server) = TestServer::start("bytes") else {
+        return;
+    };
+    let heard = Heard::default();
+    let control = ControlMode::attach(&server.attach_spec("bytes"), heard.sink()).unwrap();
+    let pane = &control.list_panes().unwrap()[0].id.clone();
+
+    // The escaping edge cases, produced by a real program in the pane rather than
+    // typed into the parser: ESC (arrives as \033), CR LF (\015\012), a literal
+    // backslash (\134), a tab (\011), and UTF-8 that must survive as its own bytes.
+    // Sent with the plain CLI so this test is about the *output* path alone.
+    assert!(server
+        .tmux()
+        .args([
+            "send-keys",
+            "-t",
+            pane,
+            r"printf 'edge:\033[1mZ\134tail\011done\n'; printf 'acute:\303\251\n'",
+            "Enter",
+        ])
+        .status()
+        .unwrap()
+        .success());
+
+    let bytes = heard.wait_for_output(pane, "acute:é".as_bytes());
+    let text = String::from_utf8_lossy(&bytes);
+    // The pty turned printf's \n into CR LF, which crossed the wire as \015\012 —
+    // so finding the full line with its \r\n proves the line endings decode too.
+    assert!(
+        text.contains("edge:\x1b[1mZ\\tail\tdone\r\n"),
+        "ESC, backslash, tab and CR LF decoded to the bytes printf wrote: {text:?}"
+    );
+    assert!(
+        text.contains("acute:é"),
+        "UTF-8 passed through as its own bytes: {text:?}"
+    );
+}
+
+#[test]
+fn send_keys_input_demonstrably_reaches_a_real_shell() {
+    let Some(server) = TestServer::start("typing") else {
+        return;
+    };
+    let heard = Heard::default();
+    let control = ControlMode::attach(&server.attach_spec("typing"), heard.sink()).unwrap();
+    let pane = control.list_panes().unwrap()[0].id.clone();
+
+    // Typed through the control client itself — hex `send-keys -H`, the product's
+    // input path — and proven by the shell computing something the input string does
+    // not contain: the echo of `$((6 * 7))` cannot produce `answer 42`, only `sh`
+    // evaluating it can.
+    control
+        .send_bytes(&pane, b"echo answer $((6 * 7))\r")
+        .unwrap();
+    let bytes = heard.wait_for_output(&pane, b"answer 42");
+    assert!(
+        !bytes.is_empty(),
+        "the shell answered, so the keystrokes arrived"
+    );
+
+    // A control character through the same path: 0x0c is ^L, and `sh` redraws its
+    // prompt only if the byte truly reached its line editor... which /bin/sh does not
+    // promise, so the claim stays with what was proven above. This second send only
+    // proves a byte below 0x20 is not refused by the hex encoding.
+    control.send_bytes(&pane, &[0x0c]).unwrap();
+}
+
+#[test]
+fn a_detach_is_reported_and_a_reattach_finds_the_same_windows() {
+    let Some(server) = TestServer::start("survive") else {
+        return;
+    };
+    assert!(server
+        .tmux()
+        .args(["new-window", "-t", "survive", "-n", "keeper", "/bin/sh"])
+        .status()
+        .unwrap()
+        .success());
+
+    let heard = Heard::default();
+    let control = ControlMode::attach(&server.attach_spec("survive"), heard.sink()).unwrap();
+    let before = control.list_windows().unwrap();
+    assert_eq!(before.len(), 2);
+
+    control.detach().unwrap();
+    // The report is `%exit`: this client stopped seeing the session. Nothing here
+    // may claim any process exited, because none did — that is the assertion two
+    // lines down, made against the server.
+    heard.wait_for("%exit", |n| matches!(n, Notification::Exit { .. }));
+    let deadline = Instant::now() + OUTPUT_WAIT;
+    while !control.is_ended() {
+        assert!(
+            Instant::now() < deadline,
+            "the stream did not end after %exit"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    // The session survived the detach: a second attach — the reattach — finds both
+    // windows still there, by the same names.
+    let heard_again = Heard::default();
+    let control_again =
+        ControlMode::attach(&server.attach_spec("survive"), heard_again.sink()).unwrap();
+    let after = control_again.list_windows().unwrap();
+    assert_eq!(
+        before.iter().map(|w| &w.name).collect::<Vec<_>>(),
+        after.iter().map(|w| &w.name).collect::<Vec<_>>(),
+        "the same windows, in the same order, under the same names"
+    );
+}
+
+#[test]
+fn a_window_killed_behind_the_clients_back_is_announced() {
+    let Some(server) = TestServer::start("announce") else {
+        return;
+    };
+    let heard = Heard::default();
+    let _control = ControlMode::attach(&server.attach_spec("announce"), heard.sink()).unwrap();
+
+    assert!(server
+        .tmux()
+        .args(["new-window", "-t", "announce", "-n", "doomed", "/bin/sh"])
+        .status()
+        .unwrap()
+        .success());
+    let added = heard.wait_for("%window-add", |n| {
+        matches!(n, Notification::WindowAdd { .. })
+    });
+    let Notification::WindowAdd { window } = added else {
+        unreachable!()
+    };
+
+    assert!(server
+        .tmux()
+        .args(["kill-window", "-t", "announce:doomed"])
+        .status()
+        .unwrap()
+        .success());
+    heard.wait_for(
+        "window-close",
+        |n| matches!(n, Notification::WindowClose { window: w } if *w == window),
+    );
+}
+
+#[test]
+fn attaching_to_a_session_that_does_not_exist_fails_with_tmuxs_own_sentence() {
+    let Some(server) = TestServer::start("real") else {
+        return;
+    };
+    let heard = Heard::default();
+    let text = match ControlMode::attach(&server.attach_spec("no-such-session"), heard.sink()) {
+        Err(e) => e.to_string(),
+        Ok(_) => panic!("a missing session is an error, not a connection"),
+    };
+    assert!(
+        text.contains("no-such-session") || text.contains("can't find") || text.contains("ended"),
+        "the error carries something a user can act on: {text}"
+    );
+}

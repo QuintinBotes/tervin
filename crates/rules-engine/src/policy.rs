@@ -17,6 +17,13 @@
 //! observe and interrupt but not pre-empt, and every such request is marked
 //! unenforceable so the UI can say so rather than implying a gate that is not
 //! there.
+//!
+//! **An allow rule has to have read the whole line; a deny rule does not.** The two
+//! effects are not mirror images. A rule that matches more of a line than it read holds
+//! more back when it denies and lets more through when it allows, so the tightening
+//! effects match the line as written and [`Effect::Allow`] goes through
+//! `covers_everything_that_runs`, which asks that same match and then asks it again of
+//! every segment.
 
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -58,6 +65,10 @@ pub enum Effect {
 }
 
 /// How a rule matches an action.
+///
+/// Each variant answers about a whole command line, which is what an [`Effect::Deny`]
+/// or [`Effect::RequireApproval`] rule needs. An [`Effect::Allow`] rule is held to more
+/// than a match — see `covers_everything_that_runs`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "match", rename_all = "snake_case")]
 pub enum Pattern {
@@ -87,6 +98,49 @@ impl Pattern {
                 .unwrap_or(false),
         }
     }
+}
+
+/// Whether an allow rule's pattern covers everything `action` will run.
+///
+/// The stricter question [`Effect::Allow`] is asked, and the reason it is asked only
+/// there. An allow is a claim about the whole line, and a prefix only ever read the
+/// front of it: `npm run` says nothing at all about the `rm -rf ~` after the `&&`, so
+/// a convenience rule for a project's scripts would otherwise license anything a
+/// compound line appended to one. `Regex` is unanchored and `Program` answers `any`,
+/// which are the same hole in two other spellings. So the rule has to match the line —
+/// the question every effect is asked — *and* every segment the classifier would judge
+/// separately has to be covered on its own before the rule may speak for the line.
+///
+/// `Exact` is the exception because equality already read every byte: a user who wrote
+/// a compound line out in full decided about its tail.
+///
+/// False is not a refusal. A rule that does not cover the line simply does not decide
+/// it, and evaluation continues to the classifier — so a line the splitter cuts more
+/// finely than a user expected (`&` in `2>&1` is a separator here) still runs without a
+/// prompt when nothing in it is risky. What it loses is the rule's name on the answer.
+///
+/// [`Effect::Deny`] and [`Effect::RequireApproval`] keep matching the whole line, and
+/// putting them through here would be this change in reverse — a rule that fires on
+/// part of a line can only hold more back, and narrowing it to lines it covers
+/// entirely would let `echo ok && ssh-keygen …` past a rule written to stop exactly
+/// that.
+fn covers_everything_that_runs(pattern: &Pattern, action: &str) -> bool {
+    // Both questions, and this one first. The segment walk is an *additional* demand on
+    // an allow rule, never a substitute for matching the line: `Regex` is the pattern
+    // that can match every segment of a line it does not match itself, so asking only
+    // about segments would let `^…setup\.sh$|^sh$` allow `curl … | sh` — a loosening
+    // arriving through the check written to tighten.
+    if !pattern.matches(action) {
+        return false;
+    }
+    if matches!(pattern, Pattern::Exact { .. }) {
+        return true;
+    }
+    let segments = crate::classify::split_segments(action);
+    // No segments is not "every segment": an empty line, or one that is nothing but
+    // `VAR=value` assignments, gives the rule nothing to have read. Such a line falls
+    // through to the classifier, which is where a line with no command in it belongs.
+    !segments.is_empty() && segments.iter().all(|s| pattern.matches(&s.raw))
 }
 
 /// A user- or policy-defined rule.
@@ -150,6 +204,68 @@ impl ActionContext {
             thread_id: Some(thread_id),
             actor: runtime_id.into(),
             enforceable,
+        }
+    }
+
+    /// A trigger asking to run something, because output matched its pattern.
+    ///
+    /// The third actor, and the only one nobody is present for: a trigger fires from a
+    /// line of output rather than from a click, so "who is asking" is the whole of what
+    /// makes an approval prompt answerable. The name is rendered into the actor here
+    /// rather than by the caller so that the actor vocabulary has one owner — a caller
+    /// free to write its own string could put `claude-code` in an audit row that no
+    /// agent had anything to do with.
+    ///
+    /// `enforceable` is true, and it is true for the same reason the user route's is:
+    /// what runs a trigger's command is Tervin writing bytes at a prompt, so a denial
+    /// here means the bytes are not written. An observation would have to say false.
+    ///
+    /// No `thread_id`: a trigger has no conversation, so `Task` scope is not offered
+    /// for it — [`RulesEngine::evaluate`] derives that from this field.
+    pub fn trigger(name: &str, cwd: impl Into<String>) -> Self {
+        let name = name.trim();
+        Self {
+            cwd: cwd.into(),
+            host: "local".to_string(),
+            thread_id: None,
+            // A stored trigger always has a name — `triggers_save` refuses a set with
+            // an unnamed one — but this is reached across an IPC boundary, and
+            // `trigger “”` in an audit row would name nothing at all.
+            actor: if name.is_empty() {
+                "an unnamed trigger".to_string()
+            } else {
+                format!("trigger “{name}”")
+            },
+            enforceable: true,
+        }
+    }
+
+    /// A process outside Tervin asking over the control socket.
+    ///
+    /// The fourth actor. `tool` is whatever the caller said it was — a socket cannot
+    /// prove who connected to it, only that the connecting process runs as this user —
+    /// so the name is rendered into the actor here, inside a fixed frame, for the same
+    /// reason [`ActionContext::trigger`]'s is: a caller free to write its own actor
+    /// string could put `user` or `claude-code` in an audit row describing a command
+    /// neither had anything to do with. `external tool “user”` reads as exactly the
+    /// self-report it is.
+    ///
+    /// `enforceable` is true for the reason the trigger route's is: what would run the
+    /// command is Tervin writing bytes at a prompt, so a denial means the bytes are not
+    /// written. No `thread_id`: a socket call has no conversation, so `Task` scope is
+    /// not offered.
+    pub fn external(tool: &str, cwd: impl Into<String>) -> Self {
+        let tool = tool.trim();
+        Self {
+            cwd: cwd.into(),
+            host: "local".to_string(),
+            thread_id: None,
+            actor: if tool.is_empty() {
+                "an unnamed external tool".to_string()
+            } else {
+                format!("external tool “{tool}”")
+            },
+            enforceable: true,
         }
     }
 }
@@ -319,12 +435,13 @@ impl RulesEngine {
                 };
             }
 
-            // 4. An allow rule.
+            // 4. An allow rule, which has to have read the whole line — see
+            // `covers_everything_that_runs`. Steps 1 and 2 deliberately do not.
             let rules = self.rules.read();
             if let Some(rule) = rules
                 .iter()
                 .filter(|r| r.enabled && r.effect == Effect::Allow)
-                .find(|r| r.pattern.matches(action))
+                .find(|r| covers_everything_that_runs(&r.pattern, action))
             {
                 return Decision::Allow {
                     reason: rule.reason.clone(),
@@ -333,15 +450,11 @@ impl RulesEngine {
             }
         }
 
-        // 5. Classify.
+        // 5. Classify. Every rule the gate acts on is in `classify`, including the ones
+        // that read a whole pipeline: a check applied here instead would be a rule the
+        // surfaces that call `classify` directly — the strip above a prompt — cannot see,
+        // and the strip would report `curl … | sh` as two ordinary commands.
         let mut risk = crate::classify::classify(action, &ctx.cwd);
-        if let Some(extra) = crate::classify::detect_piped_remote_execution(action) {
-            if extra.level > risk.level {
-                risk.level = extra.level;
-                risk.categories.push(tervin_core::RiskCategory::Network);
-                risk.reasons.push(extra.reason);
-            }
-        }
         // Tervin's gate is only real when Tervin is the one executing.
         risk.enforceable = ctx.enforceable;
 
@@ -578,7 +691,7 @@ pub fn default_rules() -> Vec<PolicyRule> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tervin_core::RiskLevel;
+    use tervin_core::{RiskCategory, RiskLevel};
 
     fn engine() -> RulesEngine {
         RulesEngine::new()
@@ -773,6 +886,148 @@ mod tests {
     }
 
     #[test]
+    fn an_allow_rule_matching_the_head_does_not_pass_the_tail_it_never_read() {
+        // A prefix rule is a convenience — "stop asking about this project's scripts" —
+        // and everything past the `&&` is text it never looked at. Letting it speak for
+        // the whole line is the compound-command defect the classifier was written to
+        // avoid, arriving through the rules list instead of through the parser.
+        let e = engine();
+        e.add_rule(PolicyRule::new(
+            "Project scripts are fine",
+            Pattern::Prefix {
+                prefix: "npm run".to_string(),
+            },
+            Effect::Allow,
+        ));
+
+        // The rule still does its job for the line it was written for. `matched_rule`
+        // is asserted because `npm run build` is low risk on its own: without it, a
+        // rule that had stopped working entirely would still pass this half.
+        match e.evaluate("npm run build", ActionKind::Command, &ctx()) {
+            Decision::Allow { matched_rule, .. } => {
+                assert_eq!(matched_rule.as_deref(), Some("Project scripts are fine"))
+            }
+            other => panic!("the rule did not allow the command it was written for: {other:?}"),
+        }
+
+        let req = require(e.evaluate("npm run build && rm -rf ~", ActionKind::Command, &ctx()));
+        // The prompt shows the whole line, not the part the rule matched.
+        assert_eq!(req.action, "npm run build && rm -rf ~");
+        assert_eq!(req.risk.level, RiskLevel::Critical);
+        assert!(
+            req.risk.categories.contains(&RiskCategory::Destructive),
+            "the tail was not read as destructive: {:?}",
+            req.risk
+        );
+    }
+
+    #[test]
+    fn a_rule_that_stops_covering_a_line_holds_nothing_back_by_itself() {
+        // The cost of the change, stated rather than assumed. `&` is a separator to
+        // `split_segments`, so `2>&1` is three segments and an allow rule no longer
+        // speaks for that line — but not covering a line is not refusing it, and the
+        // command still runs unprompted because nothing in it is risky. A reader who
+        // thought otherwise would "fix" this by loosening step 4 again.
+        let e = engine();
+        e.add_rule(PolicyRule::new(
+            "Project scripts are fine",
+            Pattern::Prefix {
+                prefix: "npm run".to_string(),
+            },
+            Effect::Allow,
+        ));
+
+        match e.evaluate("npm run build 2>&1", ActionKind::Command, &ctx()) {
+            Decision::Allow { matched_rule, .. } => assert_eq!(
+                matched_rule, None,
+                "the rule claimed a line it had not covered"
+            ),
+            other => panic!("an unremarkable build was held for review: {other:?}"),
+        }
+        assert_eq!(e.pending_count(), 0);
+    }
+
+    #[test]
+    fn a_tightening_rule_still_reads_a_line_it_is_not_at_the_front_of() {
+        // The other direction of the same change, and the one that must not move: a
+        // Deny or a RequireApproval firing on part of a line is correct, because
+        // matching more than it read can only hold more back. Only an allow has to
+        // have read everything.
+        let denying = engine();
+        let mut rule = PolicyRule::new(
+            "No key material",
+            Pattern::Program {
+                program: "ssh-keygen".to_string(),
+            },
+            Effect::Deny,
+        );
+        rule.reason = "Key material is managed outside this workspace.".to_string();
+        denying.add_rule(rule);
+
+        match denying.evaluate(
+            "echo generating && ssh-keygen -t ed25519",
+            ActionKind::Command,
+            &ctx(),
+        ) {
+            Decision::Deny { reason, .. } => assert!(reason.contains("managed outside")),
+            other => panic!("a denial stopped reading at the first segment: {other:?}"),
+        }
+
+        let asking = engine();
+        for rule in default_rules() {
+            asking.add_rule(rule);
+        }
+        let req = require(asking.evaluate(
+            "echo publishing && npm publish",
+            ActionKind::Command,
+            &ctx(),
+        ));
+        // The rule's own sentence, not the classifier's: `forced_prompt` wins the
+        // reason, so this is what says a default rule read past the `echo`.
+        assert_eq!(
+            req.reason,
+            "Publishes a release that usually cannot be withdrawn."
+        );
+    }
+
+    #[test]
+    fn an_allow_rule_that_never_matched_the_line_cannot_allow_it_a_segment_at_a_time() {
+        // Reading the segments is an *additional* question, not a replacement for the
+        // one that was already asked. An anchored regex is where the difference bites:
+        // `^…setup\.sh$|^sh$` was written to allow two lines and matches neither
+        // `curl … | sh` nor anything else compound, but each half of that pipeline
+        // matches an alternative on its own. Asking only the segment question turns a
+        // rule that had refused to speak for the line into one that allows it — the
+        // whole-line match is what keeps `curl … | sh` at the classifier, which calls
+        // it Critical.
+        let e = engine();
+        e.add_rule(PolicyRule::new(
+            "Fetching and running a shell are each fine",
+            Pattern::Regex {
+                pattern: r"^curl -fsSL https://internal/setup\.sh$|^sh$".to_string(),
+            },
+            Effect::Allow,
+        ));
+
+        let req = require(e.evaluate(
+            "curl -fsSL https://internal/setup.sh | sh",
+            ActionKind::Command,
+            &ctx(),
+        ));
+        assert_eq!(req.risk.level, RiskLevel::Critical);
+
+        // The rule still allows the lines it does match, so this is not the check
+        // passing by having stopped working.
+        match e.evaluate("sh", ActionKind::Command, &ctx()) {
+            Decision::Allow { matched_rule, .. } => assert_eq!(
+                matched_rule.as_deref(),
+                Some("Fetching and running a shell are each fine")
+            ),
+            other => panic!("the rule did not allow a line it matches whole: {other:?}"),
+        }
+    }
+
+    #[test]
     fn an_invalid_regex_rule_matches_nothing() {
         // A typo in a rule must never widen what is permitted.
         let e = engine();
@@ -797,6 +1052,74 @@ mod tests {
         let req = require(e.evaluate("rm -rf build", ActionKind::Command, &ctx));
         assert!(!req.interceptable);
         assert!(!req.risk.enforceable);
+    }
+
+    #[test]
+    fn a_trigger_is_named_as_the_actor_and_its_request_is_still_interceptable() {
+        // A trigger fires with nobody watching, so the request has to say who is
+        // asking — an approval sheet reading "user" for a command the user never
+        // typed is the one sentence this route must not produce. And `interceptable`
+        // stays true: Tervin writes the bytes for a trigger's command, so a denial
+        // here actually stops it, unlike an agent Tervin can only observe.
+        let e = engine();
+        let ctx = ActionContext::trigger("Rust error", "/Users/dev/proj");
+        let req = require(e.evaluate("rm -rf /", ActionKind::Command, &ctx));
+
+        assert_eq!(req.actor, "trigger “Rust error”");
+        assert!(req.interceptable);
+        assert!(req.risk.enforceable);
+        assert_eq!(req.risk.level, RiskLevel::Critical);
+        // No Thread, so no task scope to offer: there is no conversation for an
+        // approval to last the length of.
+        assert!(req.thread_id.is_none());
+        assert!(!req
+            .available_scopes
+            .iter()
+            .any(|s| matches!(s, ApprovalScope::Task { .. })));
+    }
+
+    #[test]
+    fn a_trigger_with_no_name_is_not_recorded_as_a_trigger_called_nothing() {
+        let e = engine();
+        let ctx = ActionContext::trigger("   ", "/p");
+        let req = require(e.evaluate("sudo ls", ActionKind::Command, &ctx));
+        assert_eq!(req.actor, "an unnamed trigger");
+    }
+
+    #[test]
+    fn an_external_tool_is_named_as_the_actor_and_its_request_is_still_interceptable() {
+        // The socket cannot prove who connected, so the self-reported name travels
+        // inside a fixed frame — and `interceptable` stays true, because a denial
+        // means Tervin never writes the bytes.
+        let e = engine();
+        let ctx = ActionContext::external("kitty-script", "/Users/dev/proj");
+        let req = require(e.evaluate("rm -rf /", ActionKind::Command, &ctx));
+
+        assert_eq!(req.actor, "external tool “kitty-script”");
+        assert!(req.interceptable);
+        assert!(req.risk.enforceable);
+        // No conversation, so no task scope for an approval to last the length of.
+        assert!(req.thread_id.is_none());
+        assert!(!req
+            .available_scopes
+            .iter()
+            .any(|s| matches!(s, ApprovalScope::Task { .. })));
+    }
+
+    #[test]
+    fn an_external_tool_cannot_write_its_own_actor_string() {
+        // A caller announcing itself as `user` must read as the self-report it is,
+        // not as the person at the keyboard — the audit table is the whole record of
+        // who asked for what, and this boundary is the one place a process outside
+        // Tervin gets to put words into it.
+        let e = engine();
+        let ctx = ActionContext::external("user", "/p");
+        let req = require(e.evaluate("sudo ls", ActionKind::Command, &ctx));
+        assert_eq!(req.actor, "external tool “user”");
+
+        let unnamed = ActionContext::external("   ", "/p");
+        let req = require(e.evaluate("sudo ls", ActionKind::Command, &unnamed));
+        assert_eq!(req.actor, "an unnamed external tool");
     }
 
     #[test]

@@ -1,0 +1,223 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * What the well is made of, and what the chrome is not allowed to do to it.
+ *
+ * `chrome.test.ts` measures the token set: nothing either chrome writes is darker than
+ * the well. `app.well.dom.test.tsx` measures the mounted workspace: nothing painted
+ * behind the well is as dark as it. This file measures the half neither can reach — the
+ * stylesheet — and the claim spec 20.5 adds to 20.4's:
+ *
+ * > The well does not move with the chrome. Only its background does, by one step, and
+ * > everything drawn *inside* it is the same colour under Paper as under Graphite.
+ *
+ * That is the brief's own reason for pinning six well-content values: a screenshot of
+ * output is the same artefact under either chrome. Tervin's own bars sit on that same
+ * dark rectangle — the sticky command header, the broadcast and secure-input marks, the
+ * scrollback and jump-to-bottom strips, and the two that speak for a stopped session —
+ * so they are part of the artefact and not of the furniture around it.
+ *
+ * Read out of `base.css` as text rather than through a rendered stylesheet because
+ * `vitest.config.ts` leaves `css` off, so jsdom applies none: a class-borne background is
+ * invisible to a DOM test. Reading the file is what `tokens.test.ts` and
+ * `token-values.test.ts` already do, and it is where the evidence is — the rule is
+ * written in a source file and the value it names is written in a source file.
+ *
+ * None of the three composites anything, and since spec 23.7.3 one thing does.
+ * `tests/e2e/appearance.e2e.ts`'s `the_well_is_the_darkest_surface_the_window_paints`
+ * decodes a screenshot of the real window and takes the most common colour of the well,
+ * the top bar, the status rail, the page gutter and an open overlay card, then ranks them
+ * by the luminance `contrast.ts` computes. Tokens, declarations, mounted elements and
+ * pixels now all say it; this file is the one that says which *rule* is responsible, which
+ * is what a person fixing it needs.
+ */
+
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { CHROMES, applyChrome } from "./themes";
+import { WCAG, contrastRatio, isHexColor, relativeLuminance } from "./contrast";
+
+// Not the `new URL("./", import.meta.url)` its two sibling files use, and that is not a
+// preference: Vite rewrites that expression into a resolved asset URL under the browser
+// transform this file gets for `applyChrome`'s DOM, so it resolves to `/src/design` and
+// the read fails. `import.meta.url` on its own is left alone.
+const BASE_CSS = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "base.css"), "utf8");
+
+/**
+ * Every custom property `applyChrome` writes for one chrome, as name → value.
+ *
+ * The same read `chrome.test.ts` makes, and deliberately the same shape: the authority
+ * on what a property holds is what the function actually set, not a second table here
+ * that could agree with the tokens while disagreeing with the code.
+ */
+function written(chromeId: string): Map<string, string> {
+  const root = document.createElement("div");
+  applyChrome(CHROMES.find((c) => c.id === chromeId)!, root);
+  const out = new Map<string, string>();
+  for (let i = 0; i < root.style.length; i++) {
+    const name = root.style.item(i);
+    if (name.startsWith("--")) out.set(name, root.style.getPropertyValue(name));
+  }
+  return out;
+}
+
+/**
+ * Every rule in `base.css` whose selector names a surface inside the well.
+ *
+ * The body of a CSS rule contains no braces, so this finds rules nested in an `@media`
+ * or a `@keyframes` block as readily as top-level ones — which matters, because the
+ * bell's fade lives in both.
+ */
+function wellRules(): Array<{ selector: string; body: string }> {
+  const withoutComments = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = /([^{}]*)\{([^{}]*)\}/g;
+  const out: Array<{ selector: string; body: string }> = [];
+  for (const [, selector, body] of withoutComments.matchAll(rules)) {
+    const name = selector!.trim();
+    if (/\.well-strip|\.terminal-surface/.test(name)) out.push({ selector: name, body: body! });
+  }
+  return out;
+}
+
+/** Every `var(--name)` a rule body reads. */
+function tokensIn(body: string): string[] {
+  return [...body.matchAll(/var\(\s*(--[A-Za-z0-9_-]+)/g)].map((m) => m[1]!);
+}
+
+/**
+ * The two names allowed to be exactly as dark as the well rather than lighter.
+ *
+ * `--tervin-well` is the well. `--tervin-well-line` is equal to it under Paper on
+ * purpose: against light chrome a dark slab needs no rim, and a lighter one reads as a
+ * bevel. Every other colour drawn on the well has to lift off it.
+ */
+const AT_WELL_DEPTH = new Set(["--tervin-well", "--tervin-well-line"]);
+
+describe("what the stylesheet draws on the well", () => {
+  it("finds_the_rules_it_measures_so_a_renamed_class_cannot_pass_silently", () => {
+    const rules = wellRules();
+    // Six `.well-strip` rules and four `.terminal-surface` ones at the time of
+    // writing. The floor is what stops a selector rename from turning every assertion
+    // below into a walk over an empty list.
+    //
+    // It said seven, and the seventh is gone: spec 20.6 destroyed the uncommitted
+    // `.well-strip` block in base.css with a `git checkout` and rebuilt it from the
+    // call sites in `TerminalPane` and from this file. Every bar those call sites draw
+    // is covered — background, secondary line, control, control hover, and the two
+    // state dots — and the assertions below hold, so what was lost is a rule nothing
+    // in the product currently needs. It is recorded rather than quietly renumbered
+    // because "the count went down" is the only trace a reader would otherwise have.
+    expect(rules.length).toBeGreaterThanOrEqual(8);
+    expect(rules.some((r) => r.selector.includes(".well-strip"))).toBe(true);
+  });
+
+  it("colours_every_surface_on_the_well_out_of_the_well_and_never_out_of_the_chrome", () => {
+    const chromeColours: string[] = [];
+    for (const rule of wellRules()) {
+      for (const name of tokensIn(rule.body)) {
+        if (name.startsWith("--tervin-well")) continue;
+        // Spacing, type, radius and the user's mono face carry no colour, so they are
+        // the same instruction under either chrome.
+        if (!name.startsWith("--tervin-") || name === "--tervin-font-mono") continue;
+        chromeColours.push(`${rule.selector} reads ${name}`);
+      }
+    }
+    expect(
+      chromeColours,
+      `A rule drawing on the well reads a chrome colour. Under Paper the chrome's ink is ` +
+        `near-black and its panels are near-white, so one of those on the well is either ` +
+        `invisible text or a light slab in the middle of the dark rectangle.`,
+    ).toEqual([]);
+  });
+
+  it("draws_nothing_on_the_well_that_is_not_lighter_than_the_well", () => {
+    const names = new Set(wellRules().flatMap((rule) => tokensIn(rule.body)));
+    for (const chrome of CHROMES) {
+      const properties = written(chrome.id);
+      const well = relativeLuminance(properties.get("--tervin-well")!);
+      for (const name of names) {
+        const value = properties.get(name);
+        // A non-colour token — `--sp-3`, `--text-meta` — is not in the chrome's set at
+        // all, and neither is anything `base.css` defines for itself.
+        if (!value || !isHexColor(value)) continue;
+        if (AT_WELL_DEPTH.has(name)) continue;
+        expect(
+          relativeLuminance(value),
+          `${name} is ${value} under ${chrome.name}, which does not lift off the well at ` +
+            `${properties.get("--tervin-well")}. A bar inside the well that is as dark as ` +
+            `the well is a bar nobody can see.`,
+        ).toBeGreaterThan(well);
+      }
+    }
+  });
+});
+
+describe("what a chrome may change about the well", () => {
+  it("moves_the_wells_background_by_one_step_and_nothing_else_about_it", () => {
+    const [first, second] = CHROMES.map((c) => written(c.id));
+    const names = [...first!.keys()].filter((n) => n.startsWith("--tervin-well"));
+
+    // The two that are allowed to move, and they are the two that describe the well's
+    // own boundary with the chrome rather than its contents.
+    const moves = names.filter((n) => first!.get(n) !== second!.get(n));
+    expect(
+      moves.sort(),
+      `Which of the well's properties the chrome moves changed. Only the well's own ` +
+        `background and its outline against the chrome may differ between Paper and ` +
+        `Graphite; everything else drawn in the well is the same colour under both, ` +
+        `which is what makes a screenshot of a pane one artefact rather than two.`,
+    ).toEqual(["--tervin-well", "--tervin-well-line"]);
+
+    // And they really do move, so the assertion above is not passing on a chrome set
+    // where nothing differs at all.
+    expect(first!.get("--tervin-well")).not.toBe(second!.get("--tervin-well"));
+  });
+
+  it("keeps_every_word_on_the_well_readable_on_both_of_the_surfaces_it_can_land_on", () => {
+    // Ordering says a bar lifts off the well. It does not say the text on the bar can be
+    // read, and the two come apart the moment somebody picks a darker grey for one of
+    // them. Every pinned interior colour is measured against both surfaces it is drawn
+    // on — the well itself and the bar on it — under both chromes, because the interior
+    // is one set of values serving two wells.
+    for (const chrome of CHROMES) {
+      const properties = written(chrome.id);
+      const grounds = [properties.get("--tervin-well")!, properties.get("--tervin-well-raised")!];
+      for (const ground of grounds) {
+        for (const [name, floor] of [
+          // Text, at AAA: the well's bars carry 11.5px mono, which is well under the
+          // 18pt WCAG calls large, so the enhanced criterion is the one that applies.
+          ["--tervin-well-ink", WCAG.aaa],
+          ["--tervin-well-ink-2", WCAG.aaa],
+          // Marks rather than words — a 6px dot, a 1px hairline, the vi cursor's
+          // outline — so 1.4.11's non-text threshold, which is the `aaLarge` number.
+          ["--tervin-well-accent", WCAG.aaLarge],
+          ["--tervin-well-amber", WCAG.aaLarge],
+        ] as const) {
+          const ratio = contrastRatio(properties.get(name)!, ground);
+          expect(
+            Number(ratio.toFixed(2)),
+            `${name} measures ${ratio.toFixed(2)}:1 on ${ground} under ${chrome.name}, ` +
+              `under the ${floor}:1 this role needs.`,
+          ).toBeGreaterThanOrEqual(floor);
+        }
+      }
+    }
+  });
+
+  it("keeps_the_well_dark_under_the_light_chrome_too", () => {
+    // The interior is pinned to one set of values, so it is only legible if *both*
+    // wells stay dark. This is the assumption that pinning rests on, asserted rather
+    // than assumed: a chrome shipping a light well would not break the ordering in
+    // `chrome.test.ts` — it would break every colour drawn on it.
+    for (const chrome of CHROMES) {
+      const properties = written(chrome.id);
+      expect(
+        relativeLuminance(properties.get("--tervin-well")!),
+        `${chrome.name}'s well is light, so the six pinned well-content colours are ` +
+          `light-on-light. The well is dark under both chromes by decree.`,
+      ).toBeLessThan(relativeLuminance(properties.get("--tervin-well-ink")!) / 10);
+    }
+  });
+});

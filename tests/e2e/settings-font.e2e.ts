@@ -81,4 +81,19 @@ describe("Settings — terminal font", () => {
     await reopened.waitForDisplayed();
     await expect(reopened).toHaveValue(TEST_FONT);
   });
+
+  after(async () => {
+    // Left open, this panel takes the keyboard away from every pane for the rest of
+    // the run — `overlayOpen()` blurs them, which is exactly what it is for — and the
+    // next spec fails with "no terminal pane had keyboard focus" for a reason that has
+    // nothing to do with it. The specs share one long-lived application.
+    const close = $('[data-testid="settings-close-button"]');
+    if (await close.isExisting()) {
+      await close.click();
+      await $('[data-testid="settings-dialog"]').waitForDisplayed({
+        reverse: true,
+        timeoutMsg: "the Settings panel would not close",
+      });
+    }
+  });
 });

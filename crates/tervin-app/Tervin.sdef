@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<!--
+  Tervin's scripting dictionary: three commands' worth of surface, and nothing that runs
+  a command line. Slice 32.2.
+
+  This file is terminology, not capability. What each verb may do is decided in
+  crates/tervin-app/src/macos.rs (`scripting`) and crates/tervin-app/src/ctl.rs, which
+  route both verbs through the same containment rule and audit rows as `tervin ctl`; a
+  verb declared here with no class registered there is a script error at the user, and
+  crates/tervin-app/tests/scripting_dictionary.rs holds the two against each other in
+  both directions.
+
+  `do script` — Terminal.app's verb, the obvious thing for a terminal's dictionary to
+  have — is deliberately absent. A script running command lines in somebody's terminal
+  is exactly what Tervin Rules gates everywhere else, and an AppleScript route around
+  the gate would be the gate as decoration. `run workflow` is the honest form: it opens
+  the named workflow's consent surface, where every line is shown before any is sent,
+  and it can submit nothing by itself.
+
+  macOS finds this file through `OSAScriptingDefinition` in Info.plist, and it reaches
+  the bundle's Resources/ through `bundle.resources` in tauri.conf.json. Both name it;
+  either alone is a dictionary that silently is not there.
+-->
+<dictionary title="Tervin Terminology">
+	<suite name="Tervin Suite" code="Terv" description="Drive Tervin from AppleScript: open a tab, open a workflow's consent surface, read state.">
+
+		<command name="new tab" code="Tervntab" description="Open a new tab. The directory is held to the same rule as every other outside route in: inside the open project or your home directory, or refused. The request is audited as an external tool's.">
+			<cocoa class="TervinNewTabCommand"/>
+			<parameter name="in" code="Tdir" type="text" optional="yes" description="the working directory for the tab's pane; omitted, the window chooses its default">
+				<cocoa key="cwd"/>
+			</parameter>
+		</command>
+
+		<command name="run workflow" code="Tervwkfl" description="Ask Tervin to open the consent surface for a workflow committed in this project's .tervin/, named by its name. The surface lists every line before any is sent; this command runs nothing itself, and the result says exactly that.">
+			<cocoa class="TervinRunWorkflowCommand"/>
+			<direct-parameter type="text" description="the workflow's name, exactly as the Workflows surface lists it"/>
+			<result type="text" description="what was done: the window was asked, nothing was run"/>
+		</command>
+
+		<class name="application" code="capp" description="Tervin.">
+			<cocoa class="NSApplication"/>
+			<property name="pane count" code="Tpnc" type="integer" access="r" description="how many terminal panes this window is holding">
+				<cocoa key="tervinPaneCount"/>
+			</property>
+			<property name="project root" code="Tprj" type="text" access="r" description="the open project's root directory, as an absolute path">
+				<cocoa key="tervinProjectRoot"/>
+			</property>
+			<property name="version" code="vers" type="text" access="r" description="the version of Tervin, as the bundle states it">
+				<cocoa key="tervinVersion"/>
+			</property>
+		</class>
+
+	</suite>
+</dictionary>

@@ -23,7 +23,20 @@
 
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../lib/api";
-import { describeError, useWorkspace } from "../lib/store";
+import { describeError, noteClipboardText, useWorkspace } from "../lib/store";
+import { Shortcut } from "./Shortcut";
+
+/**
+ * The width of the "you" / "agent" column, in pixels.
+ *
+ * Fixed, so that the prompt text starts on one edge down the whole list — a column that
+ * sized itself would step in and out by the two words' difference and make a list of
+ * forty results read as two lists. 44 holds "agent" at `--text-meta` with room to spare.
+ *
+ * A constant rather than a literal because the expanded row's indent is derived from it:
+ * that indent was a hand-carried 66 against a real edge of 65 before this.
+ */
+const SPEAKER_COLUMN = 44;
 
 export function PromptHistory() {
   const s = useWorkspace();
@@ -31,6 +44,16 @@ export function PromptHistory() {
   const [hits, setHits] = useState<api.PromptHit[]>([]);
   const [loading, setLoading] = useState(false);
   const [retention, setRetention] = useState<api.RetentionInfo | null>(null);
+  /**
+   * Why the retention row is missing, when it is missing because it was never read.
+   *
+   * The read used to end in `.catch(() => {})`, and the row is the only place in the
+   * product where how long agent transcripts are kept can be seen or changed — so a
+   * failed read removed the control, the current setting, and the sentence saying that
+   * Blocks are not covered by it, and said nothing. A control that disappears is the
+   * same defect as one that is dim and silent, minus the clue that it exists.
+   */
+  const [retentionUnread, setRetentionUnread] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const search = useCallback((text: string) => {
@@ -51,7 +74,13 @@ export function PromptHistory() {
   }, [query, search]);
 
   useEffect(() => {
-    void api.historyRetention().then(setRetention).catch(() => {});
+    void api
+      .historyRetention()
+      .then((info) => {
+        setRetention(info);
+        setRetentionUnread(null);
+      })
+      .catch((e) => setRetentionUnread(describeError(e)));
   }, []);
 
   async function changeRetention(days: number) {
@@ -106,8 +135,10 @@ export function PromptHistory() {
               <>Nothing matches “{query}”. Search covers your prompts and what agents replied.</>
             ) : (
               <>
-                No agent prompts recorded yet. Every Thread's prompts and replies are kept
-                here and searchable — which is the part a shell's history cannot do.
+                No agent prompts recorded yet.{" "}
+                <Shortcut action="thread.new" otherwise="New Thread on the Agents surface" />{" "}
+                starts a Thread; its prompts and replies are kept here and searchable —
+                which is the part a shell's history cannot do.
               </>
             )}
           </div>
@@ -130,17 +161,14 @@ export function PromptHistory() {
                 }}
                 style={{ cursor: "pointer" }}
               >
-                <div
-                  className="row"
-                  style={{ padding: "7px 14px 8px 12px", gap: 9, alignItems: "baseline" }}
-                >
+                <div className="row block-line">
                   {/* Who said it, in one glance. Your own prompts are the ones people
                       are usually looking for, so they get the accent. */}
                   <span
                     className="meta tabular"
                     style={{
-                      width: 44,
-                      flex: "0 0 44px",
+                      width: SPEAKER_COLUMN,
+                      flex: `0 0 ${SPEAKER_COLUMN}px`,
                       color: mine ? "var(--tervin-accent)" : "var(--tervin-muted)",
                     }}
                   >
@@ -177,7 +205,12 @@ export function PromptHistory() {
                   <div
                     className="row"
                     style={{
-                      padding: "0 14px 9px 66px",
+                      // Under the prompt text, not under the speaker column: the actions
+                      // are about what was said. The indent is the row's own inset plus
+                      // the speaker column and the gap after it, written as that sum —
+                      // it was a hand-carried 66 against a real edge of 65, which is the
+                      // one pixel that says nobody could check it.
+                      padding: `0 var(--sp-6) var(--sp-4) calc(var(--sp-6) - 2px + ${SPEAKER_COLUMN}px + var(--sp-3))`,
                       gap: "var(--sp-2)",
                       flexWrap: "wrap",
                     }}
@@ -188,6 +221,10 @@ export function PromptHistory() {
                       className="btn btn-xs"
                       onClick={(e) => {
                         e.stopPropagation();
+                        // Recorded first, as every copy made inside Tervin is: the
+                        // paste-history picker offers it back and the two sentences that
+                        // say so do not distinguish between surfaces.
+                        noteClipboardText(hit.text);
                         void navigator.clipboard.writeText(hit.text);
                       }}
                     >
@@ -229,6 +266,27 @@ export function PromptHistory() {
           })
         )}
       </div>
+
+      {retentionUnread && (
+        <div
+          className="col"
+          data-testid="history-retention-unread"
+          style={{
+            flex: "none",
+            padding: "var(--sp-2) var(--sp-3)",
+            borderTop: "1px solid var(--tervin-line)",
+          }}
+        >
+          {/* The setting itself is unaffected: it lives in the database and the
+              retention sweep reads it there. What failed is this panel's reading of
+              it, and saying which of the two is the whole of the difference between a
+              worried user and an informed one. */}
+          <span className="meta tone-amber" style={{ textWrap: "pretty" }}>
+            Tervin could not read how long agent history is kept, so the setting is not
+            shown here. Whatever it is set to is still in force. {retentionUnread}
+          </span>
+        </div>
+      )}
 
       {retention && (
         <div

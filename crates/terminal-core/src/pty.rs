@@ -41,6 +41,17 @@ const INPUT_GATE_POLL: Duration = Duration::from_millis(5);
 /// would delay real keystrokes for no benefit.
 const INPUT_GATE_MAX: Duration = Duration::from_millis(1500);
 
+/// How often the pane's line discipline is read once its input gate is open.
+///
+/// The window this has to close is between a program printing `Password:` and a
+/// person reaching for the keyboard, which is several hundred milliseconds at the
+/// very fastest. 20 ms is an order under that and costs one `tcgetattr` — a single
+/// ioctl into the tty driver, no allocation and no lock — fifty times a second per
+/// pane. While the gate is still closed the poll runs at [`INPUT_GATE_POLL`]
+/// instead, because that loop is already awake at 5 ms and a managed `ssh` can ask
+/// for a passphrase inside the gate's own patience.
+const SECURE_INPUT_POLL: Duration = Duration::from_millis(20);
+
 /// Whether the child has put the terminal into a mode it reads input from itself.
 ///
 /// A line editor — zsh's ZLE, bash's readline — clears `ICANON` as it takes over,
@@ -60,6 +71,44 @@ fn accepts_input(fd: std::os::unix::io::RawFd) -> bool {
             return false;
         }
         settings.c_lflag & libc::ICANON == 0
+    }
+}
+
+/// Whether the pane is reading a line it will not echo — a password prompt.
+///
+/// `ECHO` cleared **while `ICANON` is set**, and the second half carries all of the
+/// discrimination. A line editor clears `ECHO` too: zsh's ZLE and bash's readline
+/// draw every character themselves, and they clear `ICANON` in the same `tcsetattr`
+/// — as does every full-screen program. So `ECHO` on its own reads as true at an
+/// idle zsh prompt and inside `vim`, and a signal that is true for the whole session
+/// would pause capture for the whole session, which is the failure mode that matters
+/// more than the one it was trying to prevent.
+///
+/// A canonical read with echo suppressed is what `getpass(3)` does, and with it
+/// `sudo`, `ssh`'s `readpassphrase`, `read -s` in both zsh and bash, and a bare
+/// `stty -echo`. All four were driven over a real pty while this was written, along
+/// with `cat`, `less`, `vim` and an idle prompt, which are the ones that must read as
+/// false; `tests/secure_input.rs` keeps that comparison.
+///
+/// Read off this master rather than from `IsSecureEventInputEnabled()`. The Carbon
+/// flag is process-global — it answers for whichever application called
+/// `EnableSecureEventInput`, which may not even be Tervin, and it cannot say *which*
+/// pane. This pty belongs to exactly one.
+///
+/// `None` when the master cannot be read, which is deliberately not `false`. A pane
+/// whose fd has gone answers nothing, and turning a failed `tcgetattr` into "no
+/// longer reading a password" would re-open capture on the strength of an error.
+#[cfg(unix)]
+fn reading_unechoed_line(fd: std::os::unix::io::RawFd) -> Option<bool> {
+    // SAFETY: as `accepts_input` above — `fd` is this session's pty master, owned by
+    // the session and open for as long as the watcher runs, and `tcgetattr` only
+    // reads, and only into the local struct.
+    unsafe {
+        let mut settings: libc::termios = std::mem::zeroed();
+        if libc::tcgetattr(fd, &mut settings) != 0 {
+            return None;
+        }
+        Some(settings.c_lflag & libc::ICANON != 0 && settings.c_lflag & libc::ECHO == 0)
     }
 }
 
@@ -124,6 +173,14 @@ impl PtyConfig {
             program: shell,
             // `-l` so the user's real environment, PATH, and prompt apply. A
             // terminal that silently runs a non-login shell surprises people.
+            //
+            // Shell integration may take this flag over before the launch happens
+            // — `shell_integration::Injection::apply_args` removes it for bash and
+            // reproduces the login startup in the file it injects, because a login
+            // bash reads no `--init-file` and would otherwise load no hook at all.
+            // What a pane asks for is stated here; what survives to `argv` is that
+            // function's business, and this crate deliberately knows nothing about
+            // it.
             args: vec!["-l".to_string()],
             cwd,
             env: Vec::new(),
@@ -158,6 +215,13 @@ impl PtyConfig {
 pub struct PositionedSignal {
     /// Offset of the sequence's first byte within `PtyChunk::bytes`, or `None`
     /// when the sequence started in an earlier chunk.
+    ///
+    /// An earlier *chunk*, not an earlier read: [`ChunkAssembler`] carries the
+    /// head across the reads it coalesces, so `None` here means the bytes are not
+    /// in `PtyChunk::bytes` at all and a consumer has nothing to exclude. It also
+    /// means nothing between the consumer's cursor and this signal can be output,
+    /// because a sequence open at the start of a chunk is the first thing in it
+    /// that can end.
     pub start: Option<usize>,
     /// Offset into `PtyChunk::bytes` one past the sequence that produced it.
     pub end: usize,
@@ -222,6 +286,26 @@ impl PtyChunk {
 #[derive(Debug, Clone)]
 pub enum PtyEvent {
     Chunk(PtyChunk),
+    /// The pane started, or stopped, reading input it does not echo.
+    ///
+    /// Emitted on the transition only — the state is polled, and a consumer told the
+    /// same thing fifty times a second would have to de-duplicate it before it could
+    /// say when the window opened and closed.
+    ///
+    /// It comes from the termios watcher rather than the pump, so it is **not**
+    /// ordered against [`PtyEvent::Chunk`], and it cannot be: nothing puts a mark in
+    /// the byte stream at the moment a program calls `tcsetattr`. A consumer uses
+    /// this to decide what it does with a pane — whether to persist its screen,
+    /// whether to duplicate its keystrokes elsewhere — never to cut a stream at an
+    /// offset.
+    ///
+    /// [`PtyEvent::Exited`] ends this claim along with every other the pane made. A
+    /// pane that has gone is reading nothing, and an `active: false` racing the exit
+    /// would arrive after the pane it names.
+    SecureInput {
+        pane_id: PaneId,
+        active: bool,
+    },
     /// The child exited. `exit_code` is `None` if it could not be determined.
     Exited {
         pane_id: PaneId,
@@ -230,6 +314,171 @@ pub enum PtyEvent {
 }
 
 type EventSink = Arc<dyn Fn(PtyEvent) + Send + Sync>;
+
+/// One coalesced [`PtyChunk`] under construction, read by read.
+///
+/// The kernel hands over whatever has arrived, so a chunk is several reads glued
+/// together and every offset a consumer sees has to be relative to the chunk
+/// rather than to the read it was found in. That rebasing is a type rather than
+/// four locals in the pump loop for two reasons.
+///
+/// The first is the defect the four locals hid. [`OscScanner`] reports no start
+/// offset for a sequence that began in an earlier *call*, which for a batched
+/// reader means an earlier read of the same chunk — with the marker's head bytes
+/// already sitting inside `bytes`. Passing that straight through told the
+/// consumer the head was in a previous chunk, and a consumer cutting output at
+/// markers answers that by discarding everything between its cursor and the end
+/// of the marker: real command output, silently, and likeliest right after a
+/// burst, because that is when a read boundary lands in the middle of the
+/// `133;D` that follows it.
+///
+/// The second is that a test cannot split a read where it wants to unless the
+/// splitting is separable from the thread that blocks on the PTY. `block-engine`
+/// used to hand-write this arithmetic in its own test helper, which is why its
+/// tests agreed with the pump about an answer they were both getting wrong.
+pub struct ChunkAssembler {
+    scanner: OscScanner,
+    bytes: Vec<u8>,
+    signals: Vec<PositionedSignal>,
+    modes: Vec<ModeChange>,
+    queries: Vec<TerminalQuery>,
+    pending: PendingMarker,
+    /// Where the head of a still-open sequence sits within `bytes`.
+    ///
+    /// `None` both when nothing is open and when the head arrived in a chunk that
+    /// has already been emitted, because a consumer treats those the same way:
+    /// in neither is there anything in *these* bytes to hold back.
+    marker_head: Option<usize>,
+}
+
+impl Default for ChunkAssembler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ChunkAssembler {
+    pub fn new() -> Self {
+        Self {
+            scanner: OscScanner::new(),
+            bytes: Vec::with_capacity(FLUSH_BYTES),
+            signals: Vec::new(),
+            modes: Vec::new(),
+            queries: Vec::new(),
+            pending: PendingMarker::None,
+            marker_head: None,
+        }
+    }
+
+    /// Fold one PTY read into the chunk, returning the mode changes it carried.
+    ///
+    /// The return value is the reason the caller does not have to re-scan: the
+    /// pump reads `alternate_screen` and the synchronized-output hold from these,
+    /// and both decide whether the chunk may be flushed at all.
+    pub fn push(&mut self, data: &[u8]) -> &[ModeChange] {
+        let base = self.bytes.len();
+
+        for hit in self.scanner.feed_indexed(data) {
+            // Taken rather than read, and taken whether or not the payload parses:
+            // an OSC Tervin does not model still ends here, and a head left behind
+            // would be handed to the next sequence as if that one began there.
+            let start = match hit.start_offset {
+                Some(offset) => Some(base + offset),
+                None => self.marker_head.take(),
+            };
+            if let Some(signal) = signals::parse(&hit.payload) {
+                self.signals.push(PositionedSignal {
+                    start,
+                    end: base + hit.end_offset,
+                    signal,
+                });
+            }
+        }
+
+        self.pending = match self.scanner.pending_marker() {
+            PendingMarker::StartedAt(offset) => {
+                self.marker_head = Some(base + offset);
+                PendingMarker::StartedAt(base + offset)
+            }
+            // The head is in an earlier read. Inside this chunk that is a position
+            // the consumer can use; only a head from a chunk already emitted stays
+            // `Earlier`, which is the one case the consumer is holding the bytes
+            // for itself.
+            PendingMarker::Earlier => match self.marker_head {
+                Some(head) => PendingMarker::StartedAt(head),
+                None => PendingMarker::Earlier,
+            },
+            PendingMarker::None => {
+                self.marker_head = None;
+                PendingMarker::None
+            }
+        };
+
+        let added = self.modes.len();
+        // Copied rather than borrowed, because the rebased copies go back into
+        // `self`. The slice is empty on all but a handful of reads in a session's
+        // life and an empty `to_vec` does not allocate, so the hot path pays
+        // nothing for it.
+        for change in self.scanner.mode_changes().to_vec() {
+            self.modes.push(ModeChange {
+                end_offset: base + change.end_offset,
+                ..change
+            });
+        }
+        // Rebased for the same reason as the signals': a consumer cutting output
+        // at them would otherwise capture the query's own bytes.
+        for query in self.scanner.queries().to_vec() {
+            self.queries.push(match query {
+                TerminalQuery::ColorScheme { end_offset } => TerminalQuery::ColorScheme {
+                    end_offset: base + end_offset,
+                },
+            });
+        }
+
+        self.bytes.extend_from_slice(data);
+        &self.modes[added..]
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.bytes.len()
+    }
+
+    /// Emit what has accumulated and begin the next chunk.
+    ///
+    /// `alternate_screen` and `color_scheme_updates` are the session's state at
+    /// this moment rather than the assembler's: both are read from mode changes
+    /// that may have arrived in any earlier chunk, and carrying them here would
+    /// make this type the second place that answer lives.
+    pub fn take(
+        &mut self,
+        pane_id: PaneId,
+        color_scheme_updates: bool,
+        alternate_screen: bool,
+    ) -> PtyChunk {
+        let chunk = PtyChunk {
+            pane_id,
+            bytes: std::mem::take(&mut self.bytes),
+            signals: std::mem::take(&mut self.signals),
+            pending_marker: self.pending,
+            mode_changes: std::mem::take(&mut self.modes),
+            queries: std::mem::take(&mut self.queries),
+            color_scheme_updates,
+            alternate_screen,
+        };
+        self.bytes.reserve(FLUSH_BYTES);
+        self.pending = PendingMarker::None;
+        // A head inside the chunk just emitted is no longer addressable: the
+        // consumer was told where it was in *those* bytes and holds them itself
+        // from here, so the next chunk must say `Earlier` rather than point into
+        // bytes it does not have.
+        self.marker_head = None;
+        chunk
+    }
+}
 
 /// A live pseudo-terminal and its child process.
 pub struct PtySession {
@@ -375,6 +624,10 @@ impl PtySession {
                 .map_err(PtyError::Io)?;
         }
 
+        // Cloned before the pump takes ownership: the termios watcher below emits on
+        // the same sink, so a consumer has one place to learn everything a pane says.
+        let watch_sink = sink.clone();
+
         // Pump thread: coalesce reads into batches and run the OSC tap.
         {
             let pane = config.pane_id.clone();
@@ -382,12 +635,7 @@ impl PtySession {
             std::thread::Builder::new()
                 .name(format!("tervin-pty-pump-{pane}"))
                 .spawn(move || {
-                    let mut scanner = OscScanner::new();
-                    let mut batch: Vec<u8> = Vec::with_capacity(FLUSH_BYTES);
-                    let mut signals: Vec<PositionedSignal> = Vec::new();
-                    let mut modes: Vec<ModeChange> = Vec::new();
-                    let mut queries: Vec<TerminalQuery> = Vec::new();
-                    let mut pending = PendingMarker::None;
+                    let mut batch = ChunkAssembler::new();
                     let mut first_byte_at: Option<Instant> = None;
                     // Screen and repaint state, tracked across the whole session.
                     let mut alternate_screen = false;
@@ -400,18 +648,11 @@ impl PtySession {
                     macro_rules! flush {
                         () => {
                             if !batch.is_empty() {
-                                sink(PtyEvent::Chunk(PtyChunk {
-                                    pane_id: pane.clone(),
-                                    bytes: std::mem::take(&mut batch),
-                                    signals: std::mem::take(&mut signals),
-                                    pending_marker: pending,
-                                    mode_changes: std::mem::take(&mut modes),
-                                    queries: std::mem::take(&mut queries),
+                                sink(PtyEvent::Chunk(batch.take(
+                                    pane.clone(),
                                     color_scheme_updates,
                                     alternate_screen,
-                                }));
-                                batch.reserve(FLUSH_BYTES);
-                                pending = PendingMarker::None;
+                                )));
                                 first_byte_at = None;
                             }
                         };
@@ -425,29 +666,7 @@ impl PtySession {
 
                         match rx.recv_timeout(timeout) {
                             Ok(data) => {
-                                let base = batch.len();
-                                for hit in scanner.feed_indexed(&data) {
-                                    if let Some(signal) = signals::parse(&hit.payload) {
-                                        signals.push(PositionedSignal {
-                                            // Rebase onto the batch: offsets are
-                                            // relative to this read, but the
-                                            // consumer sees the whole batch.
-                                            start: hit.start_offset.map(|s| base + s),
-                                            end: base + hit.end_offset,
-                                            signal,
-                                        });
-                                    }
-                                }
-                                // Rebase the pending-marker offset onto the batch
-                                // for the same reason as the signal offsets.
-                                pending = match scanner.pending_marker() {
-                                    PendingMarker::StartedAt(i) => {
-                                        PendingMarker::StartedAt(base + i)
-                                    }
-                                    other => other,
-                                };
-
-                                for change in scanner.mode_changes() {
+                                for change in batch.push(&data) {
                                     match change.mode {
                                         PrivateMode::AlternateScreen => {
                                             alternate_screen = change.enabled
@@ -461,26 +680,8 @@ impl PtySession {
                                         }
                                         _ => {}
                                     }
-                                    modes.push(ModeChange {
-                                        end_offset: base + change.end_offset,
-                                        ..*change
-                                    });
                                 }
 
-                                // Offsets are rebased onto the batch for the same reason
-                                // as the signals': a consumer cutting output at them
-                                // would otherwise capture the query's own bytes.
-                                for query in scanner.queries() {
-                                    queries.push(match *query {
-                                        TerminalQuery::ColorScheme { end_offset } => {
-                                            TerminalQuery::ColorScheme {
-                                                end_offset: base + end_offset,
-                                            }
-                                        }
-                                    });
-                                }
-
-                                batch.extend_from_slice(&data);
                                 if first_byte_at.is_none() {
                                     first_byte_at = Some(Instant::now());
                                 }
@@ -513,16 +714,11 @@ impl PtySession {
                                 // than reusing `flush!` because resetting the
                                 // timer here would be dead code.
                                 if !batch.is_empty() {
-                                    sink(PtyEvent::Chunk(PtyChunk {
-                                        pane_id: pane.clone(),
-                                        bytes: std::mem::take(&mut batch),
-                                        signals: std::mem::take(&mut signals),
-                                        pending_marker: pending,
-                                        mode_changes: std::mem::take(&mut modes),
-                                        queries: std::mem::take(&mut queries),
+                                    sink(PtyEvent::Chunk(batch.take(
+                                        pane.clone(),
                                         color_scheme_updates,
                                         alternate_screen,
-                                    }));
+                                    )));
                                 }
                                 break;
                             }
@@ -548,21 +744,48 @@ impl PtySession {
         let master = Mutex::new(pair.master);
         let writer = Arc::new(Mutex::new(writer));
 
-        // Release input as soon as the child can actually receive it.
+        // Release input as soon as the child can actually receive it, then keep
+        // watching the same line discipline for the pane's whole life.
+        //
+        // One thread for both because both questions are `tcgetattr` on this master,
+        // and because the first has to be answered before the second is interesting:
+        // a pane whose gate is still shut has not yet run anything that could ask for
+        // a password. The watch does run during the gate's own patience, though —
+        // `ssh` spawned straight into a pane asks for a passphrase well inside 1.5 s
+        // and never clears `ICANON`, so a watcher that only started afterwards would
+        // miss the whole prompt.
         #[cfg(unix)]
         {
             let fd = master.lock().as_raw_fd();
             let pending = pending_input.clone();
             let writer = writer.clone();
             let alive = alive.clone();
+            let pane = config.pane_id.clone();
+            let sink = watch_sink;
             std::thread::Builder::new()
-                .name(format!("tervin-pty-ready-{}", config.pane_id))
+                .name(format!("tervin-pty-termios-{}", config.pane_id))
                 .spawn(move || {
+                    // Transitions only. `None` — an unreadable master — leaves this
+                    // exactly as it was, so capture is never re-opened by an error.
+                    let mut secure = false;
+                    let mut report = |now: Option<bool>| {
+                        if let Some(now) = now {
+                            if now != secure {
+                                secure = now;
+                                sink(PtyEvent::SecureInput {
+                                    pane_id: pane.clone(),
+                                    active: now,
+                                });
+                            }
+                        }
+                    };
+
                     let deadline = Instant::now() + INPUT_GATE_MAX;
                     while Instant::now() < deadline
                         && alive.load(Ordering::SeqCst)
                         && !fd.is_some_and(accepts_input)
                     {
+                        report(fd.and_then(reading_unechoed_line));
                         std::thread::sleep(INPUT_GATE_POLL);
                     }
 
@@ -570,16 +793,33 @@ impl PtySession {
                     // takes, so nothing written afterwards can overtake what was
                     // held. A child that never leaves canonical mode — `cat`, a
                     // pager reading lines — discards nothing and must not be gated.
-                    let mut pending = pending.lock();
-                    if let Some(queued) = pending.take().filter(|q| !q.is_empty()) {
-                        let mut w = writer.lock();
-                        let _ = w.write_all(&queued).and_then(|()| w.flush());
+                    {
+                        let mut pending = pending.lock();
+                        if let Some(queued) = pending.take().filter(|q| !q.is_empty()) {
+                            let mut w = writer.lock();
+                            let _ = w.write_all(&queued).and_then(|()| w.flush());
+                        }
                     }
+
+                    while alive.load(Ordering::SeqCst) {
+                        report(fd.and_then(reading_unechoed_line));
+                        std::thread::sleep(SECURE_INPUT_POLL);
+                    }
+                    // Nothing is emitted on the way out. `Exited` is already on its
+                    // way from the pump and ends every claim this pane made; a
+                    // trailing `active: false` would race it and arrive after the
+                    // pane it names had been forgotten.
                 })
                 .map_err(PtyError::Io)?;
         }
         #[cfg(not(unix))]
         {
+            // Nothing here watches the line discipline, so no pane on this platform
+            // ever reports secure input. That is a stated absence rather than a quiet
+            // one: `PtySession` is Unix-only in practice — `portable-pty` opens a
+            // console pty on Windows, whose termios does not exist — and macOS is the
+            // only platform Tervin claims.
+            let _ = watch_sink;
             *pending_input.lock() = None;
         }
 
@@ -665,5 +905,150 @@ impl Drop for PtySession {
     fn drop(&mut self) {
         // A dropped session must not leave an orphaned process holding the PTY.
         let _ = self.child.lock().kill();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fold `reads` into one chunk, exactly as the pump does when they arrive
+    /// inside one flush interval.
+    fn coalesce(reads: &[&[u8]]) -> PtyChunk {
+        let mut batch = ChunkAssembler::new();
+        for read in reads {
+            batch.push(read);
+        }
+        batch.take(PaneId::new(), false, false)
+    }
+
+    /// Where a consumer would cut output for the first signal in `chunk`.
+    fn first_signal(chunk: &PtyChunk) -> (Option<usize>, usize) {
+        let signal = chunk.signals.first().expect("no signal in the chunk");
+        (signal.start, signal.end)
+    }
+
+    #[test]
+    fn a_marker_split_between_two_reads_still_says_where_it_began() {
+        // The split that costs output: the read boundary lands inside the OSC
+        // payload, which is where it lands whenever a burst of output fills the
+        // read buffer and the `133;D` after it arrives on the next read.
+        let chunk = coalesce(&[b"command output\x1b]133", b";D;0\x07"]);
+
+        let (start, end) = first_signal(&chunk);
+        assert_eq!(
+            start,
+            Some(14),
+            "the marker's head is inside these bytes and the chunk did not say so"
+        );
+        assert_eq!(end, chunk.bytes.len());
+        assert_eq!(&chunk.bytes[..start.unwrap()], b"command output");
+    }
+
+    #[test]
+    fn a_progress_report_split_between_two_reads_still_carries_the_programs_number() {
+        // OSC 9;4 rides the same tap as the Block markers, so the read boundary
+        // that lands inside its payload is the case the test above pins down. What
+        // earns this its own test is the number: the 42 that comes out has to be
+        // the program's own, whichever read the sequence straddled.
+        let chunk = coalesce(&[b"copying\x1b]9;4", b";1;42\x07"]);
+
+        let (start, end) = first_signal(&chunk);
+        assert_eq!(start, Some(7));
+        assert_eq!(end, chunk.bytes.len());
+        assert_eq!(
+            chunk.signals[0].signal,
+            ShellSignal::Progress {
+                progress: crate::signals::ProgressState::Percent { percent: 42 }
+            }
+        );
+    }
+
+    #[test]
+    fn a_marker_split_between_esc_and_its_introducer_still_says_where_it_began() {
+        // One byte narrower than the case above and lost the same way: the scanner
+        // has seen `ESC` but not yet the `]` that says what kind of sequence it is.
+        let chunk = coalesce(&[b"command output\x1b", b"]133;D;0\x07"]);
+
+        let (start, end) = first_signal(&chunk);
+        assert_eq!(start, Some(14));
+        assert_eq!(end, chunk.bytes.len());
+    }
+
+    #[test]
+    fn a_marker_split_across_two_chunks_reports_its_head_to_the_first_chunk() {
+        // Across a *flush*, not a read: the head really is in bytes the consumer
+        // already has, so it is told to hold them back rather than given an offset
+        // into a chunk it has finished with.
+        let mut batch = ChunkAssembler::new();
+        batch.push(b"command output\x1b]133");
+        let first = batch.take(PaneId::new(), false, false);
+        batch.push(b";D;0\x07");
+        let second = batch.take(PaneId::new(), false, false);
+
+        assert!(first.signals.is_empty(), "the marker had not ended yet");
+        assert_eq!(
+            first.pending_marker,
+            PendingMarker::StartedAt(14),
+            "the first chunk must point at the head it is still holding"
+        );
+        let (start, end) = first_signal(&second);
+        assert_eq!(
+            start, None,
+            "the head is in a chunk already emitted; an offset here would index the wrong bytes"
+        );
+        assert_eq!(end, second.bytes.len());
+        assert_eq!(second.pending_marker, PendingMarker::None);
+    }
+
+    #[test]
+    fn a_second_marker_in_the_same_chunk_does_not_inherit_the_first_ones_head() {
+        // The head is consumed by the sequence that ended, so the next one is
+        // located on its own offsets. Inheriting it would put the cut fourteen
+        // bytes early and take real output out of the Block with it.
+        let chunk = coalesce(&[b"command output\x1b]133", b";D;0\x07between\x1b]133;A\x07"]);
+
+        assert_eq!(chunk.signals.len(), 2, "{:?}", chunk.signals);
+        assert_eq!(chunk.signals[0].start, Some(14));
+        assert_eq!(
+            chunk.signals[1].start,
+            Some(chunk.signals[0].end + b"between".len())
+        );
+    }
+
+    #[test]
+    fn offsets_stay_inside_the_chunk_when_several_reads_carry_markers() {
+        // Every offset a chunk hands out is an index into its own `bytes`. This is
+        // the property the split cases above are specialisations of, and the one a
+        // consumer slicing on them relies on to not panic.
+        let chunk = coalesce(&[
+            b"\x1b]133;A\x07prompt $ ",
+            b"\x1b]133;C\x07first",
+            b" second\x1b]133;D;0\x07\x1b]7;file://h/tm",
+            b"p\x07",
+        ]);
+
+        assert_eq!(chunk.signals.len(), 4, "{:?}", chunk.signals);
+        for signal in &chunk.signals {
+            assert!(signal.end <= chunk.bytes.len(), "{signal:?}");
+            if let Some(start) = signal.start {
+                assert!(start < signal.end, "{signal:?}");
+                assert_eq!(chunk.bytes[start], 0x1b, "{signal:?} is not on an ESC");
+            }
+        }
+    }
+
+    #[test]
+    fn a_mode_change_found_in_a_later_read_is_reported_against_the_whole_chunk() {
+        // The pump reads alternate-screen state off these, and an offset relative
+        // to the read it was found in would point into the middle of the previous
+        // command's output.
+        let mut batch = ChunkAssembler::new();
+        batch.push(b"some output");
+        let changes = batch.push(b"\x1b[?1049h");
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].mode, PrivateMode::AlternateScreen);
+        assert!(changes[0].enabled);
+        assert_eq!(changes[0].end_offset, b"some output\x1b[?1049h".len());
     }
 }

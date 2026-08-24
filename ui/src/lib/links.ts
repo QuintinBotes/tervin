@@ -265,31 +265,81 @@ export function findLinks(line: string): LinkMatch[] {
 }
 
 /**
- * Expand a selection outward to a meaningful unit.
+ * What each kind is called in a control that has to name it.
  *
- * Double-clicking a path should select the whole path, not the fragment between
- * two dots. Word separators are configurable because what counts as one token
- * differs between prose and a shell command line.
+ * A record rather than a lookup with a fallback, so adding a `LinkKind` stops
+ * compiling until it has a name. A menu item reading "Select undefined" is worse than
+ * no menu item, and a fallback is exactly what would produce one.
  */
-export function expandSelection(
-  line: string,
-  index: number,
-  separators = ' \t()[]{}\'"`,;<>|&',
-): { start: number; end: number } {
-  if (index < 0 || index >= line.length) return { start: index, end: index };
+export const KIND_NOUNS: Record<LinkKind, string> = {
+  url: "URL",
+  file: "path",
+  port: "port",
+  commit: "commit hash",
+  email: "email address",
+  issue: "issue reference",
+  "stack-frame": "stack frame",
+};
 
-  // A link under the cursor wins: it is already the meaningful unit.
-  const link = findLinks(line).find((l) => index >= l.start && index < l.end);
-  if (link) return { start: link.start, end: link.end };
+/** A span of one line, and what it turned out to be. */
+export interface Expansion {
+  /** Start index within the line, inclusive. */
+  start: number;
+  /** End index within the line, exclusive. */
+  end: number;
+  text: string;
+  /**
+   * The smart-selection kind the span is, or null for a plain word or a whole line.
+   *
+   * Null is an answer rather than an absence: the span is ordinary text. It is what
+   * keeps a control from offering to select a "path" that is a word with a dot in it.
+   */
+  kind: LinkKind | null;
+}
 
-  const isSeparator = (ch: string) => separators.includes(ch);
-  if (isSeparator(line[index]!)) return { start: index, end: index + 1 };
+/**
+ * Widen a position in a line to the unit that contains it.
+ *
+ * Three rungs, narrowest first. The smart-selection kind under `index` — because
+ * `src/main.rs:42:8` is one location and selecting the fragment between two dots is
+ * the thing this exists to stop. Then the word around it. Then the whole line, which
+ * is where a position on a separator or past the end of the text lands: there is no
+ * word there, and answering with the empty span would make the gesture look broken.
+ *
+ * The kind is looked up rather than re-derived: `findLinks` has already resolved
+ * overlaps longest-first and then by specificity, so at most one match covers a
+ * position and it is the widest one by construction. Choosing again here would be a
+ * second policy that could disagree with the underlining the user is looking at.
+ *
+ * `separators` has no default on purpose. It is the terminal's own `wordSeparator`,
+ * the string xterm cuts a double-click on, and a default here would be a second answer
+ * to a question the terminal has already been configured with — so an expansion and a
+ * double-click on the same word could select differently.
+ */
+export function expandSelection(line: string, index: number, separators: string): Expansion {
+  const wholeLine: Expansion = { start: 0, end: line.length, text: line, kind: null };
+
+  // Past the end of the text, or before it: a click in the empty space to the right of
+  // a line is a click on that line.
+  if (index < 0 || index >= line.length) return wholeLine;
+
+  const covering = findLinks(line).find((l) => index >= l.start && index < l.end);
+  if (covering) {
+    return {
+      start: covering.start,
+      end: covering.end,
+      text: covering.text,
+      kind: covering.kind,
+    };
+  }
+
+  if (separators.includes(line[index]!)) return wholeLine;
 
   let start = index;
   let end = index;
-  while (start > 0 && !isSeparator(line[start - 1]!)) start--;
-  while (end < line.length && !isSeparator(line[end]!)) end++;
-  return { start, end };
+  while (start > 0 && !separators.includes(line[start - 1]!)) start--;
+  while (end < line.length && !separators.includes(line[end]!)) end++;
+  return { start, end, text: line.slice(start, end), kind: null };
 }
 
 /**

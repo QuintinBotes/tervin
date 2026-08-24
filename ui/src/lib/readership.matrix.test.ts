@@ -41,7 +41,7 @@ describe("the readership table agrees with the Rust implementation", () => {
     // A fixture that has quietly lost rows would make the per-cell assertions below
     // pass while proving nothing.
     const runtimes = Object.keys(fixture);
-    expect(runtimes.length).toBeGreaterThanOrEqual(13);
+    expect(runtimes.length).toBeGreaterThanOrEqual(15);
     for (const runtime of runtimes) {
       const row = fixture[runtime];
       expect(row, `${runtime} has no row`).toBeDefined();
@@ -90,10 +90,30 @@ describe("the properties that matter, asserted directly", () => {
   });
 
   it("local model endpoints read nothing, so everything is injectable", () => {
-    for (const id of ["lmstudio", "ollama", "vllm", "llamacpp"]) {
+    // The built-in four, now named by the address they are probed at rather than by
+    // a product nobody has observed answering there.
+    for (const id of ["local-1234", "local-11434", "local-8000", "local-8080"]) {
       expect(readershipFor("agents", id).readership).toBe("injectable");
       expect(readershipFor("claude_md", id).readership).toBe("injectable");
     }
+  });
+
+  it("an endpoint a user added reads nothing the way the built-in ones do", () => {
+    // `agents_add_local_model` mints `<slug>-model`, and while the table listed four
+    // products this answered "unknown" — which is not neutral: it suppresses
+    // injection, so the endpoint whose owner configured it by hand was the one
+    // Tervin would pass no instruction file to.
+    expect(readershipFor("claude_md", "my-server-model").readership).toBe(
+      "injectable",
+    );
+    expect(readershipFor("agents", "my-server-model").readership).toBe("injectable");
+  });
+
+  it("an ACP agent whose name begins with local is an agent, not an endpoint", () => {
+    // The cost of getting the shape rule wrong. "Local helper" is registered as
+    // `local-helper-acp`; it may already read AGENTS.md itself, and "injectable"
+    // would hand it a second copy of a file it has.
+    expect(readershipFor("agents", "local-helper-acp").readership).toBe("unknown");
   });
 
   it("a native answer always carries its evidence", () => {

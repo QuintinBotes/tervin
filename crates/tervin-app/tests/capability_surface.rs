@@ -29,9 +29,16 @@
 //! Deliberately a static check on both files' own text. It reads the same bytes
 //! `tauri-build` reads, which is what makes it an assertion about the shipped binary
 //! rather than about a copy of the intent.
+//!
+//! The last section is the other thing "capability" means in this repository: what a
+//! *runtime* claims it can do. It lives here because it is a claim about the whole
+//! workspace rather than about one crate — every adapter's answer, walked from the
+//! registry the app itself builds — and this crate is the only one that can see them
+//! all at once.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use tervin_core::CapabilityLevel;
 
 /// Every permission this capability grants, with the reason it is here.
 ///
@@ -58,21 +65,138 @@ const AUDITED: &[(&str, &str)] = &[
     ),
     (
         "opener:allow-open-url",
-        "activateLink in ui/src/components/TerminalPane.tsx",
+        "activateLink in ui/src/components/TerminalPane.tsx, and followTarget in \
+         ui/src/components/MarkdownView.tsx. The second caller opens a link in a rendered \
+         markdown document — including a .tervin/notebooks/ file, which arrives with a \
+         clone and is readable without consent — so its urls come from a committed file \
+         rather than from what a program printed. The scope is still right for it: \
+         linkTarget in ui/src/lib/markdown.ts refuses every scheme but http, https and \
+         mailto, and hands a relative path to commands::open_path instead",
     ),
     (
         "dialog:allow-open",
-        "chooseProject in ui/src/App.tsx, the only file picker in the app",
+        "chooseProject in ui/src/App.tsx, the theme-file picker in \
+         ui/src/components/ThemeEditor.tsx, and chooseLayoutFile in \
+         ui/src/components/ConnectionsPanel.tsx, which picks a zellij layout to import. \
+         All three are choosers: the dialog returns a path and reads nothing, so each \
+         widens what the user can point at and not what the webview can reach on its \
+         own. What is then done with the path is a command with a bound of its own — \
+         commands::theme_import and commands::zellij_layout_import, both audited at the \
+         top of commands.rs",
+    ),
+    (
+        "dialog:allow-save",
+        "the export destination picker in ui/src/components/Workflows.tsx and \
+         ui/src/components/Notebook.tsx. A chooser in the same sense — it returns a path \
+         and writes nothing — and the write it leads to is commands::workflow_export or \
+         commands::notebook_export, whose contents are always a document .tervin/ \
+         already holds",
     ),
 ];
 
-/// The schemes `activateLink` can actually produce.
+/// The schemes the two callers can actually produce.
 ///
 /// `http` and `https` from the url pattern in ui/src/lib/links.ts, `http` again for a
-/// detected port, and `mailto` for an email match. Anything else — `file:`, a custom
-/// scheme registered by some other application — is not something Tervin asks for, so
-/// it is not something the webview may ask for.
+/// detected port, and `mailto` for an email match. `linkTarget` in ui/src/lib/markdown.ts
+/// admits exactly the same three from a document's links and refuses the rest by name.
+/// Anything else — `file:`, a custom scheme registered by some other application — is not
+/// something Tervin asks for, so it is not something the webview may ask for.
 const EXPECTED_URL_SCOPE: &[&str] = &["http://*", "https://*", "mailto:*"];
+
+/// Where a grant's callers are, so the audit above cannot quietly stop describing them.
+///
+/// `every_granted_permission_has_a_caller` compares identifiers and nothing else, which
+/// is how `opener:allow-open-url` came to have a second caller — a link in a rendered
+/// markdown document — that neither the list nor the capability file mentioned. A
+/// reviewer asking "what can reach the system browser" was reading a list with a route
+/// missing from it, and nothing failed.
+///
+/// One entry, and the limit is honest rather than a start: `openUrl` is imported under
+/// its own name everywhere it is used, so the files that call it can be found by reading
+/// the source. `dialog:allow-open` and `dialog:allow-save` are `open` and `save` from one
+/// module, both aliased at each call site (`chooseProject`, `chooseDestination`) — a text
+/// search for them would find whatever a future caller decided to call it, or nothing at
+/// all, and a check that can silently match nothing is worse than no check.
+const CALLERS: &[(&str, &str)] = &[("opener:allow-open-url", "openUrl(")];
+
+/// Files under `ui/src` that are the product rather than its tests.
+///
+/// Each one paired with the path the audit would write it as, which is the repository's
+/// own spelling — `ui/src/components/MarkdownView.tsx` — rather than this machine's.
+fn ui_sources() -> Vec<(PathBuf, String)> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ui/src");
+    let mut found = Vec::new();
+    let mut stack = vec![root.clone()];
+    while let Some(dir) = stack.pop() {
+        let entries = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("{} could not be read: {e}", dir.display()));
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default();
+            // A test that mocks `@tauri-apps/plugin-opener` calls the same function name
+            // and reaches no capability at all.
+            if name.contains(".test.") {
+                continue;
+            }
+            if name.ends_with(".ts") || name.ends_with(".tsx") {
+                let inside = path
+                    .strip_prefix(&root)
+                    .expect("every path here was built from the root")
+                    .to_string_lossy()
+                    .into_owned();
+                found.push((path, format!("ui/src/{inside}")));
+            }
+        }
+    }
+    assert!(
+        !found.is_empty(),
+        "{} held no sources — the scan is broken, and every check over it is vacuous",
+        root.display()
+    );
+    found
+}
+
+#[test]
+fn the_audit_names_every_file_that_reaches_a_granted_permission() {
+    for (identifier, needle) in CALLERS {
+        let reason = AUDITED
+            .iter()
+            .find(|(id, _)| id == identifier)
+            .map(|(_, reason)| *reason)
+            .unwrap_or_else(|| panic!("{identifier} is in CALLERS and not in AUDITED"));
+        let description = capability()["description"]
+            .as_str()
+            .expect("the capability file has no description")
+            .to_string();
+
+        for (path, named) in ui_sources() {
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("{} could not be read: {e}", path.display()));
+            if !text.contains(needle) {
+                continue;
+            }
+            assert!(
+                reason.contains(&named),
+                "{named} calls {needle} and the AUDITED entry for {identifier} does not \
+                 name it. A second caller is a second thing that can reach this \
+                 permission, and the list is the audit.",
+            );
+            assert!(
+                description.contains(&named),
+                "{named} calls {needle} and the description in {} does not name it. That \
+                 field is where the reasoning lives, because JSON takes no comments.",
+                capability_path().display()
+            );
+        }
+    }
+}
 
 fn capability_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("capabilities/default.json")
@@ -489,4 +613,177 @@ fn every_unsafe_source_says_what_breaks_without_it() {
              that the prose is true, but an empty one is checkable and is always wrong."
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// What each runtime says it cannot do.
+// ---------------------------------------------------------------------------
+
+/// Every capability set the product can hand the interface, each with the name a
+/// failure should print.
+///
+/// Walked from `RuntimeRegistry::new` rather than named adapter by adapter, because
+/// that is the registry `AppState` builds at startup: an adapter added there is
+/// covered here without anyone remembering to add it, and an adapter that stops being
+/// registered stops being shipped. Naming the four by hand would be a fifth
+/// hand-written list of the kind this whole file exists to do without.
+fn declared_capability_sets() -> Vec<(String, tervin_core::Capabilities)> {
+    // No arbiter: an arbiter changes what a *session* may do, never what an adapter
+    // declares, and passing one here would suggest the answers depend on it.
+    let registry = agent_runtime::RuntimeRegistry::new(None);
+    let mut sets: Vec<(String, tervin_core::Capabilities)> = registry
+        .adapters()
+        .iter()
+        .map(|runtime| (runtime.runtime_id().to_string(), runtime.capabilities()))
+        .collect();
+
+    // Tier 3 is deliberately not an adapter — a generic agent is a command in a pane,
+    // owned by the application layer — so it is in no registry and has to be asked for
+    // by name. It is still a capability set the Bridge panel draws.
+    sets.push((
+        "generic terminal".to_string(),
+        tervin_core::Capabilities::generic_terminal(),
+    ));
+    sets
+}
+
+/// The runtime ids that must be in the walk for it to mean anything.
+///
+/// One per adapter family: the direct Claude Code integration, Codex, an ACP agent,
+/// and a model endpoint. A registry that quietly stopped registering a family would
+/// leave `every_capability_a_runtime_declares_absent_says_why` green while checking
+/// three quarters of the product.
+const FAMILIES: &[(&str, &str)] = &[
+    ("claude-code", "the direct Claude Code adapter"),
+    ("codex", "the Codex adapter"),
+    (
+        "gemini-acp",
+        "an agent reached over the Agent Client Protocol",
+    ),
+    // An address, not a product: built-in endpoints are `local-<port>` because four
+    // products document `:8080` between them and Tervin has observed none of them.
+    ("local-11434", "an OpenAI-compatible model endpoint"),
+];
+
+#[test]
+fn the_capability_walk_covers_every_adapter_the_app_registers() {
+    let sets = declared_capability_sets();
+    let names: BTreeSet<&str> = sets.iter().map(|(name, _)| name.as_str()).collect();
+
+    for (runtime_id, family) in FAMILIES {
+        assert!(
+            names.contains(runtime_id),
+            "{runtime_id} — {family} — is not in the capability walk, so nothing \
+             asserts what it declares absent. Present: {names:?}"
+        );
+    }
+    assert!(
+        names.contains("generic terminal"),
+        "the Tier 3 baseline is not in the walk. It is not an adapter, so it is the \
+         one set that has to be added by hand and the one that can be lost silently."
+    );
+}
+
+#[test]
+fn every_capability_a_runtime_declares_absent_says_why() {
+    // The honesty rule, made mechanical. `Unsupported` requires a reason and `Partial`
+    // requires a note — the doc comment on `CapabilityLevel` says so and the type does
+    // not enforce it: `CapabilityLevel::unsupported("")` compiles. Four adapters each
+    // check a handful of hand-picked fields; this walks every field of every set, so a
+    // capability nobody remembered is answered anyway.
+    //
+    // `entries()` is what makes the walk exhaustive, and it is a hand-written list of
+    // the struct's fields. That is checked where both live:
+    // `the_capability_panel_lists_every_field_the_type_declares` in
+    // `tervin-core/src/capability.rs` fails when a field is added to `Capabilities`
+    // and not to `entries()`.
+    //
+    // What this does not cover, said rather than implied. `Unknown` is the fourth
+    // answer — "not yet probed, or unknowable for this runtime" — and carries no
+    // sentence at all, so nothing here can ask one of it; several adapters use it for
+    // things the protocol genuinely cannot report, and turning those into `Unsupported`
+    // would be claiming an observation nobody made. And a session refines its adapter's
+    // answers as the handshake proves them (ACP's `resume` and `image_input`, Claude
+    // Code's `native_permission_bridge`); those refinements need a live process, so
+    // they are asserted in the adapters' own tests rather than here.
+    let sets = declared_capability_sets();
+    assert!(
+        !sets.is_empty(),
+        "no capability sets were collected — the walk is broken, and every assertion \
+         below is vacuously true"
+    );
+
+    let mut explained = 0usize;
+    for (runtime, caps) in &sets {
+        let fields = caps.entries();
+        assert!(
+            !fields.is_empty(),
+            "{runtime} enumerated no capabilities at all"
+        );
+        for (label, level) in fields {
+            match level {
+                CapabilityLevel::Unsupported { reason } => {
+                    assert!(
+                        !reason.trim().is_empty(),
+                        "{runtime} declares {label} unsupported with no reason. The UI \
+                         disables the control and shows this string, so an empty one is \
+                         a control that is off and says nothing about why. Write what \
+                         the user should do instead."
+                    );
+                    explained += 1;
+                }
+                CapabilityLevel::Partial { note } => {
+                    assert!(
+                        !note.trim().is_empty(),
+                        "{runtime} declares {label} partial with no note. Partial means \
+                         there is a caveat, and a caveat nobody states is a capability \
+                         the user will read as whole."
+                    );
+                    explained += 1;
+                }
+                // Supported owes no sentence, and Unknown has nowhere to put one.
+                CapabilityLevel::Supported | CapabilityLevel::Unknown => {}
+            }
+        }
+    }
+
+    assert!(
+        explained > 0,
+        "not one of the {} capability sets declared an absence or a caveat. Every \
+         runtime has limits, so this is a broken walk rather than a perfect product.",
+        sets.len()
+    );
+}
+
+#[test]
+fn the_pane_agent_path_declares_no_capabilities_of_its_own() {
+    // The one route that produces a Thread without producing a capability set. An agent
+    // running in a pane is observed through its own hooks: Tervin records what happened
+    // and cannot send a prompt or answer a permission request, which is what
+    // `ObservedNotice` in ui/src/components/ThreadPanel.tsx says in place of a
+    // capability panel. Declaring a set for it would be answering questions about a
+    // session Tervin does not drive.
+    //
+    // Asserted on the file's own text because there is no type to assert on — the same
+    // reason the checks above read `capabilities/default.json` rather than a copy of
+    // it. If a capability set is ever built here, this fails, and the fix is to add it
+    // to `declared_capability_sets` so the walk answers for it too.
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/pane_agents.rs");
+    let source = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{} could not be read: {e}", path.display()));
+    // Guard first: a moved or emptied file would make the assertion below vacuous.
+    assert!(
+        source.contains("fn identity_for"),
+        "{} is not the pane-agent path any more — this check is reading the wrong file",
+        path.display()
+    );
+
+    assert!(
+        !source.contains("Capabilities"),
+        "{} now builds a capability set. An observed pane session is recorded rather \
+         than driven, so whatever it claims has to be walked by \
+         every_capability_a_runtime_declares_absent_says_why like every other set: add \
+         it to declared_capability_sets.",
+        path.display()
+    );
 }

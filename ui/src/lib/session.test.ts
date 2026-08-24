@@ -13,6 +13,7 @@ import {
   buildSnapshot,
   parseSnapshot,
   planRestore,
+  restoreClaim,
   SESSION_VERSION,
   type SavedPane,
   type SnapshotSource,
@@ -37,8 +38,8 @@ function twoTabs(): SnapshotSource {
   return {
     activeTabId: "t2",
     tabs: [
-      { id: "t1", title: "work", root: b, activePaneId: "p2" },
-      { id: "t2", title: "logs", root: leaf("p3"), activePaneId: "p3" },
+      { id: "t1", title: "work", titlePinned: false, root: b, activePaneId: "p2" },
+      { id: "t2", title: "logs", titlePinned: false, root: leaf("p3"), activePaneId: "p3" },
     ],
     panes: {
       p1: pane("p1"),
@@ -126,7 +127,13 @@ describe("buildSnapshot", () => {
   it("survives a tab that has no pane tree yet", () => {
     // The state between creating a tab and opening its first pane.
     const state = twoTabs();
-    state.tabs.push({ id: "t3", title: "new", root: null, activePaneId: null });
+    state.tabs.push({
+      id: "t3",
+      title: "new",
+      titlePinned: false,
+      root: null,
+      activePaneId: null,
+    });
     expect(() => buildSnapshot(state, WHEN)).not.toThrow();
     expect(buildSnapshot(state, WHEN).tabs).toHaveLength(2);
   });
@@ -140,6 +147,52 @@ describe("parseSnapshot", () => {
     expect(parsed.tabs).toHaveLength(2);
     expect(parsed.panes).toHaveLength(3);
     expect(parsed.activeTabIndex).toBe(1);
+  });
+
+  it("carries a pane's terminal profile and its environment across the restart", () => {
+    // The half of a profile that cannot be resolved again from the profile itself: a
+    // pane opened with `EDITOR=nvim` that came back without it would be a different
+    // terminal wearing the same name, and the difference would only show up the next
+    // time something opened an editor. The id travels beside it so the restored pane
+    // can say what it is, not only what it runs.
+    const state = twoTabs();
+    state.panes.p1 = pane("p1", {
+      program: "/bin/bash",
+      args: ["-l"],
+      env: [["EDITOR", "nvim"]],
+      profileId: "work",
+    });
+
+    const restored = parseSnapshot(round(state))!.panes.find((p) => p.id === "p1")!;
+    expect(restored.program).toBe("/bin/bash");
+    expect(restored.env).toEqual([["EDITOR", "nvim"]]);
+    expect(restored.profileId).toBe("work");
+
+    // A pane that came from no profile carries neither field, so a snapshot of plain
+    // shells stays the size and shape it was.
+    const plain = parseSnapshot(round(state))!.panes.find((p) => p.id === "p3")!;
+    expect(plain.env).toBeUndefined();
+    expect(plain.profileId).toBeUndefined();
+  });
+
+  it("drops an environment entry that is not a pair of strings", () => {
+    // These go straight onto a child process's environment. A half-formed entry from a
+    // truncated file or an older build must not reach `pty_spawn` as an `undefined`.
+    const snapshot = {
+      version: 1,
+      tabs: [{ tree: serialise(leaf("p1")) }],
+      panes: [
+        {
+          id: "p1",
+          env: [["GOOD", "yes"], ["MISSING_VALUE"], "not a pair", ["N", 7], null],
+          profileId: 42,
+        },
+      ],
+    };
+    const parsed = parseSnapshot(JSON.stringify(snapshot))!;
+    expect(parsed.panes[0]!.env).toEqual([["GOOD", "yes"]]);
+    // And an id that is not a string is not an id.
+    expect(parsed.panes[0]!.profileId).toBeUndefined();
   });
 
   it("returns null for anything unusable rather than throwing", () => {
@@ -198,6 +251,51 @@ describe("parseSnapshot", () => {
     expect(parsed.panes).toHaveLength(1);
   });
 
+  it("reads a snapshot written before tabs could be renamed as unpinned", () => {
+    // `SESSION_VERSION` deliberately did not move when `titlePinned` was added: a file
+    // that never recorded a pin is not a file that means something else, and refusing it
+    // would cost someone their whole layout over one absent boolean. Anything that is
+    // not the literal `true` the writer emits reads as no pin, which is the recoverable
+    // answer — a tab that follows its pane can be renamed again in one gesture, while a
+    // tab wrongly pinned looks broken.
+    const older = {
+      version: 1,
+      tabs: [{ title: "work", tree: serialise(leaf("p1")), activePaneId: "p1" }],
+      panes: [{ id: "p1" }],
+    };
+    expect(parseSnapshot(JSON.stringify(older))!.tabs[0]!.titlePinned).toBeUndefined();
+
+    for (const wrong of ["true", 1, {}, null]) {
+      const bent = {
+        ...older,
+        tabs: [{ ...older.tabs[0]!, titlePinned: wrong }],
+      };
+      const parsed = parseSnapshot(JSON.stringify(bent))!;
+      expect(parsed.tabs).toHaveLength(1);
+      expect(parsed.tabs[0]!.titlePinned).toBeUndefined();
+    }
+  });
+
+  it("carries a pinned title through save, load and restore", () => {
+    // The whole point of the pin: a name someone typed has to still be there, and still
+    // be immune to the next OSC 0, after quitting and relaunching.
+    const state = twoTabs();
+    state.tabs[0]!.title = "deploy";
+    state.tabs[0]!.titlePinned = true;
+
+    const written = JSON.stringify(buildSnapshot(state, WHEN));
+    // Absent rather than false on the unpinned tab, so a workspace nobody has renamed
+    // adds nothing to the file.
+    expect(JSON.parse(written).tabs[1]!.titlePinned).toBeUndefined();
+
+    const parsed = parseSnapshot(written)!;
+    expect(parsed.tabs[0]!).toMatchObject({ title: "deploy", titlePinned: true });
+
+    const plan = planRestore(parsed, fresh);
+    expect(plan.tabs[0]!).toMatchObject({ title: "deploy", titlePinned: true });
+    expect(plan.tabs[1]!.titlePinned).toBe(false);
+  });
+
   it("brings an out-of-range active index back into range", () => {
     const snapshot = {
       version: 1,
@@ -235,6 +333,41 @@ describe("planRestore", () => {
     expect(remote.program).toBe("ssh");
     expect(remote.args).toEqual(["build-box"]);
     expect(remote.remote).toBe(true);
+  });
+
+  it("carries the supervisor's own pane id forward, which is the only thing a reattach can ask for", () => {
+    // A pane's id here names a rectangle and is regenerated on every launch, which is
+    // why `restoreKey` exists at all. The supervisor's id is the other one: it names a
+    // pseudo-terminal in the process that owns it, and a daemon asked about anything
+    // else has never heard of it. Losing it between the file and the plan means every
+    // restored pane starts a fresh shell however many of them are still running.
+    const state = twoTabs();
+    state.panes.p1 = pane("p1", { backendId: "pane_owned_by_the_daemon" });
+
+    const plan = planRestore(snapshotOf(state), fresh);
+    expect(plan.panes.find((p) => p.restoreKey === "p1")!.backendId).toBe(
+      "pane_owned_by_the_daemon",
+    );
+    // And a pane that was never given one carries none, so nothing is asked about it.
+    expect(plan.panes.find((p) => p.restoreKey === "p3")!.backendId).toBeUndefined();
+  });
+
+  it("reads a file written before supervisor ids existed as having nothing to reattach to", () => {
+    // `SESSION_VERSION` deliberately did not move for `backendId`, on the same reading
+    // `titlePinned` was added under. The absence of the field is not a gap to guess at:
+    // it says this snapshot recorded no session id, which is exactly right for a file
+    // written by a build that could not have had one.
+    const older = parseSnapshot(
+      JSON.stringify({
+        version: 1,
+        tabs: [{ title: "t", tree: serialise(leaf("p1")), activePaneId: "p1" }],
+        panes: [{ id: "p1", title: "Shell", cwd: "/a" }],
+      }),
+    )!;
+
+    const plan = planRestore(older, fresh);
+    expect(plan.tabs).toHaveLength(1);
+    expect(plan.panes[0]!.backendId).toBeUndefined();
   });
 
   it("drops a leaf whose pane entry is missing and collapses the tree around it", () => {
@@ -300,5 +433,51 @@ describe("planRestore", () => {
     const plan = planRestore(snapshot, fresh);
     const work = plan.tabs.find((t) => t.title === "work")!;
     expect(work.activePaneId).toBe(listPanes(work.root)[0]);
+  });
+});
+
+describe("what Settings may promise about reopening the last session", () => {
+  // The one sentence in the product that describes a restore *before* one happens, which
+  // is the one place a claim can run ahead of the evidence. 09-daemon.md: the banner may
+  // not be strengthened until stage 2 is observed, and a mixed restore must distinguish
+  // its panes — so this sentence is chosen from what a supervisor was observed to be, and
+  // even then says only the shape of the answer.
+
+  it("says the processes end with the window when the window owns them", () => {
+    const said = restoreClaim("window");
+    expect(said).toContain("The processes do not — they exited with the app");
+    expect(said).toContain("each pane starts a fresh shell below its old output, and says so");
+    // Nothing about coming back running, in the case where nothing does.
+    expect(said).not.toContain("comes back running");
+  });
+
+  it("says a daemon-held pane comes back running and one it cannot hand back does not", () => {
+    const said = restoreClaim("daemon");
+    expect(said).toContain("comes back running");
+    expect(said).toContain("the session above it is live");
+    expect(said).toContain("nothing above is running");
+    // The half that keeps it honest: it promises no count and no proportion, because how
+    // a restore goes is settled pane by pane at the next launch.
+    expect(said).toContain("Each pane says which of the two it is");
+    expect(said).not.toContain("every pane");
+    // And it does not carry the flat claim it replaced, which would now be false for
+    // half the window.
+    expect(said).not.toContain("The processes do not");
+  });
+
+  it("falls back to the weaker claim while nobody has said who owns the panes", () => {
+    // The environment is fetched after the first paint, so `null` is a real state this
+    // renders in. The two mistakes do not cost the same: promising a build will survive
+    // a quit and losing it is worse than failing to mention that it might.
+    expect(restoreClaim(null)).toBe(restoreClaim("window"));
+  });
+
+  it("says the same thing about stored output whoever owns the panes", () => {
+    // A retention promise is about the database and has nothing to do with supervisors;
+    // if it ever appears in one wording and not the other, one of them is a surface
+    // where the deletion is not disclosed.
+    for (const owner of ["window", "daemon", null] as const) {
+      expect(restoreClaim(owner)).toContain("deleted as soon as this is switched off");
+    }
   });
 });

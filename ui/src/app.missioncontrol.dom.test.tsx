@@ -1,0 +1,413 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Mission Control: three Threads at once, in a mode that is not a fourth design.
+ *
+ * Spec 16.6 asks for a layout mode showing "background activity visible without taking
+ * over the workspace", and 15.7 already built the mode: `LAYOUT_MODES` maps Mission
+ * Control onto the Agents surface with `inspector: null`, and 15.7's own rule is that a
+ * mode is a surface plus an inspector state *and nothing else* — a component only one
+ * mode drew would be the proof it is not a mode. So this slice adds no component, and
+ * what is left to verify is the composition: that reaching Mission Control by name lands
+ * on a surface holding three concurrent Threads in their groups, the Deck's Background
+ * group, and the selected Thread beside them, in the two columns Review and History
+ * already use at the width they already share.
+ *
+ * **That three runtimes genuinely run at once is not claimed here.** It is claimed by
+ * `crates/agent-runtime/tests/parallel_threads.rs`, where three Threads meet at a
+ * filesystem barrier in the middle of their turns and every stream is read back with its
+ * own thread id in it. jsdom has no agents; what it has is the surface those Threads are
+ * read on, and these are assertions about that surface.
+ *
+ * **The width sentence is not asserted as the spec writes it.** The spec says Mission
+ * Control "is the mode most likely to breach" `DESIGN.md`'s "agent UI never exceeds ~30%
+ * of the window by default", and it cannot breach it: the Agents surface is agent UI end
+ * to end, and a cap read that way would forbid the surface rather than the mode. That
+ * line sits in DESIGN.md's Layout list, about the terminal-first arrangement, where the
+ * agent chrome is the 330px inspector beside the well plus a chip in the top bar. So the
+ * two claims made instead are the ones that can fail: Mission Control adds no third
+ * column and no width of its own, and the agent column beside the terminal is still
+ * within the cap at the window Tervin opens at.
+ *
+ * The numbers for that last one are read out of `design/base.css` and `tauri.conf.json`
+ * rather than written here, because a test that restated them would pass while the
+ * product changed underneath it. jsdom lays nothing out, so this is arithmetic on the
+ * declared widths and says so; a painted pixel is spec 22's screenshot.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, type RenderResult } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
+import type * as api from "./lib/api";
+import { useWorkspace, type ThreadView } from "./lib/store";
+
+/**
+ * A repository file, by its path from the repository root.
+ *
+ * Both roots are tried, the way `app.zones.dom.test.tsx` beside it does: vitest's root
+ * is `ui/` while the command is normally run from the repository root, and this file is
+ * jsdom, where `import.meta.url` is a served path rather than one on disk.
+ */
+function repoFile(path: string): string {
+  for (const candidate of [path, resolve("..", path)]) {
+    const full = resolve(process.cwd(), candidate);
+    if (existsSync(full)) return readFileSync(full, "utf8");
+  }
+  throw new Error(`${path} was not found from ${process.cwd()}`);
+}
+
+/**
+ * A design token's pixel value, as `base.css` declares it.
+ *
+ * Throws rather than returning a default: a token that has been renamed has to fail
+ * here, where the failure names it, rather than silently turn the comparison below into
+ * arithmetic on `NaN` that no `expect` would catch.
+ */
+function token(name: string): number {
+  const found = new RegExp(`--${name}:\\s*(\\d+)px`).exec(repoFile("ui/src/design/base.css"));
+  if (!found) throw new Error(`base.css declares no --${name} in pixels`);
+  return Number(found[1]);
+}
+
+/** The window Tervin actually opens at, from the manifest that opens it. */
+function defaultWindowWidth(): number {
+  const conf = JSON.parse(repoFile("crates/tervin-app/tauri.conf.json"));
+  const width = conf?.app?.windows?.[0]?.width;
+  if (typeof width !== "number") throw new Error("tauri.conf.json declares no main window width");
+  return width;
+}
+
+/**
+ * `DESIGN.md`'s Layout list: "Agent UI never exceeds ~30% of the window by default."
+ *
+ * The tilde is in the rule and is not softened into a larger number here — a cap with
+ * slack written into its own constant is not a cap.
+ */
+const AGENT_UI_CAP = 0.3;
+
+/** A Thread as the store holds one, with a runtime of its own. */
+function thread(id: string, runtimeId: string, state: api.ThreadState, title: string): ThreadView {
+  return {
+    id,
+    profileId: `p_${runtimeId}`,
+    runtimeId,
+    title,
+    state,
+    events: [],
+    capabilities: null,
+    permissions: null,
+    paneId: null,
+    info: null,
+  };
+}
+
+/**
+ * Three Threads on three runtimes, all of them live.
+ *
+ * The states are the manual pass's three: one stopped to ask for a decision, one running
+ * a command, one part-way through an edit. None is finished, which is what makes them
+ * three *concurrent* Threads rather than a history of three — the assertions below would
+ * read the same either way if any of them were `completed`.
+ */
+function threeRuntimes(): Record<string, ThreadView> {
+  return {
+    thr_a: thread("thr_a", "claude-code", "waiting_for_permission", "apply the migration"),
+    thr_b: thread("thr_b", "codex-cli", "executing", "run the test suite"),
+    thr_c: thread("thr_c", "local-endpoint", "editing", "rename the columns"),
+  };
+}
+
+/** One background task, so the Deck's last group is on screen with the Threads. */
+function walkTask(state: api.TaskState = "running"): api.Task {
+  return {
+    id: "tsk_index",
+    kind: "project_index",
+    title: "Index /Users/dev/testbed",
+    state,
+    started_at: new Date().toISOString(),
+    ended_at: state === "running" ? null : new Date().toISOString(),
+    detail: null,
+    progress: null,
+  };
+}
+
+/** Open the palette and type, the way somebody looking for a mode by name does. */
+function search(view: RenderResult, query: string): void {
+  act(() => useWorkspace.getState().setPalette(true));
+  fireEvent.change(view.getByTestId("palette-input"), { target: { value: query } });
+}
+
+/** Run the first row the palette offers for `query`. */
+function runFirstMatch(view: RenderResult, query: string): void {
+  search(view, query);
+  fireEvent.click(view.getAllByTestId("palette-result")[0]!);
+}
+
+/**
+ * The surface the top bar says is on screen, by its name alone.
+ *
+ * The name is the entry's own text node rather than its `textContent`, because a nav
+ * entry also carries a count badge — the Agents entry says how many Threads are working,
+ * which is the next assertion down and not part of this one.
+ */
+function markedSurface(): string {
+  const marked = document.querySelectorAll<HTMLElement>('.nav-item[aria-selected="true"]');
+  if (marked.length !== 1) throw new Error(`${marked.length} nav entries are marked, not one`);
+  return marked[0]!.firstChild?.textContent ?? "";
+}
+
+/** The count beside a nav entry, by what the badge says it counts. */
+function navBadge(title: string): string | null {
+  return document.querySelector(`.nav-item [title="${title}"]`)?.textContent ?? null;
+}
+
+/**
+ * Zone 2's children: the always-mounted terminal holder, then whatever surface is on
+ * screen, then zone 4 when it is drawn.
+ *
+ * Read as a list rather than by name because the claim is about how many there are. The
+ * terminal holder is never unmounted — doing so would close its PTY — so it is here on
+ * every surface and the count starts at one.
+ */
+function surfaceAreaChildren(): HTMLElement[] {
+  const area = document.querySelector('[data-testid="surface-area"]');
+  if (!area) throw new Error("zone 2 is not on screen");
+  return Array.from(area.children) as HTMLElement[];
+}
+
+/** The surface itself: everything in zone 2 after the terminal holder, before zone 4. */
+function surfaceColumns(): HTMLElement[] {
+  const children = surfaceAreaChildren();
+  const surface = children[1];
+  if (!surface) throw new Error("no surface is drawn beside the terminal holder");
+  return Array.from(surface.children) as HTMLElement[];
+}
+
+/**
+ * The Deck as a reader goes down it: headings, the state on each Thread row, and the
+ * state on each task row, in document order.
+ *
+ * One selector for all three, so the sequence proves rows sit under their own heading —
+ * the same reader `agentdeck.groups.dom.test.tsx` uses, extended with the task rows this
+ * file is about seeing beside the Threads.
+ */
+function deck(root: ParentNode = document): string[] {
+  const nodes = root.querySelectorAll(
+    '[data-testid^="deck-group-"], [data-testid="deck-thread-state"], ' +
+      '[data-testid="deck-task-state"]',
+  );
+  return Array.from(nodes, (n) => n.textContent ?? "");
+}
+
+/** Every `data-testid` under a subtree, in document order. */
+function testids(root: Element): string[] {
+  return Array.from(root.querySelectorAll("[data-testid]"), (n) => n.getAttribute("data-testid")!);
+}
+
+beforeAll(() => {
+  installBrowserGaps();
+  // jsdom implements neither, and the Thread timeline calls both to stay pinned to its
+  // newest row. Stubbed here rather than guarded in the component, for the reason
+  // `app.threadstate.dom.test.tsx` gives: they exist in every real browser and in the
+  // WebView Tervin ships.
+  Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollTo = () => {};
+  // The window from the manifest, not a round number: every claim here is about the
+  // default arrangement, and "by default" in the width rule means this width.
+  setWindowWidth(defaultWindowWidth());
+});
+
+beforeEach(resetWorkspace);
+
+// `App` listens on `window` with capture, so an instance left mounted would keep
+// answering after its test finished.
+afterEach(cleanup);
+
+describe("Mission Control", () => {
+  it("reached_by_name_it_shows_three_live_threads_on_three_runtimes_at_once", async () => {
+    const view = await mountApp();
+    act(() => {
+      useWorkspace.setState({
+        threads: threeRuntimes(),
+        activeThreadId: "thr_b",
+        tasks: [walkTask()],
+      });
+    });
+
+    // From the terminal, which is where `resetWorkspace` leaves the workspace: a mode
+    // that only ever agreed with the surface already on screen would pass doing nothing.
+    runFirstMatch(view, "Mission Control");
+
+    expect(markedSurface()).toBe("Agents");
+
+    // The three, counted in the top bar where they are visible from every other
+    // surface: two working beside the nav entry, one waiting in the chip. Both counts
+    // read `deckGroup`, so these are the Deck's own headings arriving in zone 1 rather
+    // than a second tally of the same rows.
+    expect(navBadge("Threads running now")).toBe("2");
+    expect(document.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
+      "1 agent waiting on you",
+    );
+
+    // Every Thread under its own heading, and the background group below all of them.
+    // Three rows across two groups, none of them finished: this is what "three
+    // concurrent Threads" looks like on the surface that reports them.
+    expect(deck()).toEqual([
+      "Waiting on you · 1",
+      "waiting for permission",
+      "Working · 2",
+      "executing",
+      "editing",
+      "Background · 1",
+      "running",
+    ]);
+
+    // And each row names the runtime it is running on, so the three are legible as three
+    // agents rather than as three rows. The Deck falls back to the runtime id when no
+    // profile has been loaded, which is the state a workspace with no backend is in.
+    for (const [runtime, title] of [
+      ["claude-code", "apply the migration"],
+      ["codex-cli", "run the test suite"],
+      ["local-endpoint", "rename the columns"],
+    ]) {
+      const row = view.getByRole("button", { name: new RegExp(title!) });
+      expect(row.textContent, `the ${title} row does not say what it is running on`).toContain(
+        runtime!,
+      );
+    }
+
+    // Beside, not below: the Deck is in the left column and the selected Thread's
+    // timeline is in the right one. Stacked, this surface would be the Deck with a
+    // Thread underneath it, which is the arrangement 15.7 says a mode may not invent.
+    const [left, , right] = surfaceColumns();
+    expect(deck(left!).length, "the Deck is not in the left column").toBeGreaterThan(0);
+    expect(right!.querySelector('[data-testid="thread-timeline"]')).not.toBeNull();
+    expect(right!.textContent).toContain("run the test suite");
+    expect(
+      right!.querySelector('[data-testid="thread-header-state"]')?.textContent,
+    ).toBe("executing");
+  });
+
+  it("adds_no_third_column_and_no_width_of_its_own", async () => {
+    // The negative half of 15.7's rule, on the mode most likely to want an exception.
+    // A compact task timeline or a Deck summary given a column here would be a fourth
+    // design, and the day one is added this fails rather than the spec quietly widening.
+    const view = await mountApp();
+    act(() => {
+      useWorkspace.setState({
+        threads: threeRuntimes(),
+        activeThreadId: "thr_b",
+        tasks: [walkTask()],
+        // Open, deliberately: the mode's `inspector: null` leaves the preference alone,
+        // so a workspace that arrives here from Review Desk arrives with zone 4 asked
+        // for. Started closed, the assertion below would hold for a surface that simply
+        // had nothing to draw and would say nothing about Agents.
+        inspectorOpen: true,
+      });
+    });
+
+    runFirstMatch(view, "Mission Control");
+
+    // Zone 2 holds the terminal holder and the surface, and nothing else: on Agents the
+    // inspector would be the same Thread twice, so it is not drawn however the
+    // preference stands — and the preference survives, which is 15.7's own claim.
+    expect(surfaceAreaChildren()).toHaveLength(2);
+    expect(document.querySelector('[data-testid="context-inspector"]')).toBeNull();
+    expect(useWorkspace.getState().inspectorOpen).toBe(true);
+
+    // The surface is a list, a drag handle and a detail pane — the same three parts
+    // Review and History are made of.
+    const columns = surfaceColumns();
+    expect(columns).toHaveLength(3);
+    expect(columns[1]!.getAttribute("role")).toBe("separator");
+
+    // At the shared width, not one of its own.
+    expect(columns[0]!.style.width).toBe(`${useWorkspace.getState().listColumnWidth}px`);
+    expect(columns[0]!.style.width).toBe("320px");
+  });
+
+  it("shares_its_list_width_with_the_other_two_column_surfaces", async () => {
+    // Why the assertion above is not enough on its own: a mode with geometry would show
+    // up as a width that moved when the mode did, or as a width the next surface did not
+    // inherit. One drag, read on both surfaces.
+    const view = await mountApp();
+    runFirstMatch(view, "Mission Control");
+
+    act(() => useWorkspace.getState().setListColumnWidth(412));
+    expect(surfaceColumns()[0]!.style.width).toBe("412px");
+
+    runFirstMatch(view, "Review Desk");
+    expect(markedSurface()).toBe("Review");
+    expect(surfaceColumns()[0]!.style.width).toBe("412px");
+
+    // And back, unchanged: the mode did not restore a width of its own on the way in.
+    runFirstMatch(view, "Mission Control");
+    expect(surfaceColumns()[0]!.style.width).toBe("412px");
+  });
+
+  it("puts_the_same_surface_on_screen_as_going_to_agents_by_name", async () => {
+    // The "no new component" half of the exit criterion, as behaviour rather than as a
+    // file listing: if the mode drew anything of its own, the two routes would differ.
+    //
+    // A finished task rather than a running one, deliberately: the elapsed clock on a
+    // running task is the one thing on this surface that changes with no input, so it
+    // cannot be part of an equality assertion — which is the clock doing its job.
+    const view = await mountApp();
+    act(() => {
+      useWorkspace.setState({
+        threads: threeRuntimes(),
+        activeThreadId: "thr_b",
+        tasks: [walkTask("succeeded")],
+      });
+    });
+
+    runFirstMatch(view, "Go to Agents");
+    const destination = surfaceColumns()[0]!.parentElement!;
+    const byName = { ids: testids(destination), text: destination.textContent };
+
+    // Out to a surface the Deck is not on, so the second reading is of a surface that
+    // was rebuilt rather than one that was never taken down.
+    runFirstMatch(view, "Terminal First");
+    expect(markedSurface()).toBe("Terminal");
+
+    runFirstMatch(view, "Mission Control");
+    const mode = surfaceColumns()[0]!.parentElement!;
+
+    expect({ ids: testids(mode), text: mode.textContent }).toEqual(byName);
+  });
+
+  it("the_agent_column_beside_the_terminal_stays_within_the_width_cap", async () => {
+    // The width claim that can actually fail. The Agents surface is agent UI end to end,
+    // so the cap cannot be about it; it is about the terminal-first arrangement, where
+    // the agent chrome is zone 4 beside the well. Nothing in 16.6 touches that column,
+    // and this is the assertion that says so rather than assuming it.
+    const view = await mountApp();
+    act(() => {
+      useWorkspace.setState({ threads: threeRuntimes() });
+      useWorkspace.getState().setInspectorOpen(true);
+    });
+
+    runFirstMatch(view, "Terminal First");
+    // Terminal First closes zone 4, which is what the mode is for. Reopened here,
+    // because the cap is about the width the column takes when it is drawn.
+    act(() => useWorkspace.getState().setInspectorOpen(true));
+
+    const inspector = document.querySelector<HTMLElement>('[data-testid="context-inspector"]');
+    expect(inspector, "zone 4 is not drawn at the default window width").not.toBeNull();
+    // One agent column, not two. The waiting chip is the rest of the terminal surface's
+    // agent chrome and it lives in the top bar, where it takes no width from the well.
+    expect(document.querySelectorAll('[data-testid="context-inspector"]')).toHaveLength(1);
+    expect(document.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
+      "1 agent waiting on you",
+    );
+
+    // What the column costs the window: its own declared width plus the gap zone 2 draws
+    // between it and the canvas. The padding outside it is the surface's on both sides
+    // and is not spent on the inspector.
+    const cost = token("inspector-w") + token("surface-pad");
+    expect(inspector!.style.width).toBe("var(--inspector-w)");
+    expect(cost / defaultWindowWidth()).toBeLessThanOrEqual(AGENT_UI_CAP);
+  });
+});

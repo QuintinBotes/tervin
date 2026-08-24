@@ -35,9 +35,9 @@ pub mod normalize;
 pub mod transcript;
 
 use crate::runtime::{
-    AgentRuntime, AgentSession, ArbiterDecision, Attachment, Discovery, LaunchConfig,
-    LaunchedSession, PermissionArbiter, PermissionState, Result, RuntimeDiagnostic, RuntimeError,
-    SessionMetadata,
+    AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
+    LaunchConfig, LaunchedSession, PermissionArbiter, PermissionState, Result, RuntimeDiagnostic,
+    RuntimeError, SessionMetadata,
 };
 use async_trait::async_trait;
 use normalize::Normalizer;
@@ -51,6 +51,13 @@ use tervin_core::{AgentIdentity, Capabilities, CapabilityLevel, TervinEvent, Tie
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::ChildStdin;
 use tokio::sync::{mpsc, oneshot};
+
+/// What this adapter calls itself, everywhere it is asked.
+///
+/// Named once rather than written out at each use because it reaches the user: it is
+/// the actor on an approval sheet and the agent column in an audit row, and a second
+/// copy that drifted would attribute a decision to a runtime that is not running.
+pub(crate) const RUNTIME_ID: &str = "claude-code";
 
 /// Upper bound on a single protocol line.
 ///
@@ -213,7 +220,14 @@ impl ClaudeCodeRuntime {
     fn static_capabilities() -> Capabilities {
         Capabilities {
             tier: Tier::Structured,
-            plan_mode: CapabilityLevel::Supported,
+            plan_mode: CapabilityLevel::partial(
+                "Two routes, each with a condition. `ExitPlanMode` — the runtime \
+                 proposing a plan itself — is only in a session's tool list when the \
+                 session was started in plan mode, so a Thread started any other way \
+                 never offers it. Otherwise Tervin recognises a file the agent writes \
+                 into its plans directory and shows that markdown as the plan, which \
+                 means a plan written anywhere else is not one Tervin can see.",
+            ),
             resume: CapabilityLevel::Supported,
             tool_events: CapabilityLevel::Supported,
             file_edits: CapabilityLevel::Supported,
@@ -226,6 +240,20 @@ impl ClaudeCodeRuntime {
             mcp: CapabilityLevel::Supported,
             hooks: CapabilityLevel::Supported,
             subagents: CapabilityLevel::Supported,
+            // Observed, not inferred, and the observation is the point: this runtime
+            // reasons and reports *how much*, never what. A live `--effort max` run on
+            // 2.1.241 with `--include-partial-messages` produced a `thinking` content
+            // block, 31 `thinking_delta` events and a `signature_delta` — and every
+            // delta carried `"thinking": ""` with nothing but a running
+            // `estimated_tokens`. The assembled block was empty too. The adapter already
+            // parses `thinking` blocks into `agent.message { is_reasoning }`, so if a
+            // future version fills them in, the text arrives with no change here; what
+            // must change then is this line, and only after somebody watches it happen.
+            reasoning_text: CapabilityLevel::unsupported(
+                "Claude Code reports how many reasoning tokens it produced and never what \
+                 they said: the stream's thinking blocks arrive empty. The reasoning \
+                 counter on the Thread is the whole of what this runtime discloses.",
+            ),
             image_input: CapabilityLevel::partial(
                 "Images can be attached to a prompt; the runtime decides what to do with them.",
             ),
@@ -235,6 +263,15 @@ impl ClaudeCodeRuntime {
                 "Runs as a local process. Remote work happens through the pane's own session.",
             ),
             multi_turn: CapabilityLevel::Supported,
+            // A session is one conversation on one stdin. `send_input` writes the
+            // second prompt onto the same stream, so it joins the conversation
+            // rather than running beside it; nothing here starts a second turn.
+            concurrent_turns: CapabilityLevel::unsupported(
+                "A session is one conversation: a prompt sent while the agent is working \
+                 is written onto the same input stream, not run alongside it. Start a \
+                 second Thread to work on two things at once — Threads are separate \
+                 processes and do not share a session.",
+            ),
             interrupt: CapabilityLevel::Supported,
         }
     }
@@ -385,8 +422,14 @@ impl ClaudeCodeRuntime {
         let (gate, gate_notes) = self.start_gate(&config, events_tx.clone()).await;
         let args = self.build_args(&config, resume, gate.as_ref().map(|g| g.settings_path()));
         let binary = self.binary_for(&config);
+        // Spawn the resolved absolute path. A `.app` launched from Finder has
+        // launchd's PATH, which contains no Homebrew, npm-global or Nix directory,
+        // so a bare name that runs in a terminal does not start here. Resolved
+        // against the profile's own `PATH` when it sets one, or a profile that pins
+        // an install would be overruled by whichever `claude` Tervin found first.
+        let program = crate::path::spawn_name_for(&binary, &config.env);
 
-        let mut command = tokio::process::Command::new(&binary);
+        let mut command = tokio::process::Command::new(&program);
         // Removals must remove. An empty `CLAUDE_CONFIG_DIR` is an empty path, not
         // an absent one, and it would silently select the wrong account.
         crate::runtime::apply_env(&mut command, &config.env);
@@ -425,12 +468,19 @@ impl ClaudeCodeRuntime {
             .ok_or_else(|| RuntimeError::Protocol("child stderr was not piped".to_string()))?;
 
         let identity = AgentIdentity::new("claude-code", "Claude Code", Tier::Structured);
-        let mut normalizer =
-            Normalizer::new(config.thread_id.clone(), identity, config.cwd.clone());
+        let mut normalizer = Normalizer::new(
+            config.thread_id.clone(),
+            identity,
+            config.cwd.clone(),
+            config.project_name(),
+        );
         // So a sign-in message can name which account failed. Taken from the launch
         // environment, which is what actually decides, rather than from the profile
         // name, which is only a label.
         normalizer.set_account_hint(account_hint(&config));
+        // Same source and the same reason: the profile's environment decides which
+        // config directory this launch uses, and the plans directory hangs off it.
+        normalizer.set_plans_dir(plans_dir(&config));
 
         let shared = Arc::new(Shared {
             normalizer: Mutex::new(normalizer),
@@ -539,16 +589,20 @@ impl ClaudeCodeRuntime {
 #[async_trait]
 impl AgentRuntime for ClaudeCodeRuntime {
     fn runtime_id(&self) -> &str {
-        "claude-code"
+        RUNTIME_ID
     }
 
     fn identity(&self) -> AgentIdentity {
-        AgentIdentity::new("claude-code", "Claude Code", Tier::Structured)
+        AgentIdentity::new(RUNTIME_ID, "Claude Code", Tier::Structured)
     }
 
     async fn discover(&self) -> Discovery {
         let mut notes = Vec::new();
-        let output = tokio::process::Command::new(&self.binary)
+        let located = crate::path::locate(&self.binary);
+        // The resolved path when there is one, and the bare name when there is not:
+        // an unresolvable name still has to reach the OS so the failure is `NotFound`.
+        let program = crate::path::spawn_name(&self.binary);
+        let output = tokio::process::Command::new(&program)
             .arg("--version")
             .output()
             .await;
@@ -571,7 +625,16 @@ impl AgentRuntime for ClaudeCodeRuntime {
             notes.push("Install Claude Code to use it here. Tervin runs without it.".to_string());
         }
 
-        let path = which(&self.binary);
+        // First, because it says whether the rest of the notes are about an absent
+        // install or about Tervin's own PATH being short. Withheld when the version
+        // probe contradicts it: a binary that answered `--version` is installed,
+        // whatever the search concluded.
+        if located.path().is_some() || !available {
+            if let Some(note) = located.note(&self.binary) {
+                notes.insert(0, note);
+            }
+        }
+        let path = located.path().map(|p| p.display().to_string());
 
         Discovery {
             runtime_id: "claude-code".to_string(),
@@ -829,6 +892,11 @@ impl AgentSession for ClaudeSession {
         self.shared.running.load(Ordering::SeqCst)
     }
 
+    // `accepts_input` and `turn_active` both keep the trait's defaults, and neither is an
+    // oversight. The session is the process, so liveness is the right answer to "does the
+    // next prompt belong here"; and there is no turn to refuse a second prompt for,
+    // because `send_input` writes it onto the same stdin, where it joins the conversation.
+
     fn take_raw_stream(&self) -> Option<mpsc::UnboundedReceiver<(String, String)>> {
         self.raw_rx.lock().take()
     }
@@ -960,7 +1028,17 @@ async fn handle_inbound_control(
         let input = request.get("input").cloned().unwrap_or(Value::Null);
 
         let decision = match arbiter {
-            Some(arbiter) => arbiter.decide(thread_id, &tool_name, &input, cwd).await,
+            Some(arbiter) => {
+                arbiter
+                    .decide(ArbiterRequest {
+                        thread_id,
+                        runtime_id: RUNTIME_ID,
+                        tool_name: &tool_name,
+                        input: &input,
+                        cwd,
+                    })
+                    .await
+            }
             // No arbiter wired: deny rather than allow. An unanswered gate must
             // fail closed.
             None => ArbiterDecision::Deny {
@@ -1103,18 +1181,24 @@ fn account_hint(config: &LaunchConfig) -> Option<String> {
     ))
 }
 
-/// Resolve a binary on `PATH`, for the Bridge panel's "where is this from".
-fn which(binary: &str) -> Option<String> {
-    if binary.contains('/') {
-        return std::path::Path::new(binary)
-            .exists()
-            .then(|| binary.to_string());
-    }
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(binary))
-        .find(|candidate| candidate.is_file())
-        .map(|p| p.display().to_string())
+/// Where this launch's runtime writes plan files, if that can be worked out.
+///
+/// `<config dir>/plans`, and the config directory is the profile's `CLAUDE_CONFIG_DIR`
+/// when it sets one — the same rule [`account_hint`] follows, because it is the same
+/// fact: a profile pointing the CLI somewhere else moves everything the CLI owns, not
+/// only its credentials. `None` when no home directory can be found, which leaves the
+/// recognition off rather than guessing at a path and quietly matching nothing.
+fn plans_dir(config: &LaunchConfig) -> Option<String> {
+    let configured = config
+        .env
+        .iter()
+        .find(|(k, v)| k == "CLAUDE_CONFIG_DIR" && !v.is_empty())
+        .map(|(_, v)| std::path::PathBuf::from(v));
+    let base = match configured {
+        Some(dir) => dir,
+        None => dirs::home_dir()?.join(".claude"),
+    };
+    Some(base.join("plans").to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -1314,13 +1398,7 @@ mod tests {
         struct Yes;
         #[async_trait]
         impl PermissionArbiter for Yes {
-            async fn decide(
-                &self,
-                _: &tervin_core::ThreadId,
-                _: &str,
-                _: &Value,
-                _: &str,
-            ) -> ArbiterDecision {
+            async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
                 ArbiterDecision::Allow
             }
         }
@@ -1464,6 +1542,59 @@ mod tests {
     }
 
     #[test]
+    fn plan_mode_is_advertised_with_the_condition_that_makes_it_conditional() {
+        // It was `Supported` unconditionally, which is configuration presented as
+        // evidence. Across the owner's three recorded sessions `ExitPlanMode` is
+        // absent from every `system/init` tool list, and `plan.proposed` is zero
+        // across all history — a chip claiming plain support for that is the fake
+        // parity the honesty rule exists to refuse.
+        let caps = ClaudeCodeRuntime::static_capabilities();
+        let note = caps
+            .plan_mode
+            .note()
+            .expect("plan mode is conditional and must say on what");
+        assert!(
+            matches!(caps.plan_mode, CapabilityLevel::Partial { .. }),
+            "plan mode should be Partial, was {:?}",
+            caps.plan_mode
+        );
+        // Both routes named, because a note that mentions only one of them leaves a
+        // user waiting for a plan that the other route would already have shown.
+        assert!(note.contains("ExitPlanMode"), "note was {note}");
+        assert!(note.contains("plans directory"), "note was {note}");
+    }
+
+    #[test]
+    fn the_plans_directory_follows_the_profile_rather_than_the_machine() {
+        // A profile that points the CLI at another config directory moves the plans
+        // directory with it; matching the machine default there would recognise a
+        // plan written by nobody and miss the one actually written.
+        let mut redirected = config();
+        redirected.env.push((
+            "CLAUDE_CONFIG_DIR".to_string(),
+            "/tmp/tervin-alt-config".to_string(),
+        ));
+        assert_eq!(
+            plans_dir(&redirected).as_deref(),
+            Some("/tmp/tervin-alt-config/plans")
+        );
+
+        // An empty value is not a choice: `LaunchConfig.env` uses empty values as
+        // removals, so this launch runs on the default account and its plans.
+        let mut blank = config();
+        blank
+            .env
+            .push(("CLAUDE_CONFIG_DIR".to_string(), String::new()));
+        let default = dirs::home_dir().map(|h| {
+            h.join(".claude")
+                .join("plans")
+                .to_string_lossy()
+                .into_owned()
+        });
+        assert_eq!(plans_dir(&blank), default);
+    }
+
+    #[test]
     fn remote_execution_is_declared_unsupported_with_a_reason() {
         let caps = ClaudeCodeRuntime::static_capabilities();
         match caps.remote_execution {
@@ -1501,8 +1632,10 @@ mod tests {
     }
 
     #[test]
-    fn which_resolves_a_known_binary() {
-        assert!(which("sh").is_some());
-        assert!(which("definitely-not-a-real-binary-xyz").is_none());
+    fn resolution_goes_through_the_one_shared_path_module() {
+        // This adapter used to carry a byte-identical copy of `which`, blind to the
+        // login shell's PATH in exactly the same way. There is one now.
+        assert!(crate::path::which("sh").is_some());
+        assert!(crate::path::which("definitely-not-a-real-binary-xyz").is_none());
     }
 }

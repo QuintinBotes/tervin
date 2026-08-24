@@ -1,0 +1,278 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The reference sheet, driven through the whole mounted workspace.
+ *
+ * The sheet is a document about the keyboard, so the two things worth proving about it
+ * are both about the keyboard rather than about the markup. First, that it is complete:
+ * a list of shortcuts missing one is worse than no list, because it is read as an
+ * answer. Second, that it behaves like an overlay — it is in `overlayOpen`, so the pane
+ * underneath gives up the keyboard while it is up, and Escape has to hand that back
+ * rather than leaving a workspace where nothing types anywhere.
+ *
+ * Mounted through `App` rather than rendered on its own, and that is what the second
+ * claim needs: `overlayOpen`, `keyContextFor` and the window handler are three separate
+ * pieces, and a sheet rendered alone would pass a keyboard test that the shipped
+ * product fails. Nothing behind the IPC boundary is stubbed — see `app.harness.tsx` for
+ * why the backend is simply absent here.
+ *
+ * What this does not prove: that a chord it prints fires. That is
+ * `app.keybindings.dom.test.tsx`'s claim, made by pressing every binding in the context
+ * it applies to; this file reads what is on screen and never presses a listed chord, so
+ * the two cannot agree by accident.
+ */
+
+import { beforeAll, beforeEach, afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, type RenderResult } from "@testing-library/react";
+import {
+  installBrowserGaps,
+  mountApp,
+  pressKey,
+  resetWorkspace,
+  setWindowWidth,
+} from "../app.harness";
+import { useWorkspace } from "../lib/store";
+import { ACTION_STATUS, DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
+
+beforeAll(() => {
+  installBrowserGaps();
+  // Wide enough that no surface collapses; the width claims are made elsewhere.
+  setWindowWidth(1400);
+});
+
+beforeEach(resetWorkspace);
+
+// `App` puts its keydown listener on `window`, so an instance left mounted would answer
+// the next test's keys.
+afterEach(cleanup);
+
+/** Open the workspace with the sheet showing, the way ⌘/ does. */
+async function sheet(): Promise<RenderResult> {
+  const view = await mountApp();
+  act(() => {
+    useWorkspace.getState().setReference(true);
+  });
+  return view;
+}
+
+/** Where a keystroke in a pane lands: xterm reads the terminal's input from it. */
+function paneInput(container: HTMLElement): Element {
+  const input = container.querySelector(".terminal-surface .xterm-helper-textarea");
+  if (!input) throw new Error("no pane rendered, so there is no terminal context to test");
+  return input;
+}
+
+describe("the keyboard reference sheet", () => {
+  it("every_default_binding_appears_in_the_reference_sheet", async () => {
+    const view = await sheet();
+
+    // Every id in the table, with the label and the chord read out of the row itself
+    // rather than out of the document — a chord found anywhere on screen could be a
+    // neighbour's, and the pairing is the whole claim a shortcut list makes.
+    const missing: string[] = [];
+    for (const binding of DEFAULT_BINDINGS) {
+      const row = view.queryByTestId(`key-reference-row-${binding.id}`);
+      if (!row) {
+        missing.push(`${binding.id}: no row`);
+        continue;
+      }
+      if (!row.textContent?.includes(binding.label)) {
+        missing.push(`${binding.id}: row does not name “${binding.label}”`);
+      }
+      const chord = view.queryByTestId(`key-reference-chord-${binding.id}`);
+      if (chord?.textContent !== formatChord(binding.keys)) {
+        missing.push(
+          `${binding.id}: chord reads “${chord?.textContent}”, not “${formatChord(binding.keys)}”`,
+        );
+      }
+    }
+
+    expect(
+      missing,
+      `The sheet says it lists every binding. A shortcut list missing one is read as an ` +
+        `answer and is wrong, which is worse than having no list.`,
+    ).toEqual([]);
+
+    // The scopes are groups rather than one flat list, because the same chord means two
+    // things in two of them — ⌘K is Clear terminal in a pane and Command palette
+    // everywhere else — and a row that did not say where it applied would be describing
+    // half a binding.
+    expect(view.getByTestId("key-reference-group-global")).toBeTruthy();
+    expect(view.getByTestId("key-reference-group-terminal")).toBeTruthy();
+    expect(view.getByTestId("key-reference-group-overlay")).toBeTruthy();
+    expect(view.getByTestId("key-reference-group-composer")).toBeTruthy();
+  });
+
+  it("it_shows_the_chord_the_user_bound_rather_than_the_default", async () => {
+    // Without this the test above would pass on a sheet that read `DEFAULT_BINDINGS`
+    // directly, which is the defect the whole spec exists to remove: a document that
+    // tells a user who rebound half their keys to press the other half's.
+    useWorkspace.setState({
+      keybindings: { "palette.open": "mod+shift+k", "search.next": null },
+    });
+    const view = await sheet();
+
+    expect(view.getByTestId("key-reference-chord-palette.open").textContent).toBe(
+      formatChord("mod+shift+k"),
+    );
+    // An action unbound on purpose keeps its row and says so. Dropping it would leave
+    // somebody hunting for a shortcut that is missing from the one document that
+    // claims to list them all.
+    expect(view.getByTestId("key-reference-chord-search.next").textContent).toBe(
+      "Not bound",
+    );
+  });
+
+  it("the_palette_opens_the_reference_sheet", async () => {
+    const view = await mountApp();
+    act(() => {
+      useWorkspace.getState().setPalette(true);
+    });
+
+    fireEvent.change(view.getByTestId("palette-input"), {
+      target: { value: "keyboard reference" },
+    });
+    const first = view.getAllByTestId("palette-result")[0];
+    if (!first) throw new Error("the palette matched nothing for “keyboard reference”");
+    // The hint is the sheet's own chord, looked up rather than written beside the entry:
+    // finding it here is how somebody stops needing to come back.
+    expect(first.textContent).toContain(formatChord("mod+/"));
+
+    fireEvent.click(first);
+
+    expect(useWorkspace.getState().referenceOpen).toBe(true);
+    expect(useWorkspace.getState().paletteOpen).toBe(false);
+    expect(view.getByTestId("key-reference")).toBeTruthy();
+  });
+
+  it("escape_closes_it_and_gives_the_keyboard_back", async () => {
+    const view = await sheet();
+    const input = paneInput(view.container);
+
+    // While it is up, the pane has given up the keyboard: `overlayOpen` includes the
+    // sheet, so a keystroke resolves in `overlay` context and Escape is Close overlay
+    // there. Aimed at `document.body`, which is where a key lands when the search field
+    // has not been clicked into.
+    expect(pressKey(document.body, "Escape").reachedTarget).toBe(false);
+
+    expect(useWorkspace.getState().referenceOpen).toBe(false);
+    expect(view.queryByTestId("key-reference")).toBeNull();
+
+    // And the keyboard is the pane's again, which is the half that would be missed by
+    // asserting the flag alone: a sheet left in `overlayOpen` would keep every context
+    // reading `overlay`, and Escape — a keystroke vim depends on — would be swallowed
+    // by an overlay that is no longer on screen.
+    expect(pressKey(input, "Escape")).toEqual({ reachedTarget: true });
+    expect(pressKey(input, "w", { ctrl: true })).toEqual({ reachedTarget: true });
+  });
+
+  it("an_action_this_keymap_does_not_carry_out_says_so", async () => {
+    const view = await sheet();
+
+    // Three ids reach nothing through this keymap and one is answered by the component
+    // that has focus. They are listed rather than dropped — the sheet claims to be
+    // complete — so each has to carry the sentence saying what its chord actually does,
+    // or the row is a working shortcut as far as anyone reading can tell.
+    const silent = DEFAULT_BINDINGS.flatMap((binding) => {
+      const status = ACTION_STATUS[binding.id];
+      if (!status || status.where === "window") return [];
+      return [
+        { id: binding.id, sentence: status.where === "component" ? status.note : status.reason },
+      ];
+    });
+    // Guards the filter: a table where every entry became `window` would make the loop
+    // below assert nothing at all and still pass.
+    expect(silent.length).toBeGreaterThan(0);
+
+    for (const { id, sentence } of silent) {
+      const row = view.getByTestId(`key-reference-row-${id}`);
+      expect(row.textContent, `${id} names no reason its chord reaches nothing`).toContain(
+        sentence,
+      );
+    }
+
+    // The control, and it is what makes the loop above a claim about these rows rather
+    // than about every row carrying some prose: an action the window handler does
+    // dispatch says nothing beyond its label and its chord.
+    const ordinary = view.getByTestId("key-reference-row-pane.new");
+    expect(ordinary.textContent).toBe(`New pane${formatChord("mod+t")}`);
+  });
+
+  it("filtering_narrows_to_the_action_or_the_chord_and_says_when_nothing_matches", async () => {
+    const view = await sheet();
+    const field = view.getByTestId("key-reference-search");
+
+    // By what it does, which is how somebody arrives knowing the outcome and not the key.
+    fireEvent.change(field, { target: { value: "split" } });
+    expect(view.queryByTestId("key-reference-row-pane.split.right")).toBeTruthy();
+    expect(view.queryByTestId("key-reference-row-pane.new")).toBeNull();
+    // A scope with nothing left in it goes whole. Four empty headings would push the
+    // matches off the screen.
+    expect(view.queryByTestId("key-reference-group-composer")).toBeNull();
+
+    // And by the chord as it is drawn, which is the other direction: a user reads ⇧⌘I
+    // off the screen with no idea what it is and no way to type "mod+shift+i".
+    fireEvent.change(field, { target: { value: formatChord("mod+shift+i") } });
+    expect(view.queryByTestId("key-reference-row-thread.new")).toBeTruthy();
+    expect(view.queryByTestId("key-reference-row-pane.new")).toBeNull();
+
+    fireEvent.change(field, { target: { value: "zzzz" } });
+    expect(view.queryByTestId("key-reference-row-pane.new")).toBeNull();
+    // Said rather than left as an empty box, and it says what the sheet covers: a key
+    // the shell answers is not a Tervin binding and will never be found here.
+    expect(view.getByTestId("key-reference").textContent).toContain(
+      "This lists Tervin's own bindings",
+    );
+  });
+
+  it("a_rebound_action_is_found_by_the_chord_it_has_now_and_not_by_the_one_it_lost", async () => {
+    // The filter searched `DEFAULT_BINDINGS`' chord while the row drew the override, so
+    // the sheet printed ⇧⌘K beside Command palette and then answered "mod+shift+k" with
+    // nothing — while "mod+k", which now clears the terminal, still produced the
+    // palette's row. A search box is a printed instruction in the same way the chord
+    // beside a label is, and it was pointing at the key the action used to have.
+    useWorkspace.setState({ keybindings: { "palette.open": "mod+shift+k" } });
+    const view = await sheet();
+    const field = view.getByTestId("key-reference-search");
+
+    // Both forms of the chord in force, because a user arrives holding either one: the
+    // written form from Settings, and the drawn form off the screen.
+    for (const query of ["mod+shift+k", formatChord("mod+shift+k")]) {
+      fireEvent.change(field, { target: { value: query } });
+      expect(
+        view.queryByTestId("key-reference-row-palette.open"),
+        `“${query}” is the chord the palette has and it found nothing`,
+      ).toBeTruthy();
+    }
+
+    // And the chord it lost now answers with the action that has it. Clear terminal is
+    // ⌘K in a pane, which is exactly why a stale hit here would be the wrong key.
+    fireEvent.change(field, { target: { value: "mod+k" } });
+    expect(view.queryByTestId("key-reference-row-terminal.clear")).toBeTruthy();
+    expect(view.queryByTestId("key-reference-row-palette.open")).toBeNull();
+  });
+
+  it("a_binding_the_user_authored_is_listed_in_its_scope_with_its_sequence_formatted", async () => {
+    // The sheet claims to list every binding in force, and a row someone made is the
+    // one they are most likely to come looking for. The chord cell goes through the
+    // same `keysFor` as the stock rows, so a sequence is drawn as it is pressed —
+    // two key caps in order — rather than as one impossible chord.
+    useWorkspace.setState({
+      customKeybindings: [
+        { id: "c-seq", action: "palette.open", keys: "mod+y mod+p", when: "global" },
+      ],
+    });
+    const view = await sheet();
+
+    const row = view.getByTestId("key-reference-row-c-seq");
+    expect(row.textContent).toContain("Command palette");
+    expect(view.getByTestId("key-reference-chord-c-seq").textContent).toBe(
+      formatChord("mod+y mod+p"),
+    );
+    // In the scope group its `when` names, beside the stock rows that share it.
+    expect(
+      view.getByTestId("key-reference-group-global").contains(row),
+      "the user-authored row is not grouped under its own scope",
+    ).toBe(true);
+  });
+});

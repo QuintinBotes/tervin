@@ -7,11 +7,20 @@
  *
  * ## What is restored, and what cannot be
  *
- * The *shape* survives: tabs, the split tree, each pane's directory, and the visible
- * history. The *processes* do not — they exited when the app did, and pretending
- * otherwise would be the dishonest kind of restore, where a pane looks alive and the
- * first keystroke reveals it is not. Each restored pane starts a fresh shell in its old
- * directory, below its old output, with a line saying so.
+ * The *shape* always survives: tabs, the split tree, each pane's directory, and the
+ * visible history. Whether the *processes* do is a question about who owned them. A
+ * window that owns its own pseudo-terminals loses them when it exits, and every restored
+ * pane starts a fresh shell in its old directory, below its old output, with a line
+ * saying so. A window whose panes were in a daemon can ask for them back, and the ones
+ * it gets back are running.
+ *
+ * Which is why nothing here generalises. `backendId` below is a *question* a snapshot
+ * carries, never an answer; the answer comes from a supervisor at the next launch, one
+ * pane at a time, and the line each pane draws follows from what it was told. A restore
+ * where two panes came back live and two did not is four separate facts, and saying one
+ * thing about all of them would be wrong for half the screen. See `restoreClaim` for the
+ * one sentence Settings is allowed to say in advance, and `TerminalPane`'s
+ * `replayedBanner` and `reattachedBanner` for what a pane says once it knows.
  *
  * ## Why the logic here is pure
  *
@@ -22,13 +31,56 @@
  * survive being wrong.
  */
 
-import { deserialise, leaf, listPanes, serialise, type PaneNode } from "./panes";
+import { deserialise, listPanes, serialise, type PaneNode } from "./panes";
 
 /** The current snapshot format. Bumped when a change would misread an old file. */
 export const SESSION_VERSION = 1;
 
 /** The workspace id the snapshot is stored under. */
 export const SESSION_ID = "last-session";
+
+/**
+ * Who owns the pseudo-terminals behind this window's panes, as far as this copy cares.
+ *
+ * `null` is "nobody has said yet" — the environment is fetched after the first paint —
+ * and it reads as the window, deliberately. Every unknown resolves to the weaker claim,
+ * because the cost of the two mistakes is not symmetric: promising a build will survive
+ * a quit and losing it is a different order of wrong from failing to mention that it
+ * might.
+ */
+export type PaneOwner = "daemon" | "window";
+
+/**
+ * What Settings may say about reopening the last session, before one is reopened.
+ *
+ * This is the only sentence in the product that describes a restore *in advance*, and
+ * 09-daemon.md is explicit about what it may claim: the banner is not to be strengthened
+ * until stage 2 is observed working, and a mixed restore must distinguish its panes. So
+ * the daemon wording states the shape of the answer — some panes live, some replayed —
+ * and never a count, because how many of each there will be is not knowable now and is
+ * not one fact about the window when it happens.
+ *
+ * The window wording is unchanged from before any of this existed, word for word. A
+ * window that owns its pseudo-terminals loses them when it exits; that was true when it
+ * was the only case and it is exactly as true now, and rewording it would suggest
+ * something had changed for a user who has no daemon.
+ */
+export function restoreClaim(owner: PaneOwner | null): string {
+  const shape =
+    "Tabs, splits, each pane's directory and its recent output come back on launch.";
+  const storage =
+    "Recent output is held in the same local database as Blocks, ages out on the same " +
+    "retention window, and is deleted as soon as this is switched off.";
+  const processes =
+    owner === "daemon"
+      ? "A pane whose session the daemon still holds comes back running, under a line " +
+        "saying the session above it is live; a pane it cannot hand back starts a fresh " +
+        "shell below its old output, under the line saying nothing above is running. " +
+        "Each pane says which of the two it is."
+      : "The processes do not — they exited with the app — so each pane starts a fresh " +
+        "shell below its old output, and says so.";
+  return `${shape} ${processes} ${storage}`;
+}
 
 /** One pane, as saved. Only what a fresh pane needs to be started the same way. */
 export interface SavedPane {
@@ -38,12 +90,78 @@ export interface SavedPane {
   /** Set for SSH, tmux, serial and agent panes; absent for a plain shell. */
   program?: string;
   args?: string[];
+  /**
+   * The environment the pane was opened with, from a terminal profile.
+   *
+   * Saved because it is part of what the pane *is*: a pane opened with `EDITOR=nvim`
+   * that came back without it would be a different terminal wearing the same name, and
+   * the difference would only show up the next time something opened an editor.
+   */
+  env?: [string, string][];
+  /**
+   * The terminal profile this pane was opened from, if any.
+   *
+   * What it *runs* is restored from the fields above rather than resolved from this,
+   * so a pane still comes back after its profile is deleted. What the profile decides
+   * again is how the pane is *drawn* — see the restore callback in `App.tsx`. That
+   * split is deliberate: the command is the arrangement being restored, while the
+   * appearance follows the current configuration in every other case too, including a
+   * theme changed while panes are open.
+   */
+  profileId?: string;
+  /**
+   * A command line stored *with* the pane, rather than one the pane ran.
+   *
+   * Written only by a launch configuration — see `lib/layouts.ts`, which is this
+   * structure plus intent — and never by `buildSnapshot`, because `SnapshotSource`
+   * has no such field to take it from. The field lives here rather than in a parallel
+   * type so that one parser validates one shape: a launch configuration is read back
+   * by `parseSnapshot` exactly as a saved session is, and a second reader would be a
+   * second chance to disagree about what a pane is.
+   *
+   * The two readers differ, and that is the point. Session restore ignores it: the
+   * command was already run before the quit, and typing it again on every launch would
+   * be the restore inventing work. A launch is the case where it is the whole point.
+   * Either way it is *typed* at the prompt and never submitted — see `TerminalPane`.
+   */
+  command?: string;
   /** True when the pane reaches beyond this machine. */
   remote?: boolean;
+  /**
+   * The supervisor's own id for the session this pane was running.
+   *
+   * `id` above is the workspace's name for a pane — a rectangle on screen — and it is
+   * regenerated on every launch. This is the other one: the id the process that owns
+   * the pseudo-terminal knows it by, minted in `pty_spawn`. When that process is a
+   * daemon it outlives Tervin, and asking for this id back is the whole of a reattach.
+   *
+   * Saved even when panes are owned by the window, where it names a process that is
+   * certainly dead. That is not a claim that it is alive — nothing here claims
+   * anything. The claim is made by `pty_attach`, which either finds the pane or says
+   * why it did not, and a key with no lock costs one refusal at startup.
+   *
+   * `SESSION_VERSION` deliberately does not move for this, on the same reading
+   * `titlePinned` was added under: a file written before this field existed has no id
+   * to attach to, and treating its absence as "there is nothing running here" is
+   * exactly right rather than a guess. Bumping would refuse today's file on a build
+   * rolled back tomorrow, which costs a layout to protect against a misreading that
+   * cannot happen.
+   */
+  backendId?: string;
 }
 
 export interface SavedTab {
   title: string;
+  /**
+   * True when the title was typed rather than taken from the program in the pane.
+   *
+   * Optional, and written only when set. A snapshot from before tabs could be renamed
+   * has no such field, and reading its absence as "not pinned" is the correct reading
+   * of a file that never recorded a pin — which is why `SESSION_VERSION` does not move
+   * for this. The alternative, refusing to restore the layout at all, would lose four
+   * panes over a boolean.
+   */
+  titlePinned?: boolean;
   /** The split tree, as `panes.serialise` writes it. */
   tree: string;
   activePaneId: string | null;
@@ -62,6 +180,7 @@ export interface SnapshotSource {
   tabs: Array<{
     id: string;
     title: string;
+    titlePinned: boolean;
     root: PaneNode | null;
     activePaneId: string | null;
   }>;
@@ -74,8 +193,13 @@ export interface SnapshotSource {
       cwd: string;
       program?: string;
       args?: string[];
+      env?: [string, string][];
+      profileId?: string;
       remote?: boolean;
+      backendId?: string;
       threadId: string | null;
+      /** Present on a tmux control-mode pane, which a snapshot never keeps. */
+      tmuxCc?: { connectionId: string };
     }
   >;
 }
@@ -96,8 +220,12 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       const pane = state.panes[id];
       // A pane hosting an agent Tervin launched is not restorable: the session is
       // gone, and reopening it as a bare shell would be a different thing wearing its
-      // title. Those Threads are on disk and reachable from History instead.
-      return pane && !pane.threadId;
+      // title. Those Threads are on disk and reachable from History instead. A tmux
+      // control-mode pane is excluded for the same shape of reason — its connection
+      // dies with this process while the session lives on under tmux, so the honest
+      // restore is the Connections row it can be attached from, not a local shell
+      // wearing its title.
+      return pane && !pane.threadId && !pane.tmuxCc;
     });
     if (ids.length === 0) continue;
 
@@ -109,6 +237,9 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
     ids.forEach((id) => kept.add(id));
     tabs.push({
       title: tab.title,
+      // Written only when true, for the same reason `program` and `remote` are: a
+      // snapshot of tabs nobody has renamed stays small and readable.
+      ...(tab.titlePinned ? { titlePinned: true } : {}),
       tree: serialise(pruned),
       activePaneId:
         tab.activePaneId && ids.includes(tab.activePaneId) ? tab.activePaneId : (ids[0] ?? null),
@@ -133,7 +264,10 @@ export function buildSnapshot(state: SnapshotSource, savedAt: string): SessionSn
       // Written only when set, so a snapshot of plain shells stays small and readable.
       if (pane.program) saved.program = pane.program;
       if (pane.args?.length) saved.args = pane.args;
+      if (pane.env?.length) saved.env = pane.env;
+      if (pane.profileId) saved.profileId = pane.profileId;
       if (pane.remote) saved.remote = true;
+      if (pane.backendId) saved.backendId = pane.backendId;
       return [saved];
     }),
     // Clamped: the index is into the *kept* tabs, and a tab may have been dropped.
@@ -175,7 +309,30 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
         cwd: typeof p.cwd === "string" ? p.cwd : "",
         ...(typeof p.program === "string" && p.program ? { program: p.program } : {}),
         ...(Array.isArray(p.args) ? { args: p.args.filter((a) => typeof a === "string") } : {}),
+        // Pair by pair, not cast. This file is read from disk on every launch and the
+        // pairs go straight onto a child process's environment, so a half-formed entry
+        // must be dropped here rather than reaching `pty_spawn` as `undefined`.
+        ...(Array.isArray(p.env)
+          ? {
+              env: p.env.filter(
+                (e): e is [string, string] =>
+                  Array.isArray(e) &&
+                  e.length === 2 &&
+                  typeof e[0] === "string" &&
+                  typeof e[1] === "string",
+              ),
+            }
+          : {}),
+        ...(typeof p.profileId === "string" && p.profileId ? { profileId: p.profileId } : {}),
+        // A stored command line, which only a launch configuration writes. Kept as a
+        // string and nothing else: it is typed at a prompt for a person to read and
+        // press Return on, so anything that is not text has no meaning here.
+        ...(typeof p.command === "string" && p.command ? { command: p.command } : {}),
         ...(p.remote === true ? { remote: true } : {}),
+        // A string and nothing else. It is handed straight back to `pty_attach`,
+        // which asks a supervisor about it — so a value that is not text has no
+        // meaning here and dropping it costs a replay rather than a session.
+        ...(typeof p.backendId === "string" && p.backendId ? { backendId: p.backendId } : {}),
       });
     }
   }
@@ -188,6 +345,11 @@ export function parseSnapshot(json: string | null | undefined): SessionSnapshot 
       if (typeof t.tree !== "string") continue;
       tabs.push({
         title: typeof t.title === "string" && t.title ? t.title : "Shell",
+        // `=== true` rather than a truthiness test: this file is read from disk on
+        // every launch and is exactly the kind of input that arrives wrong. Anything
+        // that is not the boolean the writer wrote means no pin was recorded, and a
+        // tab that follows its pane is the recoverable end of that.
+        ...(t.titlePinned === true ? { titlePinned: true } : {}),
         tree: t.tree,
         activePaneId: typeof t.activePaneId === "string" ? t.activePaneId : null,
       });
@@ -218,6 +380,7 @@ export interface RestoredPane extends SavedPane {
 
 export interface RestoredTab {
   title: string;
+  titlePinned: boolean;
   root: PaneNode;
   activePaneId: string | null;
   paneIds: string[];
@@ -267,6 +430,7 @@ export function planRestore(
     const activeSaved = tab.activePaneId ? created.get(tab.activePaneId) : undefined;
     tabs.push({
       title: tab.title,
+      titlePinned: tab.titlePinned === true,
       root,
       activePaneId:
         activeSaved && idsInTab.includes(activeSaved.newId)
@@ -286,9 +450,4 @@ export function planRestore(
     panes,
     activeTabIndex: Math.min(Math.max(0, snapshot.activeTabIndex), Math.max(0, tabs.length - 1)),
   };
-}
-
-/** A single-pane tab, for the fallback when there is nothing to restore. */
-export function singlePaneTab(paneId: string, title: string): RestoredTab {
-  return { title, root: leaf(paneId), activePaneId: paneId, paneIds: [paneId] };
 }

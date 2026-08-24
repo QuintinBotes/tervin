@@ -36,9 +36,9 @@ pub mod normalize;
 pub mod protocol;
 
 use crate::runtime::{
-    AgentRuntime, AgentSession, ArbiterDecision, Attachment, Discovery, LaunchConfig,
-    LaunchedSession, McpServerState, PermissionArbiter, PermissionState, Result, RuntimeDiagnostic,
-    RuntimeError, SessionMetadata,
+    AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
+    LaunchConfig, LaunchedSession, McpServerState, PermissionArbiter, PermissionState, Result,
+    RuntimeDiagnostic, RuntimeError, SessionMetadata, SessionMode,
 };
 use async_trait::async_trait;
 use normalize::Normalizer;
@@ -223,6 +223,12 @@ impl AcpRuntime {
             // Subagents, if the agent has them, are invisible over this protocol:
             // there is no field that distinguishes a nested task from a tool call.
             subagents: CapabilityLevel::Unknown,
+            // `session/update` carries `agent_thought_chunk`, which is text and is
+            // buffered into one `agent.message { is_reasoning: true }` per passage —
+            // `thoughts_are_marked_as_reasoning` in `acp/normalize.rs` drives a real
+            // stream and reads it back. An agent that never sends one produces no
+            // reasoning rows, which is an empty Thread rather than a broken control.
+            reasoning_text: CapabilityLevel::Supported,
             image_input: CapabilityLevel::partial(
                 "Images are sent when the agent declares image prompt support.",
             ),
@@ -239,6 +245,13 @@ impl AcpRuntime {
                  session.",
             ),
             multi_turn: CapabilityLevel::Supported,
+            // Said before it is hit rather than discovered by hitting it: this is
+            // the refusal in `AcpSession::send_input`, in words.
+            concurrent_turns: CapabilityLevel::unsupported(
+                "ACP runs one turn at a time. A prompt sent while the agent is working \
+                 is refused rather than queued, because queuing would reorder the \
+                 conversation. Interrupt it first, or start a second Thread.",
+            ),
             interrupt: CapabilityLevel::Supported,
         }
     }
@@ -260,7 +273,14 @@ impl AcpRuntime {
         let mut args = config.extra_args.clone();
         args.extend(self.spec.args.iter().cloned());
 
-        let mut command = tokio::process::Command::new(&binary);
+        // Spawn the resolved absolute path. A `.app` launched from Finder has
+        // launchd's PATH, so a bare name that runs in a terminal does not start
+        // here — the same blindness that made discovery report it missing. The
+        // profile's own `PATH` wins when it sets one: `config.binary` above and a
+        // pinned `PATH` are two spellings of the same instruction, and they must
+        // not select different executables.
+        let program = crate::path::spawn_name_for(&binary, &config.env);
+        let mut command = tokio::process::Command::new(&program);
         // Removals must remove, not set an empty value: see `apply_env`.
         crate::runtime::apply_env(&mut command, &config.env);
 
@@ -309,6 +329,7 @@ impl AcpRuntime {
                 config.thread_id.clone(),
                 identity,
                 config.cwd.clone(),
+                config.project_name(),
             )),
             metadata: Mutex::new(SessionMetadata::default()),
             diagnostics: Mutex::new(Vec::new()),
@@ -543,24 +564,30 @@ impl AgentRuntime for AcpRuntime {
     }
 
     async fn discover(&self) -> Discovery {
-        let path = crate::which(&self.spec.binary);
+        let located = crate::path::locate(&self.spec.binary);
+        let path = located.path().map(|p| p.display().to_string());
         let available = path.is_some();
 
         let mut notes = vec![self.spec.note.clone()];
-        if !available {
-            notes.insert(0, format!("`{}` was not found on PATH.", self.spec.binary));
-            if !self.spec.install_hint.is_empty() {
-                notes.push(self.spec.install_hint.clone());
-            }
+        // `Located` owns the wording, so "not installed" and "installed where Tervin
+        // cannot see it" cannot drift apart between here and the other adapters.
+        if let Some(note) = located.note(&self.spec.binary) {
+            notes.insert(0, note);
+        }
+        if !available && !self.spec.install_hint.is_empty() {
+            notes.push(self.spec.install_hint.clone());
         }
 
         // A version is reported only when the binary answers `--version` plainly.
         // Guessing at the format of every agent's version output would print a
         // misleading number.
-        let version = if available {
+        let version = if let Some(program) = &path {
+            // The resolved path rather than the name: a bare name would be looked up
+            // again by the OS, against the PATH this process inherited, and miss the
+            // binary `locate` just found through the login shell.
             match tokio::time::timeout(
                 std::time::Duration::from_secs(5),
-                tokio::process::Command::new(&self.spec.binary)
+                tokio::process::Command::new(program)
                     .arg("--version")
                     .output(),
             )
@@ -710,11 +737,15 @@ impl Shared {
 }
 
 /// Record the modes an agent reported, so the UI offers real options.
+///
+/// This is the only path in the product where the set of offered modes arrives over
+/// a wire: every other adapter's list is written down in Rust. So it is where a
+/// bypass-equivalent mode would enter, and where it is taken back out.
 fn record_modes(shared: &Arc<Shared>, result: &Value) {
     let Some(modes) = result.get("modes") else {
         return;
     };
-    let available: Vec<AgentMode> = modes
+    let reported: Vec<AgentMode> = modes
         .get("availableModes")
         .and_then(Value::as_array)
         .map(|list| {
@@ -737,9 +768,32 @@ fn record_modes(shared: &Arc<Shared>, result: &Value) {
         })
         .unwrap_or_default();
 
+    // Removed rather than accepted because it arrived over the wire, and named rather
+    // than dropped: a mode that vanishes with no explanation is the silent kind of
+    // wrongness the honesty rule exists to prevent, and the user is entitled to know
+    // that their agent offers something Tervin declined to put in front of them.
+    let (refused, available): (Vec<AgentMode>, Vec<AgentMode>) = reported
+        .into_iter()
+        .partition(|m| SessionMode::names_a_bypass(&m.id) || SessionMode::names_a_bypass(&m.name));
+    for mode in &refused {
+        shared.note(
+            Severity::Warning,
+            format!(
+                "This agent offers a `{}` mode, which Tervin does not present: it turns \
+                 every permission check off at once, and a one-click way to stop \
+                 reviewing actions cannot be reconciled with telling you they are \
+                 reviewable. Its other modes are unaffected.",
+                mode.id
+            ),
+        );
+    }
+
     if !available.is_empty() {
         *shared.available_modes.lock() = available;
     }
+    // The mode the agent says it is *already* in is recorded whatever it is. Refusing
+    // to offer a mode and refusing to report the agent's own state are different
+    // things, and the second one would hide the very fact that matters most.
     if let Some(current) = modes.get("currentModeId").and_then(Value::as_str) {
         shared.normalizer.lock().mode = Some(current.to_string());
     }
@@ -819,7 +873,26 @@ impl Conn {
 
         match rx.await {
             Ok(Ok(value)) => Ok(value),
-            Ok(Err(message)) => Err(RuntimeError::Protocol(format!("{method}: {message}"))),
+            Ok(Err(message)) => {
+                // A JSON-RPC error carries a code and rarely a cause. The agent has
+                // usually already written the real one to stderr — Gemini answers
+                // `session/new` with -32000 after printing that the account's tier is
+                // no longer eligible — and Tervin is holding it. Showing the code alone
+                // makes an upstream account problem look like a Tervin failure.
+                let said: Vec<String> = self
+                    .shared
+                    .diagnostics
+                    .lock()
+                    .iter()
+                    .map(|d| d.message.clone())
+                    .collect();
+                match crate::runtime::reason_from_stderr(&said) {
+                    Some(reason) if !message.contains(&reason) => Err(RuntimeError::Protocol(
+                        format!("{method}: {message} — the agent said: {reason}"),
+                    )),
+                    _ => Err(RuntimeError::Protocol(format!("{method}: {message}"))),
+                }
+            }
             // The waiter map is cleared when the stream ends.
             Err(_) => Err(RuntimeError::SessionEnded),
         }
@@ -865,7 +938,13 @@ impl Conn {
         match &self.arbiter {
             Some(arbiter) => {
                 arbiter
-                    .decide(&self.shared.thread_id, tool, input, &self.shared.cwd)
+                    .decide(ArbiterRequest {
+                        thread_id: &self.shared.thread_id,
+                        runtime_id: &self.shared.runtime_id,
+                        tool_name: tool,
+                        input,
+                        cwd: &self.shared.cwd,
+                    })
                     .await
             }
             None => ArbiterDecision::Deny {
@@ -1004,6 +1083,21 @@ impl AgentSession for AcpSession {
         let session_id = self.conn.shared.session_id()?;
         let known = self.conn.shared.available_modes.lock().clone();
 
+        // Checked before the unknown-mode branch below, because the two are different
+        // facts and the wrong one is a lie: the agent may well offer this mode, and
+        // `record_modes` took it out. Saying "this agent offers: default, careful"
+        // here would blame the agent for Tervin's own decision. Tervin is named as the
+        // party refusing for the same reason.
+        if SessionMode::names_a_bypass(mode) {
+            return Err(RuntimeError::Unsupported {
+                runtime: "Tervin".to_string(),
+                feature: format!(
+                    "mode `{mode}`, which turns every permission check off at once. \
+                     Set one of this agent's other modes instead"
+                ),
+            });
+        }
+
         // Modes are agent-specific. Rejecting an unknown one here beats sending it
         // and reporting a success the agent never granted.
         if !known.is_empty() && !known.iter().any(|m| m.id == mode) {
@@ -1042,12 +1136,13 @@ impl AgentSession for AcpSession {
             .then(|| n.session_id.clone())
             .flatten();
         meta.permission_mode = n.mode.clone();
-        // The agent's own modes, so the UI never offers one it would reject.
+        // The agent's own modes, so the UI never offers one it would reject — minus
+        // any Tervin refuses to present, which `record_modes` has already removed.
         meta.modes = shared
             .available_modes
             .lock()
             .iter()
-            .map(|m| crate::runtime::SessionMode {
+            .map(|m| SessionMode {
                 id: m.id.clone(),
                 name: if m.name.is_empty() {
                     m.id.clone()
@@ -1114,6 +1209,14 @@ impl AgentSession for AcpSession {
 
     fn is_running(&self) -> bool {
         self.conn.shared.running.load(Ordering::SeqCst)
+    }
+
+    /// The same flag `send_input` refuses on, so the limit can be stated before it is hit.
+    ///
+    /// `accepts_input` keeps the trait's default: the session is the process, and a busy
+    /// agent still owns the next prompt — it just wants the current turn interrupted first.
+    fn turn_active(&self) -> bool {
+        self.conn.shared.turn_active.load(Ordering::SeqCst)
     }
 
     async fn shutdown(&self) -> Result<()> {
@@ -1316,15 +1419,14 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
         return;
     };
 
+    let command = request.raw_input.get("command").and_then(Value::as_str);
+
     // The action as the user will read it, and as the grant is keyed on.
-    let action = request
-        .raw_input
-        .get("command")
-        .and_then(Value::as_str)
+    let action = command
         .map(String::from)
         .unwrap_or_else(|| request.title.clone());
 
-    let mut risk = match request.raw_input.get("command").and_then(Value::as_str) {
+    let mut risk = match command {
         Some(command) => rules_engine::classify(command, &conn.shared.cwd),
         None => tervin_core::RiskAssessment::benign(),
     };
@@ -1338,7 +1440,21 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
         .awaiting_permission(&action, risk);
     conn.shared.emit(events);
 
-    let decision = conn.decide(&request.kind, &request.raw_input).await;
+    // The gate has to be asked about what the assessment above was computed from.
+    // `kind` is the wrong thing to hand it: ACP makes the field optional, so
+    // `parse_permission_request` defaults a missing one to `other`, and `delete`,
+    // `move` and `other` are all legal labels for a tool call that runs a command.
+    // Any of those reaches the arbiter as a tool name it does not know, which renders
+    // the action as `other {"command":"rm -rf …"}` — a program called `other`, which
+    // classifies Low and is allowed, next to a timeline row saying High risk and
+    // `enforceable = true`. A tool call carrying a command line is an execution
+    // whatever the agent labelled it; deciding otherwise here would mean showing an
+    // assessment Tervin had no intention of enforcing.
+    let tool = match command {
+        Some(_) => "execute",
+        None => request.kind.as_str(),
+    };
+    let decision = conn.decide(tool, &request.raw_input).await;
 
     let (allow, reason) = match &decision {
         ArbiterDecision::Allow => (true, "Allowed by Tervin Rules".to_string()),
@@ -2058,7 +2174,13 @@ mod tests {
         let rt = AcpRuntime::new(spec());
         let d = rt.discover().await;
         assert!(!d.available);
-        assert!(d.notes.iter().any(|n| n.contains("not found on PATH")));
+        assert!(
+            d.notes
+                .iter()
+                .any(|n| n.contains("not installed") || n.contains("cannot tell")),
+            "{:?}",
+            d.notes
+        );
         assert!(d.notes.iter().any(|n| n.contains("install it")));
     }
 

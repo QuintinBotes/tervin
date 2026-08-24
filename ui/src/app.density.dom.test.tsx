@@ -1,0 +1,563 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Every surface at 720, 1440 and 2560, under both chromes.
+ *
+ * Spec 20.14's exit criterion, and it is written as a *record* rather than as a single
+ * verdict: each surface is checked at each width and the failures are named. 720 is the
+ * `minWidth` in `tauri.conf.json` — the narrowest window the product will let anyone
+ * make. 1440 is what the window opens at, which is also a 13" laptop's usable width.
+ * 2560 is a 27" display.
+ *
+ * The reason this is a slice at all is that spec 20.6 was the first pass under a face
+ * this repository bundles. Every threshold in the app — `NARROW`, `inspectorMinWidth`,
+ * `KEY_HINT_WIDTH` — was chosen when `--font-ui` named a face that was never installed,
+ * so every one of them was set against `system-ui` and has never been checked against
+ * what actually draws. The arithmetic half of that check is in `design/columns.test.ts`,
+ * which can measure a string; this half is about what is in the tree at each width.
+ *
+ * **What this lane can and cannot say.** jsdom lays nothing out. It cannot tell you that
+ * two boxes overlap, that a row overflowed, or that a 2560px window looks empty. What it
+ * can tell you is what is *declared*: which columns are in the tree, what width each of
+ * them asked for, and whether a component drew itself differently because of the chrome.
+ * So the claims here are about declarations, and every one of them is written to fail on
+ * a declaration that could not be honoured at the width in question. The pixels are
+ * `docs/MANUAL-TEST.md` §10q and spec 22's screenshots.
+ *
+ * **The failure this found and did not fix is asserted in `design/columns.test.ts`**, in
+ * the direction it fails: at 720 the file explorer and a vertical tab strip each take
+ * the terminal well under 80 columns and neither collapses. Both are switches in
+ * Settings, which is why they were not caught alongside the inspector — the inspector is
+ * opened by a chord and by a layout mode, so it needed a force-close, and these two were
+ * assumed to be a width somebody chose deliberately. That assumption is wrong at the
+ * minimum window and it is recorded rather than quietly fixed here, because collapsing a
+ * user's explorer needs the same preference-preserving machinery `inspectorForceClosed`
+ * has and that is a feature rather than a measurement.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup } from "@testing-library/react";
+import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
+import * as api from "./lib/api";
+import { useWorkspace, type Surface, type ThreadView } from "./lib/store";
+import { GRAPHITE_CHROME_ID, PAPER_CHROME_ID } from "./design/themes";
+
+/** The three sizes the slice names, and the reason each one is in the list. */
+const SIZES = [
+  { width: 720, what: "the narrowest window tauri.conf.json permits" },
+  { width: 1440, what: "the width the window opens at, and a 13\" laptop" },
+  { width: 2560, what: "a 27\" display" },
+] as const;
+
+const CHROMES = [PAPER_CHROME_ID, GRAPHITE_CHROME_ID] as const;
+
+/**
+ * Zone 2's padding, as the token declares it.
+ *
+ * Written here as the one number this file takes on trust from the stylesheet, because
+ * jsdom resolves no custom property against an element that never laid out. It is
+ * pinned in `design/columns.test.ts` against `base.css`, so a change to the token fails
+ * there rather than silently loosening the bound below.
+ */
+const SURFACE_PAD = 14;
+
+/**
+ * A workspace with something in it.
+ *
+ * An empty workspace makes every density claim vacuous: a surface with no rows is not
+ * narrow, and a status rail with three slots in it fits anywhere. This is the ordinary
+ * busy state — one agent stopped for an answer, one running, a repository with changes,
+ * one background task — which is what the rail and the bar are widest under and what a
+ * 2560px window is emptiest under.
+ */
+const WAITING: ThreadView = {
+  id: "thr_waiting",
+  profileId: "profile_1",
+  runtimeId: "claude-code",
+  title: "Rebuild the index",
+  state: "waiting_for_permission",
+  events: [],
+  // Null rather than a hand-built shape: a runtime reports its capabilities and this
+  // workspace has spoken to none, which is the state a fresh Thread is in anyway.
+  capabilities: null,
+  permissions: null,
+  info: null,
+  paneId: null,
+};
+
+const RUNNING: ThreadView = {
+  ...WAITING,
+  id: "thr_running",
+  title: "Port the scanner to the new event vocabulary",
+  state: "executing",
+  // A proposed plan, because the Plan surface returns a single empty-state column when
+  // there is none: a fixture with no plan in it would check the Plan surface's *empty*
+  // layout at three widths and never its two-column one, which is the layout the width
+  // thresholds are about.
+  events: [
+    {
+      id: "evt_plan",
+      thread_id: "thr_running",
+      ts: "2026-01-01T09:41:07.000Z",
+      agent: { runtime_id: "claude-code", display_name: "Claude Code", tier: "1" },
+      project: "tervin",
+      cwd: "/Users/dev/Projects/tervin",
+      summary: "Proposed a plan",
+      raw: null,
+      links: [],
+      payload: {
+        type: "plan.proposed",
+        steps: [
+          { description: "Move the OSC scanner off its per-read buffer", touches: ["crates/terminal-core/src/lib.rs"] },
+          { description: "Re-run the PTY suite", touches: [] },
+        ],
+        raw_text: "1. Move the OSC scanner off its per-read buffer\n2. Re-run the PTY suite",
+      },
+    } as unknown as api.TervinEvent,
+  ],
+  // The session's own report, because four of the rail's slots are drawn only where a
+  // running session has reported something: mode, model, state and cost. A fixture with
+  // no metadata makes the rail three slots long, which fits anywhere and would leave
+  // the claims below passing on a line that was never wide.
+  info: {
+    metadata: {
+      resume_id: null,
+      model: "claude-sonnet-4-5",
+      permission_mode: "default",
+      runtime_version: null,
+      tools: [],
+      mcp_servers: [],
+      slash_commands: [],
+      instruction_sources: [],
+      hook_runs: [],
+      modes: [{ id: "default", name: "Default", description: "Ask before acting." }],
+    },
+  } as unknown as api.ThreadInfo,
+};
+
+const REPO: api.RepoStatus = {
+  root: "/Users/dev/Projects/tervin",
+  branch: "spec-20-design-pass",
+  head_sha: "9f3c1a2",
+  detached: false,
+  upstream: "origin/spec-20-design-pass",
+  ahead: 2,
+  behind: 1,
+  files: [
+    {
+      path: "ui/src/components/ReviewPanel.tsx",
+      stage: "unstaged",
+      index_change: null,
+      worktree_change: "modified",
+    },
+    {
+      path: "ui/src/components/ThreadPanel.tsx",
+      stage: "staged",
+      index_change: "modified",
+      worktree_change: null,
+    },
+  ] as unknown as api.FileStatus[],
+  dirty: true,
+  operation_in_progress: null,
+};
+
+function seed(surface: Surface): void {
+  useWorkspace.setState({
+    surface,
+    threads: { [WAITING.id]: WAITING, [RUNNING.id]: RUNNING },
+    activeThreadId: RUNNING.id,
+    gitStatus: REPO,
+    tasks: [
+      {
+        id: "tsk_index",
+        kind: "project_index",
+        title: "Index /Users/dev/Projects/tervin",
+        state: "running",
+        started_at: new Date().toISOString(),
+      } as unknown as api.Task,
+    ],
+    environment: {
+      shell: "zsh",
+      integration: [],
+      aliases: {
+        aliases: {},
+        functions: [],
+        global_aliases: {},
+        shell: "zsh",
+        notes: [],
+        enumerated: true,
+      },
+      project_root: "/Users/dev/Projects/tervin",
+      home: "/Users/dev",
+      notices: [],
+      completion: null,
+      supervisor: { kind: "window", socket: null, reason: null, lost: null },
+    } as unknown as api.ShellEnvironment,
+  });
+}
+
+beforeAll(() => {
+  installBrowserGaps();
+  // The Thread timeline scrolls itself to the newest event. jsdom implements no
+  // scrolling at all and `scrollIntoView` is simply absent, so the call throws inside
+  // the effect and takes the surface down with it. Installed here rather than in the
+  // shared harness because it is this file that mounts the Agents surface with Threads
+  // in it, and a no-op in a harness every test uses would be a browser gap nobody
+  // reading those tests had asked for.
+  Element.prototype.scrollIntoView = function scrollIntoView(): void {};
+});
+
+beforeEach(() => {
+  resetWorkspace();
+  vi.spyOn(api, "ptySpawn").mockImplementation(async () => ({
+    pane_id: "backend-density",
+    shell: "zsh",
+    integration_installed: true,
+    integration_note: null,
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+/** Zone 2, the only region that grows. */
+function surfaceArea(): HTMLElement {
+  const found = document.querySelector<HTMLElement>('[data-testid="surface-area"]');
+  if (!found) throw new Error("the surface area is not mounted");
+  return found;
+}
+
+/**
+ * Every declared pixel width inside a subtree, with the element that declared it.
+ *
+ * Only `width` and `minWidth` — a `maxWidth` is a cap and cannot overflow anything, and
+ * it is checked separately below for the opposite reason. Values in `%`, `vw`, `ch`,
+ * `rem` and `min(…)` are skipped: each of those is already relative to something, which
+ * is what makes it safe at every width and is why the overlays are written in `min()`.
+ */
+function fixedWidths(root: HTMLElement): { element: HTMLElement; px: number }[] {
+  const out: { element: HTMLElement; px: number }[] = [];
+  for (const element of [root, ...root.querySelectorAll<HTMLElement>("*")]) {
+    for (const property of ["width", "minWidth"] as const) {
+      const declared = element.style[property];
+      if (!declared || !/^\d+(\.\d+)?px$/.test(declared)) continue;
+      out.push({ element, px: Number.parseFloat(declared) });
+    }
+  }
+  return out;
+}
+
+/** How an element is identifiable in a failure message. */
+function name(element: HTMLElement): string {
+  const id = element.getAttribute("data-testid");
+  return `${element.tagName.toLowerCase()}${id ? `[${id}]` : ""}.${element.className || "—"}`;
+}
+
+/** Everything a component says about how it is drawn, for the two-chrome comparison. */
+function drawnWith(): string[] {
+  return [...document.body.querySelectorAll("*")]
+    // xterm paints its own viewport from the chrome's well, which is the one thing that
+    // has to move; `app.chromeswitch.dom.test.tsx` owns that claim.
+    .filter((el) => !el.classList.contains("xterm-viewport"))
+    .map((el) => `${el.tagName}.${el.className} {${(el as HTMLElement).style.cssText}}`);
+}
+
+/** Mount at a width, under a chrome, with the workspace already busy. */
+async function open(surface: Surface, width: number, chromeId: string): Promise<void> {
+  setWindowWidth(width);
+  seed(surface);
+  useWorkspace.setState({
+    appearance: { ...useWorkspace.getState().appearance, chromeId },
+  });
+  await mountApp();
+  // `mountApp` runs the startup effect, which can reset the surface as it restores a
+  // session. Re-asserting it here rather than before the mount keeps the claim about
+  // the surface the test names.
+  await act(async () => {
+    useWorkspace.getState().setSurface(surface);
+  });
+}
+
+/* ------------------------------------------------------- per surface, per size */
+
+const SURFACES: { id: Surface; label: string; present: string; collapses: string | null }[] = [
+  // `present` is what the surface must still say at 720 — a string only that surface
+  // draws, so the claim cannot pass on the shell around it: the top bar's nav carries
+  // every surface's *name*, so asserting "Review" would prove nothing. For the three
+  // two-column surfaces it is a string from the column that *stays*, because the other
+  // one is gone by design at this width.
+  //
+  // `collapses` is the label on the button that brings the hidden column back, which is
+  // the difference between a collapse and a deletion.
+  // The terminal is found by its own canvas rather than by a string: every word the
+  // Terminal surface draws — the tab titles, the pane bar — is in the tree from every
+  // other surface too, because unmounting a `TerminalPane` closes its PTY.
+  { id: "terminal", label: "Terminal", present: "", collapses: null },
+  {
+    id: "plan",
+    label: "Plan",
+    present: "Move the OSC scanner off its per-read buffer",
+    collapses: "Steps",
+  },
+  {
+    id: "agents",
+    label: "Agents",
+    present: "Port the scanner to the new event vocabulary",
+    collapses: "Threads",
+  },
+  { id: "review", label: "Review", present: "Side by side", collapses: "Repository" },
+  // Debug is the one surface with no column to collapse — the log is stacked over the
+  // dock at every width — and it is found by the sentence its own empty log draws rather
+  // than by the word "Log" on the tab: the tab row is `TabStrip`, which the Terminal
+  // surface draws too.
+  { id: "debug", label: "Debug", present: "No log lines yet.", collapses: null },
+  {
+    id: "tasks",
+    label: "Tasks",
+    // The step column, which is the one that stays: "Background work" is a heading in the
+    // list column and that column is gone at this width by design.
+    present: "Choose a sequence to see the exact command lines it would submit",
+    collapses: "Tasks",
+  },
+  { id: "history", label: "History", present: "About these results", collapses: "History" },
+];
+
+describe.each(SURFACES)("$label, across the three sizes and both chromes", (surface) => {
+  describe.each(SIZES)("at $width — $what", ({ width }) => {
+    it.each(CHROMES)("declares no box wider than the window it is in, under %s", async (chromeId) => {
+      await open(surface.id, width, chromeId);
+
+      // The surface area is the window less its own padding on both sides; a column
+      // inside it that asks for more than that cannot be drawn whole at this width, and
+      // nothing in this product scrolls horizontally to reach one.
+      const room = width - SURFACE_PAD * 2;
+      const offenders = fixedWidths(surfaceArea()).filter(({ px }) => px > room);
+      expect(
+        offenders.map(({ element, px }) => `${name(element)} asks for ${px}px`),
+        `a ${width}px window leaves the surface ${room}px`,
+      ).toEqual([]);
+    });
+
+    it.each(CHROMES)("draws itself the same way under %s as under the other chrome", async (chromeId) => {
+      // The chrome-switch invariant, re-checked at each width rather than only at the
+      // one `app.chromeswitch.dom.test.tsx` mounts at. A component that branched on the
+      // chrome *and* on the width — a narrow layout written twice — would pass there.
+      await open(surface.id, width, chromeId);
+      const first = drawnWith();
+      expect(first.length, "nothing was mounted, so the comparison is vacuous")
+        .toBeGreaterThan(40);
+
+      await act(async () => {
+        useWorkspace.getState().setAppearance({
+          chromeId: chromeId === PAPER_CHROME_ID ? GRAPHITE_CHROME_ID : PAPER_CHROME_ID,
+        });
+      });
+
+      expect(drawnWith()).toEqual(first);
+    });
+  });
+
+  it("is still on screen and still says what it is at the narrowest window", async () => {
+    await open(surface.id, 720, GRAPHITE_CHROME_ID);
+    expect(useWorkspace.getState().surface).toBe(surface.id);
+    if (surface.present) {
+      expect(document.body.textContent, `${surface.label} lost its own content at 720`)
+        .toContain(surface.present);
+    } else {
+      expect(
+        document.querySelector(".xterm"),
+        "the terminal is not mounted at 720",
+      ).not.toBeNull();
+    }
+    // Collapse, never delete: where the supporting column has gone, the control that
+    // brings it back is on screen. This is the half that makes 720 usable rather than
+    // merely uncrowded — spec_file.md's rule is to collapse panes, and a collapse with
+    // no way back has taken a feature away instead of making room.
+    if (surface.collapses) {
+      // Scoped to zone 2, because the top bar's nav carries a button for every surface:
+      // searched over the whole document, "Plan" and "History" would both be found on
+      // the switcher and the claim would pass with the column gone for good.
+      expect(
+        [...surfaceArea().querySelectorAll("button")].map((b) => b.textContent),
+        `${surface.label} collapsed its supporting column with no way back`,
+      ).toContain(surface.collapses);
+    }
+
+    // Zone 1, zone 3 and zone 5 are on screen from every surface and are the shell's
+    // whole navigation. A surface that fitted by taking one of them with it would be
+    // the failure this width is checked for.
+    for (const testid of ["identity", "surface-area", "settings-button"]) {
+      expect(
+        document.querySelector(`[data-testid="${testid}"]`),
+        `${testid} is absent at 720 on ${surface.label}`,
+      ).not.toBeNull();
+    }
+    expect(document.querySelector('footer[aria-label="Workspace status"]')).not.toBeNull();
+  });
+
+  it("caps nothing of its own at 2560, so a wide window is filled rather than banded", async () => {
+    await open(surface.id, 2560, GRAPHITE_CHROME_ID);
+
+    // A `max-width` inside zone 2 is a surface refusing the width it was given. The
+    // product does cap a *measure* — 68ch of prose is the right cap and there are forty
+    // of them — but every one of those is inside an overlay, which is a dialog over the
+    // workspace rather than the workspace. So the claim is about placement rather than
+    // about the value: a capped measure stranded in a 2532px surface is a band of empty
+    // background beside a column of text, and that is what "sparse" means here.
+    const capped = [...surfaceArea().querySelectorAll<HTMLElement>("*")]
+      .filter((el) => el.style.maxWidth && !el.closest(".overlay-scrim"))
+      // The two-column surfaces cap their supporting column at 45% of the surface, which
+      // is a proportion rather than a measure: it grows with the window and is what stops
+      // a dragged divider from eating the column being read.
+      .filter((el) => !/%$/.test(el.style.maxWidth))
+      // A truncating cell inside a row — a chip holding a path, a name column — caps the
+      // string and not the surface. `design/columns.test.ts` owns whether each is wide
+      // enough; here what matters is that it does not decide the layout.
+      .filter((el) => !el.classList.contains("truncate"));
+
+    expect(
+      capped.map((el) => `${name(el)} caps at ${el.style.maxWidth}`),
+      `${surface.label} caps its own width at 2560`,
+    ).toEqual([]);
+  });
+});
+
+/* ------------------------------------------------------------- the shell around them */
+
+describe("the shell, at the narrowest window", () => {
+  it("keeps every control in the bar when an agent is waiting, which is when it is widest", async () => {
+    await open("terminal", 720, GRAPHITE_CHROME_ID);
+
+    // The state the bar is widest in, and the one it used to overflow in: the identity
+    // was `flex: 0 0 auto` through `.btn`, so its 170px project and 130px branch were
+    // rigid and pushed Settings past the window's right edge. The arithmetic is in
+    // `design/columns.test.ts`; what is checked here is that the two collapses that
+    // arithmetic assumes actually happen.
+    //
+    // The chip is not one of them any more. It shortened to `1 waiting` while seven
+    // surface labels did not fit either; the nav collapses instead, which is worth
+    // 274.92px against the 77.76px the sentence costs, and the chip says the whole
+    // thing at every width.
+    expect(document.querySelector('[data-testid="waiting-chip"]')?.textContent).toBe(
+      "1 agent waiting on you",
+    );
+    expect(
+      [...document.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Search")),
+      "the Search button is still in the bar at 720",
+    ).toBe(false);
+    // And the route it was a second copy of is still there: the identity button opens
+    // the same palette with the same call.
+    expect(document.querySelector('[data-testid="identity"]')).not.toBeNull();
+  });
+
+  it("collapses the surface nav to one button naming where you are, and not to nothing", async () => {
+    await open("review", 720, GRAPHITE_CHROME_ID);
+
+    // Seven labels do not fit at 720. What replaces them still answers the question the
+    // nav exists for — which surface is this — and it opens the palette, whose Surface
+    // rows are built from the same `SURFACES` list, so no surface becomes unreachable.
+    const collapsed = document.querySelector('[data-testid="surface-collapsed"]');
+    expect(collapsed, "the nav did not collapse at 720").not.toBeNull();
+    expect(collapsed!.textContent).toBe("Review");
+    expect(document.querySelectorAll(".nav-item").length).toBe(0);
+
+    await act(async () => {
+      collapsed!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(useWorkspace.getState().paletteOpen).toBe(true);
+  });
+
+  it("says the whole sentence to a screen reader as well as in the chip", async () => {
+    // The half that must not collapse. The chip is drawn; the live region is announced,
+    // and it is the only channel a screen reader has for an agent stopping to ask.
+    await open("terminal", 720, GRAPHITE_CHROME_ID);
+    expect(
+      document.querySelector('[data-testid="waiting-announcement"]')?.textContent,
+    ).toBe("1 agent waiting on you");
+  });
+
+  it("restores the seven surface labels and the bar's second route as the window widens", async () => {
+    await open("terminal", 720, GRAPHITE_CHROME_ID);
+    await act(async () => {
+      setWindowWidth(1440);
+      window.dispatchEvent(new Event("resize"));
+    });
+
+    expect(document.querySelectorAll(".nav-item").length).toBe(7);
+    expect(document.querySelector('[data-testid="surface-collapsed"]')).toBeNull();
+    expect(
+      [...document.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Search")),
+      "the Search button did not come back",
+    ).toBe(true);
+  });
+
+  it("truncates every slot in the status rail rather than wrapping one over the terminal", async () => {
+    // The rail is `height: var(--statusrail-h)` — 26px — and a bare `<span>` in a flex
+    // row shrinks to its longest word and then wraps. An ordinary running workspace
+    // measures past a 720px rail (`design/columns.test.ts` has the number), so before
+    // this the overflow was drawn above and below the footer, over the well.
+    await open("terminal", 720, GRAPHITE_CHROME_ID);
+
+    const rail = document.querySelector<HTMLElement>('footer[aria-label="Workspace status"]');
+    expect(rail).not.toBeNull();
+    const slots = [...rail!.querySelectorAll<HTMLElement>("[data-testid^='rail-']")].filter(
+      // The toggle is the rail's one control and is `.btn`, which is rigid on purpose:
+      // the text gives way and the thing that can be pressed does not.
+      (el) => el.getAttribute("data-testid") !== "rail-inspector",
+    );
+    // A slot is only in the tree where its fact exists — no cost until a runtime prices
+    // something, no host until a pane is remote — so this is a claim about the slots
+    // this fixture makes the rail draw. The exhaustive one is in
+    // `design/columns.test.ts`, which reads every slot out of the component's source
+    // whether the state that draws it is reachable from a test or not.
+    expect(slots.length, "the rail drew no slots, so this proves nothing").toBeGreaterThan(5);
+
+    for (const slot of slots) {
+      expect(slot.className, `${name(slot)} does not truncate`).toContain("truncate");
+      expect(slot.getAttribute("title"), `${name(slot)} has no title to read in full`)
+        .toBeTruthy();
+    }
+    expect(rail!.style.overflow, "the rail no longer contains its own overflow").toBe("hidden");
+  });
+});
+
+describe("the overlays, at the narrowest window", () => {
+  /** Every dialog `App` can put over the workspace, and the store flag that opens it. */
+  const OVERLAYS: { flag: string; label: string }[] = [
+    { flag: "paletteOpen", label: "the command palette" },
+    { flag: "universalSearchOpen", label: "universal search" },
+    { flag: "settingsOpen", label: "Settings" },
+    { flag: "connectionsOpen", label: "Connections" },
+    { flag: "savedCommandsOpen", label: "Saved commands" },
+    { flag: "workflowsOpen", label: "Workflows" },
+    { flag: "notebooksOpen", label: "Notebooks" },
+    { flag: "commandHistoryOpen", label: "Command history" },
+    { flag: "pasteHistoryOpen", label: "Paste history" },
+    { flag: "directoryJumpOpen", label: "Directory jump" },
+    { flag: "referenceOpen", label: "the keyboard reference" },
+  ];
+
+  it.each(OVERLAYS)("$label asks for a width a 720px window can give it", async ({ flag }) => {
+    await open("terminal", 720, GRAPHITE_CHROME_ID);
+    await act(async () => {
+      useWorkspace.setState({ [flag]: true } as never);
+    });
+
+    const card = document.querySelector<HTMLElement>(".overlay-scrim .overlay-surface");
+    expect(card, "the overlay did not open").not.toBeNull();
+
+    // Every card in the product is written `min(Npx, Xvw)` or `min(Npx, 100%)`, which is
+    // what makes it fit a window narrower than its preferred width. A bare `620px` looks
+    // identical at 1440 and is 620px of dialog in 720px of window with the scrim's own
+    // padding on both sides.
+    const declared = card!.style.width;
+    expect(declared, "the card declares no width at all").toBeTruthy();
+    expect(
+      declared,
+      `${declared} is a fixed width: at 720 it cannot give way, and the scrim pads it ` +
+        `on both sides as well`,
+    ).toMatch(/^min\(\s*\d+px\s*,\s*(\d+vw|100%)\s*\)$/);
+  });
+});

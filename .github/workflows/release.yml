@@ -31,18 +31,32 @@ jobs:
       signed: ${{ steps.signing.outputs.signed }}
 
     steps:
-      - uses: actions/checkout@v7
+      # Every `uses:` in this file names a commit, not a tag — and this is the file where
+      # that matters most. A run here holds `contents: write`, the signing secrets, the
+      # tap's deploy key, and an `id-token: write` job that can mint an npm publishing
+      # identity; a third-party action whose tag was repointed would inherit all of it and
+      # ship whatever it liked under this project's name. The trailing comment is the
+      # release the SHA is, so the version stays readable and Dependabot, which covers
+      # `github-actions` in .github/dependabot.yml, rewrites the SHA and the comment
+      # together. `ui/src/lib/ci.supplychain.test.ts` fails if a tag comes back.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      # `stable` here was a branch rather than a release, so pinning its tip would have
+      # frozen which rustc a release is built with as well as which code the action runs.
+      # This SHA is the action's `v1`, which that branch is one commit ahead of, and the
+      # commit only gives `toolchain` a default. Naming the toolchain restores it, and
+      # keeps the pin about the action alone.
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
         with:
+          toolchain: stable
           # A universal binary, so one download works on Apple silicon and Intel.
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 22
           cache: pnpm
@@ -55,6 +69,19 @@ jobs:
         # whose artefacts disagree with its tag is worse than no release.
         run: |
           CARGO_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+
+          # The bundle takes its filename and its CFBundleShortVersionString from
+          # tauri.conf.json, not from Cargo.toml, and every later check in this workflow
+          # reads the artefact — so a Cargo.toml bumped without it publishes
+          # Tervin_<old>_universal.dmg inside a <new> release and the cask records the
+          # stale name as fact, with nothing red. Checked before the tag is, because it is
+          # wrong on a workflow_dispatch build too, where there is no tag to catch it.
+          TAURI_VERSION="$(node -p 'require("./crates/tervin-app/tauri.conf.json").version')"
+          if [ "$TAURI_VERSION" != "$CARGO_VERSION" ]; then
+            echo "::error::crates/tervin-app/tauri.conf.json says ${TAURI_VERSION} and Cargo.toml says ${CARGO_VERSION}; the .dmg is named from the first and the release is versioned from the second"
+            exit 1
+          fi
+
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             VERSION="${GITHUB_REF_NAME#v}"
             if [ "$VERSION" != "$CARGO_VERSION" ]; then
@@ -74,6 +101,36 @@ jobs:
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
           pnpm exec vitest run
+
+      - name: No WebDriver server in what ships
+        # `tauri-plugin-wdio-webdriver` serves W3C WebDriver from inside the running
+        # app: it can click, type and evaluate script in the window. In a terminal that
+        # runs shell commands, shipping it is remote code execution wearing a test
+        # harness. It is behind the `e2e` Cargo feature and `pnpm e2e:build` is the only
+        # thing that turns it on.
+        #
+        # `cargo test --workspace` above already asserts this — see
+        # crates/tervin-app/tests/e2e_feature_off_by_default.rs. This step is here
+        # anyway, and is not decoration. It runs in the release job immediately before
+        # the build, so it survives the test step being narrowed, and a feature
+        # defaulted on would otherwise fail that step as a *compile* error in an
+        # unrelated-looking crate — `e2e` pulls in `tauri/custom-protocol`, which wants
+        # a built frontend this job has not produced yet. Red either way; only one of
+        # them says why.
+        run: |
+          set -euo pipefail
+          TREE="$(cargo tree -p tervin-app -e normal)"
+          # Prove the tree is the real one before trusting what is missing from it.
+          # Empty output would otherwise read as a clean bill of health.
+          grep -q "tauri v2" <<<"$TREE" || {
+            echo "::error::cargo tree printed no dependencies for tervin-app, so its silence about the WebDriver plugin proves nothing"
+            exit 1
+          }
+          if grep -i wdio <<<"$TREE"; then
+            echo "::error::the WebDriver plugin is reachable from a default build, so this release would ship a terminal that can be scripted over a port. Keep the dependency optional and keep `e2e` out of every default feature list."
+            exit 1
+          fi
+          echo "no WebDriver plugin in the default dependency graph"
 
       - name: Decide whether to sign
         # `certcheck`, not `sign`, because the step below is `signing` and two ids that
@@ -166,7 +223,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: macos-bundles
           path: target/universal-apple-darwin/release/bundle/dmg/*
@@ -174,7 +231,7 @@ jobs:
 
       - name: GitHub release
         if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
           generate_release_notes: true
           body: |
@@ -184,26 +241,30 @@ jobs:
             curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/packaging/install.sh | sh
             ```
 
-            Or, if you have Node:
+            The npm route is not offered here. `packaging/npm/` is written and reviewable,
+            and the package is published after this release rather than with it — a page
+            offering `npx tervin` before that lands sends a reader to a 404 that looks
+            like a route. The project README says which routes work as of today.
 
-            ```sh
-            npx tervin
-            ```
-
-            **No Gatekeeper prompt on either route.** macOS applies quarantine in the
-            *downloading application*, and neither `curl` nor Node sets it. The `.dmg`
-            below **is** quarantined if you download it in a browser, and needs approving
-            in System Settings, which is why it is the least recommended option.
+            **No Gatekeeper prompt.** macOS applies quarantine in the *downloading
+            application*, and `curl` does not set it. The `.dmg` below **is** quarantined
+            if you download it in a browser, and needs approving in System Settings, which
+            is why it is the least recommended option.
 
             Tervin is not signed with an Apple Developer ID and will not be, so the
-            checksum is the only thing vouching for a binary. The installer script and the
-            npm package both verify it against `SHA256SUMS.txt` and refuse to install
-            without it.
+            checksum is the only thing vouching for a binary. The installer script fetches
+            `SHA256SUMS.txt` from this release and refuses to install without it. The npm
+            package does not: its checksums travel inside the published tarball, because
+            fetching them from the same host as the artefact would verify nothing, and npm
+            is the channel being trusted there instead.
 
-            Building from source is also unquarantined:
+            Building from source is also unquarantined. The `trust` line is Homebrew 6's
+            own gate on third-party taps — older Homebrew does not have the subcommand
+            and never gated the install:
 
             ```sh
             brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
+            brew trust quintinbotes/tervin
             brew install --formula tervin
             ```
 
@@ -238,8 +299,8 @@ jobs:
       id-token: write
       contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           # 22 rather than 20 because OIDC publishing needs Node 22.14 or newer.
           node-version: 22
@@ -395,7 +456,7 @@ jobs:
             echo "skip=1" >> "$GITHUB_ENV"
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.skip != '1'
         with:
           # A real branch: the tag checkout is detached, and this job commits.

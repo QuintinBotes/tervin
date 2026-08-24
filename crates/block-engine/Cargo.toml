@@ -18,9 +18,37 @@ regex.workspace = true
 tracing.workspace = true
 rusqlite = { version = "0.40.1", features = ["bundled"] }
 base64.workspace = true
+shell-words.workspace = true
+# `.tervin/commands.toml`, in the same dialect as `agents.toml` and `terminals.toml`.
+toml = "1.1.4"
+# Warp's workflow format is YAML, and `workflow.rs` says why reading someone else's
+# format beats inventing one. `serde_norway` rather than `serde_yaml` because upstream
+# was archived in 2024: this is the maintained fork of it, API for API, and it declares
+# an MSRV of 1.71.1 which is inside the 1.82 this workspace claims. It pulls in
+# `unsafe-libyaml-norway`, a machine translation of libyaml, so the parser reading files
+# out of a cloned repository is not memory-safe Rust; what that means for a hostile file
+# was measured rather than assumed, in `a_yaml_bomb_is_rejected_rather_than_expanded` and
+# `a_deeply_nested_document_is_rejected_rather_than_overflowing_the_stack`.
+serde_norway = "0.9.42"
+# `Workspace::digest`, which an approval is recorded against. A change detector rather
+# than a signature, and cryptographic anyway: the bytes being fingerprinted arrive with
+# `git clone` from whoever wrote them, so a hash they could find a collision for would
+# let a rewritten workflow inherit consent given to a different one. Already in the
+# lockfile through Tauri's dependencies, so this adds a name and no new code.
+sha2 = "0.10.9"
+# Finding the newline in a chunk of terminal output, in `trigger.rs`. Already in the
+# lockfile through `regex`, so this adds a name and no new code, and the benchmark is
+# the reason it is named: the trigger scanner walks every byte of every pane, and a
+# byte-at-a-time search for `\n` is the one part of that loop with a vectorised answer
+# already sitting in the tree.
+memchr = "2.8.3"
 
 [dev-dependencies]
 criterion = "0.8.2"
 # A real file on disk, because the upgrade path is exactly what an in-memory
 # database cannot exercise.
 tempfile = "3.27.0"
+
+[[bench]]
+name = "trigger_scan"
+harness = false

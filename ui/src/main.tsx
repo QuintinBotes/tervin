@@ -18,6 +18,10 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+// Faces before the rules that name them: base.css's `--font-ui` resolves to "IBM
+// Plex Sans", and a `@font-face` declared after the first element that asks for it
+// is a face the first frame paints without.
+import "./design/fonts.css";
 import "./design/base.css";
 import { clearRendererAttempt } from "./lib/renderer";
 import { uiLog } from "./lib/api";
@@ -80,14 +84,20 @@ function showFatal(title: string, detail: string, hint?: string): void {
   const actions = document.createElement("div");
   actions.style.cssText = "margin-top:16px;display:flex;gap:8px;flex-wrap:wrap";
 
+  // The shell rung and the outlined recipe, written out rather than read from
+  // `--h-26`. This overlay exists for the case where the stylesheet is the thing that
+  // failed, and a custom property with no stylesheet behind it resolves to nothing —
+  // the button would collapse to its content at the moment it is the only control on
+  // screen. `design/components.test.ts` compares these two numbers against the rung
+  // rather than exempting the file, which is the same mirror `bell-pulse` uses.
   const secondary =
-    "height:28px;padding:0 12px;border:1px solid #323634;border-radius:5px;" +
+    "height:26px;padding:0 11px;border:1px solid #323634;border-radius:5px;" +
     "background:transparent;color:#E5E8E5;font:inherit;cursor:pointer";
 
   const reload = document.createElement("button");
   reload.textContent = "Reload";
   reload.style.cssText =
-    "height:28px;padding:0 12px;border:none;border-radius:5px;background:#68AEA5;" +
+    "height:26px;padding:0 11px;border:none;border-radius:5px;background:#68AEA5;" +
     "color:#141514;font:inherit;font-weight:600;cursor:pointer";
   reload.onclick = () => window.location.reload();
 

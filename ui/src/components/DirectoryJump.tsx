@@ -24,6 +24,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
+import { Shortcut } from "./Shortcut";
 import { writeToPane } from "./TerminalPane";
 
 /** Shell-quote a path, for the same reason the file explorer does. */
@@ -113,34 +114,21 @@ export function DirectoryJump() {
 
   return (
     <div
+      className="overlay-scrim"
       role="dialog"
       aria-modal="true"
       aria-label="Jump to a directory"
       onClick={close}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "color-mix(in srgb, var(--tervin-bg) 70%, transparent)",
-        display: "grid",
-        placeItems: "start center",
-        paddingTop: "12vh",
-        zIndex: 160,
-      }}
+      style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="col"
-        style={{
-          width: "min(680px, 94vw)",
-          maxHeight: "70vh",
-          background: "var(--tervin-panel)",
-          border: "1px solid var(--tervin-line)",
-          borderRadius: "var(--radius-lg)",
-          overflow: "hidden",
-        }}
+        className="overlay-surface col"
+        style={{ width: "min(680px, 94vw)", maxHeight: "70vh" }}
       >
         <input
           ref={inputRef}
+          data-testid="directory-jump-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
@@ -160,16 +148,25 @@ export function DirectoryJump() {
         <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
           {hits.length === 0 ? (
             <div className="empty">
-              {query
-                ? `No directory you have visited matches “${query}”.`
-                : // The honest empty state: this fills up by using the terminal, and
-                  // saying so beats an empty box that looks broken on a fresh install.
-                  "Directories appear here as you cd into them."}
+              {query ? (
+                `No directory you have visited matches “${query}”.`
+              ) : (
+                // The honest empty state: this fills up by using the terminal, and
+                // saying so beats an empty box that looks broken on a fresh install.
+                // The offer is the way back to the pane rather than ⌘T, which resolves
+                // from inside an overlay and would open a shell behind this picker.
+                <>
+                  Directories appear here as you cd into them.{" "}
+                  <Shortcut action="overlay.close" otherwise="Close below" /> returns to
+                  the pane.
+                </>
+              )}
             </div>
           ) : (
             hits.map((hit, i) => (
               <div
                 key={hit.path}
+                data-testid="directory-jump-result"
                 className="block-row"
                 role="button"
                 tabIndex={-1}
@@ -236,7 +233,7 @@ export function DirectoryJump() {
             Ranked by how often you go there and how recently — then by what you typed.
             Enter fills in <code>cd</code>; it does not run it.
           </span>
-          <button className="btn btn-xs" onClick={close}>
+          <button className="btn btn-xs" data-testid="directory-jump-close" onClick={close}>
             Close
           </button>
         </div>

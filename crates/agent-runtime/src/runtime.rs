@@ -117,6 +117,17 @@ impl Attachment {
 pub struct LaunchConfig {
     pub thread_id: ThreadId,
     pub cwd: String,
+    /// The project this Thread's work belongs to, named by whoever started it.
+    ///
+    /// Here because the directory cannot answer it. A Thread given a worktree of its
+    /// own runs in `<worktrees_dir>/<thread-id>`, so the last component of `cwd` is the
+    /// Thread's own id — and every event and every Block it produced would be recorded
+    /// under that id, where searching "this project" can never find them again.
+    ///
+    /// Read through [`project_name`](Self::project_name), never directly, so a caller
+    /// that names nothing still gets the directory's own answer.
+    #[serde(default)]
+    pub project: Option<String>,
     /// Executable to run instead of the adapter's default.
     ///
     /// This is what makes a profile mean something: two profiles can drive the same
@@ -169,6 +180,7 @@ impl LaunchConfig {
         Self {
             thread_id,
             cwd: cwd.into(),
+            project: None,
             binary: None,
             extra_args: Vec::new(),
             prompt: None,
@@ -186,6 +198,23 @@ impl LaunchConfig {
     pub fn with_prompt(mut self, prompt: impl Into<String>) -> Self {
         self.prompt = Some(prompt.into());
         self
+    }
+
+    /// The project every event from this Thread is recorded under.
+    ///
+    /// The caller's answer where there is one, and the working directory's last
+    /// component where there is not. The fallback is what a Thread launched by
+    /// something other than the app — a test, a tool driving an adapter directly —
+    /// has always used, and it is right whenever the Thread runs in the directory it
+    /// belongs to. It is wrong exactly when it does not, which is why the app names
+    /// the project rather than letting each adapter infer one.
+    pub fn project_name(&self) -> Option<String> {
+        self.project.clone().or_else(|| {
+            std::path::Path::new(&self.cwd)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(String::from)
+        })
     }
 }
 
@@ -271,6 +300,34 @@ impl SessionMode {
         self.description = Some(description.into());
         self
     }
+
+    /// Whether this is a mode Tervin refuses to offer, whoever reported it.
+    ///
+    /// A bypass-equivalent mode turns every permission check off at once, and a
+    /// product that tells you your actions are reviewable cannot also hand you one
+    /// click that stops reviewing them. `README.md` states the refusal and
+    /// `COMPETITIVE-SPEC.md` §5 lists it under what Tervin will not build; the
+    /// Claude adapter enforces it by simply not listing one. This lives beside the
+    /// type rather than in an adapter because it is the product's rule, not one
+    /// adapter's — an agent that reports its modes over a wire gets the same answer.
+    ///
+    /// The name is checked as well as the id: an agent chooses both, and a mode
+    /// named "Bypass permissions" makes the offer the product declines regardless of
+    /// what its id happens to be.
+    pub fn is_bypass(&self) -> bool {
+        Self::names_a_bypass(&self.id) || Self::names_a_bypass(&self.name)
+    }
+
+    /// The word test behind [`Self::is_bypass`], for callers holding loose strings.
+    ///
+    /// A case-insensitive prefix rather than an exact match on `bypassPermissions`,
+    /// because `bypass-permissions`, `bypass_all` and plain `bypass` are the same
+    /// offer under different spellings. `parseDisclosure` in `ui/src/lib/disclosure.ts`
+    /// applies this same test to a stored disclosure level, so the two sides of the
+    /// IPC boundary agree on what the word means.
+    pub fn names_a_bypass(text: &str) -> bool {
+        text.trim().to_ascii_lowercase().starts_with("bypass")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -302,6 +359,23 @@ pub struct RuntimeDiagnostic {
     pub at: tervin_core::Timestamp,
 }
 
+/// What a runtime is asking permission for.
+///
+/// A struct rather than five positional arguments, three of which would be `&str`.
+/// The arbiter turns `runtime_id` into the name the approval sheet shows and the
+/// audit log records, and `tool_name` into whether this is a shell command at all —
+/// so a transposition of the two would name the wrong agent and classify the wrong
+/// thing, and neither would fail to compile.
+pub struct ArbiterRequest<'a> {
+    pub thread_id: &'a ThreadId,
+    /// Which runtime is asking. Not a fixed string: one arbiter serves every
+    /// adapter, and the user is being asked to trust a named agent.
+    pub runtime_id: &'a str,
+    pub tool_name: &'a str,
+    pub input: &'a serde_json::Value,
+    pub cwd: &'a str,
+}
+
 /// Consulted when a runtime asks Tervin for permission before acting.
 ///
 /// Only some runtimes can ask. Where one can, Tervin Rules become a real gate;
@@ -309,13 +383,7 @@ pub struct RuntimeDiagnostic {
 /// as provider-native. The distinction is never blurred.
 #[async_trait]
 pub trait PermissionArbiter: Send + Sync {
-    async fn decide(
-        &self,
-        thread_id: &ThreadId,
-        tool_name: &str,
-        input: &serde_json::Value,
-        cwd: &str,
-    ) -> ArbiterDecision;
+    async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision;
 }
 
 #[derive(Debug, Clone)]
@@ -403,6 +471,32 @@ pub struct LaunchOptions {
 /// The receiver is the `event_stream()` of the specified interface. It is handed
 /// out once, at launch, because a Thread has exactly one consumer — the store,
 /// which fans out to the UI.
+/// The one line of stderr worth putting in front of the user when a turn dies.
+///
+/// Codex writes tracing to stderr as well as errors, so neither the first line nor the
+/// last is reliably the reason: a clap rejection puts `error:` first and four lines of
+/// usage after it, while a session that logged for a minute before failing puts it last.
+/// The last line that announces itself as an error is the one that is right in both.
+pub(crate) fn reason_from_stderr(lines: &[String]) -> Option<String> {
+    // Long enough for Codex's own error lines, short enough not to flood a timeline row.
+    const MAX_REASON: usize = 200;
+
+    let line = lines
+        .iter()
+        .rev()
+        .find(|line| {
+            let lowered = line.to_ascii_lowercase();
+            lowered.starts_with("error") || lowered.starts_with("fatal")
+        })
+        .or_else(|| lines.last())?;
+
+    let mut reason = line.trim().to_string();
+    if reason.chars().count() > MAX_REASON {
+        reason = reason.chars().take(MAX_REASON).collect::<String>() + "…";
+    }
+    (!reason.is_empty()).then_some(reason)
+}
+
 pub struct LaunchedSession {
     pub session: Box<dyn AgentSession>,
     pub events: mpsc::UnboundedReceiver<TervinEvent>,
@@ -431,6 +525,34 @@ pub trait AgentSession: Send + Sync {
 
     /// True while the underlying process is alive.
     fn is_running(&self) -> bool;
+
+    /// True when another prompt belongs to *this* session rather than to a new Thread.
+    ///
+    /// Separate from `is_running` because the two only coincide for a runtime whose
+    /// session is a process held open for the whole conversation. Codex's is not: each
+    /// turn is its own `codex exec resume`, so `is_running` is false for the entire gap
+    /// between two turns of a perfectly resumable session. A composer that asked
+    /// `is_running` there started a *new* Thread for every prompt after the first, and
+    /// the Deck filled with one-turn Threads that each looked like separate work.
+    ///
+    /// The default is liveness, which is the right answer wherever the session is the
+    /// process.
+    fn accepts_input(&self) -> bool {
+        self.is_running()
+    }
+
+    /// True when one turn is in flight *and* a second prompt would be refused for it.
+    ///
+    /// This is the narrow question "would `send_input` refuse right now", not the broad
+    /// one "is the agent working" — `ThreadState` answers that from the event stream,
+    /// and the two differ on purpose. Claude has no turn boundary of its own: a prompt
+    /// sent mid-answer is written onto the same stdin and joins the conversation, so
+    /// nothing is refused and this stays false while the agent works. The runtimes that
+    /// do refuse report it here, so the limit can be shown before it is met instead of
+    /// arriving as a protocol error after.
+    fn turn_active(&self) -> bool {
+        false
+    }
 
     /// The raw payloads behind this session's events, if the runtime keeps them.
     ///
@@ -495,5 +617,40 @@ mod tests {
         let config = LaunchConfig::new(tervin_core::ThreadId::new(), "/tmp");
         assert!(config.binary.is_none());
         assert!(config.extra_args.is_empty());
+    }
+
+    #[test]
+    fn a_bypass_mode_is_recognised_however_an_agent_spells_it() {
+        // The spellings are not hypothetical: `bypassPermissions` is Claude Code's,
+        // and an ACP agent naming the same thing is under no obligation to match it.
+        for spelling in [
+            "bypassPermissions",
+            "bypass-permissions",
+            "bypass_all",
+            "BYPASS",
+            " bypass ",
+        ] {
+            assert!(
+                SessionMode::new(spelling, "Whatever").is_bypass(),
+                "`{spelling}` offers to turn every check off and must not be offered"
+            );
+        }
+
+        // The display name is the half the user actually reads, so it counts too.
+        assert!(SessionMode::new("yolo", "Bypass permissions").is_bypass());
+
+        // And a mode that merely mentions bypassing something is a different claim:
+        // the prefix is the test, so the ordinary modes survive it.
+        for kept in [
+            "plan",
+            "auto",
+            "acceptEdits",
+            "manual",
+            "default",
+            "careful",
+        ] {
+            assert!(!SessionMode::new(kept, kept).is_bypass(), "{kept}");
+        }
+        assert!(!SessionMode::new("hooks", "Skip the bypass warning").is_bypass());
     }
 }

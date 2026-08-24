@@ -109,6 +109,18 @@ pub struct Capabilities {
     pub mcp: CapabilityLevel,
     pub hooks: CapabilityLevel,
     pub subagents: CapabilityLevel,
+    /// Whether the runtime hands over the *words* of its reasoning, as opposed to a
+    /// measure of how much of it there was.
+    ///
+    /// A separate question from whether the runtime reasons at all, and the distinction
+    /// is the whole reason this field exists. Claude Code reasons and says so — the
+    /// stream carries a `thinking` block, a `signature`, and a `thinking_delta` per
+    /// hundred tokens or so — and every one of those deltas has an empty `thinking`
+    /// field. Observed on 2026-08-24 against 2.1.241 at `--effort max` with
+    /// `--include-partial-messages`: 31 deltas, 0 characters. So a control offering to
+    /// *show* reasoning could never do it for that runtime, and the honest place to say
+    /// so is here rather than in an empty panel after the user has pressed it.
+    pub reasoning_text: CapabilityLevel,
     pub image_input: CapabilityLevel,
     pub cost_reporting: CapabilityLevel,
     pub model_selection: CapabilityLevel,
@@ -116,6 +128,16 @@ pub struct Capabilities {
     /// Whether the runtime accepts further input on a live session, as opposed
     /// to being a one-shot invocation.
     pub multi_turn: CapabilityLevel,
+    /// Whether *one session* will work on a second turn while the first is still
+    /// running.
+    ///
+    /// Not the same question as running several Threads at once. Threads are
+    /// separate processes or connections that share nothing, and
+    /// `agent-runtime/tests/parallel_threads.rs` drives three of them on three
+    /// runtimes simultaneously. This is the narrower limit, which differs per
+    /// runtime and is otherwise only discovered by hitting it: what happens to a
+    /// prompt sent into a session that is already busy.
+    pub concurrent_turns: CapabilityLevel,
     pub interrupt: CapabilityLevel,
 }
 
@@ -132,11 +154,13 @@ impl Capabilities {
             mcp: CapabilityLevel::Unknown,
             hooks: CapabilityLevel::Unknown,
             subagents: CapabilityLevel::Unknown,
+            reasoning_text: CapabilityLevel::Unknown,
             image_input: CapabilityLevel::Unknown,
             cost_reporting: CapabilityLevel::Unknown,
             model_selection: CapabilityLevel::Unknown,
             remote_execution: CapabilityLevel::Unknown,
             multi_turn: CapabilityLevel::Unknown,
+            concurrent_turns: CapabilityLevel::Unknown,
             interrupt: CapabilityLevel::Unknown,
         }
     }
@@ -160,11 +184,17 @@ impl Capabilities {
             mcp: CapabilityLevel::Unknown,
             hooks: no_adapter(),
             subagents: no_adapter(),
+            reasoning_text: no_adapter(),
             image_input: no_adapter(),
             cost_reporting: no_adapter(),
             model_selection: no_adapter(),
             remote_execution: CapabilityLevel::partial("Inherits the pane's session, local or remote."),
             multi_turn: CapabilityLevel::partial("Type directly into the pane."),
+            concurrent_turns: CapabilityLevel::unsupported(
+                "There are no turns to run in parallel: keystrokes go to the process as \
+                 typed, and what it does with a second request is its own business. Open \
+                 another pane to run something alongside it.",
+            ),
             interrupt: CapabilityLevel::partial("Signals the process; the agent may not exit cleanly."),
         }
     }
@@ -181,12 +211,102 @@ impl Capabilities {
             ("MCP", &self.mcp),
             ("Hooks", &self.hooks),
             ("Subagents", &self.subagents),
+            // "text" is load-bearing in the label: every runtime here reasons, and the
+            // question this row answers is whether it hands over the words.
+            ("Reasoning text", &self.reasoning_text),
             ("Image input", &self.image_input),
             ("Cost reporting", &self.cost_reporting),
             ("Model selection", &self.model_selection),
             ("Remote execution", &self.remote_execution),
             ("Multi-turn session", &self.multi_turn),
+            ("Concurrent turns", &self.concurrent_turns),
             ("Interrupt", &self.interrupt),
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_baseline_capability_set_claims_nothing_at_all() {
+        // `unknown()` is what an adapter starts from. If it declared a limit here,
+        // every runtime would inherit a claim nobody made about it.
+        let caps = Capabilities::unknown(Tier::Structured);
+        assert_eq!(caps.concurrent_turns, CapabilityLevel::Unknown);
+        assert!(caps.concurrent_turns.note().is_none());
+    }
+
+    #[test]
+    fn an_unmanaged_command_says_why_it_has_no_turns_and_what_to_do_instead() {
+        let caps = Capabilities::generic_terminal();
+        let CapabilityLevel::Unsupported { reason } = &caps.concurrent_turns else {
+            panic!("expected a stated absence, got {:?}", caps.concurrent_turns);
+        };
+        assert!(
+            reason.contains("pane"),
+            "the reason should say what to do instead: {reason}"
+        );
+    }
+
+    #[test]
+    fn the_capability_panel_lists_concurrent_turns() {
+        // A limit the panel does not list is a limit the user meets by hitting it.
+        let caps = Capabilities::unknown(Tier::Structured);
+        assert!(caps.entries().iter().any(|(l, _)| *l == "Concurrent turns"));
+    }
+
+    /// The field names a serialised `Capabilities` carries.
+    ///
+    /// Read back off `serde_json` rather than written out here: a hand-written list
+    /// would be a second declaration of the struct, and a second declaration falling
+    /// behind the first is the exact failure this check exists to catch.
+    fn serialised_fields(caps: &Capabilities) -> Vec<String> {
+        let value = serde_json::to_value(caps).expect("Capabilities derives Serialize");
+        let object = value
+            .as_object()
+            .unwrap_or_else(|| panic!("Capabilities no longer serialises as an object: {value}"));
+        object.keys().cloned().collect()
+    }
+
+    #[test]
+    fn the_capability_panel_lists_every_field_the_type_declares() {
+        // `entries()` is the only enumeration of this struct there is: the capability
+        // panel draws from it, and every check that a stated absence carries a reason
+        // walks it. A field added to `Capabilities` and not to `entries()` is therefore
+        // a capability nothing shows and nothing asserts — it fails no build, because
+        // each adapter's struct literal is updated by the compiler's own error and
+        // `entries()` is not.
+        //
+        // Both lists live in this file, which is the one place they can be compared
+        // before either has shipped.
+        let caps = Capabilities::unknown(Tier::Structured);
+        let fields = serialised_fields(&caps);
+        let entries = caps.entries();
+
+        // Counted rather than matched by name: the labels are the prose the panel
+        // prints — "Permission bridge" for `native_permission_bridge`, "Multi-turn
+        // session" for `multi_turn` — so a mapping between the two spellings would be
+        // a third hand-written list with the same failure mode as the second.
+        assert_eq!(
+            fields.len(),
+            entries.len() + 1,
+            "Capabilities serialises {} fields and entries() names {}. `tier` is the \
+             one field that is not a capability, so those numbers differ by exactly \
+             one. Serialised: {fields:?}; named: {:?}",
+            fields.len(),
+            entries.len(),
+            entries.iter().map(|(label, _)| *label).collect::<Vec<_>>(),
+        );
+
+        // The `+ 1` above is an assumption about which field is the odd one out, and an
+        // assumption that stopped holding would make the count agree for the wrong
+        // reason.
+        assert!(
+            fields.iter().any(|field| field == "tier"),
+            "Capabilities no longer serialises a `tier` field, so the count above is \
+             off by one against nothing: {fields:?}"
+        );
     }
 }

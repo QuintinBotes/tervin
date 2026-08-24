@@ -28,10 +28,25 @@
 )]
 
 pub mod aliases;
+pub mod completion;
+pub mod help_parse;
 pub mod injection;
+pub mod remote;
 
 pub use aliases::{AppliedAlias, Expansion, ShellAliases};
-pub use injection::{prepare as prepare_injection, Injection, InjectionMode};
+pub use completion::{
+    bash_completions, completions_from, completions_from_within, fish_completions,
+    no_driver_completions, zsh_completions, CompletionError, CompletionShell, ShellCompletion,
+    ShellCompletions, UndrivableShell,
+};
+pub use help_parse::{
+    fall_back_to_help, fall_back_to_help_within, help_completions, parse_help, HelpOutcome,
+    HelpParsing,
+};
+pub use injection::{
+    nushell_slot_taken, prepare as prepare_injection, Injection, InjectionMode, NestedReach,
+};
+pub use remote::{plan as remote_plan, RemotePlan};
 
 use std::fs;
 use std::io::Write;
@@ -68,15 +83,39 @@ pub enum Shell {
     Bash,
     Fish,
     PowerShell,
+    Nushell,
 }
 
-pub const ALL_SHELLS: [Shell; 4] = [Shell::Zsh, Shell::Bash, Shell::Fish, Shell::PowerShell];
+pub const ALL_SHELLS: [Shell; 5] = [
+    Shell::Zsh,
+    Shell::Bash,
+    Shell::Fish,
+    Shell::PowerShell,
+    Shell::Nushell,
+];
+
+/// How Tervin's hook gets loaded.
+///
+/// Two mechanisms rather than one, because nushell cannot use the first safely:
+/// it resolves `source` at parse time, so a line naming a file that later moves
+/// is a startup error rather than the no-op every other shell here degrades to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallMechanism {
+    /// One fenced line appended to the shell's own startup file.
+    SourceLine,
+    /// The whole hook written into a directory the shell reads by itself.
+    ///
+    /// Nothing the user owns is edited, so there is no line to go stale and no
+    /// backup to take.
+    VendorAutoload,
+}
 
 impl Shell {
     /// Identify a shell from an executable path or name.
     ///
-    /// Returns `None` for anything unrecognised — including nushell and custom
-    /// commands, which Tervin still hosts, just without integration signals.
+    /// Returns `None` for anything unrecognised — a custom command is still
+    /// hosted, just without integration signals.
     pub fn detect(program: &str) -> Option<Self> {
         let name = Path::new(program)
             .file_stem()
@@ -88,7 +127,31 @@ impl Shell {
             "bash" | "sh" => Some(Self::Bash),
             "fish" => Some(Self::Fish),
             "pwsh" | "powershell" => Some(Self::PowerShell),
+            "nu" | "nushell" => Some(Self::Nushell),
             _ => None,
+        }
+    }
+
+    /// How this shell loads the hook.
+    pub fn mechanism(&self) -> InstallMechanism {
+        match self {
+            Self::Nushell => InstallMechanism::VendorAutoload,
+            _ => InstallMechanism::SourceLine,
+        }
+    }
+
+    /// The marks this shell emits on its own, without Tervin's hook.
+    ///
+    /// Empty for every shell whose hook draws its own markers. nushell is the
+    /// exception: it emits OSC 133 and OSC 7 itself, so a hook that drew them
+    /// again would deliver each boundary twice and cut every Block in half.
+    ///
+    /// This list is an observation, not a configuration. `tests/real_shells.rs`
+    /// drives the real binary and fails if it stops being true.
+    pub fn marks_emitted_by_the_shell(&self) -> &'static [&'static str] {
+        match self {
+            Self::Nushell => &["133;A", "133;B", "133;C", "133;D"],
+            _ => &[],
         }
     }
 
@@ -103,6 +166,7 @@ impl Shell {
             Self::Bash => "bash",
             Self::Fish => "fish",
             Self::PowerShell => "PowerShell",
+            Self::Nushell => "nushell",
         }
     }
 
@@ -113,6 +177,7 @@ impl Shell {
             Self::Bash => "tervin.bash",
             Self::Fish => "tervin.fish",
             Self::PowerShell => "tervin.ps1",
+            Self::Nushell => "tervin.nu",
         }
     }
 
@@ -123,10 +188,16 @@ impl Shell {
             Self::Bash => include_str!("../assets/tervin.bash"),
             Self::Fish => include_str!("../assets/tervin.fish"),
             Self::PowerShell => include_str!("../assets/tervin.ps1"),
+            Self::Nushell => include_str!("../assets/tervin.nu"),
         }
     }
 
-    /// The startup file Tervin would append to.
+    /// The file a manual install writes.
+    ///
+    /// For every shell but nushell this is the shell's own startup file and
+    /// Tervin appends one fenced line to it. For nushell it is a file inside
+    /// nushell's vendor autoload directory, which Tervin writes whole — see
+    /// [`InstallMechanism::VendorAutoload`] for why a line will not do.
     pub fn rc_path(&self) -> Result<PathBuf> {
         let home = dirs::home_dir().ok_or(ShellIntegrationError::NoHome)?;
         Ok(match self {
@@ -153,18 +224,40 @@ impl Shell {
                 .join(".config")
                 .join("powershell")
                 .join("Microsoft.PowerShell_profile.ps1"),
+            Self::Nushell => nushell_autoload_dir()?.join(Self::Nushell.script_name()),
         })
     }
 
-    /// The exact line Tervin proposes to add. Shown to the user before writing.
+    /// What a manual install would write, shown to the user before it happens.
+    ///
+    /// A line for the shells that take one. For nushell there is no line — the
+    /// hook is the file — so this is the destination path instead, and
+    /// [`Shell::mechanism`] is how a caller tells the two apart rather than
+    /// guessing from the string.
     pub fn source_line(&self, script_path: &Path) -> String {
         let p = script_path.display();
         match self {
             Self::Zsh | Self::Bash => format!("[ -f \"{p}\" ] && . \"{p}\""),
             Self::Fish => format!("test -f \"{p}\"; and source \"{p}\""),
             Self::PowerShell => format!(". \"{p}\""),
+            Self::Nushell => self
+                .rc_path()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|_| String::new()),
         }
     }
+}
+
+/// nushell's per-user vendor autoload directory.
+///
+/// nushell sources every `.nu` file it finds here at startup, after the user's
+/// own `config.nu` — the documented extension point for a third party, and the
+/// same bargain fish offers through `vendor_conf.d`.
+pub fn nushell_autoload_dir() -> Result<PathBuf> {
+    // `config_dir()` is `~/Library/Application Support` on macOS and `~/.config`
+    // elsewhere, which is exactly where nushell looks on each.
+    let base = dirs::config_dir().ok_or(ShellIntegrationError::NoHome)?;
+    Ok(base.join("nushell").join("vendor").join("autoload"))
 }
 
 /// What Tervin knows about integration for one shell.
@@ -179,6 +272,9 @@ pub struct IntegrationStatus {
     pub rc_path: Option<PathBuf>,
     /// The line that would be added, for display before any write happens.
     pub proposed_line: String,
+    /// How the hook loads. A UI that promised "one fenced line" for every shell
+    /// would be describing a mechanism Tervin does not use for nushell.
+    pub mechanism: InstallMechanism,
 }
 
 /// Write the script for `shell` into `dir`, returning its path.
@@ -202,11 +298,16 @@ pub fn write_all_scripts(dir: &Path) -> Result<Vec<PathBuf>> {
 pub fn status(shell: Shell, dir: &Path) -> IntegrationStatus {
     let script_path = dir.join(shell.script_name());
     let rc_path = shell.rc_path().ok();
-    let installed = rc_path
-        .as_ref()
-        .and_then(|p| fs::read_to_string(p).ok())
-        .map(|c| c.contains(BEGIN_MARKER) || c.contains(shell.script_name()))
-        .unwrap_or(false);
+    let installed = match shell.mechanism() {
+        // The hook is the file, so its presence is the whole answer — there is no
+        // line in a file the user owns to look for.
+        InstallMechanism::VendorAutoload => rc_path.as_ref().is_some_and(|p| p.exists()),
+        InstallMechanism::SourceLine => rc_path
+            .as_ref()
+            .and_then(|p| fs::read_to_string(p).ok())
+            .map(|c| c.contains(BEGIN_MARKER) || c.contains(shell.script_name()))
+            .unwrap_or(false),
+    };
 
     IntegrationStatus {
         shell,
@@ -215,6 +316,7 @@ pub fn status(shell: Shell, dir: &Path) -> IntegrationStatus {
         installed,
         rc_path,
         proposed_line: shell.source_line(&script_path),
+        mechanism: shell.mechanism(),
     }
 }
 
@@ -226,6 +328,11 @@ pub enum InstallOutcome {
     Installed { rc_path: PathBuf, line: String },
     /// Already present; nothing was written.
     AlreadyPresent { rc_path: PathBuf },
+    /// The hook was written into a directory the shell reads by itself.
+    ///
+    /// No file the user owns was edited, so there is nothing to back up and
+    /// nothing to un-append.
+    VendorAutoload { path: PathBuf },
 }
 
 /// Append the source line to the shell's startup file.
@@ -236,6 +343,18 @@ pub enum InstallOutcome {
 pub fn install(shell: Shell, dir: &Path) -> Result<InstallOutcome> {
     let script_path = write_script(shell, dir)?;
     let rc_path = shell.rc_path()?;
+
+    // nushell resolves `source` while parsing, so a line pointing at a file that
+    // has since moved is a startup error rather than the no-op `[ -f ]` buys
+    // everywhere else. Its autoload directory takes the whole hook and needs no
+    // line at all, which removes the failure instead of documenting it.
+    if shell.mechanism() == InstallMechanism::VendorAutoload {
+        if let Some(parent) = rc_path.parent() {
+            fs::create_dir_all(parent).map_err(io_err(parent))?;
+        }
+        fs::write(&rc_path, shell.script()).map_err(io_err(&rc_path))?;
+        return Ok(InstallOutcome::VendorAutoload { path: rc_path });
+    }
 
     if let Some(parent) = rc_path.parent() {
         fs::create_dir_all(parent).map_err(io_err(parent))?;
@@ -276,6 +395,17 @@ pub fn install(shell: Shell, dir: &Path) -> Result<InstallOutcome> {
 /// left alone, even if they reference the script.
 pub fn uninstall(shell: Shell) -> Result<bool> {
     let rc_path = shell.rc_path()?;
+
+    // Tervin wrote this file whole, so removing it is exact. Nothing of the
+    // user's was ever in it.
+    if shell.mechanism() == InstallMechanism::VendorAutoload {
+        if !rc_path.exists() {
+            return Ok(false);
+        }
+        fs::remove_file(&rc_path).map_err(io_err(&rc_path))?;
+        return Ok(true);
+    }
+
     let Ok(existing) = fs::read_to_string(&rc_path) else {
         return Ok(false);
     };
@@ -313,8 +443,13 @@ mod tests {
         assert_eq!(Shell::detect("/bin/zsh"), Some(Shell::Zsh));
         assert_eq!(Shell::detect("/usr/local/bin/fish"), Some(Shell::Fish));
         assert_eq!(Shell::detect("pwsh"), Some(Shell::PowerShell));
-        // Unrecognised shells are hosted, just without integration.
-        assert_eq!(Shell::detect("/opt/homebrew/bin/nu"), None);
+        assert_eq!(
+            Shell::detect("/opt/homebrew/bin/nu"),
+            Some(Shell::Nushell),
+            "nushell is integrated through its vendor autoload directory"
+        );
+        // Anything else is still hosted, just without integration.
+        assert_eq!(Shell::detect("/usr/bin/python3"), None);
     }
 
     #[test]
@@ -326,6 +461,26 @@ mod tests {
         assert!(Shell::Fish
             .source_line(Path::new("/tmp/tervin.fish"))
             .contains("test -f"));
+    }
+
+    #[test]
+    fn nushell_is_never_offered_a_line_it_cannot_guard() {
+        // nushell resolves `source` while parsing, so a line naming a file that
+        // has since moved is a startup error rather than the no-op `[ -f ]` buys
+        // every other shell. Observed against nushell 0.114.1:
+        //
+        //   nu -c 'if ("/absent.nu" | path exists) { source "/absent.nu" }'
+        //   Error: nu::parser::sourced_file_not_found
+        //
+        // The `if` does not save it — the parser resolves the file before the
+        // condition can run. So nushell is given the whole hook in a directory it
+        // reads by itself, and no line anywhere.
+        assert_eq!(Shell::Nushell.mechanism(), InstallMechanism::VendorAutoload);
+        let proposed = Shell::Nushell.source_line(Path::new("/tmp/tervin.nu"));
+        assert!(
+            !proposed.contains("source "),
+            "nushell was offered a source line: {proposed}"
+        );
     }
 
     #[test]
@@ -347,17 +502,56 @@ mod tests {
     }
 
     #[test]
-    fn every_script_emits_the_marks_the_block_engine_needs() {
+    fn every_shell_accounts_for_all_the_marks_the_block_engine_needs() {
+        // The claim is about what reaches the terminal, not about what is written
+        // in a file. For four of the five shells those are the same thing. nushell
+        // draws OSC 133 itself, so its hook supplies only what nushell lacks —
+        // and `tests/real_shells.rs` is where that split is actually observed.
         for shell in ALL_SHELLS {
             let src = shell.script();
             for mark in ["133;A", "133;C", "133;D", "7373;cmd="] {
+                let from_hook = src.contains(mark);
+                let from_shell = shell.marks_emitted_by_the_shell().contains(&mark);
                 assert!(
-                    src.contains(mark),
-                    "{} script never emits {mark}",
+                    from_hook || from_shell,
+                    "{} accounts for {mark} nowhere",
                     shell.name()
                 );
             }
         }
+    }
+
+    #[test]
+    fn no_hook_redraws_a_mark_its_shell_already_emits() {
+        // Two prompt starts per prompt does not read as belt-and-braces to the
+        // block engine, it reads as two prompts — and cuts every Block in half.
+        for shell in ALL_SHELLS {
+            let src = shell.script();
+            for mark in shell.marks_emitted_by_the_shell() {
+                assert!(
+                    !src.contains(mark),
+                    "{} emits {mark} from its hook as well as from the shell",
+                    shell.name()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_nushell_hook_supplies_only_the_command_line() {
+        // Narrower than the loop above, and deliberately: this is the one claim
+        // that says what nushell integration *is*. If a later edit teaches this
+        // hook to draw prompts, the doubling test above fires and this one says
+        // what the file was for.
+        let src = Shell::Nushell.script();
+        assert!(src.contains("7373;cmd="));
+        assert!(src.contains("pre_execution"));
+        // Appending is what keeps the user's own hooks alive; assigning would
+        // discard every one of them.
+        assert!(
+            src.contains("| append"),
+            "the nushell hook assigns pre_execution instead of appending to it"
+        );
     }
 
     #[test]

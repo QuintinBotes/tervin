@@ -1,0 +1,1143 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * What VoiceOver can reach in the workspace, and what the system motion setting removes.
+ *
+ * `18-macos-integration.md` 18.6 asks for two things, and they are checked in two
+ * different ways here because only one of them is observable in this lane.
+ *
+ * **Reachability is observable.** Every claim below about names, roles, live regions and
+ * focus order is measured on the real mounted workspace: accessible names come from
+ * Testing Library's role queries, which run the accessible-name algorithm rather than
+ * reading `textContent`, so a control named only by an `aria-label` and one named only
+ * by its own text are both found, and a control named by neither fails.
+ *
+ * **Motion is not.** jsdom evaluates a media query only when its text is `all` or
+ * `screen` (`MediaList-impl.js:128`), so no `prefers-reduced-motion` block is ever part
+ * of a computed style here — and `getComputedStyle(el).transitionDuration` answers `0s`
+ * for every element in the document whatever the stylesheet says, verified before this
+ * file was written. An assertion that "no element reports a duration above the floor"
+ * would therefore pass against a stylesheet with the reduce block deleted, which makes
+ * it worse than no test. What is asserted instead is the pair that actually decides the
+ * outcome in a browser: the shipped `base.css` declares the floor for every element with
+ * `!important` under the real media query, and nothing in the workspace declares motion
+ * that could outrank it — no `!important` motion after that block in any stylesheet the
+ * mounted workspace loads, none in an inline style, and no Web Animations call from
+ * JavaScript. The painted frame belongs to spec 22's screenshots, where it can be seen.
+ *
+ * The wider accessibility pass is spec 20's. This file covers the half 18.6 names: the
+ * workspace chrome around the terminal, and the system reduced-motion setting.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, within } from "@testing-library/react";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
+import type * as api from "../lib/api";
+import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
+
+/** Every surface the bar switches between, which is every place a control can be. */
+const SURFACES: Surface[] = ["terminal", "plan", "agents", "review", "debug", "tasks", "history"];
+
+/**
+ * The shipped stylesheet, found from the working directory.
+ *
+ * The same two candidates `topbar.dom.test.tsx` tries, and for the same reason: jsdom
+ * rewrites `import.meta.url`, and vitest's root is `ui/` while the command is normally
+ * run from the repository root.
+ */
+function baseCss(): string {
+  for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`base.css was not found from ${process.cwd()}`);
+}
+
+/**
+ * Every source file a surface is built from, found the same two ways `baseCss` is.
+ *
+ * Test files are excluded, this one included: it names `outline` in prose and in the
+ * pattern it matches with, neither of which any browser parses.
+ */
+function sources(): { path: string; text: string }[] {
+  const root = ["ui/src", "src"]
+    .map((candidate) => resolve(process.cwd(), candidate))
+    .find((path) => existsSync(path));
+  if (!root) throw new Error(`the source tree was not found from ${process.cwd()}`);
+
+  const out: { path: string; text: string }[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (/\.tsx?$/.test(entry.name) && !entry.name.includes(".test.")) {
+        out.push({ path: path.slice(root.length + 1), text: readFileSync(path, "utf8") });
+      }
+    }
+  };
+  walk(root);
+  return out;
+}
+
+/**
+ * The roles a person operates, which is the set that has to answer to a name.
+ *
+ * Static text needs none — it is read where it sits — and a decorative element needs
+ * one least of all. What must never be nameless is something that can be pressed,
+ * typed into or chosen from: "button" announced with no name is a control a screen
+ * reader user can find and cannot identify.
+ */
+const OPERABLE_ROLES = [
+  "button",
+  "checkbox",
+  "combobox",
+  "link",
+  "radio",
+  "slider",
+  "spinbutton",
+  "switch",
+  "textbox",
+];
+
+/** Enough of an element to find it in the source when a test names it. */
+function describeElement(el: Element): string {
+  const testid = el.getAttribute("data-testid");
+  return [
+    el.tagName.toLowerCase(),
+    testid ? `[data-testid="${testid}"]` : null,
+    el.className ? `.${String(el.className).split(/\s+/).join(".")}` : null,
+  ]
+    .filter(Boolean)
+    .join("");
+}
+
+/**
+ * Every operable element inside `scope` that answers to no name.
+ *
+ * The difference of two role queries rather than a name computed here: the query with a
+ * `name` option runs the accessible-name algorithm, and re-implementing that in a test
+ * would measure this file rather than the workspace.
+ */
+function unnamedControls(scope: HTMLElement): string[] {
+  const nameless: string[] = [];
+  for (const role of OPERABLE_ROLES) {
+    const all = within(scope).queryAllByRole(role);
+    // A letter or a digit, not merely a non-blank string: the tab strip's close control
+    // is a `✕`, the profile menu's disclosure is a `▾`, and a name made only of those
+    // is announced as the symbol's own dictionary entry — "multiplication x" — which
+    // identifies nothing. This is the check that catches a glyph standing in for a word.
+    const named = new Set(within(scope).queryAllByRole(role, { name: /[\p{L}\p{N}]/u }));
+    for (const el of all) {
+      if (!named.has(el)) nameless.push(`${role} ${describeElement(el)}`);
+    }
+  }
+  return nameless;
+}
+
+/** A region of the shell, by the role and name it is meant to carry. */
+function namedRegion(role: string, name: string): HTMLElement {
+  const found = within(document.body).queryAllByRole(role, { name });
+  if (found.length !== 1) {
+    throw new Error(`expected exactly one ${role} named "${name}", found ${found.length}`);
+  }
+  return found[0]!;
+}
+
+/** A Thread as the store holds one, stopped and waiting on the user. */
+function waitingThread(over: Partial<ThreadView> = {}): ThreadView {
+  return {
+    id: "thr_waiting",
+    profileId: "p1",
+    runtimeId: "claude-code",
+    title: "rename the migration",
+    state: "waiting_for_permission",
+    events: [],
+    capabilities: null,
+    permissions: null,
+    paneId: null,
+    info: null,
+    ...over,
+  };
+}
+
+/** A running task, so the Deck's background group is on screen too. */
+function task(over: Partial<api.Task> = {}): api.Task {
+  return {
+    id: "tsk_1",
+    kind: "project_index",
+    title: "Index /Users/dev/proj",
+    state: "running",
+    started_at: new Date().toISOString(),
+    ...over,
+  };
+}
+
+/**
+ * A permission request waiting on an answer, in the shape `rules_pending` returns.
+ *
+ * Interceptable, so the sheet draws its full set of decisions — the case with the most
+ * controls in it is the one where an unreachable control costs the most.
+ */
+function pendingRequest(): api.ApprovalRequest {
+  return {
+    id: "req-1",
+    action: "rm -rf build",
+    kind: "command",
+    cwd: "/tmp/project",
+    host: "local",
+    thread_id: null,
+    actor: "claude",
+    risk: {
+      level: "high",
+      categories: ["filesystem_write"],
+      reasons: ["Removes a directory tree"],
+      side_effects: ["build/ is deleted"],
+      matched_rule: null,
+      enforceable: true,
+    },
+    reason: "Deletes files under the project root.",
+    interceptable: true,
+    created_at: "2026-01-01T00:00:00Z",
+    available_scopes: [{ scope: "once" }, { scope: "workspace" }],
+  };
+}
+
+/** A repository with `changed` tracked files modified, so the Review badge is drawn. */
+function repo(changed: number): api.RepoStatus {
+  return {
+    root: "/Users/dev/Projects/tervin",
+    branch: "v1",
+    head_sha: "3f2ad19",
+    detached: false,
+    upstream: "origin/v1",
+    ahead: 1,
+    behind: 0,
+    files: Array.from({ length: changed }, (_, i) => ({
+      path: `crates/tervin-core/src/f${i}.rs`,
+      original_path: null,
+      stage: "unstaged" as const,
+      index_change: null,
+      worktree_change: "modified" as const,
+    })),
+    dirty: changed > 0,
+    operation_in_progress: null,
+  };
+}
+
+/** The workspace with something in every zone that has a control in it. */
+function fillTheWorkspace(): void {
+  act(() => {
+    useWorkspace.setState({
+      threads: {
+        thr_waiting: waitingThread(),
+        // A second Thread that is working rather than waiting, so both counts the bar
+        // draws are non-zero: the waiting chip and the Agents badge are different
+        // derivations and a workspace with one Thread in it exercises only one.
+        thr_working: waitingThread({
+          id: "thr_working",
+          title: "run the migration",
+          state: "editing",
+        }),
+      },
+      activeThreadId: "thr_waiting",
+      tasks: [task()],
+      gitStatus: repo(3),
+      notices: ["The directory dialog was refused, so no project was opened."],
+    });
+    useWorkspace.getState().setSurface("agents");
+  });
+}
+
+beforeAll(() => {
+  installBrowserGaps();
+  // Two more of the gaps `installBrowserGaps` documents: jsdom lays nothing out, so it
+  // implements neither. The Thread timeline scrolls itself to the newest event on
+  // mount, which is a real behaviour with nowhere to happen here.
+  Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollTo = () => {};
+  // Wide enough that the Agents surface keeps both columns: a narrow window puts the
+  // Deck behind a button, and a control that is not drawn cannot be measured.
+  setWindowWidth(1400);
+  const sheet = document.createElement("style");
+  sheet.textContent = baseCss();
+  document.head.append(sheet);
+
+  // The preference this slice is about, answered the way a Mac with Reduce motion on
+  // would answer it. Nothing in the app reads it today — the mechanism is the media
+  // query in `base.css`, not a branch in JavaScript — and that is exactly why it is
+  // installed: the claims below are made *under* the preference, so a future component
+  // that decided to animate after asking would be measured with the answer it will get.
+  const base = window.matchMedia;
+  (window as unknown as { matchMedia: typeof window.matchMedia }).matchMedia = (
+    query: string,
+  ) => {
+    const answer = base(query);
+    return {
+      ...answer,
+      media: query,
+      matches: query.includes("prefers-reduced-motion: reduce"),
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    } as MediaQueryList;
+  };
+});
+
+beforeEach(resetWorkspace);
+
+// `App` listens on `window` with capture, so an instance left mounted would keep
+// answering after its test finished.
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("what a screen reader can reach in the workspace", () => {
+  it("every_control_in_the_workspace_chrome_answers_to_a_name", async () => {
+    await mountApp();
+    fillTheWorkspace();
+
+    // Zone by zone rather than over the document, so a failure names the region that
+    // grew the nameless control rather than only the control. The surface area is
+    // walked once per surface: only one is in the DOM's flow at a time — the others are
+    // `display: none` or unmounted — so a single pass would measure whichever surface
+    // happened to be on screen and report the rest as clean.
+    for (const surface of SURFACES) {
+      act(() => useWorkspace.getState().setSurface(surface));
+      const zones: [string, HTMLElement][] = [
+        ["the command bar", namedRegion("banner", "Command bar")],
+        ["the notice rail", namedRegion("log", "Notices")],
+        [`the ${surface} surface`, namedRegion("main", "Surface")],
+        ["the status rail", namedRegion("contentinfo", "Workspace status")],
+      ];
+      for (const [zone, scope] of zones) {
+        expect({ surface, zone, nameless: unnamedControls(scope) }).toEqual({
+          surface,
+          zone,
+          nameless: [],
+        });
+      }
+    }
+  });
+
+  it("the_rotor_finds_the_deck_and_the_thread_by_name", async () => {
+    await mountApp();
+    fillTheWorkspace();
+
+    // Headings are how VoiceOver's rotor moves through a long surface. The Deck's
+    // groups say what each run of rows is, and the Thread says which Thread the panel
+    // on the right is about — which is the question the surface exists to answer.
+    const headings = within(document.body)
+      .queryAllByRole("heading")
+      .map((h) => h.textContent);
+    expect(headings).toContain("Waiting on you · 1");
+    expect(headings).toContain("Background · 1");
+    expect(headings).toContain("rename the migration");
+
+    // And the timeline is reachable as a place rather than as a run of unnamed rows.
+    expect(namedRegion("region", "Thread timeline")).toBeTruthy();
+  });
+
+  it("a_waiting_agent_is_announced_and_not_only_drawn", async () => {
+    const { queryByTestId } = await mountApp();
+
+    // Present before there is anything to say. A live region that arrives together
+    // with its first sentence is a new node rather than a change, and nothing was
+    // watching it yet.
+    const region = queryByTestId("waiting-announcement");
+    expect(region).not.toBeNull();
+    expect(region!.getAttribute("aria-live")).toBe("polite");
+    expect(region!.getAttribute("role")).toBe("status");
+    expect(region!.textContent).toBe("");
+    // And it is not a second copy of the chip on screen: the chip is still absent
+    // while nothing is waiting.
+    expect(queryByTestId("waiting-chip")).toBeNull();
+
+    act(() => useWorkspace.setState({ threads: { thr_waiting: waitingThread() } }));
+
+    // The same sentence in both, because they are one derivation. A region saying a
+    // different number from the chip beside it would leave no way to tell which one
+    // the workspace means.
+    expect(queryByTestId("waiting-announcement")!.textContent).toBe("1 agent waiting on you");
+    expect(queryByTestId("waiting-chip")!.textContent).toBe("1 agent waiting on you");
+
+    act(() => useWorkspace.setState({ threads: {} }));
+    expect(queryByTestId("waiting-announcement")!.textContent).toBe("");
+  });
+
+  it("the_notice_rail_is_a_live_region_that_was_already_being_watched", async () => {
+    const { queryByTestId } = await mountApp();
+
+    // Startup with no backend behind it raises notices of its own, and this claim is
+    // about the empty rail: it has to be in the document *before* the first sentence
+    // arrives, which is precisely the state a rail rendered on demand never has.
+    act(() => useWorkspace.setState({ notices: [] }));
+
+    const rail = queryByTestId("notice-rail");
+    expect(rail).not.toBeNull();
+    // `log`, not `status`: the rail is appended to, and `status` carries an implicit
+    // `aria-atomic`, which would re-read every notice on screen for each new one.
+    expect(rail!.getAttribute("role")).toBe("log");
+    expect(rail!.getAttribute("aria-live")).toBe("polite");
+    expect(rail!.querySelectorAll('[data-testid="notice"]')).toHaveLength(0);
+
+    act(() => useWorkspace.getState().pushNotice("No pane is focused, so there is none to close."));
+
+    // Inside the region that was already there, which is what makes it an announcement.
+    const notices = queryByTestId("notice-rail")!.querySelectorAll('[data-testid="notice"]');
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.textContent).toContain("No pane is focused");
+  });
+
+  it("the_screen_reader_switch_turns_on_the_terminals_own_live_region", async () => {
+    // The setting existed in the model and applied to xterm, and no control in the
+    // product wrote it — a capability that was there and unreachable, which is the same
+    // defect as a control that does nothing, pointing the other way. Driven through the
+    // real control in Settings rather than through the store, because the store was
+    // never the missing half.
+    await mountApp();
+    expect(document.querySelector(".xterm-accessibility")).toBeNull();
+
+    act(() => useWorkspace.getState().setSettings(true));
+    const toggle = document.querySelector<HTMLInputElement>('[data-testid="screen-reader-mode"]');
+    expect(toggle).not.toBeNull();
+    act(() => toggle!.click());
+
+    expect(useWorkspace.getState().appearance.screenReaderMode).toBe(true);
+    // xterm's own accessibility buffer, which is the thing the switch is for: a live
+    // region holding the lines the grid drew. Asserted on the terminal that is actually
+    // running in this workspace rather than on the option that was set on it.
+    const buffer = document.querySelector(".xterm-accessibility");
+    expect(buffer).not.toBeNull();
+  });
+
+  it("the_surface_badges_say_what_they_count_rather_than_only_how_many", async () => {
+    await mountApp();
+    fillTheWorkspace();
+
+    const bar = namedRegion("banner", "Command bar");
+    const named = (name: string) => within(bar).queryAllByRole("button", { name });
+    // "Review, 3 changed files" rather than "Review 3", which is a number next to a
+    // word and could be anything. The tooltip and the name come from one derivation,
+    // so a pointer and a screen reader are told the same thing.
+    expect(named("Review, 3 changed files")).toHaveLength(1);
+    expect(named("Agents, 1 Thread running now")).toHaveLength(1);
+    // And a surface with nothing to count is named by its label alone: no Thread here
+    // has proposed a plan, so the Plan button carries no number to explain.
+    expect(named("Plan")).toHaveLength(1);
+  });
+});
+
+/**
+ * Every overlay the workspace opens, swept for controls with no name.
+ *
+ * The sweep above walks four zones — the bar, the notice rail, the surface and the
+ * status rail — and every one of them is a *region* of the shell. Not one overlay is
+ * inside any of them: `App` renders each dialog as a sibling of `<main>`, so a palette,
+ * a Settings panel and an approval sheet were all outside the only claim this file made
+ * about names. That is the half of spec 20.12's "every control has a name" that was
+ * still assumed, and this is the half that measures it.
+ *
+ * Driven through `App` and the store rather than by rendering each component in
+ * isolation, for one reason: the flag is the product's own switch. `s.paletteOpen` is
+ * what a chord sets and what `App` reads, so an overlay that stopped being rendered
+ * would show up here as an empty sweep — which is why each row asserts its own dialog
+ * arrived before looking inside it.
+ *
+ * Every backend call rejects in this lane, so each dialog draws its empty state. That is
+ * the state with the fewest controls in it and it is deliberately not the only one
+ * asserted: `fillTheWorkspace` seeds Threads, tasks and a repository first, so the
+ * dialogs that read the workspace draw rows too.
+ */
+describe("what a screen reader can reach in an overlay", () => {
+  /**
+   * Every dialog `App` opens, by the component that draws it and the state that opens
+   * it.
+   *
+   * The component name is here rather than only a prose one because the census below is
+   * derived from `App.tsx`: a nineteenth dialog rendered there turns this list red until
+   * somebody adds the row, which is the only way a sweep called "every overlay" can mean
+   * every overlay rather than the ones somebody remembered.
+   */
+  const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
+    ["CommandPalette", "the command palette", () => useWorkspace.setState({ paletteOpen: true })],
+    ["UniversalSearch", "universal search", () => useWorkspace.setState({ universalSearchOpen: true })],
+    ["SettingsPanel", "settings", () => useWorkspace.setState({ settingsOpen: true })],
+    ["ConnectionsOverlay", "connections", () => useWorkspace.setState({ connectionsOpen: true })],
+    ["SavedCommands", "saved commands", () => useWorkspace.setState({ savedCommandsOpen: true })],
+    ["WorkspaceDirectory", "the workspace directory", () => useWorkspace.setState({ workspaceDirOpen: true })],
+    ["Onboarding", "onboarding", () => useWorkspace.setState({ onboardingOpen: true })],
+    ["Workflows", "workflows", () => useWorkspace.setState({ workflowsOpen: true })],
+    ["Notebook", "notebooks", () => useWorkspace.setState({ notebooksOpen: true })],
+    ["CommandHistory", "command history", () => useWorkspace.setState({ commandHistoryOpen: true })],
+    ["PasteHistory", "paste history", () => useWorkspace.setState({ pasteHistoryOpen: true })],
+    ["UnicodePicker", "the character picker", () => useWorkspace.setState({ unicodePickerOpen: true })],
+    ["DirectoryJump", "directory jump", () => useWorkspace.setState({ directoryJumpOpen: true })],
+    ["KeyReference", "the keyboard reference", () => useWorkspace.setState({ referenceOpen: true })],
+    ["SearchOverlay", "find in pane", () => useWorkspace.setState({ searchOpen: true })],
+    [
+      "TabCloseDialog",
+      "the close-a-tab question",
+      () =>
+        useWorkspace.setState({
+          pendingTabClose: {
+            tabId: useWorkspace.getState().tabs[0]?.id ?? "tab_1",
+            title: "build",
+            running: ["cargo test --workspace"],
+            unobserved: ["This pane is running vim, so Tervin cannot see what it is doing."],
+          },
+        }),
+    ],
+    [
+      "ApprovalSheet",
+      "the approval sheet",
+      () => useWorkspace.setState({ pendingApprovals: [pendingRequest()] }),
+    ],
+    [
+      "MarkdownView",
+      "a rendered document",
+      () => useWorkspace.setState({ markdownFile: "README.md" }),
+    ],
+    [
+      "CompletionMenu",
+      "the completion menu",
+      () =>
+        useWorkspace.setState({
+          completionMenu: { paneId: "pane_1", line: "git checkout ", cwd: "/tmp/project" },
+        }),
+    ],
+  ];
+
+  for (const [, name, open] of OVERLAYS) {
+    it(`every_control_in_${name.replace(/[^a-z]+/gi, "_")}_answers_to_a_name`, async () => {
+      await mountApp();
+      fillTheWorkspace();
+      act(() => useWorkspace.getState().setSurface("terminal"));
+      act(open);
+
+      // The dialog itself, before anything is claimed about what is inside it. Without
+      // this a flag that stopped opening anything would sweep an empty node list and
+      // report a clean surface.
+      const cards = document.querySelectorAll<HTMLElement>(".overlay-surface");
+      expect(cards.length, `${name} drew no overlay surface`).toBeGreaterThan(0);
+
+      for (const card of cards) {
+        expect({ overlay: name, nameless: unnamedControls(card) }).toEqual({
+          overlay: name,
+          nameless: [],
+        });
+      }
+    });
+  }
+
+  it("the_list_above_covers_every_dialog_the_workspace_can_open", () => {
+    // The census, derived from `App.tsx` rather than from a count somebody kept. `App`
+    // is the only place a dialog is mounted from, so what it renders conditionally is
+    // the population — and "is a dialog" is decided by whether the component's own
+    // module draws the shared `.overlay-surface` card, which is the class spec 20.10.1
+    // put on all of them. That second half is what keeps the Deck, the status rail and
+    // every other conditional render in `App` out of a list about overlays.
+    const files = new Map(sources().map((s) => [s.path, s.text]));
+    const app = files.get("App.tsx");
+    expect(app, "App.tsx was not found in the source walk").toBeTruthy();
+
+    // `&& <Foo` and `&& (<Foo`, which between them are every conditional render in this
+    // file: the palette is the one wrapped in parentheses, because it takes a prop.
+    const rendered = [...app!.matchAll(/&&\s*\(?\s*<([A-Z]\w*)/g)].map((m) => m[1]!);
+    expect(rendered.length).toBeGreaterThan(10);
+
+    /**
+     * The source of one component: its own module, or its own function body when it is
+     * declared inside `App.tsx`.
+     *
+     * The body and not the whole file, which is the difference between a census and a
+     * tautology: `App.tsx` declares five other components and itself contains a scrim,
+     * so a file-level check calls every one of them a dialog.
+     */
+    const sourceOf = (component: string): string => {
+      const imported = new RegExp(
+        `import \\{[^}]*\\b${component}\\b[^}]*\\} from "([^"]+)"`,
+      ).exec(app!);
+      if (imported) return files.get(`${imported[1]!.replace(/^\.\//, "")}.tsx`) ?? "";
+      const at = app!.indexOf(`function ${component}(`);
+      if (at === -1) return "";
+      const next = app!.indexOf("\nfunction ", at + 1);
+      return app!.slice(at, next === -1 ? undefined : next);
+    };
+
+    // Inside a `className`, never anywhere in the text. `ContextInspector` names
+    // `.overlay-surface` in a comment explaining that it is *not* one, and a substring
+    // search reads that as a dialog — which is the whole panel column swept as an
+    // overlay, and a claim about names that quietly became a claim about somewhere else.
+    const drawsACard = (source: string) =>
+      /className="[^"]*overlay-(?:scrim|surface)/.test(source);
+
+    const dialogs = new Set(rendered.filter((c) => drawsACard(sourceOf(c))));
+    const covered = new Set(OVERLAYS.map(([component]) => component));
+
+    expect([...dialogs].filter((d) => !covered.has(d)).sort()).toEqual([]);
+    // And the other direction, so a row naming a component `App` no longer renders is a
+    // row that has stopped meaning anything, and says so rather than passing.
+    expect([...covered].filter((c) => !dialogs.has(c)).sort()).toEqual([]);
+  });
+});
+
+describe("the inspector's thread card", () => {
+  it("the_close_control_says_which_panel_it_closes_rather_than_only_close", async () => {
+    // Spec 20.12 names this control specifically: in the v3 build it is a bare `×` with
+    // no `aria-label` and no `title`. What Tervin ships is the word "Close", which is
+    // already past that — `unnamedControls` above would have caught a glyph, since a
+    // name has to contain a letter or a digit to count. What the word alone does not do
+    // is say *which* thing it closes, and the workspace draws a second Close for every
+    // tab in the strip. So the name is the word plus the panel.
+    await mountApp();
+    fillTheWorkspace();
+    act(() => {
+      useWorkspace.getState().setSurface("terminal");
+      useWorkspace.getState().setInspectorOpen(true);
+    });
+
+    const inspector = namedRegion("complementary", "Context inspector");
+    const close = within(inspector).getByRole("button", { name: "Close the inspector" });
+    // The visible word is still the first word of the name, which is WCAG 2.5.3 and is
+    // also what makes "press Close" mean one thing to a sighted user and a listening
+    // one. A name that replaced the word rather than extending it would pass a rotor
+    // and fail a conversation.
+    expect(close.textContent).toBe("Close");
+    expect(close.getAttribute("aria-label")!.startsWith(close.textContent!)).toBe(true);
+    // And the tooltip says the same sentence, so the pointer is told what the screen
+    // reader is told. It read "Hide the inspector" before this slice, which is a third
+    // wording for one control.
+    expect(close.getAttribute("title")).toBe("Close the inspector");
+
+    // No two controls in the panel answer to the same name, which is the failure the
+    // rename is against rather than namelessness.
+    const names = within(inspector)
+      .queryAllByRole("button")
+      .map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    expect(names.length).toBe(new Set(names).size);
+  });
+});
+
+describe("the approval sheet under the keyboard", () => {
+  beforeEach(() => {
+    act(() => useWorkspace.setState({ pendingApprovals: [pendingRequest()] }));
+  });
+
+  /** Everything in the sheet the keyboard can land on, in the order Tab walks them. */
+  function ring(): HTMLElement[] {
+    const sheet = document.querySelector<HTMLElement>('[data-testid="approval-sheet"]');
+    if (!sheet) throw new Error("the approval sheet is not on screen");
+    return Array.from(
+      sheet.querySelectorAll<HTMLElement>("button, textarea, input, select, [tabindex]"),
+    ).filter((el) => !el.hasAttribute("disabled") && el.tabIndex >= 0);
+  }
+
+  function tab(shift = false): void {
+    const sheet = document.querySelector<HTMLElement>('[data-testid="approval-sheet"]')!;
+    act(() => {
+      sheet.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Tab",
+          shiftKey: shift,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  }
+
+  it("the_tab_order_reaches_the_action_then_deny_then_approve", async () => {
+    await mountApp();
+
+    const names = ring().map((el) => el.getAttribute("data-testid") ?? el.textContent);
+    // The action first, because it is the thing being decided about and it is editable;
+    // then the refusal; then the approvals, widest scope last. Asserted as an order
+    // rather than as a membership test: a sheet where Approve came before the command
+    // it approves would pass a "reaches every control" check and still read wrong.
+    const action = names.indexOf("approval-action");
+    const deny = names.indexOf("Deny");
+    const approve = names.indexOf("Approve once");
+    expect(action).toBeGreaterThanOrEqual(0);
+    expect(deny).toBeGreaterThan(action);
+    expect(approve).toBeGreaterThan(deny);
+  });
+
+  it("tab_does_not_walk_out_of_the_sheet_into_the_terminal_underneath", async () => {
+    await mountApp();
+
+    const controls = ring();
+    const first = controls[0]!;
+    const last = controls[controls.length - 1]!;
+
+    // The sheet holds focus on open, so the first Tab enters the ring at its start.
+    expect(document.activeElement).toBe(
+      document.querySelector('[data-testid="approval-sheet"]'),
+    );
+    tab();
+    expect(document.activeElement).toBe(first);
+
+    // From the last control forwards, back to the first — never to the pane behind the
+    // sheet, where Return would run a command instead of answering a question about
+    // running one.
+    act(() => last.focus());
+    tab();
+    expect(document.activeElement).toBe(first);
+
+    // And the same in reverse.
+    act(() => first.focus());
+    tab(true);
+    expect(document.activeElement).toBe(last);
+  });
+});
+
+/**
+ * Where the keyboard is, and whether the workspace says so.
+ *
+ * Spec 20.12 pins the ring at `outline: 2px solid var(--acc)` at `offset: 2px`, "always
+ * visible, never suppressed", and names the exemption that has to go: `base.css` used to
+ * carry `.terminal-surface :focus-visible { outline: none }`, whose *descendant* half
+ * killed the ring on everything inside the well rather than on the terminal itself.
+ *
+ * **The spec's two examples of a control in the well are not what the well holds.** It
+ * names "inline approve and deny, pane close"; there is no inline approval — the sheet
+ * is `ApprovalSheet`, mounted by `App` over the whole window — and `PaneLeaf` says in
+ * as many words that "a pane carries no close control of its own". What the well
+ * actually holds, all of it drawn by `TerminalPane` on a `.well-strip`, is Jump to
+ * bottom, Reconnect, Reattach, New session and the vi-mode search field. Those are what
+ * is measured here, and the substitution is written down rather than silently made: a
+ * later slice that builds an inline approval inherits a rule that already covers it.
+ *
+ * **What `getComputedStyle` can and cannot answer in this lane.** jsdom resolves the
+ * cascade for the `outline` shorthand — the winning declaration comes back as its own
+ * text — and it resolves a longhand written separately, which is how the well's
+ * recolour is read. It does not resolve `var()`, so the assertions below name the token
+ * rather than a colour; that the token holds a value legible on the well is
+ * `design/chrome.test.ts`'s and `design/well.test.ts`'s claim, measured there against
+ * every value `applyChrome` writes.
+ *
+ * **`:focus-visible` is the real pseudo-class here, not a stand-in for `:focus`**, which
+ * is why `tabTo` below presses a key rather than calling `focus()` on its own. jsdom's
+ * selector engine implements the browser's own heuristic (`@asamuzakjp/dom-selector`
+ * `evaluator.js:998`): a `<button>` that is merely focused does not match, a `<textarea>`
+ * always does, and a control focused while a Tab keydown is the last event does. So a
+ * control that only ever receives the pointer is measured here exactly as a browser
+ * would draw it — nothing — and the claims below are about a keyboard reaching a
+ * control, which is what the exemption took away.
+ */
+describe("the focus ring", () => {
+  /**
+   * The ring an element is actually wearing.
+   *
+   * The shorthand and the colour longhand are read separately because that is how the
+   * sheet writes them: one rule sets the whole ring, and `.well-strip :focus-visible`
+   * changes only its colour. Collapsing them here would hide the second.
+   */
+  function ring(el: Element): { outline: string; color: string; offset: string } {
+    const style = getComputedStyle(el);
+    return {
+      outline: style.outline,
+      color: style.outlineColor,
+      offset: style.outlineOffset,
+    };
+  }
+
+  /**
+   * Move the keyboard onto a control the way Tab does.
+   *
+   * Two jsdom mechanics, both load-bearing and neither a workaround for the product.
+   * The keydown is what makes `:focus-visible` true of a button — see the docblock; a
+   * bare `focus()` is the pointer case and correctly matches nothing. The comment node
+   * is a tree mutation, and a tree mutation is the only thing that empties jsdom's
+   * per-document computed-style cache (`Node-impl.js:243`); moving focus does not, so
+   * without it the second control in a test is measured with the first one's answer.
+   * An *attribute* change would do it too and must not be used: that clears the
+   * selector engine as well (`Element-impl.js:103`), and the selector engine is where
+   * the focus history `:focus-visible` is computed from lives.
+   */
+  function tabTo(el: HTMLElement): void {
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      el.focus();
+    });
+    const marker = document.createComment("focus moved");
+    document.body.append(marker);
+    marker.remove();
+  }
+
+  /** The pane the workspace opened with. */
+  function firstPane(): string {
+    const id = useWorkspace.getState().tabs[0]?.activePaneId;
+    if (!id) throw new Error("the workspace opened with no pane");
+    return id;
+  }
+
+  /** Write one pane's own fields, which is what decides which bar the well draws. */
+  function setPane(id: string, over: Record<string, unknown>): void {
+    act(() => {
+      useWorkspace.setState((s) => ({
+        panes: { ...s.panes, [id]: { ...s.panes[id]!, ...over } },
+      }));
+    });
+  }
+
+  /** A control by its name, asserted to be exactly one so a rename fails loudly. */
+  function control(name: string | RegExp): HTMLElement {
+    const found = within(document.body).queryAllByRole("button", { name });
+    if (found.length !== 1) {
+      throw new Error(`expected exactly one button named ${name}, found ${found.length}`);
+    }
+    return found[0]!;
+  }
+
+  it("a_control_inside_the_well_wears_a_ring_rather_than_the_terminals_exemption", async () => {
+    await mountApp();
+    setPane(firstPane(), {
+      supervisorLost: "The supervisor stopped answering.",
+      connecting: false,
+    });
+
+    // Both bars the well draws with a control on them. Reattach and New session are one
+    // strip's two buttons; Reconnect is a different strip on a different condition, and
+    // asserting one of them would leave the other free to grow its own suppression.
+    for (const name of ["Reattach", "New session"]) {
+      const button = control(name);
+      // The claim is about a control *inside the well*, so the containment is asserted
+      // rather than assumed: a strip that moved out to the chrome would otherwise pass
+      // this test while the exemption it is about went back to killing every ring.
+      expect(button.closest(".terminal-surface"), `${name} is not inside the well`).not.toBeNull();
+
+      tabTo(button);
+      // 2px at 2px, and the failure this catches by name: with the descendant exemption
+      // restored the shorthand comes back as `none` and every button below goes with it.
+      expect(ring(button).outline, `${name} has no focus ring`).toBe(
+        "2px solid var(--tervin-accent)",
+      );
+      expect(ring(button).offset, `${name}'s ring sits on its own border`).toBe("2px");
+    }
+  });
+
+  it("the_ring_on_a_well_bar_is_the_wells_accent_and_not_the_chromes", async () => {
+    await mountApp();
+    setPane(firstPane(), { remote: true, exited: true, exitCode: 255, connecting: false });
+
+    const reconnect = control("Reconnect");
+    expect(reconnect.closest(".well-strip")).not.toBeNull();
+    tabTo(reconnect);
+
+    // The whole point of the recolour. `--tervin-accent` is the chrome's, and under
+    // Paper that is a dark teal on a near-black well; the bar's own hover and its top
+    // border already use the well's accent, and the ring has to be read against the
+    // same material they are.
+    expect(ring(reconnect).color).toBe("var(--tervin-well-accent)");
+    // The geometry is the product's one ring and did not fork to carry the colour.
+    expect(ring(reconnect).outline).toBe("2px solid var(--tervin-accent)");
+    expect(ring(reconnect).offset).toBe("2px");
+  });
+
+  it("xterms_text_area_is_the_only_thing_the_well_still_exempts", async () => {
+    await mountApp();
+
+    const textarea = document.querySelector<HTMLTextAreaElement>(
+      ".terminal-surface .xterm-helper-textarea",
+    );
+    if (!textarea) throw new Error("xterm did not create its helper textarea");
+    tabTo(textarea);
+
+    // The original reasoning, kept: the terminal draws its own cursor, so a ring around
+    // the element that cursor stands for is noise. This is the half of the old rule that
+    // was right, and it is the half that survived. Asserted as `none` rather than as
+    // "not the ring" because that is the declaration the narrowed selector writes — an
+    // element that simply failed to match `:focus-visible` would answer `auto` here.
+    expect(ring(textarea).outline).toBe("none");
+  });
+
+  it("a_control_outside_the_well_wears_the_same_ring_in_the_chromes_accent", async () => {
+    act(() => useWorkspace.setState({ pendingApprovals: [pendingRequest()] }));
+    await mountApp();
+
+    const deny = control("Deny");
+    expect(deny.closest(".terminal-surface")).toBeNull();
+    tabTo(deny);
+
+    expect(ring(deny).outline).toBe("2px solid var(--tervin-accent)");
+    expect(ring(deny).offset).toBe("2px");
+    // Nothing recolours it, so the token in the shorthand is the one that paints. The
+    // longhand is empty rather than expanded — jsdom does not decompose a shorthand —
+    // which is exactly what distinguishes this from the recoloured case above.
+    expect(ring(deny).color).not.toBe("var(--tervin-well-accent)");
+  });
+
+  it("somewhere_for_the_keyboard_to_land_is_not_ringed_like_a_control", async () => {
+    act(() => useWorkspace.setState({ pendingApprovals: [pendingRequest()] }));
+    await mountApp();
+
+    const sheet = document.querySelector<HTMLElement>('[data-testid="approval-sheet"]');
+    if (!sheet) throw new Error("the approval sheet is not on screen");
+    // The sheet holds the keyboard on open — the test above asserts that — and this is
+    // the element it holds it on: a full-bleed scrim. At 1px it drew an accent line
+    // around the whole window and nobody looked; at 2px it would have been unmissable.
+    expect(document.activeElement).toBe(sheet);
+    expect(sheet.getAttribute("tabindex")).toBe("-1");
+    tabTo(sheet);
+    expect(ring(sheet).outline).toBe("none");
+
+    // And the rule is keyed on the attribute rather than on this sheet, so the controls
+    // inside the same scrim are unaffected — which is what makes it a statement about
+    // focus holders instead of a second exemption.
+    const deny = control("Deny");
+    tabTo(deny);
+    expect(ring(deny).outline).toBe("2px solid var(--tervin-accent)");
+  });
+
+  it("a_text_field_is_ringed_too_and_not_only_re_bordered", async () => {
+    act(() => useWorkspace.setState({ pendingApprovals: [pendingRequest()] }));
+    await mountApp();
+
+    const field = document.querySelector<HTMLTextAreaElement>('[data-testid="approval-action"]');
+    if (!field) throw new Error("the approval sheet drew no action field");
+    tabTo(field);
+
+    // `input:focus, textarea:focus, select:focus` used to carry `outline: none`, and at
+    // `(0,1,1)` it beat `:focus-visible` — so every field in the product was exempt,
+    // which is a far wider suppression than the terminal's ever was and it was silent.
+    // The accent border it substitutes is kept and is the pointer's answer; this is the
+    // keyboard's, and the field this happens to be is the one carrying the command a
+    // press of Approve would run.
+    expect(ring(field).outline).toBe("2px solid var(--tervin-accent)");
+    expect(ring(field).offset).toBe("2px");
+
+    // The border half, read out of the shipped sheet rather than off the element: jsdom
+    // reports `rgba(0, 0, 0, 0)` for a `border-color` written as a `var()`, in the
+    // shorthand and in every longhand, so the element cannot answer this one. The claim
+    // is that the accent border stayed and only the suppression left.
+    const rule = /input:focus,\s*textarea:focus,\s*select:focus\s*\{([^}]*)\}/.exec(baseCss());
+    if (!rule) throw new Error("base.css no longer has a rule for a focused field");
+    expect(rule[1]).toContain("border-color: var(--tervin-accent)");
+    expect(rule[1]).not.toContain("outline");
+  });
+
+  it("no_component_answers_the_focus_question_for_itself", () => {
+    // Comment text is dropped, and it has to be: three of the sites this replaced now
+    // carry prose about the `outline: none` that used to be there, and a scan reading
+    // it would fail the product against its own explanation of the fix.
+    const written: string[] = [];
+    for (const { path, text } of sources()) {
+      text.split("\n").forEach((line, i) => {
+        const code = line.trim();
+        if (code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")) return;
+        if (!/\boutline(Offset|Color|Style|Width)?\s*:/.test(code)) return;
+        written.push(`${path}:${i + 1} ${code.replace(/,$/, "")}`);
+      });
+    }
+
+    // Two lines, both `PaneTree`'s, and this is the assertion the design pass needs in
+    // both directions.
+    //
+    // Nothing else may write one: `CompletionMenu`'s panel and `TerminalPane`'s
+    // scrollback field each carried an `outline: "none"` of their own, and a component
+    // that answers this question locally is how an exemption survives a sweep of the
+    // stylesheet. The rule now lives in `base.css` for every focus holder at once.
+    //
+    // And `PaneTree`'s must *not* move to the ring's 2px at `+2`. It marks which pane
+    // has the keyboard, not which control a press acts on; `outline-offset: -1` puts it
+    // on the well's own border pixel, and `[data-pane]` is given `--radius-panel` in
+    // `base.css` precisely so it follows that corner. Two pixels outside the box would
+    // leave the well and land in the divider between panes.
+    expect(
+      written,
+      `A component is writing an outline. The focus ring is one rule in base.css; the ` +
+        `only outline a component may draw is the focused-pane marker.`,
+    ).toEqual([
+      'components/PaneTree.tsx:185 outline: active ? "1px solid var(--tervin-well-accent)" : "none"',
+      "components/PaneTree.tsx:186 outlineOffset: -1",
+    ]);
+  });
+});
+
+describe("a control that is dim", () => {
+  it("is_dimmed_by_opacity_and_keeps_the_cursor_that_says_it_will_not_answer", async () => {
+    fillTheWorkspace();
+    await mountApp();
+
+    // Whatever the Agents surface has disabled, which is a real state rather than a
+    // fixture: the composer's Send with nothing typed into it, and the mode picker with
+    // no running process to set a mode on. Collected by walking for the attribute so the
+    // claim covers every one of them rather than the one this test happened to name.
+    const dim = Array.from(document.querySelectorAll<HTMLElement>("button, select, input")).filter(
+      (el) => (el as HTMLButtonElement).disabled,
+    );
+    expect(dim.length, "nothing on the Agents surface is disabled").toBeGreaterThan(0);
+
+    for (const el of dim) {
+      const style = getComputedStyle(el);
+      // Paper Chrome's pinned 45%. It replaced `.btn:disabled`'s colour overrides, which
+      // dimmed the label and left `.btn-primary`'s accent fill at full strength.
+      expect(style.opacity, `${describeElement(el)} is not dimmed`).toBe("0.45");
+      // Deliberately still reachable by the pointer: `pointer-events: none` would take
+      // this cursor away and, with it, the `title` that carries the reason on the two
+      // controls `docs/INDICATION.md` §5 marks *title only*. See the rule's own comment.
+      expect(style.cursor, `${describeElement(el)} does not say it will not answer`).toBe(
+        "not-allowed",
+      );
+    }
+  });
+});
+
+describe("motion under the system setting", () => {
+  /** Every rule in the shipped sheet, paired with the media query it sits under. */
+  function rules(): { media: string; rule: CSSStyleRule; index: number }[] {
+    const style = document.createElement("style");
+    style.textContent = baseCss();
+    document.head.append(style);
+    const out: { media: string; rule: CSSStyleRule; index: number }[] = [];
+    let index = 0;
+    const walk = (list: CSSRuleList, media: string) => {
+      for (const rule of Array.from(list)) {
+        if (rule instanceof CSSMediaRule) walk(rule.cssRules, rule.media.mediaText);
+        else if (rule instanceof CSSStyleRule) out.push({ media, rule, index: index++ });
+      }
+    };
+    walk(style.sheet!.cssRules, "");
+    style.remove();
+    return out;
+  }
+
+  /** The motion properties, longhand: what the reduce block sets and what could fight it. */
+  const MOTION = [
+    "transition",
+    "transition-duration",
+    "animation",
+    "animation-duration",
+    "animation-iteration-count",
+  ];
+
+  it("the_shipped_stylesheet_zeroes_every_transition_when_the_system_asks_for_less_motion", () => {
+    const reduce = rules().filter((r) => r.media === "(prefers-reduced-motion: reduce)");
+    // The block exists at all — this is the assertion that fails if someone deletes it,
+    // and the one a computed-style check could not make in this environment.
+    expect(reduce.length).toBeGreaterThan(0);
+
+    const universal = reduce.find(
+      (r) =>
+        r.rule.selectorText
+          .split(",")
+          .map((s) => s.trim())
+          .filter((s) => s === "*").length === 1,
+    );
+    expect(universal).toBeDefined();
+
+    // Every element, with `!important`, which is what beats an inline style: the
+    // workspace writes its own `style` attributes everywhere, and an author rule
+    // without the flag would lose to every one of them.
+    for (const property of ["animation-duration", "transition-duration", "scroll-behavior"]) {
+      expect({
+        property,
+        value: universal!.rule.style.getPropertyValue(property),
+        priority: universal!.rule.style.getPropertyPriority(property),
+      }).toEqual({
+        property,
+        value: property === "scroll-behavior" ? "auto" : "0.01ms",
+        priority: "important",
+      });
+    }
+  });
+
+  it("nothing_in_the_stylesheet_declares_motion_the_system_setting_cannot_overrule", () => {
+    const all = rules();
+    const reduceAt = Math.max(
+      ...all.filter((r) => r.media === "(prefers-reduced-motion: reduce)").map((r) => r.index),
+    );
+
+    // An `!important` motion declaration after the reduce block would win on order at
+    // equal specificity, and the preference would then be honoured everywhere except
+    // the one place someone had felt strongly about.
+    const survivors = all
+      .filter((r) => r.index > reduceAt)
+      .filter((r) => MOTION.some((p) => r.rule.style.getPropertyPriority(p) === "important"))
+      .map((r) => r.rule.selectorText);
+    expect(survivors).toEqual([]);
+
+    // The bell is the one animation in the product, and it is declared under the
+    // opposite preference rather than left to be shortened to nothing: an animation
+    // that fades a border out in 0.01ms would leave the mark timed by its attribute
+    // alone, which is what `base.css` says it wants.
+    const pulses = all.filter((r) => r.rule.style.getPropertyValue("animation").includes("bell"));
+    expect(pulses.length).toBeGreaterThan(0);
+    for (const pulse of pulses) {
+      expect(pulse.media).toBe("(prefers-reduced-motion: no-preference)");
+    }
+  });
+
+  it("no_stylesheet_shouts_a_motion_declaration_the_setting_cannot_overrule", async () => {
+    await mountApp();
+    fillTheWorkspace();
+    act(() => useWorkspace.setState({ pendingApprovals: [pendingRequest()] }));
+
+    // The two assertions above check the sheet Tervin ships, and Tervin's is not the
+    // only one in the document: the modules under test bring their own — xterm's
+    // arrives with `TerminalPane`. `!important` beats a plain declaration whatever the
+    // order the sheets loaded in, so the reduce block reaches those too; what it cannot
+    // beat is another `!important`, where the outcome turns into a question of which
+    // sheet came last. So the check is over every sheet the mounted workspace has, not
+    // over Tervin's alone.
+    const shouted: string[] = [];
+    for (const sheet of Array.from(document.styleSheets)) {
+      const walk = (list: CSSRuleList, media: string) => {
+        for (const rule of Array.from(list)) {
+          if (rule instanceof CSSMediaRule) walk(rule.cssRules, rule.media.mediaText);
+          else if (rule instanceof CSSStyleRule) {
+            if (media === "(prefers-reduced-motion: reduce)") continue;
+            for (const property of MOTION) {
+              if (rule.style.getPropertyPriority(property) === "important") {
+                shouted.push(`${rule.selectorText} { ${property}: … !important }`);
+              }
+            }
+          }
+        }
+      };
+      walk(sheet.cssRules, "");
+    }
+    expect(shouted).toEqual([]);
+
+    // And no element carries an `!important` motion declaration of its own, which is
+    // the one declaration an author stylesheet cannot outrank. React's style objects
+    // cannot express the flag — it assigns through the CSSOM, which drops it — so this
+    // is a guard against a raw `style` attribute rather than a likely mistake, and it
+    // costs one pass over a mounted workspace.
+    const shouting: string[] = [];
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("[style]"))) {
+      for (const property of MOTION) {
+        if (el.style.getPropertyPriority(property) === "important") {
+          shouting.push(`${describeElement(el)} { ${property}: … !important }`);
+        }
+      }
+    }
+    expect(shouting).toEqual([]);
+  });
+
+  it("nothing_in_the_workspace_drives_motion_from_javascript", async () => {
+    // The other way round the stylesheet: the Web Animations API answers to no media
+    // query, so an element animated through it would keep moving with Reduce motion on.
+    // jsdom implements no `animate`, which is why this defines one rather than spying
+    // on it — a component calling it would throw here today, and this turns that into a
+    // named failure instead of an unrelated crash.
+    const animate = vi.fn(() => ({ cancel: () => {}, finish: () => {} }));
+    Object.defineProperty(Element.prototype, "animate", {
+      value: animate,
+      configurable: true,
+      writable: true,
+    });
+
+    await mountApp();
+    fillTheWorkspace();
+    act(() => useWorkspace.getState().setSurface("terminal"));
+    act(() => useWorkspace.getState().setSurface("agents"));
+
+    expect(animate).not.toHaveBeenCalled();
+  });
+});

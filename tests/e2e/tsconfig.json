@@ -1,7 +1,17 @@
+// A second config rather than widening the root one, because `@wdio/globals/types`
+// declares `browser`, `$` and `expect` as ambient globals. Pulled into the root
+// `types`, those would be visible to every file under ui/ — and a component that
+// referenced `browser` would type-check here and be undefined in the webview.
+//
+// Run by `pnpm typecheck:e2e`, which `pnpm typecheck` chains after the UI pass. That
+// chain is the only thing compiling these files: `vite build` never sees them, and
+// `wdio run` strips types instead of checking them.
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "types": ["node", "@wdio/globals/types", "@wdio/mocha-framework"]
   },
+  // Relative to this file, so it is exactly tests/e2e: wdio.conf.ts and every
+  // *.e2e.ts spec beside it.
   "include": ["."]
 }

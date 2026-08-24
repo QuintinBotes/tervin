@@ -14,7 +14,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
-import { describeError, useWorkspace, type ThreadView } from "../lib/store";
+import {
+  describeError,
+  NEW_THREAD_DRAFT,
+  useWorkspace,
+  type ThreadView,
+} from "../lib/store";
 import { containsPane } from "../lib/panes";
 import {
   applyEmacs,
@@ -23,15 +28,71 @@ import {
   type EditResult,
   type VimMode,
 } from "../lib/editing";
-import { toneForState } from "../App";
+import { borderForKind, deckGroup, threadStatus } from "../lib/threadstate";
+import { SEVERITY_TONE, severityLabel, severityOf } from "../lib/severity";
+import { placementNote } from "../lib/placement";
 import { PathComplete } from "./PathComplete";
+import { Shortcut } from "./Shortcut";
+import { writeToPane } from "./TerminalPane";
+
+/**
+ * Where the composer's next send goes. Two values and no third: an "auto" arm would be
+ * the merged-box routing docs/UNIVERSAL-INPUT.md decides against, where a guess about
+ * intent either executes prose or ships a command line to an agent.
+ */
+export type ComposerRoute = "agent" | "terminal";
+
+/**
+ * How deep the Thread's own title sits.
+ *
+ * Two, matching the Deck's group headings beside it: both are the top of a region
+ * inside the surface, and neither is the top of the window. A rotor list where one of
+ * them said level one would claim that half of the Agents surface outranks the other.
+ */
+const THREAD_HEADING_LEVEL = 2;
 
 export function ThreadPanel() {
   const s = useWorkspace();
   const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
-  const [prompt, setPrompt] = useState("");
+  const threadId = thread?.id ?? null;
+  /**
+   * The composer's text, kept in the store rather than in this component.
+   *
+   * This panel is unmounted every time another surface is looked at — `App` mounts it
+   * only while the Agents surface is on screen — and a `useState` goes with it. That is
+   * how a prepared handoff was lost: it landed in the composer, the user switched
+   * surface to see what had happened, and the briefing was gone with no message
+   * anywhere. Keyed per Thread so two agents do not share one box.
+   */
+  const prompt = s.composerDrafts[threadId ?? NEW_THREAD_DRAFT] ?? "";
+  const setPrompt = useCallback(
+    (text: string) => s.setComposerDraft(threadId, text),
+    // The store's actions are created once, so this is the Thread's identity and
+    // nothing else — it does not churn on every store write.
+    [s.setComposerDraft, threadId],
+  );
   const [busy, setBusy] = useState(false);
   const [showReasoning, setShowReasoning] = useState(false);
+  /**
+   * Whether the next Thread edits the project's tree instead of a worktree of its own.
+   *
+   * Component state, and it resets, which is the intent: sharing costs the isolation
+   * that lets two agents work at once, so it is answered per Thread rather than
+   * inherited by every Thread started after it. There is one honest reason to ask for
+   * it — work in progress that is not committed, and therefore is in no worktree.
+   */
+  const [shareWorktree, setShareWorktree] = useState(false);
+  /**
+   * Where the next send goes — the user's own setting, and nothing else's.
+   *
+   * Component state, so it rests at Agent every time the composer is built, and that
+   * is a decision rather than a shortcut (docs/UNIVERSAL-INPUT.md): a route remembered
+   * across surfaces or restarts is a claim about intent the user stated some other
+   * day, and the failure it invites is muscle-memory ⌘⏎ against a destination chosen
+   * last week. Nothing reads the text to move this — a heuristic here may change
+   * pixels at most, never the route — and today none ships at all.
+   */
+  const [route, setRoute] = useState<ComposerRoute>("agent");
   const editMode = s.appearance.composerMode;
   // A session someone started in a pane. Tervin observes it and cannot drive it, so
   // there is nothing for a composer to do.
@@ -65,11 +126,32 @@ export function ThreadPanel() {
   const [pathSelected, setPathSelected] = useState(0);
   const [pathCount, setPathCount] = useState(0);
 
-  /** Re-evaluate whether the caret sits inside an `@path` reference. */
-  const syncPathQuery = useCallback((value: string, cursor: number) => {
-    const found = api.atPathQuery(value, cursor);
-    setPathQuery(found);
-    setPathSelected(0);
+  /**
+   * Re-evaluate whether the caret sits inside an `@path` reference.
+   *
+   * Only on the agent route. `@` is the composer's attachment vocabulary, and a fill
+   * sends every byte as written — a picker offering to complete `@src/…` into a shell
+   * line would be offering to write a literal `@` in front of a path the shell then
+   * cannot find.
+   */
+  const syncPathQuery = useCallback(
+    (value: string, cursor: number) => {
+      const found = route === "agent" ? api.atPathQuery(value, cursor) : null;
+      setPathQuery(found);
+      setPathSelected(0);
+    },
+    [route],
+  );
+
+  /**
+   * The one thing that moves the route: the user's own click, or their ⌘I below.
+   *
+   * The `@` picker closes with the switch because its offer is agent vocabulary — the
+   * argument on `syncPathQuery` — and an open one would complete into the wrong world.
+   */
+  const chooseRoute = useCallback((next: ComposerRoute) => {
+    setRoute(next);
+    setPathQuery(null);
   }, []);
 
   /** Replace the `@…` span with the chosen path. */
@@ -88,7 +170,7 @@ export function ThreadPanel() {
         input?.setSelectionRange(caret, caret);
       });
     },
-    [pathQuery, prompt],
+    [pathQuery, prompt, setPrompt],
   );
 
   const profiles = s.agents?.profiles ?? [];
@@ -105,16 +187,52 @@ export function ThreadPanel() {
       ? `${requestedModel} → ${resolvedModel}`
       : (resolvedModel ?? (requestedModel || null));
 
+  /**
+   * Would a prompt sent right now be refused because a turn is in flight?
+   *
+   * Narrower than "the agent is working" — Claude accepts a prompt mid-answer, because
+   * it joins the same stdin — so this is the runtime's own answer and not a guess from
+   * the Thread's state.
+   */
+  const turnActive = thread?.info?.turn_active === true;
+
+  /** Prompts this Thread is holding. Tervin's list; the runtime knows of none of them. */
+  const held = thread ? (s.queuedPrompts[thread.id] ?? []) : [];
+
   // Poll live session facts while a Thread is working. Metadata such as cost and
   // MCP state is push-free on the runtime side, so it is pulled at a low rate
   // rather than on every event.
+  //
+  // The second half of the condition — keep asking while the runtime still says a turn
+  // is in flight — is what makes the composer usable for a second prompt. `turn_active`
+  // is what disables Send, and every adapter clears it within microseconds of the event
+  // that takes the Thread out of the working set: ACP stores `false` and then emits
+  // `turn_ended`, the local endpoint emits `AwaitingInput` and then stores `false`. A
+  // guard on `thread.state` alone therefore tears the interval down while the last
+  // answer read is still `true`, and nothing ever corrects it — so every later prompt
+  // was refused, with an amber line quoting the runtime's turn limit at an idle session.
+  // Polling until the flag itself clears makes the reading settle regardless of which
+  // side of the event the adapter clears it on.
   useEffect(() => {
-    if (!thread || !["starting", "understanding", "planning", "reading", "editing", "executing", "testing"].includes(thread.state))
-      return;
+    if (!thread) return;
+    // `deckGroup` rather than a list written here, for the reason the module says: the
+    // partition was four hand-written copies once, and this was a fifth — it left
+    // `waiting_for_external_tool` out, which is the one working state whose whole
+    // character is that it lasts.
+    const working = deckGroup(thread.state) === "working";
+    // A held prompt keeps the poll alive on its own account. The release happens inside
+    // `refreshThreadInfo`, so a Thread that has gone quiet with something still held
+    // needs one reading more than its own state would ask for — and the reading after a
+    // release is what sends the next prompt in the list.
+    if (!working && !turnActive && held.length === 0) return;
+    // Asked once immediately as well: when this re-runs because the turn just ended,
+    // the answer that re-enables the composer is already true on the Rust side, and
+    // waiting a whole interval for it is a second of a dead Send button.
+    void s.refreshThreadInfo(thread.id);
     const id = setInterval(() => void s.refreshThreadInfo(thread.id), 1500);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thread?.id, thread?.state]);
+  }, [thread?.id, thread?.state, turnActive, held.length]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
@@ -122,6 +240,11 @@ export function ThreadPanel() {
 
   // A prepared handoff lands in the composer, not on the wire. The user chooses the
   // agent and can read — or edit — every word before it is shared.
+  //
+  // Into the draft, and the slot is cleared in the same pass. That is what makes the
+  // focus happen once: a remount restores the text from the draft without this effect
+  // running again, so coming back to the Agents surface does not take the caret from
+  // wherever it now is, and does not put the original briefing over an edited one.
   useEffect(() => {
     if (!s.pendingHandoff) return;
     setPrompt(s.pendingHandoff);
@@ -133,33 +256,143 @@ export function ThreadPanel() {
       inputRef.current?.setSelectionRange(0, 0);
       inputRef.current?.scrollTo({ top: 0 });
     });
-  }, [s.pendingHandoff, s]);
+  }, [s.pendingHandoff, s, setPrompt]);
 
   /**
-   * The subagent currently doing the work, if there is one.
+   * The subagents reporting work right now, one line each.
    *
-   * Folded into a single live line rather than one row per report: a subagent
-   * emits progress on every tool call, so rendering each would bury the parent's
-   * own timeline under a subagent's file reads. The finish stays a real row, since
-   * that is a milestone rather than a heartbeat.
+   * Folded rather than drawn per report: a subagent emits progress on every tool call,
+   * so rendering each would bury the parent's own timeline under a subagent's file
+   * reads. The finish stays a real row, since that is a milestone rather than a
+   * heartbeat.
+   *
+   * Keyed by `tool_use_id` and not a single slot. The recorded session ran three at
+   * once, and one slot meant the newest report overwrote the other two and the first
+   * `subagent.finished` retracted all three — a line that said one subagent was working
+   * when three were, and then said none was when two still were.
+   *
+   * The turn ending clears them, and that is an honesty rule rather than a tidy-up.
+   * `subagent.finished` is the only retraction a runtime sends, and Claude Code sends
+   * it only for a subagent that ends `completed`: one that fails, is cancelled or times
+   * out arrives as a `task_notification` this vocabulary has no word for, is kept as
+   * `runtime.unclassified` with its payload, and never retracts anything. Left to that
+   * alone the strip went on drawing a live teal dot for the rest of the Thread's life.
+   * A turn that has ended is the end of Tervin's evidence that anything inside it is
+   * still running, so the claim expires with it — and a subagent that really is still
+   * going puts itself back with its next progress report.
    */
-  const activeSubagent = useMemo(() => {
-    if (!thread) return null;
-    let current: Record<string, unknown> | null = null;
-    for (const e of thread.events) {
-      if (e.payload.type === "subagent.progress") current = e.payload;
-      if (e.payload.type === "subagent.finished") current = null;
+  const liveSubagents = useMemo(() => {
+    const live = new Map<string, Record<string, unknown>>();
+    for (const e of thread?.events ?? []) {
+      if (e.payload.type === "subagent.progress") {
+        live.set(String(e.payload.tool_use_id ?? ""), e.payload);
+      } else if (e.payload.type === "subagent.finished") {
+        live.delete(String(e.payload.tool_use_id ?? ""));
+      } else if (
+        e.payload.type === "thread.completed" ||
+        e.payload.type === "thread.failed"
+      ) {
+        live.clear();
+      }
     }
-    return current;
+    return [...live.values()];
   }, [thread]);
+
+  /**
+   * What the runtime has said about its own reasoning, in one pass over the timeline.
+   *
+   * Three answers, because a control that offers to show reasoning has to be able to
+   * tell "none arrived" from "a measure arrived and no words did", and the two need
+   * different sentences.
+   *
+   * `live` is the running count while the runtime is still thinking. It is cleared by
+   * an `agent.message` or a `tool.requested` because either of those is the end of the
+   * stretch it measures: a count still standing beside a tool call reports thinking
+   * that has already turned into an action. Held to one folded line for the same
+   * reason `subagent.progress` is — a restatement several times a second is a
+   * heartbeat, and a heartbeat drawn once per beat is a timeline of its own.
+   *
+   * `hasText` is the only one of the three that means reasoning a reader can read.
+   * `measured` is what makes the difference sayable: the toggle used to filter over an
+   * empty set on this runtime and say nothing about why.
+   */
+  const reasoning = useMemo(() => {
+    let live: Record<string, unknown> | null = null;
+    let measured = false;
+    let hasText = false;
+    for (const e of thread?.events ?? []) {
+      if (e.payload.type === "reasoning.progress") {
+        live = e.payload;
+        measured = true;
+        continue;
+      }
+      if (e.payload.type === "agent.message" && e.payload.is_reasoning === true) {
+        hasText = true;
+      }
+      if (
+        e.payload.type === "agent.message" ||
+        e.payload.type === "tool.requested" ||
+        // The turn ending ends the stretch too, and it has to be read off the stream
+        // rather than off `turn_active`. See `liveReasoning`.
+        e.payload.type === "thread.completed" ||
+        e.payload.type === "thread.failed"
+      ) {
+        live = null;
+      }
+    }
+    return { live, measured, hasText };
+  }, [thread]);
+
+  /**
+   * The meter, drawn only while the runtime is still in the stretch it measures.
+   *
+   * `estimated_tokens` is a total the runtime restates and never a total it is
+   * working towards, so a Thread that has finished has nothing live to report and the
+   * last count is a fact about a turn that is over. Off-turn it goes.
+   *
+   * "Off-turn" is decided by the event stream and not by `turn_active`, which would
+   * have taken the meter off screen permanently on the one runtime that sends it.
+   * `turn_active` is the narrow question "would a second prompt be refused right now",
+   * and Claude Code's answer is *no* even mid-answer — a prompt joins the same stdin —
+   * so `ClaudeSession` keeps the trait's `false` and says in a comment that this is
+   * deliberate. Gated on it, a meter fed by 381 events a turn could never draw one.
+   * `thread.completed` and `thread.failed` are what the runtime actually says when a
+   * turn ends, and they are already in the stream this is folded out of.
+   */
+  const liveReasoning = reasoning.live;
+
+  /**
+   * What the runtime said about itself.
+   *
+   * Every adapter fills this — `claude`'s and `codex`'s stderr, a protocol line past
+   * the size limit and discarded, the notes from installing Tervin's gate, Codex's
+   * running count of output this build did not recognise — and until now nothing in
+   * `ui/` read it. The field crossed the IPC boundary, reached `api.ts`, and stopped
+   * there, which is the field-plumbed-and-never-drawn shape section 6 of
+   * `docs/INDICATION.md` exists to catch. It is the dishonest half of that shape too:
+   * Tervin was holding the runtime's own account of what had gone wrong and drawing a
+   * Thread that had merely gone quiet.
+   */
+  const diagnostics = thread?.info?.diagnostics ?? [];
 
   const visible = useMemo(() => {
     if (!thread) return [];
     return thread.events.filter((e) => {
-      if (e.payload.type === "runtime.unclassified") return false;
+      // `runtime.unclassified` is deliberately not filtered. The adapter kept the
+      // message precisely so it would not vanish, and dropping it here undid that one
+      // layer higher: subagent `task_progress` was on this timeline for months as an
+      // unclassified row nobody could see. Its summary is the adapter's own line
+      // — "Unrecognised runtime message: rate_limit_event" — and `borderForKind`
+      // already gives it the neutral rule, which is what an event Tervin can record
+      // but not categorise should look like.
+      //
       // Shown live above the composer instead, so a heartbeat does not become a
-      // timeline of its own.
+      // timeline of its own. `reasoning.progress` is excluded for the identical
+      // reason and at a worse ratio: it is a running token count the runtime
+      // restates rather than accumulates, 381 of them in the one session it was
+      // modelled from, so a timeline carrying them is a timeline of nothing else.
       if (e.payload.type === "subagent.progress") return false;
+      if (e.payload.type === "reasoning.progress") return false;
       if (!showReasoning && e.payload.type === "agent.message" && e.payload.is_reasoning)
         return false;
       if (e.payload.type === "thread.state") return false;
@@ -189,21 +422,120 @@ export function ThreadPanel() {
     return out;
   }, [visible]);
 
+  /**
+   * Does the next prompt belong to this Thread, or does it start a new one?
+   *
+   * `accepts_input` rather than `running`, and the difference is not cosmetic. On Codex
+   * each turn is its own `codex exec resume`, so nothing is alive between turns and
+   * `running` is false the whole time the session is perfectly resumable. Keyed on
+   * `running`, every prompt after the first started a *new* Thread, and one piece of
+   * work arrived in the Deck as a row of unrelated one-turn Threads.
+   */
+  const continuesThread = thread?.info?.accepts_input === true;
+
+  /**
+   * Everything this prompt carries out of the machine.
+   *
+   * Anything staged from the terminal, plus every `@path` written in the prompt, and
+   * nothing else — nothing implicit is sent. Resolved here rather than at send time
+   * because a held prompt has to take its attachments with it: reading the staging area
+   * when the turn ends would attach whatever was staged during the turn to text written
+   * before it.
+   */
+  function attachmentsFor(text: string): Record<string, unknown>[] {
+    const referenced = [...text.matchAll(/(?:^|\s)@([^\s]+)/g)].map((m) => m[1]!);
+    return [...s.stagedAttachments, ...referenced.map((path) => ({ kind: "file", path }))];
+  }
+
+  /**
+   * The terminal route's whole send: fill the focused pane's prompt, run nothing.
+   *
+   * `writeToPane` is the same single door every picker submits through, and nothing
+   * here appends a carriage return — the Return is the user's, pressed at a prompt
+   * where the line can be read, which is the safeguard the picker rule is made of.
+   * docs/UNIVERSAL-INPUT.md is the decision this implements, clause for clause.
+   */
+  function fillPane(text: string) {
+    // Several lines are refused whole, never trimmed to fit: a newline written to a
+    // pane runs the line before it, so a multi-line fill would be a run — the exact
+    // thing this route promises not to do. `tervin ctl send-text` refuses the same
+    // bytes for the same reason.
+    if (/[\r\n]/.test(text)) {
+      s.pushNotice(
+        "The text is several lines, and a pane runs each line a newline ends — so " +
+          "nothing was filled. Send it one line at a time, or route it to the agent.",
+      );
+      return;
+    }
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    const paneId = tab?.activePaneId ?? null;
+    // A pane the window cannot reach is a stated refusal, not a fill that silently
+    // went nowhere.
+    if (!paneId || !writeToPane(paneId, text)) {
+      s.pushNotice(
+        paneId === null
+          ? "No pane is focused, so there is nowhere to fill."
+          : "The focused pane has no shell this window can reach, so nothing was filled.",
+      );
+      return;
+    }
+    setPrompt("");
+    // The filled prompt goes in front of the person who has to read it before
+    // pressing Return — a line written where nobody is looking is consent nobody gave.
+    s.setSurface("terminal");
+  }
+
   async function send() {
     const text = prompt.trim();
-    if (!text || busy) return;
+    if (!text) return;
+
+    // The terminal route sends nothing to any agent and asks no runtime's permission
+    // to fill a prompt: it neither holds nor queues, so it branches before the
+    // turn-in-flight logic below, all of which is about the agent's stdin. Staged
+    // attachments deliberately stay staged — they belong to a prompt, and this is not
+    // one.
+    //
+    // Before `busy` as well, and that is a fix rather than an ordering preference.
+    // `busy` is this component's flag for a call to the host that is in flight —
+    // `threadStart` spawning a process takes seconds — and the button on this route
+    // stays enabled throughout, because its own predicate is an empty box and nothing
+    // else. Gating the fill on `busy` therefore produced the one thing DESIGN.md
+    // rejects outright: a live control that, pressed, did nothing and said nothing.
+    // ⌘⏎ arrives here on the same path, so a check in the button alone would not
+    // have been the fix either.
+    if (route === "terminal") {
+      fillPane(text);
+      return;
+    }
+
+    if (busy) return;
+
+    // A turn in flight, on a runtime that says it would refuse a second one. The prompt
+    // is held here — by Tervin, where both the holding and the release can be seen —
+    // rather than offered to a `compare_exchange` that answers with a protocol error.
+    if (holdsPrompt && thread) {
+      s.queuePrompt(thread.id, text, attachmentsFor(text));
+      // Cleared with the prompt, not left staged: the attachments belong to the text
+      // that is now waiting, and staging something else during the turn must not change
+      // what that text carries.
+      s.clearAttachments();
+      setPrompt("");
+      return;
+    }
+    // Still refused, for the runtimes that report a turn in flight without saying they
+    // refuse a second one. ⌘⏎ reaches here without the button's disabled state.
+    if (turnActive) return;
+
     setBusy(true);
     try {
-      // Anything staged from the terminal, plus every `@path` written in the
-      // prompt, travels as an explicit attachment — nothing implicit is sent.
-      const referenced = [...text.matchAll(/(?:^|\s)@([^\s]+)/g)].map((m) => m[1]!);
-      const attachments = [
-        ...s.stagedAttachments,
-        ...referenced.map((path) => ({ kind: "file", path })),
-      ];
+      const attachments = attachmentsFor(text);
 
-      if (thread && thread.info?.running) {
-        await api.threadSend(thread.id, text, attachments);
+      if (thread && continuesThread) {
+        // Same notices as a Thread's first prompt, for the same reason: an attachment
+        // that is not in the Thread's worktree was left pointing where it was, and the
+        // agent will not mention it.
+        const notices = await api.threadSend(thread.id, text, attachments);
+        for (const notice of notices) s.pushNotice(notice);
         s.clearAttachments();
       } else {
         const started = await api.threadStart({
@@ -226,6 +558,9 @@ export function ThreadPanel() {
           // mode chosen after the fact cannot produce one.
           permission_mode: s.activeMode || null,
           task_title: text.slice(0, 80),
+          // Asked for per Thread, never remembered. Off means a worktree of this
+          // Thread's own, which is what keeps a second agent out of these files.
+          share_worktree: shareWorktree,
         });
         s.clearAttachments();
         s.upsertThread({
@@ -238,7 +573,14 @@ export function ThreadPanel() {
           capabilities: started.capabilities,
           permissions: started.permissions,
           info: null,
+          // Where its edits land, so the header and the Deck can say so from the
+          // moment it starts rather than after the runtime first reports a directory.
+          placement: started.placement,
         });
+        // An attachment that is not in the Thread's worktree was left pointing where it
+        // was rather than rewritten to somewhere it is not. Tervin knows that at start
+        // and the agent will not mention it, so it is said here or nowhere.
+        for (const notice of started.attachment_notices) s.pushNotice(notice);
         s.setActiveThread(started.thread_id);
         void s.refreshThreadInfo(started.thread_id);
       }
@@ -252,6 +594,60 @@ export function ThreadPanel() {
 
   const caps = thread?.capabilities;
   const perms = thread?.permissions;
+  /**
+   * Why the composer is refusing, in the runtime's own words.
+   *
+   * Taken from `concurrent_turns` rather than written here: every adapter refuses for a
+   * different cause and names a different way out — ACP would reorder the conversation,
+   * the local endpoint would send a history missing the reply it answers, Codex would
+   * be two processes resuming one thread. A sentence written in this file would be
+   * wrong for three of them, and a disabled button with no sentence at all is worse
+   * than either.
+   *
+   * Every adapter carries a reason today. The fallback exists for the one that stops
+   * doing so: not knowing why is a thing to say, not a thing to go quiet about.
+   */
+  const turnLimit = !turnActive
+    ? null
+    : caps?.concurrent_turns && "reason" in caps.concurrent_turns
+      ? caps.concurrent_turns.reason
+      : "This runtime reports a turn already in flight. It did not say why a second is refused.";
+  /**
+   * Would a prompt typed right now be held by Tervin rather than handed to the runtime?
+   *
+   * Read off what the runtime says, never off which runtime it is — but off *both*
+   * things it says, because the capability alone does not separate the two cases.
+   * Claude reports `concurrent_turns: unsupported` as well, and its reason is not a
+   * refusal: a prompt sent mid-turn is written onto the same stdin and joins the
+   * conversation. What separates them is `turn_active`, which Claude leaves false for
+   * exactly that reason — so nothing there is ever held, the prompt goes through, and
+   * it is on the timeline as `user.prompted` before this could have held it.
+   *
+   * `unknown` deliberately does not hold. Not knowing whether a runtime would take a
+   * prompt is no reason to keep it back; the runtime is still asked, and still answers.
+   *
+   * `continuesThread` is in the condition because a held prompt is released with
+   * `thread_send`, and a session that does not accept input has nowhere for one to go.
+   * Without it the button would be live and the click would do nothing.
+   */
+  const holdsPrompt =
+    turnActive && continuesThread && caps?.concurrent_turns.level === "unsupported";
+  /**
+   * That sentence, plus what Tervin does about it.
+   *
+   * The runtime's reason is left exactly as the runtime wrote it and the second clause
+   * is plainly Tervin's, because they are two different claims: the runtime refuses a
+   * second turn, and Tervin — not the runtime — keeps the prompt until the first one
+   * ends. Writing "queued" here would attribute Tervin's queue to the agent, which is
+   * the thing this must never say.
+   */
+  const composerNote =
+    turnLimit && holdsPrompt
+      ? `${turnLimit} Tervin holds your next prompt and sends it when this turn ends.`
+      : turnLimit;
+  // The same derivation the Deck, the Plan surface and the status rail call, so the
+  // header cannot disagree with any of them about what this Thread is doing.
+  const status = thread ? threadStatus(thread, s.pendingApprovals) : null;
 
   /**
    * Where the work is, or will be.
@@ -268,6 +664,49 @@ export function ThreadPanel() {
   const nextCwd = s.activeCwd ?? focusedCwd ?? s.environment?.project_root ?? null;
   const threadCwd = thread?.info?.metadata?.cwd ?? (thread ? null : nextCwd);
 
+  /**
+   * And what that directory *is* — a checkout of this Thread's own, or your tree.
+   *
+   * The line above says where; this says what it means, which is the half that is
+   * otherwise found out afterwards. Both sides are passed in: what Tervin did with the
+   * Thread, and what the runtime says it is doing, so a disagreement between them is
+   * reported rather than smoothed over.
+   */
+  const placement = placementNote(thread?.placement, thread?.info?.metadata?.cwd);
+
+  /**
+   * The same fact again, in the one place it can still be acted on: above Send.
+   *
+   * The header says it too, and the header was on screen throughout the incident this
+   * comes from — it read `~/Projects/tervin` while the pane read `tervin-testbed`, and
+   * nobody caught it, because a header is furniture and `abbreviatePath` elides the
+   * segment that tells two checkouts apart. This line is the last thing above the
+   * button and names the directory in full.
+   *
+   * Which directory comes from the same question `send` above decides on, not from a
+   * second one: `continuesThread` chooses `thread_send`, whose turn lands wherever the
+   * runtime says it is working, and anything else chooses `thread_start`, which is
+   * handed `nextCwd`. Deriving it any other way is how the sentence and the call come
+   * to disagree — and nothing on screen would say which of the two was right.
+   */
+  const destination = sendDestination(
+    continuesThread,
+    thread?.info?.metadata?.cwd ?? null,
+    nextCwd,
+    shareWorktree,
+  );
+
+  /**
+   * How tall the composer starts, in lines.
+   *
+   * Six is the floor: a task worth giving an agent is rarely one line, and the box was
+   * three. Twenty-four is the ceiling, because the transcript above it is the thing a
+   * reader is trying to see and a composer that grows without bound takes the panel.
+   * Between them it follows the content, so a pasted plan opens readable and a one-line
+   * reply does not leave a hole under it.
+   */
+  const composerRows = Math.min(24, Math.max(6, prompt.split("\n").length + 1));
+
   return (
     // `width: 100%` and `minWidth: 0` are load-bearing: this renders as a flex item,
     // and a flex item with no width sizes to its content — which left the right-hand
@@ -283,11 +722,20 @@ export function ThreadPanel() {
           gap: "var(--sp-2)",
         }}
       >
-        {thread ? (
+        {thread && status ? (
           <>
-            <span className={`dot dot-${toneForState(thread.state)}`} />
-            <span className="col grow truncate" style={{ gap: 0, minWidth: 0 }}>
-              <span className="truncate" title={thread.title}>
+            <span className={`dot dot-${status.tone}`} />
+            <span className="col grow truncate" style={{ minWidth: 0 }}>
+              {/* The heading for everything below it, and the Deck's rows are the
+                  other place the rotor can land on a Thread by name. A role and a
+                  level on the span that is already here rather than an `<h2>`, which
+                  would arrive with margins and a size to reset. */}
+              <span
+                className="truncate"
+                role="heading"
+                aria-level={THREAD_HEADING_LEVEL}
+                title={thread.title}
+              >
                 {thread.title}
               </span>
               {/* Where the work is happening, under the title rather than buried in
@@ -295,27 +743,54 @@ export function ThreadPanel() {
                   and a Thread pointed at the wrong directory is indistinguishable
                   from one pointed at the right directory until it edits something. */}
               {threadCwd && (
-                <span className="meta mono truncate" title={threadCwd}>
+                <span className="meta mono truncate" data-testid="thread-header-cwd" title={threadCwd}>
                   {abbreviatePath(threadCwd)}
                 </span>
               )}
             </span>
-            <span className={`meta tone-${toneForState(thread.state)}`}>
-              {thread.state.replace(/_/g, " ")}
+            <span
+              className={`meta tone-${status.tone}`}
+              data-testid="thread-header-state"
+              title={status.note ?? undefined}
+            >
+              {status.label}
+              {!status.enforceable && " · observed"}
             </span>
             {thread.info?.running && (
               <button
                 className="btn btn-danger"
-                onClick={() => void api.threadInterrupt(thread.id).catch(() => {})}
-                title="Stop this Thread"
+                // A refused interrupt used to be swallowed here, which is the worst
+                // shape this button can take: the turn goes on running and the one
+                // person who asked it to stop has been told nothing. Nothing else
+                // reports it either — an interrupt that never reached the runtime
+                // produces no event, so silence here is silence everywhere.
+                onClick={() =>
+                  void api
+                    .threadInterrupt(thread.id)
+                    .catch((e) =>
+                      s.pushNotice(
+                        `The turn was not interrupted, so it is still running: ${describeError(e)}`,
+                      ),
+                    )
+                }
+                title="Stop the turn in flight. The session stays open and can be given another prompt."
               >
-                Stop
+                Interrupt
               </button>
+            )}
+            {/* The other half, and until it existed nothing in the product ever ended a
+                Thread: every session stayed in the registry and every worktree Tervin
+                cut stayed on disk with its `tervin/` branch, for good. Shown whenever
+                there is a session to end — including one holding no process between
+                turns, which is Codex's normal resting state and the case where "just
+                interrupt it" ends nothing at all. */}
+            {thread.info && (thread.info.running || thread.info.accepts_input) && (
+              <EndThreadButton threadId={thread.id} />
             )}
             <HandoffButton threadId={thread.id} />
           </>
         ) : (
-          <span className="col grow" style={{ gap: 0, minWidth: 0 }}>
+          <span className="col grow" style={{ minWidth: 0 }}>
             <span className="meta">No Thread running</span>
             {/* Said before starting, and changeable. By default it follows the
                 focused pane, so `cd` in the terminal moves it; clicking pins it
@@ -327,13 +802,45 @@ export function ThreadPanel() {
         )}
       </div>
 
+      {/* What that directory is, and what stopping the Thread will do to it.
+          Its own line under the header rather than inside it: the header's columns
+          truncate, and a sentence that says uncommitted work is kept is worth
+          nothing as "Uncommitted changes are ke…". Absent, rather than reassuring,
+          for a Thread Tervin did not start — there is no placement to report. */}
+      {placement && (
+        <div
+          className="meta selectable"
+          data-testid="thread-placement"
+          style={{
+            padding: "var(--sp-1) var(--sp-3)",
+            borderBottom: "1px solid var(--tervin-line)",
+            flex: "none",
+          }}
+        >
+          {placement.claim} <span className="dim">{placement.detail}</span>
+        </div>
+      )}
+
       {/* Timeline. */}
-      <div className="grow" style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-2)" }}>
+      <div
+        className="grow"
+        data-testid="thread-timeline"
+        // A named region so the rotor can reach the transcript, and deliberately **not**
+        // a live region. A working agent emits events several times a second, and a
+        // polite log here would queue an announcement for each of them — the same
+        // argument `BehindStrip` makes in `TerminalPane`, one surface up. The one change
+        // in a Thread that is worth interrupting for is the agent stopping to ask
+        // something, and the top bar's waiting count announces that once.
+        role="region"
+        aria-label="Thread timeline"
+        style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-2)" }}
+      >
         {!thread ? (
           <div className="empty">
-            Start a Thread by describing a task below. Tervin shows the plan, the
-            files read and changed, every command run, and the test results — and
-            says plainly who is deciding about each action.
+            Start a Thread by describing a task in the composer below and sending it
+            with <Shortcut action="composer.send" otherwise="the Send button" />. Tervin
+            shows the plan, the files read and changed, every command run, and the test
+            results — and says plainly who is deciding about each action.
           </div>
         ) : (
           <>
@@ -349,8 +856,12 @@ export function ThreadPanel() {
           A running subagent counts on its own: capabilities and permissions arrive
           when the session reports them, and gating this strip on them would hide a
           working subagent during exactly the early, quiet stretch that reads as a
-          dead Thread. */}
-      {thread && (caps || perms || activeSubagent) && (
+          dead Thread. A diagnostic counts on its own for a sharper version of the
+          same reason — a runtime that died before reporting a capability is the case
+          where its stderr is the only thing left to read. A live reasoning count is
+          the same argument once more: on a runtime that reports the measure and not
+          the words, it is the only evidence on screen that the turn is moving. */}
+      {thread && (caps || perms || liveSubagents.length > 0 || liveReasoning || diagnostics.length > 0) && (
         <div
           style={{
             borderTop: "1px solid var(--tervin-line)",
@@ -362,6 +873,14 @@ export function ThreadPanel() {
             <div className="meta row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
               <span
                 className={`dot ${perms.tervin_can_intercept ? "dot-teal" : "dot-amber"}`}
+                // Optical centring on the first line, not a spacing rung — which is why
+                // it is 5 and not one of the `--sp-` values. The row is
+                // `align-items: flex-start`, because the explanation beside it wraps to
+                // several lines and a centred dot would float to the middle of the
+                // paragraph; that puts the 6px dot at the very top instead. 5 is
+                // `(11.5 × 1.45 − 6) / 2` rounded down — the `.meta` line box less the
+                // dot, halved — so the dot sits on the middle of the first line, which
+                // is the line it belongs to.
                 style={{ marginTop: 5 }}
               />
               <span className="selectable">
@@ -372,8 +891,12 @@ export function ThreadPanel() {
             </div>
           )}
           {caps && <CapabilityStrip caps={caps} />}
-          {activeSubagent && <SubagentLine progress={activeSubagent} />}
+          {liveSubagents.map((progress, i) => (
+            <SubagentLine key={String(progress.tool_use_id ?? i)} progress={progress} />
+          ))}
+          {liveReasoning && <ReasoningLine progress={liveReasoning} />}
           <HookRuns runs={thread.info?.metadata?.hook_runs ?? []} />
+          <RuntimeDiagnostics diagnostics={diagnostics} />
         </div>
       )}
 
@@ -390,6 +913,43 @@ export function ThreadPanel() {
         }}
       >
         <div className="row" style={{ marginBottom: "var(--sp-2)", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          {/* Where the next send goes, always on screen and moved only by the user.
+              A pressed pair rather than one cycling button, so both destinations are
+              readable before either is chosen, and the accent pair inline because these
+              labels do not change with the state — `components.test.ts` records this
+              call site with the other copies of Settings' `Choice`. The chords in the
+              titles are literals for the reason ⌘⏎'s is: the composer reads the
+              keystroke itself, so `composer.route` is `component` in ACTION_STATUS and
+              a `keysFor` lookup would print a rebinding that moved nothing. */}
+          <div className="row" role="group" aria-label="Send to" style={{ gap: "var(--sp-1)" }}>
+            <button
+              className="btn btn-xs"
+              data-testid="composer-route-agent"
+              aria-pressed={route === "agent"}
+              onClick={() => chooseRoute("agent")}
+              title="Send the text to the agent as a prompt. ⌘I flips the route."
+              style={{
+                borderColor: route === "agent" ? "var(--tervin-accent)" : undefined,
+                color: route === "agent" ? "var(--tervin-accent)" : undefined,
+              }}
+            >
+              Agent
+            </button>
+            <button
+              className="btn btn-xs"
+              data-testid="composer-route-terminal"
+              aria-pressed={route === "terminal"}
+              onClick={() => chooseRoute("terminal")}
+              title="Types the text at the focused pane's prompt. Nothing runs until you press Return there. ⌘I flips the route."
+              style={{
+                borderColor: route === "terminal" ? "var(--tervin-accent)" : undefined,
+                color: route === "terminal" ? "var(--tervin-accent)" : undefined,
+              }}
+            >
+              Terminal
+            </button>
+          </div>
+
           {/* Agent profile picker: this is how multiple accounts are switched. */}
           <select
             value={profile?.id ?? ""}
@@ -422,6 +982,22 @@ export function ThreadPanel() {
               a control offering a mode the agent would reject is worse than none. */}
           {thread && <ModePicker thread={thread} />}
 
+          {/* The exception to worktree isolation, asked for rather than offered as a
+              mode. Beside the pickers because it is a launch flag like they are, and
+              always reachable for the reason they are: the moment you want it is
+              usually the moment you are watching a Thread that needed it. */}
+          <label className="meta row" style={{ gap: "var(--sp-1)", cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={shareWorktree}
+              onChange={(e) => setShareWorktree(e.target.checked)}
+              title={`A Thread gets a git worktree of its own by default, which is what keeps two agents out of each other's files. Sharing gives it the directory you are working in: the one reason to is work in progress that is not committed, and is therefore in no worktree.${
+                continuesThread ? " Applies to the next Thread, not the one running." : ""
+              }`}
+            />
+            <span>Share the project directory</span>
+          </label>
+
           {/* Only shown in vim mode, and only because the mode changes what every
               keystroke means — an invisible modal state is the one thing worse than
               no modal editing. */}
@@ -434,13 +1010,66 @@ export function ThreadPanel() {
             </span>
           )}
 
-          <button
-            className="btn btn-ghost"
-            onClick={() => setShowReasoning((v) => !v)}
-            title="Reasoning is kept collapsed by default"
-          >
-            {showReasoning ? "Hide reasoning" : "Show reasoning"}
-          </button>
+          {/* The toggle, and only where a toggle can do something.
+
+              It used to be offered on every runtime and to answer, once pressed, that
+              this one reports a count rather than words. That sentence was true and it
+              was still a control that could never do what its label said — the same
+              shape as a surface whose only input never arrives. Where the runtime has
+              *said* it cannot hand over the text, the offer is not made: the reason
+              takes the control's place, which is the capability model doing the job it
+              exists for.
+
+              `reasoning_text` is a claim about the runtime and `reasoning.hasText` is a
+              fact about this Thread, and they are not interchangeable. A supporting
+              runtime that has not reasoned yet still gets the button, because the next
+              turn may fill it; an unsupporting one never does however long you wait. */}
+          {caps?.reasoning_text?.level === "unsupported" ? (
+            <span
+              className="meta selectable"
+              data-testid="thread-reasoning-unsupported"
+              style={{ flexBasis: "100%" }}
+            >
+              {caps.reasoning_text.reason}
+            </span>
+          ) : (
+            <button
+              className="btn btn-ghost"
+              onClick={() => setShowReasoning((v) => !v)}
+              title={
+                caps?.reasoning_text?.level === "partial"
+                  ? caps.reasoning_text.note
+                  : "Reasoning is kept collapsed by default"
+              }
+            >
+              {showReasoning ? "Hide reasoning" : "Show reasoning"}
+            </button>
+          )}
+
+          {/* What the toggle did, when what it did is nothing visible.
+              This control un-hides `agent.message { is_reasoning: true }` rows, and a
+              runtime that can send them may still not have sent any yet — a Thread that
+              has not reasoned, or one whose runtime never says. A control that visibly
+              does nothing is an instant reject; a control that says why is not.
+
+              The third case this used to carry — "reports a count and not the words" —
+              has moved to the capability above, where it is a fact about the runtime
+              rather than something the user finds out by pressing. What is left are the
+              two answers that are genuinely about *this* Thread. `flexBasis` rather than
+              a new row: the strip already wraps, and this belongs to the button. */}
+          {showReasoning && !reasoning.hasText && caps?.reasoning_text?.level !== "unsupported" && (
+            <span
+              className="meta selectable"
+              data-testid="thread-reasoning-note"
+              style={{ flexBasis: "100%" }}
+            >
+              {reasoning.measured
+                ? "No reasoning text in this Thread yet. A count of it has arrived, and " +
+                  "is shown above the composer while a turn is running."
+                : "No reasoning in this Thread. Nothing has arrived under this " +
+                  "toggle — neither reasoning text nor a count of it."}
+            </span>
+          )}
         </div>
 
         <div style={{ position: "relative" }}>
@@ -532,6 +1161,23 @@ export function ThreadPanel() {
                 return;
               }
 
+              // ⌘I or ^I flips the route, read here the way ⌘⏎ is and marked
+              // `component` in ACTION_STATUS for the same reason — so the keystroke
+              // works exactly where the Agent | Terminal control is visible, and
+              // nowhere a text field merely resolves in the composer context. Before
+              // the editing modes below, so vim's bare `i` (no modifier) is untouched
+              // and emacs never sees the chord.
+              if (
+                (stroke.key === "i" || stroke.key === "I") &&
+                (stroke.meta || stroke.ctrl) &&
+                !stroke.alt &&
+                !stroke.shift
+              ) {
+                e.preventDefault();
+                chooseRoute(route === "agent" ? "terminal" : "agent");
+                return;
+              }
+
               if (editMode === "native") return;
 
               const state = {
@@ -584,14 +1230,36 @@ export function ThreadPanel() {
               });
               syncPathQuery(result.state.text, start);
             }}
+            // ⌘⏎ is a literal here, unlike every other chord the interface names. It is
+            // the one `isSubmit` above reads directly, so it is not the keymap's to
+            // move: `composer.send` is marked `component` in `ACTION_STATUS` precisely
+            // because rebinding it changes nothing, and a `keysFor` lookup would print
+            // whatever it had been rebound to and be wrong.
             placeholder={
-              thread?.info?.running
-                ? "Reply to the agent…  @ attaches a file"
-                : "Describe a task. @ attaches a file, ⌘⏎ sends."
+              route === "terminal"
+                ? "Write one line. ⌘⏎ types it at the pane's prompt; nothing runs until you press Return there."
+                : continuesThread
+                  ? "Reply to the agent…  @ attaches a file"
+                  : "Describe a task. @ attaches a file, ⌘⏎ sends."
             }
-            rows={3}
+            // Sized to what is in it, between a floor of six lines and a ceiling of
+            // twenty-four.
+            //
+            // Three was the whole of it, which is enough for a sentence and hopeless for
+            // the case this box exists to make easy: a plan handed off from the Plan
+            // surface arrives as a file path, the plan document and the reader's chosen
+            // step order — hundreds of lines — and landed in a slot showing three of
+            // them. Reported as "make the initial size of the input pane bigger in
+            // agents especially when handing it off from plans".
+            //
+            // Counted rather than measured with a `scrollHeight` dance, because that
+            // needs a layout pass per keystroke and this box already re-renders on every
+            // one. A wrapped line is undercounted by it, which errs toward a box that is
+            // slightly too short rather than one that eats the transcript above it.
+            rows={composerRows}
             style={{ width: "100%", resize: "vertical", fontFamily: "inherit" }}
             aria-label="Prompt"
+            data-testid="thread-composer"
           />
         </div>
 
@@ -612,16 +1280,148 @@ export function ThreadPanel() {
           </div>
         )}
 
+        {/* The refusal is shown next to the control it applies to, before the control is
+            reached. A disabled button on its own is a silent no, and so is a Send button
+            that quietly does something other than send. Agent route only: the sentence
+            says what sending does, and routed at the terminal, sending fills a pane and
+            neither holds nor waits — a note about the agent's turn would be describing
+            a button that is not on screen. */}
+        {route === "agent" && composerNote && (
+          <div
+            className="meta tone-amber"
+            data-testid="thread-turn-limit"
+            style={{ marginTop: "var(--sp-2)" }}
+          >
+            {composerNote}
+          </div>
+        )}
+
+        {held.length > 0 && thread && (
+          <div style={{ marginTop: "var(--sp-2)" }} data-testid="thread-queue">
+            {/* Not "queued by the agent". The runtime has never been told these exist,
+                which is exactly why each one can still be cancelled. */}
+            <div className="meta">
+              {held.length === 1
+                ? "Held by Tervin. Sent when this turn ends."
+                : `Held by Tervin. Sent in order, one per turn, starting when this turn ends. ${held.length} waiting.`}
+            </div>
+            {held.map((entry) => (
+              <div
+                key={entry.id}
+                className="row"
+                style={{ gap: "var(--sp-1)", marginTop: "var(--sp-1)" }}
+              >
+                <span
+                  // Body size, not `meta`: this is the user's own words, and it is what
+                  // they read to decide whether to cancel. The label above it is the
+                  // annotation and wears the smaller rung.
+                  className="truncate grow"
+                  data-testid="thread-queued-prompt"
+                  // The runtime's own words for why this is waiting, on the thing that
+                  // is waiting. The sentence above says who is holding it; this says why.
+                  title={turnLimit ?? undefined}
+                >
+                  {entry.text}
+                </span>
+                {entry.attachments.length > 0 && (
+                  <span className="chip chip-teal" data-testid="thread-queued-attachments">
+                    {entry.attachments.length === 1
+                      ? "1 attachment"
+                      : `${entry.attachments.length} attachments`}
+                  </span>
+                )}
+                <button
+                  className="btn btn-xs"
+                  data-testid="thread-queued-cancel"
+                  onClick={() => s.cancelQueuedPrompt(thread.id, entry.id)}
+                  title="Drop this prompt. Nothing was sent, so nothing is interrupted."
+                >
+                  Cancel
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Where this Send writes, said before it is pressed rather than after it has
+            written. Agent route only: a fill goes to the focused pane, whose directory
+            the status rail already names and whose prompt is where a fill is read, and
+            a sentence about a Thread's directory beside a button that starts no Thread
+            would be the fake parity DESIGN.md rejects.
+
+            Its own line above the row rather than a fourth item inside it: the row
+            centres and truncates, and a path with its end elided is the half that says
+            which of two checkouts this is. No `.truncate` here for the same reason —
+            it wraps instead, and `selectable` because a user checking a directory
+            copies it. */}
+        {route === "agent" && (
+          <div
+            className="meta selectable"
+            data-testid="thread-destination"
+            style={{ marginTop: "var(--sp-2)", wordBreak: "break-word" }}
+          >
+            {destination}
+          </div>
+        )}
+
         <div className="row" style={{ marginTop: "var(--sp-2)" }}>
-          <span className="meta truncate grow">
-            {profile ? `${profile.name} · ${profile.runtime_id}` : "No agent profile configured"}
-            {/* An alias is not what runs. `opus` resolves to whichever model is
-                current, and which one that is decides what the Thread costs, so
-                once the session says what it actually got, that is shown too. */}
-            {modelLine && ` · ${modelLine}`}
-          </span>
-          <button className="btn btn-primary" onClick={() => void send()} disabled={busy || !prompt.trim()}>
-            {busy ? "Working…" : thread?.info?.running ? "Send" : "Start Thread"}
+          {route === "terminal" ? (
+            // The picker rule's own sentence, where every picker prints it. It stands
+            // in for the profile line because the profile is not what a fill uses:
+            // naming an agent beside a button that sends to none would be the fake
+            // parity DESIGN.md rejects.
+            <span className="meta truncate grow" data-testid="thread-route-note">
+              Types this at the focused pane&rsquo;s prompt. Nothing runs until you
+              press Return there.
+            </span>
+          ) : (
+            <span className="meta truncate grow" data-testid="thread-profile-line">
+              {profile ? `${profile.name} · ${profile.runtime_id}` : "No agent profile configured"}
+              {/* An alias is not what runs. `opus` resolves to whichever model is
+                  current, and which one that is decides what the Thread costs, so
+                  once the session says what it actually got, that is shown too. */}
+              {modelLine && ` · ${modelLine}`}
+            </span>
+          )}
+          <button
+            className="btn btn-primary"
+            data-testid="thread-send"
+            onClick={() => void send()}
+            // Live while a turn runs on a runtime that refuses a second one, because
+            // there is now something for it to do. It stays disabled for the runtimes
+            // that report a turn in flight without saying they would refuse the prompt:
+            // holding a prompt a runtime would have taken is the same silent decision
+            // in the other direction. A fill asks no runtime's permission, so on the
+            // terminal route only an empty box disables it.
+            disabled={
+              route === "terminal"
+                ? !prompt.trim()
+                : busy || (turnActive && !holdsPrompt) || !prompt.trim()
+            }
+          >
+            {route === "terminal"
+              ? // Named for what the click does — the one thing this button must
+                // never read here is "Send", which is a claim about a wire this
+                // route deliberately stays off.
+                //
+                // It read "Fill the pane" until spec 39.3, and that was an internal
+                // invariant — *a picker fills the pane and does not run* — worn as a
+                // label. The rule is right and stays; the wording assumed the reader
+                // knew it, and the report was "I did not know what the hell it meant".
+                // "Type" is the verb for the thing that happens and, usefully, the one
+                // verb that cannot be mistaken for running.
+                "Type into the pane"
+              : busy
+                ? "Working…"
+                : holdsPrompt
+                  ? // Named for what the click does, not for what it usually does. The
+                    // amber line above says when it leaves and the entry below says it
+                    // is waiting; a button still reading "Send" would be the third
+                    // account and the only wrong one.
+                    "Hold"
+                  : continuesThread
+                    ? "Send"
+                    : "Start Thread"}
           </button>
         </div>
       </div>
@@ -814,7 +1614,15 @@ function NextThreadCwd({ path, pinned }: { path: string; pinned: boolean }) {
               : "Following the focused pane. Click to type a different directory."
           }`}
         >
-          {pinned ? "📌 " : ""}
+          {/* A word, not a glyph. This was a pin emoji, which `docs/DESIGN.md`
+              rejects outright and which said nothing to anyone reading the button
+              by name. `unpin` beside it is the action; this is the state, and the
+              two are different claims — the reason the docblock above insists the
+              state is visible either way is that an agent working in the wrong
+              repository is the failure. Written as text rather than as a span so
+              the path stays one anonymous flex item and `.truncate` keeps
+              ellipsising it. */}
+          {pinned ? "pinned · " : ""}
           {abbreviatePath(path)}
         </button>
         {pinned && (
@@ -831,7 +1639,7 @@ function NextThreadCwd({ path, pinned }: { path: string; pinned: boolean }) {
   }
 
   return (
-    <span className="col" style={{ gap: 2, minWidth: 0, position: "relative" }}>
+    <span className="col" style={{ gap: "var(--sp-0)", minWidth: 0, position: "relative" }}>
       <input
         ref={inputRef}
         className="mono"
@@ -857,10 +1665,15 @@ function NextThreadCwd({ path, pinned }: { path: string; pinned: boolean }) {
           }
         }}
         onBlur={() => commit(draft)}
+        // A floor and not a width, which is what makes it safe to write as a number
+        // against text drawn in the terminal's own face: the field is `width: 100%` and
+        // grows with the header, so 220 only stops it collapsing to nothing in a narrow
+        // split. `design/columns.test.ts` measures the fixed columns in these surfaces
+        // and this is deliberately not one of them — a floor cannot clip.
         style={{ width: "100%", minWidth: 220 }}
       />
       {matches.length > 0 && (
-        <span className="col" style={{ gap: 0 }}>
+        <span className="col">
           {matches.slice(0, 4).map((m) => (
             <button
               key={m.path}
@@ -903,6 +1716,55 @@ export function abbreviatePath(path: string): string {
 }
 
 /**
+ * The sentence above Send: which directory the prompt about to be sent is aimed at.
+ *
+ * Deliberately not `abbreviatePath` above, and that is the whole point of the function
+ * existing rather than the header being trusted. The abbreviation is right for a header
+ * column and wrong for a check: `~` hides which machine account this is, and eliding to
+ * the last segments draws `~/Projects/tervin` and `~/Projects/tervin-testbed` as two
+ * lines that differ by six characters in the middle of a path nobody is reading closely.
+ * A directory offered as evidence is offered in full or not at all.
+ *
+ * Four sentences because there are four different things to say, and the two absences
+ * are said rather than skipped. A runtime that has reported no directory is not the same
+ * as a project root Tervin has not read yet, and a guard that goes blank in exactly the
+ * states where something is unknown is not a guard.
+ *
+ * What it does not claim is whether the edits will be isolated. Unshared, `place_thread`
+ * cuts a worktree from the repository around this directory — unless it is not a
+ * repository, or has no commits, or git refuses — and which of those happened is known
+ * only after the Thread starts, where `placementNote` reports it from what git actually
+ * did. Saying "in its own worktree" here would be upgrading a capability on the strength
+ * of a checkbox.
+ */
+function sendDestination(
+  continuesThread: boolean,
+  reportedCwd: string | null,
+  nextCwd: string | null,
+  shareWorktree: boolean,
+): string {
+  if (continuesThread) {
+    return reportedCwd
+      ? `This prompt goes to the Thread working in ${reportedCwd}.`
+      : "This prompt goes to the running Thread, which has not reported which " +
+          "directory it is working in.";
+  }
+  // `thread_start` with no directory is not a Thread with no directory: the host falls
+  // back to its own project root, so the honest line names that fallback rather than
+  // going quiet in the one moment before a Thread is started from nothing.
+  if (!nextCwd) {
+    return (
+      "The next Thread is pointed at the project root. Tervin has not read which " +
+      "directory that is yet."
+    );
+  }
+  return shareWorktree
+    ? `The next Thread is pointed at ${nextCwd} and edits that directory itself.`
+    : `The next Thread is pointed at ${nextCwd}. Whether it edits that directory or ` +
+        "a worktree cut from it is said when it starts.";
+}
+
+/**
  * The subagent currently working, and what it has spent.
  *
  * This line exists because its absence was read as a crash. A `Task` hands the
@@ -942,6 +1804,55 @@ function SubagentLine({ progress }: { progress: Record<string, unknown> }) {
   );
 }
 
+/**
+ * How much reasoning the runtime says it has produced, live.
+ *
+ * A count and never a bar, which is the `TaskProgress` rule applied one layer up: the
+ * runtime restates a running total it is not working towards, so there is no
+ * denominator anywhere in the payload and any proportion drawn from it would be
+ * invented. `~` because the runtime calls the number an estimate — it is counting
+ * tokens it never sent, with no tokeniser at this end to check it against.
+ *
+ * The whole reason this line exists is that its runtime sends no reasoning text at
+ * all. Without it a turn that is thinking hard is a Thread that has gone quiet.
+ */
+function ReasoningLine({ progress }: { progress: Record<string, unknown> }) {
+  const tokens = Number(progress.estimated_tokens ?? 0);
+
+  return (
+    <div
+      className="meta row"
+      style={{ gap: "var(--sp-2)", alignItems: "center" }}
+      data-testid="thread-reasoning-meter"
+    >
+      <span className="dot dot-teal" />
+      <span>
+        Reasoning · <span className="tabular">~{tokens.toLocaleString()} tokens</span>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Whether a mode turns every permission check off at once.
+ *
+ * The product declines to offer one — `README.md` states the refusal, and
+ * `COMPETITIVE-SPEC.md` §5 lists it under what Tervin will not build — so this is
+ * the last of three places the same rule is applied: `SessionMode::is_bypass` in
+ * `crates/agent-runtime/src/runtime.rs` is what takes it out of the set an ACP agent
+ * reports, `parseDisclosure` in `lib/disclosure.ts` says so when the word turns up as
+ * a stored disclosure level, and this keeps the control off the screen if metadata
+ * ever reaches the window carrying one anyway. All three test a case-insensitive
+ * `bypass` prefix, so the two sides of the IPC boundary agree on what the word means.
+ *
+ * Both halves are checked because an agent chooses both: a mode named "Bypass
+ * permissions" makes the offer whatever its id is.
+ */
+function isBypassMode(mode: api.SessionMode): boolean {
+  const bypass = (text: string) => text.trim().toLowerCase().startsWith("bypass");
+  return bypass(mode.id) || bypass(mode.name);
+}
+
 /** Capabilities as a compact strip, with reasons on hover for what is absent. */
 /**
  * The mode control for a running Thread.
@@ -954,10 +1865,15 @@ function SubagentLine({ progress }: { progress: Record<string, unknown> }) {
 function ModePicker({ thread }: { thread: ThreadView }) {
   const s = useWorkspace();
   const [busy, setBusy] = useState(false);
-  const modes = thread.info?.metadata?.modes ?? [];
+  const reported = thread.info?.metadata?.modes ?? [];
+  // Removed here as well as at the wire, and named rather than quietly dropped: a
+  // control that is one option short with no explanation cannot be told apart from a
+  // runtime that never offered it.
+  const modes = reported.filter((m) => !isBypassMode(m));
+  const refused = reported.filter(isBypassMode);
   const current = thread.info?.metadata?.permission_mode ?? thread.permissions?.mode ?? "";
 
-  if (modes.length === 0) return null;
+  if (modes.length === 0 && refused.length === 0) return null;
 
   async function choose(id: string) {
     if (!id || id === current) return;
@@ -973,28 +1889,68 @@ function ModePicker({ thread }: { thread: ThreadView }) {
   }
 
   const active = modes.find((m) => m.id === current);
+  // Not "the Thread has ended". Codex holds no process between turns and is perfectly
+  // resumable, so `running` is false there in the ordinary resting state — and the mode
+  // still cannot be set, because there is nothing to set it on.
+  const noProcess = !thread.info?.running;
 
   return (
-    <select
-      value={modes.some((m) => m.id === current) ? current : ""}
-      disabled={busy || !thread.info?.running}
-      onChange={(e) => void choose(e.target.value)}
-      aria-label="Mode"
-      // The description says who decides, which is the only thing a mode name
-      // needs to convey.
-      title={active?.description ?? "How this agent handles permissions"}
-    >
-      {/* Shown only when the runtime reported a mode Tervin does not have an entry
-          for, so the control never silently misrepresents the current state. */}
-      {!modes.some((m) => m.id === current) && (
-        <option value="">{current || "Mode"}</option>
+    <>
+      {/* An agent whose every mode was refused leaves nothing to choose between, and
+          an empty picker is a dead control. The sentence below still runs, so the
+          absence is stated rather than presented as a runtime with no modes. */}
+      {modes.length > 0 && (
+        <select
+          value={modes.some((m) => m.id === current) ? current : ""}
+          disabled={busy || noProcess}
+          onChange={(e) => void choose(e.target.value)}
+          aria-label="Mode"
+          // The description says who decides, which is the only thing a mode name needs
+          // to convey — except when the control cannot act, and then the reason it cannot
+          // is the only thing worth saying. Two ways to be dead, and they need different
+          // things from a reader: wait, or start a Thread.
+          title={
+            busy
+              ? "Waiting for the agent to accept the new mode."
+              : noProcess
+                ? "There is no running process to set a mode on. The picker beside this one sets the mode the next Thread starts in."
+                : (active?.description ?? "How this agent handles permissions")
+          }
+        >
+          {/* Shown only when the runtime reported a mode Tervin does not have an entry
+              for, so the control never silently misrepresents the current state. This
+              includes a refused one: an agent already sitting in a bypass mode is a
+              fact about the session, and hiding it would be the dishonest direction. */}
+          {!modes.some((m) => m.id === current) && (
+            <option value="">{current || "Mode"}</option>
+          )}
+          {modes.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
       )}
-      {modes.map((m) => (
-        <option key={m.id} value={m.id}>
-          {m.name}
-        </option>
-      ))}
-    </select>
+      {/* Beside the control rather than only in its `title`. A browser is not obliged
+          to open a tooltip over a disabled element — see `docs/INDICATION.md` section 5
+          — so a sentence that only lives there is a sentence the one reader who needs
+          it may never see. Short, because it sits in a wrapping row of pickers; the
+          `title` carries the rest. */}
+      {noProcess && modes.length > 0 && (
+        <span className="meta" data-testid="thread-mode-inert">
+          no running process to set it on
+        </span>
+      )}
+      {refused.length > 0 && (
+        <span
+          className="meta"
+          data-testid="thread-mode-refused"
+          title="Tervin does not offer a mode that turns every permission check off at once, because a product that tells you your actions are reviewable cannot also hand you one click that stops reviewing them."
+        >
+          {refused.map((m) => m.id).join(", ")} not offered
+        </span>
+      )}
+    </>
   );
 }
 
@@ -1006,6 +1962,93 @@ function ModePicker({ thread }: { thread: ThreadView }) {
  * is loaded into the composer rather than sent, because the user picks who receives it
  * — and should see what is being shared before it goes anywhere.
  */
+/**
+ * End a Thread, and say what happened to the checkout it was working in.
+ *
+ * Confirmed rather than immediate, because it shuts down a running agent — and the
+ * confirmation states the outcome in advance, since "uncommitted work is kept" is
+ * exactly what someone needs to know *before* the click rather than after.
+ *
+ * The outcome is read out because it is a decision, not a formality. A clean worktree
+ * and its branch are gone; a dirty one survives whole, and then the path is the only way
+ * back to the work in it. Tervin never passes `--force`, so a kept worktree is git
+ * refusing to destroy an agent's uncommitted changes, and the sentence says so.
+ */
+function EndThreadButton({ threadId }: { threadId: string }) {
+  const s = useWorkspace();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  if (!confirming) {
+    return (
+      <button
+        className="btn"
+        data-testid="thread-end"
+        title="Shut this session down and decide what happens to its worktree"
+        onClick={() => setConfirming(true)}
+      >
+        End Thread
+      </button>
+    );
+  }
+
+  return (
+    <>
+      <span className="meta tone-amber">
+        End it? Uncommitted work in its worktree is kept.
+      </span>
+      <button
+        className="btn btn-danger"
+        data-testid="thread-end-confirm"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void api
+            .threadStop(threadId)
+            .then((outcome) => {
+              s.pushNotice(describeOutcome(outcome));
+              // The registry no longer holds this session, so `thread_info` now answers
+              // null — which is what clears the composer's reading of a session that has
+              // ended rather than leaving it asserting a turn on a dead Thread.
+              void s.refreshThreadInfo(threadId);
+            })
+            .catch((e) => s.pushNotice(describeError(e)))
+            .finally(() => {
+              setBusy(false);
+              setConfirming(false);
+            });
+        }}
+      >
+        {busy ? "Ending…" : "End Thread"}
+      </button>
+      <button className="btn btn-ghost" onClick={() => setConfirming(false)}>
+        Cancel
+      </button>
+    </>
+  );
+}
+
+/** What became of the worktree, in one sentence a reader can act on. */
+function describeOutcome(outcome: api.WorktreeOutcome): string {
+  switch (outcome.kind) {
+    case "none":
+      return "Thread ended. It had no worktree of its own, so nothing was removed.";
+    case "removed":
+      return `Thread ended. Its worktree was clean, so ${outcome.path} and the branch ${outcome.branch} are gone.`;
+    case "branch_kept":
+      // The commits are the point: `git branch -d` refuses a branch whose work is on no
+      // other branch, and naming the branch is what makes that work reachable again.
+      return `Thread ended. ${outcome.path} was removed; the branch ${outcome.branch} was kept because git would not delete it (${outcome.reason}).`;
+    case "kept":
+      return (
+        `Thread ended. Its worktree ${outcome.path} was kept whole` +
+        (outcome.uncommitted === null
+          ? ` on branch ${outcome.branch}: ${outcome.reason}`
+          : ` on branch ${outcome.branch} with ${outcome.uncommitted} uncommitted file(s): ${outcome.reason}`)
+      );
+  }
+}
+
 function HandoffButton({ threadId }: { threadId: string }) {
   const s = useWorkspace();
   const [busy, setBusy] = useState(false);
@@ -1020,9 +2063,23 @@ function HandoffButton({ threadId }: { threadId: string }) {
         void api
           .threadHandoff(threadId)
           .then((handoff) => {
-            s.setHandoff(handoff.prompt);
+            // Deselects this Thread as it delivers, which is what `prepareHandoff` is
+            // for: a briefing is written for another agent, and while this Thread is
+            // selected the composer continues *this* one.
+            s.prepareHandoff(handoff.prompt);
+            // Where it went and what sending it will do, not only that it exists. The
+            // briefing lands in the composer at the foot of this panel; a notice
+            // stopping at "ready" sends the reader off to look for it, which is the one
+            // action that used to destroy it.
             s.pushNotice(
-              `Handoff ready (${handoff.summary}). Pick an agent and send — nothing has been shared yet.`,
+              // Says what a handoff *is* before it says what is in it. Nothing was
+              // summarised — the record was copied — and a line leading with counts
+              // reads as though something had been distilled, which is what it was
+              // reported as. The last sentence is the load-bearing one and stays last.
+              `A briefing for the next agent is in the composer below — it ${handoff.summary}, ` +
+                `copied from this Thread's own record rather than summarised. The composer ` +
+                `now starts a new Thread rather than continuing this one: read it, edit it if ` +
+                `you like, pick an agent, then send. Nothing has been shared yet.`,
             );
           })
           .catch((e) => s.pushNotice(describeError(e)))
@@ -1070,7 +2127,7 @@ function HookRuns({ runs }: { runs: api.HookRun[] }) {
   const fine = theirs.length - failed.length - blocked.length;
 
   return (
-    <div className="meta col" style={{ gap: 2, marginTop: "var(--sp-1)" }}>
+    <div className="meta col" style={{ gap: "var(--sp-0)", marginTop: "var(--sp-1)" }}>
       {/* Grouped, not listed. One broken hook fires per tool call, so an hour of
           work produced 59 byte-identical lines and a panel nobody could read. The
           same reasoning the working hooks already got: the count is the
@@ -1099,6 +2156,111 @@ function HookRuns({ runs }: { runs: api.HookRun[] }) {
           {fine > 0 && `${fine} of your hooks ran`}
           {fine > 0 && blocked.length > 0 && " · "}
           {blocked.length > 0 && `${blocked.length} blocked an action`}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * How many named diagnostic rows the strip will draw.
+ *
+ * Four. The hook rows above are unbounded and get away with it because they group by
+ * name and exit code, and a machine has a handful of hooks; a runtime's stderr is
+ * arbitrary text and groups down to nothing. This strip sits directly above the
+ * composer, so an agent whose runtime warns once per tool call would otherwise push the
+ * prompt box off the bottom of the panel. What is not drawn is counted rather than
+ * dropped — an audit that ends in a silent truncation is the failure it was written to
+ * find.
+ */
+const MAX_DIAGNOSTIC_ROWS = 4;
+
+/** Collapse repeats of the same diagnostic, keeping first-seen order. */
+function groupDiagnostics(
+  diagnostics: api.ThreadInfo["diagnostics"],
+): { entry: api.ThreadInfo["diagnostics"][number]; count: number }[] {
+  const out: { entry: api.ThreadInfo["diagnostics"][number]; count: number }[] = [];
+  for (const entry of diagnostics) {
+    const existing = out.find(
+      (g) => g.entry.severity === entry.severity && g.entry.message === entry.message,
+    );
+    if (existing) existing.count += 1;
+    else out.push({ entry, count: 1 });
+  }
+  return out;
+}
+
+/**
+ * The runtime's own account of what is wrong with it.
+ *
+ * Not the user's code and not the agent's answer. This is what the adapter recorded
+ * about the process it is talking to: its stderr, a protocol line too large to keep,
+ * the notes from installing Tervin's gate into a Claude session, and Codex's count of
+ * lines this build could not recognise. Every adapter fills it and, until this sweep,
+ * nothing rendered it — so a runtime failing loudly on stderr produced a Thread that
+ * looked idle.
+ *
+ * Errors and warnings are named. `info` is not: every adapter puts a runtime's
+ * ordinary chatter there — Codex forwards its whole stderr, which is a tracing log —
+ * so drawing each would bury the two severities that mean something under a log. They
+ * become one counted line with the newest as its tooltip, which says the output exists
+ * without claiming any of it is a problem.
+ */
+function RuntimeDiagnostics({
+  diagnostics,
+}: {
+  diagnostics: api.ThreadInfo["diagnostics"];
+}) {
+  if (diagnostics.length === 0) return null;
+
+  const loud = groupDiagnostics(
+    diagnostics.filter((d) => d.severity === "error" || d.severity === "warning"),
+  );
+  const quiet = diagnostics.filter((d) => d.severity !== "error" && d.severity !== "warning");
+  const shown = loud.slice(0, MAX_DIAGNOSTIC_ROWS);
+  const undrawn = loud.length - shown.length;
+
+  return (
+    <div className="meta col" style={{ gap: "var(--sp-0)", marginTop: "var(--sp-1)" }} data-testid="thread-diagnostics">
+      {shown.map(({ entry, count }) => (
+        <div
+          key={`${entry.severity}-${entry.message}`}
+          className="row"
+          style={{ gap: "var(--sp-2)" }}
+          data-testid="thread-diagnostic"
+        >
+          <span className={entry.severity === "error" ? "dot dot-red" : "dot dot-amber"} />
+          <span
+            className={`truncate grow ${entry.severity === "error" ? "tone-red" : "tone-amber"}`}
+            // The whole line and when it arrived. A runtime's stderr is routinely
+            // longer than this column, and the part that names the file is usually
+            // the part the truncation takes.
+            title={`${new Date(entry.at).toLocaleTimeString()} · ${entry.message}`}
+          >
+            {entry.message}
+          </span>
+          {count > 1 && (
+            <span className="chip tabular" style={{ flex: "none" }} title={`${count} times`}>
+              ×{count}
+            </span>
+          )}
+        </div>
+      ))}
+      {undrawn > 0 && (
+        <div className="tone-amber" data-testid="thread-diagnostics-undrawn">
+          {undrawn} more {undrawn === 1 ? "problem" : "problems"} reported by this runtime.
+        </div>
+      )}
+      {quiet.length > 0 && (
+        <div
+          className="tone-muted"
+          data-testid="thread-diagnostics-quiet"
+          // The newest, because that is the one a reader has come here about.
+          title={quiet[quiet.length - 1]!.message}
+        >
+          {quiet.length === 1
+            ? "1 other line from this runtime"
+            : `${quiet.length} other lines from this runtime`}
         </div>
       )}
     </div>
@@ -1150,6 +2312,33 @@ function sameEvent(a: api.TervinEvent, b: api.TervinEvent): boolean {
   return a.payload.type === b.payload.type && a.summary === b.summary;
 }
 
+/**
+ * The timeline row's two fixed columns, the gap between them, and the indent a detail
+ * line takes to sit under the summary. All in pixels.
+ *
+ * Neither column clips: the spans have no `overflow`, so a string wider than its
+ * column paints across the one beside it rather than ending in an ellipsis. Both
+ * numbers are therefore measurements of the interface face rather than round numbers,
+ * and `design/columns.test.ts` takes them off the shipped `woff2` — the clock against
+ * six of the widest digit, and the kind against every name in the event vocabulary.
+ *
+ * `KIND_COLUMN` was 108 and had been since the app rendered in `system-ui`. Under the
+ * IBM Plex Sans that is now actually bundled, `permission.requested` measures 112.96px
+ * at 11.5px, so the most common event in a gated Thread was painting five pixels of
+ * itself across its own summary. 116 is that measurement with the three pixels of
+ * clearance a following column wants; the clock is 48.12px inside its 52.
+ *
+ * `ROW_GAP` is `--sp-2` copied into TypeScript because the indent is arithmetic and
+ * the gap is CSS; the copy is checked against `base.css` rather than trusted. And
+ * `DETAIL_INDENT` is that arithmetic instead of the 172 it used to be written as: a
+ * literal sum cannot follow a column that moves, and the detail line landing in the
+ * middle of a word is not the kind of thing anybody notices in a diff.
+ */
+const TIME_COLUMN = 52;
+const KIND_COLUMN = 116;
+const ROW_GAP = 6;
+const DETAIL_INDENT = TIME_COLUMN + KIND_COLUMN + ROW_GAP * 2;
+
 function TimelineRow({
   event,
   repeated = 1,
@@ -1161,30 +2350,75 @@ function TimelineRow({
   const kind = event.payload.type;
   const risk = (event.payload as { risk?: api.RiskAssessment }).risk;
 
-  // A failure reason is the one payload that must be readable without being asked
-  // for: it is where the runtime says what to do next, and a summary line cannot
-  // hold it. Anything else stays collapsed.
+  // Two payloads are readable without being asked for. Everything else stays collapsed.
+  //
+  // A failure reason, because it is where the runtime says what to do next and a
+  // summary line cannot hold it. And what was attached to a prompt, because the summary
+  // counts the attachments — "Attached 1 item(s)" — without naming any of them, and a
+  // count is not an answer to "what did this send". Spec 07.4 requires the Thread to
+  // show what was attached, and it is a Thread a *trigger* started that makes this
+  // load-bearing: nobody typed that prompt, so this row is the only place the person
+  // whose machine it left can read what went with it.
   const failure =
     kind === "thread.failed"
       ? ((event.payload as { reason?: string }).reason ?? "")
       : "";
-  const detail = failure.includes("\n") ? failure.slice(failure.indexOf("\n")).trim() : "";
+  const detail =
+    kind === "context.attached"
+      ? // `Attachment::describe` for each, joined by the normaliser: `block: cargo test`,
+        // `file: src/main.rs`. Never the content, which is what the attachment is.
+        ((event.payload as { description?: string }).description ?? "")
+      : failure.includes("\n")
+        ? failure.slice(failure.indexOf("\n")).trim()
+        : "";
+
+  // What makes this row louder than the ones around it, if anything. Read from the
+  // payload and never from the sentence — `../lib/severity` says why, and says what
+  // that costs.
+  const severity = severityOf(event);
 
   return (
     <div
-      style={{
-        padding: "var(--sp-1) var(--sp-2)",
-        borderLeft: `2px solid ${borderForKind(kind)}`,
-        marginBottom: 2,
-      }}
+      data-testid="thread-event"
+      className="event-row"
+      // The event's own name, so a scenario can assert that a particular kind of
+      // row exists rather than that some row happens to contain a string.
+      data-event-kind={kind}
+      // Three rows in a Thread are worth a colour and the rest are not. Written as an
+      // attribute as well as a border because colour cannot be the only carrier: a
+      // reader without it, and a test that would otherwise have to sample a pixel, both
+      // need the word. Absent on an ordinary row rather than set to "none", so
+      // "distinguishable from an informational row" is a query and not a comparison.
+      data-severity={severity ?? undefined}
+      // The one thing the rule cannot carry: the marker's colour changes per row.
+      // Severity wins where there is one — a refusal drawn in the accent its `command`
+      // prefix would otherwise earn is the finding this answers — and the kind's own
+      // structural colour is what every other row keeps. Its width, its padding and the
+      // gap to the next row are `.event-row`'s, and the inspector's activity card reads
+      // the same rule.
+      style={{ borderLeftColor: severity ? SEVERITY_TONE[severity] : borderForKind(kind) }}
     >
       <div className="row" style={{ gap: "var(--sp-2)", alignItems: "flex-start" }}>
-        <span className="meta tabular" style={{ flex: "none", width: 52 }}>
+        <span className="meta tabular" style={{ flex: "none", width: TIME_COLUMN }}>
           {new Date(event.ts).toLocaleTimeString([], { hour12: false })}
         </span>
-        <span className="meta" style={{ flex: "none", width: 108 }} title={kind}>
+        <span className="meta" style={{ flex: "none", width: KIND_COLUMN }} title={kind}>
           {kind}
         </span>
+        {severity && (
+          // The word, beside the kind. A refusal that reads "Refused" is legible on a
+          // monochrome screen, to a reader who cannot separate red from grey, and in a
+          // screenshot — none of which a border colour manages on its own.
+          <span
+            className="meta"
+            data-testid="thread-event-severity"
+            // 600 and not 500: the interface bundles 400, 600 and 700, and a weight that is
+            // not bundled is synthesised by the engine without saying so.
+            style={{ flex: "none", color: SEVERITY_TONE[severity], fontWeight: 600 }}
+          >
+            {severityLabel(severity)}
+          </span>
+        )}
         <span
           className="grow selectable"
           style={{ fontSize: "var(--text-meta)", wordBreak: "break-word" }}
@@ -1216,7 +2450,7 @@ function TimelineRow({
         <div
           className="meta selectable"
           style={{
-            paddingLeft: 172,
+            paddingLeft: DETAIL_INDENT,
             marginTop: "var(--sp-1)",
             whiteSpace: "pre-wrap",
             textWrap: "pretty",
@@ -1227,7 +2461,7 @@ function TimelineRow({
       )}
 
       {open && risk && (
-        <div className="meta selectable" style={{ paddingLeft: 172, marginTop: "var(--sp-1)" }}>
+        <div className="meta selectable" style={{ paddingLeft: DETAIL_INDENT, marginTop: "var(--sp-1)" }}>
           {risk.reasons.map((r) => (
             <div key={r}>· {r}</div>
           ))}
@@ -1255,15 +2489,6 @@ function describeAttachment(attachment: Record<string, unknown>): string {
   }
   if (kind === "block") return `block · ${String(attachment.command ?? "")}`;
   return kind;
-}
-
-function borderForKind(kind: string): string {
-  if (kind.startsWith("permission")) return "var(--tervin-amber)";
-  if (kind === "thread.failed" || kind.includes("denied")) return "var(--tervin-red)";
-  if (kind === "thread.completed" || kind === "test.completed") return "var(--tervin-green)";
-  if (kind.startsWith("command") || kind.startsWith("patch") || kind.startsWith("plan"))
-    return "var(--tervin-accent)";
-  return "var(--tervin-line)";
 }
 
 /**

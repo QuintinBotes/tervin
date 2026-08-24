@@ -33,6 +33,20 @@ pub fn shell_dir() -> PathBuf {
     config_dir().join("shell")
 }
 
+/// Where a Thread's own git worktree is checked out.
+///
+/// Outside the project, deliberately. A worktree created *inside* the checkout is an
+/// untracked directory in the user's own `git status`, is walked by the file index
+/// and by every `grep -r` they run, and is the sort of thing a clean-up aimed at
+/// build output takes with it. Under `data_dir` it is Tervin's to create and remove,
+/// and a project looks the same whether or not a Thread is running in it.
+///
+/// Not under [`runtime_dir`], which is cleared between runs: a worktree holding
+/// uncommitted work outlives the Tervin that made it, on purpose.
+pub fn worktrees_dir() -> PathBuf {
+    data_dir().join("worktrees")
+}
+
 /// Sockets and generated per-session files, valid only while Tervin runs.
 ///
 /// Separate from `data_dir` because nothing here should survive a restart, and
@@ -43,12 +57,108 @@ pub fn runtime_dir() -> PathBuf {
     data_dir().join("run")
 }
 
+/// The most bytes a Unix socket path may occupy.
+///
+/// `bind` copies the path into `sockaddr_un::sun_path`, which is `char[104]` on macOS
+/// (`<sys/un.h>`, line 79) and `char[108]` on Linux, and the path is NUL-terminated
+/// inside it. 103 is therefore the smaller platform's real ceiling. Probed rather than
+/// inferred: on this machine a bind at 103 bytes succeeds and one at 104 fails with
+/// `AF_UNIX path too long`.
+const MAX_SOCKET_PATH: usize = 103;
+
+/// Bytes reserved for a socket's own file name, separator included.
+///
+/// The hook socket is the long one — `h-<12 chars of thread id>.sock`, 19 bytes, in
+/// `agent-runtime/src/claude/hooks.rs` — plus 1 for the `/`. The budget is the longest
+/// name rather than the one being created, so a single directory serves every socket
+/// this workspace issues; sizing it to a short name like the daemon's would just move
+/// the failure to whichever socket was created second.
+const SOCKET_NAME_BUDGET: usize = 20;
+
+/// A directory that sockets can actually be bound in.
+///
+/// [`runtime_dir`] is the right home for them and is usually where this lands. But a
+/// Unix socket path is capped near 104 bytes, far below `PATH_MAX`, and
+/// `~/Library/Application Support/tervin/run` costs 39 bytes before the home directory
+/// is counted. Under a real home that fits; under the throwaway home the E2E harness
+/// and several cargo tests set — an `mkdtemp` path is already ~60 bytes — it does not,
+/// and `bind` fails at runtime with `AF_UNIX path too long`.
+///
+/// So: `runtime_dir()` when the longest socket name still fits, and a short private
+/// directory under the temp directory when it does not. Sockets are per-run state that
+/// nothing should outlive, which is what makes the temp directory an acceptable second
+/// choice — but only a second choice, because on Linux it is shared between accounts.
+pub fn socket_dir() -> PathBuf {
+    socket_dir_for(&data_dir())
+}
+
+/// [`socket_dir`] as a function of the data directory, so the length rule can be tested
+/// without mutating a process-wide `HOME`.
+pub fn socket_dir_for(data_dir: &Path) -> PathBuf {
+    let run = data_dir.join("run");
+    if run.as_os_str().len() + SOCKET_NAME_BUDGET <= MAX_SOCKET_PATH {
+        return run;
+    }
+    // Named from the data directory, not from the process: two profiles must not share
+    // one socket directory, and the same profile must find its own again on the next
+    // launch. If even this path is too long — a very long `TMPDIR` — there is nothing
+    // better to return, and the caller's `bind` reports it rather than this function
+    // guessing.
+    std::env::temp_dir().join(format!(
+        "tervin-{}",
+        short_hash(data_dir.as_os_str().as_encoded_bytes())
+    ))
+}
+
+/// Create the socket directory for a data directory and hand back the path.
+///
+/// The 0700 mode is the authentication for everything bound in here, so a directory
+/// that cannot be given that mode is an error rather than a warning.
+fn ensure_socket_dir_for(data_dir: &Path) -> std::io::Result<PathBuf> {
+    let dir = socket_dir_for(data_dir);
+    create_private_dir(&dir)?;
+    #[cfg(unix)]
+    {
+        // The temp fallback can live in a directory other accounts can write to, where
+        // the name is guessable. `create_private_dir` already rejects a hijacked
+        // directory — only the owner may `chmod`, so `set_permissions` fails with
+        // EPERM on someone else's — but a symlink planted at the name is chmod'd at its
+        // target and would leave the socket somewhere the planter chose.
+        if std::fs::symlink_metadata(&dir)?.file_type().is_symlink() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!("{} is a symlink, not a directory", dir.display()),
+            ));
+        }
+    }
+    Ok(dir)
+}
+
+/// A stable, short discriminator for a path.
+///
+/// FNV-1a rather than `DefaultHasher`, whose output is explicitly not guaranteed stable
+/// across Rust releases: a daemon socket has to be found again by a process built later
+/// than the one that bound it. This names a directory, it does not defend one — the
+/// 0700 mode is what keeps other accounts out.
+fn short_hash(bytes: &[u8]) -> String {
+    // FNV-1a, 64-bit, with the published offset basis and prime.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
 /// Ensure the directories Tervin writes to exist.
 pub fn ensure_dirs() -> std::io::Result<()> {
     std::fs::create_dir_all(config_dir())?;
     std::fs::create_dir_all(data_dir())?;
     std::fs::create_dir_all(shell_dir())?;
     create_private_dir(&runtime_dir())?;
+    // Usually the same directory as `runtime_dir`, and a no-op second time. Different
+    // only under a home deep enough that a socket path would not fit.
+    ensure_socket_dir_for(&data_dir())?;
     Ok(())
 }
 
@@ -146,6 +256,100 @@ mod tests {
             "narrowing the mode must not cost the contents"
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// What `AppState::new` sees under a home the E2E harness made with `mkdtemp`:
+    /// `data_dir()` is the throwaway home plus `Library/Application Support/tervin`.
+    /// Returns the scratch root too, because that is what has to be removed after.
+    fn deep_data_dir() -> (PathBuf, PathBuf) {
+        let home = scratch();
+        let data = home.join("Library/Application Support/tervin");
+        (home, data)
+    }
+
+    /// The longest name any socket in this workspace takes, from
+    /// `agent-runtime/src/claude/hooks.rs`: 12 trailing characters of a thread id.
+    const LONGEST_SOCKET_NAME: &str = "h-0123456789ab.sock";
+
+    #[test]
+    fn a_socket_dir_stays_beside_the_data_dir_when_a_socket_path_fits() {
+        // The ordinary case. Sockets belong in `runtime_dir`, and the fallback exists
+        // only for homes that cannot hold one.
+        let data = PathBuf::from("/Users/q/Library/Application Support/tervin");
+        assert_eq!(
+            socket_dir_for(&data),
+            data.join("run"),
+            "a home this short has no reason to leave the data directory"
+        );
+    }
+
+    #[test]
+    fn a_socket_dir_leaves_a_data_dir_too_long_to_bind_under() {
+        let (home, data) = deep_data_dir();
+        assert!(
+            data.as_os_str().len() > 100,
+            "the fixture must be long enough to matter, was {}",
+            data.as_os_str().len()
+        );
+        let dir = socket_dir_for(&data);
+        assert!(
+            dir.starts_with(std::env::temp_dir()),
+            "a socket that cannot be bound in the data directory belongs elsewhere, got {}",
+            dir.display()
+        );
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn two_data_dirs_never_share_a_socket_directory() {
+        // Two profiles, or two tests running at once, must not bind over each other.
+        let (one_home, one) = deep_data_dir();
+        let (two_home, two) = deep_data_dir();
+        assert_ne!(
+            socket_dir_for(&one),
+            socket_dir_for(&two),
+            "the fallback must be per data directory"
+        );
+        std::fs::remove_dir_all(&one_home).ok();
+        std::fs::remove_dir_all(&two_home).ok();
+    }
+
+    #[test]
+    fn a_socket_under_a_deep_home_can_actually_be_bound() {
+        // The claim the length arithmetic exists to make. Nothing short of a real
+        // `bind` proves it: the kernel, not `PATH_MAX`, decides what fits.
+        let (home, data) = deep_data_dir();
+
+        // First, that the move is load-bearing rather than cautious: `runtime_dir`'s
+        // own path under this home is a directory the filesystem accepts and the
+        // socket layer does not.
+        let run = data.join("run");
+        create_private_dir(&run).expect("the filesystem is fine with a path this long");
+        let refused = std::os::unix::net::UnixListener::bind(run.join(LONGEST_SOCKET_NAME))
+            .expect_err("if this binds, the fallback below is unnecessary and should be deleted");
+        assert_eq!(
+            refused.kind(),
+            std::io::ErrorKind::InvalidInput,
+            "the refusal has to be about the length, not something incidental: {refused}"
+        );
+
+        let dir = ensure_socket_dir_for(&data).expect("the socket directory must be creatable");
+        assert_ne!(dir, run, "the whole point is that it moved");
+
+        let socket = dir.join(LONGEST_SOCKET_NAME);
+        let listener = std::os::unix::net::UnixListener::bind(&socket)
+            .unwrap_or_else(|e| panic!("bind failed at {} bytes: {e}", socket.as_os_str().len()));
+        assert!(socket.exists(), "a bound socket must be on disk");
+        drop(listener);
+
+        assert_eq!(
+            mode_of(&dir) & 0o777,
+            0o700,
+            "the mode is the authentication for every socket in here"
+        );
+
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(&home).ok();
     }
 
     #[test]

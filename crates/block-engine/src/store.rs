@@ -10,7 +10,8 @@
 //! full output is fetched only when something expands.
 
 use crate::model::{
-    Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedOutput, RecentDir,
+    Annotation, Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedOutput, RecentDir,
+    MAX_ANNOTATION,
 };
 use crate::query::{BlockFilter, BlockSummary, SortOrder};
 use chrono::{DateTime, Utc};
@@ -116,6 +117,12 @@ impl Store {
             CREATE INDEX IF NOT EXISTS blocks_status   ON blocks(status);
             CREATE INDEX IF NOT EXISTS blocks_pane     ON blocks(pane_id);
             CREATE INDEX IF NOT EXISTS blocks_bookmark ON blocks(bookmarked);
+            -- Branch earns an index for the same reason project does, and pays less for
+            -- it: the column is written once when a Block is finished and never updated,
+            -- and its cardinality is a working set of branches rather than one value per
+            -- row, so the index is small and every write costs one insert into it. What
+            -- it buys is the branch filter not being a scan of every command ever run.
+            CREATE INDEX IF NOT EXISTS blocks_branch   ON blocks(git_branch);
 
             CREATE VIRTUAL TABLE IF NOT EXISTS blocks_fts USING fts5(
                 block_id UNINDEXED,
@@ -123,6 +130,49 @@ impl Store {
                 output,
                 tags,
                 note,
+                tokenize = 'unicode61'
+            );
+
+            -- Notes anchored to a range of lines inside one Block's output.
+            --
+            -- A separate table rather than more columns on `blocks`: a Block carries any
+            -- number of these, and the one it carries at most one of — the note about the
+            -- command as a whole — is already the `note` column.
+            --
+            -- `ON DELETE CASCADE` rather than a sweep that runs later. The line numbers
+            -- mean nothing except against that Block's output, so an annotation that
+            -- outlived its Block would point at text that no longer exists. `foreign_keys`
+            -- is ON for every connection this module opens, in `configure`.
+            CREATE TABLE IF NOT EXISTS block_annotations (
+                id         TEXT PRIMARY KEY,
+                block_id   TEXT NOT NULL REFERENCES blocks(id) ON DELETE CASCADE,
+                -- 1-based and inclusive, over the output as `block_output` returns it.
+                first_line INTEGER NOT NULL,
+                last_line  INTEGER NOT NULL,
+                text       TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            -- Every read is "the annotations on this Block"; nothing asks the question
+            -- the other way round.
+            CREATE INDEX IF NOT EXISTS block_annotations_block ON block_annotations(block_id);
+
+            -- What a note says, searchable from History alongside the output it points at.
+            --
+            -- A table of its own rather than a fifth column on `blocks_fts`. SQLite
+            -- refuses `ALTER TABLE ... ADD COLUMN` on a virtual table, so widening that
+            -- one means dropping it and rebuilding every row from `blocks` — including
+            -- re-stripping every spilled output — on the first launch after an upgrade,
+            -- to store text that has nothing to do with what the command printed. Folding
+            -- the notes into its `note` column instead would make a column named after one
+            -- thing hold two, and `set_note` would evict them every time the Block's own
+            -- note was edited.
+            --
+            -- `block_id` is what the search needs back; the annotation's own id is here so
+            -- `remove_annotation` can take one row out without rebuilding the rest.
+            CREATE VIRTUAL TABLE IF NOT EXISTS annotations_fts USING fts5(
+                annotation_id UNINDEXED,
+                block_id UNINDEXED,
+                text,
                 tokenize = 'unicode61'
             );
 
@@ -146,6 +196,13 @@ impl Store {
             CREATE INDEX IF NOT EXISTS events_kind   ON events(kind);
             -- Retention prunes by age, so the timestamp needs an index of its own.
             CREATE INDEX IF NOT EXISTS events_ts     ON events(ts);
+            -- Which agent said something is not a question this table was built to be
+            -- asked, and the agent filter asks it twice per search: once over the prompts
+            -- themselves and once as the subquery that turns a runtime into the set of
+            -- Threads it ran. Without an index that subquery is a scan of the whole event
+            -- stream — the largest table here, and the one retention lets grow for thirty
+            -- days — on every keystroke that reaches the host.
+            CREATE INDEX IF NOT EXISTS events_runtime ON events(runtime_id);
 
             -- Full-text search over what was said, not over the whole event stream.
             --
@@ -252,6 +309,27 @@ impl Store {
         )?;
 
         Self::add_missing_columns(conn)?;
+        Self::reindex_annotations(conn)?;
+        Ok(())
+    }
+
+    /// Rebuild the annotation search index from the annotations themselves.
+    ///
+    /// Outright, on every open, and that is cheaper than it sounds: annotations are notes
+    /// somebody typed by hand a few lines at a time, so this table is tens of rows where
+    /// `blocks` is tens of thousands. Any scheme for working out which rows were missing
+    /// would be longer than the two statements and would have a state to get wrong.
+    ///
+    /// It is also the backfill. A database written before this index existed already
+    /// holds annotations, and they become findable at the next launch rather than only
+    /// the ones written from now on — which is the difference between a feature that
+    /// arrived and one that arrived for new notes.
+    fn reindex_annotations(conn: &Connection) -> Result<()> {
+        conn.execute_batch(
+            "DELETE FROM annotations_fts;
+             INSERT INTO annotations_fts (annotation_id, block_id, text)
+                  SELECT id, block_id, text FROM block_annotations;",
+        )?;
         Ok(())
     }
 
@@ -443,9 +521,19 @@ impl Store {
         // Full-text terms go through FTS5; everything else is plain SQL so the
         // indexes apply.
         if let Some(text) = filter.text.as_ref().filter(|t| !t.trim().is_empty()) {
+            // Two indexes, one query. A Block is a hit if the words are in what it ran or
+            // printed, or in a note anchored to a range of its output — the annotation
+            // that says "flaky, rerun passed" is exactly the thing somebody comes back for
+            // three weeks later, and the search box is the only way they have of finding
+            // which Block it was on. Parenthesised as one clause because the rest of the
+            // filters are joined with `AND`, and bound twice because SQLite numbers
+            // positional parameters by occurrence.
             wheres.push(
-                "b.id IN (SELECT block_id FROM blocks_fts WHERE blocks_fts MATCH ?)".to_string(),
+                "(b.id IN (SELECT block_id FROM blocks_fts WHERE blocks_fts MATCH ?) \
+                 OR b.id IN (SELECT block_id FROM annotations_fts WHERE annotations_fts MATCH ?))"
+                    .to_string(),
             );
+            binds.push(Box::new(fts_query(text)));
             binds.push(Box::new(fts_query(text)));
         }
         if let Some(p) = &filter.project {
@@ -459,6 +547,27 @@ impl Store {
         if let Some(h) = &filter.host {
             wheres.push("b.host = ?".to_string());
             binds.push(Box::new(h.clone()));
+        }
+        if let Some(b) = &filter.branch {
+            wheres.push("b.git_branch = ?".to_string());
+            binds.push(Box::new(b.clone()));
+        }
+        if let Some(a) = &filter.agent {
+            // A Block records which Thread it belongs to and nothing about the runtime;
+            // the runtime is on every event that Thread produced. So the set of Threads a
+            // runtime ran is the subquery, and `blocks_thread` and `events_runtime` are
+            // the two indexes that make it cheap.
+            //
+            // `thread_id IS NOT NULL` inside is not redundant with the NULL semantics
+            // outside. Without it the subquery yields a NULL row, and while `NULL IN (…)`
+            // is still never true, the comparison then has to be evaluated against it for
+            // every Block rather than against a set SQLite can probe.
+            wheres.push(
+                "b.thread_id IN (SELECT DISTINCT thread_id FROM events \
+                 WHERE runtime_id = ? AND thread_id IS NOT NULL)"
+                    .to_string(),
+            );
+            binds.push(Box::new(a.clone()));
         }
         if let Some(t) = &filter.thread_id {
             wheres.push("b.thread_id = ?".to_string());
@@ -478,9 +587,21 @@ impl Store {
         if filter.bookmarked_only {
             wheres.push("b.bookmarked = 1".to_string());
         }
+        if filter.errors_only {
+            // The count lives inside the `parsed` JSON rather than in a column of its
+            // own, so this reads it out with SQLite's own JSON1 functions. No index: the
+            // value is derived from the output at write time and a partial index over an
+            // expression would have to be rebuilt whenever the parser's idea of an error
+            // changed. This narrowing is only ever combined with a text query or another
+            // filter, so what it scans is already a bounded set.
+            wheres.push("json_extract(b.parsed, '$.error_count') > 0".to_string());
+        }
         for tag in &filter.tags {
             // Tags are a JSON array; match the quoted element to avoid `api`
-            // matching `api-tests`.
+            // matching `api-tests`. That is `tag_filter_does_not_match_a_longer_tag` in
+            // `lib.rs` — named here because the only tag test *in this file* asserts an
+            // injection payload matches nothing, and a reader who finds that one first
+            // concludes this clause is untried when it is not.
             wheres.push("b.tags LIKE ? ESCAPE '\\'".to_string());
             binds.push(Box::new(format!("%\"{}\"%", escape_like(tag))));
         }
@@ -608,6 +729,221 @@ impl Store {
         Ok(set.into_iter().collect())
     }
 
+    /// Distinct hosts Blocks were recorded on, most recently used first.
+    ///
+    /// Recency rather than alphabetical, unlike [`all_tags`](Self::all_tags): the
+    /// question this filter answers is almost always "the machine I was on an hour
+    /// ago", and a machine name is not something anyone scans a sorted list for.
+    ///
+    /// Empty names are skipped. The column is `NOT NULL`, but a Block recorded before
+    /// OSC 7 had said anything carries `""` — and a filter offering an unnamed machine
+    /// would be a control the user cannot act on.
+    pub fn all_hosts(&self) -> Result<Vec<String>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT host FROM blocks WHERE host != '' GROUP BY host ORDER BY MAX(started_at) DESC",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
+    }
+
+    /// Distinct branches Blocks were recorded on, most recently used first.
+    ///
+    /// **From the Blocks, never from `git branch`.** The two answer different questions
+    /// and only this one is the right one here: a branch that was merged and deleted last
+    /// month still has every command anybody ran on it, and a vocabulary built from the
+    /// live repository would hide exactly those. It would also be wrong in the other
+    /// direction — a branch created five minutes ago and never worked in would be offered
+    /// as a filter with nothing behind it.
+    ///
+    /// Recency for the same reason as [`all_hosts`](Self::all_hosts): the branch somebody
+    /// filters by is nearly always one they were on recently, and nobody scans an
+    /// alphabetical list of branch names.
+    pub fn all_branches(&self) -> Result<Vec<String>> {
+        let conn = self.conn.lock();
+        // `git_branch` is nullable — a Block from a pane outside a repository, or one
+        // whose shell hook reported nothing, has no branch — and an unnamed entry is a
+        // control the user cannot act on.
+        let mut stmt = conn.prepare(
+            "SELECT git_branch FROM blocks WHERE git_branch IS NOT NULL AND git_branch != '' \
+             GROUP BY git_branch ORDER BY MAX(started_at) DESC",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
+    }
+
+    /// Distinct agent runtimes that have produced events, most recently heard from first.
+    ///
+    /// From the event stream rather than from the runtime registry, which is the same
+    /// argument [`all_hosts`](Self::all_hosts) makes about the SSH config: a runtime that
+    /// is installed and configured but has never run is a filter with no answer behind
+    /// it, and offering it would be upgrading a capability on the strength of
+    /// configuration.
+    ///
+    /// Note that this vocabulary outlives what it describes in one direction only —
+    /// retention prunes events by age, so a runtime nobody has used for longer than the
+    /// window drops out of the list while the Blocks its Threads ran remain.
+    pub fn all_agents(&self) -> Result<Vec<String>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT runtime_id FROM events WHERE runtime_id != '' \
+             GROUP BY runtime_id ORDER BY MAX(ts) DESC",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
+    }
+
+    // ----------------------------------------------------------- annotations
+
+    /// Attach a note to a range of lines in a Block's output.
+    ///
+    /// **Only a Block's output can carry one, and that is a decision rather than an
+    /// omission.** What a line number needs, to still mean the same region tomorrow, is
+    /// text that is never rewritten — which is exactly what `output_inline` and
+    /// `output_spill` are: written once when the command ends, read back byte for byte
+    /// afterwards. Live scrollback has nothing of the kind. `pane_scrollback` holds one
+    /// serialised blob per run under a `pane_key` that is minted per process, and reflow
+    /// re-wraps every row the moment the window changes width, so "line 12 of that pane"
+    /// would point at different text after the next restore and would say nothing about
+    /// it. An anchor that drifts silently is worse than a refusal that is written down,
+    /// so this takes a [`BlockId`] and there is no pane-scoped counterpart.
+    ///
+    /// The range is not checked against the output's length. Doing that would mean
+    /// reading the whole spill file — up to [`crate::model::DEFAULT_MAX_SPILL`] — and
+    /// stripping it a second time to count lines the same way `block_output` does, and
+    /// the two counts drifting apart is a worse failure than the one it would catch. The
+    /// interface only offers lines that exist, and an annotation whose range runs past
+    /// the end is still listed with its numbers rather than hidden.
+    pub fn add_annotation(
+        &self,
+        block_id: &BlockId,
+        first_line: u32,
+        last_line: u32,
+        text: &str,
+    ) -> Result<Annotation> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(StoreError::Invalid(
+                "An annotation needs something written on it.".to_string(),
+            ));
+        }
+        if text.len() > MAX_ANNOTATION {
+            return Err(StoreError::Invalid(format!(
+                "That annotation is {} bytes and the limit is {}.",
+                text.len(),
+                MAX_ANNOTATION
+            )));
+        }
+        // Numbered from 1 because that is what the reader is looking at. Line 0 is not a
+        // line anybody can point to on screen.
+        if first_line == 0 {
+            return Err(StoreError::Invalid(
+                "Lines are numbered from 1, so an annotation cannot start at line 0.".to_string(),
+            ));
+        }
+        if last_line < first_line {
+            return Err(StoreError::Invalid(format!(
+                "An annotation over lines {first_line} to {last_line} ends before it starts."
+            )));
+        }
+
+        let annotation = Annotation {
+            id: format!("ann_{}", uuid::Uuid::new_v4().simple()),
+            block_id: block_id.clone(),
+            first_line,
+            last_line,
+            text: text.to_string(),
+            created_at: tervin_core::now(),
+        };
+
+        let mut conn = self.conn.lock();
+        // The foreign key would refuse this on its own, and it stays there because it is
+        // what makes the cascade work. This lookup is for the sentence: "FOREIGN KEY
+        // constraint failed" tells whoever just wrote the note nothing they can act on.
+        let known = conn
+            .query_row(
+                "SELECT 1 FROM blocks WHERE id = ?1",
+                params![block_id.as_str()],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !known {
+            return Err(StoreError::Invalid(
+                "That Block is not in the database, so there is no output to anchor a note to."
+                    .to_string(),
+            ));
+        }
+
+        // Both rows or neither. A note that was stored but not indexed is the failure this
+        // whole table exists to fix, and it would be invisible until somebody searched for
+        // a word they had written three weeks earlier and got nothing back.
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO block_annotations (id, block_id, first_line, last_line, text, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                annotation.id,
+                block_id.as_str(),
+                first_line,
+                last_line,
+                annotation.text,
+                rfc3339(&annotation.created_at),
+            ],
+        )?;
+        tx.execute(
+            "INSERT INTO annotations_fts (annotation_id, block_id, text) VALUES (?1, ?2, ?3)",
+            params![annotation.id, block_id.as_str(), annotation.text],
+        )?;
+        tx.commit()?;
+        Ok(annotation)
+    }
+
+    /// Every annotation on a Block, in the order they appear in its output.
+    ///
+    /// Output order rather than newest first: these are read against the lines they
+    /// point at, and a list that jumped up and down the output would have to be
+    /// re-sorted by eye. Two notes on the same line keep the order they were written in.
+    pub fn annotations_for(&self, block_id: &BlockId) -> Result<Vec<Annotation>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, block_id, first_line, last_line, text, created_at
+             FROM block_annotations WHERE block_id = ?1
+             ORDER BY first_line ASC, last_line ASC, created_at ASC",
+        )?;
+        let rows = stmt.query_map(params![block_id.as_str()], |r| {
+            Ok(Annotation {
+                id: r.get(0)?,
+                block_id: BlockId::from_external(r.get::<_, String>(1)?),
+                first_line: r.get::<_, i64>(2)?.max(0) as u32,
+                last_line: r.get::<_, i64>(3)?.max(0) as u32,
+                text: r.get(4)?,
+                created_at: parse_ts(&r.get::<_, String>(5)?),
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Forget one annotation. The Block and its output are untouched.
+    ///
+    /// The index goes with it in the same transaction: a note removed but left searchable
+    /// would put its Block in a result for a word that is no longer written anywhere.
+    pub fn remove_annotation(&self, id: &str) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM block_annotations WHERE id = ?1", params![id])?;
+        tx.execute(
+            "DELETE FROM annotations_fts WHERE annotation_id = ?1",
+            params![id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     // ---------------------------------------------------------------- events
 
     /// Append an event, storing its raw payload separately.
@@ -668,29 +1004,76 @@ impl Store {
     /// history, and no agent keeps a searchable record of what you asked it. Reasoning
     /// passages are excluded — see [`searchable_text`].
     pub fn search_prompts(&self, query: &str, limit: usize) -> Result<Vec<PromptHit>> {
-        // Tested on the *input*: `fts_query` deliberately returns a query that matches
-        // nothing for empty input, which is right for Blocks and wrong here.
-        if query.trim().is_empty() {
-            // An empty query means "the most recent", not "everything ever".
-            let conn = self.conn.lock();
-            let mut stmt = conn.prepare(
-                r#"SELECT f.event_id, f.thread_id, f.kind, f.text, e.ts, e.runtime_id, e.project
-                   FROM prompts_fts f JOIN events e ON e.id = f.event_id
-                   ORDER BY e.ts DESC LIMIT ?1"#,
-            )?;
-            let rows = stmt.query_map(params![limit as i64], prompt_hit)?;
-            return Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+        self.search_prompts_filtered(query, limit, &PromptFilter::default())
+    }
+
+    /// The same search, narrowed by what an event records about itself.
+    ///
+    /// Separate from [`search_prompts`](Self::search_prompts) rather than an extra
+    /// argument on it, because the unnarrowed question is the one nearly every caller
+    /// asks and a `&PromptFilter::default()` at four call sites would be noise around
+    /// the one that means something.
+    ///
+    /// **Only the four fields an event actually carries.** There is no branch, host, tag
+    /// or exit status here, and adding one by joining through something else would be
+    /// inventing a fact about a prompt. What a filter cannot narrow is reported by the
+    /// caller as a source that was not searched, rather than quietly ignored here.
+    pub fn search_prompts_filtered(
+        &self,
+        query: &str,
+        limit: usize,
+        filter: &PromptFilter,
+    ) -> Result<Vec<PromptHit>> {
+        let mut wheres: Vec<&'static str> = Vec::new();
+        let mut binds: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+
+        // Tested on the *input*: `fts_query` deliberately returns an expression that
+        // matches nothing for empty input, which is right for Blocks and wrong here. An
+        // empty query means "the most recent", so it contributes no clause at all.
+        if !query.trim().is_empty() {
+            wheres.push("prompts_fts MATCH ?");
+            binds.push(Box::new(fts_query(query)));
+        }
+        if let Some(agent) = &filter.agent {
+            wheres.push("e.runtime_id = ?");
+            binds.push(Box::new(agent.clone()));
+        }
+        if let Some(project) = &filter.project {
+            wheres.push("e.project = ?");
+            binds.push(Box::new(project.clone()));
+        }
+        if let Some(since) = &filter.since {
+            wheres.push("e.ts >= ?");
+            binds.push(Box::new(rfc3339(since)));
+        }
+        if let Some(until) = &filter.until {
+            wheres.push("e.ts <= ?");
+            binds.push(Box::new(rfc3339(until)));
         }
 
-        let sanitised = fts_query(query);
-        let conn = self.conn.lock();
-        let mut stmt = conn.prepare(
+        let where_clause = if wheres.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", wheres.join(" AND "))
+        };
+        // The same rule `query_blocks` states at length: the only thing interpolated into
+        // this string is text written in this function. Every value the caller supplied —
+        // the sanitised FTS5 expression included — arrives as a bound parameter, so a
+        // runtime id or a project name can never become SQL.
+        let sql = format!(
             r#"SELECT f.event_id, f.thread_id, f.kind, f.text, e.ts, e.runtime_id, e.project
                FROM prompts_fts f JOIN events e ON e.id = f.event_id
-               WHERE prompts_fts MATCH ?1
-               ORDER BY e.ts DESC LIMIT ?2"#,
+               {where_clause}
+               ORDER BY e.ts DESC LIMIT ?"#
+        );
+        binds.push(Box::new(limit as i64));
+
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(
+            params_from_iter(binds.iter().map(|b| b.as_ref())),
+            prompt_hit,
         )?;
-        let rows = stmt.query_map(params![sanitised, limit as i64], prompt_hit)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
@@ -705,6 +1088,29 @@ impl Store {
         let cutoff = rfc3339(&cutoff);
 
         let mut conn = self.conn.lock();
+
+        // Ask whether there is anything to do before doing it.
+        //
+        // This runs on the main thread before the window exists, and its cost used to be
+        // a function of how big `prompts_fts` is rather than of how much is old enough to
+        // delete. The dominant statement below — `DELETE FROM prompts_fts WHERE event_id
+        // IN (...)` — is a full `SCAN prompts_fts VIRTUAL TABLE`, because `event_id` is
+        // UNINDEXED in the FTS table and no `WHERE` on it can be anything else. Measured
+        // against a real profile: 11-19 ms at 2,235 events, 1.03 s at 36k, and **3.96 s
+        // at 143k**, every one of those runs removing zero rows.
+        //
+        // Almost every launch is that case. Retention is in days and Tervin is opened
+        // more than once a day, so the overwhelmingly common answer is "nothing has aged
+        // out" — and this is an index seek on `events_ts` that stops at the first row,
+        // against four statements that scan. It buys nothing on the launch that does have
+        // something to delete, and that launch is the one where the work is real.
+        let anything = conn
+            .prepare_cached("SELECT 1 FROM events WHERE ts < ?1 LIMIT 1")?
+            .exists(params![cutoff])?;
+        if !anything {
+            return Ok(0);
+        }
+
         let tx = conn.transaction()?;
 
         // Raw payloads and the search index first: both are reached through `events`,
@@ -748,6 +1154,131 @@ impl Store {
             if let Some(ev) = r? {
                 out.push(ev);
             }
+        }
+        Ok(out)
+    }
+
+    /// Which Thread changed which file, newest first.
+    ///
+    /// `patch.applied` and `file.changed` are the only two events that say a file's
+    /// contents changed, so they are the whole of what attribution can be built from.
+    /// A change made any other way — an agent rewriting a file through a shell tool, a
+    /// Tier 3 pane Tervin can only watch — produces neither, and is therefore absent
+    /// from this list rather than assigned to whichever Thread happened to be running.
+    /// Guessing an author is the quiet lie; saying nothing is the honest answer.
+    ///
+    /// Ordered on `ts` because that is what an interface shows, with `rowid` breaking
+    /// ties: two events recorded in the same millisecond are otherwise unordered, and
+    /// "newest" would then be whichever SQLite felt like returning first.
+    ///
+    /// `limit` bounds the events read, not the claims returned — one `patch.applied`
+    /// for a ten-file edit is a single row and ten entries.
+    pub fn file_attributions(&self, limit: usize) -> Result<Vec<FileAttribution>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            r#"SELECT thread_id, runtime_id, cwd, ts, payload
+               FROM events
+               WHERE kind IN ('patch.applied', 'file.changed') AND thread_id IS NOT NULL
+               ORDER BY ts DESC, rowid DESC LIMIT ?1"#,
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })?;
+
+        // Decoded here rather than with `json_extract`, because `patch.applied` carries
+        // an array of files: one row is one claim per file in it, and SQL would have to
+        // unnest the array to say that.
+        let mut out = Vec::new();
+        for row in rows {
+            let (thread_id, runtime_id, cwd, ts, payload) = row?;
+            let Ok(payload) = serde_json::from_str::<tervin_core::EventPayload>(&payload) else {
+                // A payload this build cannot parse was written by a newer one. The
+                // event itself is still in the timeline with its raw body; what is not
+                // done here is inventing a path for it.
+                continue;
+            };
+            let changes = match payload {
+                tervin_core::EventPayload::PatchApplied { files, .. } => files,
+                tervin_core::EventPayload::FileChanged { change } => vec![change],
+                // The `kind` filter above selects exactly those two. Anything else here
+                // means a wire name and its variant have drifted apart.
+                _ => continue,
+            };
+            for change in changes {
+                out.push(FileAttribution {
+                    path: change.path,
+                    thread_id: thread_id.clone(),
+                    runtime_id: runtime_id.clone(),
+                    cwd: cwd.clone(),
+                    ts: ts.clone(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// What each runtime has sent that no adapter could classify, counted.
+    ///
+    /// Counted in SQL rather than over the Threads a session happens to have loaded.
+    /// "Per runtime" is a claim about everything this machine has recorded, and the
+    /// store is the only thing that has seen all of it — counting the in-memory
+    /// Threads would report a number that shrinks when the app restarts, which reads
+    /// as a blind spot closing rather than as a window narrowing.
+    ///
+    /// Each row carries its newest example as well as the number, because a count on
+    /// its own says only that a blind spot exists. `raw_pointer` is what makes it
+    /// answerable: the adapter stashed what the runtime actually said, and
+    /// [`Store::raw_payload`] hands it back.
+    ///
+    /// A runtime with nothing unclassified produces no row. Drawing "0" for every
+    /// installed runtime would claim Tervin has looked at everything each of them
+    /// sends, which it only knows for the ones that have sent something.
+    ///
+    /// Newest is `max(rowid)` rather than `max(ts)`: `ts` is RFC3339 text and two
+    /// runtimes need not agree on a UTC offset, so comparing it as a string can order
+    /// events by their timezone. Insertion order is what "most recently recorded"
+    /// means here, and it is what the rowid is.
+    pub fn unclassified_counts(&self) -> Result<Vec<UnclassifiedRuntime>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            // The newest example is joined back in by rowid rather than taken as a bare
+            // column beside the aggregate. SQLite would allow the latter next to a
+            // single `max()`, but that is a dialect quirk, and this query would then
+            // change meaning if a second aggregate were ever added to it.
+            r#"SELECT e.runtime_id, g.n, e.summary, e.ts, e.raw_pointer, r.redacted
+               FROM (SELECT runtime_id, count(*) AS n, max(rowid) AS newest
+                     FROM events WHERE kind = 'runtime.unclassified'
+                     GROUP BY runtime_id) AS g
+               JOIN events AS e ON e.rowid = g.newest
+               LEFT JOIN raw_payloads AS r ON r.pointer = e.raw_pointer
+               ORDER BY g.n DESC, e.runtime_id ASC"#,
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(UnclassifiedRuntime {
+                runtime_id: row.get(0)?,
+                // SQLite counts in `i64` and this side of the boundary counts in
+                // `u64`. `count(*)` is never negative, so the floor is only there so a
+                // dialect that surprised us would send a zero rather than wrap into
+                // eighteen quintillion unclassified messages.
+                count: row.get::<_, i64>(1)?.max(0) as u64,
+                newest_summary: row.get(2)?,
+                newest_ts: row.get(3)?,
+                raw_pointer: row.get(4)?,
+                // NULL here is the outer join finding no body, which is a different
+                // answer from `false`: "nothing was stored" rather than "stored
+                // whole". Only the second is safe to show as the runtime's own words.
+                raw_redacted: row.get::<_, Option<i64>>(5)?.map(|v| v != 0),
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
         }
         Ok(out)
     }
@@ -816,6 +1347,115 @@ impl Store {
             }
         }
         Ok(out)
+    }
+
+    /// Which of these Threads ever proposed a plan.
+    ///
+    /// Asked as one question rather than per row: the Deck draws sixty of them and sixty
+    /// round trips to answer "is there a plan" would be sixty for a link. `events_thread`
+    /// indexes the column this filters on, and `kind` is indexed too.
+    ///
+    /// A set rather than a flag on the Thread, because it is a fact about the *events*
+    /// and the Thread row is written by a different path — putting it there would give
+    /// two places to disagree about whether a plan exists.
+    pub fn threads_with_plans(
+        &self,
+        ids: &[ThreadId],
+    ) -> Result<std::collections::HashSet<String>> {
+        if ids.is_empty() {
+            return Ok(std::collections::HashSet::new());
+        }
+        let conn = self.conn.lock();
+        let places = std::iter::repeat_n("?", ids.len())
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut stmt = conn.prepare(&format!(
+            "SELECT DISTINCT thread_id FROM events \
+             WHERE kind = 'plan.proposed' AND thread_id IN ({places})"
+        ))?;
+        let params = rusqlite::params_from_iter(ids.iter().map(|id| id.as_str()));
+        let rows = stmt.query_map(params, |r| r.get::<_, String>(0))?;
+        let mut out = std::collections::HashSet::new();
+        for row in rows {
+            out.insert(row?);
+        }
+        Ok(out)
+    }
+
+    /// Record that a Thread has moved to a new state.
+    ///
+    /// The row is written once by `thread_start` and was never written again, so every
+    /// Thread on disk said `starting` however far it got — and a window that read them
+    /// back listed nine finished agents as working. `announces_state` already decides
+    /// what the new state is for the event stream; this is the same answer reaching the
+    /// table the Deck is rebuilt from.
+    ///
+    /// `json_set` rather than read-modify-write: the row is one JSON blob written by
+    /// several paths, and a full round trip through this process would drop any field a
+    /// concurrent writer had just added. `updated_at` moves with it, because that is
+    /// what `list_threads` orders by and a state change is the Thread being touched.
+    pub fn set_thread_state(&self, id: &ThreadId, state: tervin_core::ThreadState) -> Result<()> {
+        // Through serde rather than a `Display`, so the string written here is the one
+        // `serde_json::from_str` will read back into the enum.
+        let encoded = serde_json::to_value(state)?;
+        let Some(name) = encoded.as_str() else {
+            return Ok(());
+        };
+        let now = rfc3339(&tervin_core::now());
+        let conn = self.conn.lock();
+        conn.execute(
+            "UPDATE threads SET json = json_set(json, '$.state', ?2, '$.updated_at', ?3), \
+             updated_at = ?3 WHERE id = ?1",
+            params![id.as_str(), name, now],
+        )?;
+        Ok(())
+    }
+
+    /// Forget one Thread: its row, its events, and everything they reached through.
+    ///
+    /// The same order `prune_events` uses and for the same reason — raw payloads and the
+    /// search index are reached *through* `events`, so deleting that first would orphan
+    /// them permanently. Blocks are deliberately not touched: a command an agent ran is
+    /// the same kind of thing as one you ran, and forgetting the conversation is not a
+    /// reason to lose the command history it produced.
+    pub fn forget_thread(&self, id: &ThreadId) -> Result<usize> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM raw_payloads WHERE pointer IN \
+             (SELECT raw_pointer FROM events WHERE thread_id = ?1 AND raw_pointer IS NOT NULL)",
+            params![id.as_str()],
+        )?;
+        tx.execute(
+            "DELETE FROM prompts_fts WHERE event_id IN (SELECT id FROM events WHERE thread_id = ?1)",
+            params![id.as_str()],
+        )?;
+        let removed = tx.execute(
+            "DELETE FROM events WHERE thread_id = ?1",
+            params![id.as_str()],
+        )?;
+        tx.execute("DELETE FROM threads WHERE id = ?1", params![id.as_str()])?;
+        tx.commit()?;
+        Ok(removed)
+    }
+
+    /// Forget every Thread. Returns how many rows were removed.
+    ///
+    /// Blocks survive, for `forget_thread`'s reason. This is the whole of the agent
+    /// history and nothing else.
+    pub fn forget_all_threads(&self) -> Result<usize> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM raw_payloads WHERE pointer IN \
+             (SELECT raw_pointer FROM events WHERE raw_pointer IS NOT NULL)",
+            [],
+        )?;
+        tx.execute("DELETE FROM prompts_fts", [])?;
+        let removed = tx.execute("DELETE FROM events", [])?;
+        tx.execute("DELETE FROM threads", [])?;
+        tx.commit()?;
+        Ok(removed)
     }
 
     pub fn get_thread(&self, id: &ThreadId) -> Result<Option<tervin_core::thread::Thread>> {
@@ -1253,6 +1893,18 @@ impl Store {
         .map_err(StoreError::from)
     }
 
+    /// Forget a saved workspace row.
+    ///
+    /// Deliberately not special-cased by id. The saved session is a row in this table
+    /// like any other, and deleting it is exactly what turning session restore off
+    /// already does — so a rule here saying "not that one" would protect nothing and
+    /// would put knowledge of the UI's id scheme in the store.
+    pub fn delete_workspace(&self, id: &str) -> Result<()> {
+        let conn = self.conn.lock();
+        conn.execute("DELETE FROM workspaces WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
     pub fn list_workspaces(&self) -> Result<Vec<(String, String)>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare("SELECT id, name FROM workspaces ORDER BY updated_at DESC")?;
@@ -1280,6 +1932,18 @@ impl Store {
         })
         .optional()
         .map_err(StoreError::from)
+    }
+
+    /// Remove a key, whether or not it was there.
+    ///
+    /// Deleting rather than writing a "no" is what a withdrawal of consent needs: a
+    /// setting can be false, but "the user has not been asked" and "the user answered
+    /// and then took it back" have to lead to the same place — being asked again — and
+    /// a sentinel value that means "absent" is one both readers have to remember.
+    pub fn kv_delete(&self, key: &str) -> Result<()> {
+        let conn = self.conn.lock();
+        conn.execute("DELETE FROM kv WHERE key = ?1", params![key])?;
+        Ok(())
     }
 }
 
@@ -1344,6 +2008,56 @@ fn escape_like(input: &str) -> String {
 /// FTS5's query syntax would otherwise let stray quotes or operators raise a
 /// parse error mid-typing. Each term is quoted and given a prefix wildcard so
 /// search feels incremental.
+/// One Thread's recorded claim on one file.
+///
+/// File-level, and that is a limit of the events rather than of this type.
+/// `patch.applied` carries no line ranges; only `patch.proposed` has an optional
+/// `unified_diff`, and only two of the four adapters emit it. So "the same file" is
+/// derivable and "the same region" is not, and anything built on this says the first.
+///
+/// The line counts on `FileChange` are deliberately not carried: no adapter fills them
+/// in, and Review computes real ones from `git diff` for the file it is showing.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct FileAttribution {
+    /// The path exactly as the runtime reported it — absolute for every adapter Tervin
+    /// has, but nothing in the event vocabulary requires that, which is why `cwd`
+    /// comes with it.
+    pub path: String,
+    pub thread_id: String,
+    pub runtime_id: String,
+    /// The directory the event was recorded in, for resolving a relative `path`.
+    pub cwd: Option<String>,
+    /// RFC3339, as stored.
+    pub ts: String,
+}
+
+/// One runtime's blind spot, sized.
+///
+/// The count is the whole point of the type: an unmodelled message is already kept as
+/// `runtime.unclassified`, so the question this answers is not "is anything being
+/// dropped" but "how much, and by which runtime" — which is what turns a protocol
+/// change from a bug report into a glance.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct UnclassifiedRuntime {
+    pub runtime_id: String,
+    pub count: u64,
+    /// The newest example's summary — the adapter's own one-line description of what
+    /// it could not classify, e.g. `Unrecognised runtime message: rate_limit_event`.
+    pub newest_summary: String,
+    /// RFC3339, as stored.
+    pub newest_ts: String,
+    /// Key into `raw_payloads` for the newest example, absent when the adapter stashed
+    /// no body with it. Nothing is inspectable in that case, and saying so is the
+    /// honest row.
+    pub raw_pointer: Option<String>,
+    /// Whether the stored body had anything stripped before it was written.
+    ///
+    /// `None` means no body is stored under `raw_pointer` at all, which is not the
+    /// same as `Some(false)`: showing a payload without the mark claims it is the
+    /// runtime's message verbatim.
+    pub raw_redacted: Option<bool>,
+}
+
 /// One prompt or reply found by search.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct PromptHit {
@@ -1355,6 +2069,20 @@ pub struct PromptHit {
     pub ts: String,
     pub runtime_id: String,
     pub project: Option<String>,
+}
+
+/// The ways a prompt search can be narrowed.
+///
+/// Exactly the four things an event row records about itself, and no more. A prompt has
+/// no branch, no host, no tag and no exit status, so there is nothing here for those —
+/// see [`Store::search_prompts_filtered`].
+#[derive(Debug, Clone, Default)]
+pub struct PromptFilter {
+    /// The runtime that said it, or that it was said to.
+    pub agent: Option<String>,
+    pub project: Option<String>,
+    pub since: Option<Timestamp>,
+    pub until: Option<Timestamp>,
 }
 
 fn prompt_hit(row: &rusqlite::Row<'_>) -> rusqlite::Result<PromptHit> {
@@ -1662,6 +2390,112 @@ mod history_tests {
     }
 
     #[test]
+    fn a_threads_state_is_written_again_when_it_changes() {
+        // The row was written once by `thread_start` and never again, so every Thread on
+        // disk said `starting` however far it got — and a window that read them back
+        // listed nine finished agents as working.
+        let store = Store::open_in_memory().unwrap();
+        let mut thread = tervin_core::thread::Thread::new(
+            agent(),
+            "/repo".to_string(),
+            "do the thing".to_string(),
+        );
+        thread.state = tervin_core::ThreadState::Starting;
+        store.upsert_thread(&thread).unwrap();
+
+        store
+            .set_thread_state(&thread.id, tervin_core::ThreadState::Completed)
+            .unwrap();
+
+        let back = store.get_thread(&thread.id).unwrap().unwrap();
+        assert_eq!(back.state, tervin_core::ThreadState::Completed);
+        // And the rest of the row survived: this is a field update, not a rewrite, so a
+        // concurrent writer's addition is not dropped by a round trip through here.
+        assert_eq!(back.task_title, "do the thing");
+        assert_eq!(back.cwd, "/repo");
+    }
+
+    #[test]
+    fn forgetting_a_thread_takes_its_events_and_leaves_the_blocks_alone() {
+        // A command an agent ran is the same kind of thing as one you ran — searchable
+        // and bookmarkable with the rest of your history — so forgetting the
+        // conversation is not a reason to lose the command history it produced.
+        let store = Store::open_in_memory().unwrap();
+        let mut old = prompt("find the bug", 1);
+        let thread_id = old.thread_id.clone().unwrap();
+        old.raw = Some(tervin_core::events::RawRef {
+            kind: "claude-code/stream-json".into(),
+            pointer: "ptr-gone".into(),
+            byte_len: 4,
+            redacted: false,
+        });
+        store.append_event(&old, Some("{\"a\":1}")).unwrap();
+
+        assert_eq!(store.forget_thread(&thread_id).unwrap(), 1);
+
+        assert!(store.search_prompts("find", 20).unwrap().is_empty());
+        assert!(store.raw_payload("ptr-gone").unwrap().is_none());
+        assert!(store.get_thread(&thread_id).unwrap().is_none());
+    }
+
+    #[test]
+    fn forgetting_everything_leaves_a_database_that_still_works() {
+        // Not a drop and recreate: the tables have to be there for the next Thread.
+        let store = Store::open_in_memory().unwrap();
+        store.append_event(&prompt("one", 1), None).unwrap();
+        store.append_event(&prompt("two", 1), None).unwrap();
+
+        assert_eq!(store.forget_all_threads().unwrap(), 2);
+        assert!(store.list_threads(10).unwrap().is_empty());
+
+        // And it still takes a new one.
+        store.append_event(&prompt("three", 1), None).unwrap();
+        assert_eq!(store.search_prompts("three", 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_prune_with_nothing_old_enough_stops_before_it_touches_the_search_index() {
+        // The launch this runs on almost every time, and the one that used to cost the
+        // most. Retention is in days and Tervin is opened more than once a day, so the
+        // common answer is "nothing has aged out" — and the four statements that answer
+        // it include a full scan of the FTS virtual table, which measured 3.96 s at 143k
+        // events while removing zero rows.
+        //
+        // A timing assertion here would be flaky and would measure this machine rather
+        // than the query plan, so what is asserted is the behaviour the short-circuit
+        // has to preserve: it answers zero, and everything is still there afterwards —
+        // including the search index and the raw payload, which are what the skipped
+        // statements would have reached through.
+        let store = Store::open_in_memory().unwrap();
+        let mut recent = prompt("recent question", 3);
+        recent.raw = Some(tervin_core::events::RawRef {
+            kind: "claude-code/stream-json".into(),
+            pointer: "ptr-keep".into(),
+            byte_len: 4,
+            redacted: false,
+        });
+        store.append_event(&recent, Some("{\"a\":1}")).unwrap();
+
+        assert_eq!(store.prune_events(30).unwrap(), 0);
+
+        let hits = store.search_prompts("question", 20).unwrap();
+        assert_eq!(
+            hits.len(),
+            1,
+            "the search index was touched by a prune that had nothing to do"
+        );
+        assert!(store.raw_payload("ptr-keep").unwrap().is_some());
+    }
+
+    #[test]
+    fn a_prune_with_nothing_stored_at_all_is_still_a_no_op() {
+        // First launch on a fresh profile, which is the other common case and the one
+        // where a scan would be cheap but a wrong answer would not.
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.prune_events(30).unwrap(), 0);
+    }
+
+    #[test]
     fn pruning_also_removes_the_search_index_and_raw_payloads() {
         // Otherwise the index keeps returning rows whose events are gone, and raw
         // payloads become unreachable garbage that grows forever.
@@ -1728,6 +2562,273 @@ mod history_tests {
         store.append_event(&prompt("recent", 1), None).unwrap();
         assert_eq!(store.prune_events(30).unwrap(), 0);
         assert_eq!(store.search_prompts("recent", 10).unwrap().len(), 1);
+    }
+
+    /// A `patch.applied` from one Thread, at a chosen age so ordering is not a race.
+    fn applied(
+        runtime_id: &str,
+        thread_id: &tervin_core::ThreadId,
+        path: &str,
+        minutes_ago: i64,
+    ) -> TervinEvent {
+        let mut event = TervinEvent::new(
+            AgentIdentity::new(runtime_id, runtime_id, Tier::Structured),
+            format!("Changed {path}"),
+            EventPayload::PatchApplied {
+                files: vec![tervin_core::events::FileChange {
+                    path: path.to_string(),
+                    kind: tervin_core::events::FileChangeKind::Modified,
+                    added_lines: None,
+                    removed_lines: None,
+                }],
+                authority: tervin_core::events::DecisionAuthority::ProviderNative,
+            },
+        );
+        event.ts = tervin_core::now() - chrono::Duration::minutes(minutes_ago);
+        event.thread_id = Some(thread_id.clone());
+        event.cwd = Some("/work/project".to_string());
+        event
+    }
+
+    #[test]
+    fn two_threads_editing_one_file_both_keep_their_claim_on_it() {
+        // The overlap case, and the reason attribution is a list rather than a field:
+        // the newer claim must not evict the older one, because "Codex also changed
+        // this" is the whole of what §4.1 asks Tervin to surface.
+        let store = Store::open_in_memory().unwrap();
+        let claude = tervin_core::ThreadId::new();
+        let codex = tervin_core::ThreadId::new();
+
+        // Appended oldest first, so passing cannot come from insertion order alone.
+        store
+            .append_event(
+                &applied("codex", &codex, "/work/project/src/lib.rs", 20),
+                None,
+            )
+            .unwrap();
+        store
+            .append_event(
+                &applied("claude-code", &claude, "/work/project/src/lib.rs", 5),
+                None,
+            )
+            .unwrap();
+
+        let rows = store.file_attributions(100).unwrap();
+        assert_eq!(rows.len(), 2, "both claims survive: {rows:?}");
+
+        assert_eq!(rows[0].thread_id, claude.as_str(), "newest first");
+        assert_eq!(rows[0].runtime_id, "claude-code");
+        assert_eq!(rows[0].path, "/work/project/src/lib.rs");
+        assert_eq!(rows[0].cwd.as_deref(), Some("/work/project"));
+
+        assert_eq!(rows[1].thread_id, codex.as_str());
+        assert_eq!(
+            rows[1].runtime_id, "codex",
+            "each claim carries the runtime that made it, not the newest one"
+        );
+    }
+
+    #[test]
+    fn a_change_with_no_event_behind_it_has_no_author() {
+        // An agent that rewrote a file through a shell tool produces a command, not a
+        // `file.changed`. Attributing that to the Thread that ran the command would be
+        // a guess dressed as a record, so the file simply has no claim on it.
+        let store = Store::open_in_memory().unwrap();
+        let thread = tervin_core::ThreadId::new();
+        let mut event = TervinEvent::new(
+            agent(),
+            "$ sed -i '' s/a/b/ src/lib.rs",
+            EventPayload::CommandStarted {
+                command: "sed -i '' s/a/b/ src/lib.rs".to_string(),
+                block_id: None,
+            },
+        );
+        event.thread_id = Some(thread);
+        store.append_event(&event, None).unwrap();
+
+        assert!(store.file_attributions(100).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_file_change_outside_any_thread_is_not_attributed_to_one() {
+        // Events without a Thread exist — a pane Tervin is watching, an import. They
+        // have no author to name, and a row here would invite one to be invented.
+        let store = Store::open_in_memory().unwrap();
+        let event = TervinEvent::new(
+            agent(),
+            "Changed src/lib.rs",
+            EventPayload::FileChanged {
+                change: tervin_core::events::FileChange {
+                    path: "/work/project/src/lib.rs".to_string(),
+                    kind: tervin_core::events::FileChangeKind::Modified,
+                    added_lines: None,
+                    removed_lines: None,
+                },
+            },
+        );
+        store.append_event(&event, None).unwrap();
+
+        assert!(store.file_attributions(100).unwrap().is_empty());
+    }
+
+    #[test]
+    fn one_patch_over_several_files_is_one_claim_per_file() {
+        // `limit` counts events, and this is why that distinction is written down: a
+        // ten-file edit is one row in `events` and ten things Review can attribute.
+        let store = Store::open_in_memory().unwrap();
+        let thread = tervin_core::ThreadId::new();
+        let file = |path: &str| tervin_core::events::FileChange {
+            path: path.to_string(),
+            kind: tervin_core::events::FileChangeKind::Modified,
+            added_lines: None,
+            removed_lines: None,
+        };
+        let mut event = TervinEvent::new(
+            agent(),
+            "Changed 2 files",
+            EventPayload::PatchApplied {
+                files: vec![file("/work/project/a.rs"), file("/work/project/b.rs")],
+                authority: tervin_core::events::DecisionAuthority::Tervin,
+            },
+        );
+        event.thread_id = Some(thread);
+        store.append_event(&event, None).unwrap();
+
+        let paths: Vec<String> = store
+            .file_attributions(1)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.path)
+            .collect();
+        assert_eq!(paths, vec!["/work/project/a.rs", "/work/project/b.rs"]);
+    }
+
+    /// An unmodelled message from one runtime, with the body the adapter stashed.
+    fn unclassified(runtime_id: &str, source_type: &str, body: Option<&str>) -> TervinEvent {
+        let event = TervinEvent::new(
+            AgentIdentity::new(runtime_id, runtime_id, Tier::Structured),
+            format!("Unrecognised runtime message: {source_type}"),
+            EventPayload::RuntimeUnclassified {
+                source_type: source_type.to_string(),
+            },
+        );
+        match body {
+            Some(body) => {
+                // The event's own id, which is what the adapters use: unique per event
+                // without a second counter to keep in step.
+                let pointer = event.id.to_string();
+                event.with_raw(tervin_core::RawRef {
+                    kind: format!("{runtime_id}/stream-json"),
+                    pointer,
+                    byte_len: body.len(),
+                    redacted: false,
+                })
+            }
+            None => event,
+        }
+    }
+
+    #[test]
+    fn each_runtimes_unclassified_events_are_counted_against_that_runtime() {
+        // The claim the Settings row makes. Two runtimes, different numbers, and the
+        // point is that neither number is the total: a single count would say Tervin
+        // has a blind spot without saying whose protocol moved.
+        let store = Store::open_in_memory().unwrap();
+        for source in ["rate_limit_event", "compact_boundary", "rate_limit_event"] {
+            store
+                .append_event(&unclassified("claude-code", source, Some("{}")), Some("{}"))
+                .unwrap();
+        }
+        store
+            .append_event(&unclassified("codex", "item turn.diff", None), None)
+            .unwrap();
+        // Present, classified, and therefore not a blind spot. Without this the query
+        // could be counting every event and still pass.
+        store
+            .append_event(&prompt("do the thing", 0), None)
+            .unwrap();
+
+        let rows = store.unclassified_counts().unwrap();
+        assert_eq!(
+            rows.len(),
+            2,
+            "one row per runtime, and only those: {rows:?}"
+        );
+
+        // Ordered by size, because the runtime dropping the most is the one worth
+        // looking at first.
+        assert_eq!(rows[0].runtime_id, "claude-code");
+        assert_eq!(rows[0].count, 3);
+        assert_eq!(rows[1].runtime_id, "codex");
+        assert_eq!(rows[1].count, 1);
+    }
+
+    #[test]
+    fn a_runtime_with_nothing_unclassified_produces_no_row_at_all() {
+        // The honesty half: drawing "0 unclassified" for a runtime would claim Tervin
+        // has looked at everything it sends, which it only knows for one that has sent
+        // something. Nothing to say means nothing drawn.
+        let store = Store::open_in_memory().unwrap();
+        store
+            .append_event(&prompt("do the thing", 0), None)
+            .unwrap();
+        store
+            .append_event(
+                &applied("codex", &tervin_core::ThreadId::new(), "/a.rs", 1),
+                None,
+            )
+            .unwrap();
+
+        assert!(store.unclassified_counts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_newest_unclassified_event_carries_the_body_the_runtime_actually_sent() {
+        // The count is only actionable if the payload behind it can be read, and the
+        // newest example is the one that describes the protocol as it is now. The
+        // pointer has to lead somewhere: `raw_payload` returning nothing for it would
+        // make the row's disclosure a control that does nothing.
+        let store = Store::open_in_memory().unwrap();
+        let old = unclassified("claude-code", "compact_boundary", Some(r#"{"old":true}"#));
+        let new = unclassified("claude-code", "rate_limit_event", Some(r#"{"new":true}"#));
+        store.append_event(&old, Some(r#"{"old":true}"#)).unwrap();
+        store.append_event(&new, Some(r#"{"new":true}"#)).unwrap();
+
+        let rows = store.unclassified_counts().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0].newest_summary,
+            "Unrecognised runtime message: rate_limit_event"
+        );
+        let pointer = rows[0]
+            .raw_pointer
+            .clone()
+            .expect("a stashed body has a pointer");
+        assert_eq!(
+            store.raw_payload(&pointer).unwrap().as_deref(),
+            Some(r#"{"new":true}"#)
+        );
+        assert_eq!(
+            rows[0].raw_redacted,
+            Some(false),
+            "a body that is stored whole says so, so the row can mark one that is not"
+        );
+    }
+
+    #[test]
+    fn an_unclassified_event_with_no_stored_body_says_so_rather_than_pointing_nowhere() {
+        // Not hypothetical: `pane_agents` and `tasks` both append events with no raw
+        // body. A row that offered "show raw" for one of those would open an empty
+        // sheet, and `raw_redacted` would be claiming a payload was stored intact.
+        let store = Store::open_in_memory().unwrap();
+        store
+            .append_event(&unclassified("codex", "item turn.diff", None), None)
+            .unwrap();
+
+        let rows = store.unclassified_counts().unwrap();
+        assert_eq!(rows[0].count, 1);
+        assert_eq!(rows[0].raw_pointer, None);
+        assert_eq!(rows[0].raw_redacted, None);
     }
 }
 
@@ -1923,6 +3024,560 @@ mod search_tests {
     }
 }
 
+/// Which machine a Block ran on, and getting one machine's Blocks back on their own.
+///
+/// `host` has been on the model and in the filter since Blocks existed; what these
+/// pin down is that the two agree, and that the vocabulary a filter control is built
+/// from is the set of machines actually recorded rather than a list someone typed.
+#[cfg(test)]
+mod host_tests {
+    use super::*;
+
+    /// A finished Block on a named machine, aged so recency is a decided fact rather
+    /// than the order two rows happened to be written in the same millisecond.
+    fn recorded(store: &Store, command: &str, host: &str, minutes_ago: i64) -> Block {
+        let mut block = Block::new(PaneId::new(), SessionId::new(), command, "/proj", host);
+        block.status = BlockStatus::Succeeded;
+        block.started_at = tervin_core::now() - chrono::Duration::minutes(minutes_ago);
+        store.upsert_block(&block).unwrap();
+        block
+    }
+
+    fn commands(store: &Store, host: Option<&str>) -> Vec<String> {
+        store
+            .query_blocks(&BlockFilter {
+                host: host.map(str::to_string),
+                ..Default::default()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|b| b.command)
+            .collect()
+    }
+
+    #[test]
+    fn blocks_from_two_hosts_are_separated_by_the_filter() {
+        let store = Store::open_in_memory().unwrap();
+        recorded(&store, "cargo test", "local", 5);
+        recorded(&store, "systemctl status tervin", "build-server-07", 1);
+
+        assert_eq!(commands(&store, Some("local")), vec!["cargo test"]);
+        assert_eq!(
+            commands(&store, Some("build-server-07")),
+            vec!["systemctl status tervin"]
+        );
+        // No host asked for is every host, not the local one: History without a host
+        // selected is the whole record, which is the point of keeping it.
+        assert_eq!(commands(&store, None).len(), 2);
+        // An exact match, not a prefix. `build-server-0` is a different machine, or no
+        // machine at all, and returning its neighbour's commands would be a lie about
+        // where they ran.
+        assert!(commands(&store, Some("build-server-0")).is_empty());
+    }
+
+    #[test]
+    fn the_host_vocabulary_holds_every_machine_seen_most_recent_first() {
+        let store = Store::open_in_memory().unwrap();
+        recorded(&store, "ls", "local", 90);
+        recorded(&store, "uptime", "build-server-07", 10);
+        // A second Block on the older machine, newer than anything else. The order is
+        // by the most recent Block on each host, so this must move `local` to the
+        // front — grouping that kept the first row seen would leave it behind.
+        recorded(&store, "git status", "local", 1);
+
+        assert_eq!(
+            store.all_hosts().unwrap(),
+            vec!["local".to_string(), "build-server-07".to_string()]
+        );
+    }
+
+    #[test]
+    fn a_block_with_no_host_recorded_offers_nothing_to_filter_by() {
+        // `host` is NOT NULL, so a Block written before OSC 7 said anything carries an
+        // empty string. Offering it as a filter would put a nameless control in the
+        // row that selects a machine nobody can identify.
+        let store = Store::open_in_memory().unwrap();
+        recorded(&store, "echo hi", "", 1);
+        assert!(store.all_hosts().unwrap().is_empty());
+
+        recorded(&store, "echo there", "local", 1);
+        assert_eq!(store.all_hosts().unwrap(), vec!["local".to_string()]);
+    }
+
+    #[test]
+    fn a_fresh_install_has_no_hosts_to_offer() {
+        // What makes the History control render nothing rather than an empty dropdown:
+        // a machine that has never had a remote Block has a one-word vocabulary at
+        // most, and the surface is built to show no control below two.
+        let store = Store::open_in_memory().unwrap();
+        assert!(store.all_hosts().unwrap().is_empty());
+    }
+}
+
+/// The two filters the schema could not answer before: branch, and agent.
+///
+/// Everything here runs against a real database on disk rather than an in-memory one,
+/// because both filters lean on indexes created in `migrate` and an index is exactly the
+/// thing that is right in the abstract and absent in the file.
+///
+/// The claims worth stating up front, because each one is a decision:
+///
+/// - **A branch filter answers from the Blocks, not from the repository.** A branch that
+///   was merged and deleted still holds every command run on it, and a vocabulary built
+///   from `git branch` would hide precisely those. Proved against a real repository with
+///   a real deleted branch.
+/// - **An agent filter reaches Blocks through the Threads that runtime ran**, because a
+///   Block has no runtime column. A Block with no Thread is therefore *excluded*, which
+///   is the correct answer — nobody's agent ran it — and is the sentence the interface
+///   has to say out loud rather than let somebody infer from a shorter list.
+/// - **Every filter value is a bound parameter.** `query_blocks` assembles its statement
+///   from literals it writes itself; a value appended into that string instead would be
+///   the one place a Block's own text becomes SQL.
+#[cfg(test)]
+mod filter_tests {
+    use super::*;
+    use tervin_core::{AgentIdentity, EventPayload, TervinEvent, Tier};
+
+    fn on_disk(dir: &tempfile::TempDir) -> Store {
+        Store::open(&dir.path().join("workspace.db")).unwrap()
+    }
+
+    /// A finished Block, optionally on a branch and optionally belonging to a Thread.
+    fn recorded(
+        store: &Store,
+        command: &str,
+        branch: Option<&str>,
+        thread: Option<&ThreadId>,
+    ) -> Block {
+        let mut block = Block::new(PaneId::new(), SessionId::new(), command, "/proj", "local");
+        block.status = BlockStatus::Succeeded;
+        block.git.branch = branch.map(str::to_string);
+        block.thread_id = thread.cloned();
+        store.upsert_block(&block).unwrap();
+        block
+    }
+
+    /// One event from a runtime, on a Thread, so `events.runtime_id` has something in it.
+    fn spoke(store: &Store, runtime: &str, thread: &ThreadId, text: &str) {
+        let mut event = TervinEvent::new(
+            AgentIdentity::new(runtime, runtime, Tier::Structured),
+            "asked something",
+            EventPayload::UserPrompted {
+                text: text.to_string(),
+            },
+        );
+        event.thread_id = Some(thread.clone());
+        store.append_event(&event, None).unwrap();
+    }
+
+    fn commands(store: &Store, filter: BlockFilter) -> Vec<String> {
+        let mut out: Vec<String> = store
+            .query_blocks(&filter)
+            .unwrap()
+            .into_iter()
+            .map(|b| b.command)
+            .collect();
+        // Two Blocks written in the same millisecond come back in whatever order the
+        // index yields, and nothing here is a claim about ordering.
+        out.sort();
+        out
+    }
+
+    /// The tables the database actually has, read back rather than assumed.
+    fn tables(store: &Store) -> Vec<String> {
+        let conn = store.conn.lock();
+        let mut stmt = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+            .unwrap();
+        stmt.query_map([], |r| r.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<String>>>()
+            .unwrap()
+    }
+
+    /// Run git in `dir`, or `None` when git is not installed.
+    ///
+    /// A contributor without git should not see a red suite — the same rule the PTY
+    /// tests follow about `vim`.
+    fn git(dir: &Path, args: &[&str]) -> Option<String> {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            // The contributor's own git configuration is not part of any claim here, and
+            // a test that read it would pass or fail on a setting the test never mentions
+            // — `commit.gpgsign = true` alone would break the commit below. So the
+            // committer comes from the environment rather than from a config file, and
+            // both config files are read out of the picture. Nothing the user owns is
+            // read, and nothing is written outside the temporary directory.
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "Tervin Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+            .env("GIT_COMMITTER_NAME", "Tervin Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).to_string())
+    }
+
+    #[test]
+    fn blocks_can_be_narrowed_to_one_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+        recorded(&store, "cargo test", Some("v1"), None);
+        recorded(&store, "cargo clippy", Some("v1"), None);
+        recorded(&store, "npm run build", Some("main"), None);
+        // A pane outside a repository records no branch at all, which is a third answer
+        // and not a member of either branch.
+        recorded(&store, "uptime", None, None);
+
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    branch: Some("v1".to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["cargo clippy", "cargo test"]
+        );
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    branch: Some("main".to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["npm run build"]
+        );
+        // No branch asked for is every Block, including the one that has no branch.
+        assert_eq!(commands(&store, BlockFilter::default()).len(), 4);
+        // An exact match rather than a prefix: `v` is not a branch, and returning `v1`'s
+        // commands for it would be a claim about where they ran.
+        assert!(commands(
+            &store,
+            BlockFilter {
+                branch: Some("v".to_string()),
+                ..Default::default()
+            }
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn a_branch_filter_still_finds_blocks_from_a_deleted_branch() {
+        // The whole reason the vocabulary is `SELECT DISTINCT git_branch` and not
+        // `git branch`: work done on a branch outlives the branch, and it is precisely
+        // the deleted ones somebody comes looking for. Against a real repository, with a
+        // real `git branch -D`, because "the store never asks git" is only worth
+        // asserting where git would have given a different answer.
+        let repo = tempfile::tempdir().unwrap();
+        let Some(_) = git(repo.path(), &["init", "--quiet"]) else {
+            return; // No git installed; nothing to prove against.
+        };
+        std::fs::write(repo.path().join("README"), "x").unwrap();
+        git(repo.path(), &["add", "README"]).unwrap();
+        git(repo.path(), &["commit", "--quiet", "-m", "first"]).unwrap();
+        git(repo.path(), &["branch", "hotfix"]).unwrap();
+
+        let store = on_disk(&repo);
+        recorded(&store, "cargo test --lib", Some("hotfix"), None);
+        recorded(&store, "npm run build", Some("main"), None);
+
+        git(repo.path(), &["branch", "-D", "hotfix"]).unwrap();
+        assert_eq!(
+            git(repo.path(), &["branch", "--list", "hotfix"]).unwrap(),
+            "",
+            "the fixture is wrong: the branch was not deleted"
+        );
+
+        // Still offered, and still filters.
+        assert!(store
+            .all_branches()
+            .unwrap()
+            .contains(&"hotfix".to_string()));
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    branch: Some("hotfix".to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["cargo test --lib"]
+        );
+    }
+
+    #[test]
+    fn an_agent_filter_narrows_blocks_through_the_threads_that_runtime_ran() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+
+        let claude = ThreadId::new();
+        let codex = ThreadId::new();
+        spoke(&store, "claude-code", &claude, "fix the flaky auth test");
+        spoke(&store, "codex", &codex, "add a retention policy");
+
+        recorded(&store, "cargo test -p rules-engine", None, Some(&claude));
+        recorded(&store, "cargo fmt", None, Some(&claude));
+        recorded(&store, "npm run typecheck", None, Some(&codex));
+
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    agent: Some("claude-code".to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["cargo fmt", "cargo test -p rules-engine"]
+        );
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    agent: Some("codex".to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["npm run typecheck"]
+        );
+        // A runtime nobody has run is not a runtime with everybody's Blocks.
+        assert!(commands(
+            &store,
+            BlockFilter {
+                agent: Some("gemini".to_string()),
+                ..Default::default()
+            }
+        )
+        .is_empty());
+
+        // And the vocabulary a control is built from is what has actually spoken.
+        let mut agents = store.all_agents().unwrap();
+        agents.sort();
+        assert_eq!(agents, vec!["claude-code".to_string(), "codex".to_string()]);
+    }
+
+    #[test]
+    fn a_block_with_no_thread_is_excluded_by_an_agent_filter_rather_than_silently_included() {
+        // The limit of the filter, asserted rather than described. A command typed into a
+        // plain pane has no Thread and therefore no runtime, so an agent filter cannot
+        // claim it — and cannot pretend it never happened either, which is why the
+        // interface says this out loud instead of letting a shorter list imply it.
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+
+        let thread = ThreadId::new();
+        spoke(&store, "claude-code", &thread, "run the tests");
+        recorded(&store, "cargo test", None, Some(&thread));
+        recorded(&store, "ls -la", None, None);
+
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    agent: Some("claude-code".to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["cargo test"],
+            "a Block with no Thread was folded into an agent's results"
+        );
+        // It is still there with no agent asked for, which is what makes the exclusion a
+        // narrowing rather than a deletion.
+        assert_eq!(
+            commands(&store, BlockFilter::default()),
+            vec!["cargo test", "ls -la"]
+        );
+    }
+
+    #[test]
+    fn a_filter_value_containing_sql_is_matched_as_text() {
+        // The bound-parameter proof, and both halves of it matter. A value appended into
+        // the statement would either execute — which the schema check catches — or change
+        // what the statement means, which the positive match catches: a branch whose name
+        // is that payload is found by asking for that payload, the same as any other name.
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+        let payload = "v1'; DROP TABLE blocks; --";
+
+        let thread = ThreadId::new();
+        spoke(&store, payload, &thread, "what does this do");
+        recorded(&store, "git switch weird", Some(payload), Some(&thread));
+        recorded(&store, "cargo test", Some("v1"), None);
+
+        let schema = tables(&store);
+        assert!(
+            schema.contains(&"blocks".to_string()),
+            "the fixture is wrong: {schema:?}"
+        );
+
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    branch: Some(payload.to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["git switch weird"]
+        );
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    agent: Some(payload.to_string()),
+                    ..Default::default()
+                }
+            ),
+            vec!["git switch weird"]
+        );
+        // A tag and a host carry the same payload through two different clauses — one a
+        // `LIKE` with an escape, one an equality — so neither is proved by the other.
+        assert!(commands(
+            &store,
+            BlockFilter {
+                tags: vec![payload.to_string()],
+                ..Default::default()
+            }
+        )
+        .is_empty());
+        assert!(commands(
+            &store,
+            BlockFilter {
+                host: Some(payload.to_string()),
+                ..Default::default()
+            }
+        )
+        .is_empty());
+
+        // "It returned rows" is the weak half: a statement that ran the payload would
+        // also return cleanly. The schema and the rows are what say it did not.
+        assert_eq!(tables(&store), schema, "the schema changed while filtering");
+        assert_eq!(commands(&store, BlockFilter::default()).len(), 2);
+        assert_eq!(store.search_prompts("", 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn two_filters_narrow_further_than_either_on_its_own() {
+        // The spec's own exit criterion for this slice, asserted where the narrowing
+        // actually happens. Every predicate is joined with `AND`, so this is a claim
+        // about the statement rather than about the interface stacking two requests.
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+
+        let mut failed = Block::new(
+            PaneId::new(),
+            SessionId::new(),
+            "cargo test",
+            "/proj",
+            "local",
+        );
+        failed.status = BlockStatus::Failed;
+        failed.git.branch = Some("v1".to_string());
+        store.upsert_block(&failed).unwrap();
+
+        recorded(&store, "cargo build", Some("v1"), None);
+        let mut elsewhere = Block::new(
+            PaneId::new(),
+            SessionId::new(),
+            "npm test",
+            "/proj",
+            "local",
+        );
+        elsewhere.status = BlockStatus::Failed;
+        elsewhere.git.branch = Some("main".to_string());
+        store.upsert_block(&elsewhere).unwrap();
+
+        let branch_only = BlockFilter {
+            branch: Some("v1".to_string()),
+            ..Default::default()
+        };
+        let status_only = BlockFilter {
+            statuses: vec![BlockStatus::Failed],
+            ..Default::default()
+        };
+        let both = BlockFilter {
+            branch: Some("v1".to_string()),
+            statuses: vec![BlockStatus::Failed],
+            ..Default::default()
+        };
+
+        assert_eq!(commands(&store, branch_only).len(), 2);
+        assert_eq!(commands(&store, status_only).len(), 2);
+        assert_eq!(commands(&store, both), vec!["cargo test"]);
+    }
+
+    #[test]
+    fn an_errors_filter_finds_a_command_that_printed_errors_and_still_exited_zero() {
+        // Why this is not the status filter wearing a different name. A build that
+        // printed forty errors and exited zero is the case somebody is looking for, and
+        // `status = failed` is exactly the filter that misses it.
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+
+        let mut noisy = Block::new(PaneId::new(), SessionId::new(), "make -k", "/proj", "local");
+        noisy.status = BlockStatus::Succeeded;
+        noisy.exit_code = Some(0);
+        noisy.parsed.error_count = 40;
+        store.upsert_block(&noisy).unwrap();
+        recorded(&store, "cargo build", None, None);
+
+        assert_eq!(
+            commands(
+                &store,
+                BlockFilter {
+                    errors_only: true,
+                    ..Default::default()
+                }
+            ),
+            vec!["make -k"]
+        );
+        assert!(commands(
+            &store,
+            BlockFilter {
+                statuses: vec![BlockStatus::Failed],
+                ..Default::default()
+            }
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn an_agent_filter_narrows_prompts_to_what_that_runtime_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = on_disk(&dir);
+        let claude = ThreadId::new();
+        let codex = ThreadId::new();
+        spoke(
+            &store,
+            "claude-code",
+            &claude,
+            "why does the retry loop stop",
+        );
+        spoke(&store, "codex", &codex, "why does the retry loop stop");
+
+        let hits = store
+            .search_prompts_filtered(
+                "retry",
+                10,
+                &PromptFilter {
+                    agent: Some("claude-code".to_string()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].runtime_id, "claude-code");
+
+        // Unfiltered still finds both, so the narrowing is the filter and not the query.
+        assert_eq!(store.search_prompts("retry", 10).unwrap().len(), 2);
+    }
+}
+
 /// Upgrading a database that already exists.
 ///
 /// `CREATE TABLE IF NOT EXISTS` is silent about a table it does not create, so a
@@ -2061,6 +3716,36 @@ mod scrollback_tests {
 
         assert_eq!(store.load_scrollback("pane_1", Some("ssh")).unwrap(), None);
         assert_eq!(store.load_scrollback("pane_1", None).unwrap(), None);
+    }
+
+    #[test]
+    fn an_ssh_panes_output_is_not_returned_to_a_plain_shell_with_the_same_key() {
+        // The other direction, and the one that matters once the hook can be installed
+        // on a remote host: a pane that was `ssh build-server-07` last run holds a local
+        // shell this run, and the remote's output — its prompt, its paths, its hostname —
+        // must not appear in it. Pane ids are reused across runs, so the program is the
+        // only thing standing between the two.
+        //
+        // Carrying the integration marker to a host (spec 04.4) added an *argument* to
+        // `ssh`, not a program, so this key is unchanged by it. Anyone widening the key
+        // to make a restore more forgiving should fail here first.
+        let store = Store::open_in_memory().unwrap();
+        let remote = "build-server-07% systemctl status tervin";
+        store
+            .save_scrollback("pane_1", Some("ssh"), None, remote)
+            .unwrap();
+
+        assert_eq!(store.load_scrollback("pane_1", None).unwrap(), None);
+        assert_eq!(
+            store.load_scrollback("pane_1", Some("/bin/zsh")).unwrap(),
+            None
+        );
+        // And it does still come back to the pane it belongs to. Without this the
+        // refusal above could be a broken restore rather than a guard.
+        assert_eq!(
+            store.load_scrollback("pane_1", Some("ssh")).unwrap(),
+            Some(remote.to_string())
+        );
     }
 
     #[test]
@@ -2596,5 +4281,201 @@ mod command_history_tests {
             .unwrap();
         // `ctw` matches nothing by substring but everything by subsequence.
         assert_eq!(store.command_history(None, 10).unwrap().len(), 1);
+    }
+}
+
+/// Annotations anchored to a range of a Block's output.
+///
+/// On disk in a temporary directory rather than in memory, because the claim these
+/// exist for is that a line range written today is still there after the process that
+/// wrote it is gone — and an in-memory database cannot be reopened at all.
+#[cfg(test)]
+mod annotation_tests {
+    use super::*;
+
+    fn stored_block(store: &Store) -> BlockId {
+        let mut b = Block::new(
+            PaneId::new(),
+            SessionId::new(),
+            "cargo test --workspace",
+            "/proj",
+            "local",
+        );
+        b.status = BlockStatus::Failed;
+        b.output.inline = b"running 12 tests\nthread 'a' panicked\ntest result: FAILED\n".to_vec();
+        b.output.total_bytes = b.output.inline.len() as u64;
+        store.upsert_block(&b).unwrap();
+        b.id
+    }
+
+    #[test]
+    fn an_annotation_survives_reopening_the_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+
+        let id = {
+            let store = Store::open(&path).unwrap();
+            let id = stored_block(&store);
+            store
+                .add_annotation(&id, 2, 3, "the panic is in the fixture, not the code")
+                .unwrap();
+            id
+        };
+
+        // A new connection to the same file, which is what a relaunch is.
+        let store = Store::open(&path).unwrap();
+        let found = store.annotations_for(&id).unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        // The range and not just the text: an annotation that came back pointing at
+        // different lines would be a note about output nobody wrote it against.
+        assert_eq!((found[0].first_line, found[0].last_line), (2, 3));
+        assert_eq!(found[0].text, "the panic is in the fixture, not the code");
+        assert_eq!(found[0].block_id, id);
+    }
+
+    #[test]
+    fn deleting_a_block_takes_its_annotations_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let kept = stored_block(&store);
+        let doomed = stored_block(&store);
+        store.add_annotation(&kept, 1, 1, "still relevant").unwrap();
+        store.add_annotation(&doomed, 1, 2, "about to go").unwrap();
+
+        // Through the store's own connection deliberately: `ON DELETE CASCADE` only
+        // fires where `foreign_keys` is ON, and that pragma is per-connection. A second
+        // connection opened by the test would delete the Block and silently leave the
+        // annotation behind, which would prove the opposite of what this claims.
+        {
+            let conn = store.conn.lock();
+            conn.execute("DELETE FROM blocks WHERE id = ?1", params![doomed.as_str()])
+                .unwrap();
+        }
+
+        assert!(
+            store.annotations_for(&doomed).unwrap().is_empty(),
+            "the annotation outlived the output its line numbers refer to"
+        );
+        assert_eq!(store.annotations_for(&kept).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_annotation_on_a_block_that_was_never_stored_is_refused_with_a_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let err = store
+            .add_annotation(&BlockId::from_external("blk_nothing"), 1, 1, "nowhere")
+            .unwrap_err();
+        // Guidance rather than a failure, and in words: the alternative is SQLite's own
+        // "FOREIGN KEY constraint failed" reaching the person who wrote the note.
+        assert!(matches!(err, StoreError::Invalid(_)), "{err:?}");
+        assert!(err.to_string().contains("Block"), "{err}");
+    }
+
+    #[test]
+    fn an_annotation_with_no_words_is_refused_rather_than_stored_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let id = stored_block(&store);
+        // A blank annotation is a marked region that says nothing, which on screen is a
+        // border with no explanation for it.
+        let err = store.add_annotation(&id, 1, 1, "   \n ").unwrap_err();
+        assert!(matches!(err, StoreError::Invalid(_)), "{err:?}");
+        assert!(store.annotations_for(&id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_annotation_longer_than_the_ceiling_is_refused_with_both_numbers() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let id = stored_block(&store);
+        let pasted = "x".repeat(MAX_ANNOTATION + 1);
+        let err = store.add_annotation(&id, 1, 1, &pasted).unwrap_err();
+        assert!(matches!(err, StoreError::Invalid(_)), "{err:?}");
+        // Both numbers, so the message says how much to cut rather than that it is too
+        // long — the same shape `upsert_saved_command` uses for the same reason.
+        let message = err.to_string();
+        assert!(
+            message.contains(&(MAX_ANNOTATION + 1).to_string()),
+            "{message}"
+        );
+        assert!(message.contains(&MAX_ANNOTATION.to_string()), "{message}");
+    }
+
+    #[test]
+    fn a_range_that_ends_before_it_starts_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let id = stored_block(&store);
+        assert!(matches!(
+            store.add_annotation(&id, 9, 4, "backwards").unwrap_err(),
+            StoreError::Invalid(_)
+        ));
+        // And line 0, which is a line nobody can point at: the first line a reader sees
+        // is 1, so a region starting at 0 marks nothing on screen.
+        assert!(matches!(
+            store.add_annotation(&id, 0, 3, "from nowhere").unwrap_err(),
+            StoreError::Invalid(_)
+        ));
+        assert!(store.annotations_for(&id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn annotations_come_back_in_the_order_they_appear_in_the_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let id = stored_block(&store);
+        store.add_annotation(&id, 30, 31, "third").unwrap();
+        store.add_annotation(&id, 1, 1, "first").unwrap();
+        store.add_annotation(&id, 4, 9, "second").unwrap();
+
+        // Written out of order, read in reading order: these are looked at beside the
+        // lines they point at, not as a feed.
+        let texts: Vec<String> = store
+            .annotations_for(&id)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.text)
+            .collect();
+        assert_eq!(texts, vec!["first", "second", "third"]);
+    }
+
+    #[test]
+    fn removing_one_annotation_leaves_the_others_and_the_block() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let id = stored_block(&store);
+        let gone = store.add_annotation(&id, 1, 1, "wrong line").unwrap();
+        store.add_annotation(&id, 2, 2, "right line").unwrap();
+
+        store.remove_annotation(&gone.id).unwrap();
+
+        let left = store.annotations_for(&id).unwrap();
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert_eq!(left[0].text, "right line");
+        // Removing a note about output must not touch the output.
+        assert!(store.get_block(&id).unwrap().is_some());
+    }
+
+    #[test]
+    fn an_installed_database_gains_the_annotations_table() {
+        // The table is new, and `CREATE TABLE IF NOT EXISTS` runs on every open rather
+        // than only on a fresh file — which is the whole of the upgrade path here, since
+        // nothing was added to an existing table. A database that already exists is the
+        // case a fresh-install test cannot see.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("CREATE TABLE something_older (id TEXT PRIMARY KEY);")
+                .unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        let id = stored_block(&store);
+        store
+            .add_annotation(&id, 1, 2, "written after the upgrade")
+            .unwrap();
+        assert_eq!(store.annotations_for(&id).unwrap().len(), 1);
     }
 }

@@ -23,6 +23,8 @@
 //! endpoint feels safe enough that quietly including scrollback would be tempting;
 //! it is exactly as forbidden here as anywhere else.
 
+pub mod identify;
+
 use crate::runtime::{
     AgentRuntime, AgentSession, Attachment, Discovery, LaunchConfig, LaunchedSession,
     PermissionState, Result, RuntimeDiagnostic, RuntimeError, SessionMetadata, SessionMode,
@@ -53,7 +55,29 @@ const MAX_REPLY_BYTES: usize = 4 * 1024 * 1024;
 /// A local runtime Tervin knows how to look for.
 #[derive(Debug, Clone)]
 pub struct LocalEndpoint {
+    /// The adapter's id, and an address rather than a product.
+    ///
+    /// Built-ins are `local-<port>`. `llamacpp` for an address four products
+    /// document between them was the same guess [`AgentRuntime::discover`] stopped
+    /// making in the display name, one layer down and in the value that reaches
+    /// `agents.toml`, a Thread and every table keyed on a runtime id. A port is
+    /// something Tervin knows about the address it probed.
     pub runtime_id: String,
+    /// The row's label when nothing has been observed, and no more than that.
+    ///
+    /// This is deliberately not a claim about which product is behind the address.
+    /// A configured name cannot survive contact with a server that answered:
+    /// [`AgentRuntime::discover`] replaces it with the product [`identify`] proved,
+    /// or with the address, and this value is what remains when the endpoint said
+    /// nothing at all.
+    ///
+    /// Which is why a built-in on a *contested* port does not carry a product name
+    /// here at all, and [`known_local_endpoints`] holds the address instead. "Nothing
+    /// answered" is the ordinary outcome for every port on a stock machine, so this
+    /// value is the one most readers ever see; four products document `:8080`, and a
+    /// row titled with one of them reports that one's absence to a reader who runs
+    /// another. A user's own endpoint keeps whatever they called it — that label is
+    /// not a guess, and no branch overwrites it while nothing has answered.
     pub display_name: String,
     /// Base URL including the `/v1` prefix.
     pub base_url: String,
@@ -63,36 +87,194 @@ pub struct LocalEndpoint {
 
 /// The endpoints Tervin probes by default.
 ///
-/// Ports are the documented defaults for each. This list is a convenience, not a
-/// limit: [`LocalModelRuntime::custom`] accepts any base URL.
+/// Ports are the documented defaults for each, and the id is the port: the display
+/// name here is the label a row wears when *nothing answered*, so it names what
+/// Tervin went looking for, while the id names the address it looked at.
+///
+/// ## What earns an address a place here
+///
+/// Three things, and `every_probed_address_can_say_why_it_is_probed` fails the build
+/// without them. An address, which is the product's own documented default port. An
+/// install hint, because a row that reports an absence and says nothing about it is
+/// a dead end. And a documented reason to look there at all — either a product
+/// [`identify`] can prove from the server's own answer, or a candidate list in
+/// [`identify::ports_documented_by`], which is where the label below is checked
+/// against the port so the two tables cannot drift apart.
+///
+/// Adding an address is not free, and what it costs is a place in
+/// [`crate::registry::discover_snapshot`]'s bounded wave rather than a whole
+/// [`PROBE_TIMEOUT`] of its own: a refusal — the ordinary case for a port nobody is
+/// serving — costs a loopback round trip, and only an address something holds
+/// silently costs the timeout. The bound is what makes the count matter. Every entry
+/// added here is one more adapter in a registry the user also adds to, so the number
+/// this list can grow to before probes start queueing is `CONCURRENT_PROBES` there,
+/// and that constant's reasoning is written against the shipped total.
+/// `the_shipped_registry_fits_in_one_wave_of_probes` is what holds the two together —
+/// this list grew from four to nine while the bound stayed at twelve, and nothing said
+/// so until the arithmetic was done by hand.
+///
+/// This list is a convenience, not a limit: [`LocalModelRuntime::custom`] accepts
+/// any base URL, and [`is_model_endpoint_id`] is what lets an endpoint added that
+/// way be recognised as one without being listed here.
 pub fn known_local_endpoints() -> Vec<LocalEndpoint> {
     vec![
         LocalEndpoint {
-            runtime_id: "lmstudio".into(),
+            runtime_id: "local-1234".into(),
             display_name: "LM Studio".into(),
             base_url: "http://127.0.0.1:1234/v1".into(),
             install_hint: "Start LM Studio and enable its local server.".into(),
         },
         LocalEndpoint {
-            runtime_id: "ollama".into(),
+            runtime_id: "local-11434".into(),
             display_name: "Ollama".into(),
             // Ollama serves an OpenAI-compatible surface alongside its own API.
             base_url: "http://127.0.0.1:11434/v1".into(),
             install_hint: "Install Ollama and run `ollama serve`.".into(),
         },
         LocalEndpoint {
-            runtime_id: "vllm".into(),
+            runtime_id: "local-8000".into(),
             display_name: "vLLM".into(),
             base_url: "http://127.0.0.1:8000/v1".into(),
             install_hint: "Start vLLM with `vllm serve <model>`.".into(),
         },
         LocalEndpoint {
-            runtime_id: "llamacpp".into(),
-            display_name: "llama.cpp server".into(),
+            runtime_id: "local-8080".into(),
+            // The contested one. LocalAI, `mlx-lm` and Text Generation Inference all
+            // document this port too, so they are candidates on this entry rather
+            // than three more entries: three adapters probing one address would draw
+            // three rows for one server, which is a different untruth from the one
+            // the identification table was written to remove. `discover` names the
+            // row from what answered when something does.
+            //
+            // And when nothing does, which is the ordinary case on a machine where
+            // none of the four is running: the label here is the address, because a
+            // row titled "llama.cpp server — nothing is answering" is one product's
+            // absence reported on behalf of four. The hint names all four for the same
+            // reason — "start `llama-server`" sends a reader who runs LocalAI to
+            // install a program they did not want.
+            display_name: "127.0.0.1:8080".into(),
             base_url: "http://127.0.0.1:8080/v1".into(),
-            install_hint: "Start `llama-server` with a model loaded.".into(),
+            install_hint: "Four servers document this port: start llama.cpp server, \
+                           LocalAI, mlx-lm or Text Generation Inference on it and \
+                           Tervin will name the row from what answers."
+                .into(),
+        },
+        LocalEndpoint {
+            runtime_id: "local-1337".into(),
+            display_name: "Jan".into(),
+            base_url: "http://127.0.0.1:1337/v1".into(),
+            install_hint: "Start Jan and turn on its local API server.".into(),
+        },
+        LocalEndpoint {
+            runtime_id: "local-4891".into(),
+            display_name: "GPT4All".into(),
+            base_url: "http://127.0.0.1:4891/v1".into(),
+            install_hint: "Start GPT4All and enable its local API server in Settings.".into(),
+        },
+        LocalEndpoint {
+            runtime_id: "local-5001".into(),
+            display_name: "KoboldCpp".into(),
+            base_url: "http://127.0.0.1:5001/v1".into(),
+            install_hint: "Start KoboldCpp with a model loaded.".into(),
+        },
+        LocalEndpoint {
+            runtime_id: "local-5000".into(),
+            display_name: "text-generation-webui".into(),
+            base_url: "http://127.0.0.1:5000/v1".into(),
+            // The API is not on by default, so "it is running and Tervin cannot see
+            // it" is the likely reading of an absence here.
+            install_hint: "Start text-generation-webui with `--api`, which is what \
+                           opens this port."
+                .into(),
+        },
+        LocalEndpoint {
+            runtime_id: "local-4000".into(),
+            display_name: "LiteLLM proxy".into(),
+            base_url: "http://127.0.0.1:4000/v1".into(),
+            install_hint: "Run `litellm --config <config.yaml>` to start the proxy.".into(),
         },
     ]
+}
+
+/// What holds a port by default when it is not a model server at all.
+///
+/// This is the half of the truth about a port that [`identify::ports_documented_by`]
+/// cannot carry: that table answers "which model servers document this port", and
+/// for `:5000` on a Mac the useful answer is "none of them is what you are talking
+/// to". A row that offered only text-generation-webui there would send someone
+/// looking for a model server they never started.
+///
+/// Keyed on the port rather than kept on [`LocalEndpoint`] so that an address a user
+/// typed themselves gets the same sentence as a built-in — the port is the thing
+/// that is contested, and it is contested whoever wrote it down.
+///
+/// Printed on one branch only, [`ProbeOutcome::Undecided`], because that is the only
+/// one where the reader is looking at an answer that identified nothing. A model list
+/// or a product's own route is evidence and outranks this; a refusal means nothing is
+/// there for it to be about.
+///
+/// Short on purpose. An entry belongs here only for something that holds the port
+/// *without being started*: every port in this file is some dev server's favourite
+/// on some machine, and listing those would be speculation printed as context.
+fn foreign_default_on(port: u16) -> Option<&'static str> {
+    match port {
+        // macOS Monterey and later bind AirPlay Receiver to :5000 with AirDrop &
+        // Handoff on, which is the shipped default, so this is the one port in the
+        // table that answers on a machine where no model server was ever installed.
+        // Observed on 2026-08-18: `GET /v1/models` there returns 403 with
+        // `Server: AirTunes/960.13.1`, which is an answer that identifies nothing.
+        5000 => Some(
+            "On macOS, port 5000 is AirPlay Receiver's unless it has been turned off in \
+             System Settings > General > AirDrop & Handoff. An answer here that does not \
+             identify itself is more likely to be that than a model server.",
+        ),
+        _ => None,
+    }
+}
+
+/// Whether a runtime id names a model endpoint rather than an agent.
+///
+/// Both shapes Tervin mints are covered: `local-<port>` is what
+/// [`known_local_endpoints`] gives a built-in, and `<slug>-model` is what
+/// `agents_add_local_model` gives an endpoint someone adds. Keying on the shape is
+/// what makes the two the same kind of thing everywhere the id is read — a written-out
+/// list of the built-in product names answered `Unknown` for the user's own endpoint,
+/// which cost it both its tier and the instruction files Tervin could have passed it.
+///
+/// `-acp` is excluded first, and that arm is load-bearing rather than defensive. An
+/// ACP agent a user calls "Local helper" is registered as `local-helper-acp`; it is
+/// a structured agent that may read instruction files itself, and treating it as an
+/// endpoint would inject a file into an agent that has already read it.
+///
+/// # What this does not cover, and why it is left uncovered
+///
+/// A `[[endpoint]]` block written into `agents.toml` by hand carries whatever id its
+/// author typed, and hand-editing that file is a supported route — `config_watch`
+/// watches it and `an_endpoint_added_to_the_file_by_hand_is_registered_without_a_relaunch`
+/// covers it. `id = "studio"` satisfies neither shape, so this answers `false` for it.
+///
+/// The consequence is one word in one panel. [`crate::instructions::readership`] falls
+/// through to `Readership::Unknown` for it, so Settings › Instructions says "Tervin does
+/// not know whether this runtime reads it" where it could say "Tervin can pass this in".
+/// Nothing acts on either: no path in Tervin injects an instruction file, and
+/// `Unknown` is the deliberately understated answer. [`crate::registry::tier_for`]
+/// would answer `GenericTerminal` for it, and nothing in the application calls that
+/// function — every tier the interface draws comes from the adapter's own
+/// `capabilities()`, which is `Tier::Conversational` however the endpoint was
+/// registered.
+///
+/// The two fixes both cost more than that. Normalising the id on the way in renames an
+/// identifier its author wrote, in their own file. Keying the family off the
+/// `[[endpoint]]` record means `readership` takes it as an argument, and that table is
+/// mirrored in `ui/src/components/ProjectInstructions.tsx` against a generated fixture,
+/// so it is a signature change in two languages to move one tag from "unknown" to
+/// "injectable". Recorded here rather than done, so the next person meets a decision
+/// rather than a gap.
+pub fn is_model_endpoint_id(runtime_id: &str) -> bool {
+    if runtime_id.ends_with("-acp") {
+        return false;
+    }
+    runtime_id.starts_with("local-") || runtime_id.ends_with("-model")
 }
 
 /// An OpenAI-compatible model endpoint.
@@ -100,6 +282,17 @@ pub struct LocalModelRuntime {
     endpoint: LocalEndpoint,
     /// Sent as a bearer token. Local servers ignore it; remote ones need it.
     api_key: Option<String>,
+    /// The variable the key was to be read from, when the endpoint named one.
+    ///
+    /// Kept beside the value rather than discarded once it has been resolved, because
+    /// the interesting case is the one where resolving it produced nothing. Tervin
+    /// stores names and reads values from the environment it was launched in, and
+    /// `launchd` hands a `.app` opened from Finder none of the user's environment — so
+    /// a variable that is set in the login shell is *absent* on the most ordinary
+    /// launch there is. Without this the request went out with no `Authorization`
+    /// header, the server answered 401, and the row said Tervin could not establish
+    /// what was there. It could: the variable the user named is not set.
+    api_key_env: Option<String>,
     client: reqwest::Client,
 }
 
@@ -108,6 +301,7 @@ impl LocalModelRuntime {
         Self {
             endpoint,
             api_key: None,
+            api_key_env: None,
             client: reqwest::Client::new(),
         }
     }
@@ -131,8 +325,53 @@ impl LocalModelRuntime {
         self
     }
 
+    /// Read the key out of the environment variable the endpoint names.
+    ///
+    /// The one resolution, so that what `discover` reports and what `authorized` sends
+    /// cannot be two different answers. Both callers reached for `std::env::var(name)
+    /// .ok()` and dropped the failure on the floor; the name is kept here instead, and
+    /// [`Self::key_variable_is_unset`] is what turns it into something a reader sees.
+    ///
+    /// An unset variable is not an error and does not refuse anything. Most local
+    /// servers want no key at all, and a request without an `Authorization` header is
+    /// better than one with an empty one — the endpoint is still usable, and the row
+    /// says what was and was not found.
+    pub fn with_api_key_from_env(mut self, name: Option<String>) -> Self {
+        let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+        self.api_key = name
+            .as_deref()
+            .and_then(|n| std::env::var(n).ok())
+            .filter(|k| !k.trim().is_empty());
+        self.api_key_env = name;
+        self
+    }
+
+    /// The name of a key variable that was named and resolved to nothing.
+    ///
+    /// `None` covers both "no variable was named" and "it had a value", which are the
+    /// two states with nothing to report.
+    pub fn key_variable_is_unset(&self) -> Option<&str> {
+        match (&self.api_key_env, &self.api_key) {
+            (Some(name), None) => Some(name.as_str()),
+            _ => None,
+        }
+    }
+
     pub fn endpoint(&self) -> &LocalEndpoint {
         &self.endpoint
+    }
+
+    /// The port's own caveat, for a row where something answered and said nothing.
+    ///
+    /// One branch reaches this: [`ProbeOutcome::Undecided`]. A product that named
+    /// itself is evidence and [`foreign_default_on`] is not; so is a model list, and
+    /// a refusal means nothing holds the port for the caveat to be about. Undecided
+    /// is the only outcome where a reader is looking at an answer that identifies
+    /// nothing, which is what AirPlay Receiver's 403 is.
+    fn foreign_default_note(&self) -> Option<String> {
+        identify::port_of(&self.endpoint.base_url)
+            .and_then(foreign_default_on)
+            .map(str::to_string)
     }
 
     /// What a model endpoint can and cannot do, stated plainly.
@@ -159,6 +398,12 @@ impl LocalModelRuntime {
             mcp: cannot_act(),
             hooks: cannot_act(),
             subagents: cannot_act(),
+            // A chat-completions endpoint answers with message content and nothing
+            // beside it; this adapter never marks a passage as reasoning, and there is
+            // no field it could read if it wanted to.
+            reasoning_text: CapabilityLevel::unsupported(
+                "This endpoint returns an answer and no account of how it was reached.",
+            ),
             image_input: CapabilityLevel::partial(
                 "Images are sent when the endpoint accepts them; most local models do not.",
             ),
@@ -172,6 +417,16 @@ impl LocalModelRuntime {
                 "Runs wherever the endpoint is. Tervin does not execute anything for it.",
             ),
             multi_turn: CapabilityLevel::Supported,
+            // Not a server limit — a correctness one. The conversation is assembled
+            // here, and the assistant reply only joins it once the stream ends, so a
+            // turn started mid-answer would be sent a conversation missing the answer
+            // it is replying to.
+            concurrent_turns: CapabilityLevel::unsupported(
+                "One request at a time. A prompt sent while the model is still answering \
+                 is refused rather than queued, because the conversation Tervin sends \
+                 would be missing the reply that has not finished arriving. Interrupt \
+                 it, or start a second Thread.",
+            ),
             interrupt: CapabilityLevel::Supported,
         }
     }
@@ -187,29 +442,102 @@ impl LocalModelRuntime {
         }
     }
 
-    /// The models the server actually has.
-    pub async fn models(&self) -> Result<Vec<String>> {
-        let response = self
+    /// Ask the endpoint what it has, and keep the two ways of failing apart.
+    ///
+    /// [`models`](Self::models) flattens both into one error, which is right for a
+    /// caller about to send a prompt and wrong for [`discover`](AgentRuntime::discover):
+    /// there, "nothing is listening" and "Tervin could not tell" are different things
+    /// to put in front of a user, and only one of them was observed.
+    pub async fn probe(&self) -> ProbeOutcome {
+        let response = match self
             .authorized(self.client.get(self.url("models")))
             .timeout(PROBE_TIMEOUT)
             .send()
             .await
-            .map_err(|e| RuntimeError::Protocol(e.to_string()))?;
+        {
+            Ok(response) => response,
+            Err(e) if is_refusal(&e) => return ProbeOutcome::Refused,
+            // Scrubbed here rather than where it is drawn, because this string leaves
+            // through more than one door: `discover` writes it into a note, and
+            // `models` turns it into a `RuntimeError` a Thread reports. `reqwest`
+            // writes the request URL into its own message with the credentials still
+            // in it, and the endpoint may well have been configured with some.
+            Err(e) => return self.undecided(e.to_string()),
+        };
 
         if !response.status().is_success() {
-            return Err(RuntimeError::Protocol(format!(
+            // Something is there — it answered with a status — so this is not an
+            // absence, however unhelpful the answer was.
+            return self.undecided(format!(
                 "{} returned {}",
                 self.url("models"),
                 response.status()
-            )));
+            ));
         }
 
-        let body: Value = response
-            .json()
-            .await
-            .map_err(|e| RuntimeError::Protocol(e.to_string()))?;
-        Ok(parse_model_list(&body))
+        match response.json::<Value>().await {
+            Ok(body) => ProbeOutcome::Answered(parse_model_list(&body)),
+            Err(e) => self.undecided(e.to_string()),
+        }
     }
+
+    /// An undecided outcome carrying a reason nobody's password is in.
+    fn undecided(&self, reason: String) -> ProbeOutcome {
+        ProbeOutcome::Undecided(identify::without_credentials(&reason))
+    }
+
+    /// The models the server actually has.
+    pub async fn models(&self) -> Result<Vec<String>> {
+        match self.probe().await {
+            ProbeOutcome::Answered(models) => Ok(models),
+            ProbeOutcome::Refused => Err(RuntimeError::Protocol(format!(
+                "nothing is listening at {}",
+                identify::without_credentials(&self.endpoint.base_url)
+            ))),
+            ProbeOutcome::Undecided(reason) => Err(RuntimeError::Protocol(reason)),
+        }
+    }
+}
+
+/// What a probe of `/v1/models` established.
+///
+/// Three outcomes rather than two, because the two ways of failing are different
+/// claims about the machine. Collapsing them is what made every port nobody runs
+/// appear in the first-run survey as a server that was found and then broke.
+#[derive(Debug)]
+pub enum ProbeOutcome {
+    /// The endpoint answered. The list may be empty: a server with nothing loaded is
+    /// still running, and saying otherwise would be the same untruth pointed the
+    /// other way.
+    Answered(Vec<String>),
+    /// The connection was refused, which *establishes* that no process holds the
+    /// port. This is the only outcome that lets Tervin report an absence.
+    Refused,
+    /// Nothing was established, and the string says why. A timeout, a name that would
+    /// not resolve, a status Tervin did not expect: the endpoint may well be there.
+    Undecided(String),
+}
+
+/// Whether a transport failure established that nothing is listening.
+///
+/// Only a refusal does. The host's network stack answered, and its answer was that no
+/// process holds that port — an observation, and the one thing that earns leaving an
+/// endpoint out of a survey rather than reporting it as broken. A timeout, a DNS
+/// failure or a TLS error each leave the question open: the server may be there and
+/// slow, or the name may resolve on a network this machine is not on. Reporting
+/// either of those as an absence would be a guess.
+///
+/// The kind is read off the `io::Error` at the bottom of the chain rather than from
+/// `reqwest::Error::is_connect`, which is also true of a name that would not resolve.
+fn is_refusal(err: &reqwest::Error) -> bool {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
+    while let Some(e) = source {
+        if let Some(io) = e.downcast_ref::<std::io::Error>() {
+            return io.kind() == std::io::ErrorKind::ConnectionRefused;
+        }
+        source = e.source();
+    }
+    false
 }
 
 /// Pull model ids out of a `/v1/models` response.
@@ -260,6 +588,11 @@ impl AgentRuntime for LocalModelRuntime {
     }
 
     fn identity(&self) -> AgentIdentity {
+        // Not named from evidence, and it cannot be: this is sync, so nothing has
+        // been observed by the time it is called. It carries the configured label,
+        // which is the user's own name for the endpoint on every path that reaches
+        // here — a Thread is titled with what its owner called the thing, while the
+        // discovery row reports what answered at the address.
         AgentIdentity::new(
             self.endpoint.runtime_id.clone(),
             self.endpoint.display_name.clone(),
@@ -269,8 +602,32 @@ impl AgentRuntime for LocalModelRuntime {
 
     async fn discover(&self) -> Discovery {
         let mut notes = Vec::new();
-        let (available, version) = match self.models().await {
-            Ok(models) if !models.is_empty() => {
+        // Everything on this row that a person reads names the endpoint by this, and
+        // never by `endpoint.base_url` itself. `normalise_base_url` accepts
+        // `https://svc:s3cr3t@models.corp/v1` unchanged, so the configured string is
+        // the one place a bearer token can be sitting in plain sight — and a note and a
+        // path are both drawn in Settings and both carried in the onboarding survey.
+        let shown = identify::without_credentials(&self.endpoint.base_url);
+        // `path` is load-bearing rather than decorative, which is why it is decided
+        // here alongside `available` instead of being filled in below. The onboarding
+        // survey reads a path on an unavailable runtime as "found, and then did not
+        // work" and draws an open question for it; setting it from the configured base
+        // URL made every endpoint nobody is running a row about a broken server.
+        let address = || Some(shown.clone());
+        let outcome = self.probe().await;
+
+        // Identification runs only against an endpoint that has already answered
+        // `/v1/models`. Nothing is sent to a port that has not proved it speaks the
+        // dialect, and a refusal or a timeout ends the exchange where it stands.
+        let answered = matches!(outcome, ProbeOutcome::Answered(_));
+        let identified = if answered {
+            identify::identify(&self.client, &self.endpoint.base_url, PROBE_TIMEOUT).await
+        } else {
+            None
+        };
+
+        let (available, version, path) = match outcome {
+            ProbeOutcome::Answered(models) if !models.is_empty() => {
                 notes.push(format!(
                     "{} model(s) loaded: {}",
                     models.len(),
@@ -283,26 +640,101 @@ impl AgentRuntime for LocalModelRuntime {
                 ));
                 // The first model's name is more useful here than a server version,
                 // which most of these do not report.
-                (true, models.first().cloned())
+                (true, models.first().cloned(), address())
             }
-            Ok(_) => {
+            ProbeOutcome::Answered(_) => {
                 notes.push(
                     "The endpoint answered but has no model loaded. Load one and refresh."
                         .to_string(),
                 );
-                (false, None)
+                (false, None, address())
             }
-            Err(_) => {
-                notes.push(format!(
-                    "Nothing is answering at {}.",
-                    self.endpoint.base_url
-                ));
+            ProbeOutcome::Refused => {
+                notes.push(format!("Nothing is answering at {shown}."));
                 if !self.endpoint.install_hint.is_empty() {
                     notes.push(self.endpoint.install_hint.clone());
                 }
-                (false, None)
+                (false, None, None)
+            }
+            ProbeOutcome::Undecided(reason) => {
+                // No install hint here: it would be advice to start a server that may
+                // already be running, which is the guess this branch exists to avoid.
+                notes.push(format!("Could not establish what is at {shown}: {reason}"));
+                // This is the branch AirPlay Receiver lands in — it answers, and its
+                // answer says nothing — so it is where the port's own caveat is worth
+                // most.
+                notes.extend(self.foreign_default_note());
+                (false, None, address())
             }
         };
+
+        // The row is named by what answered, not by what usually holds the port.
+        // llama.cpp's server, LocalAI, `mlx-lm` and Text Generation Inference all
+        // document `:8080`, so printing one of their names because something replied
+        // there is a guess in the one panel whose job is to report what is present.
+        let display_name = match &identified {
+            Some(found) => {
+                notes.push(format!(
+                    "Identified as {} by its answer to {}. The name is from that answer, \
+                     not from the port.",
+                    found.product, found.route
+                ));
+                found.product.to_string()
+            }
+            None if answered => {
+                // The fallback is the scrubbed URL and never the configured one: a
+                // string `authority_of` could not parse is exactly the one nobody has
+                // established the shape of, which is not the moment to print it raw.
+                let authority = identify::authority_of(&self.endpoint.base_url)
+                    .unwrap_or_else(|| shown.clone());
+                notes.push(format!(
+                    "Something OpenAI-compatible answered on {authority}, and nothing it \
+                     returned said which server it is."
+                ));
+                if let Some(port) = identify::port_of(&self.endpoint.base_url) {
+                    let candidates = identify::ports_documented_by(port);
+                    // Two sentences rather than one with a plural in it: "which of
+                    // them" reads as a list where there is one name, and the reader
+                    // is being told how much Tervin does not know.
+                    match candidates.len() {
+                        0 => {}
+                        1 => notes.push(format!(
+                            "Port {port} is {}'s documented default, and that is the whole \
+                             of the reason to think so — nothing in the reply confirmed it.",
+                            candidates[0]
+                        )),
+                        _ => notes.push(format!(
+                            "Port {port} is a documented default for {}. Tervin did not \
+                             establish which of them, if any, is answering here.",
+                            candidates.join(", ")
+                        )),
+                    }
+                }
+                // No port caveat here, and that is a deliberate omission rather than
+                // an oversight: a 200 with a model list in it is a model server by
+                // any reading, so "this is more likely to be AirPlay" would be false
+                // on the one branch where the server has already proved otherwise.
+                format!("OpenAI-compatible endpoint on {authority}")
+            }
+            // Nothing answered, so there is no evidence to name the row from in
+            // either direction. The configured label stays: it says which endpoint
+            // Tervin looked at, and the note above already says what it found there.
+            None => self.endpoint.display_name.clone(),
+        };
+
+        // Before the closing sentence about what an endpoint is for, because it is a
+        // fact about *this* endpoint and the one above it may be an unexplained 401.
+        // Reported on every outcome, including the one where the server answered: a
+        // key that was meant to be sent and was not is worth saying either way.
+        if let Some(name) = self.key_variable_is_unset() {
+            notes.push(format!(
+                "{name} is not set in the environment Tervin was launched in, so requests \
+                 to this endpoint carry no key. Tervin stores the variable's name and \
+                 never its value; an app opened from Finder is given none of a login \
+                 shell's environment, so exporting it there and relaunching from a \
+                 terminal is what makes it visible."
+            ));
+        }
 
         notes.push(
             "Answers questions about your workspace and carries context between agents. \
@@ -312,10 +744,10 @@ impl AgentRuntime for LocalModelRuntime {
 
         Discovery {
             runtime_id: self.endpoint.runtime_id.clone(),
-            display_name: self.endpoint.display_name.clone(),
+            display_name,
             available,
             version,
-            path: Some(self.endpoint.base_url.clone()),
+            path,
             notes,
             capabilities: Self::static_capabilities(),
         }
@@ -633,6 +1065,12 @@ impl AgentSession for LocalSession {
         self.shared.running.load(Ordering::SeqCst)
     }
 
+    /// The same flag `send_input` refuses on. The conversation is assembled here, so a
+    /// prompt sent mid-answer would be sent a history missing the reply it answers.
+    fn turn_active(&self) -> bool {
+        self.shared.turn_active.load(Ordering::SeqCst)
+    }
+
     async fn shutdown(&self) -> Result<()> {
         self.shared.cancelled.store(true, Ordering::SeqCst);
         self.shared.cancel.notify_one();
@@ -875,7 +1313,12 @@ mod tests {
     }
 
     #[test]
-    fn the_known_endpoints_use_their_documented_ports() {
+    fn every_probed_address_can_say_why_it_is_probed() {
+        // The old name — "the known endpoints use their documented ports" — stopped
+        // describing this the moment the table grew past the four it listed. Probing
+        // an address is a decision Tervin makes on the user's machine, and each one
+        // has to be able to answer three questions: what address, what to do when
+        // nothing is there, and who says a model server lives at that number.
         let endpoints = known_local_endpoints();
         let by_id = |id: &str| {
             endpoints
@@ -885,13 +1328,327 @@ mod tests {
                 .base_url
                 .clone()
         };
-        assert_eq!(by_id("lmstudio"), "http://127.0.0.1:1234/v1");
-        assert_eq!(by_id("ollama"), "http://127.0.0.1:11434/v1");
-        assert_eq!(by_id("vllm"), "http://127.0.0.1:8000/v1");
-        assert_eq!(by_id("llamacpp"), "http://127.0.0.1:8080/v1");
+        assert_eq!(by_id("local-1234"), "http://127.0.0.1:1234/v1");
+        assert_eq!(by_id("local-11434"), "http://127.0.0.1:11434/v1");
+        assert_eq!(by_id("local-8000"), "http://127.0.0.1:8000/v1");
+        assert_eq!(by_id("local-8080"), "http://127.0.0.1:8080/v1");
+        assert_eq!(by_id("local-1337"), "http://127.0.0.1:1337/v1");
+        assert_eq!(by_id("local-4891"), "http://127.0.0.1:4891/v1");
+        assert_eq!(by_id("local-5001"), "http://127.0.0.1:5001/v1");
+        assert_eq!(by_id("local-5000"), "http://127.0.0.1:5000/v1");
+        assert_eq!(by_id("local-4000"), "http://127.0.0.1:4000/v1");
+
+        let provable: Vec<&str> = identify::identifiers().iter().map(|i| i.product).collect();
         for endpoint in &endpoints {
-            assert!(!endpoint.install_hint.is_empty(), "{}", endpoint.runtime_id);
+            let port = identify::port_of(&endpoint.base_url)
+                .unwrap_or_else(|| panic!("{} has no address to probe", endpoint.runtime_id));
+            assert!(
+                !endpoint.install_hint.is_empty(),
+                "{} reports an absence with nothing to do about it",
+                endpoint.runtime_id
+            );
+
+            let candidates = identify::ports_documented_by(port);
+            assert!(
+                !candidates.is_empty() || provable.contains(&endpoint.display_name.as_str()),
+                "{} probes :{port} for no documented reason: no product claims that \
+                 port and none can be identified from an answer there",
+                endpoint.runtime_id
+            );
+            // And the label agrees with the port, checked across the two tables that
+            // hold it rather than against a third list written here. A port typed
+            // wrong is otherwise a row that reports the wrong product's absence.
+            match candidates {
+                [] => {}
+                [only] => assert_eq!(
+                    &endpoint.display_name, only,
+                    "{} is labelled {:?} but :{port} is documented by {only:?}",
+                    endpoint.runtime_id, endpoint.display_name
+                ),
+                // More than one product documents this port, so no product's name can
+                // be the label. "Nothing answered" is what every row on a stock machine
+                // says, and a row saying it under one of four names reports that one's
+                // absence to a reader who runs another — the guess `identify` exists to
+                // remove, pointed at an absence. The address is what Tervin looked at.
+                many => {
+                    let authority = identify::authority_of(&endpoint.base_url)
+                        .unwrap_or_else(|| panic!("{} has no authority", endpoint.runtime_id));
+                    assert_eq!(
+                        endpoint.display_name, authority,
+                        "{} is labelled {:?}, but :{port} is documented by {many:?} and a \
+                         row cannot wear one of their names while nothing has answered",
+                        endpoint.runtime_id, endpoint.display_name
+                    );
+                    // And the same rule applied to the sentence under it: one product's
+                    // install hint on a contested port sends a reader to install
+                    // something they did not ask for.
+                    for product in many {
+                        assert!(
+                            endpoint.install_hint.contains(product),
+                            "{} offers {:?}, which does not mention {product}, one of the \
+                             {} products documenting :{port}",
+                            endpoint.runtime_id,
+                            endpoint.install_hint,
+                            many.len()
+                        );
+                    }
+                }
+            }
         }
+    }
+
+    #[test]
+    fn a_port_something_else_holds_by_default_says_so_before_a_model_is_suggested() {
+        // :5000 is text-generation-webui's documented default and also AirPlay
+        // Receiver's on a stock macOS, where it is on and answering without anything
+        // having been installed. A row that only offered the model server there sends
+        // the reader after a process they never started.
+        let note = foreign_default_on(5000).expect("port 5000 is contested");
+        assert!(note.contains("AirPlay"), "{note}");
+        assert!(
+            note.contains("more likely to be that than a model server"),
+            "the caveat has to say which way it leans: {note}"
+        );
+        // Every other probed port is a model server's alone, as far as Tervin knows,
+        // and a caveat invented for one would be speculation printed as context.
+        for endpoint in known_local_endpoints() {
+            let port = identify::port_of(&endpoint.base_url).expect(&endpoint.base_url);
+            if port != 5000 {
+                assert_eq!(
+                    foreign_default_on(port),
+                    None,
+                    "{} carries a caveat nothing observed",
+                    endpoint.runtime_id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_built_in_endpoint_id_names_the_address_and_not_the_product() {
+        // The id reaches `agents.toml`, a Thread's `runtime_id`, and every table
+        // keyed on one. `llamacpp` for `:8080` was a claim about which of four
+        // products was there, made before anything had answered — so it is derived
+        // from the address here rather than asserted against a list, and a new
+        // endpoint added with a product's name for an id fails this.
+        for endpoint in known_local_endpoints() {
+            let port = identify::port_of(&endpoint.base_url).expect(&endpoint.base_url);
+            assert_eq!(
+                endpoint.runtime_id,
+                format!("local-{port}"),
+                "{} is named after something other than its address",
+                endpoint.runtime_id
+            );
+            assert!(
+                is_model_endpoint_id(&endpoint.runtime_id),
+                "{} is not recognised as an endpoint by the rule every table now uses",
+                endpoint.runtime_id
+            );
+        }
+    }
+
+    #[test]
+    fn an_endpoint_a_user_added_is_recognised_the_way_a_built_in_one_is() {
+        // `agents_add_local_model` mints `<slug>-model`. Before the shape rule, that
+        // id was in no list, so the endpoint the user configured themselves was the
+        // one Tervin knew least about.
+        assert!(is_model_endpoint_id("my-server-model"));
+        assert!(is_model_endpoint_id("local-11434"));
+    }
+
+    #[test]
+    fn an_acp_agent_whose_name_begins_with_local_is_an_agent_and_not_an_endpoint() {
+        // `agents_add_acp` mints `<slug>-acp`, so "Local helper" collides with the
+        // prefix. It is a structured agent that may read instruction files itself;
+        // calling it an endpoint would hand it a file it has already read.
+        assert!(!is_model_endpoint_id("local-helper-acp"));
+        assert!(!is_model_endpoint_id("gemini-acp"));
+        assert!(!is_model_endpoint_id("claude-code"));
+        assert!(!is_model_endpoint_id("codex"));
+    }
+
+    /// A loopback port a connection to which has been *observed* to be refused.
+    ///
+    /// Binding a port to learn a free number and then releasing it is not the same as
+    /// holding one. Between the release and the probe, anything on this machine may take
+    /// it — and under `cargo test --workspace` that is not hypothetical: several test
+    /// binaries bind `127.0.0.1:0` at the same moment, and some of them hold the listener
+    /// open and never answer on it. A probe of *that* times out, which `probe` reports as
+    /// undecided — the right answer to the question it was asked, and the wrong one for
+    /// the question here. It is how this test failed once on a full run and never on its
+    /// own.
+    ///
+    /// So the refusal is observed before the port is handed over, and specifically:
+    /// `ConnectionRefused` and nothing else, because a machine out of file descriptors
+    /// also fails to connect and that is not an absence.
+    fn closed_loopback_port() -> u16 {
+        // Ten attempts. Each costs a bind and one refused connect over loopback, so this
+        // is microseconds; needing a second one already means something took the port in
+        // the instant after it was released, and needing ten means the answer this helper
+        // exists to give cannot be got on this machine right now.
+        for _ in 0..10 {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+            let port = listener.local_addr().expect("the bound address").port();
+            drop(listener);
+            // A socket somebody is holding without accepting still completes the
+            // handshake into its backlog, so a connection that *succeeds* is exactly the
+            // case being screened out.
+            match std::net::TcpStream::connect(("127.0.0.1", port)) {
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => return port,
+                _ => continue,
+            }
+        }
+        panic!("no loopback port could be observed refusing a connection");
+    }
+
+    /// A real socket that accepts a connection and then says nothing on it.
+    ///
+    /// Not a mock of the client: the case that matters is a TCP handshake that
+    /// *succeeds* and tells Tervin nothing after it, and only a real listener
+    /// produces that. The thread holds every accepted stream, because dropping one
+    /// would close the connection and turn the silence into an answer.
+    fn silent_loopback_port() -> u16 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port");
+        let port = listener.local_addr().expect("the bound address").port();
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            while let Ok((stream, _)) = listener.accept() {
+                held.push(stream);
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn a_refused_connection_is_an_absence_and_a_silent_socket_is_not() {
+        // The whole point of the split. A refusal is the host's network stack saying
+        // no process holds the port, which is an observation Tervin may act on. A
+        // socket that accepts and never answers has established nothing, and calling
+        // it absent would be a guess.
+        let refused = LocalModelRuntime::custom(
+            "refused",
+            "Refused",
+            format!("http://127.0.0.1:{}", closed_loopback_port()),
+        );
+        assert!(
+            matches!(refused.probe().await, ProbeOutcome::Refused),
+            "a closed loopback port must be read as a refusal"
+        );
+
+        let silent = LocalModelRuntime::custom(
+            "silent",
+            "Silent",
+            format!("http://127.0.0.1:{}", silent_loopback_port()),
+        );
+        match silent.probe().await {
+            ProbeOutcome::Undecided(reason) => assert!(
+                !reason.is_empty(),
+                "an undecided probe has to carry the reason it could not decide"
+            ),
+            other => panic!("a socket that never answers decides nothing, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_endpoint_whose_key_variable_is_unset_says_which_variable_that_was() {
+        // The variable is only read, never written, so this needs no serialisation
+        // against the rest of the suite — and a name with this shape has no chance of
+        // being exported on a machine running the tests.
+        const NAME: &str = "TERVIN_A_KEY_VARIABLE_NOBODY_HAS_EXPORTED";
+        assert!(
+            std::env::var(NAME).is_err(),
+            "{NAME} is set, so this test proves nothing"
+        );
+
+        let rt = LocalModelRuntime::custom(
+            "corp-model",
+            "Corp models",
+            format!("http://127.0.0.1:{}/v1", closed_loopback_port()),
+        )
+        .with_api_key_from_env(Some(NAME.to_string()));
+        assert_eq!(rt.key_variable_is_unset(), Some(NAME));
+
+        let row = rt.discover().await;
+        // The fact, and the variable's own name in it. Tervin knew the name, read it,
+        // got nothing, and used to say none of that — while the request went out with
+        // no `Authorization` header and the row blamed the server for the 401.
+        assert!(
+            row.notes.iter().any(|n| n.contains(NAME)),
+            "the row does not name the variable that resolved to nothing: {:?}",
+            row.notes
+        );
+        assert!(
+            row.notes.iter().any(|n| n.contains("carry no key")),
+            "naming the variable is only half of it — the row has to say what the \
+             absence costs: {:?}",
+            row.notes
+        );
+
+        // And the other half of the claim: an endpoint that names no variable says
+        // nothing about one, because most local servers want no key at all and a note
+        // on every row would stop meaning anything.
+        let plain = LocalModelRuntime::custom(
+            "plain-model",
+            "Plain",
+            format!("http://127.0.0.1:{}/v1", closed_loopback_port()),
+        );
+        assert_eq!(plain.key_variable_is_unset(), None);
+        assert!(
+            !plain
+                .discover()
+                .await
+                .notes
+                .iter()
+                .any(|n| n.contains("carry no key")),
+            "an endpoint that named no variable must not report one missing"
+        );
+
+        // A variable that *is* set reports nothing either: the note is about an
+        // absence, and `PATH` is the one variable a test can count on having a value.
+        let resolved = LocalModelRuntime::custom(
+            "set-model",
+            "Set",
+            format!("http://127.0.0.1:{}/v1", closed_loopback_port()),
+        )
+        .with_api_key_from_env(Some("PATH".to_string()));
+        assert_eq!(resolved.key_variable_is_unset(), None);
+    }
+
+    #[tokio::test]
+    async fn a_row_for_an_endpoint_configured_with_a_password_does_not_print_it() {
+        // A remote endpoint with credentials in the URL is legal, `normalise_base_url`
+        // keeps it, and the adapter has to send it — so the only defence is that every
+        // string leaving `discover` has been through `without_credentials`. Driven
+        // against a port nothing holds, because the refused and undecided branches are
+        // the ones a configured-and-not-running endpoint actually lands in, and they
+        // are where the address is printed rather than replaced by what answered.
+        let rt = LocalModelRuntime::custom(
+            "corp-model",
+            "Corp models",
+            format!(
+                "http://someone:hunter2@127.0.0.1:{}/v1",
+                closed_loopback_port()
+            ),
+        );
+        let row = rt.discover().await;
+        let printed = format!("{:?}", row);
+        assert!(
+            !printed.contains("hunter2"),
+            "the configured password reached a discovery row: {printed}"
+        );
+        assert!(
+            row.notes.iter().any(|n| n.contains("127.0.0.1")),
+            "the address still has to be named, or the note says nothing: {:?}",
+            row.notes
+        );
+
+        // And the other door out of the adapter: `models` turns the same probe into a
+        // `RuntimeError` a Thread reports, which is a second place the string is drawn.
+        let error = rt.models().await.expect_err("nothing is listening");
+        assert!(
+            !error.to_string().contains("hunter2"),
+            "the configured password reached a runtime error: {error}"
+        );
     }
 
     #[tokio::test]

@@ -110,6 +110,48 @@ describe("the IPC surface", () => {
     ).toEqual([]);
   });
 
+  it("every_registered_command_has_something_that_calls_it", () => {
+    // The other direction, and it is the one that hides. A command that is written,
+    // documented, registered and never invoked compiles, passes every test in the tree,
+    // and ships as a feature nobody can reach — which is exactly what happened to
+    // `thread_stop` and `thread_worktrees`: the end of life for a Thread's worktree was
+    // implemented, tested against real git, described in a doc comment as making
+    // accumulation "visible rather than left to be discovered", and had no caller, so
+    // every Thread ever started leaked a checkout and a `tervin/` branch.
+    //
+    // The list below is the set that is unwired *today*, verified by this scan: no
+    // `invoke` in any shipping file under `ui/src` names any of them. It is written down
+    // rather than tolerated so the next one fails here instead of being discovered by a
+    // user, and wiring one is an edit to this list — which is the point, because the
+    // question "should this be reachable?" is worth asking out loud each time.
+    const UNWIRED = [
+      "alias_expand",
+      // `block_get` was here and is not any more: the diagnostics dock asks for it,
+      // because a `BlockSummary` carries `error_count` and `warning_count` and none of
+      // the diagnostics they count. Every one of those bodies was parsed, stored and
+      // reachable only through this command, which nothing called.
+      "block_set_tags",
+      // `path_index_rebuild` was here and is not any more: the Tasks surface asks for
+      // it, which is what the command's own note ("a rebuild started from Settings
+      // appears in the rail exactly as the startup walk does") had been describing for a
+      // control that did not exist.
+      "path_index_status",
+      "rules_add",
+      "rules_remove",
+      "threads_list",
+    ];
+
+    const asked = invoked();
+    const unreachable = [...registered()].filter((name) => !asked.has(name)).sort();
+
+    expect(
+      unreachable,
+      `These registered commands have no caller in ui/src. Either wire one up, or add it ` +
+        `to UNWIRED in this file with the reason it ships without a way to reach it:\n` +
+        `${unreachable.filter((n) => !UNWIRED.includes(n)).join("\n")}`,
+    ).toEqual(UNWIRED);
+  });
+
   it("a_broken_scan_cannot_report_success", () => {
     // A pattern change that still matched one call would satisfy the non-empty guard above and
     // check almost nothing. These floors are well under the counts at the time of writing

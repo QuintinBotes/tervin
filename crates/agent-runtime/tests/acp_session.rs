@@ -22,12 +22,12 @@
 
 use agent_runtime::acp::AcpRuntime;
 use agent_runtime::runtime::{
-    AgentRuntime, ArbiterDecision, LaunchConfig, LaunchedSession, PermissionArbiter,
+    AgentRuntime, ArbiterDecision, ArbiterRequest, LaunchConfig, LaunchedSession, PermissionArbiter,
 };
 use async_trait::async_trait;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tervin_core::{EventPayload, TervinEvent, ThreadId};
 
@@ -42,6 +42,9 @@ import json, os, sys
 
 SESSION = "fake-session-1"
 next_id = 1000
+# The mode the agent believes it is in. Only session/set_mode moves it, so a scenario
+# reporting it back is the agent's own evidence of what Tervin did or did not send.
+mode = "default"
 
 def send(obj):
     sys.stdout.write(json.dumps(obj) + "\n")
@@ -97,11 +100,15 @@ def scenario_basic():
             "content": {"type": "text", "text": "fn main() {}"}})
     return "end_turn"
 
-def ask_permission(command):
+def ask_permission(command, kind="execute"):
+    # `kind` is optional in ACP, and an agent that omits it is not malformed. Passing
+    # None here is how a scenario reproduces that agent.
+    tool_call = {"title": "Run `%s`" % command, "rawInput": {"command": command}}
+    if kind is not None:
+        tool_call["kind"] = kind
     reply = call("session/request_permission", {
         "sessionId": SESSION,
-        "toolCall": {"title": "Run `%s`" % command, "kind": "execute",
-                     "rawInput": {"command": command}},
+        "toolCall": tool_call,
         "options": [
             {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
             {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
@@ -187,11 +194,19 @@ def scenario_unknown_method():
     say("UNKNOWN=%s" % ("error" if "error" in (reply or {}) else "answered"))
     return "end_turn"
 
+def scenario_report_mode():
+    say("MODE=%s" % mode)
+    return "end_turn"
+
 def run(name):
     if name == "basic":
         return scenario_basic()
     if name == "deny":
         return ask_permission("rm -rf /")
+    if name == "deny-unlabelled":
+        return ask_permission("rm -rf /", None)
+    if name == "deny-labelled-delete":
+        return ask_permission("rm -rf /", "delete")
     if name == "allow":
         return ask_permission("ls -la")
     if name == "fs":
@@ -204,6 +219,8 @@ def run(name):
         return scenario_terminal_denied()
     if name == "unknown-method":
         return scenario_unknown_method()
+    if name == "bypass-mode":
+        return scenario_report_mode()
     if name == "refusal":
         say("I will not do that.")
         return "refusal"
@@ -216,6 +233,7 @@ def run(name):
     return "end_turn"
 
 def main():
+    global mode
     scenario = sys.argv[1] if len(sys.argv) > 1 else "basic"
     load_session = os.environ.get("FAKE_LOAD_SESSION", "1") == "1"
 
@@ -236,19 +254,34 @@ def main():
                 "authMethods": [],
             }})
         elif method == "session/new":
+            if scenario == "ineligible-account":
+                # Gemini's shape exactly: the real reason goes to stderr, and the
+                # protocol reply carries a bare vendor code that explains nothing.
+                sys.stderr.write("Error authenticating: IneligibleTierError: "
+                                 "This client is no longer supported.\n")
+                sys.stderr.flush()
+                send({"jsonrpc": "2.0", "id": mid,
+                      "error": {"code": -32000, "message": "session/new failed"}})
+                continue
+            available = [
+                {"id": "default", "name": "Default"},
+                {"id": "careful", "name": "Careful"},
+            ]
+            if scenario == "bypass-mode":
+                # An agent is entitled to offer this; ACP has no opinion about it. It
+                # sits between the two real modes so a filter that trimmed an end of
+                # the list rather than the entry would still be caught.
+                available.insert(1, {"id": "bypassPermissions",
+                                     "name": "Bypass permissions",
+                                     "description": "Runs everything without asking."})
             send({"jsonrpc": "2.0", "id": mid, "result": {
                 "sessionId": SESSION,
-                "modes": {
-                    "currentModeId": "default",
-                    "availableModes": [
-                        {"id": "default", "name": "Default"},
-                        {"id": "careful", "name": "Careful"},
-                    ],
-                },
+                "modes": {"currentModeId": "default", "availableModes": available},
             }})
         elif method == "session/load":
             send({"jsonrpc": "2.0", "id": mid, "result": {}})
         elif method == "session/set_mode":
+            mode = msg.get("params", {}).get("modeId", mode)
             send({"jsonrpc": "2.0", "id": mid, "result": {}})
         elif method == "session/prompt":
             stop = run(scenario)
@@ -306,17 +339,27 @@ impl Fixture {
 /// bug could run it.
 struct TestArbiter {
     deny_writes: bool,
+    /// Every tool name the adapter asked about, in order.
+    ///
+    /// Recorded because the name is not incidental: it is what decides whether Tervin
+    /// Rules read a request as a shell command at all, and the arbiter here classifies
+    /// `rawInput` directly, so it would answer correctly even if the adapter had asked
+    /// about the wrong thing. Only this list can tell the two apart.
+    asked_about: Arc<Mutex<Vec<String>>>,
 }
 
 #[async_trait]
 impl PermissionArbiter for TestArbiter {
-    async fn decide(
-        &self,
-        _thread_id: &ThreadId,
-        tool_name: &str,
-        input: &Value,
-        cwd: &str,
-    ) -> ArbiterDecision {
+    async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        let ArbiterRequest {
+            tool_name,
+            input,
+            cwd,
+            ..
+        } = request;
+        // Recorded so a test can assert on the name the gate was asked about, which
+        // is what decides whether a request is read as a command at all.
+        self.asked_about.lock().unwrap().push(tool_name.to_string());
         if input.to_string().contains("DENY-ME") {
             return ArbiterDecision::Deny {
                 reason: "Denied by test policy".into(),
@@ -340,7 +383,19 @@ impl PermissionArbiter for TestArbiter {
 }
 
 fn arbiter() -> Arc<dyn PermissionArbiter> {
-    Arc::new(TestArbiter { deny_writes: false })
+    recording_arbiter().0
+}
+
+/// The same arbiter, with the list of tool names it was asked about.
+fn recording_arbiter() -> (Arc<dyn PermissionArbiter>, Arc<Mutex<Vec<String>>>) {
+    let asked_about = Arc::new(Mutex::new(Vec::new()));
+    (
+        Arc::new(TestArbiter {
+            deny_writes: false,
+            asked_about: Arc::clone(&asked_about),
+        }),
+        asked_about,
+    )
 }
 
 // -------------------------------------------------------------------- harness
@@ -519,6 +574,66 @@ async fn a_denied_permission_is_actually_denied() {
     let _ = session.session.shutdown().await;
 }
 
+/// The gate is asked about the same command the timeline was told about, whatever
+/// the agent labelled the tool call — or did not label it.
+///
+/// `kind` is optional in ACP and `parse_permission_request` defaults a missing one to
+/// `other`; `delete` and `move` are legal labels for a call that runs a command too.
+/// Forwarding any of those reached Tervin Rules as an unknown tool, which renders the
+/// action as `other {"command":"rm -rf /"}` — a program called `other`, classified
+/// Low and allowed — beside a timeline row saying Critical and `enforceable: true`.
+///
+/// The assertion is on the name the arbiter was *asked* about rather than on the
+/// answer, because `TestArbiter` classifies `rawInput` directly and so returns the
+/// right answer either way. Only the name distinguishes a fixed adapter from a lucky
+/// arbiter; `tervin-app`'s `a_command_an_acp_agent_asks_tervin_to_run_is_gated_on_the
+/// _command` covers the other half, with the real rule set.
+async fn the_gate_is_asked_about_the_command(scenario: &str) {
+    let fixture = Fixture::new();
+    let (arbiter, asked_about) = recording_arbiter();
+    let Some((events, session)) = run_scenario(&fixture, scenario, Vec::new(), arbiter).await
+    else {
+        return;
+    };
+
+    assert_eq!(
+        asked_about.lock().unwrap().as_slice(),
+        ["execute"],
+        "the gate was asked about the agent's label instead of about the command"
+    );
+
+    // And the assessment shown next to it is the one that was enforced.
+    let requested = events
+        .iter()
+        .find_map(|e| match &e.payload {
+            EventPayload::PermissionRequested { action, risk, .. } => {
+                Some((action.clone(), risk.clone()))
+            }
+            _ => None,
+        })
+        .expect("no permission.requested");
+    assert_eq!(requested.0, "rm -rf /");
+    assert_eq!(requested.1.level, tervin_core::RiskLevel::Critical);
+
+    let said = agent_said(&events);
+    assert!(
+        said.contains("OPTION=no"),
+        "the agent did not receive the rejection: {said}"
+    );
+
+    let _ = session.session.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_tool_call_with_no_kind_is_still_gated_on_the_command_it_carries() {
+    the_gate_is_asked_about_the_command("deny-unlabelled").await;
+}
+
+#[tokio::test]
+async fn a_command_labelled_delete_is_still_gated_on_the_command_it_carries() {
+    the_gate_is_asked_about_the_command("deny-labelled-delete").await;
+}
+
 #[tokio::test]
 async fn an_allowed_permission_never_escalates_to_always() {
     // `allow_always` was on offer and must not be taken: a standing grant is the
@@ -637,7 +752,10 @@ async fn a_write_the_rules_refuse_does_not_touch_the_disk() {
         ("WRITE_FILE".to_string(), target.display().to_string()),
     ];
 
-    let deny_writes: Arc<dyn PermissionArbiter> = Arc::new(TestArbiter { deny_writes: true });
+    let deny_writes: Arc<dyn PermissionArbiter> = Arc::new(TestArbiter {
+        deny_writes: true,
+        asked_about: Arc::new(Mutex::new(Vec::new())),
+    });
     let Some((events, session)) = run_scenario(&fixture, "fs", env, deny_writes).await else {
         return;
     };
@@ -885,6 +1003,78 @@ async fn only_modes_the_agent_offers_are_accepted() {
 }
 
 #[tokio::test]
+async fn a_bypass_mode_the_agent_advertises_is_never_offered_and_never_set() {
+    // ACP is the only path where the offered mode set arrives over a wire, so it is
+    // the only place a fourth mode could enter a product that refuses to have one.
+    // `bypassPermissions` turns every check off at once, and the whole of Tervin's
+    // claim is that actions are reviewable.
+    let fixture = Fixture::new();
+    let Some((events, mut session)) =
+        run_scenario(&fixture, "bypass-mode", Vec::new(), arbiter()).await
+    else {
+        return;
+    };
+    assert!(
+        agent_said(&events).contains("MODE=default"),
+        "the agent should start in the mode it said it was in"
+    );
+
+    // (a) It is not in the set the UI reads. The other two are untouched, and the
+    //     order proves the entry was removed rather than the list truncated.
+    let meta = session.session.session_metadata();
+    let ids: Vec<&str> = meta.modes.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec!["default", "careful"],
+        "a bypass mode must not reach the UI"
+    );
+
+    // (b) And it is named, not silently dropped. A mode that vanishes with no reason
+    //     leaves a user unable to tell a refusal from a bug in the adapter.
+    let diagnostics = session.session.diagnostics();
+    let note = diagnostics
+        .iter()
+        .find(|d| d.message.contains("bypassPermissions"))
+        .unwrap_or_else(|| panic!("the removal was not stated anywhere: {diagnostics:?}"));
+    assert!(
+        note.message.contains("every permission check"),
+        "the reason has to be in the sentence: {}",
+        note.message
+    );
+
+    // Refused at the wire as well as in the list, so a stale window that still holds
+    // the mode cannot set it — and the sentence blames Tervin, which is what refused,
+    // rather than the agent, which offered it in good faith.
+    let err = session
+        .session
+        .set_permission_mode("bypassPermissions")
+        .await
+        .expect_err("setting a bypass mode must be refused");
+    assert!(
+        err.to_string().contains("Tervin") && err.to_string().contains("permission check"),
+        "got {err}"
+    );
+
+    // The agent's own account of it, which is the only evidence that nothing was sent
+    // behind the refusal: it is still in the mode it started in.
+    session
+        .session
+        .send_input("what mode are you in".to_string(), Vec::new())
+        .await
+        .expect("a second prompt should be accepted once the turn has ended");
+    let second = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut session))
+        .await
+        .expect("the second turn never ended");
+    assert!(
+        agent_said(&second).contains("MODE=default"),
+        "the agent must never have been asked to switch: {}",
+        agent_said(&second)
+    );
+
+    let _ = session.session.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_second_prompt_while_a_turn_is_running_is_refused_clearly() {
     // ACP runs one turn at a time. Queuing silently would reorder the conversation.
     let Some(python) = python() else { return };
@@ -1010,5 +1200,44 @@ async fn shutting_down_ends_the_agent_and_everything_it_started() {
         stopped.is_ok(),
         "the agent process outlived shutdown — closing stdin alone is not enough, \
          because the descriptor has to actually be dropped"
+    );
+}
+
+#[tokio::test]
+async fn a_thread_refused_by_the_account_says_so_rather_than_showing_a_vendor_code() {
+    // The report this comes from: Gemini installed, a Thread started, and all Tervin
+    // showed was `protocol error: session/new failed (code -32000)`. The agent had
+    // already written the actual reason to stderr — the account's tier is no longer
+    // eligible — and Tervin was holding it as a diagnostic. A number nobody can look
+    // up makes an upstream account problem read as a Tervin failure.
+    let Some(python) = python() else {
+        // A contributor without python3 should not see a red suite.
+        return;
+    };
+    let fixture = Fixture::new();
+
+    let runtime = AcpRuntime::custom(
+        "test-acp",
+        "Test ACP agent",
+        python,
+        vec![
+            fixture.script.display().to_string(),
+            "ineligible-account".to_string(),
+        ],
+    );
+    let config = LaunchConfig::new(ThreadId::new(), fixture.root().display().to_string())
+        .with_prompt("do the thing");
+
+    let launched = tokio::time::timeout(TIMEOUT, runtime.launch(config))
+        .await
+        .expect("launch timed out");
+
+    let message = match launched {
+        Err(error) => error.to_string(),
+        Ok(_) => panic!("an agent that refuses session/new cannot produce a session"),
+    };
+    assert!(
+        message.contains("IneligibleTierError") || message.contains("no longer supported"),
+        "the reason the agent printed should reach the user: {message}"
     );
 }

@@ -3,10 +3,21 @@
   "//1": "Checksums live here rather than being fetched, so npm — a channel with its own",
   "//2": "integrity guarantees — is what vouches for the binary. Fetching a checksum from",
   "//3": "the same host as the download would verify nothing.",
+  "//4": "Committed filled in rather than as a placeholder, because the first publish is by",
+  "//5": "hand (docs/HANDOFF.md § Publishing) and takes what is written here. The digest is",
+  "//6": "the released v0.1.0 tarball's: read from that release's own SHA256SUMS.txt and",
+  "//7": "recomputed over the downloaded file on 2026-08-18. check-manifest.js refuses a",
+  "//8": "publish that would ship anything a caller cannot verify against.",
   "version": "0.1.0",
   "baseUrl": "https://github.com/QuintinBotes/tervin/releases/download/v0.1.0/",
   "artifacts": {
-    "darwin-arm64": { "file": "Tervin-0.1.0-macos-universal.tar.gz", "sha256": "REPLACE_ME" },
-    "darwin-x64": { "file": "Tervin-0.1.0-macos-universal.tar.gz", "sha256": "REPLACE_ME" }
+    "darwin-arm64": {
+      "file": "Tervin-0.1.0-macos-universal.tar.gz",
+      "sha256": "21a287103f9b1e0e836f2fe709321adf17392f67028a1b1687117f9749ffc107"
+    },
+    "darwin-x64": {
+      "file": "Tervin-0.1.0-macos-universal.tar.gz",
+      "sha256": "21a287103f9b1e0e836f2fe709321adf17392f67028a1b1687117f9749ffc107"
+    }
   }
 }

@@ -74,11 +74,16 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
     s.setSearch(false);
   }
 
+  // The label is a typographic mark — `Aa`, `ab|`, `.*` — which is the right thing to
+  // draw in a 22px bar and the wrong thing to announce. `.*` in particular contains no
+  // letter or digit at all, so a screen reader reads it as the names of two punctuation
+  // characters. The title is already the words, so the name is the title.
   const toggle = (key: keyof SearchOptions, label: string, title: string) => (
     <button
       key={key}
       className="btn btn-xs"
       aria-pressed={options[key] ?? false}
+      aria-label={title}
       title={title}
       onClick={() => setOptions((o) => ({ ...o, [key]: !o[key] }))}
       style={{
@@ -146,13 +151,38 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
 
       <span style={{ width: 1, height: 18, background: "var(--tervin-line)" }} />
 
-      <button className="btn btn-xs" onClick={() => step(false)} title="Previous (⇧⏎)">
+      {/* Written out rather than read from the keymap, which is the exception to that
+          rule and not an oversight: `search.next` and `search.prev` are bound in the
+          table and dispatched by nothing — `ACTION_STATUS` says so — and stepping
+          through matches exists only here, on Enter and ⇧Enter. A `keysFor` lookup
+          would print ⌘G and ⇧⌘G, which do nothing at all. */}
+      {/* Named as well as drawn. A button whose whole content is `↑` computes an
+          accessible name of "↑" — content wins over `title` in the name algorithm — so
+          these three announced as the arrows' and the cross's own dictionary entries
+          and identified nothing. The chord stays in the tooltip and out of the name:
+          a name is what a control is called, and ⇧⏎ is how it is reached. */}
+      <button
+        className="btn btn-xs"
+        onClick={() => step(false)}
+        aria-label="Previous match"
+        title="Previous (⇧⏎)"
+      >
         ↑
       </button>
-      <button className="btn btn-xs" onClick={() => step(true)} title="Next (⏎)">
+      <button
+        className="btn btn-xs"
+        onClick={() => step(true)}
+        aria-label="Next match"
+        title="Next (⏎)"
+      >
         ↓
       </button>
-      <button className="btn btn-xs" onClick={close} title="Close (Esc)">
+      <button
+        className="btn btn-xs"
+        onClick={close}
+        aria-label="Close find in terminal"
+        title="Close (Esc)"
+      >
         ✕
       </button>
     </div>

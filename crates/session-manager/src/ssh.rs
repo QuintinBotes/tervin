@@ -50,6 +50,23 @@ pub struct SshHost {
     pub forward_agent: Option<bool>,
     /// `RequestTTY`, which decides whether a remote shell is interactive.
     pub request_tty: Option<String>,
+    /// `LocalForward` declarations, in the order the config makes them.
+    ///
+    /// Unlike every scalar above, forwards *accumulate*: ssh applies each matching
+    /// declaration rather than the first, which is how a `Host *` block adds a
+    /// SOCKS proxy to every host without displacing anyone's own forwards. A
+    /// first-wins read here would show one forward where ssh opens three.
+    ///
+    /// `serde(default)` because rows serialized before this field existed still
+    /// have to deserialize, and a host with no forwards is the ordinary case.
+    #[serde(default)]
+    pub local_forwards: Vec<String>,
+    /// `RemoteForward` declarations, same accumulation rule.
+    #[serde(default)]
+    pub remote_forwards: Vec<String>,
+    /// `DynamicForward` declarations, same accumulation rule.
+    #[serde(default)]
+    pub dynamic_forwards: Vec<String>,
     /// Where this host was declared, for "why is this here".
     pub source_file: Option<String>,
     /// True when the alias contains a glob and so is a defaults block rather than
@@ -77,6 +94,28 @@ impl SshHost {
     pub fn ssh_args(&self) -> Vec<String> {
         vec![self.alias.clone()]
     }
+}
+
+/// The argument list for a connection that exists only to carry a host's forwards.
+///
+/// Built from the alias for the reason [`SshHost::ssh_args`] gives — ssh reads the
+/// same config the panel displayed, so every forward the stanza declares comes up
+/// on this one connection. The two additions are each an argument, not a default:
+/// `-N` because the connection's whole job is the forwards and a remote shell
+/// nobody can see would be running commands nobody is reading; and
+/// `ExitOnForwardFailure` because a connection that could not open its forwards
+/// has failed at that job, and its exit is what lets a status line say "running"
+/// and mean the forwards rather than merely the process.
+///
+/// One function rather than two copies so the invocation the app manages and the
+/// one the real-sshd test proves cannot drift apart.
+pub fn forward_args(alias: &str) -> Vec<String> {
+    vec![
+        "-N".to_string(),
+        "-o".to_string(),
+        "ExitOnForwardFailure=yes".to_string(),
+        alias.to_string(),
+    ]
 }
 
 /// The parsed config.
@@ -188,8 +227,10 @@ fn resolve(alias: &str, blocks: &[Block]) -> SshHost {
             }
         }
         for (key, value) in &block.keywords {
-            // First wins: a later block never overrides an earlier one.
-            if !merged.iter().any(|(k, _)| k == key) {
+            // First wins for scalars: a later block never overrides an earlier one.
+            // Forwards are the exception ssh itself makes — every matching
+            // declaration is applied — so they are all kept, in config order.
+            if is_forward_keyword(key) || !merged.iter().any(|(k, _)| k == key) {
                 merged.push((key.clone(), value.clone()));
             }
         }
@@ -216,12 +257,27 @@ fn block_matches(alias: &str, patterns: &[Pattern]) -> bool {
         .any(|p| !p.negated && glob_match(&p.text, alias))
 }
 
+/// The keywords ssh accumulates instead of resolving first-wins.
+fn is_forward_keyword(key: &str) -> bool {
+    matches!(key, "localforward" | "remoteforward" | "dynamicforward")
+}
+
 fn host_from_keywords(alias: &str, keywords: &[(String, String)]) -> SshHost {
     let get = |name: &str| {
         keywords
             .iter()
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.clone())
+    };
+    // Every occurrence, in order — the accumulating counterpart of `get`. The value
+    // is re-joined from its tokens so `8080   localhost:80` and its tab-separated
+    // twin display as one spec rather than as two that differ by whitespace.
+    let all = |name: &str| -> Vec<String> {
+        keywords
+            .iter()
+            .filter(|(k, _)| k == name)
+            .map(|(_, v)| split_values(v).join(" "))
+            .collect()
     };
 
     SshHost {
@@ -235,6 +291,9 @@ fn host_from_keywords(alias: &str, keywords: &[(String, String)]) -> SshHost {
         forward_agent: get("forwardagent")
             .map(|v| matches!(v.to_ascii_lowercase().as_str(), "yes" | "true" | "on")),
         request_tty: get("requesttty"),
+        local_forwards: all("localforward"),
+        remote_forwards: all("remoteforward"),
+        dynamic_forwards: all("dynamicforward"),
         source_file: None,
         is_pattern: false,
     }
@@ -744,6 +803,70 @@ mod tests {
         // the moment a Match block applies.
         let config = SshConfig::parse_str("Host box\n  User me\n  Port 2222\n");
         assert_eq!(config.get("box").unwrap().ssh_args(), vec!["box"]);
+    }
+
+    #[test]
+    fn all_three_forward_kinds_are_kept_in_declaration_order() {
+        let config = SshConfig::parse_str(
+            "Host tunnel\n  LocalForward 8080 localhost:80\n  LocalForward 5432 db.internal:5432\n  RemoteForward 9090 localhost:3000\n  DynamicForward 1080\n",
+        );
+        let host = config.get("tunnel").unwrap();
+        assert_eq!(
+            host.local_forwards,
+            vec!["8080 localhost:80", "5432 db.internal:5432"]
+        );
+        assert_eq!(host.remote_forwards, vec!["9090 localhost:3000"]);
+        assert_eq!(host.dynamic_forwards, vec!["1080"]);
+    }
+
+    #[test]
+    fn forward_declarations_accumulate_across_matching_blocks() {
+        // The rule that separates forwards from every scalar key: ssh applies each
+        // matching declaration, so a `Host *` SOCKS proxy joins a host's own forwards
+        // rather than being shadowed by them — while `User` on the same blocks still
+        // resolves first-wins. A parser that treated both alike would show one
+        // forward where ssh opens three.
+        let config = SshConfig::parse_str(
+            "Host box\n  User own\n  LocalForward 8080 localhost:80\n\nHost box\n  LocalForward 8443 localhost:443\n\nHost *\n  User fallback\n  LocalForward 3306 db.internal:3306\n  DynamicForward 1080\n",
+        );
+        let host = config.get("box").unwrap();
+        assert_eq!(
+            host.local_forwards,
+            vec![
+                "8080 localhost:80",
+                "8443 localhost:443",
+                "3306 db.internal:3306"
+            ],
+            "every matching block's forwards, in config order"
+        );
+        assert_eq!(host.dynamic_forwards, vec!["1080"]);
+        assert_eq!(
+            host.user.as_deref(),
+            Some("own"),
+            "scalars must stay first-wins while forwards accumulate"
+        );
+    }
+
+    #[test]
+    fn a_host_declaring_no_forwards_reports_none() {
+        // Empty rather than inherited from nowhere: the UI draws a forwards block
+        // only when there is one, and an invented entry would be a control that
+        // starts a connection the config never asked for.
+        let config = SshConfig::parse_str("Host plain\n  HostName plain.example.com\n");
+        let host = config.get("plain").unwrap();
+        assert!(host.local_forwards.is_empty());
+        assert!(host.remote_forwards.is_empty());
+        assert!(host.dynamic_forwards.is_empty());
+    }
+
+    #[test]
+    fn the_forward_invocation_is_the_alias_plus_the_two_argued_flags() {
+        // Pinned because two call sites depend on the shape staying identical: the
+        // managed child in `tervin-app` and the real-sshd proof in `tests/real_ssh.rs`.
+        assert_eq!(
+            forward_args("box"),
+            vec!["-N", "-o", "ExitOnForwardFailure=yes", "box"]
+        );
     }
 
     #[test]

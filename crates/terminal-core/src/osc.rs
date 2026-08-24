@@ -13,6 +13,10 @@
 //! has to track CSI, DCS, APC, and PM sequences, since `]` (0x5D) is a legal CSI
 //! final byte and would otherwise be mistaken for the start of an OSC string.
 
+// These types cross the daemon socket as the non-byte half of a chunk, so they
+// carry serde derives. Nothing in the scanner itself serialises.
+use serde::{Deserialize, Serialize};
+
 /// Maximum OSC payload we will buffer. A garbled or hostile stream must not be
 /// able to grow this without bound; oversized payloads are dropped, not truncated
 /// into something that might parse as a different command.
@@ -67,7 +71,8 @@ pub struct OscHit {
 /// These are set and reset with `CSI ? <n> h` / `CSI ? <n> l`. Tervin does not
 /// implement them — the renderer does — but it has to *know* about them, because
 /// each changes what the surrounding machinery should do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PrivateMode {
     /// 1049 / 1047 / 47 — the alternate screen.
     ///
@@ -87,11 +92,6 @@ pub enum PrivateMode {
     BracketedPaste,
     /// 1004 — focus reporting.
     FocusReporting,
-    /// 1000 / 1002 / 1003 / 1006 — mouse reporting.
-    ///
-    /// Tracked so a click can be routed to the program rather than starting a
-    /// selection.
-    MouseReporting,
     /// 2031 — colour-scheme change notification.
     ///
     /// An application asks to be told when the terminal's background goes light or
@@ -109,7 +109,8 @@ pub enum PrivateMode {
 ///
 /// Collected rather than answered, so replying stays the caller's decision — the same
 /// rule OSC 52 reads follow, where Tervin deliberately never answers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "query", rename_all = "snake_case")]
 pub enum TerminalQuery {
     /// `CSI ? 996 n` — whether the background is light or dark.
     ColorScheme {
@@ -153,7 +154,7 @@ impl ColorScheme {
 }
 
 /// A DEC private mode changing state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModeChange {
     pub mode: PrivateMode,
     /// True for `h` (set), false for `l` (reset).
@@ -167,7 +168,11 @@ pub struct ModeChange {
 /// A PTY read can split anywhere, including between the `ESC ]` introducer and
 /// its terminator. Consumers that exclude marker bytes from captured output need
 /// to know those trailing bytes are the head of a sequence, not real output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+// Externally tagged, unlike the other enums here: `StartedAt` is a newtype
+// variant around an integer, and serde cannot fold that into an internally
+// tagged object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PendingMarker {
     /// The slice ended cleanly.
     #[default]
@@ -193,6 +198,16 @@ pub struct OscScanner {
     /// Where the in-progress sequence started, relative to the current `feed`
     /// call. `None` once we know it began in an earlier chunk.
     pending_start: Option<usize>,
+    /// Where the `ESC` of a half-read introducer sits, relative to the current
+    /// `feed` call.
+    ///
+    /// Separate from `pending_start` because it is known one byte *earlier*: at
+    /// `ESC` the sequence's kind is still unread, and `pending_start` is only set
+    /// once the `]` has said it is an OSC. A read that ends in that one-byte gap
+    /// would otherwise report no pending sequence at all, and a consumer excluding
+    /// marker bytes from captured output would take the head of a marker for
+    /// output and the output before it for a marker.
+    escape_start: Option<usize>,
     /// Parameter bytes of the CSI sequence currently being scanned.
     ///
     /// Bounded: a CSI parameter list is a handful of bytes in practice, and a
@@ -217,6 +232,7 @@ impl OscScanner {
             payload: Vec::with_capacity(256),
             overflowed: false,
             pending_start: None,
+            escape_start: None,
             csi_params: Vec::with_capacity(16),
             mode_changes: Vec::new(),
             queries: Vec::new(),
@@ -245,11 +261,15 @@ impl OscScanner {
         if matches!(self.state, State::Osc | State::OscEscape) {
             self.pending_start = None;
         }
+        if matches!(self.state, State::Escape) {
+            self.escape_start = None;
+        }
 
         for (index, &b) in bytes.iter().enumerate() {
             match self.state {
                 State::Ground => {
                     if b == ESC {
+                        self.escape_start = Some(index);
                         self.state = State::Escape;
                     }
                 }
@@ -270,8 +290,13 @@ impl OscScanner {
                     // DCS, APC, PM, SOS: string sequences we must consume so
                     // their contents cannot be mistaken for an OSC start.
                     b'P' | b'_' | b'^' | b'X' => self.state = State::StringPassthrough,
-                    // A second ESC restarts the escape.
-                    ESC => self.state = State::Escape,
+                    // A second ESC restarts the escape, and the head moves with it:
+                    // the first one is abandoned bytes, not the start of what
+                    // follows.
+                    ESC => {
+                        self.escape_start = Some(index);
+                        self.state = State::Escape;
+                    }
                     // Everything else is a short two-byte escape.
                     _ => self.state = State::Ground,
                 },
@@ -297,6 +322,7 @@ impl OscScanner {
                         }
                         ESC => {
                             self.csi_params.clear();
+                            self.escape_start = Some(index);
                             self.state = State::Escape;
                         }
                         CAN | SUB => {
@@ -392,8 +418,12 @@ impl OscScanner {
                 2026 => PrivateMode::SynchronizedOutput,
                 2004 => PrivateMode::BracketedPaste,
                 1004 => PrivateMode::FocusReporting,
-                1000 | 1002 | 1003 | 1006 => PrivateMode::MouseReporting,
                 2031 => PrivateMode::ColorSchemeUpdates,
+                // Mouse reporting — 1000, 1002, 1003, 1006 — is deliberately not among
+                // these. It was tracked here and read by nothing above this crate: xterm
+                // owns the pointer inside a pane, routes a click to the program on its
+                // own, and tells the UI the tracking mode directly, so a second copy of
+                // the answer arriving through the PTY pump had no question to answer.
                 _ => continue,
             };
             self.mode_changes.push(ModeChange {
@@ -409,10 +439,21 @@ impl OscScanner {
     /// Valid immediately after a `feed` call; the offset is relative to that
     /// slice.
     pub fn pending_marker(&self) -> PendingMarker {
-        if !matches!(self.state, State::Osc | State::OscEscape) {
-            return PendingMarker::None;
-        }
-        match self.pending_start {
+        let start = match self.state {
+            State::Osc | State::OscEscape => self.pending_start,
+            // The slice ended in the one-byte gap between `ESC` and the byte that
+            // says which kind of sequence it introduces. Reported rather than
+            // ignored: a consumer told nothing is pending takes that `ESC` for
+            // output, and — worse — when the `]` arrives on the next read it sees a
+            // marker with no start offset and reads that as "the head is in an
+            // earlier chunk", which is how output ahead of a marker used to be
+            // dropped. The bytes held back here are released as output by the
+            // consumer's own carry as soon as the sequence turns out to be
+            // something it does not consume.
+            State::Escape => self.escape_start,
+            _ => return PendingMarker::None,
+        };
+        match start {
             Some(i) => PendingMarker::StartedAt(i),
             None => PendingMarker::Earlier,
         }
@@ -575,6 +616,33 @@ mod tests {
     }
 
     #[test]
+    fn a_slice_ending_on_a_bare_esc_reports_the_esc_as_pending() {
+        // The one-byte gap: `ESC` has arrived and the byte saying what it
+        // introduces has not. Answering `None` here loses the position of a head
+        // that the *next* slice will report as `None` too, and between the two
+        // answers a consumer has no way left to tell output from marker.
+        let mut s = OscScanner::new();
+        s.feed_indexed(b"tail\x1b");
+        assert_eq!(s.pending_marker(), PendingMarker::StartedAt(4));
+
+        // And an `ESC` that turns out to introduce nothing Tervin consumes still
+        // has to release its bytes: the consumer holds them only until the kind
+        // is known.
+        s.feed_indexed(b"[0m");
+        assert_eq!(s.pending_marker(), PendingMarker::None);
+    }
+
+    #[test]
+    fn an_abandoned_escape_moves_the_pending_head_to_the_second_one() {
+        // `ESC ESC` is malformed, and the first byte is not the head of what
+        // follows. Reporting it as one would take a byte of real output for a
+        // marker.
+        let mut s = OscScanner::new();
+        s.feed_indexed(b"out\x1b\x1b");
+        assert_eq!(s.pending_marker(), PendingMarker::StartedAt(4));
+    }
+
+    #[test]
     fn detects_alternate_screen_entry_and_exit() {
         // Every full-screen program does this, and Block capture depends on it.
         let mut s = OscScanner::new();
@@ -624,6 +692,20 @@ mod tests {
         let mut s = OscScanner::new();
         s.feed_indexed(b"\x1b[?9999h");
         assert!(s.mode_changes().is_empty());
+    }
+
+    #[test]
+    fn mouse_reporting_is_skipped_without_taking_its_neighbours_with_it() {
+        // Every full-screen program sets these — `vim` on `:set mouse=a`, `htop` on
+        // start — usually in the same sequence as the alternate screen. Not decoding
+        // them has to mean "no mode change", never "stop reading this sequence": a
+        // consumer that missed 1049 here would keep capturing a screenful of redraws
+        // into a Block.
+        let mut s = OscScanner::new();
+        s.feed_indexed(b"\x1b[?1000;1006;1049h");
+
+        let modes: Vec<PrivateMode> = s.mode_changes().iter().map(|c| c.mode).collect();
+        assert_eq!(modes, vec![PrivateMode::AlternateScreen]);
     }
 
     #[test]

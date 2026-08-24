@@ -61,22 +61,28 @@ export function PathComplete({
     };
   }, [query, relativeTo, onCount]);
 
+  // `.empty-row` rather than a padded `.meta` span: this picker is one row tall and
+  // sits over a text field, so the surface rung's 26px inset would make the sentence
+  // taller than the list it replaces. The inset is the rule's now, which is why the
+  // surface no longer writes one.
   if (error) {
     return (
-      <div className="overlay-surface" style={{ padding: "var(--sp-4)" }}>
-        <span className="meta tone-amber">Could not complete paths: {error}</span>
+      <div className="overlay-surface">
+        <div className="empty-row tone-amber" data-testid="path-complete-unread">
+          Could not complete paths: {error}
+        </div>
       </div>
     );
   }
 
   if (results.length === 0) {
     return (
-      <div className="overlay-surface" style={{ padding: "var(--sp-4)" }}>
-        <span className="meta">
+      <div className="overlay-surface">
+        <div className="empty-row" data-testid="path-complete-empty">
           {query
-            ? `No file matches “${query}”.`
-            : "Type to search the project's files."}
-        </span>
+            ? `No file matches “${query}”. The index walks the open project and honours .gitignore.`
+            : "Type to search the project's files. The index walks the open project and honours .gitignore."}
+        </div>
       </div>
     );
   }
@@ -99,18 +105,14 @@ export function PathComplete({
             e.preventDefault();
             onAccept(result.path);
           }}
-          className="row"
-          style={{
-            width: "100%",
-            padding: "var(--sp-2) var(--sp-6)",
-            gap: "var(--sp-2)",
-            textAlign: "left",
-            background: index === selected ? "var(--tervin-raised)" : "transparent",
-            borderLeft:
-              index === selected
-                ? "2px solid var(--tervin-accent)"
-                : "2px solid transparent",
-          }}
+          // `.palette-row`, which is the geometry `base.css` argues for exactly this
+          // control: a block of candidates under a query, walked with the eye while the
+          // keyboard moves the selection, where every row is a candidate and one is
+          // always current — so the mark is the fill and there is nothing left for a
+          // border to add. This drew a fourth row geometry inline instead, a
+          // `--tervin-raised` fill *and* a 2px accent border, which is the palette's
+          // answer and the list's answer at the same time.
+          className="palette-row"
         >
           <Highlighted text={result.path} positions={result.positions} />
         </button>

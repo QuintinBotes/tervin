@@ -1,0 +1,770 @@
+/**
+ * Running a sequence of commands in a pane.
+ *
+ * The real store, the real `livePorts` wiring and the real runner. What stands in for
+ * the outside world is the Tauri boundary, stubbed the way `store.themesync.test.ts`
+ * stubs the two calls it cares about: `rules_evaluate`, `rules_resolve`, `rules_pending`
+ * and `pty_write`. A permission request is answered by calling the store's own
+ * `resolveApproval` — the same function the approval sheet's buttons call, with the same
+ * outcome payload — so what is exercised is the whole path from a decision to the run
+ * hearing about it, not a shortcut around it.
+ *
+ * The pane is a fixture rather than a mounted `TerminalPane`, and deliberately: what is
+ * under test is the sequencing, and the cases that matter are the ones a real terminal
+ * is hardest to hold still in — a denial, a pane that closes between two steps, a Block
+ * that never arrives at all. That the two pane ids are used the right way round, and
+ * that the bytes reach a real xterm, is `components/steprunner.pane.dom.test.tsx`.
+ *
+ * Two things nothing here can claim, stated rather than implied. That `rules_evaluate`
+ * denies what it ought to deny is `crates/rules-engine`'s own suite against the real
+ * classifier. That a shell then runs what was submitted is a PTY, in Rust.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as api from "./api";
+import { approvalSheetOpen, useWorkspace } from "./store";
+import {
+  describeStepRun,
+  livePorts,
+  MAX_EDITS_PER_STEP,
+  PANE_CHECK_MS,
+  startStepRun,
+  STEP_BLOCK_TIMEOUT_MS,
+  type PaneReadiness,
+  type StepPorts,
+  type StepRunOutcome,
+} from "./steprunner";
+
+const PANE = "pane_steps";
+const BACKEND_PANE = "backend_steps";
+
+/** What the fixture pane can currently say about itself. Tests move it. */
+let readiness: PaneReadiness;
+/**
+ * Whether the fixture pane's program has bracketed paste on.
+ *
+ * True by default because that is what every pane running zsh reports — ZLE turns the
+ * mode on as it starts — and the interesting case is the one that does not. That the
+ * value comes from xterm rather than from a variable is
+ * `components/steprunner.pane.dom.test.tsx`; that a real shell then runs a framed paste
+ * as one command is `crates/shell-integration/tests/real_shells.rs`.
+ */
+let bracketedPaste: boolean;
+/** Every text the run put on the pane's prompt, decoded back from the bytes. */
+let writes: string[];
+/** What Tervin Rules answers, by command. Anything absent is allowed. */
+let verdicts: Map<string, api.Decision>;
+/** The rules engine's pending set, as `rules_pending` would serve it. */
+let pending: api.ApprovalRequest[];
+/** Every `rules_resolve` call, in order, so an abandoned request is checkable. */
+let resolved: { requestId: string; outcome: Record<string, unknown> }[];
+/** Backend event subscriptions, so a Block can be delivered the way the host does. */
+let subscriptions: { event: string; handler: (payload: unknown) => void }[];
+
+const ports = (): StepPorts =>
+  livePorts({
+    observe: () => readiness,
+    bracketedPaste: () => bracketedPaste,
+    // `writeToPane` in the product, which is this call with the pane's session id
+    // looked up in a mounted terminal's registry. The boundary is the same one, which
+    // is what makes "nothing was written" assertable here.
+    submit: (_paneId, text) => {
+      void api.ptyWrite(BACKEND_PANE, new TextEncoder().encode(text));
+    },
+    backendId: () => BACKEND_PANE,
+  });
+
+beforeEach(() => {
+  // Every wait in the runner is on a timer or an event, so the clock is the test's.
+  // Nothing here sleeps: a ten-minute timeout is advanced through in one call.
+  vi.useFakeTimers();
+
+  readiness = { kind: "observed" };
+  bracketedPaste = true;
+  writes = [];
+  verdicts = new Map();
+  pending = [];
+  resolved = [];
+  subscriptions = [];
+
+  vi.spyOn(api, "ptyWrite").mockImplementation(async (_paneId, data) => {
+    writes.push(new TextDecoder().decode(data));
+  });
+
+  vi.spyOn(api, "rulesEvaluate").mockImplementation(async (command) => {
+    const decision = verdicts.get(command) ?? {
+      decision: "allow" as const,
+      reason: "No rule matched.",
+    };
+    // The engine inserts into its pending set as it decides, not when a sheet draws the
+    // question — `policy.rs` does it in `evaluate` — which is what makes an abandoned
+    // run a leak rather than a no-op.
+    if (decision.decision === "require_approval") pending = [...pending, decision.request];
+    return { decision, expansion: null };
+  });
+
+  vi.spyOn(api, "rulesPending").mockImplementation(async () => [...pending]);
+
+  vi.spyOn(api, "rulesResolve").mockImplementation(async (requestId, outcome) => {
+    resolved.push({ requestId, outcome });
+    // The engine removes the request from its pending set on any answer, which is what
+    // makes "no row is left behind" a fact about this list rather than about the call.
+    pending = pending.filter((request) => request.id !== requestId);
+    if (outcome.outcome === "approve") return { result: "approved", command: null };
+    if (outcome.outcome === "edit_and_run") {
+      return { result: "re_evaluate", command: String(outcome.command) };
+    }
+    return { result: "denied", command: null };
+  });
+
+  vi.spyOn(api, "on").mockImplementation((event, handler) => {
+    const entry = { event, handler: handler as (payload: unknown) => void };
+    // Registered late, on purpose, and through the clock rather than through a
+    // microtask. `listen` goes out over the same IPC bridge as everything else, so a
+    // subscription is not live in the turn it was asked for — and a promise chained off
+    // a resolved one would be indistinguishable from the awaits the runner already
+    // does. `a_step_that_finishes_as_it_is_submitted_is_not_missed` is the test of that
+    // window; without this delay it would pass against a runner that never waits.
+    return new Promise<() => void>((resolve) => {
+      setTimeout(() => {
+        subscriptions.push(entry);
+        resolve(() => {
+          subscriptions = subscriptions.filter((s) => s !== entry);
+        });
+      }, 0);
+    });
+  });
+
+  useWorkspace.setState({
+    pendingApprovals: [],
+    lastApprovalAnswer: null,
+    stepRun: null,
+    notices: [],
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/**
+ * Let everything already queued run.
+ *
+ * The runner awaits the gate and then the subscription, so a submit is several turns
+ * behind the call that caused it and a test asserting straight after `startStepRun`
+ * would be asserting the state before the first step. Through the clock as well as
+ * through microtasks, because the `api.on` stub above registers on a timer; no time
+ * passes, so nothing waiting on a real interval moves.
+ */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 8; i++) await vi.advanceTimersByTimeAsync(0);
+}
+
+/** A Block finishing, in the shape and on the event the host actually sends. */
+function finishBlock(
+  command: string,
+  over: Partial<api.BlockSummary> = {},
+): api.BlockSummary {
+  const block: api.BlockSummary = {
+    id: `block_${command}`,
+    pane_id: BACKEND_PANE,
+    thread_id: null,
+    command,
+    cwd: "/proj",
+    host: "local",
+    project: "proj",
+    started_at: "2026-08-12T09:30:00.000Z",
+    duration_ms: 40,
+    exit_code: 0,
+    status: "succeeded",
+    bookmarked: false,
+    tags: [],
+    note: null,
+    output_total: 0,
+    output_truncated: false,
+    git_branch: null,
+    error_count: 0,
+    warning_count: 0,
+    tests: null,
+    ports: [],
+    preview: "",
+    ...over,
+  };
+  for (const sub of [...subscriptions]) {
+    if (sub.event === "block://finished") sub.handler(block);
+  }
+  return block;
+}
+
+/** A request the rules engine would raise for this command. */
+function askAbout(command: string, id: string): api.Decision {
+  const request: api.ApprovalRequest = {
+    id,
+    action: command,
+    kind: "command",
+    cwd: "/proj",
+    host: "local",
+    thread_id: null,
+    actor: "user",
+    risk: {
+      level: "high",
+      categories: ["destructive"],
+      reasons: ["Removes files recursively."],
+      side_effects: ["Deletes files."],
+      matched_rule: "rm-rf",
+      // True, and that is the point of this route: a denial here means the bytes are
+      // not written. `command_inspect` is the one that has to say false.
+      enforceable: true,
+    },
+    reason: "Removes files recursively.",
+    interceptable: true,
+    created_at: "2026-08-12T09:30:00.000Z",
+    available_scopes: [{ scope: "once" }, { scope: "workspace" }],
+  };
+  return { decision: "require_approval", request };
+}
+
+/** Answer a question the way the approval sheet's buttons answer it. */
+async function answer(requestId: string, outcome: Record<string, unknown>): Promise<void> {
+  await useWorkspace.getState().resolveApproval(requestId, outcome);
+  await settle();
+}
+
+const step = (command: string) => ({ name: null, command });
+
+describe("running a sequence of steps in a pane", () => {
+  it("a_failing_step_halts_the_run_and_names_it", async () => {
+    const handle = startStepRun(
+      {
+        name: "Release",
+        paneId: PANE,
+        cwd: "/proj",
+        steps: [step("cargo fmt"), step("cargo test"), step("cargo publish")],
+      },
+      ports(),
+    );
+
+    await settle();
+    finishBlock("cargo fmt");
+    await settle();
+    expect(writes).toEqual(["cargo fmt\r", "cargo test\r"]);
+
+    finishBlock("cargo test", { status: "failed", exit_code: 101 });
+    const outcome = await handle.outcome;
+
+    expect(outcome).toEqual({ kind: "failed", at: 1, status: "failed", exitCode: 101 });
+    // The claim that matters is not that the run reports a failure — it is that the
+    // third step never reached the pane.
+    expect(writes).toEqual(["cargo fmt\r", "cargo test\r"]);
+
+    const sentence = describeStepRun(useWorkspace.getState().stepRun!);
+    expect(sentence).toContain("step 2 of 3");
+    expect(sentence).toContain("cargo test");
+    expect(sentence).toContain("exited 101");
+    expect(sentence).toContain("1 step after it was not submitted");
+  });
+
+  it("a_denied_step_is_never_written_to_the_pane", async () => {
+    verdicts.set("rm -rf /", {
+      decision: "deny",
+      reason: "Tervin will not run a recursive delete of the filesystem root.",
+    });
+
+    const handle = startStepRun(
+      { name: "Clean", paneId: PANE, cwd: "/proj", steps: [step("rm -rf /")] },
+      ports(),
+    );
+    const outcome = await handle.outcome;
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+    expect(outcome).toEqual({
+      kind: "denied",
+      at: 0,
+      reason: "Tervin will not run a recursive delete of the filesystem root.",
+    });
+  });
+
+  it("a_step_the_rules_ask_about_puts_the_question_on_screen", async () => {
+    // The half between raising a request and waiting for its answer, which nothing used
+    // to do. `rules_evaluate` inserts into the engine's pending set and returns; the
+    // workspace hears about new requests from `permission.requested`, a Thread event that
+    // this route has none of. Left out, the run sits on "waiting for permission" for ever
+    // with nothing on screen to answer, and Cancel is the only way out.
+    verdicts.set("terraform apply", askAbout("terraform apply", "req_apply"));
+
+    const handle = startStepRun(
+      { name: "Deploy", paneId: PANE, cwd: "/proj", steps: [step("terraform apply")] },
+      ports(),
+    );
+    await settle();
+
+    // The store's own list, and the store's own answer to "is the sheet up" — the
+    // expression `App` mounts `ApprovalSheet` on.
+    expect(useWorkspace.getState().pendingApprovals.map((r) => r.id)).toEqual(["req_apply"]);
+    expect(approvalSheetOpen(useWorkspace.getState())).toBe(true);
+    expect(useWorkspace.getState().stepRun?.phase).toBe("waiting");
+
+    await answer("req_apply", { outcome: "approve", scope: "once" });
+    await settle();
+    expect(writes).toEqual(["terraform apply\r"]);
+    // And the question is gone from the screen as well as from the engine.
+    expect(approvalSheetOpen(useWorkspace.getState())).toBe(false);
+
+    finishBlock("terraform apply");
+    expect(await handle.outcome).toEqual({ kind: "completed" });
+  });
+
+  it("a_step_denied_at_the_sheet_is_never_written_to_the_pane_either", async () => {
+    verdicts.set("terraform apply", askAbout("terraform apply", "req_apply"));
+
+    const handle = startStepRun(
+      {
+        name: "Deploy",
+        paneId: PANE,
+        cwd: "/proj",
+        steps: [step("terraform apply"), step("echo done")],
+      },
+      ports(),
+    );
+    await settle();
+
+    // The question is up and nothing has been written: this is the window in which a
+    // runner that submitted first and asked afterwards would look identical.
+    expect(writes).toEqual([]);
+    expect(useWorkspace.getState().stepRun?.phase).toBe("waiting");
+
+    await answer("req_apply", { outcome: "deny", reason: "Not today." });
+    const outcome = await handle.outcome;
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(outcome).toEqual({
+      kind: "denied",
+      at: 0,
+      reason: "The permission request was denied.",
+    });
+  });
+
+  it("a_pane_without_shell_integration_is_refused_with_the_reason", async () => {
+    readiness = {
+      kind: "unobserved",
+      reason:
+        "This pane is running `ssh build-server`, and no command boundary has been " +
+        "reported from inside it.",
+    };
+
+    const handle = startStepRun(
+      { name: "Release", paneId: PANE, cwd: "/proj", steps: [step("cargo fmt")] },
+      ports(),
+    );
+    const outcome = await handle.outcome;
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(outcome.kind).toBe("refused");
+    // The pane's own sentence, carried through rather than replaced by a shorter one:
+    // "not supported" would leave the user with nothing to do about it.
+    expect(outcome.kind === "refused" && outcome.reason).toContain("ssh build-server");
+    expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain("was not started");
+  });
+
+  it("a_pane_with_no_shell_at_all_is_refused_rather_than_written_to", async () => {
+    readiness = { kind: "no-shell" };
+
+    const handle = startStepRun(
+      { name: "Release", paneId: PANE, cwd: "/proj", steps: [step("cargo fmt")] },
+      ports(),
+    );
+    const outcome = await handle.outcome;
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(outcome).toEqual({
+      kind: "refused",
+      reason: "This pane has no shell running, so there is nothing to submit a sequence to.",
+    });
+  });
+
+  it("a_two_line_step_is_submitted_as_one_command_rather_than_as_two", async () => {
+    // Warp's own `delete_local_and_remote_git_branch.yaml`, which `block-engine` keeps
+    // as one step because splitting on newlines would cut a heredoc in half. Written
+    // straight to the prompt, the newline in the middle is a second Return: the shell
+    // runs two commands, reports the first one back, and the run — which submitted both
+    // — would announce that a command it did not submit had finished in the pane.
+    const two = "git push -d origin spike\ngit branch -d spike";
+    const handle = startStepRun(
+      { name: "Delete branch", paneId: PANE, cwd: "/proj", steps: [step(two), step("git status")] },
+      ports(),
+    );
+    await settle();
+
+    // One write, framed the way a paste is, so the newline lands in the line editor's
+    // buffer rather than running what is in front of it.
+    expect(writes).toEqual([`\x1b[200~${two}\x1b[201~\r`]);
+
+    // zsh's spelling: `preexec` is handed the whole buffer.
+    finishBlock(two);
+    await settle();
+    expect(writes[1]).toBe("git status\r");
+
+    finishBlock("git status");
+    expect(await handle.outcome).toEqual({ kind: "completed" });
+  });
+
+  it("a_two_line_step_reported_by_its_first_line_is_still_this_runs_step", async () => {
+    // bash's spelling of the same submission. It has no preexec: the DEBUG trap fires on
+    // the first simple command in the buffer and `__tervin_executing` suppresses the
+    // rest, so one Return produces one Block named after the first line. Read as
+    // somebody else's command, the run would halt on its own step and say so.
+    const two = "cargo build\ncargo test";
+    const handle = startStepRun(
+      { name: "Build", paneId: PANE, cwd: "/proj", steps: [step(two)] },
+      ports(),
+    );
+    await settle();
+    expect(writes).toEqual([`\x1b[200~${two}\x1b[201~\r`]);
+
+    finishBlock("cargo build");
+    const outcome = await handle.outcome;
+
+    expect(outcome).toEqual({ kind: "completed" });
+    // And what the run recorded is what it submitted, not the half the shell named.
+    expect(useWorkspace.getState().stepRun?.done[0]?.command).toBe(two);
+  });
+
+  it("a_two_line_step_is_refused_where_the_pane_would_run_it_as_two", async () => {
+    // A program with bracketed paste off — a `docker exec … sh`, an old `ssh`, a REPL
+    // that never turned the mode on. The markers would be typed in as literal
+    // characters, and the newline would still be a Return, so there is nothing to
+    // degrade to: the sequence is refused whole, before its first step is submitted.
+    bracketedPaste = false;
+    const two = "git push -d origin spike\ngit branch -d spike";
+
+    const handle = startStepRun(
+      { name: "Delete branch", paneId: PANE, cwd: "/proj", steps: [step("git fetch"), step(two)] },
+      ports(),
+    );
+    const outcome = await handle.outcome;
+
+    // Including the step before it, which on its own would have been fine. Half a
+    // sequence run is worse than none of it, and this is the last moment "nothing was
+    // submitted" is still true.
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(outcome.kind).toBe("refused");
+    const sentence = describeStepRun(useWorkspace.getState().stepRun!);
+    expect(sentence).toContain("step 2 of 2");
+    expect(sentence).toContain("2 command lines");
+    expect(sentence).toContain("bracketed paste");
+  });
+
+  it("a_step_edited_into_two_lines_at_the_sheet_is_not_submitted_either", async () => {
+    // The one route by which a command the up-front check passed becomes several lines.
+    // Approving `git push` and running a two-line edit of it must not inherit either the
+    // approval or the "one command" this sequence promised.
+    bracketedPaste = false;
+    verdicts.set("git push", askAbout("git push", "req_push"));
+
+    const handle = startStepRun(
+      { name: "Push", paneId: PANE, cwd: "/proj", steps: [step("git push")] },
+      ports(),
+    );
+    await settle();
+
+    await answer("req_push", { outcome: "edit_and_run", command: "git fetch\ngit push" });
+    const outcome = await handle.outcome;
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ kind: "not_one_line", at: 0, lines: 2 });
+    expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain(
+      "would arrive as 2 separate commands",
+    );
+  });
+
+  it("an_abandoned_run_resolves_every_approval_it_created", async () => {
+    verdicts.set("terraform apply", askAbout("terraform apply", "req_apply"));
+
+    const handle = startStepRun(
+      { name: "Deploy", paneId: PANE, cwd: "/proj", steps: [step("terraform apply")] },
+      ports(),
+    );
+    await settle();
+    expect(pending.map((request) => request.id)).toEqual(["req_apply"]);
+
+    handle.cancel();
+    const outcome = await handle.outcome;
+    await settle();
+
+    expect(outcome).toEqual({ kind: "cancelled", at: 0 });
+    // The row is gone from the engine's pending set, which is what the approvals list
+    // and the sheet are drawn from. A run that walked away would leave a question on
+    // screen about a sequence that is over.
+    expect(pending).toEqual([]);
+    expect(resolved).toHaveLength(1);
+    expect(resolved[0]!.requestId).toBe("req_apply");
+    expect(resolved[0]!.outcome.outcome).toBe("deny");
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+  });
+
+  it("a_step_whose_block_never_arrives_times_out_rather_than_hanging", async () => {
+    const handle = startStepRun(
+      {
+        name: "Release",
+        paneId: PANE,
+        cwd: "/proj",
+        steps: [step("cargo test"), step("cargo publish")],
+      },
+      ports(),
+    );
+    await settle();
+    expect(writes).toEqual(["cargo test\r"]);
+
+    // Nothing ever reports. The pane stays healthy throughout, so the only thing that
+    // can end this wait is the bound.
+    await vi.advanceTimersByTimeAsync(STEP_BLOCK_TIMEOUT_MS + 1);
+    const outcome = await handle.outcome;
+
+    expect(outcome).toEqual({ kind: "timed_out", at: 0, afterMs: STEP_BLOCK_TIMEOUT_MS });
+    expect(writes).toEqual(["cargo test\r"]);
+    const sentence = describeStepRun(useWorkspace.getState().stepRun!);
+    expect(sentence).toContain("may still be running in the pane");
+    expect(sentence).toContain("nothing was killed");
+  });
+
+  it("a_step_that_finishes_as_it_is_submitted_is_not_missed", async () => {
+    // `true` finishes in the time it takes the shell to read the line. The Block comes
+    // back in the same turn the write lands, which is the case that fails if the
+    // subscription was asked for and not waited for.
+    vi.mocked(api.ptyWrite).mockImplementation(async (_paneId, data) => {
+      const text = new TextDecoder().decode(data);
+      writes.push(text);
+      finishBlock(text.replace("\r", ""));
+    });
+
+    const handle = startStepRun(
+      { name: "Check", paneId: PANE, cwd: "/proj", steps: [step("true"), step("true 2")] },
+      ports(),
+    );
+    // Well short of the timeout: if the first Block were missed, nothing here would
+    // move the run at all and the second step would never be written.
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(writes).toEqual(["true\r", "true 2\r"]);
+    expect(await handle.outcome).toEqual({ kind: "completed" });
+  });
+
+  it("a_step_is_not_submitted_until_the_one_before_it_has_finished", async () => {
+    const handle = startStepRun(
+      {
+        name: "Release",
+        paneId: PANE,
+        cwd: "/proj",
+        steps: [step("cargo fmt"), step("cargo test")],
+      },
+      ports(),
+    );
+
+    await settle();
+    // A minute of a long first step: the second one is still not on the prompt.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(writes).toEqual(["cargo fmt\r"]);
+    expect(useWorkspace.getState().stepRun?.at).toBe(0);
+
+    finishBlock("cargo fmt");
+    await settle();
+    expect(writes).toEqual(["cargo fmt\r", "cargo test\r"]);
+
+    finishBlock("cargo test");
+    expect(await handle.outcome).toEqual({ kind: "completed" });
+
+    const run = useWorkspace.getState().stepRun!;
+    expect(run.done.map((record) => record.command)).toEqual(["cargo fmt", "cargo test"]);
+    expect(describeStepRun(run)).toBe("Release: 2 steps ran, and each one succeeded.");
+  });
+
+  it("an_approved_step_is_submitted_and_the_sequence_carries_on", async () => {
+    verdicts.set("terraform apply", askAbout("terraform apply", "req_apply"));
+
+    const handle = startStepRun(
+      {
+        name: "Deploy",
+        paneId: PANE,
+        cwd: "/proj",
+        steps: [step("terraform apply"), step("echo done")],
+      },
+      ports(),
+    );
+    await settle();
+    expect(writes).toEqual([]);
+
+    await answer("req_apply", { outcome: "approve", scope: { scope: "once" } });
+    expect(writes).toEqual(["terraform apply\r"]);
+
+    finishBlock("terraform apply");
+    await settle();
+    finishBlock("echo done");
+
+    expect(await handle.outcome).toEqual({ kind: "completed" });
+    expect(pending).toEqual([]);
+  });
+
+  it("an_edited_command_is_gated_again_before_it_is_submitted", async () => {
+    verdicts.set("rm -rf build", askAbout("rm -rf build", "req_rm"));
+    verdicts.set("rm -rf build/tmp", askAbout("rm -rf build/tmp", "req_rm_edited"));
+
+    const handle = startStepRun(
+      { name: "Clean", paneId: PANE, cwd: "/proj", steps: [step("rm -rf build")] },
+      ports(),
+    );
+    await settle();
+
+    // "Run edited command" is an approval of one command and a request to run another,
+    // so the edited text has to come back through the gate rather than inherit the
+    // answer — which is what raises the second question below.
+    await answer("req_rm", { outcome: "edit_and_run", command: "rm -rf build/tmp" });
+    expect(writes).toEqual([]);
+    expect(pending.map((request) => request.id)).toEqual(["req_rm_edited"]);
+
+    await answer("req_rm_edited", { outcome: "approve", scope: { scope: "once" } });
+    expect(writes).toEqual(["rm -rf build/tmp\r"]);
+
+    finishBlock("rm -rf build/tmp");
+    expect(await handle.outcome).toEqual({ kind: "completed" });
+    expect(useWorkspace.getState().stepRun!.done[0]!.command).toBe("rm -rf build/tmp");
+  });
+
+  it("a_step_edited_without_end_stops_rather_than_raising_questions_for_ever", async () => {
+    // Every evaluation raises a fresh question and every answer edits the command, which
+    // is a loop with a person in it: without the cap the run would keep going, and each
+    // turn of it puts another row in the pending set.
+    let asked = 0;
+    vi.mocked(api.rulesEvaluate).mockImplementation(async (command) => {
+      asked += 1;
+      const decision = askAbout(command, `req_${asked}`);
+      if (decision.decision === "require_approval") pending = [...pending, decision.request];
+      return { decision, expansion: null };
+    });
+
+    const handle = startStepRun(
+      { name: "Clean", paneId: PANE, cwd: "/proj", steps: [step("rm -rf build")] },
+      ports(),
+    );
+    const ended: StepRunOutcome[] = [];
+    void handle.outcome.then((outcome) => ended.push(outcome));
+    await settle();
+
+    for (let edit = 0; ended.length === 0 && edit < MAX_EDITS_PER_STEP + 4; edit++) {
+      const question = pending[pending.length - 1]!;
+      await answer(question.id, { outcome: "edit_and_run", command: `rm -rf build/${edit}` });
+    }
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(ended[0]?.kind).toBe("not_decided");
+    // The cap is where it stopped, rather than something else stopping it earlier.
+    expect(asked).toBe(MAX_EDITS_PER_STEP);
+    expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain(
+      `edited ${MAX_EDITS_PER_STEP} times`,
+    );
+    // And nothing was left behind in the engine's pending set on the way out.
+    expect(pending).toEqual([]);
+  });
+
+  it("a_pane_closed_mid_run_stops_the_sequence_instead_of_typing_into_nothing", async () => {
+    const handle = startStepRun(
+      {
+        name: "Release",
+        paneId: PANE,
+        cwd: "/proj",
+        steps: [step("cargo fmt"), step("cargo test")],
+      },
+      ports(),
+    );
+    await settle();
+    expect(writes).toEqual(["cargo fmt\r"]);
+
+    // The tab was closed while the first step was running. No event says so — the
+    // terminal that would have carried one is gone — so the run has to look.
+    readiness = { kind: "no-shell" };
+    await vi.advanceTimersByTimeAsync(PANE_CHECK_MS);
+    const outcome = await handle.outcome;
+
+    expect(outcome.kind).toBe("pane_lost");
+    expect(outcome.kind === "pane_lost" && outcome.at).toBe(0);
+    expect(writes).toEqual(["cargo fmt\r"]);
+  });
+
+  it("a_command_the_run_did_not_submit_stops_it_rather_than_being_counted", async () => {
+    const handle = startStepRun(
+      {
+        name: "Release",
+        paneId: PANE,
+        cwd: "/proj",
+        steps: [step("cargo fmt"), step("cargo test")],
+      },
+      ports(),
+    );
+    await settle();
+
+    // Somebody typed in the pane while the sequence had it. Whatever finished, it was
+    // not step one, so the pane is no longer doing what the run believes it is.
+    finishBlock("git status");
+    const outcome = await handle.outcome;
+
+    expect(outcome).toEqual({ kind: "interrupted", at: 0, command: "git status" });
+    expect(writes).toEqual(["cargo fmt\r"]);
+    expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain("git status");
+  });
+
+  it("a_block_that_cannot_say_whether_it_succeeded_stops_the_sequence", async () => {
+    const handle = startStepRun(
+      {
+        name: "Release",
+        paneId: PANE,
+        cwd: "/proj",
+        steps: [step("cargo fmt"), step("cargo test")],
+      },
+      ports(),
+    );
+    await settle();
+
+    // A Block closed without an exit status — the shell was killed, or the pane's
+    // session ended under it. Reading that as success would submit the next step on
+    // the strength of not knowing.
+    finishBlock("cargo fmt", { status: "unknown", exit_code: null });
+    const outcome = await handle.outcome;
+
+    expect(outcome).toEqual({ kind: "failed", at: 0, status: "unknown", exitCode: null });
+    expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain(
+      "Tervin could not tell whether it succeeded",
+    );
+  });
+
+  it("a_gate_that_cannot_answer_submits_nothing", async () => {
+    vi.mocked(api.rulesEvaluate).mockRejectedValue(new Error("the host went away"));
+
+    const handle = startStepRun(
+      { name: "Release", paneId: PANE, cwd: "/proj", steps: [step("cargo fmt")] },
+      ports(),
+    );
+    const outcome = await handle.outcome;
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(outcome.kind).toBe("not_decided");
+    expect(outcome.kind === "not_decided" && outcome.reason).toContain("the host went away");
+  });
+
+  it("an_answer_this_build_does_not_recognise_is_named_rather_than_guessed_at", async () => {
+    verdicts.set("terraform apply", askAbout("terraform apply", "req_apply"));
+    vi.mocked(api.rulesResolve).mockResolvedValue({ result: "deferred", command: null });
+
+    const handle = startStepRun(
+      { name: "Deploy", paneId: PANE, cwd: "/proj", steps: [step("terraform apply")] },
+      ports(),
+    );
+    await settle();
+    await answer("req_apply", { outcome: "approve", scope: { scope: "once" } });
+    const outcome = await handle.outcome;
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(outcome.kind).toBe("not_decided");
+    expect(outcome.kind === "not_decided" && outcome.reason).toContain("deferred");
+  });
+});

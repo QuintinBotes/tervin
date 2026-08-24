@@ -29,6 +29,19 @@
  * than an absent one — you would reach for it and lose text. The commands here are the
  * ones whose absence is *felt*; everything else is left to the real editor, which is
  * one pane away.
+ *
+ * Multi-cursor too, and here the reason is mechanical rather than a matter of taste. The
+ * composer is a `<textarea>` (`ThreadPanel.tsx`), and a textarea has exactly one
+ * selection: `selectionStart` and `selectionEnd` are two numbers, and no pair of numbers
+ * is two carets. A second visible caret therefore means replacing the textarea with a
+ * `contenteditable` or an editor painted by hand, and the bill is IME composition and
+ * dead keys — the two the `handled: false` case below exists to protect — along with
+ * spellcheck, the platform's own undo, VoiceOver, and the `@path` completion that reads
+ * `selectionStart` on every keystroke. What a textarea *can* do is worse than nothing:
+ * several ranges edited at once with only one caret drawn is an invisible modal state,
+ * which `ThreadPanel.tsx` already rules out where it decides to show vim's NORMAL
+ * indicator. Editing four lines at once is what the editor one pane away is for.
+ * `COMPETITIVE-SPEC.md` 3.6 records this as a decision, not a deferral.
  */
 
 /** The editable state of the composer. */

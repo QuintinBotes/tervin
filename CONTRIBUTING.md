@@ -3,20 +3,30 @@
 Thanks for looking. This document is short on ceremony and specific about the two
 things that are genuinely unusual here: the honesty rule and the testing standard.
 
-> **In development.** Nothing is released yet, so there is no compatibility to preserve,
-> which makes this the best time to change something badly designed. A pull request that
-> replaces a decision is more welcome now than it will ever be again.
+> **In development.** Tervin v0.1.0 is released, and the local data formats it ships are
+> explicitly not stable, so there is still no compatibility to preserve. That makes this
+> the best time to change something badly designed: a pull request that replaces a
+> decision is more welcome now than it will ever be again.
 
 ## Getting set up
 
 ```sh
-npm install
-npm run app                # dev, hot reload
-cargo test --workspace     # 456 tests
-npx vitest run             # 80 UI tests
+pnpm install --frozen-lockfile
+pnpm app                       # dev, hot reload
+cargo test --workspace         # the Rust suite
+pnpm exec vitest run           # the UI suite
 ```
 
-Requires Rust 1.82+, Node 20+, and a Unix-like OS. macOS is the tested platform.
+`pnpm`, not `npm`: the lockfile is `pnpm-lock.yaml` and `packageManager` pins the version,
+so installing with `npm` ignores both and writes a `package-lock.json` beside them. Only
+the install step is a real defect — `npm run app` and `npx vitest` do work against a pnpm
+tree — but one command shape that reproduces the lockfile is worth more than two that
+half do. `pnpm typecheck` needs it either way: the script body is `pnpm typecheck:ui &&
+pnpm typecheck:e2e`.
+
+Builds with Rust 1.82, the MSRV `Cargo.toml` declares, and Node 20+. Verified on Rust
+1.97.1 and Node 22, which is what CI runs; the lower bounds are declared rather than
+exercised. Unix-like OS, and macOS is the tested platform.
 
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before a substantial change. It
 explains why the boundaries are where they are, which will save you from a
@@ -34,8 +44,12 @@ Concretely:
 - **Do not upgrade a capability on the strength of configuration.** A capability
   becomes `Supported` when something has been observed working, not when it has been
   set up. If you cannot observe it, it stays `Partial` with a note saying why.
-- **`Unsupported` requires a reason, `Partial` requires a note.** The type enforces
-  this. Do not write "not supported": write what the user should do instead.
+- **`Unsupported` requires a reason, `Partial` requires a note.** The type gives each
+  a field for one and does not check it — `CapabilityLevel::unsupported("")` compiles.
+  What enforces it is `every_capability_a_runtime_declares_absent_says_why` in
+  `crates/tervin-app/tests/capability_surface.rs`, which walks every field of every
+  adapter the app registers and fails on a blank one. Do not write "not supported":
+  write what the user should do instead.
 - **Never present an observation as a gate.** If Tervin can see an action but not
   stop it, `enforceable` is false and the UI says "observed".
 - **Do not drop what you cannot classify.** Emit `runtime.unclassified` and keep the
@@ -114,6 +128,79 @@ instant reject.
   and are not.
 - If something is unverified, write it in the PR. That is always acceptable;
   discovering it later is not.
+
+## Releasing, and publishing to npm
+
+Both of these lived in documents that are no longer in the tree. They are kept here
+because two machine-checked guards read them, and because they are the two procedures
+whose cost of being got wrong is a package on a public registry that cannot be cleanly
+unpublished.
+
+**The order is forced rather than preferred.** `packaging/npm/package.json` downloads a
+release artefact rather than carrying one, so publishing before a release exists makes
+`npx tervin` work mechanically while handing the caller an older build. A route that
+works and delivers something months old is worse than the honest absence there is now,
+because an absence does not pretend.
+
+1. **Cut the release that carries the work.** `packaging/release.sh` builds, tests and
+   prints every checksum; tagging is what makes `.github/workflows/release.yml` upload
+   the assets and `SHA256SUMS.txt` beside them. The npm job in that workflow is
+   `needs: build` for this reason — a package pointing at assets that do not exist yet
+   is a broken `npx` for however long the gap lasts.
+2. **Point `packaging/npm/` at that release.** Both files, and seven readings between
+   them: `package.json`'s `version`, and in `manifest.json` the `version`, the tag inside
+   `baseUrl`, each architecture's `file`, and each architecture's `sha256`. The digest is
+   published beside the artefact, so read it rather than typing it:
+
+   ```sh
+   V=0.2.0   # the tag that was just released
+   curl -fsSL "https://github.com/QuintinBotes/tervin/releases/download/v${V}/SHA256SUMS.txt"
+   ```
+
+   Both architectures take the same universal tarball, so both `sha256` fields carry the
+   `Tervin-${V}-macos-universal.tar.gz` line from that file.
+3. **Rehearse.** One command, and the bare spelling *is* the rehearsal:
+
+   ```sh
+   packaging/publish-npm.sh
+   ```
+
+   It runs every check in order and sends nothing.
+4. **Publish.** The same command with the one flag that acts outward:
+
+   ```sh
+   packaging/publish-npm.sh --for-real
+   ```
+
+   It reruns the whole rehearsal first — the real publish is always behind a passing one
+   — and ends with `npm publish --access public`. `--dry-run --for-real` in either order
+   exits 2 and sends nothing, because a line recalled from history with a flag added
+   still reads as the rehearsal it was.
+
+Afterwards, add a GitHub Actions trusted publisher on npmjs.com for repository
+`QuintinBotes/tervin` and workflow `release.yml`, then `gh secret delete NPM_TOKEN`. The
+order is forced: npm will not accept a trusted publisher for a package that does not
+exist, so the first publish is a hand one and every publish after it comes from the
+workflow.
+
+### The digests, recorded against the artefact each was taken over
+
+Three 64-character strings that differ nowhere a reader's eye stops, and the way a wrong
+one gets shipped is by pasting the neighbouring line's. So they are recorded by artefact
+name, and `ui/src/design/docs-consistency.test.ts` holds `packaging/npm/manifest.json` to
+the row for the file it says it downloads. A rule asking only whether a digest appears
+*somewhere* would accept the DMG's in the npm manifest, and every other guard on that
+path sees 64 lowercase hex characters and agrees.
+
+**A number nobody wrote down observing is configuration.** When you prepare a release,
+download the asset, run `shasum -a 256` over it, and put the artefact's name and what
+came back into this table in the same edit that puts the digest in the manifest.
+
+| Artefact, as the file is named where it is downloaded | sha256 recorded 2026-08-18 | Pinned in |
+| --- | --- | --- |
+| `v0.1.0.tar.gz` | `837efbe8137138fb8f9f5807a13965cf676c94e7803cca3ad3867afbf923c650` | `Formula/tervin.rb` |
+| `Tervin_0.1.0_universal.dmg` | `11e296e265fd14ad24591f99d32685cc39686182c439ef55bb9b63dad64c5ca8` | `Casks/tervin.rb` |
+| `Tervin-0.1.0-macos-universal.tar.gz` | `21a287103f9b1e0e836f2fe709321adf17392f67028a1b1687117f9749ffc107` | `packaging/install.sh`, `packaging/npm/manifest.json` |
 
 ## Reporting a bug
 

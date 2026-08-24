@@ -102,3 +102,7 @@ define_id!(
     /// An exported or agent-produced file.
     ArtifactId, "art"
 );
+define_id!(
+    /// One unit of background work — an index walk, a retention prune.
+    TaskId, "tsk"
+);

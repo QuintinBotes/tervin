@@ -7,7 +7,7 @@
  * normal terminal — the output, the exit code, and the directory are all gone.
  *
  * Search runs against SQLite FTS5 over command *and* output, which is the part a shell
- * cannot do. Filters narrow by project, host, status, and bookmark, because on a
+ * cannot do. Filters narrow by status, bookmark, project, tag and host, because on a
  * machine with a year of history a text query alone returns too much.
  *
  * ## Why the filters are what they are
@@ -17,6 +17,18 @@
  * the difference between your history and everyone's. There is no date picker: `since`
  * exists in the backend, and a calendar widget is a worse way to reach it than typing
  * a word into a search box that already searches output.
+ *
+ * Host is the one filter whose control is not always here. Its vocabulary is the set of
+ * machines Blocks have actually been recorded on, and on a machine that has never had a
+ * remote Block that set has one entry — so the control would offer a choice between
+ * "everything" and "everything". It appears at two, which is the first point at which
+ * selecting a host changes what the list shows.
+ *
+ * The host *column* on each row is raised at the same count and for the same reason: two
+ * machines is where a name beside a command starts telling two rows apart. A Block whose
+ * host was never reported is drawn `unknown` there and is in no option in the control,
+ * because `all_hosts` in `block-engine` excludes it — it is a label, not a filter value,
+ * and inventing a sentinel to select would be offering a machine nobody can identify.
  */
 
 import { useEffect, useState } from "react";
@@ -44,13 +56,63 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
   const [thisProject, setThisProject] = useState(false);
   const [tag, setTag] = useState<string | null>(null);
   const [tags, setTags] = useState<string[]>([]);
+  // A host handed across by the Connections panel's history link, or null. Read as the
+  // filter's starting value — the link is a cross-navigation, and a filter kept in local
+  // state would otherwise mount empty and show everyone's commands under a click that
+  // promised one machine's.
+  const [host, setHost] = useState<string | null>(() => useWorkspace.getState().historyHost);
+  const [hosts, setHosts] = useState<string[]>([]);
+
+  // Consumed, not merely read: leaving History and coming back should arrive unfiltered
+  // rather than resurrecting a choice the user already walked away from.
+  //
+  // On every arrival rather than only the first, and that is the whole of it. The
+  // ⇧⌘O overlay layers over any surface, History included, so the panel's history link
+  // is regularly pressed while this component is already mounted — and a mount-only read
+  // made both halves of that click no-ops: the overlay closed, the filter did not move,
+  // and the host stayed in the store until some later mount, days and a different task
+  // away, opened History pre-filtered to a machine nobody had asked about.
+  useEffect(() => {
+    const handed = s.historyHost;
+    if (handed === null) return;
+    setHost(handed);
+    useWorkspace.getState().setHistoryHost(null);
+  }, [s.historyHost]);
 
   const blockCount = s.blocks.length;
+  const runningCount = Object.keys(s.runningBlocks).length;
 
   // The tag vocabulary comes from what has actually been tagged. Offering a fixed set
-  // would invite tags nobody uses.
+  // would invite tags nobody uses — and today it comes back empty, because nothing in
+  // the interface writes a tag yet: the column, the query and `block_set_tags` are all
+  // real, and the control that would call it has not been built. So this row renders
+  // nothing on a fresh install, which is the honest rendering of an empty vocabulary and
+  // not a filter that has stopped working.
+  //
+  // A failed read is swallowed, and this is the one place in the sweep where that is
+  // the honest choice rather than the lazy one: this effect re-runs on every change in
+  // the Block count, so a sentence here would be re-raised by the next command to
+  // finish, and the row it would explain is a *narrowing* filter — losing it leaves
+  // every Block visible rather than hiding any. What is unreadable is the vocabulary,
+  // not the history; the list below is read by `refreshBlocks`, which does say so.
   useEffect(() => {
     void api.blockTagsAll().then(setTags).catch(() => {});
+  }, [blockCount]);
+
+  // The same argument for hosts, with one difference: this vocabulary fills itself. A
+  // Block records the host OSC 7 last named, so `local` is there from the first command
+  // and a second name appears the moment one forms on the far side of an `ssh`. The
+  // selection is dropped if the machine leaves the list, because a filter naming a host
+  // with no Blocks would return nothing and look like a broken search.
+  useEffect(() => {
+    void api
+      .blockHostsAll()
+      .then((found) => {
+        setHosts(found);
+        setHost((current) => (current && found.includes(current) ? current : null));
+      })
+      // Swallowed on the same reasoning as the tags above, including the re-run.
+      .catch(() => {});
   }, [blockCount]);
 
   // This surface is the *only* writer of the block query.
@@ -68,11 +130,12 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
         bookmarked_only: bookmarkedOnly || undefined,
         project: thisProject ? currentProject() : null,
         tags: tag ? [tag] : [],
+        host,
         limit: 300,
       });
     }, 140);
     return () => clearTimeout(handle);
-  }, [query, failuresOnly, bookmarkedOnly, thisProject, tag]);
+  }, [query, failuresOnly, bookmarkedOnly, thisProject, tag, host]);
 
   if (view === "prompts") {
     return (
@@ -105,10 +168,24 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
           <ViewSwitch view={view} onChange={setView} />
           <div className="panel-header">
             <span className="label">Commands</span>
-            <span className="meta truncate grow">
-              {s.blocks.length === 0
-                ? "Nothing captured yet"
-                : `${s.blocks.length} block${s.blocks.length === 1 ? "" : "s"}`}
+            {/* Tabular because both numbers move while this header is on screen: a
+                command finishing takes one off `running` and puts one on the count
+                beside it, and proportional figures reflow the whole line to do it. */}
+            <span className="meta tabular truncate grow">
+              {/* The running count is named separately rather than added in. A Block is
+                  written when it finishes, so a running command is in neither the query
+                  nor the number it produced — folding it into one total would make the
+                  header disagree with the rows underneath it. */}
+              {[
+                s.blocks.length === 0
+                  ? runningCount === 0
+                    ? "Nothing captured yet"
+                    : null
+                  : `${s.blocks.length} block${s.blocks.length === 1 ? "" : "s"}`,
+                runningCount > 0 ? `${runningCount} running` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
           </div>
 
@@ -155,13 +232,42 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
                 {name}
               </button>
             ))}
+            {/* Below two machines there is nothing to choose between, and a control
+                whose every setting shows the same rows is a control that does
+                nothing. See the note at the top of this file. */}
+            {hosts.length > 1 && (
+              <select
+                value={host ?? ""}
+                aria-label="Host"
+                title="Only commands recorded on one machine. A Block's host is what OSC 7 last reported in its pane; a Block that never had one is listed as unknown in the column and cannot be selected here."
+                onChange={(e) => setHost(e.target.value || null)}
+                style={{
+                  // Sized to the filter buttons beside it rather than to the form
+                  // controls elsewhere: a 12.5px control two pixels taller than its
+                  // neighbours reads as a different kind of thing in a row where it
+                  // is the same kind of thing.
+                  height: "var(--h-22)",
+                  padding: "0 var(--sp-3)",
+                  fontSize: "var(--text-meta)",
+                  borderColor: host ? "var(--tervin-accent)" : undefined,
+                  color: host ? "var(--tervin-accent)" : undefined,
+                }}
+              >
+                <option value="">All hosts</option>
+                {hosts.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div style={{ flex: "none", padding: "var(--sp-2) var(--sp-3) 0" }}>
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search commands and output"
+              placeholder="Search commands, output and notes"
               aria-label="Search history"
               style={{ width: "100%" }}
               spellCheck={false}
@@ -169,7 +275,11 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
           </div>
 
           <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
-            <BlocksPanel failuresOnly={failuresOnly} />
+            {/* The column follows the control above it: `hosts` is the vocabulary the
+                filter is built from, so a machine that has never recorded a remote Block
+                gets neither, and the two can never disagree about how many machines this
+                history holds. */}
+            <BlocksPanel failuresOnly={failuresOnly} hostColumn={hosts.length > 1} />
           </div>
         </div>
       }
@@ -206,14 +316,26 @@ function HistoryDetail() {
 
       <div className="grow" style={{ overflow: "auto", minHeight: 0, padding: "var(--sp-6)" }}>
         {total === 0 ? (
-          <div className="empty">
-            No commands captured yet. Blocks need shell integration, which Tervin
-            injects per pane — open a terminal, run something, and it appears here with
-            its output, exit code, duration, and the directory it ran in.
+          // No route here, deliberately, and it is the one empty state in the product
+          // written that way on purpose. This column summarises the list in the column
+          // beside it, and on an empty History both are drawn at once — so an offer here
+          // would put two key caps on one screen for one action, which is the rule this
+          // slice enforces broken at the level above the one it is usually broken at.
+          // The list owns the route; this says what the summary will hold.
+          <div className="empty" data-testid="history-summary-empty">
+            Nothing to summarise yet. Once commands have run this counts them, the
+            failures among them, how much output was kept, and the five slowest. They
+            appear in the list beside this, which says how to get the first one.
           </div>
         ) : (
           <>
-            <div className="col" style={{ gap: "var(--sp-2)" }}>
+            {/* Five key/value pairs, which is what `.fact-list` is: spec 20.9 found the
+                shape drawn at three widths in the reference build and pinned one. This
+                was a sixth — bare spans in a 130px column — and the width was the
+                smaller half of it. `<dt>`/`<dd>` is the markup that tells a screen
+                reader the number belongs to the word beside it, and the column test in
+                `design/` measures every key this product draws against the one width. */}
+            <dl className="fact-list">
               <Stat label="Blocks" value={String(total)} />
               <Stat
                 label="Failures"
@@ -230,7 +352,7 @@ function HistoryDetail() {
                   hint="Output exceeded the inline limit and spilled to disk. Expanding a row fetches the whole thing."
                 />
               )}
-            </div>
+            </dl>
 
             {slowest.length > 0 && (
               <div style={{ marginTop: "var(--sp-6)" }}>
@@ -241,7 +363,7 @@ function HistoryDetail() {
                   <div
                     key={block.id}
                     className="row"
-                    style={{ gap: "var(--sp-2)", padding: "3px 0" }}
+                    style={{ gap: "var(--sp-2)", padding: "var(--sp-0) 0" }}
                   >
                     <span className={`dot dot-${toneForStatus(block.status)}`} />
                     <span className="mono meta truncate grow" title={block.command}>
@@ -256,10 +378,23 @@ function HistoryDetail() {
             )}
 
             <div className="meta" style={{ marginTop: "var(--sp-6)", textWrap: "pretty" }}>
-              {/* The reason this surface exists at all. */}
+              {/* The reason this surface exists at all.
+
+                  The `<em>` is drawn as a synthetic oblique: `fonts.css` bundles Plex
+                  Sans upright only, and spec 20.10.5 kept it that way rather than
+                  adding a fourth file to first paint for three words across the whole
+                  product. The stress is load-bearing here — both, not either — so the
+                  alternative was dropping the mark, not swapping it. The font test in
+                  `design/` holds the record and fails if an italic is ever bundled. */}
               Search runs over command text <em>and</em> output. A shell's history holds
               only what you typed, so the flag that fixed a build six months ago is
               findable here and nowhere else.
+              {/* Notes are the one thing here that was never printed, which is why they
+                  are named separately from the two that were. */}
+              <div style={{ marginTop: "var(--sp-2)" }}>
+                Notes are searched too. Open a Block and write one, and the words you chose
+                find it later even when nothing in the output contains them.
+              </div>
             </div>
           </>
         )}
@@ -338,8 +473,14 @@ function PromptsAbout() {
           model-specific, and would bury what you wrote under a model's thinking about it.
         </p>
         <div className="meta" style={{ marginTop: "var(--sp-6)" }}>
+          {/* "The two histories are kept differently" was the string here, and spec
+              20.6 is what made it wrong: `.label` became 10.5px uppercase mono, and a
+              thirty-eight character sentence in tracked caps is 271px of text that has
+              to be spelled out rather than recognised. The difference it announced is
+              in the two lines under it — never deleted against expires — so the label
+              names the subject and the sentences carry the fact. */}
           <div className="label" style={{ marginBottom: "var(--sp-2)" }}>
-            The two histories are kept differently
+            Retention
           </div>
           <div>
             <strong>Commands</strong> are never deleted. A command and its output are
@@ -356,6 +497,19 @@ function PromptsAbout() {
   );
 }
 
+/**
+ * One row of the fact list: a key, and a number that changes under it.
+ *
+ * The tone goes on a `<span>` inside the `<dd>` rather than on the `<dd>` itself, and
+ * that is not a preference — `.fact-list dd` sets a colour and outranks `.tone-amber`
+ * (a class and a type against a class alone), so an amber written on the element would
+ * be the one thing on this panel that says a number is worth looking at, silently
+ * losing to the rule that makes the list a list.
+ *
+ * `hint` stays a `title` because it is a second sentence about a fact whose label is
+ * already on screen — the case `.fact-list`'s own note distinguishes from a tooltip
+ * that is the *only* copy of a label.
+ */
 function Stat({
   label,
   value,
@@ -368,11 +522,11 @@ function Stat({
   hint?: string;
 }) {
   return (
-    <div className="row" style={{ gap: "var(--sp-2)" }} title={hint}>
-      <span className="meta" style={{ width: 130, flex: "none" }}>
-        {label}
-      </span>
-      <span className={`tabular ${tone ? `tone-${tone}` : ""}`}>{value}</span>
+    <div title={hint}>
+      <dt>{label}</dt>
+      <dd>
+        <span className={`tabular ${tone ? `tone-${tone}` : ""}`}>{value}</span>
+      </dd>
     </div>
   );
 }
@@ -404,8 +558,21 @@ function Filter({
   );
 }
 
-/** The project name the workspace is currently pointed at. */
-function currentProject(): string | null {
+/**
+ * The project name the workspace is currently pointed at.
+ *
+ * The last component of the open root, which is exactly how `pty_spawn` derives the
+ * `project` it writes on every Block, and — since `thread_project` — how `thread_start`
+ * derives the one written on every agent event and every Block an agent produced. That
+ * second half was not always true: a Thread is normally placed in a worktree of its own,
+ * and the project used to be read off the directory it ran in, which is named after the
+ * Thread. Everything it recorded was filed under a uuid this filter can never match.
+ *
+ * Exported so universal search's own "This project" filter asks the same question this
+ * one does — two spellings of "the project I am in" would be two filters wearing one
+ * name.
+ */
+export function currentProject(): string | null {
   const root = useWorkspace.getState().environment?.project_root ?? null;
   if (!root) return null;
   const parts = root.split("/").filter(Boolean);
