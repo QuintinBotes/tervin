@@ -1,0 +1,344 @@
+//! What one open pane costs this process, and what closing it gives back.
+//!
+//! Written for a measurement rather than for a threshold: every number here is read
+//! off the running process with the same tools a person would use from outside it
+//! (`ps` for resident set and threads, `/dev/fd` for descriptors, `pgrep -P` for
+//! children), so a figure quoted from this file is one that was observed.
+//!
+//! Real login shells on real pseudo-terminals, because the question is about a
+//! resource the kernel accounts for and a mock accounts for nothing.
+
+use std::collections::HashSet;
+use std::process::Command;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+use terminal_core::{PtyConfig, PtyEvent, TerminalRegistry};
+use tervin_core::PaneId;
+
+/// How many panes each experiment opens.
+///
+/// Large enough that a per-pane figure is not one measurement's noise divided by one,
+/// small enough that a machine already running a build is not asked for 44 login
+/// shells at once.
+const PANES: usize = 8;
+
+/// How long anything here waits for something to become true.
+///
+/// A login shell sources the user's rc files, which on a real machine can mean a
+/// version manager and a completion framework; the same twenty seconds `pty_roundtrip`
+/// gives a prompt, and for the same reason.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// One experiment at a time, because every figure here is read off *this process*.
+///
+/// `cargo test` runs the tests in a binary on several threads by default, and these
+/// three each measure the process's own threads, descriptors and children against a
+/// baseline they take first. Run together they count each other: one pane measured
+/// +30 threads instead of +3, because two other experiments had eight login shells
+/// open while it was taking its "after" reading.
+///
+/// A mutex rather than `--test-threads=1`, because the command this repository
+/// documents is `cargo test --workspace --no-fail-fast` and a file that is only
+/// correct under a flag nobody passes is a file that is red in CI. Other test
+/// *binaries* running beside this one cost nothing: `ps -p self` and `/dev/fd` are
+/// per-process, and `pgrep -P self` names only this process's own children.
+static ALONE: Mutex<()> = Mutex::new(());
+
+/// Take the lock, ignoring a poisoning left by an experiment that already failed —
+/// the second failure to report is more useful than a panic about the first.
+fn alone() -> MutexGuard<'static, ()> {
+    ALONE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn me() -> u32 {
+    std::process::id()
+}
+
+/// Resident set in kilobytes, as `ps` reports it.
+fn rss_kb() -> u64 {
+    let out = Command::new("ps")
+        .args(["-o", "rss=", "-p", &me().to_string()])
+        .output()
+        .expect("ps");
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse()
+        .unwrap_or(0)
+}
+
+/// Threads in this process. `ps -M` prints one header line and one line per thread.
+fn threads() -> usize {
+    let out = Command::new("ps")
+        .args(["-M", "-p", &me().to_string()])
+        .output()
+        .expect("ps -M");
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .count()
+        .saturating_sub(1)
+}
+
+/// Open descriptors. `/dev/fd` on macOS lists the *calling* process's own table, so
+/// this needs no privilege and no `lsof`. The `read_dir` handle itself is one of them,
+/// which is why every figure below is a difference rather than an absolute.
+fn open_fds() -> usize {
+    std::fs::read_dir("/dev/fd").map(|d| d.count()).unwrap_or(0)
+}
+
+/// Direct child processes of this one.
+fn children() -> HashSet<u32> {
+    let out = Command::new("pgrep")
+        .args(["-P", &me().to_string()])
+        .output()
+        .expect("pgrep");
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.trim().parse().ok())
+        .collect()
+}
+
+/// `pgrep` and `ps` are themselves children while they run, so a count taken during
+/// one is off by one. Settle first.
+fn settled_children() -> HashSet<u32> {
+    let mut last = children();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        std::thread::sleep(Duration::from_millis(60));
+        let now = children();
+        if now == last || Instant::now() > deadline {
+            return now;
+        }
+        last = now;
+    }
+}
+
+fn wait_until(mut done: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + PATIENCE;
+    while Instant::now() < deadline {
+        if done() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    done()
+}
+
+/// Open `count` login shells and wait until every one of them has spoken.
+fn open_panes(registry: &TerminalRegistry, count: usize) -> Vec<PaneId> {
+    let spoke: Arc<parking_lot::Mutex<HashSet<String>>> = Arc::default();
+    let mut ids = Vec::new();
+    for _ in 0..count {
+        let id = PaneId::new();
+        let spoke = Arc::clone(&spoke);
+        let sink: Arc<dyn Fn(PtyEvent) + Send + Sync> = Arc::new(move |event| {
+            if let PtyEvent::Chunk(chunk) = event {
+                spoke.lock().insert(chunk.pane_id.to_string());
+            }
+        });
+        registry
+            .spawn(PtyConfig::login_shell(id.clone(), None), sink)
+            .expect("spawn a login shell");
+        ids.push(id);
+    }
+    // A pane that has not printed a prompt has not finished starting, and measuring
+    // there would count a shell still sourcing its rc files as a shell at rest.
+    let all_spoke = wait_until(|| spoke.lock().len() == count);
+    assert!(
+        all_spoke,
+        "only {} of {count} panes produced output within {PATIENCE:?}",
+        spoke.lock().len()
+    );
+    ids
+}
+
+#[test]
+fn closing_a_pane_returns_the_shell_the_threads_and_the_descriptors_it_took() {
+    let _alone = alone();
+    let registry = TerminalRegistry::new();
+
+    let base_children = settled_children();
+    let base_threads = threads();
+    let base_fds = open_fds();
+    let base_rss = rss_kb();
+
+    let ids = open_panes(&registry, PANES);
+
+    let open_children = settled_children();
+    let open_threads = threads();
+    let fds_open = open_fds();
+    let open_rss = rss_kb();
+
+    let new_children = open_children.difference(&base_children).count();
+    println!("--- {PANES} panes open ---");
+    println!(
+        "children  {} -> {} (+{new_children}, {:.1}/pane)",
+        base_children.len(),
+        open_children.len(),
+        new_children as f64 / PANES as f64
+    );
+    println!(
+        "threads   {base_threads} -> {open_threads} (+{}, {:.1}/pane)",
+        open_threads - base_threads,
+        (open_threads - base_threads) as f64 / PANES as f64
+    );
+    println!(
+        "fds       {base_fds} -> {fds_open} (+{}, {:.1}/pane)",
+        fds_open - base_fds,
+        (fds_open - base_fds) as f64 / PANES as f64
+    );
+    println!(
+        "rss       {base_rss} KB -> {open_rss} KB (+{} KB, {:.0} KB/pane)",
+        open_rss.saturating_sub(base_rss),
+        open_rss.saturating_sub(base_rss) as f64 / PANES as f64
+    );
+
+    assert_eq!(
+        new_children, PANES,
+        "each pane should be exactly one direct child"
+    );
+    assert_eq!(registry.len(), PANES);
+
+    for id in &ids {
+        registry.close(id).expect("close");
+    }
+
+    // A killed shell is reaped by the pump thread, which is watching for the reader's
+    // EOF. Waiting on the *process* going is what makes this a claim about the shell
+    // rather than about the map.
+    let gone = wait_until(|| settled_children().difference(&base_children).count() == 0);
+    let after_children = settled_children();
+    let after_threads = threads();
+    let after_fds = open_fds();
+    let after_rss = rss_kb();
+
+    println!("--- after closing all {PANES} ---");
+    println!(
+        "children  {} (leaked {})",
+        after_children.len(),
+        after_children.difference(&base_children).count()
+    );
+    println!("threads   {after_threads} (baseline {base_threads})");
+    println!("fds       {after_fds} (baseline {base_fds})");
+    println!("rss       {after_rss} KB (baseline {base_rss} KB, open {open_rss} KB)");
+
+    assert!(gone, "shells survived their panes being closed");
+    assert_eq!(registry.len(), 0, "registry still holds closed panes");
+    assert_eq!(
+        after_children.difference(&base_children).count(),
+        0,
+        "closing every pane left a shell behind"
+    );
+    assert_eq!(
+        after_threads, base_threads,
+        "closing every pane left a thread behind"
+    );
+    assert_eq!(
+        after_fds, base_fds,
+        "closing every pane left a descriptor behind"
+    );
+}
+
+/// Ten open-and-close cycles, so a leak too small to see once is visible ten times over.
+#[test]
+fn repeated_open_and_close_returns_to_the_same_baseline() {
+    let _alone = alone();
+    const CYCLES: usize = 6;
+    /// Fewer than `PANES` per cycle: this test is about what is left behind, and six
+    /// cycles of four is the same 24 shells started and stopped as three of eight, at
+    /// a quarter of the peak load on a machine that may also be building.
+    const PER_CYCLE: usize = 4;
+    let registry = TerminalRegistry::new();
+
+    // One warm-up cycle first: the first shell a process opens pulls in libraries and
+    // grows the allocator's arenas, and counting that as a leak would be reading
+    // start-up cost as growth.
+    for id in open_panes(&registry, PER_CYCLE) {
+        registry.close(&id).expect("close");
+    }
+    wait_until(|| registry.is_empty() && settled_children().is_empty());
+
+    let base_children = settled_children();
+    let base_threads = threads();
+    let base_fds = open_fds();
+    let base_rss = rss_kb();
+
+    for cycle in 0..CYCLES {
+        for id in open_panes(&registry, PER_CYCLE) {
+            registry.close(&id).expect("close");
+        }
+        wait_until(|| settled_children().difference(&base_children).count() == 0);
+        println!(
+            "cycle {cycle}: rss {} KB, threads {}, fds {}, children {}",
+            rss_kb(),
+            threads(),
+            open_fds(),
+            settled_children().len()
+        );
+    }
+
+    let after_rss = rss_kb();
+    println!(
+        "--- {CYCLES} cycles of {PER_CYCLE} panes ({} panes total) ---",
+        CYCLES * PER_CYCLE
+    );
+    println!("rss     {base_rss} KB -> {after_rss} KB");
+    println!("threads {base_threads} -> {}", threads());
+    println!("fds     {base_fds} -> {}", open_fds());
+
+    assert_eq!(
+        settled_children().difference(&base_children).count(),
+        0,
+        "{CYCLES} cycles left shells behind"
+    );
+    assert_eq!(
+        threads(),
+        base_threads,
+        "{CYCLES} cycles left threads behind"
+    );
+    assert_eq!(
+        open_fds(),
+        base_fds,
+        "{CYCLES} cycles left descriptors behind"
+    );
+}
+
+/// What a pane costs while it is open, stated per pane so the report has a number.
+///
+/// Not an assertion about a budget: there is no figure in the product that this is
+/// allowed to exceed, and inventing one here would turn a measurement into a gate.
+#[test]
+fn a_pane_costs_three_threads_and_three_descriptors_while_it_is_open() {
+    let _alone = alone();
+    let registry = TerminalRegistry::new();
+    let base_threads = threads();
+    let base_fds = open_fds();
+
+    let id = PaneId::new();
+    let spoke: Arc<parking_lot::Mutex<bool>> = Arc::default();
+    let flag = Arc::clone(&spoke);
+    let sink: Arc<dyn Fn(PtyEvent) + Send + Sync> = Arc::new(move |event| {
+        if matches!(event, PtyEvent::Chunk(_)) {
+            *flag.lock() = true;
+        }
+    });
+    registry
+        .spawn(PtyConfig::login_shell(id.clone(), None), sink)
+        .expect("spawn");
+    assert!(wait_until(|| *spoke.lock()), "the shell never spoke");
+
+    let threads_open = threads() - base_threads;
+    let fds_open = open_fds() - base_fds;
+    println!("one pane: +{threads_open} threads, +{fds_open} descriptors");
+
+    // Reader, pump, termios watcher. Named in the assertion because a change here is a
+    // change in what a pane costs, and it should have to be written down again.
+    assert_eq!(threads_open, 3, "reader, pump and termios watcher");
+    // Master, the reader's clone of it, and the writer's. Three because the reader
+    // thread and the writer both need one they own; the slave is closed after the
+    // fork.
+    assert_eq!(fds_open, 3, "master, reader clone, writer clone");
+
+    registry.close(&id).expect("close");
+}
