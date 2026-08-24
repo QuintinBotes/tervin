@@ -356,10 +356,12 @@ into the app, and whether a GitHub runner would give that process a session in w
 window could be created and painted was a question nobody could answer by reasoning. On
 2026-08-24 the first run opened a window on `macos-14` and executed 49 scenarios,
 including the permission gate against the assembled application. What does *not* run
-there is the two specs that compare a frame against a committed picture: the baselines
-were taken on a 2x display and the runner reports 1, so every comparison refused —
-correctly, and by design. A picture is a claim about a display and is checked on one
-that can hold it.
+there is the three specs that depend on the display: the two that compare a frame against
+a committed picture — the baselines were taken on a 2x display and the runner reports 1,
+so every comparison refused, correctly and by design — and the one that drags a divider
+and asserts where it lands, which passes locally, fails on the runner, and is excluded
+with that stated rather than explained. A claim about a display is checked on a display
+that can hold it, and the rest of the lane is what CI proves.
 
 **`tervin://` links, which navigate and cannot run.** A built Tervin claims the `tervin`
 url scheme, so macOS hands it any link on that scheme — from a page in a browser, a

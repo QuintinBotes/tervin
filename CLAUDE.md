@@ -105,6 +105,12 @@ git ls-files -z '*.rs' '*.ts' '*.tsx' | while IFS= read -r -d '' f; do
 done
 ```
 
+**Run it with `bash`.** `read -d` is a bash extension and not POSIX, so under `dash` —
+which is `/bin/sh` on Debian and Ubuntu — the loop dies on *"Illegal option -d"* and the
+sweep prints nothing, which is indistinguishable from a clean tree. That is the failure
+this whole snippet exists to prevent, one level up, and it went unnoticed until the check
+that runs it was executed on Linux.
+
 `-I` is grep's own "this is not text", so the check is the symptom rather than a proxy
 for it — but only if the two failing exits are told apart. `1` is "no line matched",
 which under `-I` and an empty pattern means binary or empty; `2` is "could not read it",

@@ -25,9 +25,18 @@ import { join } from "node:path";
 const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
 const CLAUDE = readFileSync(join(REPO, "CLAUDE.md"), "utf8");
 
-/** `sh` reads the snippet from stdin, so nothing here has to survive a second quoting. */
+/**
+ * Run a snippet from the document, from stdin so nothing has to survive a second quoting.
+ *
+ * **`bash`, not `sh`, and that is a fact about the sweep rather than a preference.** The
+ * NUL-byte sweep reads NUL-separated paths with `read -r -d ''`, and `-d` is a bash
+ * extension: `sh` is bash on macOS and dash on Ubuntu, where the loop reads nothing and
+ * the sweep prints nothing at all. Under `/bin/sh` this test therefore passed on a
+ * developer's machine and reported an empty sweep on CI — a false clean bill of health
+ * for the one check that exists to stop a silent one.
+ */
 function sh(script: string): string {
-  return execFileSync("/bin/sh", ["-s"], { cwd: REPO, input: script, encoding: "utf8" });
+  return execFileSync("/bin/bash", ["-s"], { cwd: REPO, input: script, encoding: "utf8" });
 }
 
 describe("the commands block", () => {
@@ -90,12 +99,14 @@ describe("the NUL-byte sweep the document prints", () => {
    * rather than alone. The bound is here to catch a snippet that hangs, not to time one.
    */
   it("finds exactly the files grep will not read as text", { timeout: 30_000 }, () => {
-    // The sweep is a claim about how `grep -I` answers, and the answer is not the same
-    // everywhere. Under an empty pattern, the `grep` macOS ships treats a file holding a
-    // NUL as binary and exits 1 — which is what makes the sweep able to name it. GNU
-    // grep matches the empty pattern and exits 0, so the same snippet reports nothing at
-    // all and this comparison fails on a document that is correct for the platform it
-    // says it is for.
+    // The sweep is a claim about how `grep -I` answers, and a `grep` that answers
+    // differently makes it report nothing. Under an empty pattern the `grep` macOS ships
+    // treats a file holding a NUL as binary and exits 1, which is what lets the sweep
+    // name it; a `grep` that matches instead and exits 0 leaves the sweep silent and this
+    // comparison failing on a document that is correct for the tool it was written for.
+    //
+    // Not the difference that took CI red — that was `/bin/sh`, and `sh()` above carries
+    // it. This is the other way the same guarantee can go, and it is cheap to hold.
     //
     // Probed rather than assumed from `process.platform`, because that is the wrong
     // question twice over: CI runs this lane on ubuntu-latest, and a macOS with a
