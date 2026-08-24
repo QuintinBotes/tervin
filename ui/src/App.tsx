@@ -110,6 +110,7 @@ import { DebugSurface } from "./components/DebugSurface";
 import { TasksSurface } from "./components/TasksSurface";
 import { HistorySurface } from "./components/HistorySurface";
 import { FileExplorer } from "./components/FileExplorer";
+import { beginAxisDrag } from "./lib/drag";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
 import { WorkspaceDirectory } from "./components/WorkspaceDirectory";
@@ -1218,6 +1219,7 @@ function TerminalSurface({ visible }: { visible: boolean }) {
               zoomedPaneId={tab.zoomedPaneId}
               onFocus={s.setActivePane}
               onResize={s.resizeFocusedSplit}
+              onMoveDivider={s.moveFocusedDivider}
             />
           </div>
         );
@@ -1276,8 +1278,14 @@ function ExplorerColumn() {
   const width = Math.max(180, Math.min(s.listColumnWidth, 520));
   const onLeft = s.appearance.explorerSide === "left";
 
+  // On the left the column runs from the row's leading edge to the handle, so the edge's
+  // position *is* the width; on the right it runs from the handle to the trailing edge,
+  // so the width is what is left of the row.
   const handle = (
-    <ColumnHandle onDrag={(delta) => s.setListColumnWidth(width + (onLeft ? delta : -delta))} />
+    <ColumnHandle
+      onMove={(position, extent) => s.setListColumnWidth(onLeft ? position : extent - position)}
+      onNudge={(delta) => s.setListColumnWidth(width + (onLeft ? delta : -delta))}
+    />
   );
 
   return (
@@ -1482,7 +1490,7 @@ export function TwoColumn({
       >
         {left}
       </div>
-      <ColumnHandle onDrag={(delta) => onResize(leftWidth + delta)} />
+      <ColumnHandle onMove={(position) => onResize(position)} onNudge={(delta) => onResize(leftWidth + delta)} />
       <div className="grow" style={{ minWidth: 0, minHeight: 0, display: "flex" }}>
         {right}
       </div>
@@ -1491,13 +1499,36 @@ export function TwoColumn({
 }
 
 /**
- * A 5px vertical drag handle.
+ * A 5px vertical drag handle for a column edge.
  *
- * Pointer capture is on `window` so a fast drag cannot outrun the element and
- * leave the divider stuck to the cursor.
+ * `onMove` is handed where the edge should be — pixels from the leading edge of the
+ * row the handle is in — rather than how far the pointer travelled, and the reason is
+ * the defect this replaces. The old handler read the column's current width out of the
+ * render that started the drag and added one frame's movement to it, so every move
+ * computed `widthWhenTheDragStarted + aFewPixels`: the column twitched around its
+ * starting size and would not follow the pointer anywhere. Reported as "file explorer
+ * pane cannot resize", which is what it looks like from outside.
+ *
+ * The arrow keys keep a relative step, because a key knows a direction and not a
+ * position. `beginAxisDrag` carries the rest; see `../lib/drag`.
  */
-function ColumnHandle({ onDrag }: { onDrag: (delta: number) => void }) {
+function ColumnHandle({
+  onMove,
+  onNudge,
+}: {
+  onMove: (position: number, extent: number) => void;
+  onNudge: (delta: number) => void;
+}) {
   const ref = useRef<HTMLDivElement | null>(null);
+  const cancel = useRef<(() => void) | null>(null);
+
+  // A handle unmounted mid-drag — hiding the explorer, or a window narrow enough to
+  // collapse a two-column surface — must not leave the drag running on `window`.
+  useEffect(() => {
+    return () => {
+      cancel.current?.();
+    };
+  }, []);
 
   return (
     <div
@@ -1508,29 +1539,30 @@ function ColumnHandle({ onDrag }: { onDrag: (delta: number) => void }) {
       aria-label="Resize columns"
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.key === "ArrowLeft") onDrag(-16);
-        else if (e.key === "ArrowRight") onDrag(16);
+        if (e.key === "ArrowLeft") onNudge(-16);
+        else if (e.key === "ArrowRight") onNudge(16);
         else return;
         e.preventDefault();
       }}
       onPointerDown={(event) => {
+        const handle = ref.current;
+        const container = handle?.parentElement;
+        if (!handle || !container) return;
         event.preventDefault();
-        ref.current?.setAttribute("data-dragging", "true");
-        let last = event.clientX;
-        const move = (e: PointerEvent) => {
-          const delta = e.clientX - last;
-          last = e.clientX;
-          if (delta !== 0) onDrag(delta);
-        };
-        const up = () => {
-          ref.current?.removeAttribute("data-dragging");
-          window.removeEventListener("pointermove", move);
-          window.removeEventListener("pointerup", up);
-          document.body.style.cursor = "";
-        };
-        window.addEventListener("pointermove", move);
-        window.addEventListener("pointerup", up);
-        document.body.style.cursor = "col-resize";
+
+        cancel.current?.();
+        handle.setAttribute("data-dragging", "true");
+        cancel.current = beginAxisDrag({
+          event: event.nativeEvent,
+          handle,
+          container,
+          axis: "x",
+          onMove,
+          onEnd: () => {
+            handle.removeAttribute("data-dragging");
+            cancel.current = null;
+          },
+        });
       }}
     />
   );

@@ -147,8 +147,7 @@ const SPECS_IN_THE_CHANGELOG: Record<string, RegExp | string> = {
     "written 2026-08-22 from the owner's first real session and not yet built; announces nothing until code lands.",
   "37-agent-surface-truth.md":
     "written 2026-08-22 from the owner's first real session and not yet built; announces nothing until code lands.",
-  "38-feels-native.md":
-    "written 2026-08-22 from the owner's first real session and not yet built; announces nothing until code lands.",
+  "38-feels-native.md": /### Resizing that tracks the pointer, and a file tree that reads like one/,
   "39-say-what-it-does.md":
     "written 2026-08-22 from the owner's first real session and not yet built; announces nothing until code lands.",
   "33-docs-sweep.md":

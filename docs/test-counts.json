@@ -13,8 +13,8 @@
   },
   "rust": {
     "command": "cargo test --workspace --no-fail-fast",
-    "tests": 1837,
-    "binaries": 77,
+    "tests": 1871,
+    "binaries": 79,
     "ignored": 0,
     "shells": [
       "bash",
@@ -23,13 +23,13 @@
       "zsh"
     ],
     "machine": "Darwin 25.6.0 arm64",
-    "recorded": "2026-08-21"
+    "recorded": "2026-08-24"
   },
   "vitest": {
     "command": "vitest run",
-    "tests": 3231,
-    "files": 228,
+    "tests": 3326,
+    "files": 238,
     "machine": "Darwin 25.6.0 arm64",
-    "recorded": "2026-08-21"
+    "recorded": "2026-08-24"
   }
 }

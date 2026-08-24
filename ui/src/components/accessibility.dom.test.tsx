@@ -953,8 +953,8 @@ describe("the focus ring", () => {
       `A component is writing an outline. The focus ring is one rule in base.css; the ` +
         `only outline a component may draw is the focused-pane marker.`,
     ).toEqual([
-      'components/PaneTree.tsx:169 outline: active ? "1px solid var(--tervin-well-accent)" : "none"',
-      "components/PaneTree.tsx:170 outlineOffset: -1",
+      'components/PaneTree.tsx:185 outline: active ? "1px solid var(--tervin-well-accent)" : "none"',
+      "components/PaneTree.tsx:186 outlineOffset: -1",
     ]);
   });
 });

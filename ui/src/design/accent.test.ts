@@ -197,6 +197,10 @@ describe("the accent, enumerated", () => {
     '.nav-col > .nav-item[aria-selected="true"]': "2px left border on a selected row",
     // The 2px left border on a selected row, same reservation.
     '.list-row[aria-selected="true"]': "2px left border on a selected row",
+    // The file tree's row, which is a list of things you pick one of and takes the same
+    // mark for the same reason. It differs from `.list-row` in density and in having no
+    // rule between rows; the selection treatment is the one thing it does not change.
+    '.tree-row[aria-selected="true"]': "2px left border on a selected row",
     // A marker, not a chip: 6px, or 7 with `.dot-7`.
     ".dot-teal": "fill on a control at or below 30px",
     // The 17px switch track, and the 5px divider under the pointer.

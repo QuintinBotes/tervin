@@ -244,6 +244,7 @@ describe("the bars a pane draws outside its well", () => {
           zoomedPaneId={null}
           onFocus={() => {}}
           onResize={() => {}}
+          onMoveDivider={() => {}}
         />,
       );
       await waitFor(() => expect(paneObservability(REMOTE)).toEqual({ kind: "observed" }));

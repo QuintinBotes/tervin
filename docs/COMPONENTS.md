@@ -159,8 +159,8 @@ that for a result nobody has read yet.
 
 ## Rows
 
-Four row geometries. The third is a decision rather than a discovery, and the fourth is
-not a row in a list at all.
+Five row geometries. The third is a decision rather than a discovery, the fourth is not
+a row in a list at all, and the fifth is a measurement.
 
 | Row | Class | Padding | Rule | Selected |
 |---|---|---|---|---|
@@ -168,6 +168,29 @@ not a row in a list at all.
 | Palette result | `.palette-row` | 8 / 14 | none | fill only |
 | Block | `.block-row` + `.block-line` | 10 / 13, less the 2px marker on the left | hairline bottom | 2px left border on hover/open |
 | Event | `.event-row` | 4 / 6 | none | nothing selects it |
+| Tree | `.tree-row` | 2 / 13, less the 2px marker on the left | none | 2px accent left border + `--panel` fill |
+
+**The tree row is the one whose number came from a complaint.** A `.list-row` is 41.68px
+at the meta rung — 12 above, 12 below, a hairline, and a line box — so the file explorer
+showed fifteen entries in a full-height column, and the first person to use the built
+application said the tree was mostly air. Two pixels above and below puts the same row at
+20.68px and the same column at thirty. `ui/src/design/components.test.ts` reads both
+numbers back out of `base.css` and fails if the second drifts toward the first.
+
+It takes `.list-row`'s selection mark and drops its rule, which is the split the other
+four already argue over: it *is* a list of things you pick one of, so the 2px border is
+right; but a hairline runs the full width of the column and therefore straight across the
+indentation, which is the only thing carrying the hierarchy. A tree with a line under
+every entry is a table of records with the nesting as decoration — which is what it
+looked like. Its indent step is `--sp-4` rather than the panel inset for the same reason:
+at 13px a step, six levels of a real repository spend 78px of a 220px column on nothing.
+
+Its file-type marks are inline SVG on `currentColor`, not glyphs and not emoji: the
+bundled faces carry neither folder nor sheet, and a fallback glyph's advance is the
+platform's to change. Three shapes, not thirty — a mark per language is a legend the
+reader has to learn, while the name beside it already says `.rs`. What a name cannot say
+at a glance is whether a row opens, and an empty directory shows no disclosure triangle,
+so the folder is the only mark that it is one.
 
 **An implementer building one shared Row primitive cannot express the palette's.** It
 cancels every one of `.list-row`'s three differences, which is why it is written out

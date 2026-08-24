@@ -175,17 +175,47 @@ export function prevPane(root: PaneNode, paneId: string): string | null {
 }
 
 /**
- * Move a divider.
+ * Where a divider sits, as a fraction of its split's own extent.
  *
- * `delta` is a fraction of the split's own extent. Both neighbours are clamped to
- * `MIN_FRACTION` so a drag can never collapse a pane to nothing — recovering
- * from that requires closing and reopening, which loses the session.
+ * The boundary rather than either neighbour: the children before `dividerIndex`
+ * occupy everything up to it, so this is the number a pointer position is directly
+ * comparable to. `null` when the index names no divider, which is the same answer
+ * `setDividerPosition` gives that case.
  */
-export function resizeSplit(
+export function dividerPosition(node: PaneNode, dividerIndex: number): number | null {
+  if (node.type === "leaf") return null;
+  if (node.sizes[dividerIndex] === undefined || node.sizes[dividerIndex + 1] === undefined) {
+    return null;
+  }
+  return node.sizes.slice(0, dividerIndex + 1).reduce((sum, size) => sum + size, 0);
+}
+
+/**
+ * Put a divider at an absolute position, as a fraction of the split's own extent.
+ *
+ * This is the form a pointer drag uses, and the reason is the defect it replaces.
+ * The drag used to send *increments* — each move added `current - last` to the pane
+ * before the divider — and the clamp below silently discarded any part of an
+ * increment that would have collapsed a neighbour. The pointer kept the discarded
+ * travel and the divider did not, so a drag that reached either stop came back
+ * offset from the cursor by however far past it had gone, for the rest of the drag.
+ * Reported as "it jumps to different sizes and I have no control".
+ *
+ * An absolute position cannot accumulate that error: every move recomputes the
+ * boundary from where the pointer actually is, so a clamped drag re-attaches to the
+ * cursor the moment it comes back inside the range.
+ *
+ * Both neighbours are still clamped to `MIN_FRACTION` so a drag can never collapse a
+ * pane to nothing — recovering from that requires closing and reopening, which loses
+ * the session. Only the pair either side of the divider moves; the rest of the split
+ * keeps its shares, which is what makes dragging one divider of three leave the other
+ * two where the user put them.
+ */
+export function setDividerPosition(
   root: PaneNode,
   splitId: string,
   dividerIndex: number,
-  delta: number,
+  position: number,
 ): PaneNode {
   const map = (node: PaneNode): PaneNode => {
     if (node.type === "leaf") return node;
@@ -198,13 +228,47 @@ export function resizeSplit(
     const after = sizes[dividerIndex + 1];
     if (before === undefined || after === undefined) return node;
 
+    // What the children ahead of this pair already occupy. The pointer's fraction is
+    // of the whole split, and the pair only owns the part of it past `head`.
+    const head = sizes.slice(0, dividerIndex).reduce((sum, size) => sum + size, 0);
     const total = before + after;
-    const nextBefore = Math.min(Math.max(before + delta, MIN_FRACTION), total - MIN_FRACTION);
+    const nextBefore = Math.min(Math.max(position - head, MIN_FRACTION), total - MIN_FRACTION);
     sizes[dividerIndex] = nextBefore;
     sizes[dividerIndex + 1] = total - nextBefore;
     return { ...node, sizes };
   };
   return map(root);
+}
+
+/**
+ * Nudge a divider by a fraction of its split's own extent.
+ *
+ * The keyboard's form of the same gesture, and expressed as a position so there is one
+ * clamp rather than two: an arrow key asks for "a step further than wherever it is",
+ * which is an absolute position the moment the current one is known.
+ */
+export function resizeSplit(
+  root: PaneNode,
+  splitId: string,
+  dividerIndex: number,
+  delta: number,
+): PaneNode {
+  const split = findSplit(root, splitId);
+  if (!split) return root;
+  const at = dividerPosition(split, dividerIndex);
+  if (at === null) return root;
+  return setDividerPosition(root, splitId, dividerIndex, at + delta);
+}
+
+/** The split carrying `splitId`, or null when the tree does not hold one. */
+function findSplit(node: PaneNode, splitId: string): PaneNode | null {
+  if (node.type === "leaf") return null;
+  if (node.id === splitId) return node;
+  for (const child of node.children) {
+    const found = findSplit(child, splitId);
+    if (found) return found;
+  }
+  return null;
 }
 
 /** Reset every split to equal shares. */

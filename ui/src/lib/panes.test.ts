@@ -3,6 +3,7 @@ import {
   closePane,
   detachPane,
   deserialise,
+  dividerPosition,
   evenSizes,
   leaf,
   listPanes,
@@ -12,6 +13,7 @@ import {
   prevPane,
   resizeSplit,
   serialise,
+  setDividerPosition,
   splitPane,
   swapPanes,
   type PaneNode,
@@ -273,6 +275,125 @@ describe("resizing", () => {
     const even = evenSizes(resizeSplit(tree, tree.id, 0, 0.3));
     if (even.type !== "split") throw new Error("expected a split");
     even.sizes.forEach((s) => expect(s).toBeCloseTo(1 / 3, 6));
+  });
+});
+
+describe("dragging a divider", () => {
+  /**
+   * An even three-way split.
+   *
+   * Splitting `b` gives it half of its own share, not a third of the whole — sizes
+   * come out `[0.5, 0.25, 0.25]` — so these tests even them first and say so, rather
+   * than carrying that asymmetry through every expectation.
+   */
+  function threeEven(): PaneNode {
+    let tree = splitPane(leaf("a"), "a", "row", "b");
+    tree = splitPane(tree, "b", "row", "c");
+    return evenSizes(tree);
+  }
+
+  /** The pointer positions a drag passes through, applied the way a drag applies them. */
+  function drag(tree: PaneNode, splitId: string, dividerIndex: number, path: number[]): PaneNode {
+    return path.reduce(
+      (node, position) => setDividerPosition(node, splitId, dividerIndex, position),
+      tree,
+    );
+  }
+
+  it("puts the divider where the pointer is", () => {
+    const tree = splitPane(leaf("a"), "a", "row", "b");
+    if (tree.type !== "split") throw new Error("expected a split");
+    const moved = setDividerPosition(tree, tree.id, 0, 0.3);
+    if (moved.type !== "split") throw new Error("expected a split");
+    expect(moved.sizes[0]).toBeCloseTo(0.3, 6);
+    expect(moved.sizes[1]).toBeCloseTo(0.7, 6);
+    assertSizesSumToOne(moved);
+  });
+
+  it("reports where a divider currently is", () => {
+    const tree = threeEven();
+    if (tree.type !== "split") throw new Error("expected a split");
+    // Three even children: the boundaries are at a third and two thirds.
+    expect(dividerPosition(tree, 0)).toBeCloseTo(1 / 3, 6);
+    expect(dividerPosition(tree, 1)).toBeCloseTo(2 / 3, 6);
+    expect(dividerPosition(tree, 2)).toBeNull();
+    expect(dividerPosition(leaf("a"), 0)).toBeNull();
+  });
+
+  it("a drag that reaches the stop and comes back follows the pointer again", () => {
+    // The reported defect, as the sequence that produced it: drag the divider hard
+    // into the left stop, then bring the pointer back to where it started.
+    //
+    // The old drag sent increments and the clamp swallowed the travel spent past the
+    // stop — 0.5 -> 0.02 was applied as -0.48 and kept only -0.42, so coming back
+    // +0.48 finished at 0.56 with the pointer at 0.5. Every further move stayed 0.06
+    // out. Absolute positions cannot carry that error between frames.
+    const tree = splitPane(leaf("a"), "a", "row", "b");
+    if (tree.type !== "split") throw new Error("expected a split");
+
+    const dragged = drag(tree, tree.id, 0, [0.5, 0.35, 0.12, 0.02, 0.15, 0.35, 0.5]);
+    if (dragged.type !== "split") throw new Error("expected a split");
+    expect(dragged.sizes[0]).toBeCloseTo(0.5, 6);
+    assertSizesSumToOne(dragged);
+  });
+
+  it("never collapses a pane however far past the stop the pointer goes", () => {
+    const tree = splitPane(leaf("a"), "a", "row", "b");
+    if (tree.type !== "split") throw new Error("expected a split");
+    const dragged = drag(tree, tree.id, 0, [0.5, 0, -5, -100]);
+    if (dragged.type !== "split") throw new Error("expected a split");
+    expect(dragged.sizes[0]).toBeCloseTo(0.08, 6);
+    expect(dragged.sizes[1]).toBeCloseTo(0.92, 6);
+    assertSizesSumToOne(dragged);
+  });
+
+  it("moves only the pair either side of the divider", () => {
+    // Dragging the first of two dividers must leave the third pane where the user put
+    // it, or resizing one boundary silently rearranges the whole split.
+    const tree = threeEven();
+    if (tree.type !== "split") throw new Error("expected a split");
+    const last = tree.sizes[2]!;
+
+    const moved = setDividerPosition(tree, tree.id, 0, 0.2);
+    if (moved.type !== "split") throw new Error("expected a split");
+    expect(moved.sizes[0]).toBeCloseTo(0.2, 6);
+    expect(moved.sizes[1]).toBeCloseTo(2 / 3 - 0.2, 6);
+    expect(moved.sizes[2]).toBeCloseTo(last, 6);
+    assertSizesSumToOne(moved);
+  });
+
+  it("measures the position against the whole split, not against the pair", () => {
+    // The second divider of a three-way split sits at two thirds. A pointer asking for
+    // 0.5 is asking for the boundary at half the split's width, which takes from the
+    // middle pane and gives to the last one — not for half of the pair.
+    const tree = threeEven();
+    if (tree.type !== "split") throw new Error("expected a split");
+
+    const moved = setDividerPosition(tree, tree.id, 1, 0.5);
+    if (moved.type !== "split") throw new Error("expected a split");
+    expect(dividerPosition(moved, 1)).toBeCloseTo(0.5, 6);
+    expect(moved.sizes[0]).toBeCloseTo(1 / 3, 6);
+    assertSizesSumToOne(moved);
+  });
+
+  it("ignores a drag on an unknown split or a divider that is not there", () => {
+    const tree = splitPane(leaf("a"), "a", "row", "b");
+    if (tree.type !== "split") throw new Error("expected a split");
+    expect(shape(setDividerPosition(tree, "no-such-split", 0, 0.3))).toBe("(a | b)");
+    const untouched = setDividerPosition(tree, tree.id, 7, 0.3);
+    if (untouched.type !== "split") throw new Error("expected a split");
+    expect(untouched.sizes[0]).toBeCloseTo(0.5, 6);
+  });
+
+  it("a keyboard nudge steps from wherever the divider is", () => {
+    // The arrow keys keep their relative form, and land on the same clamp, because
+    // "a step further than it is now" is an absolute position once the position is read.
+    const tree = splitPane(leaf("a"), "a", "row", "b");
+    if (tree.type !== "split") throw new Error("expected a split");
+    const nudged = resizeSplit(resizeSplit(tree, tree.id, 0, 0.02), tree.id, 0, 0.02);
+    if (nudged.type !== "split") throw new Error("expected a split");
+    expect(nudged.sizes[0]).toBeCloseTo(0.54, 6);
+    assertSizesSumToOne(nudged);
   });
 });
 

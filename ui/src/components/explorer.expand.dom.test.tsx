@@ -98,9 +98,16 @@ describe("the explorer's lazy tree", () => {
     expect(row("src").getAttribute("aria-expanded")).toBe("true");
 
     // One level in. The row's own inset is the panel inset less the 2px the selection
-    // marker sits in; each level adds one more inset.
-    expect(row("src").style.paddingLeft).toContain("0 * var(--sp-6)");
-    expect(row("main.rs").style.paddingLeft).toContain("1 * var(--sp-6)");
+    // marker sits in; each level adds one step of `--sp-4`.
+    //
+    // The step was the panel inset until spec 38.3 took the rule out from under every
+    // row: the indent became the only thing carrying the hierarchy, and it has to hold
+    // up in a column dragged to its 220px floor, where six levels at 13px a step spend
+    // 78px on nothing. Ten is the smallest step at which two adjacent depths still read
+    // as different. `ui/src/design/review.test.ts` holds the same expression against
+    // the panel header the rows line up under.
+    expect(row("src").style.paddingLeft).toContain("0 * var(--sp-4)");
+    expect(row("main.rs").style.paddingLeft).toContain("1 * var(--sp-4)");
   });
 
   it("collapsing_a_directory_takes_its_whole_subtree_off_screen", async () => {
@@ -112,7 +119,7 @@ describe("the explorer's lazy tree", () => {
     fireEvent.click(screen.getByText("agent"));
     const grandchild = await screen.findByText("profile.rs");
     expect(grandchild).toBeTruthy();
-    expect(row("profile.rs").style.paddingLeft).toContain("2 * var(--sp-6)");
+    expect(row("profile.rs").style.paddingLeft).toContain("2 * var(--sp-4)");
 
     // Closing the top directory. A collapse that only stopped drawing one level would
     // leave `profile.rs` on screen under a directory that is no longer open.

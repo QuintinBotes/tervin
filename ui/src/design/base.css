@@ -1290,6 +1290,99 @@ select:focus {
 }
 
 /*
+ * The tree row: one entry of the file explorer, and the fifth row geometry.
+ *
+ * A fifth needs an argument, and this one is a measurement. `.list-row` is 12px above
+ * and below plus a hairline, which at the meta rung is 41.68px — so a full-height
+ * explorer column shows fifteen entries, and the owner's first real session reported
+ * exactly that: a file tree that is mostly air. Two pixels above and below puts the
+ * same row at 20.68px and the same column at thirty. The tree is the one list in the
+ * product whose whole job is to be scanned for a name that is somewhere in it.
+ *
+ * **No rule between rows.** That is `.field-log`'s argument two components over, and
+ * it is stronger here than there: a hairline runs the full width of the column and
+ * therefore straight across the indentation, which is the only thing carrying the
+ * hierarchy. A tree drawn with a line under every entry is a table of records with the
+ * nesting as decoration — which is what it looked like, and what was reported.
+ *
+ * `--sp-0` rather than `--sp-1` is the same rung `.field-log` gives a row when the list
+ * is the unit and the row is not, and a tree is read as a shape rather than as entries.
+ * The click target does not shrink with it: the row is the full width of the column,
+ * and 20.68px is what a native file list gives one.
+ *
+ * The 2px left border is `.list-row`'s, kept and kept transparent, because this *is* a
+ * list of things you pick one of — the one thing it has in common with the three above.
+ * Reserved rather than added on selection, so choosing a file moves no text sideways.
+ *
+ * The gap is `--sp-1` and not `.list-row`'s `--sp-5`: a disclosure triangle and the
+ * name it opens are one thing, and twelve pixels of it read as two columns. The row
+ * sets no `padding-left` — the call site owns it, because it is the indent and it
+ * changes per row.
+ */
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  width: 100%;
+  padding-block: var(--sp-0);
+  padding-right: var(--sp-6);
+  border-bottom: none;
+  border-left: 2px solid transparent;
+  background: transparent;
+  text-align: left;
+  min-width: 0;
+}
+
+.tree-row:hover {
+  background: var(--tervin-panel);
+}
+
+.tree-row[aria-selected="true"] {
+  border-left-color: var(--tervin-accent);
+  background: var(--tervin-panel);
+}
+
+/*
+ * The row's own controls, shown when the row is the one being used.
+ *
+ * A markdown entry carries an *Open* button, and drawn on every such row it is a second
+ * column of controls down a panel whose first column is the thing you came to read.
+ * Revealed on hover, on focus inside the row, and on selection — the third is what
+ * keeps it from being mouse-only, since a keyboard reaches the row before the button.
+ *
+ * `visibility` rather than `display`, so the button occupies its space at all times and
+ * a name does not reflow the moment a pointer crosses it.
+ */
+.tree-row .tree-row-action {
+  visibility: hidden;
+}
+
+.tree-row:hover .tree-row-action, .tree-row:focus-within .tree-row-action, .tree-row[aria-selected="true"] .tree-row-action {
+  visibility: visible;
+}
+
+/*
+ * The file-type mark: monochrome, drawn from `currentColor`, and inline SVG rather than
+ * a glyph.
+ *
+ * Not a font character, because ▾ and ▸ two lines above already fall through to the
+ * system face — the advance of a mark the bundled faces do not carry is the platform's
+ * to change, and a tree whose icon column rewidths on somebody else's machine is worse
+ * than one with no icons. Not emoji and not a coloured circle: Paper Chrome rejects
+ * both outright, and this is neither — it takes the row's own ink, so an ignored entry's
+ * mark is as quiet as its name.
+ */
+.tree-mark {
+  flex: 0 0 13px;
+  width: 13px;
+  height: 13px;
+  display: block;
+  /* No `color` of its own: `currentColor` in the mark's stroke takes the row's ink, so
+     an ignored entry's mark fades exactly as far as its name does. */
+  opacity: 0.75;
+}
+
+/*
  * The event row: one line of a Thread's timeline, and the fourth row geometry.
  *
  * A fourth needs an argument, because spec 20.10.2 spent itself removing one — the

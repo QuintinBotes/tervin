@@ -30,6 +30,7 @@ import {
   type PaneNode,
   type SplitDirection,
 } from "../lib/panes";
+import { beginAxisDrag } from "../lib/drag";
 import { clampPaneDim, useKeymap, useWorkspace } from "../lib/store";
 import { TerminalPane } from "./TerminalPane";
 
@@ -39,7 +40,10 @@ interface Props {
   /** Set when one pane is zoomed; the rest of the tab is hidden, not unmounted. */
   zoomedPaneId: string | null;
   onFocus: (paneId: string) => void;
+  /** A keyboard nudge: a step relative to where the divider is now. */
   onResize: (splitId: string, dividerIndex: number, delta: number) => void;
+  /** A pointer drag: where the divider should be, as a fraction of its split. */
+  onMoveDivider: (splitId: string, dividerIndex: number, position: number) => void;
 }
 
 export function PaneTree({
@@ -48,6 +52,7 @@ export function PaneTree({
   zoomedPaneId,
   onFocus,
   onResize,
+  onMoveDivider,
 }: Props) {
   // A zoom naming a pane that is not in this tree is not a zoom — it belongs to another
   // tab, or to a pane that has since closed.
@@ -65,6 +70,15 @@ export function PaneTree({
 
   return (
     <div
+      // The box a divider inside this split measures itself against.
+      //
+      // It cannot be reached with `parentElement`: each child is wrapped in a
+      // `display: contents` div below, so a divider's parent is that wrapper — an
+      // element that generates no box, and whose `getBoundingClientRect` is therefore
+      // either empty or the union of whatever it holds. Measuring against it put the
+      // divider up to 129px from the pointer in a real window while every jsdom test
+      // passed, because a stub on `parentElement` is a stub on the wrapper.
+      data-split={node.id}
       style={{
         display: "flex",
         flexDirection: node.direction,
@@ -86,7 +100,8 @@ export function PaneTree({
             {index > 0 && zoomed === null && (
               <Divider
                 direction={node.direction}
-                onDrag={(delta) => onResize(node.id, index - 1, delta)}
+                onMove={(position) => onMoveDivider(node.id, index - 1, position)}
+                onNudge={(delta) => onResize(node.id, index - 1, delta)}
               />
             )}
             <div
@@ -111,6 +126,7 @@ export function PaneTree({
                 zoomedPaneId={zoomed}
                 onFocus={onFocus}
                 onResize={onResize}
+                onMoveDivider={onMoveDivider}
               />
             </div>
           </div>
@@ -237,66 +253,64 @@ function PaneLeaf({
 /**
  * A draggable divider.
  *
- * 5px hit area, teal while hovered or dragging, per the design system. Pointer
- * capture is on `window` so a fast drag cannot outrun the handle and leave the
- * divider stuck to the cursor.
+ * 5px line, 15px hit area, teal while hovered or dragging, per the design system.
+ *
+ * The drag is `beginAxisDrag`, which tracks the pointer absolutely; what this adds is
+ * the split's own extent as the denominator, because a divider's position is a
+ * fraction of the split it is in and not of the window. That box is found with
+ * `closest("[data-split]")` and deliberately not with `parentElement`: each child of a
+ * split is wrapped in a `display: contents` div, which generates no box, so a divider's
+ * parent is an element with no width to be a fraction of.
+ *
+ * `onMove` receives that fraction. It used to receive an increment, and the difference
+ * is the defect: see `setDividerPosition` in `../lib/panes`, which explains what the
+ * accumulated form did when a drag reached a clamp.
  */
 function Divider({
   direction,
-  onDrag,
+  onMove,
+  onNudge,
 }: {
   direction: SplitDirection;
-  onDrag: (delta: number) => void;
+  onMove: (position: number) => void;
+  onNudge: (delta: number) => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
-  const dragging = useRef(false);
+  // Ending a drag that is still live when this unmounts. Zooming a pane removes every
+  // divider in the tab mid-gesture, and listeners left behind by an element that no
+  // longer exists go on resizing a split nobody is touching.
+  const cancel = useRef<(() => void) | null>(null);
 
   const onPointerDown = useCallback(
     (event: React.PointerEvent) => {
+      const handle = ref.current;
+      // `closest`, never `parentElement`: see `data-split` on the split's flex box.
+      const container = handle?.closest("[data-split]");
+      if (!handle || !container) return;
       event.preventDefault();
-      dragging.current = true;
-      ref.current?.setAttribute("data-dragging", "true");
 
-      // Measured against the parent, because the delta is a fraction of the
-      // split's own extent rather than of the window.
-      const parent = ref.current?.parentElement;
-      const extent =
-        direction === "row"
-          ? (parent?.getBoundingClientRect().width ?? 1)
-          : (parent?.getBoundingClientRect().height ?? 1);
-
-      let last = direction === "row" ? event.clientX : event.clientY;
-
-      const move = (e: PointerEvent) => {
-        if (!dragging.current) return;
-        const current = direction === "row" ? e.clientX : e.clientY;
-        const delta = (current - last) / Math.max(extent, 1);
-        last = current;
-        if (delta !== 0) onDrag(delta);
-      };
-
-      const up = () => {
-        dragging.current = false;
-        ref.current?.removeAttribute("data-dragging");
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
-        window.removeEventListener("pointercancel", up);
-        document.body.style.cursor = "";
-      };
-
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
-      window.addEventListener("pointercancel", up);
-      // Hold the resize cursor for the whole drag, even over a child pane.
-      document.body.style.cursor = direction === "row" ? "col-resize" : "row-resize";
+      cancel.current?.();
+      handle.setAttribute("data-dragging", "true");
+      cancel.current = beginAxisDrag({
+        event: event.nativeEvent,
+        handle,
+        container,
+        axis: direction === "row" ? "x" : "y",
+        onMove: (position, extent) => onMove(position / extent),
+        onEnd: () => {
+          handle.removeAttribute("data-dragging");
+          cancel.current = null;
+        },
+      });
     },
-    [direction, onDrag],
+    [direction, onMove],
   );
 
-  // Never leave a listener or a hijacked cursor behind on unmount.
+  // Never leave a live drag behind on unmount; `beginAxisDrag` restores the cursor and
+  // the selection it borrowed as part of ending.
   useEffect(() => {
     return () => {
-      document.body.style.cursor = "";
+      cancel.current?.();
     };
   }, []);
 
@@ -313,12 +327,12 @@ function Divider({
       onKeyDown={(e) => {
         const step = 0.02;
         if (direction === "row") {
-          if (e.key === "ArrowLeft") onDrag(-step);
-          else if (e.key === "ArrowRight") onDrag(step);
+          if (e.key === "ArrowLeft") onNudge(-step);
+          else if (e.key === "ArrowRight") onNudge(step);
           else return;
         } else {
-          if (e.key === "ArrowUp") onDrag(-step);
-          else if (e.key === "ArrowDown") onDrag(step);
+          if (e.key === "ArrowUp") onNudge(-step);
+          else if (e.key === "ArrowDown") onNudge(step);
           else return;
         }
         e.preventDefault();

@@ -257,8 +257,19 @@ const SPECS_IN_THE_README: Record<string, RegExp | RegExp[] | string | Described
     "written 2026-08-22 and not built. A README line would describe behaviour nobody can use yet; the reader is owed nothing until code lands.",
   "37-agent-surface-truth.md":
     "written 2026-08-22 and not built. A README line would describe behaviour nobody can use yet; the reader is owed nothing until code lands.",
-  "38-feels-native.md":
-    "written 2026-08-22 and not built. A README line would describe behaviour nobody can use yet; the reader is owed nothing until code lands.",
+  // Three defects in how the workspace behaves under a pointer, and none of them is a
+  // capability a product tour can announce. "Our dividers follow the cursor" is not a
+  // feature; it is what a divider is, and the README claiming it would be advertising the
+  // absence of a bug. What a reader is owed is the geometry that changed and the argument
+  // for it, which is a component reference's job — and the fact that it changed at all,
+  // which is the changelog's.
+  "38-feels-native.md": elsewhere(
+    "a divider and a column edge that track the pointer, and a file tree at half the " +
+      "row height with no rule between rows. The row geometry and its argument are in " +
+      "docs/COMPONENTS.md, which is where the other four already are; that it changed " +
+      "is filed in CHANGELOG.md. A README section would be announcing that resizing " +
+      "works.",
+  ),
   "39-say-what-it-does.md":
     "written 2026-08-22 and not built. A README line would describe behaviour nobody can use yet; the reader is owed nothing until code lands.",
   "32-automation.md": [

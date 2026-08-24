@@ -284,7 +284,7 @@ describe("the two chips, which are two controls", () => {
 
 /* ------------------------------------------------------------------ the rows */
 
-describe("the row geometries, of which there are three on purpose", () => {
+describe("the row geometries, of which there are five on purpose", () => {
   it("gives_the_palette_row_none_of_the_three_marks_a_list_row_carries", () => {
     const list = rule(".list-row");
     const palette = rule(".palette-row");
@@ -316,6 +316,78 @@ describe("the row geometries, of which there are three on purpose", () => {
     const palette = SOURCES.find((s) => s.name === "components/CommandPalette.tsx")!;
     expect(palette.text).toMatch(/className="palette-row"/);
     expect(palette.text).not.toMatch(/className="list-row/);
+  });
+
+  it("draws_no_rule_between_tree_rows_because_the_indent_is_the_hierarchy", () => {
+    // A hairline runs the full width of the column and therefore straight across the
+    // indentation, which after spec 38.3 is the only thing carrying the nesting. It is
+    // `.field-log`'s argument — rules between rows fight the walk down them — with a
+    // second reason this list has and that one does not.
+    const tree = rule(".tree-row");
+    expect(declaration(tree, "border-bottom")).toBe("none");
+    // The one mark it keeps from `.list-row`: it is still a list of things you pick one
+    // of, and the 2px is reserved on every row so choosing one moves no text.
+    expect(declaration(tree, "border-left")).toBe("2px solid transparent");
+    expect(declaration(rule('.tree-row[aria-selected="true"]'), "border-left-color")).toBe(
+      "var(--tervin-accent)",
+    );
+
+    const explorer = SOURCES.find((s) => s.name === "components/FileExplorer.tsx")!;
+    expect(explorer.text).toMatch(/className="tree-row"/);
+    expect(explorer.text).not.toMatch(/className="list-row/);
+  });
+
+  it("fits_twice_as_many_entries_in_a_column_as_the_list_row_it_replaced", () => {
+    // The reported defect as a number. `.list-row` is 12px above and below plus a
+    // hairline, which at the meta rung is 41.68px — so the explorer showed fifteen
+    // entries in a full-height column and the owner said so. Every term is read out of
+    // the rules that declare it, so moving the inset or the meta rung fails here rather
+    // than quietly changing what the claim means.
+    const px = (name: string) => Number(new RegExp(`--${name}:\\s*([\\d.]+)px`).exec(CSS)![1]);
+    const lineHeight = Number(
+      /^body \{[^}]*?line-height:\s*([\d.]+)/ms.exec(CSS.slice(CSS.indexOf("\nbody {")))![1],
+    );
+    const lineBox = px("text-meta") * lineHeight;
+
+    const listInset = px(/var\(--(sp-\d)\)/.exec(declaration(rule(".list-row"), "padding")!)![1]!);
+    const listRow = listInset * 2 + 1 + lineBox;
+
+    const treeInset = px(
+      /var\(--(sp-\d)\)/.exec(declaration(rule(".tree-row"), "padding-block")!)![1]!,
+    );
+    // No hairline to add: the rule above asserts there is none.
+    const treeRow = treeInset * 2 + lineBox;
+
+    // A full-height column on the machine this was reported from, less the panel header
+    // and the footer sentence — the space the rows actually get.
+    const COLUMN = 630;
+    expect(
+      Math.floor(COLUMN / listRow),
+      `A \`.list-row\` is ${listRow.toFixed(2)}px, which is what the explorer used to ` +
+        `draw. If this is no longer fifteen the finding this slice answers has changed.`,
+    ).toBe(15);
+    expect(
+      Math.floor(COLUMN / treeRow),
+      `A \`.tree-row\` is ${treeRow.toFixed(2)}px, so a ${COLUMN}px column shows ` +
+        `${Math.floor(COLUMN / treeRow)} entries against the fifteen it showed before. ` +
+        `Spec 38.3 asks for substantially more than fifteen; if this drops back toward ` +
+        `it, the tree is air again.`,
+    ).toBeGreaterThanOrEqual(28);
+  });
+
+  it("keeps_the_row_action_out_of_the_way_without_letting_the_name_reflow", () => {
+    // An *Open* button drawn on every markdown row is a second column of controls down
+    // a panel whose first column is the thing you came to read. Revealed on hover, on
+    // focus inside the row, and on selection — the third is what keeps it from being
+    // mouse-only, since a keyboard reaches the row before the button.
+    expect(declaration(rule(".tree-row .tree-row-action"), "visibility")).toBe("hidden");
+    const shown = rule(
+      '.tree-row:hover .tree-row-action, .tree-row:focus-within .tree-row-action, .tree-row[aria-selected="true"] .tree-row-action',
+    );
+    expect(declaration(shown, "visibility")).toBe("visible");
+    // `visibility`, never `display`: the button holds its space at all times, so a name
+    // does not reflow the moment a pointer crosses the row.
+    expect(shown).not.toMatch(/display:/);
   });
 });
 

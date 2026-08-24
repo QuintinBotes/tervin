@@ -9,6 +9,36 @@ Work done since the first public build. None of it is in a release anyone can in
 v0.1.0 is still the only tag, so everything below is what a build from source has and a
 downloaded one does not.
 
+### Resizing that tracks the pointer, and a file tree that reads like one
+
+- **A divider follows your pointer, and comes back to it after hitting a stop.** The drag
+  sent *increments* and both ends clamp, so every pixel spent past a stop was discarded by
+  the layout and kept by the pointer: a divider dragged into the edge and back finished
+  offset by exactly that travel and stayed offset for the rest of the gesture. Reported as
+  "resizing split panes is horrible and I have no control, it jumps to different sizes".
+  Positions are now absolute — each move recomputes the boundary from where the pointer
+  actually is — so a clamp costs only the frames it happens on.
+- **The file explorer column resizes.** It had a draggable edge the whole time and the
+  drag went nowhere: the handler read the column's width out of the render that started
+  the gesture, so every move recomputed `widthWhenTheDragStarted + oneFrame` and the edge
+  twitched around its starting size however far the pointer travelled. Both handles are
+  one implementation now, `ui/src/lib/drag.ts`, which takes pointer capture — so a drag
+  that leaves the window still ends — and hands back a position rather than a change.
+- **The tree is a tree rather than a table of records.** A row was 41.68px, which is
+  fifteen entries in a full-height column and mostly air; it is 20.68px and thirty now.
+  The hairline under every row is gone, because it ran the full width of the column and
+  therefore straight across the indentation, which is the only thing carrying the
+  hierarchy. Monochrome folder and file marks in the row's own ink — three shapes, not one
+  per language, because the name beside them already says `.rs` while an empty directory
+  draws no disclosure triangle and the folder is the only mark that it is one. The *Open*
+  button on a markdown row appears on hover, focus or selection instead of standing as a
+  second column of controls down the panel.
+- **What is not covered.** The e2e drag dispatches pointer events into a real window with
+  real layout; it is not operating-system input, because the WebDriver plugin this suite
+  runs on synthesises `mousedown` rather than `pointerdown`. That a trackpad press reaches
+  the handle at all, and that a drag continuing outside the window keeps receiving events,
+  stay in `docs/MANUAL-TEST.md`.
+
 ### zellij sessions take four actions, and a `layout.kdl` opens as tabs
 
 - **From a pane Tervin opened onto a zellij session, the command palette carries zellij's

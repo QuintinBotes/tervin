@@ -33,6 +33,7 @@ import {
   nextPane as nextPaneOf,
   prevPane as prevPaneOf,
   resizeSplit,
+  setDividerPosition,
   splitPane,
   swapPanes,
   type PaneNode,
@@ -2592,6 +2593,14 @@ interface WorkspaceActions {
   /** Split the focused pane, returning the id the new pane should use. */
   splitFocusedPane: (direction: SplitDirection, newPane: Pane) => void;
   resizeFocusedSplit: (splitId: string, dividerIndex: number, delta: number) => void;
+  /**
+   * Put a divider where a drag says it is, as a fraction of its split's extent.
+   *
+   * Separate from `resizeFocusedSplit` because a pointer knows where it is and a
+   * keyboard only knows which way it went. Sharing one clamp rather than one signature
+   * is what matters, and `setDividerPosition` is where that lives.
+   */
+  moveFocusedDivider: (splitId: string, dividerIndex: number, position: number) => void;
   focusAdjacentPane: (forward: boolean) => void;
   swapFocusedPane: () => void;
   /**
@@ -4897,6 +4906,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
       tabs: s.tabs.map((tab) =>
         tab.id === s.activeTabId && tab.root
           ? { ...tab, root: resizeSplit(tab.root, splitId, dividerIndex, delta) }
+          : tab,
+      ),
+    })),
+
+  moveFocusedDivider: (splitId, dividerIndex, position) =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) =>
+        tab.id === s.activeTabId && tab.root
+          ? { ...tab, root: setDividerPosition(tab.root, splitId, dividerIndex, position) }
           : tab,
       ),
     })),

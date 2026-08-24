@@ -157,12 +157,19 @@ describe("the three lists of paths this slice owns", () => {
     // `.panel-header` insets its label by the panel padding, and a list under it that
     // insets by anything else reads as indented. The Review tree and the repository
     // panel are straightforward — the same token at the call site — and the explorer is
-    // the one with arithmetic in it, for `.block-line`'s reason: a `.list-row` reserves
+    // the one with arithmetic in it, for `.block-line`'s reason: a `.tree-row` reserves
     // 2px on its left for the selection marker, a border sits outside the padding box,
     // so the subtraction *is* the alignment.
+    //
+    // The *step* is a separate decision from the *start*, and only the start is this
+    // test's claim. Spec 38.3 moved the step from `--sp-6` to `--sp-4` when it took the
+    // rule out from under every row: the indent became the only thing carrying the
+    // hierarchy, and it has to survive a column dragged to its 220px floor, where six
+    // levels at 13px a step spend 78px on nothing. It is asserted here because this is
+    // where the expression is read, not because it is the same claim.
     const header = declaration(rule(".panel-header"), "padding")!;
     expect(header).toBe("0 var(--sp-6)");
-    const marker = /^(\d+)px/.exec(declaration(rule(".list-row"), "border-left")!)![1]!;
+    const marker = /^(\d+)px/.exec(declaration(rule(".tree-row"), "border-left")!)![1]!;
 
     const explorer = SOURCES.find((s) => s.name === "components/FileExplorer.tsx")!.text;
     const indent = /paddingLeft: `([^`]*)`/.exec(explorer);
@@ -171,8 +178,8 @@ describe("the three lists of paths this slice owns", () => {
       indent![1],
       `The explorer's rows no longer start where the \`Files\` label above them does. ` +
         `The row inset is the panel padding less the ${marker}px the marker border adds ` +
-        `outside it, and each level in is one more panel padding.`,
-    ).toBe(`calc(var(--sp-6) - ${marker}px + \${depth} * var(--sp-6))`);
+        `outside it, and each level in is one step of --sp-4.`,
+    ).toBe(`calc(var(--sp-6) - ${marker}px + \${depth} * var(--sp-4))`);
 
     // And the repository panel, whose three bands are written at the call site: the
     // branch line, each group header, and each path row. All at the panel inset.

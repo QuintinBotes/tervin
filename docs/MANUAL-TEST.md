@@ -14,10 +14,10 @@ usually a real Claude account, a real remote host, or a judgement only a person
 can make. Where every box in a section has the same reason it is stated once,
 under the heading, rather than repeated on each line.
 
-## Status of this pass: 9 of 866 done
+## Status of this pass: 9 of 873 done
 
 Stated here rather than left to be discovered by counting, because the number changes
-what the rest of this page means. **857 boxes are unticked.** Nine are ticked, and those
+what the rest of this page means. **864 boxes are unticked.** Nine are ticked, and those
 nine are the *(automated)* ones the desktop suite covers — so **no box on this page has
 been ticked by a person looking at a screen.**
 
@@ -26,7 +26,7 @@ checklist this long:
 
 ```sh
 grep -c '^- \[x\]' docs/MANUAL-TEST.md    # 9
-grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 857
+grep -c '^- \[ \]' docs/MANUAL-TEST.md    # 864
 ```
 
 What that leaves unproven is not evenly spread. These are the exit criteria of shipped
@@ -538,6 +538,18 @@ Nothing else matters if this is wrong.
 - [ ] The column divider can be grabbed and dragged. The line is thin; the target
       is deliberately wider than it looks. *Manual: whether a 5px target is
       findable by hand is the claim, and only a hand can make it.*
+- [ ] The divider stays under the cursor for the whole drag, including after it has
+      been pushed into a stop. Drag it hard into the left edge until the pane stops
+      shrinking, keep going another few centimetres, then come back: the divider must
+      be under the pointer again the moment it re-enters the range, not trailing it by
+      the distance spent against the stop. *This is the reported defect. The
+      arithmetic is proved in `ui/src/lib/panes.test.ts` and the gesture in
+      `tests/e2e/resize.e2e.ts`, but that lane dispatches pointer events into the page
+      — that a trackpad press produces `pointerdown` at all is observed only here.*
+- [ ] Drag the divider off the bottom of the window and let go outside it. Come back
+      in: nothing is still being dragged. *Manual: this is what `setPointerCapture`
+      is for, and no synthesised event can show it — a drag whose `pointerup` was
+      never delivered is still live, and the divider jumps to meet the cursor.*
 - [x] A pane is a *clean* shell: `echo $CLAUDE_CODE_CHILD_SESSION` prints nothing,
       even when Tervin itself was launched from inside an agent session.
       *(automated: `terminal-pane.e2e.ts` launches the app with that variable set,
@@ -1875,6 +1887,25 @@ for the test, and a colour only an eye can judge.*
       mouse route to chrome in a keyboard-first product. `palette.sources.dom.test.tsx`
       holds the chord the palette prints; nothing in this repository presses it.*
 - [ ] The tree shows the testbed, including `src/` and `docs/`.
+- [ ] The column's edge drags, and the column follows the pointer the whole way — not
+      back to where it started. Take it out to its widest and in to its narrowest, then
+      put it somewhere in between and relaunch: it comes back where you left it.
+      *Reported as "file explorer pane cannot resize"; it had an edge and the drag went
+      nowhere. `ui/src/app.resize.dom.test.tsx` proves the arithmetic against stubbed
+      boxes, and the persistence is a settings write nothing here reads back.*
+- [ ] Put the explorer on the right in Settings → Appearance and drag it again. Moving
+      the pointer *right* makes the column narrower. *The mirrored case, and the one
+      place a sign error hides.*
+- [ ] A full-height column shows around thirty entries rather than fifteen, no line
+      runs under any row, and the indentation is what tells you the nesting. *The
+      numbers are pinned in `ui/src/design/components.test.ts`; whether thirty rows at
+      that density are comfortable to read is a judgement only an eye makes.*
+- [ ] Each row carries a folder or a sheet in the row's own ink, never a colour of its
+      own — and an *empty* directory, which draws no disclosure triangle, is still
+      legible as a directory. *An ignored entry's mark is as quiet as its name.*
+- [ ] The **Open** button on a markdown row is not there until the pointer is on the
+      row, the keyboard is in it, or it is selected — and the name beside it does not
+      move when the button appears.
 - [ ] Clicking a file types its path into the focused pane. It does not open
       anything — that is the behaviour, not a gap.
 - [ ] Clicking `src/` opens it and reads only that directory: the triangle turns

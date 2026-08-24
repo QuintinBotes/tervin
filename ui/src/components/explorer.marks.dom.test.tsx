@@ -1,0 +1,152 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The mark beside a name, and the one case where it is the only thing saying what a row
+ * is.
+ *
+ * `docs/v1/specs/38-feels-native.md` finding #2 asks for file-type glyphs, and the
+ * argument for keeping the set to three is written at `TreeMark` and in
+ * `docs/COMPONENTS.md`: a mark per language is a legend the reader has to learn, while
+ * the name two pixels away already says `.rs`. What a name cannot say at a glance is
+ * whether a row opens.
+ *
+ * The disclosure triangle says that too — for a directory with something in it. **An
+ * empty directory draws no triangle**, and that is the row this file exists for: the
+ * folder is then the only mark distinguishing it from a file, and a change that drops
+ * marks from files would silently drop this distinction with them.
+ *
+ * Shape rather than colour, because Paper Chrome allows no colour as decoration and the
+ * marks take the row's own ink. jsdom paints nothing, so what is asserted is which path
+ * was drawn — the three are distinguishable to a reader of the DOM for the same reason
+ * they are to a reader of the panel.
+ */
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import * as api from "../lib/api";
+import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
+import { FileExplorer } from "./FileExplorer";
+
+vi.mock("./TerminalPane", () => ({ writeToPane: vi.fn() }));
+
+const entry = (path: string, is_dir = false): api.DirEntry => ({
+  name: path.slice(path.lastIndexOf("/") + 1),
+  path,
+  is_dir,
+  hidden: false,
+  ignored: false,
+  symlink: false,
+});
+
+/** A directory with children, a directory with none, a file, and a markdown file. */
+const TREE: Record<string, api.DirEntry[]> = {
+  __root__: [
+    entry("/repo/src", true),
+    entry("/repo/empty", true),
+    entry("/repo/main.rs"),
+    entry("/repo/README.md"),
+  ],
+  "/repo/src": [entry("/repo/src/lib.rs")],
+  "/repo/empty": [],
+};
+
+beforeEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.spyOn(api, "fsListDir").mockImplementation(async (path) => TREE[path ?? "__root__"] ?? []);
+  useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE } });
+});
+
+/** The row a name is drawn in. */
+function row(name: string): HTMLElement {
+  const found = screen.getByText(name).closest('[role="treeitem"]');
+  if (!found) throw new Error(`${name} is on screen but not inside a tree row`);
+  return found as HTMLElement;
+}
+
+/** The `d` of the row's mark, which is what tells the three shapes apart. */
+function mark(name: string): string {
+  const svg = row(name).querySelector("svg.tree-mark");
+  if (!svg) throw new Error(`${name} has no file-type mark`);
+  return svg.querySelector("path")!.getAttribute("d")!;
+}
+
+/** The disclosure column's text, which is empty for a file and for an empty directory. */
+function disclosure(name: string): string {
+  return row(name).firstElementChild!.textContent ?? "";
+}
+
+describe("the file explorer's marks", () => {
+  it("draws a different shape for a directory and for a file", async () => {
+    render(<FileExplorer />);
+    await screen.findByText("main.rs");
+
+    expect(mark("src")).not.toBe(mark("main.rs"));
+    // Every file takes the same one: the set does not grow with the extension.
+    expect(mark("README.md")).toBe(mark("main.rs"));
+  });
+
+  it("opens the folder when the directory is open", async () => {
+    render(<FileExplorer />);
+    await screen.findByText("src");
+    const closed = mark("src");
+
+    fireEvent.click(screen.getByText("src"));
+    await screen.findByText("lib.rs");
+
+    expect(mark("src")).not.toBe(closed);
+    // The children are files, and a file's mark does not change with anything.
+    expect(mark("lib.rs")).toBe(mark("main.rs"));
+  });
+
+  it("is the only thing saying a directory with nothing in it is one", async () => {
+    // The row this file exists for. Nothing has been expanded, so `empty` draws the
+    // closed triangle like `src` — but expand it and the triangle stays while the
+    // children never arrive, and the mark is what still says "directory".
+    render(<FileExplorer />);
+    await screen.findByText("empty");
+
+    fireEvent.click(screen.getByText("empty"));
+    await vi.waitFor(() => expect(row("empty").getAttribute("aria-expanded")).toBe("true"));
+    // `src` opened too, so both are in the same state and the comparison is about the
+    // kind of row rather than about which of them is expanded.
+    fireEvent.click(screen.getByText("src"));
+    await screen.findByText("lib.rs");
+
+    expect(disclosure("empty")).toBe("▾");
+    expect(mark("empty")).toBe(mark("src"));
+    expect(mark("empty")).not.toBe(mark("main.rs"));
+  });
+
+  it("says nothing to a screen reader, which is already told by the row", async () => {
+    // `role="treeitem"` plus `aria-expanded` is the whole of what the mark draws, and a
+    // second announcement of "folder" on every row is noise in a tree being walked.
+    render(<FileExplorer />);
+    await screen.findByText("main.rs");
+
+    for (const name of ["src", "main.rs", "README.md"]) {
+      const svg = row(name).querySelector("svg.tree-mark")!;
+      expect(svg.getAttribute("aria-hidden")).toBe("true");
+      expect(svg.getAttribute("focusable")).toBe("false");
+      // No `fill`, no colour of its own: it takes the row's ink, so an entry the tree is
+      // deliberately keeping quiet does not get a loud mark.
+      expect(svg.getAttribute("stroke")).toBe("currentColor");
+      expect(svg.getAttribute("fill")).toBe("none");
+    }
+  });
+
+  it("keeps the markdown control in the row rather than in a column of its own", async () => {
+    // It is still drawn on every markdown row — `visibility` holds its space so a name
+    // does not reflow under the pointer — and `.tree-row-action` is what hides it until
+    // the row is hovered, focused into, or selected. The hiding is CSS, which jsdom does
+    // not apply; that half is `design/components.test.ts`.
+    render(<FileExplorer />);
+    await screen.findByText("README.md");
+
+    const open = row("README.md").querySelector('[data-testid="explorer-open-document"]');
+    expect(open).not.toBeNull();
+    expect(open!.classList.contains("tree-row-action")).toBe(true);
+    // And no such control on a file Tervin cannot render, which is most of them.
+    expect(row("main.rs").querySelector('[data-testid="explorer-open-document"]')).toBeNull();
+  });
+});
