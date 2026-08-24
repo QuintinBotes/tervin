@@ -295,7 +295,10 @@ impl AcpRuntime {
             .spawn()
             .map_err(|e| {
                 if e.kind() == std::io::ErrorKind::NotFound {
-                    RuntimeError::NotInstalled(binary.clone())
+                    // The OS says "no such file". What Tervin is entitled to say
+                    // about *why* depends on which PATHs it actually searched — see
+                    // `crate::path::not_installed`.
+                    crate::path::not_installed(&binary, &config.env)
                 } else {
                     RuntimeError::Launch {
                         runtime: self.spec.runtime_id.clone(),
@@ -2185,11 +2188,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn launching_a_missing_binary_says_it_is_not_installed() {
+    async fn launching_a_missing_binary_names_it_without_claiming_an_absence_it_cannot_prove() {
         let rt = AcpRuntime::new(spec());
         match rt.launch(LaunchConfig::new(ThreadId::new(), "/tmp")).await {
-            Err(RuntimeError::NotInstalled(binary)) => {
-                assert_eq!(binary, "definitely-not-a-real-binary-xyz")
+            Err(RuntimeError::NotInstalled { binary, message }) => {
+                assert_eq!(binary, "definitely-not-a-real-binary-xyz");
+                // The binary is named, because a failure that does not say what broke
+                // is a stack trace rather than a product.
+                assert!(message.contains(&binary), "{message}");
+                // And the sentence is one of the two `Located` is willing to write:
+                // "not installed", which requires the login shell to have answered, or
+                // "cannot tell", which is what a shell that would not answer earns. A
+                // bare "was not found on PATH" is the third thing this must never say
+                // — it reads as the first while being true only of Tervin's own PATH,
+                // and on a `.app` launched from Finder that is four directories. Which
+                // of the two shows up here depends on whether this machine's login
+                // shell answered, so both are accepted and the flat claim is not.
+                assert!(
+                    message.contains("is not installed") || message.contains("cannot tell"),
+                    "{message}"
+                );
             }
             Err(other) => panic!("expected NotInstalled, got {other:?}"),
             Ok(_) => panic!("a missing binary must not launch"),

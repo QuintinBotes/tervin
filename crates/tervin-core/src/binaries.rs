@@ -31,16 +31,30 @@
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// How long the user's shell gets to print its PATH before Tervin stops waiting.
 ///
-/// The same budget alias enumeration gives the same rc files, and for the same
-/// reason: an interactive login shell runs version managers and prompt frameworks,
-/// some of which hit the network. It is paid at most once per process, so a shell
-/// that spends the whole of it costs one discovery rather than every lookup.
-const LOGIN_PATH_TIMEOUT: Duration = Duration::from_secs(5);
+/// An interactive login shell runs version managers and prompt frameworks, some of
+/// which hit the network. It is paid at most once per process and off the hot path,
+/// so a shell that spends the whole of it costs one discovery rather than every
+/// lookup — which is what makes a generous budget nearly free and a tight one
+/// expensive.
+///
+/// It was five seconds, and five was too few. A reported `.app` found no `claude` on
+/// a machine that had one: oh-my-zsh with plugins, `compinit` rebuilding its dump and
+/// an nvm init went past the budget, the probe was abandoned, and every lookup for the
+/// rest of that session ran on launchd's four directories. The number is not a
+/// measurement of any particular shell — it is the point past which a person is
+/// already reaching for the mouse, spent on the one question whose wrong answer
+/// costs them every agent they have installed.
+///
+/// Deliberately *not* shared with `profile.rs`'s `ALIAS_TIMEOUT`, which sources the
+/// same rc files on a different bargain: aliases are a convenience, so a shell that
+/// will not answer promptly is simply one that offers nothing. This answer has no
+/// such fallback.
+const LOGIN_PATH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Marks the PATH in the shell's output, so rc-file chatter cannot be mistaken for
 /// it. A banner printed without a trailing newline would otherwise run straight
@@ -166,10 +180,10 @@ pub fn resolve_in(binary: &str, search_path: &OsStr) -> Option<PathBuf> {
 /// outside those six, in `~/.nix-profile/bin` or an `asdf` shim directory, was missing
 /// from the list with nothing said.
 pub fn search_dirs() -> Vec<PathBuf> {
-    search_dirs_over(
-        std::env::var_os("PATH").as_deref(),
-        login_search_path().as_deref().ok(),
-    )
+    // Bound rather than inlined: the answer is owned now, and a temporary would be
+    // dropped while `search_dirs_over` still holds a reference into it.
+    let login = login_search_path();
+    search_dirs_over(std::env::var_os("PATH").as_deref(), login.as_deref().ok())
 }
 
 /// [`search_dirs`] over search paths given rather than discovered.
@@ -212,10 +226,11 @@ fn is_executable_file(path: &Path) -> bool {
 
 /// Resolve a binary against both PATHs Tervin knows about.
 pub fn locate(binary: &str) -> Located {
+    let login = login_search_path();
     locate_with(
         binary,
         std::env::var_os("PATH").as_deref(),
-        login_search_path().as_deref().map_err(String::as_str),
+        login.as_deref().map_err(String::as_str),
     )
 }
 
@@ -293,7 +308,13 @@ pub fn spawn_name_for(binary: &str, env: &[(String, String)]) -> String {
 /// An empty value is a *removal* rather than an empty path (see `apply_env`), and a
 /// child with no `PATH` is left to the system default — which is not a search path
 /// Tervin can read, so it is not an override either.
-fn path_override(env: &[(String, String)]) -> Option<OsString> {
+///
+/// Public because a caller that is about to launch needs the same answer for a second
+/// question: whether re-asking the login shell could change anything. Under a pinned
+/// `PATH` it cannot, and a duplicate of the last-wins and empty-is-removal rules
+/// living in `agent-runtime` would be the second PATH implementation this module
+/// exists to prevent.
+pub fn path_override(env: &[(String, String)]) -> Option<OsString> {
     env.iter()
         // Last wins, the way repeated `Command::env` calls do.
         .rev()
@@ -302,32 +323,82 @@ fn path_override(env: &[(String, String)]) -> Option<OsString> {
         .map(|(_, value)| OsString::from(value))
 }
 
-/// The PATH the user's login shell builds, resolved once per process.
+/// The PATH the user's login shell builds, cached after the first answer.
 ///
-/// Once, because the probe sources rc files: doing it per lookup would run the
+/// Cached, because the probe sources rc files: doing it per lookup would run the
 /// user's shell for every agent in the picker.
-fn login_search_path() -> &'static Result<OsString, String> {
-    LOGIN_PATH.get_or_init(|| {
-        let shell = match std::env::var("SHELL") {
-            Ok(s) if !s.is_empty() => s,
-            // Said plainly rather than guessed at. Falling back to `/opt/homebrew/bin`
-            // would be right on one machine and wrong on a MacPorts or Nix one.
-            _ => return Err("$SHELL is not set".to_string()),
-        };
-        search_path_from(&shell, None)
-    })
+fn login_search_path() -> Result<OsString, String> {
+    // A panicking probe must not turn every later lookup into a panic of its own.
+    // This is on the path of every agent launch, and a poisoned mutex there would
+    // convert one bad answer into a dead application.
+    let mut cached = LOGIN_PATH.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(answer) = cached.as_ref() {
+        return answer.clone();
+    }
+    // The lock is deliberately held across the probe: a second thread arriving mid-
+    // flight should wait for the answer rather than start a second login shell, which
+    // is the behaviour the `OnceLock` this replaced had.
+    let answer = match std::env::var("SHELL") {
+        Ok(s) if !s.is_empty() => search_path_from(&s, None),
+        // Said plainly rather than guessed at. Falling back to `/opt/homebrew/bin`
+        // would be right on one machine and wrong on a MacPorts or Nix one.
+        _ => Err("$SHELL is not set".to_string()),
+    };
+    *cached = Some(answer.clone());
+    answer
 }
 
-static LOGIN_PATH: OnceLock<Result<OsString, String>> = OnceLock::new();
+/// The cached answer, or `None` before the first probe and after a failure is forgotten.
+///
+/// A `OnceLock` until a released Tervin found no `claude` on a machine that had one.
+/// The probe timed out once during launch, and a `OnceLock` cannot express "ask me
+/// again": the failure was cached exactly as a success is, so every lookup for the
+/// rest of that session ran on launchd's four directories and a new Thread re-read a
+/// note saying the shell could not be asked. Nothing the user could do from inside
+/// the running app cleared it. See [`retry_login_search_path`].
+static LOGIN_PATH: Mutex<Option<Result<OsString, String>>> = Mutex::new(None);
 
 /// Whether the login-shell probe has already been paid for.
 ///
 /// Exists so a caller that must not block a thread others are waiting on can tell
 /// the cheap case from the expensive one without running the probe to find out.
 /// `agent-runtime` uses it to decide whether a lookup needs moving off a tokio
-/// worker; once resolved, every later lookup is a map read.
+/// worker; once resolved, every later lookup is a string search.
 pub fn login_path_is_resolved() -> bool {
-    LOGIN_PATH.get().is_some()
+    LOGIN_PATH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_some()
+}
+
+/// Forget a cached *failure* so the next lookup asks the shell again.
+///
+/// Only a failure. A successful answer is kept for the life of the process, because
+/// re-running the user's rc files to re-learn something already known is the cost this
+/// cache exists to avoid, and a PATH does not usefully change under a running app.
+///
+/// The caller decides when re-asking is worth ten seconds, and there is exactly one
+/// such moment: a person starting a Thread. Retrying on every lookup would run a login
+/// shell per agent in the picker — the original reason for caching — and retrying on a
+/// timer would spend the budget while nobody is waiting for the answer.
+///
+/// Returns whether anything was forgotten, so a caller can tell a retry from a no-op.
+pub fn retry_login_search_path() -> bool {
+    forget_a_failure(&mut LOGIN_PATH.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// [`retry_login_search_path`] over a cache given rather than the process's own.
+///
+/// Split out to be testable. The real cache is a `static` that every other test in
+/// this module reaches through `locate`, so a test that cleared it would be reaching
+/// into shared state the rest of the suite is concurrently reading — and the decision
+/// worth pinning is this one, not the lock around it.
+fn forget_a_failure(cached: &mut Option<Result<OsString, String>>) -> bool {
+    if matches!(cached.as_ref(), Some(Err(_))) {
+        *cached = None;
+        return true;
+    }
+    false
 }
 
 /// Pay the login-shell probe now, on this thread.
@@ -866,5 +937,54 @@ mod tests {
         let err = search_path_from("/nonexistent/not-a-shell", None)
             .expect_err("a missing shell cannot print a PATH");
         assert!(err.contains("/nonexistent/not-a-shell"), "{err}");
+    }
+
+    /// The bug this cache was changed for. A `OnceLock` remembers a timed-out probe
+    /// exactly as it remembers a good one, so a single slow launch meant every lookup
+    /// for the rest of the session ran on launchd's four directories — and a user who
+    /// noticed and started a fresh Thread got the same cached "could not ask" back.
+    /// Nothing reachable from inside the running app could clear it.
+    #[test]
+    fn a_shell_that_would_not_answer_can_be_asked_again_and_a_good_answer_is_not_re_asked() {
+        let mut failed = Some(Err("`zsh` did not answer within 10s".to_string()));
+        assert!(
+            forget_a_failure(&mut failed),
+            "a failure the user can act on must be forgettable"
+        );
+        assert!(
+            failed.is_none(),
+            "and actually forgotten, so the next lookup asks"
+        );
+
+        // The other direction is the reason this is not simply "clear the cache". The
+        // probe sources the user's rc files; re-running them to re-learn a PATH already
+        // known would put a login shell behind every agent in the picker, which is the
+        // cost the cache exists to avoid.
+        let good = OsString::from("/opt/homebrew/bin:/usr/bin");
+        let mut resolved = Some(Ok(good.clone()));
+        assert!(
+            !forget_a_failure(&mut resolved),
+            "a good answer must be kept"
+        );
+        assert_eq!(resolved, Some(Ok(good)));
+
+        // And a retry before anything has been cached is a no-op rather than a probe:
+        // the caller is told nothing was forgotten, so it can tell a retry from a first
+        // attempt.
+        let mut fresh = None;
+        assert!(!forget_a_failure(&mut fresh));
+        assert_eq!(fresh, None);
+    }
+
+    /// The budget is the whole difference between finding a user's agents and telling
+    /// them they have none, so it is asserted rather than left to a comment. Ten
+    /// seconds is not a measurement of any one shell; it is the floor a heavy
+    /// oh-my-zsh has already been observed to cross at five.
+    #[test]
+    fn the_login_shell_gets_longer_than_a_heavy_rc_file_takes() {
+        assert!(
+            LOGIN_PATH_TIMEOUT >= Duration::from_secs(10),
+            "a budget this tight is how a working install reads as a missing one"
+        );
     }
 }

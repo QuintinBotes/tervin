@@ -10,6 +10,7 @@
 //! the probe somewhere it cannot park a thread that other IPC commands are waiting
 //! on, and they keep the names the adapters already call.
 
+use crate::runtime::RuntimeError;
 use tervin_core::binaries as core;
 
 pub use tervin_core::binaries::{resolve_in, Located};
@@ -36,9 +37,86 @@ pub(crate) fn spawn_name(binary: &str) -> String {
 ///
 /// A profile that sets `PATH` is choosing an install, and that choice decides which
 /// executable runs — see [`tervin_core::binaries::spawn_name_for`].
+///
+/// This is also where a login shell that would not answer gets asked a second time,
+/// and this function rather than [`spawn_name`] because the `_for` spelling is the
+/// launch path: a child is about to be started with an environment. A failed probe is
+/// otherwise cached for the life of the process, which is right for the picker and
+/// wrong here — a person clicking Start Thread is the one moment where ten seconds
+/// buys something, and where the alternative is telling them their agent is missing.
+/// Retrying on every lookup would run a login shell per agent in Settings, which is
+/// the cost the cache exists to avoid.
+///
+/// Skipped when the profile pins a `PATH`: that path is then the only one consulted,
+/// so no answer from the shell could change the result and the wait would buy nothing.
 pub(crate) fn spawn_name_for(binary: &str, env: &[(String, String)]) -> String {
+    if core::path_override(env).is_none() {
+        core::retry_login_search_path();
+    }
     pay_for_the_login_shell_off_the_worker();
     core::spawn_name_for(binary, env)
+}
+
+/// The error for a spawn of `binary` that failed with `ErrorKind::NotFound`.
+///
+/// The OS reports one thing — "no such file" — and Tervin knows three, which is the
+/// whole reason this is not a fixed sentence. The binary may genuinely be absent; it
+/// may be installed somewhere this process's PATH does not reach; or absence may never
+/// have been *established*, because the login shell did not answer in time and the only
+/// PATH searched was the four directories launchd hands a `.app`. Only the first is the
+/// user's to fix, and stating it for the third is how a released Tervin came to call a
+/// working install missing.
+///
+/// [`Located`] owns that wording, so this adds none of its own beyond the two cases
+/// `Located` cannot speak to: a pinned `PATH`, and a lookup that contradicts the spawn.
+pub(crate) fn not_installed(binary: &str, env: &[(String, String)]) -> RuntimeError {
+    RuntimeError::NotInstalled {
+        binary: binary.to_string(),
+        message: why_it_did_not_start(binary, env),
+    }
+}
+
+fn why_it_did_not_start(binary: &str, env: &[(String, String)]) -> String {
+    // A profile that pins `PATH` is asking for that search path and no other, so a
+    // sentence about Tervin's PATH or the login shell's would name directories that
+    // were deliberately not consulted.
+    if let Some(pinned) = core::path_override(env) {
+        return match core::resolve_in(binary, &pinned) {
+            Some(found) => moved_between_lookup_and_spawn(binary, &found),
+            None => format!(
+                "`{binary}` is not in the PATH this agent profile sets, which is the \
+                 only search path a profile that pins one asks Tervin to use."
+            ),
+        };
+    }
+
+    match core::locate(binary) {
+        // Found by the same resolution the spawn used, and then not found by the
+        // spawn. Repeating `Located`'s note would insist it is installed at a path
+        // that just failed to start, so say what actually differs instead.
+        Located::OnPath(found) | Located::OnLoginPath(found) => {
+            moved_between_lookup_and_spawn(binary, &found)
+        }
+        // Absent, or unestablished. Two different things to tell a reader, and
+        // `Located` is the one place that writes either of them down.
+        other => other
+            .note(binary)
+            .unwrap_or_else(|| format!("`{binary}` could not be started.")),
+    }
+}
+
+/// The one case where the lookup and the spawn disagree.
+///
+/// Nothing here is a claim about PATH: PATH found it. Between that answer and the
+/// `execve` the file was removed, replaced, or lost its executable bit — a `brew
+/// upgrade` mid-launch does exactly this — and naming the path is what lets someone
+/// check which.
+fn moved_between_lookup_and_spawn(binary: &str, found: &std::path::Path) -> String {
+    format!(
+        "`{binary}` resolved to {} and then could not be started; it may have been \
+         moved or replaced since Tervin looked.",
+        found.display()
+    )
 }
 
 /// Resolve the login shell's PATH without parking a thread async work is waiting on.
