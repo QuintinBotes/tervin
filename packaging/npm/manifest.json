@@ -4,7 +4,7 @@
   "//2": "integrity guarantees — is what vouches for the binary. Fetching a checksum from",
   "//3": "the same host as the download would verify nothing.",
   "//4": "Committed filled in rather than as a placeholder, because the first publish is by",
-  "//5": "hand (docs/HANDOFF.md § Publishing) and takes what is written here. The digest is",
+  "//5": "hand (CONTRIBUTING.md § Releasing) and takes what is written here. The digest is",
   "//6": "the released v0.1.0 tarball's: read from that release's own SHA256SUMS.txt and",
   "//7": "recomputed over the downloaded file on 2026-08-18. check-manifest.js refuses a",
   "//8": "publish that would ship anything a caller cannot verify against.",

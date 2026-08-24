@@ -4,7 +4,7 @@
  *
  * `package.json` runs this as `prepublishOnly`, so it stands between `npm publish` and the
  * registry — including `npm publish --dry-run`, which is the rehearsal the runbook in
- * `docs/HANDOFF.md` § Publishing has the owner read before the real one.
+ * `CONTRIBUTING.md` § Releasing has the owner read before the real one.
  *
  * It exists because the safe path and the hand path are not the same path. The `npm` job in
  * `.github/workflows/release.yml` rewrites this manifest from the build's own outputs, so a
@@ -155,7 +155,7 @@ if (files.includes(self)) {
 // version matches, the URL resolves, the digest is real, and `npx tervin` then hands every
 // caller the first public build from a route that looked like it worked. That is worse than
 // the honest 404 the name currently returns, and a published version cannot be unpublished
-// cleanly. `docs/HANDOFF.md` § Publishing is the order — cut the release, point this package
+// cleanly. `CONTRIBUTING.md` § Releasing is the order — cut the release, point this package
 // at it, publish — and this is that order enforced rather than described. A release renames
 // `## Unreleased` to the version that shipped it, so the entries under it going quiet is
 // exactly the moment the publish becomes the right one to make.
@@ -180,7 +180,7 @@ if (problems.length > 0) {
       problems.map((problem) => `  - ${problem}\n`).join("") +
       `\nThe values come from the release, not from here: the tag, the asset name and the\n` +
       `checksum are what .github/workflows/release.yml uploaded, and the release publishes\n` +
-      `SHA256SUMS.txt beside them. docs/HANDOFF.md § Publishing is the order.\n`,
+      `SHA256SUMS.txt beside them. CONTRIBUTING.md § Releasing is the order.\n`,
   );
   process.exit(1);
 }
