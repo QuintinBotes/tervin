@@ -3279,21 +3279,45 @@ describe("the rules catch the contradiction coming back", () => {
     // One at a time, because that is how it happens: each of these is edited by a different
     // step of preparing a release — the crate version, the bundle, the npm package, the
     // manifest the launcher downloads by — and the tree looks deliberate after any one of them.
-    const current = workspaceVersion(read);
     const files = [
       "Cargo.toml",
       "crates/tervin-app/tauri.conf.json",
       "packaging/npm/package.json",
       "packaging/npm/manifest.json",
     ];
+    // What each file declares *now*, rather than the workspace's version applied to all
+    // four. This replaced `workspaceVersion(read)` wherever it appeared in the file being
+    // bumped, which substitutes nothing at all in a file that carries a different version
+    // — `packaging/npm/package.json` during a release, where the crate has moved and the
+    // package has not — and the bump then never reached the rule it is meant to trip.
+    const baseline = versionSites(read);
     for (const bumped of files) {
+      const own = baseline.find((site) => site.file === bumped)?.version;
+      expect(own, `${bumped} declares no version for this rule to bump`).toBeDefined();
       const scratch: Reader = (file) =>
-        file === bumped ? read(file).split(current).join("9.9.9") : read(file);
+        file === bumped ? read(file).split(own!).join("9.9.9") : read(file);
       const sites = versionSites(scratch);
+      const distinct = [...new Set(sites.map((site) => site.version))];
+
+      // **The property, not a count of the tree.** This asserted exactly two distinct
+      // versions, which is only right while the tree already agrees on one — and the tree
+      // legitimately does not during a release: `Cargo.toml` and `tauri.conf.json` move
+      // first, because they are what the workflow's Version step compares against the tag,
+      // and `packaging/npm/` cannot follow until the release publishes the digest its
+      // manifest has to carry. In that window this fired a second time for the same one
+      // fact the rule above had already reported, which obscures rather than informs.
+      //
+      // A tripwire that only works while the thing it guards is already green is a
+      // tripwire that goes dark exactly when it is needed. What it is for is that a bump
+      // in one file leaves a disagreement the rule can see, and that holds from any
+      // starting point.
+      expect(distinct, `${bumped} bumped on its own did not reach the rule`).toContain(
+        "9.9.9",
+      );
       expect(
-        [...new Set(sites.map((site) => site.version))],
+        distinct.length,
         `${bumped} bumped on its own left the rule green`,
-      ).toHaveLength(2);
+      ).toBeGreaterThan(1);
 
       // The message has to send the reader to the files that did *not* move, or the next
       // bump is the second half of the same release.
@@ -3310,7 +3334,10 @@ describe("the rules catch the contradiction coming back", () => {
       file === "packaging/npm/manifest.json"
         ? read(file).replace(/"version": "[^"]+"/, '"version": "9.9.9"')
         : read(file);
-    expect([...new Set(versionSites(partial).map((site) => site.version))]).toHaveLength(2);
+    // Unaffected by which version the manifest starts on: the replacement is by shape.
+    const partialVersions = [...new Set(versionSites(partial).map((site) => site.version))];
+    expect(partialVersions).toContain("9.9.9");
+    expect(partialVersions.length).toBeGreaterThan(1);
 
     // An artifact renamed out of the shape the release workflow uploads is not a stale
     // version, and saying "they agree" about a filename nobody publishes would be worse than
