@@ -175,6 +175,20 @@ jobs:
         # rather than by remembering to edit this file too.
         run: pnpm typecheck
 
+      - name: Hooks
+        # One rule, and it is here because a type checker cannot see it. A `useEffect`
+        # below a conditional `return` runs on one render and not the next, and React
+        # tears the tree down with "Rendered more hooks than during the previous render"
+        # — which is how the Plan surface shipped unrenderable while every test covering
+        # it passed, because they all mounted with the same props.
+        #
+        # `--max-warnings 7` rather than 0: the seven are `exhaustive-deps` findings and
+        # stale disable directives that were written against a linter this repository
+        # did not have. The ceiling is what makes the count a ratchet — a new warning
+        # fails this step — without turning the seven into a blocking cleanup nobody
+        # asked for. Lower it as they go; never raise it.
+        run: pnpm lint
+
       - name: Tests
         # Two reporters: `default` so a failure is readable in the log, `json` so the step
         # below has something to count. The output path is relative to ui/, which is
