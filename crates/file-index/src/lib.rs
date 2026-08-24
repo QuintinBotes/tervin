@@ -282,50 +282,11 @@ fn list_dir(
 }
 
 /// Walk a directory tree, honouring ignore files.
-/// Directories macOS guards behind a permission prompt.
-///
-/// Named relative to the home directory. `~/Library` is included for a different
-/// reason — it is enormous, it is not source code, and walking it wastes the entire
-/// budget.
-const PROTECTED_HOME_DIRS: [&str; 7] = [
-    "Desktop",
-    "Documents",
-    "Downloads",
-    "Music",
-    "Pictures",
-    "Movies",
-    "Library",
-];
-
-/// Whether descending into `path` would cross into a protected folder unasked.
-///
-/// Returns false when the walk root is already inside that folder: a user who opened
-/// `~/Documents/project` asked for it, and a single expected prompt for a directory
-/// they named is entirely different from an unexplained one for a directory they did
-/// not.
-fn protects(root: &Path, path: &Path) -> bool {
-    let Some(home) = dirs::home_dir() else {
-        return false;
-    };
-    // Only ever applies to a direct child of the home directory.
-    let Ok(relative) = path.strip_prefix(&home) else {
-        return false;
-    };
-    let mut parts = relative.components();
-    let Some(first) = parts.next() else {
-        return false;
-    };
-    if parts.next().is_some() {
-        // Deeper than a direct child, so the decision was already made above it.
-        return false;
-    }
-    let name = first.as_os_str().to_string_lossy();
-    if !PROTECTED_HOME_DIRS.contains(&name.as_ref()) {
-        return false;
-    }
-    // The root itself, or anything under it, was explicitly opened.
-    !root.starts_with(path)
-}
+// The rule and its list moved to `tervin_core::paths` when a second walk turned out to
+// need them and did not have them — `agent_runtime::instructions::discover`, which
+// walks the same tree from the same root looking for `AGENTS.md`. Re-exported under the
+// names this crate already used so the walker and its tests read as they did.
+use tervin_core::paths::{protects, PROTECTED_HOME_DIRS};
 
 /// Whether a directory holds anything at all.
 ///

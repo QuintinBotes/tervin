@@ -1,7 +1,11 @@
-//! Local-first storage locations.
+//! Local-first storage locations, and the facts about the user's own directories
+//! that more than one crate has to agree on.
 //!
 //! Everything Tervin persists lives under the user's own config and data
 //! directories. There is no cloud path here by design.
+//!
+//! [`protects`] is here for the reason [`crate::binaries`] is: it was written once, in
+//! one crate, for a walk that is not the only walk. See its own note.
 
 use std::path::{Path, PathBuf};
 
@@ -220,6 +224,76 @@ pub fn abbreviate(path: &Path) -> String {
         }
     }
     path.display().to_string()
+}
+
+/// Directories macOS guards behind a permission prompt.
+///
+/// Named relative to the home directory. `~/Library` is included for a different
+/// reason — it is enormous, it is not source code, and walking it wastes the entire
+/// budget.
+pub const PROTECTED_HOME_DIRS: [&str; 7] = [
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "Music",
+    "Pictures",
+    "Movies",
+    "Library",
+];
+
+/// Whether descending into `path` would cross into a protected folder unasked.
+///
+/// Returns false when the walk root is already inside that folder: a user who opened
+/// `~/Documents/project` asked for it, and a single expected prompt for a directory
+/// they named is entirely different from an unexplained one for a directory they did
+/// not.
+///
+/// ## Why this is in `tervin-core` and not in the crate that wrote it
+///
+/// It lived in `file-index`, which is one of the two crates that walks a tree from
+/// whatever directory the user has open. The other is `agent-runtime`, whose
+/// `instructions::discover` looks for `AGENTS.md` and `CLAUDE.md` below the project
+/// root, and it had no such guard — so a Tervin opened at `~`, which is what it opens
+/// at when no project is chosen, asked for the Photo Library the moment somebody
+/// opened Settings → Agents. Reading a page about agent profiles is the least
+/// connectable thing a Photos prompt could arrive from, and the file-index comment
+/// this is lifted from had already written down why that costs trust.
+///
+/// One list, then, and in the crate both already depend on: the failure was not that
+/// the rule was wrong but that only one walk knew it.
+pub fn protects(root: &Path, path: &Path) -> bool {
+    match dirs::home_dir() {
+        Some(home) => protects_under(root, path, &home),
+        // Without a home directory nothing here is a direct child of one, so there is
+        // nothing to protect and no prompt to avoid.
+        None => false,
+    }
+}
+
+/// [`protects`] against a home directory given rather than discovered.
+///
+/// A parameter so the walkers' tests can build a home-shaped tree in a temporary
+/// directory instead of asserting against whatever the machine running them has in
+/// `~/Pictures`.
+pub fn protects_under(root: &Path, path: &Path, home: &Path) -> bool {
+    // Only ever applies to a direct child of the home directory.
+    let Ok(relative) = path.strip_prefix(home) else {
+        return false;
+    };
+    let mut parts = relative.components();
+    let Some(first) = parts.next() else {
+        return false;
+    };
+    if parts.next().is_some() {
+        // Deeper than a direct child, so the decision was already made above it.
+        return false;
+    }
+    let name = first.as_os_str().to_string_lossy();
+    if !PROTECTED_HOME_DIRS.contains(&name.as_ref()) {
+        return false;
+    }
+    // The root itself, or anything under it, was explicitly opened.
+    !root.starts_with(path)
 }
 
 #[cfg(all(test, unix))]
