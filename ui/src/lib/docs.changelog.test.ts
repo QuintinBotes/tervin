@@ -73,32 +73,6 @@ const CHANGELOG = readFileSync(join(REPO, "CHANGELOG.md"), "utf8");
 const source = (path: string): string => readFileSync(join(REPO, path), "utf8");
 
 /**
- * The newest section of the changelog, from its heading to the next one's.
- *
- * `## Unreleased` while a release is open, and the version that shipped it afterwards.
- * This read `## Unreleased` alone and asserted it existed — at module scope, so its
- * absence took the whole file out rather than one test. But that heading is deliberately
- * temporary: a release renames it to the version it carried, which is what `## 1.0.0`
- * above is. So every rule in this file stopped running at the exact moment its entries
- * turned from somebody's intention into a published claim, which is when they matter most.
- *
- * Naming the section is not what any rule here is about. They are about what the newest
- * entries say a runtime can do, and those entries are the same paragraphs either side of
- * the rename.
- */
-function newestSection(): string {
-  const start = CHANGELOG.indexOf("\n## ");
-  expect(start, "CHANGELOG.md has no sections").toBeGreaterThan(-1);
-  const rest = CHANGELOG.slice(start + "\n## ".length);
-  // Past the heading's own line, so the section's name is not part of its body.
-  const body = rest.slice(rest.indexOf("\n"));
-  const end = body.indexOf("\n## ");
-  return end === -1 ? body : body.slice(0, end);
-}
-
-const NEWEST = newestSection();
-
-/**
  * Every capability an adapter reports as `Unsupported`, per runtime.
  *
  * Both spellings, because both are in use: `codex/runtime.rs` writes the variant with
@@ -333,8 +307,17 @@ describe("the changelog files work under the release that shipped it", () => {
         "entry of its own or a level that was quietly promoted",
     ).toBeGreaterThan(0);
 
-    const entry = /### macOS integration\n([\s\S]*?)\n### /.exec(NEWEST)?.[1];
-    expect(entry, "Unreleased no longer has a macOS integration entry").toBeDefined();
+    // Searched across the whole file rather than in the changelog's newest section, which
+    // is where this looked and is a proxy that only held while the changelog had one
+    // section above 0.1.0. The entry does not move when a later release adds a section
+    // above it — but which section is newest does, so the first release after this one to
+    // file anything at all took the rule out with it, reporting the macOS entry as deleted
+    // when it was merely no longer newest. A rule that stops running at the exact moment a
+    // release happens is the failure this file is shaped against: its entries matter most
+    // once they have turned from somebody's intention into a published claim. What this is
+    // about is the entry, wherever it is filed.
+    const entry = /### macOS integration\n([\s\S]*?)\n### /.exec(CHANGELOG)?.[1];
+    expect(entry, "CHANGELOG.md no longer has a macOS integration entry").toBeDefined();
 
     // The caveat in the notes, not a paraphrase of it: a reader who is told a banner
     // groups finished Threads and not that no test has ever seen one arrive has been

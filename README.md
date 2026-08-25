@@ -17,6 +17,13 @@ you about what they are doing.
 
 > ## ⚠️ In development
 >
+> **The installable routes are one release behind this tree again.** This tree builds
+> 1.0.1; every route that installs rather than builds hands you v1.0.0, because that is
+> the release whose artefacts the `curl` installer and the cask download and whose source
+> the formula compiles. The fixes at the top of `CHANGELOG.md` are in none of them yet.
+> To run what this file describes, use "Building it yourself" below. This paragraph is
+> deleted by the release that carries them.
+>
 > **v1.0.0 is released, and the installable routes now carry what this file describes.**
 > The tag exists, the release carries a signed-checksum manifest, and the Homebrew cask and
 > formula were rewritten by the release workflow from that build's own checksums. The gap

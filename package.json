@@ -1,7 +1,7 @@
 {
   "name": "tervin",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.1",
   "type": "module",
   "description": "The agent-native terminal workspace.",
   "scripts": {

@@ -3518,7 +3518,14 @@ describe("the rules catch the contradiction coming back", () => {
       return read(file).replace(/^(\s*version\s+)"[^"]+"/m, `$1"${PENDING}"`);
     }
     if (file === "CHANGELOG.md") {
-      return read(file).replace(/\n## [\d.]+/, "\n## Unreleased\n\n### Something not yet shipped");
+      // Whichever heading is first, not only a version-numbered one. This matched
+      // `\n## [\d.]+`, which quietly stopped constructing the state the moment the tree
+      // had a real `## Unreleased` of its own: the injected section landed *above* it,
+      // leaving two, and the control below renames one — so a genuinely pending tree
+      // read as still pending after the simulated release and turned that control red.
+      // The state is meant to be built rather than read, and one heading is what "an
+      // open Unreleased" means.
+      return read(file).replace(/\n## [^\n]*/, "\n## Unreleased\n\n### Something not yet shipped");
     }
     if (file === "README.md") {
       // Into the notice itself, as a quoted line, because `statusNotice` reads the

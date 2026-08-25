@@ -3,6 +3,75 @@
 Notable changes, newest first. Kept by hand rather than generated from commits: a commit
 log says what changed, and this is for what it means to someone using it.
 
+## Unreleased
+
+Four defects reported from a first day of real use, and three of them are the same
+mistake in different places: Tervin saying something about the machine it had not
+established, or reading more of the machine than it needed to.
+
+### `claude` was reported missing on a machine that had it
+
+- **A `.app` launched from Finder cannot see what you installed.** launchd hands it
+  `/usr/bin:/bin:/usr/sbin:/sbin`, and every Homebrew, npm, nvm and Nix install is
+  somewhere else. Tervin's answer is to ask your login shell for its own PATH and search
+  that too, which is what makes the agents visible at all.
+- **The asking had five seconds, and a heavy `zsh` takes longer.** Plugins, `compinit`
+  rebuilding its dump and an nvm init went past the budget on a reported machine. It is
+  ten seconds now — paid once per process and off the hot path, so a generous budget is
+  nearly free and a tight one costs every agent you have.
+- **A probe that timed out was remembered as if it had answered.** The cache could not
+  express "ask me again", so one slow launch meant every lookup for the rest of that
+  session ran on those four directories, and starting a fresh Thread re-read the same
+  cached silence. Nothing you could do from inside the running app cleared it. A failure
+  is now forgotten when you start a Thread, which is the one moment where waiting for a
+  shell buys something.
+- **And it said "not found on PATH", which was not what Tervin knew.** It knew the binary
+  was absent from the four directories it had searched, and that it had never searched
+  yours. Those are different sentences and only one of them was true. Discovery had been
+  guarded against that wording since the same bug was fixed there; the launch path never
+  got the guard.
+
+### Opening Settings while no project is chosen asked for your Photo Library
+
+- **The instruction-file search walked the home directory.** It looks below the project
+  root for `AGENTS.md` and `CLAUDE.md`, and Tervin opens at your home directory when no
+  project has been chosen — so it stepped into `~/Pictures`, `~/Music` and `~/Documents`,
+  each of which is a permission prompt on macOS, raised by a page about agent profiles.
+- **The file index had refused those folders for a year; the search next to it had never
+  been told.** The rule and its list now live in one place both read, so the next walk
+  that needs them cannot be written without them.
+- **A project you opened yourself still works.** Someone whose repository really is under
+  `~/Documents` asked for it, and one expected prompt for a directory you named is not
+  the same thing as a burst about directories you did not.
+
+### Onboarding raised prompts about Downloads and network volumes
+
+- **The folder list resolved names by listing directories.** It offers folders an agent
+  has been run in, read from Claude Code's own project list, where each entry is the
+  folder's path with `/` and `.` both flattened to `-`. Resolving that is genuinely
+  ambiguous, and Tervin resolved it by reading every directory along the way: one entry
+  under your home directory listed the whole of it, and an entry naming a network share
+  listed every share you had mounted.
+- **It asks about paths now instead.** Each `-` was a `/`, a `.` or a literal `-`, so each
+  is tried against one exact path and a branch that does not exist is abandoned at its
+  first question. A folder five levels down asks about five paths and lists nothing.
+- **Its own comment had described the fixed version all along** — "nothing is opened: this
+  reads directory names and stats what they decode to". The code now does that.
+
+### Shift and Return submitted the line instead of starting a new one
+
+- **xterm sends the same byte for Return whether or not Shift is held**, so every program
+  in a pane saw one keystroke where you had pressed two different ones. In a shell that is
+  merely redundant. In an agent CLI it sends the prompt at the moment you meant to start a
+  second line, and there is no way to type a paragraph.
+- **It sends the escape sequence those CLIs read as a newline**, which is what Claude
+  Code's `/terminal-setup` configures iTerm2 and VS Code to send. Tervin does it without
+  being configured into it.
+- **Nothing that submitted before stops submitting.** Return itself is untouched, `zsh`
+  binds the sequence to `self-insert-unmeta` and puts a real newline in the line buffer,
+  and bash's readline leaves it unbound and does nothing with it. Both were checked
+  against a real shell rather than reasoned about.
+
 ## 1.0.0
 
 Everything below shipped on 2026-08-24 and is what the installable routes now hand you.
