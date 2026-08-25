@@ -112,7 +112,7 @@ pub struct AgentProfile {
     /// Arguments placed before Tervin's own.
     #[serde(default)]
     pub args: Vec<String>,
-    /// Environment applied after scrubbing. `~` is expanded in values.
+    /// Environment applied after scrubbing. `~` and `$HOME` are expanded in values.
     ///
     /// Written to `agents.toml` with its values, and the one place a credential-shaped
     /// value can be at rest in that file. See [`ProfileConfig::save_to`] for why it is
@@ -257,7 +257,7 @@ impl AgentProfile {
 
         // Anything the profile sets wins outright.
         for (k, v) in &self.env {
-            out.push((k.clone(), expand_tilde(v)));
+            out.push((k.clone(), expand_home(v)));
         }
 
         // Named secrets are read from Tervin's own environment here, and the names
@@ -314,7 +314,7 @@ impl AgentProfile {
     /// A one-line description of what makes this profile distinct, for the picker.
     pub fn describe(&self) -> String {
         if let Some(dir) = self.env.get("CLAUDE_CONFIG_DIR") {
-            return format!("config: {}", abbreviate(&expand_tilde(dir)));
+            return format!("config: {}", abbreviate(&expand_home(dir)));
         }
         if self.env.contains_key("ANTHROPIC_API_KEY") {
             return "API key from profile".to_string();
@@ -942,13 +942,33 @@ fn capitalise(s: &str) -> String {
     }
 }
 
-fn expand_tilde(value: &str) -> String {
-    if let Some(rest) = value.strip_prefix("~/") {
+/// Expand the home-directory shorthands a shell would have expanded itself.
+///
+/// `~`, `~/…`, `$HOME/…` and `${HOME}/…`. All four reach a profile by the same route:
+/// [`import_candidates`] reads the aliases people already have, and
+/// `alias claude-personal='CLAUDE_CONFIG_DIR="$HOME/.claude-personal" claude'` is as
+/// ordinary a spelling as the tilde. A shell expands both before it ever calls
+/// `execve`; Tervin deliberately does not go through a shell, so it expands them here
+/// or hands the child a literal `$HOME` — which is a *relative* path. Claude Code then
+/// finds an empty config directory and asks the user to sign in to the account they
+/// picked the profile for precisely because they were already signed into it.
+///
+/// **`HOME` and nothing else.** Expanding `$VAR` generally would read Tervin's own
+/// environment, which is the thing [`AgentProfile::resolved_env`] scrubs:
+/// `CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR` would run the ambient account under a profile
+/// that names a different one. `HOME` is the one variable here whose value is not an
+/// identity, and Tervin already knows it by another route.
+fn expand_home(value: &str) -> String {
+    let rest = value
+        .strip_prefix("~/")
+        .or_else(|| value.strip_prefix("$HOME/"))
+        .or_else(|| value.strip_prefix("${HOME}/"));
+    if let Some(rest) = rest {
         if let Some(home) = dirs::home_dir() {
             return home.join(rest).display().to_string();
         }
     }
-    if value == "~" {
+    if matches!(value, "~" | "$HOME" | "${HOME}") {
         if let Some(home) = dirs::home_dir() {
             return home.display().to_string();
         }
@@ -1375,6 +1395,60 @@ mod tests {
             env.iter().filter(|(k, _)| k == "CLAUDE_CONFIG_DIR").count(),
             1
         );
+    }
+
+    #[test]
+    fn a_dollar_home_config_dir_reaches_the_child_as_a_real_path() {
+        // The defect: `$HOME/.claude-personal` was carried through verbatim, so the
+        // child was handed a *relative* path with a directory literally named `$HOME`.
+        // Claude Code found nothing in it and asked for a login — under a profile
+        // pointing at an account that was already signed in.
+        for spelling in ["$HOME/.claude-personal", "${HOME}/.claude-personal"] {
+            let mut profile = AgentProfile::default_claude();
+            profile
+                .env
+                .insert("CLAUDE_CONFIG_DIR".to_string(), spelling.to_string());
+            let value = profile
+                .resolved_env()
+                .into_iter()
+                .find(|(k, _)| k == "CLAUDE_CONFIG_DIR")
+                .map(|(_, v)| v)
+                .unwrap();
+            assert!(
+                std::path::Path::new(&value).is_absolute(),
+                "{spelling} must reach the child as an absolute path, got {value}"
+            );
+            assert!(value.ends_with("/.claude-personal"), "{value}");
+            assert!(!value.contains("$HOME"), "{value}");
+        }
+    }
+
+    #[test]
+    fn the_alias_spelling_people_have_survives_import_and_launch() {
+        // `import_candidates` reads this line off a real shell, and quoting the value
+        // is the form the shell's own advice produces. Parsing it is only half the
+        // job: what the profile stores has to still name the right directory once
+        // something spawns a process with it.
+        let (_, profile) = parse_alias_line(
+            "alias claude-personal='CLAUDE_CONFIG_DIR=\"$HOME/.claude-personal\" claude'",
+        )
+        .unwrap();
+        assert_eq!(
+            profile.env.get("CLAUDE_CONFIG_DIR").map(String::as_str),
+            Some("$HOME/.claude-personal"),
+            "stored as written, so Settings shows what the user typed"
+        );
+        let home = dirs::home_dir().expect("a home directory");
+        let value = profile
+            .resolved_env()
+            .into_iter()
+            .find(|(k, _)| k == "CLAUDE_CONFIG_DIR")
+            .map(|(_, v)| v)
+            .unwrap();
+        assert_eq!(value, home.join(".claude-personal").display().to_string());
+        // And the picker names the same directory the launch will use, rather than
+        // echoing a `$HOME` the user cannot check against their filesystem.
+        assert_eq!(profile.describe(), "config: ~/.claude-personal");
     }
 
     #[test]

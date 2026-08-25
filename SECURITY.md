@@ -1,6 +1,6 @@
 # Security
 
-> **In development, and that matters here.** Tervin v1.0.0 is released, but nothing here
+> **In development, and that matters here.** Tervin v1.0.1 is released, but nothing here
 > has been used in anger: this threat model has been tested against the suite and against
 > nothing else. Two specifics worth stating plainly:
 >

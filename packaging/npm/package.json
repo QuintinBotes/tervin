@@ -1,6 +1,6 @@
 {
   "name": "tervin",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The agent-native terminal workspace — install and launch with npx.",
   "license": "MIT",
   "type": "commonjs",
