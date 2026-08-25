@@ -10,7 +10,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agent-runtime"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -371,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "block-engine"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.23.0",
  "chrono",
@@ -1291,7 +1291,7 @@ dependencies = [
 
 [[package]]
 name = "file-index"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "criterion",
  "dirs",
@@ -1668,7 +1668,7 @@ dependencies = [
 
 [[package]]
 name = "git-service"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "serde",
  "tempfile",
@@ -3802,7 +3802,7 @@ dependencies = [
 
 [[package]]
 name = "rules-engine"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "criterion",
@@ -4209,7 +4209,7 @@ dependencies = [
 
 [[package]]
 name = "session-manager"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "dirs",
  "kdl 6.5.0",
@@ -4258,7 +4258,7 @@ dependencies = [
 
 [[package]]
 name = "shell-integration"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.23.0",
  "dirs",
@@ -4947,7 +4947,7 @@ dependencies = [
 
 [[package]]
 name = "terminal-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.23.0",
  "chrono",
@@ -4965,7 +4965,7 @@ dependencies = [
 
 [[package]]
 name = "tervin-app"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "agent-runtime",
  "anyhow",
@@ -5007,7 +5007,7 @@ dependencies = [
 
 [[package]]
 name = "tervin-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "dirs",
