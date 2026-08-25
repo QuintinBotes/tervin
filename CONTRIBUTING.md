@@ -3,7 +3,7 @@
 Thanks for looking. This document is short on ceremony and specific about the two
 things that are genuinely unusual here: the honesty rule and the testing standard.
 
-> **In development.** Tervin v1.0.0 is released, and the local data formats it ships are
+> **In development.** Tervin v1.0.1 is released, and the local data formats it ships are
 > explicitly not stable, so there is still no compatibility to preserve. That makes this
 > the best time to change something badly designed: a pull request that replaces a
 > decision is more welcome now than it will ever be again.
@@ -198,20 +198,30 @@ came back into this table in the same edit that puts the digest in the manifest.
 
 | Artefact, as the file is named where it is downloaded | sha256 | Recorded | Pinned in |
 | --- | --- | --- | --- |
-| `v1.0.0.tar.gz` | `44479e411be9e2754c8fedf00d1ef8dbf8e13fa139e8358687a5c8d7435e43d0` | 2026-08-24 | `Formula/tervin.rb` |
-| `Tervin_1.0.0_universal.dmg` | `6bac3c99779d62a47ffdaeba16275fb6d3ad04995f34bb985e4cd773a696a759` | 2026-08-24 | `Casks/tervin.rb` |
-| `Tervin-1.0.0-macos-universal.tar.gz` | `abdbd50eb23203f562a35fd936a2114d841fe39ac0aa3f505441decf8cb4f6f6` | 2026-08-24 | `packaging/install.sh`, `packaging/npm/manifest.json` |
+| `v1.0.1.tar.gz` | `0bef36fba273737f6bbe5cf4984cc5189840a011bcc2aeab3210b2ef03a84083` | 2026-08-25 | `Formula/tervin.rb` |
+| `Tervin_1.0.1_universal.dmg` | `263c4d58404f685154829858c23a833762f1c96796c1f73c582dfc1aaa6915b9` | 2026-08-25 | `Casks/tervin.rb` |
+| `Tervin-1.0.1-macos-universal.tar.gz` | `12f097c92c7bfa5394b6f277e001655d2876bcdc49c20adf8e15080b631d9c2d` | 2026-08-25 | `packaging/install.sh`, `packaging/npm/manifest.json` |
+| `v1.0.0.tar.gz` | `44479e411be9e2754c8fedf00d1ef8dbf8e13fa139e8358687a5c8d7435e43d0` | 2026-08-24 | superseded |
+| `Tervin_1.0.0_universal.dmg` | `6bac3c99779d62a47ffdaeba16275fb6d3ad04995f34bb985e4cd773a696a759` | 2026-08-24 | superseded |
+| `Tervin-1.0.0-macos-universal.tar.gz` | `abdbd50eb23203f562a35fd936a2114d841fe39ac0aa3f505441decf8cb4f6f6` | 2026-08-24 | superseded |
 | `v0.1.0.tar.gz` | `837efbe8137138fb8f9f5807a13965cf676c94e7803cca3ad3867afbf923c650` | 2026-08-18 | superseded |
 | `Tervin_0.1.0_universal.dmg` | `11e296e265fd14ad24591f99d32685cc39686182c439ef55bb9b63dad64c5ca8` | 2026-08-18 | superseded |
 | `Tervin-0.1.0-macos-universal.tar.gz` | `21a287103f9b1e0e836f2fe709321adf17392f67028a1b1687117f9749ffc107` | 2026-08-18 | superseded |
 
-The 1.0.0 rows are what the workflow uploaded, read back from that release's own
-`SHA256SUMS.txt`. The npm tarball's was **recomputed over the downloaded file** —
-`curl` the asset, `shasum -a 256` it, compare — because that digest is the one a caller
-verifies against and reading it from the same page as the download would prove nothing.
-The DMG's was checked against what the release workflow independently wrote into
+The 1.0.1 rows were taken the same way the 1.0.0 rows above them were, and the
+distinction between the three is the point of recording them separately. The npm
+tarball's was **recomputed over the downloaded file** — `curl` the asset, `shasum -a 256`
+it, compare — because that digest is the one a caller verifies against and reading it
+from the same page as the download would prove nothing; the archive was also listed to
+confirm it holds a `Tervin.app/`. The DMG's was read from that release's own
+`SHA256SUMS.txt` and checked against what the release workflow independently wrote into
 `Casks/tervin.rb`. The source tarball's is GitHub's own archive of the tag, taken from
 `Formula/tervin.rb`, and has not been recomputed here.
+
+The 1.0.0 rows say `superseded` in the last column rather than being deleted. Nothing
+pins them any more, and that is exactly what the column now records: a digest that was
+correct when written and is no longer what any file in this tree is asking a caller to
+verify against.
 
 ## Reporting a bug
 

@@ -5,9 +5,33 @@ log says what changed, and this is for what it means to someone using it.
 
 ## Unreleased
 
-Four defects reported from a first day of real use, and three of them are the same
-mistake in different places: Tervin saying something about the machine it had not
-established, or reading more of the machine than it needed to.
+### A profile's `$HOME/.claude-personal` reached the agent as a literal `$HOME`
+
+- **Picking a profile started a Thread that asked you to log in.** Under an account that
+  was already signed in, and to a configuration directory that had never been opened.
+- **The profile was respected the whole way down; what it carried was not.** Tervin can
+  import the aliases you already have, and the shape it finds is
+  `alias claude-personal='CLAUDE_CONFIG_DIR="$HOME/.claude-personal" claude'`. A shell
+  expands that before it calls `execve`. Tervin deliberately does not go through a shell —
+  going through one would mean quoting your input into a command line and letting your rc
+  files decide what ran — so the agent was handed the eleven characters `$HOME` as a
+  directory name. That makes the path *relative*, and Claude Code resolved it against the
+  Thread's worktree, found nothing there, and asked who was running.
+- **`~` had been expanded since the beginning and `$HOME` never had.** A profile typed by
+  hand in Settings worked; one imported from an alias that spelled it the other way did
+  not, and the picker's `config:` line showed the unexpanded value, so the one place that
+  could have said so said `$HOME/.claude-personal` too.
+- **`HOME` and nothing else is expanded.** Expanding `$VAR` generally would read Tervin's
+  own environment, which is the thing a profile's launch scrubs: `CLAUDE_CONFIG_DIR` set
+  in the shell Tervin was started from would decide which account runs, under a profile
+  naming a different one. What is in `agents.toml` still says what you typed.
+
+## 1.0.1
+
+Everything below shipped on 2026-08-25. Four defects reported from a first day of real
+use, and three of them are the same mistake in different places: Tervin saying something
+about the machine it had not established, or reading more of the machine than it needed
+to.
 
 ### `claude` was reported missing on a machine that had it
 

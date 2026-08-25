@@ -324,7 +324,7 @@ agent does not have — show plan, command, files, diff, test result, evidence.
 
 ## Status
 
-v1.0.0 is released — the `curl` installer and Homebrew work, `npx tervin` is not
+v1.0.1 is released — the `curl` installer and Homebrew work, `npx tervin` is not
 published. The number is not a stability promise: local data formats are still not stable
 and the SQLite schema gains columns as features land. macOS is the only exercised platform
 — Linux and Windows are not claimed. There is no compatibility to preserve yet, which

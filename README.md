@@ -18,25 +18,26 @@ you about what they are doing.
 > ## ⚠️ In development
 >
 > **The installable routes are one release behind this tree again.** This tree builds
-> 1.0.1; every route that installs rather than builds hands you v1.0.0, because that is
+> 1.0.2; every route that installs rather than builds hands you v1.0.1, because that is
 > the release whose artefacts the `curl` installer and the cask download and whose source
-> the formula compiles. The fixes at the top of `CHANGELOG.md` are in none of them yet.
+> the formula compiles. The fix at the top of `CHANGELOG.md` is in none of them yet.
 > To run what this file describes, use "Building it yourself" below. This paragraph is
 > deleted by the release that carries them.
 >
-> **v1.0.0 is released, and the installable routes now carry what this file describes.**
-> The tag exists, the release carries a signed-checksum manifest, and the Homebrew cask and
-> formula were rewritten by the release workflow from that build's own checksums. The gap
-> this notice tracked for three weeks — where every route handed you v0.1.0 while the
-> documentation described a tree nobody could download — is closed. `CHANGELOG.md`'s 1.0.0
-> section is what closed it.
+> **v1.0.1 is released, and it is what every installable route hands you.** The tag
+> exists, the release carries a signed-checksum manifest, and the Homebrew cask and formula
+> were rewritten by the release workflow from that build's own checksums. It carries the
+> four defects a first day of real use returned, which `CHANGELOG.md`'s 1.0.1 section
+> lists. The three-week gap this notice tracked before v1.0.0 — where every route handed
+> you v0.1.0 while the documentation described a tree nobody could download — is closed and
+> stayed closed; the paragraph above is the ordinary one-release lag, not that.
 >
 > **The `curl` route was run end to end** against the v0.1.0 release: it fetched the
 > tarball, matched the checksum the release publishes, and extracted the bundle. **The
 > formula was run as a route on 2026-08-19** — `brew tap` from GitHub, `brew trust`,
 > `brew install --formula` — and compiled the tag in 7 minutes. Both of those observations
 > are against v0.1.0's artefacts and the mechanism has not changed, but neither has been
-> re-run against v1.0.0, and the cask has never been run as a route at all. The tap was
+> re-run against v1.0.0 or v1.0.1, and the cask has never been run as a route at all. The tap was
 > added from GitHub on 2026-08-24 and Homebrew 6 refused both until `brew trust`, which is
 > the behaviour documented below and the only part of that route observed on this release.
 >
@@ -51,7 +52,7 @@ you about what they are doing.
 >
 > **Local data formats are not stable.** Blocks, Threads, prompt history and saved
 > sessions live in a SQLite database that gains columns as features land. Migrations are
-> written and tested, but the schema is a moving target and the 1.0.0 on the tag is not a
+> written and tested, but the schema is a moving target and the 1.0.1 on the tag is not a
 > promise about it: do not treat that database as an archive of anything you cannot lose.
 >
 > **macOS only, in practice.** The code is written for Unix generally and the PTY layer has
@@ -816,12 +817,12 @@ Ordered best to worst:
 
 | Route | Delivers | Gatekeeper prompt? | `tervin` on `PATH`? | Notes |
 | --- | --- | --- | --- | --- |
-| `curl … install.sh \| sh` | **v1.0.0** | **No** | No — the installer prints the in-bundle path it used | Verifies the published checksum and refuses to install without it. Needs nothing but `curl`. Run end to end against v0.1.0's artefacts on 2026-08-18; not re-run against this release. |
+| `curl … install.sh \| sh` | **v1.0.1** | **No** | No — the installer prints the in-bundle path it used | Verifies the published checksum and refuses to install without it. Needs nothing but `curl`. Run end to end against v0.1.0's artefacts on 2026-08-18; not re-run against this release. |
 | `npx tervin` | Nothing — the package is not on the registry | — | No — the bundle is cached, and `npx tervin --where` prints where | **Not published yet**, so this command does not work today. Needs Node 20+. The checksum travels inside the package rather than being fetched, and a version that carried none would refuse to install rather than download unverified. |
-| `brew install --formula tervin` | **v1.0.0**, compiled from that tag's source | **No** | **Yes** — the formula writes a `bin/tervin` shim | Compiles locally; run as a route 2026-08-19 against v0.1.0, which built in 7 minutes once Homebrew had installed Rust, Node and pnpm. Homebrew 6 refuses the tap until `brew trust quintinbotes/tervin`, observed again on 2026-08-24. The `npm ci` failure that broke this route for the whole of v0.1.0 is fixed in the formula this tag carries; the repaired route has not itself been run. |
+| `brew install --formula tervin` | **v1.0.1**, compiled from that tag's source | **No** | **Yes** — the formula writes a `bin/tervin` shim | Compiles locally; run as a route 2026-08-19 against v0.1.0, which built in 7 minutes once Homebrew had installed Rust, Node and pnpm. Homebrew 6 refuses the tap until `brew trust quintinbotes/tervin`, observed again on 2026-08-24. The `npm ci` failure that broke this route for the whole of v0.1.0 is fixed in the formula this tag carries; the repaired route has not itself been run. |
 | Build from source | Your checkout | **No** | No — `target/release/tervin`, beside the bundle | Same reason. |
-| `brew install --cask tervin` | **v1.0.0** | Yes, once | No — a cask ships the `.app` and this one declares no `binary` | Homebrew quarantines cask downloads. **Use `--no-quarantine`**: the dialog's highlighted button is *Move to Bin*, and on macOS 26.6.2 the plain install was watched putting the bundle in the Trash while `brew list --cask` still called it installed. |
-| `.dmg` from a browser | **v1.0.0** | Yes, once | No — you drag the bundle across and nothing else happens | The worst route, and only there because people expect it. A browser sets quarantine, so macOS shows the unidentified-developer wall. Use one of the rows above instead. |
+| `brew install --cask tervin` | **v1.0.1** | Yes, once | No — a cask ships the `.app` and this one declares no `binary` | Homebrew quarantines cask downloads. **Use `--no-quarantine`**: the dialog's highlighted button is *Move to Bin*, and on macOS 26.6.2 the plain install was watched putting the bundle in the Trash while `brew list --cask` still called it installed. |
+| `.dmg` from a browser | **v1.0.1** | Yes, once | No — you drag the bundle across and nothing else happens | The worst route, and only there because people expect it. A browser sets quarantine, so macOS shows the unidentified-developer wall. Use one of the rows above instead. |
 
 **Tervin will not be signed with an Apple Developer ID.** $99 a year to remove a one-time
 dialog from the two least-recommended rows is not a good trade for an open-source project, and
