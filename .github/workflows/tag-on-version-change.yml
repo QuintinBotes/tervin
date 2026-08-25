@@ -1,7 +1,9 @@
 name: Tag on version change
 
-# Cuts the tag that `release.yml` reacts to, and only when the version has actually
-# moved. It is deliberately not "tag every green build on main".
+# Cuts the tag `release.yml` builds from and then starts it, and only when the version has
+# actually moved. It is deliberately not "tag every green build on main". The second half is
+# not a convenience: a tag pushed by this job cannot start a workflow on its own, and the
+# last step is where that is explained.
 #
 # One tag produces a GitHub release, an npm publish and a Homebrew tap update. An npm
 # publish is effectively permanent — a version number, once taken, is never reusable even
@@ -22,6 +24,9 @@ on:
 
 permissions:
   contents: write
+  # To start `release.yml` once the tag exists. See the dispatch step for why pushing
+  # the tag is not enough on its own.
+  actions: write
 
 jobs:
   tag:
@@ -96,7 +101,37 @@ jobs:
             -m "${TAG}
 
           Tagged automatically because the workspace version changed and CI was green on
-          ${HEAD_SHA}. Cutting this tag is what starts release.yml."
+          ${HEAD_SHA}. The step after this one starts release.yml against it."
 
           git push origin "refs/tags/${TAG}"
-          echo "Pushed ${TAG} at ${HEAD_SHA}. release.yml takes it from here."
+          echo "Pushed ${TAG} at ${HEAD_SHA}."
+          echo "TAG=${TAG}" >> "$GITHUB_ENV"
+
+      # Because pushing the tag does not start anything.
+      #
+      # A `push` event created with the default `GITHUB_TOKEN` does not trigger another
+      # workflow — GitHub refuses it to stop a workflow from setting itself off forever —
+      # so the `on: push: tags` in `release.yml` never sees a tag this job cut. That is not
+      # a hypothesis: v0.1.0 and v1.0.0 were tagged by hand and ran as `push`, and v1.0.1's
+      # tag came from this job and produced nothing until somebody dispatched the release
+      # against it by hand. v1.0.2 sat tagged and unreleased for the same reason, and the
+      # run somebody started against `main` to unstick it built for fifty minutes and then
+      # skipped every publishing step, because all of them are gated on `ref_type == 'tag'`
+      # and `main` is a branch. A tag with no release behind it is the worst of the three
+      # outcomes: everything reports success and nothing shipped.
+      #
+      # `workflow_dispatch` is one of the two events that rule deliberately exempts, so the
+      # same token that could not start a run by pushing can start one by asking. Dispatched
+      # against the tag rather than the branch, which is what makes `ref_type` `tag` and the
+      # publishing steps run at all.
+      - name: Start the release against the tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAG:-}" ]; then
+            echo "No tag was cut, so there is nothing to release."
+            exit 0
+          fi
+          gh workflow run release.yml --ref "$TAG"
+          echo "Dispatched release.yml against ${TAG}."
