@@ -106,7 +106,7 @@ const ACTION_ORDER: api.TriggerAction["action"][] = [
  */
 const NOT_OFFERED: Record<"highlight", string> = {
   highlight:
-    "Marking the matched line inside the pane is performed nowhere in this build. The mark a match leaves is the hairline over the note on the Block, which is the action above.",
+    t("triggers.notOffered.highlight"),
 };
 
 export function Triggers() {
@@ -989,11 +989,11 @@ function missingBlockNote(trigger: api.Trigger): string | null {
 
 /** What stands for this project's `.tervin/`, said beside the control that changes it. */
 function describeConsent(consent: api.WorkspaceConsent): string {
-  if (consent.state === "given") return "This project's .tervin/ is approved.";
+  if (consent.state === "given") return t("triggers.consent.given");
   if (consent.state === "stale") {
-    return "This project's .tervin/ was approved and has changed since, so the answer no longer covers it.";
+    return t("triggers.consent.stale");
   }
-  return "This project's .tervin/ has not been approved.";
+  return t("triggers.consent.none");
 }
 
 /**

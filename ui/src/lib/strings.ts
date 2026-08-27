@@ -1246,6 +1246,88 @@ export const STRINGS = {
   "review.attribution.fileLevel.overlap":
     "Attribution is file-level: the events name the file that changed, not the lines, so this is the same file and not necessarily the same region.",
 
+  /* ------------------------------------------- settings: notices and alternatives
+   *
+   * What is left of these four files once the rows are keyed: the two notices a switch
+   * pushes when turning it off deletes something, the sentence a waiting field says, and
+   * the arms of the ternaries and the rows of the tables a choice between fixed options
+   * is drawn from.
+   *
+   * An arm travels with its partner. Half a ternary in here and half at the call site is
+   * worse than either, because the two are one sentence written twice and a translator
+   * would meet one of them.
+   *
+   * Empty states are not here, and `components/ConnectionsPanel.tsx`'s arrangements row
+   * is the one string in these four files that stays a literal because of it:
+   * `empty.dom.test.tsx` finds every empty state in the product by reading the prose out
+   * of the source, so a sentence behind a call would be one site of sixty going
+   * uncounted. That argument is this file's header's, and this is where it bites.
+   */
+
+  "connections.forwards.idle":
+    "Start opens one ssh connection carrying every forward declared above.",
+  "connections.shortcut.palette": "Connections in the command palette",
+
+  "palette.id.fixed": "Fixed: it is the file name and what the workspace stores.",
+  "palette.id.new": "The file name an export writes, and what the workspace stores.",
+  "palette.image.noCanvas": "The canvas could not be created, so nothing was generated.",
+  "palette.image.undecodable": "The file could not be decoded as an image.",
+
+  "settings.acp.unconfirmed": "Tervin could not confirm the command runs.",
+  "settings.binding.noChord":
+    "Record a chord or a sequence first — the binding has nothing to fire on.",
+  "settings.binding.pressChord": "Press the chord. Escape cancels.",
+  "settings.binding.pressFirst": "Press the first chord of the sequence. Escape cancels.",
+  "settings.composer.emacs": "Emacs / readline",
+  "settings.composer.emacs.note":
+    "Unrecognised keys still reach the platform, so dead keys and IME input keep working.",
+  "settings.composer.emacs.why":
+    "C-a, C-e, C-k, C-u, C-w, C-y, M-b, M-f — what your shell already does.",
+  "settings.composer.native": "Native",
+  "settings.composer.native.note": "No bindings are claimed. Pick a mode if your hands expect one.",
+  "settings.composer.native.why": "Exactly what every other text field on this system does.",
+  "settings.composer.vim": "Vim",
+  "settings.composer.vim.note":
+    "Escape leaves insert mode. The composer shows NORMAL or INSERT, because an invisible modal state is worse than no modal editing.",
+  "settings.composer.vim.why":
+    "Normal and insert modes, with the motions and operators that carry the weight.",
+  "settings.field.binaryResolves": "Its binary resolves on this machine",
+  "settings.field.noBinary": "No binary for it resolved",
+  "settings.label.announcing": "Announcing terminal output",
+  "settings.label.notAnnouncing": "Terminal output is not announced",
+  "settings.notice.fallbackCleared":
+    "The fallback record has been cleared. Panes opened from now on try WebGL again; the ones already open keep the renderer they attached.",
+  "settings.notice.pasteHistoryEmptied":
+    "Paste history has been emptied. Nothing further will be kept.",
+  "settings.notice.rendererAutomatic":
+    "Renderer choice returned to automatic, and any record of an earlier step down has been cleared.",
+  "settings.notice.sessionDeleted":
+    "Saved layout and terminal output have been deleted. New sessions will not be saved.",
+  "settings.profile.loginShell": "your login shell",
+  "settings.profile.needsName": "A terminal profile needs a name. It is what the picker shows.",
+  "settings.profile.unreadable":
+    "Tervin could not read your terminal profiles. The reason is in the notice rail; nothing here has been changed.",
+  "settings.renderer.auto": "Automatic",
+  "settings.renderer.auto.why": "WebGL, stepping down on its own if a run does not survive it.",
+  "settings.renderer.canvas": "Canvas",
+  "settings.renderer.canvas.why": "A 2D canvas. Slower than WebGL, faster than the DOM.",
+  "settings.renderer.dom.why":
+    "xterm's built-in renderer. The slowest and the one with no GPU in the path.",
+  "settings.renderer.none": "No pane has attached a renderer yet, so there is nothing to report.",
+  "settings.renderer.webgl.why": "The fastest, and the one that can take the window down with it.",
+  "settings.title.checkNow": "Ask GitHub for the latest release.",
+  "settings.title.checkNowOff": "Off until the switch above is on — nothing is asked of GitHub.",
+  "settings.title.newPane": "Split the focused pane instead of opening a tab",
+  "settings.title.newTab": "A new tab, with a shell in it",
+  "settings.title.useAsDefault": "Use as the default",
+
+  "triggers.consent.given": "This project's .tervin/ is approved.",
+  "triggers.consent.none": "This project's .tervin/ has not been approved.",
+  "triggers.consent.stale":
+    "This project's .tervin/ was approved and has changed since, so the answer no longer covers it.",
+  "triggers.notOffered.highlight":
+    "Marking the matched line inside the pane is performed nowhere in this build. The mark a match leaves is the hairline over the note on the Block, which is the action above.",
+
   /* --------------------------------------------------- settings: the row itself
    *
    * A row's name, the tooltip on its control, the name a screen reader reads out of a
@@ -2027,6 +2109,27 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // The one label that carries a verdict. "· not offered" is the refusal, in the row's
   // name, and `settings.translucency.dom.test.tsx` reads it there.
   "settings.label.translucency",
+  // Notices and states that carry a bound rather than a description: what turning a
+  // switch off has already deleted, what clearing the fallback record does and does not
+  // change, the renderer that can take the window down, a read that failed and changed
+  // nothing, and the two answers `Located` keeps apart — a binary that resolved, which is
+  // not proof it works, and a command Tervin could not confirm runs, which is not an
+  // absence it established.
+  "settings.notice.sessionDeleted",
+  "settings.notice.pasteHistoryEmptied",
+  "settings.notice.fallbackCleared",
+  "settings.renderer.webgl.why",
+  "settings.renderer.none",
+  "settings.profile.unreadable",
+  "settings.field.binaryResolves",
+  "settings.field.noBinary",
+  "settings.acp.unconfirmed",
+  "settings.title.checkNowOff",
+  "connections.forwards.idle",
+  // Triggers: an action stated rather than offered, and the answer that has stopped
+  // covering what it was given for.
+  "triggers.notOffered.highlight",
+  "triggers.consent.stale",
   // The Plan surface: what a save overwrites, what a handoff has not yet sent, and what
   // taking the steps out produces. Each is the clause that keeps a control from reading
   // as more, or less, final than it is.

@@ -350,7 +350,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         <div>
           <dt>While working</dt>
           <dd>
-            <Shortcut action="connections.open" otherwise="Connections in the command palette" />{" "}
+            <Shortcut action="connections.open" otherwise={t("connections.shortcut.palette")} />{" "}
             opens the same lists to pick from. There is one of each list, so anything
             changed here is there without a restart.
           </dd>
@@ -1401,7 +1401,7 @@ function HostForwards({
         <span className="meta grow" style={{ textAlign: "left", textWrap: "pretty" }}>
           {state?.state === "running"
             ? `ssh is running (pid ${state.pid}). Stop kills that process; the forwards go with it.`
-            : "Start opens one ssh connection carrying every forward declared above."}
+            : t("connections.forwards.idle")}
         </span>
         {state?.state === "running" ? (
           <button

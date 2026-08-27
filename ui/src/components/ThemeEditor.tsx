@@ -319,8 +319,8 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           />
           <span className="meta">
             {editing
-              ? "Fixed: it is the file name and what the workspace stores."
-              : "The file name an export writes, and what the workspace stores."}
+              ? t("palette.id.fixed")
+              : t("palette.id.new")}
           </span>
         </label>
         <label className="col" style={{ gap: "var(--sp-1)" }}>
@@ -458,7 +458,7 @@ async function decodeOnCanvas(url: string): Promise<{
   const image = new Image();
   await new Promise<void>((resolve, reject) => {
     image.onload = () => resolve();
-    image.onerror = () => reject(new Error("The file could not be decoded as an image."));
+    image.onerror = () => reject(new Error(t("palette.image.undecodable")));
     image.src = url;
   });
   const scale = Math.min(1, GENERATOR_EDGE / Math.max(image.width, image.height));
@@ -468,7 +468,7 @@ async function decodeOnCanvas(url: string): Promise<{
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("The canvas could not be created, so nothing was generated.");
+  if (!context) throw new Error(t("palette.image.noCanvas"));
   context.drawImage(image, 0, 0, width, height);
   return { width, height, data: context.getImageData(0, 0, width, height).data };
 }

@@ -1207,7 +1207,7 @@ function AppearanceSection() {
             // saved, and that is not something to find out afterwards.
             if (!restoreSession) {
               s.pushNotice(
-                "Saved layout and terminal output have been deleted. New sessions will not be saved.",
+                t("settings.notice.sessionDeleted"),
               );
             }
           }}
@@ -1236,7 +1236,7 @@ function AppearanceSection() {
             // out afterwards is not the same as being told.
             if (!pasteHistory) {
               s.pushNotice(
-                "Paste history has been emptied. Nothing further will be kept.",
+                t("settings.notice.pasteHistoryEmptied"),
               );
             }
           }}
@@ -1258,7 +1258,7 @@ function AppearanceSection() {
           onChange={(screenReaderMode) => s.setAppearance({ screenReaderMode })}
           testId="screen-reader-mode"
           label={
-            a.screenReaderMode ? "Announcing terminal output" : "Terminal output is not announced"
+            a.screenReaderMode ? t("settings.label.announcing") : t("settings.label.notAnnouncing")
           }
           // Off by default because the mirror is extra work on every line of output and a
           // build running `cargo` produces thousands — the argument for the default, not
@@ -1307,8 +1307,8 @@ function AppearanceSection() {
               onClick={() => s.setAppearance({ newButtonAction: action })}
               title={
                 action === "tab"
-                  ? "A new tab, with a shell in it"
-                  : "Split the focused pane instead of opening a tab"
+                  ? t("settings.title.newTab")
+                  : t("settings.title.newPane")
               }
             >
               {label}
@@ -1359,9 +1359,9 @@ function AppearanceSection() {
         <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
           {(
             [
-              ["native", "Native", "Exactly what every other text field on this system does."],
-              ["emacs", "Emacs / readline", "C-a, C-e, C-k, C-u, C-w, C-y, M-b, M-f — what your shell already does."],
-              ["vim", "Vim", "Normal and insert modes, with the motions and operators that carry the weight."],
+              ["native", t("settings.composer.native"), t("settings.composer.native.why")],
+              ["emacs", t("settings.composer.emacs"), t("settings.composer.emacs.why")],
+              ["vim", t("settings.composer.vim"), t("settings.composer.vim.why")],
             ] as const
           ).map(([mode, label, hint]) => (
             <Choice
@@ -1378,10 +1378,10 @@ function AppearanceSection() {
           {/* Default is native on purpose: guessing wrong makes a text box eat
               keystrokes, which is worse than not guessing. */}
           {a.composerMode === "vim"
-            ? "Escape leaves insert mode. The composer shows NORMAL or INSERT, because an invisible modal state is worse than no modal editing."
+            ? t("settings.composer.vim.note")
             : a.composerMode === "emacs"
-              ? "Unrecognised keys still reach the platform, so dead keys and IME input keep working."
-              : "No bindings are claimed. Pick a mode if your hands expect one."}
+              ? t("settings.composer.emacs.note")
+              : t("settings.composer.native.note")}
         </div>
       </Field>
     </div>
@@ -1432,7 +1432,7 @@ function RendererField() {
     >
       <div className="meta" data-testid="renderer-in-use" style={{ textWrap: "pretty" }}>
         {inUse.length === 0
-          ? "No pane has attached a renderer yet, so there is nothing to report."
+          ? t("settings.renderer.none")
           : inUse.length === 1
             ? `Drawing with ${RENDERER_NAMES[inUse[0]!]}.`
             : // Not a defensive branch: a pane whose WebGL context is lost drops to the
@@ -1475,7 +1475,7 @@ function RendererField() {
                 s.pushNotice(
                   pinned
                     ? `The fallback record has been cleared, but the renderer is still pinned to ${RENDERER_NAMES[pinned]}. Choose Automatic below to let Tervin try WebGL again.`
-                    : "The fallback record has been cleared. Panes opened from now on try WebGL again; the ones already open keep the renderer they attached.",
+                    : t("settings.notice.fallbackCleared"),
                 );
               }}
             >
@@ -1491,10 +1491,10 @@ function RendererField() {
         </span>
         {(
           [
-            [null, "Automatic", "WebGL, stepping down on its own if a run does not survive it."],
-            ["webgl", "WebGL", "The fastest, and the one that can take the window down with it."],
-            ["canvas", "Canvas", "A 2D canvas. Slower than WebGL, faster than the DOM."],
-            ["dom", "DOM", "xterm's built-in renderer. The slowest and the one with no GPU in the path."],
+            [null, t("settings.renderer.auto"), t("settings.renderer.auto.why")],
+            ["webgl", "WebGL", t("settings.renderer.webgl.why")],
+            ["canvas", t("settings.renderer.canvas"), t("settings.renderer.canvas.why")],
+            ["dom", "DOM", t("settings.renderer.dom.why")],
           ] as const
         ).map(([mode, label, hint]) => (
           <Choice
@@ -1511,7 +1511,7 @@ function RendererField() {
               s.pushNotice(
                 mode
                   ? `Renderer pinned to ${RENDERER_NAMES[mode]}. Panes opened from now on use it; the ones already open keep the renderer they attached.`
-                  : "Renderer choice returned to automatic, and any record of an earlier step down has been cleared.",
+                  : t("settings.notice.rendererAutomatic"),
               );
             }}
           >
@@ -1951,7 +1951,7 @@ function CustomBindingsField() {
     if (keys === null) {
       setNote({
         tone: "refused",
-        text: "Record a chord or a sequence first — the binding has nothing to fire on.",
+        text: t("settings.binding.noChord"),
       });
       return;
     }
@@ -2172,8 +2172,8 @@ function CustomBindingsField() {
             <div className="meta" data-testid="keybinding-custom-recording">
               {firstChord === null
                 ? twoChord
-                  ? "Press the first chord of the sequence. Escape cancels."
-                  : "Press the chord. Escape cancels."
+                  ? t("settings.binding.pressFirst")
+                  : t("settings.binding.pressChord")
                 : `${formatChord(firstChord)} pending — press the second chord. It may be a ` +
                   `bare key, which is read only while the first is held. Escape cancels.`}
             </div>
@@ -3164,7 +3164,7 @@ function idFromName(name: string): string {
  */
 function profileFromDraft(draft: ProfileDraft): { profile: api.TerminalProfile } | { problem: string } {
   const name = draft.name.trim();
-  if (!name) return { problem: "A terminal profile needs a name. It is what the picker shows." };
+  if (!name) return { problem: t("settings.profile.needsName") };
 
   const env: Record<string, string> = {};
   for (const line of draft.env.split("\n")) {
@@ -3202,7 +3202,7 @@ function profileFromDraft(draft: ProfileDraft): { profile: api.TerminalProfile }
 function describeProfile(profile: api.TerminalProfile): string {
   const command = profile.program
     ? [profile.program, ...(profile.args ?? [])].join(" ")
-    : "your login shell";
+    : t("settings.profile.loginShell");
   const parts = [command];
   if (profile.cwd) parts.push(`in ${profile.cwd}`);
   const vars = Object.keys(profile.env ?? {});
@@ -3301,7 +3301,7 @@ function TerminalProfilesSection() {
         {config === null && (
           <div className="meta" style={{ padding: "var(--sp-2)" }}>
             {unreadable
-              ? "Tervin could not read your terminal profiles. The reason is in the notice rail; nothing here has been changed."
+              ? t("settings.profile.unreadable")
               : "Reading terminals.toml…"}
           </div>
         )}
@@ -3609,7 +3609,7 @@ function AgentsSection() {
                   title={
                     shadowed
                       ? shadowedProfileNote(p.id, agents?.profiles_path)
-                      : "Use as the default"
+                      : t("settings.title.useAsDefault")
                   }
                 />
                 {/* Truncated with the whole name in a `title`, because a profile is
@@ -3739,8 +3739,8 @@ function AgentsSection() {
                     role="img"
                     aria-label={
                       d.available
-                        ? "Its binary resolves on this machine"
-                        : "No binary for it resolved"
+                        ? t("settings.field.binaryResolves")
+                        : t("settings.field.noBinary")
                     }
                     title={
                       d.available
@@ -4566,7 +4566,7 @@ function AddAcpAgent() {
             // not say — and only one of those is the user's to fix. Repeating a flat
             // "not found on PATH" here would state an absence Tervin has not
             // established, which is the case `Located::Unproven` exists to keep open.
-            `Added. ${discovery.notes[0] ?? "Tervin could not confirm the command runs."}`,
+            `Added. ${discovery.notes[0] ?? t("settings.acp.unconfirmed")}`,
       );
       setName("");
       setCommand("");
@@ -5338,8 +5338,8 @@ function UpdatesField() {
           disabled={!consented || checking}
           title={
             consented
-              ? "Ask GitHub for the latest release."
-              : "Off until the switch above is on — nothing is asked of GitHub."
+              ? t("settings.title.checkNow")
+              : t("settings.title.checkNowOff")
           }
           onClick={() => void checkNow()}
         >
