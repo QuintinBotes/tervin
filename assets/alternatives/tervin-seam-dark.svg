@@ -4,6 +4,6 @@
   <rect width="128" height="128" rx="28" fill="#0D0D10"/>
 <path d="M39 22h20v84H39l11-42z" fill="#F4F4F6"/>
   <path d="M89 22H69v84h20L78 64z" fill="#C6C6CE"/>
-  <rect x="61" y="22" width="6" height="84" fill="#6E7BFF" opacity=".55"/>
-  <rect x="61" y="50" width="6" height="28" fill="#6E7BFF"/>
+  <rect x="61" y="22" width="6" height="84" fill="#625CFF" opacity=".55"/>
+  <rect x="61" y="50" width="6" height="28" fill="#625CFF"/>
 </svg>

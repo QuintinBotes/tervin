@@ -3,7 +3,7 @@
   <desc id="d">A split whose right half is split again, one focused</desc>
   <rect width="128" height="128" rx="28" fill="#FFFFFF"/>
 <rect x="22" y="26" width="84" height="76" rx="8" fill="none" stroke="#3B3B48" stroke-width="5"/>
-  <rect x="26" y="30" width="32" height="68" rx="5" fill="#4C58D0"/>
+  <rect x="26" y="30" width="32" height="68" rx="5" fill="#4442D0"/>
   <rect x="66" y="26" width="5" height="76" fill="#3B3B48"/>
   <rect x="71" y="61" width="35" height="5" fill="#3B3B48"/>
 </svg>

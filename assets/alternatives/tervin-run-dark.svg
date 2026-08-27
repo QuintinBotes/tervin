@@ -2,7 +2,7 @@
   <title id="t">Tervin Run mark, dark</title>
   <desc id="d">A seam bar beside a command and its output</desc>
   <rect width="128" height="128" rx="28" fill="#0D0D10"/>
-<rect x="30" y="30" width="8" height="68" rx="4" fill="#6E7BFF"/>
+<rect x="30" y="30" width="8" height="68" rx="4" fill="#625CFF"/>
   <rect x="50" y="34" width="48" height="9" rx="2" fill="#F4F4F6"/>
   <rect x="50" y="55" width="32" height="9" rx="2" fill="#C6C6CE"/>
   <rect x="50" y="76" width="40" height="9" rx="2" fill="#C6C6CE" opacity=".6"/>
