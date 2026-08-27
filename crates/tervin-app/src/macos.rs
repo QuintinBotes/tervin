@@ -2326,27 +2326,20 @@ pub mod touch_id {
         )
     }
 
-    /// Whether this machine could ask for a fingerprint, asked without asking for one.
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    pub enum Availability {
-        /// The sensor would prompt if it were asked to.
-        Ready,
-        /// It would not, and what macOS said about why.
-        Unavailable(String),
-    }
-
-    /// What came back from the sensor.
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    pub enum Verdict {
-        /// The person in front of the machine confirmed it.
-        Confirmed,
-        /// They did not: cancelled, or the finger did not match. Nothing is wrong with
-        /// the machine and nothing needs fixing — the decision simply was not confirmed.
-        Refused(String),
-        /// Nothing was asked, because nothing could ask. Carries what macOS said, which
-        /// is the half somebody can act on.
-        Unavailable(String),
-    }
+    /// Whether this machine could ask for a fingerprint, and what came back when it did.
+    ///
+    /// Defined in `tervin_core::platform::biometrics` and re-exported here rather than
+    /// declared twice. They were declared here first, when Touch ID was the only prompt
+    /// anybody had thought about; the three arms of [`Verdict`] turn out to be the shape
+    /// of the question rather than of the framework — Windows Hello refuses, is cancelled
+    /// and is unavailable in exactly the same three ways — so they moved to the crate
+    /// that holds the vocabulary, where the [`tervin_core::platform::Biometrics`] trait
+    /// can name them.
+    ///
+    /// The names are unchanged on purpose. `touch_id::Verdict` is what every caller and
+    /// every test in this workspace writes, and a rename would have been churn in
+    /// exchange for nothing a reader gains.
+    pub use tervin_core::platform::biometrics::{Availability, Verdict};
 
     /// The thing that asks.
     ///
@@ -2366,6 +2359,15 @@ pub mod touch_id {
     /// is a fact about the machine, and a trait method would let an installed sensor
     /// answer it — a row claiming this Mac has Touch ID on the strength of a test double
     /// is the fake feature parity the whole section exists to avoid.
+    ///
+    /// **This is not [`tervin_core::platform::Biometrics`], and the difference is that
+    /// sentence.** That trait is the platform seam: one implementation per platform,
+    /// both questions, nothing able to replace it — LocalAuthentication here, Windows
+    /// Hello through `UserConsentVerifier` there, and an honest absence on Linux. This
+    /// one is the injection point, and it has the single method a double may answer
+    /// without claiming anything about the machine it is running on. `platform::Device`
+    /// implements both, and its `Sensor` impl is a forward to its `Biometrics` one, so
+    /// there is still exactly one piece of code that asks a real sensor anything.
     pub trait Sensor: Send + Sync + 'static {
         /// Ask, and block until there is an answer or [`ANSWER_TIMEOUT`] passes.
         fn confirm(&self, reason: &str) -> Verdict;
@@ -2492,7 +2494,25 @@ pub mod touch_id {
         #[derive(Debug)]
         pub struct Device;
 
+        /// The injectable trait, forwarded to the platform one.
+        ///
+        /// The body lives under `Biometrics` because that is the seam a Windows or Linux
+        /// implementation fills; this impl exists so `install`'s slot can hold the real
+        /// device as well as a double, and it deliberately adds nothing.
         impl Sensor for Device {
+            fn confirm(&self, reason: &str) -> Verdict {
+                <Self as tervin_core::platform::Biometrics>::confirm(self, reason)
+            }
+        }
+
+        impl tervin_core::platform::Biometrics for Device {
+            fn availability(&self) -> Availability {
+                // The free function, not a second call into the framework: `security_rows`
+                // asks it directly and this asks the same one, so a Settings row and a
+                // gate cannot come to different conclusions about the same Mac.
+                availability()
+            }
+
             fn confirm(&self, reason: &str) -> Verdict {
                 let context = LAContext::new();
                 // Asked before the prompt rather than inferred from its failure, because
@@ -2624,6 +2644,23 @@ pub mod touch_id {
         }
 
         impl Sensor for Device {
+            fn confirm(&self, reason: &str) -> Verdict {
+                <Self as tervin_core::platform::Biometrics>::confirm(self, reason)
+            }
+        }
+
+        /// The seam, answered honestly by a platform that has nothing behind it.
+        ///
+        /// It is written rather than left out, and that is the point of the trait: an
+        /// implementation that refuses with a reason is a thing a caller can hold, and a
+        /// `#[cfg]` hole is not. When Windows Hello lands it replaces this arm on Windows
+        /// and leaves the Linux one exactly as it reads now — there is no equivalent
+        /// Tervin uses there, and saying so is the whole of what can be said.
+        impl tervin_core::platform::Biometrics for Device {
+            fn availability(&self) -> Availability {
+                availability()
+            }
+
             fn confirm(&self, _reason: &str) -> Verdict {
                 Verdict::Unavailable(WHY.to_string())
             }

@@ -1337,7 +1337,7 @@ never acquires an opinion about what a pane is.
 
 ## Compiling is not running, and one enum says which
 
-`tervin-core/src/platform.rs` answers two questions that used to be answered separately:
+`tervin-core/src/platform/` answers two questions that used to be answered separately:
 *which machine is this*, and *what is it honest to claim here*.
 
 There were two `Platform` enums before it. The one in `macos.rs` had two arms — macOS, and
@@ -1361,6 +1361,48 @@ turns the Linux and Windows work into something that can be done honestly: a row
 somebody runs it, and the table says what is missing and what stands in for it in the
 meantime — ConPTY for the pseudo-terminal, a named pipe with a security descriptor for the
 socket, Windows Hello for Touch ID, WSL for tmux and zellij.
+
+### Three traits, and what a trait is not
+
+The table is what a reader is told. `platform/pty.rs`, `platform/control_socket.rs` and
+`platform/biometrics.rs` are the same three answers written as the shape a port has to
+fill, and `PlatformCapabilities` is the pair held together: three levels, taken from the
+same three functions the rows are built from, so the trait a contributor implements and
+the row a user reads cannot drift apart.
+
+**Three rather than seven, and the cut is not arbitrary.** A window close, a
+notification, a multiplexer and a shell hook all degrade to a sentence Tervin can say
+plainly while still being a terminal — the four of them are rows and stay rows. The other
+three cannot be routed around. A pane with no pseudo-terminal is not a terminal at all; a
+control socket with the wrong access control is a security claim rather than a missing
+feature, because the thing on the far side of it can answer a permission gate; and a
+biometric gate that cannot ask has to refuse rather than pass, which means "cannot ask"
+has to be a value somebody can hold.
+
+Each trait is implemented today by the one implementation there is —
+`terminal-core`'s `PtySession`, `tervin-app`'s `CtlServer`, and `macos.rs`'s
+`touch_id::platform::Device` in both of its arms. Writing them against existing code is
+the only way to find out whether the seam is in the right place, and it did find one
+thing worth knowing: all six `Pty` methods fit `PtySession` unchanged. A seam that had
+needed the session to grow a method would have been a seam drawn somewhere else.
+
+**A trait is structure and never a claim.** Nothing about writing ConPTY's shape down
+moves Windows one level, `Platform::exercised` is untouched, and
+`writing_the_traits_down_did_not_upgrade_a_single_claim` is the test that says so — every
+seam on a platform nobody has run is still short of `Supported`. A description of a port
+is not a port. What the traits buy is that the second implementation is a file somebody
+fills in rather than a `#[cfg]` fork inside `terminal-core::pty`, and the arm that is not
+built is the arm nobody reads.
+
+Two of the three have an obligation a test holds rather than a shape a compiler holds.
+`the_socket_reports_the_access_control_it_actually_applied` stats the socket and its
+directory and compares them with what `ControlSocket::access_control` returns, because
+those numbers are constants and a constant is a claim; a Windows implementation owes the
+same of its security descriptor. And `Biometrics` is deliberately *not*
+`macos::touch_id::Sensor`: that trait is the injection point, with the single method a
+test double may answer, and this one is the platform seam with both — a Settings row
+claiming a machine has a sensor because a double said so is the fake feature parity the
+whole section exists to avoid.
 
 ## Tervin as an MCP server, and the page it had to argue with
 

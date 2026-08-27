@@ -404,6 +404,61 @@ fn the_control_socket_is_owner_only_in_an_owner_only_directory() {
     assert_eq!(response["ok"], json!(true), "{response}");
 }
 
+/// What the server *says* restricts the socket is what it actually did.
+///
+/// `ControlSocket::access_control` is how anything outside this module learns what stands
+/// between another account and a surface that reads captured output and fills prompts,
+/// and the numbers it returns are constants in `ctl.rs` rather than a `stat`. A constant
+/// is a claim: leave `set_owner_only` behind while changing one, or narrow the socket
+/// without changing the other, and the report stays confidently wrong while the test
+/// above — which stats the file and knows nothing of the trait — stays green.
+///
+/// So this is the pair held together. It is the platform seam's first obligation: a
+/// Windows implementation answering with a security descriptor owes exactly this, that
+/// the descriptor reported is the descriptor applied.
+///
+/// Umask cleared for the reason the test above gives — at 077 the numbers would be the
+/// machine's rather than `CtlServer::start`'s.
+#[test]
+fn the_socket_reports_the_access_control_it_actually_applied() {
+    use tervin_core::platform::control_socket::{AccessControl, Address};
+    use tervin_core::platform::ControlSocket;
+
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+
+    let umask = set_umask(0);
+    let server =
+        ctl::CtlServer::start(ctl::socket_path(), ws.deps()).expect("could not bind ctl.sock");
+    set_umask(umask);
+
+    let Address::UnixSocket(path) = server.address() else {
+        panic!("the control socket names itself with something that is not a path");
+    };
+    assert_eq!(
+        path,
+        ctl::socket_path(),
+        "a client following the reported address would connect somewhere else"
+    );
+
+    let AccessControl::FileMode { directory, socket } = server.access_control() else {
+        panic!("a Unix socket reports access control that is not mode bits");
+    };
+    assert_eq!(
+        socket,
+        mode_of(path),
+        "the socket's reported mode is not the socket's mode"
+    );
+    assert_eq!(
+        directory,
+        mode_of(
+            path.parent()
+                .expect("the control socket has no directory to check")
+        ),
+        "the directory's reported mode is not the directory's mode"
+    );
+}
+
 #[test]
 fn send_text_without_submit_never_carries_a_return_and_a_return_in_the_payload_is_refused() {
     let _lock = one_at_a_time();

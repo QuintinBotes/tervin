@@ -383,6 +383,27 @@ impl CtlServer {
     pub fn stop(self) {}
 }
 
+/// The platform seam, filled in by the one implementation there is.
+///
+/// Two questions, and both of them are answered from what [`CtlServer::start`] actually
+/// did rather than from what it meant to do: the address is the path it bound, and the
+/// mode bits are the two constants [`set_owner_only`] and
+/// `tervin_core::paths::create_private_dir` write. A Windows implementation answers the
+/// same two with a pipe name and a security descriptor, and everything above this line —
+/// the bounded line read, the verb table, the audit row — is untouched by which.
+impl tervin_core::platform::ControlSocket for CtlServer {
+    fn address(&self) -> tervin_core::platform::control_socket::Address<'_> {
+        tervin_core::platform::control_socket::Address::UnixSocket(&self.socket)
+    }
+
+    fn access_control(&self) -> tervin_core::platform::control_socket::AccessControl {
+        tervin_core::platform::control_socket::AccessControl::FileMode {
+            directory: DIR_MODE,
+            socket: SOCKET_MODE,
+        }
+    }
+}
+
 impl Drop for CtlServer {
     fn drop(&mut self) {
         if let Some(shutdown) = self.shutdown.take() {
@@ -1014,9 +1035,29 @@ pub(crate) fn open_tab(deps: &CtlDeps, cwd: Option<&str>, tool: &str) -> Value {
     json!({ "ok": true, "handed_to": "window" })
 }
 
+/// The socket's own mode: readable and writable by the account that bound it, and by
+/// nothing else.
+///
+/// There is no token in the protocol and no check on who connected, so this number and
+/// [`DIR_MODE`] are the whole of this surface's authentication. Named rather than left as
+/// a literal because `ControlSocket::access_control` reports it, and a reported number
+/// typed twice is a report that can be right about the wrong thing —
+/// `the_socket_reports_the_access_control_it_actually_applied` stats the file and holds
+/// the two together.
+const SOCKET_MODE: u32 = 0o600;
+
+/// The mode of the directory the socket sits in.
+///
+/// Applied by `tervin_core::paths::create_private_dir` rather than here, and written down
+/// here because it is half of what `access_control` claims. Either number alone is
+/// insufficient: a 0600 socket in a directory another account can write to can be
+/// unlinked and replaced, and a 0700 directory around a wider socket protects nothing
+/// once the path inside it is known.
+const DIR_MODE: u32 = 0o700;
+
 fn set_owner_only(socket: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))
+    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(SOCKET_MODE))
 }
 
 // ------------------------------------------------------------------ the CLI client

@@ -990,6 +990,51 @@ impl PtySession {
     }
 }
 
+/// The platform seam, filled in by the one implementation there is.
+///
+/// It adds no behaviour and is not a wrapper: every method forwards to the inherent one
+/// above, which is what the registry, the daemon and every IPC command still call. What
+/// it buys is a shape a second implementation has to match — ConPTY behind the same six
+/// methods — and a compile error the day one of them changes without the other arm
+/// changing too.
+///
+/// Writing it did prove one thing about the shape, which is the only reason to write a
+/// trait against existing code at all: the six methods fit `PtySession` unchanged. A
+/// seam that had needed the session to grow a method would have been a seam drawn in the
+/// wrong place.
+impl tervin_core::platform::Pty for PtySession {
+    type Error = PtyError;
+
+    // Called as `PtySession::…(self)` rather than `self.…()`. Four of these share a name
+    // with the trait method they implement, and while inherent methods do win resolution,
+    // a reader should not have to know that rule to be sure this is a forward and not a
+    // recursion — and an edit that removed an inherent method would turn the subtle
+    // version into a stack overflow instead of a compile error.
+    fn pane(&self) -> &PaneId {
+        PtySession::pane_id(self)
+    }
+
+    fn size(&self) -> (u16, u16) {
+        PtySession::size(self)
+    }
+
+    fn is_alive(&self) -> bool {
+        PtySession::is_alive(self)
+    }
+
+    fn write(&self, bytes: &[u8]) -> Result<(), PtyError> {
+        PtySession::write(self, bytes)
+    }
+
+    fn resize(&self, cols: u16, rows: u16) -> Result<(), PtyError> {
+        PtySession::resize(self, cols, rows)
+    }
+
+    fn kill(&self) -> Result<(), PtyError> {
+        PtySession::kill(self)
+    }
+}
+
 impl Drop for PtySession {
     fn drop(&mut self) {
         // A dropped session must not leave an orphaned process holding the PTY.

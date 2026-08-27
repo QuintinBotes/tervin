@@ -20,14 +20,42 @@
 //! ## Why this is in `tervin-core`
 //!
 //! Because the answer is needed by things that cannot see each other: the window decides
-//! what a close button means, the settings surface lists what is available, and a future
-//! `ControlSocket` chooses between a Unix socket and a named pipe. Three copies of "which
-//! platform is this" would be three places to disagree, and the interesting disagreements
-//! are exactly the ones nobody notices — a build that believes it is on Linux for the
-//! purpose of one decision and on "not macOS" for another.
+//! what a close button means, the settings surface lists what is available, and
+//! [`ControlSocket`] chooses between a Unix socket and a named pipe. Three copies of
+//! "which platform is this" would be three places to disagree, and the interesting
+//! disagreements are exactly the ones nobody notices — a build that believes it is on
+//! Linux for the purpose of one decision and on "not macOS" for another.
+//!
+//! ## The three seams
+//!
+//! The table below is what a *reader* is told. [`Pty`], [`ControlSocket`] and
+//! [`Biometrics`] are the same three answers written as the shape a *port* has to fill,
+//! and [`PlatformCapabilities`] is the pair of them held together: the three levels,
+//! taken from the same functions the rows are built from, so the trait a contributor
+//! implements and the row a user reads cannot drift apart.
+//!
+//! They are three rather than seven because they are the three the rest of the codebase
+//! cannot route around. A window close, a notification, a multiplexer and a shell hook
+//! all degrade to something Tervin can say plainly and still be a terminal; a pane with
+//! no pseudo-terminal is not a terminal at all, a control socket with the wrong access
+//! control is a security claim rather than a missing feature, and a biometric gate that
+//! cannot ask must refuse rather than pass. The other four rows stay rows.
+//!
+//! **A trait is structure and never a claim.** Nothing in this module upgrades a level
+//! because a trait exists to be implemented, and [`Platform::exercised`] is untouched by
+//! any of it: writing down the shape of a Windows pseudo-terminal is not the same as
+//! having one, and neither is compiling on Linux.
 
 use crate::capability::CapabilityLevel;
 use serde::Serialize;
+
+pub mod biometrics;
+pub mod control_socket;
+pub mod pty;
+
+pub use biometrics::Biometrics;
+pub use control_socket::ControlSocket;
+pub use pty::Pty;
 
 /// The machine a build is for.
 ///
@@ -132,6 +160,111 @@ fn observed(platform: Platform, built: &'static str) -> CapabilityLevel {
     }
 }
 
+/// What this platform makes of [`Pty`].
+///
+/// Written as a function rather than inline in the table because it is read twice — once
+/// by the row a person sees and once by [`PlatformCapabilities`], which is what a caller
+/// holding an implementation asks. Two copies of this sentence would be two places for
+/// the answer to change, and the one that stayed behind would be the one on screen.
+fn pty_level(platform: Platform) -> CapabilityLevel {
+    match platform {
+        Platform::Windows => CapabilityLevel::unsupported(
+            "Windows has no pseudo-terminal; the equivalent is ConPTY, and nothing in \
+             this build opens one. Every pane depends on this, so the application does \
+             not start here.",
+        ),
+        other => observed(
+            other,
+            "Tervin opens a real pseudo-terminal through portable-pty and owns the read \
+             side itself.",
+        ),
+    }
+}
+
+/// What this platform makes of [`ControlSocket`]. See [`pty_level`] for why it is a
+/// function.
+fn control_socket_level(platform: Platform) -> CapabilityLevel {
+    match platform {
+        Platform::Windows => CapabilityLevel::unsupported(
+            "The socket is a Unix domain socket with its directory at 0700 and the \
+             socket at 0600, and those permissions are the whole of its access control. \
+             The Windows equivalent is a named pipe with a security descriptor, which is \
+             a different object with a different failure mode; guessing at the \
+             translation would be guessing about who can connect. The Claude Code hook \
+             uses the same socket, so the gate goes with it.",
+        ),
+        other => observed(
+            other,
+            "A Unix domain socket, off by default, with its directory at 0700 and the \
+             socket at 0600.",
+        ),
+    }
+}
+
+/// What this platform makes of [`Biometrics`]. See [`pty_level`] for why it is a
+/// function.
+fn biometrics_level(platform: Platform) -> CapabilityLevel {
+    match platform {
+        Platform::Macos => observed(
+            platform,
+            "Touch ID, through LocalAuthentication, in front of High and Critical \
+             approvals when the setting asks for it.",
+        ),
+        Platform::Windows => CapabilityLevel::unsupported(
+            "Touch ID is macOS. The Windows equivalent is Windows Hello through \
+             UserConsentVerifier, and nothing in this build calls it. Approvals are \
+             answered in the sheet, which is where they are answered on macOS with the \
+             setting off.",
+        ),
+        _ => CapabilityLevel::unsupported(
+            "Touch ID is macOS, and there is no equivalent Tervin uses here. Approvals \
+             are answered in the sheet, which is where they are answered on macOS with \
+             the setting off.",
+        ),
+    }
+}
+
+/// The three seams, at the level this platform can honestly claim for each.
+///
+/// The value a port is written against. `support_on` is a table for a reader and grows a
+/// row whenever something is worth saying; this is the fixed set of things that have to
+/// exist for Tervin to run at all, and it does not grow without a trait growing with it.
+///
+/// Every field comes from the same function the matching row does, so this is not a
+/// second opinion about the platform — it is the same answer, addressed by name instead
+/// of by string lookup. A lookup would have needed a failure arm for a renamed id, and
+/// the only honest thing to put in that arm is a level nobody asked for.
+#[derive(Debug, Clone, Serialize)]
+pub struct PlatformCapabilities {
+    pub platform: &'static str,
+    /// Whether anybody has run Tervin here. See [`Platform::exercised`].
+    pub exercised: bool,
+    /// [`Pty`]: a pane, or nothing that can be called one.
+    pub pty: CapabilityLevel,
+    /// [`ControlSocket`]: `tervin ctl` and the Claude Code hook.
+    pub control_socket: CapabilityLevel,
+    /// [`Biometrics`]: the prompt in front of a High or Critical approval.
+    pub biometrics: CapabilityLevel,
+}
+
+impl PlatformCapabilities {
+    /// What `platform` provides, taking the platform for the reason [`support_on`] does.
+    pub fn for_platform(platform: Platform) -> Self {
+        Self {
+            platform: platform.name(),
+            exercised: platform.exercised(),
+            pty: pty_level(platform),
+            control_socket: control_socket_level(platform),
+            biometrics: biometrics_level(platform),
+        }
+    }
+
+    /// What the platform this build was compiled for provides.
+    pub fn host() -> Self {
+        Self::for_platform(Platform::host())
+    }
+}
+
 /// What Tervin does on `platform`, row by row.
 ///
 /// Takes the platform rather than reading it, so the answer for a machine nobody has is
@@ -142,60 +275,17 @@ pub fn support_on(platform: Platform) -> Support {
         Row {
             id: "pty",
             label: "Pseudo-terminals",
-            level: match platform {
-                Platform::Windows => CapabilityLevel::unsupported(
-                    "Windows has no pseudo-terminal; the equivalent is ConPTY, and nothing \
-                     in this build opens one. Every pane depends on this, so the \
-                     application does not start here.",
-                ),
-                other => observed(
-                    other,
-                    "Tervin opens a real pseudo-terminal through portable-pty and owns the \
-                     read side itself.",
-                ),
-            },
+            level: pty_level(platform),
         },
         Row {
             id: "control_socket",
             label: "External control socket",
-            level: match platform {
-                Platform::Windows => CapabilityLevel::unsupported(
-                    "The socket is a Unix domain socket with its directory at 0700 and the \
-                     socket at 0600, and those permissions are the whole of its access \
-                     control. The Windows equivalent is a named pipe with a security \
-                     descriptor, which is a different object with a different failure \
-                     mode; guessing at the translation would be guessing about who can \
-                     connect. The Claude Code hook uses the same socket, so the gate goes \
-                     with it.",
-                ),
-                other => observed(
-                    other,
-                    "A Unix domain socket, off by default, with its directory at 0700 and \
-                     the socket at 0600.",
-                ),
-            },
+            level: control_socket_level(platform),
         },
         Row {
             id: "biometric_confirmation",
             label: "Biometric confirmation before a high-risk approval",
-            level: match platform {
-                Platform::Macos => observed(
-                    platform,
-                    "Touch ID, through LocalAuthentication, in front of High and Critical \
-                     approvals when the setting asks for it.",
-                ),
-                Platform::Windows => CapabilityLevel::unsupported(
-                    "Touch ID is macOS. The Windows equivalent is Windows Hello through \
-                     UserConsentVerifier, and nothing in this build calls it. Approvals \
-                     are answered in the sheet, which is where they are answered on macOS \
-                     with the setting off.",
-                ),
-                _ => CapabilityLevel::unsupported(
-                    "Touch ID is macOS, and there is no equivalent Tervin uses here. \
-                     Approvals are answered in the sheet, which is where they are answered \
-                     on macOS with the setting off.",
-                ),
-            },
+            level: biometrics_level(platform),
         },
         Row {
             id: "notifications",
@@ -433,6 +523,64 @@ mod tests {
         let mut sorted = first.clone();
         sorted.sort();
         assert_eq!(first, sorted);
+    }
+
+    #[test]
+    fn the_three_seams_say_exactly_what_their_rows_say() {
+        // The pairing, not the answers. Both sides call the same three functions today,
+        // so what this guards is the edit that inlines one of them back into the table —
+        // after which a Windows contributor implementing `Pty` against
+        // `PlatformCapabilities` and a user reading the row would be told two different
+        // things, and neither would have any way to notice.
+        for platform in [
+            Platform::Macos,
+            Platform::Linux,
+            Platform::Windows,
+            Platform::Other("freebsd"),
+        ] {
+            let support = support_on(platform);
+            let seams = PlatformCapabilities::for_platform(platform);
+            assert_eq!(seams.platform, support.platform);
+            assert_eq!(seams.exercised, support.exercised);
+            assert_eq!(seams.pty, row(&support, "pty").level);
+            assert_eq!(seams.control_socket, row(&support, "control_socket").level);
+            assert_eq!(
+                seams.biometrics,
+                row(&support, "biometric_confirmation").level
+            );
+        }
+    }
+
+    #[test]
+    fn writing_the_traits_down_did_not_upgrade_a_single_claim() {
+        // The failure this whole module is arranged against, in the form this change
+        // could have produced it: three traits are a description of what a port has to
+        // fill in, and a description of Windows is not a Windows. Every seam on a
+        // platform nobody has run is still short of Supported, and `exercised` is still
+        // macOS alone.
+        for platform in [
+            Platform::Linux,
+            Platform::Windows,
+            Platform::Other("freebsd"),
+        ] {
+            let seams = PlatformCapabilities::for_platform(platform);
+            assert!(
+                !seams.exercised,
+                "{} claims to be exercised",
+                seams.platform
+            );
+            for (seam, level) in [
+                ("pty", &seams.pty),
+                ("control_socket", &seams.control_socket),
+                ("biometrics", &seams.biometrics),
+            ] {
+                assert!(
+                    !matches!(level, CapabilityLevel::Supported),
+                    "`{seam}` claims to be supported on {}",
+                    seams.platform
+                );
+            }
+        }
     }
 
     #[test]

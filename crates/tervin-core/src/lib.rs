@@ -39,7 +39,7 @@ pub use ids::{
     ArtifactId, BlockId, DiagnosticId, EventId, PaneId, ProjectId, RequestId, RunId, SessionId,
     TabId, TaskId, ThreadId, WorkspaceId,
 };
-pub use platform::{Platform, Support as PlatformSupport};
+pub use platform::{Platform, PlatformCapabilities, Support as PlatformSupport};
 pub use risk::{RiskAssessment, RiskCategory, RiskLevel};
 pub use task::{Task, TaskKind, TaskProgress, TaskState};
 pub use thread::{AgentIdentity, ThreadState};
