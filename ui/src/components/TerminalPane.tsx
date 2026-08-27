@@ -4552,10 +4552,23 @@ const PANE_HEAD_H = 29;
  * **Nothing in the row is composed to fill it.** The reference build's header ends
  * `zsh · shell integration on · 3 runs`, and Tervin has two of those three facts:
  *
- * - The **shell** is the program this pane was opened to run, or the login shell the
- *   environment reported. Absent where the environment has not been read yet, rather
- *   than a generic noun standing where a name goes — the same care the status rail
- *   takes with the same value.
+ * - The **program** is what this pane was opened to run, or the login shell the
+ *   environment reported, and `interactive session` where neither is known.
+ *
+ *   That last arm was an absent slot, on the argument that a generic noun standing where
+ *   a name goes is worse than nothing. Two things changed it, and the first is not
+ *   taste: `Shell::from_env` answers `None` for an unset `$SHELL` and for anything
+ *   outside the five shells it knows, so the empty case is *ordinary* rather than a
+ *   moment during startup — a machine whose login shell is `ksh` had this slot missing
+ *   for good. The second is the transport beside it, which made an absent first slot
+ *   leave the row opening on a middot. `interactive session` names no shell and guesses
+ *   at none; it is what the pane holds, said at the only precision Tervin has.
+ * - The **transport** is how Tervin reaches the session, and every arm is something it
+ *   did rather than something it inferred: a control-mode window it attached
+ *   (`tmux -CC`), an `ssh` it spawned, a `picocom`/`screen` it spawned at a `/dev/`
+ *   argument (`serial`), a pseudo-terminal it opened here (`local pty`). The fifth arm
+ *   is the honest gap — a pane the connection layer marked as reaching beyond this
+ *   machine by a route this row cannot name reads `remote`, not a guess at which.
  * - **Whether the hook is in it** is `noBlocksReason`: the backend writes a sentence
  *   exactly when a prompt mark cannot be expected, so its absence is an observation and
  *   not an assumption. Said only once a session has actually answered, because before
@@ -4600,12 +4613,33 @@ function PaneHead({
   const remote = useWorkspace((s) => s.panes[paneId]?.remote ?? false);
   const home = useWorkspace((s) => s.environment?.home ?? null);
   // The program this pane was opened to run, or the shell the environment reported.
-  // `Shell::from_env` answers null for anything outside zsh/bash/fish/pwsh/nu, and the
-  // slot is then absent rather than filled with a noun — the rail's own argument, one
-  // line down.
+  // `Shell::from_env` answers null for anything outside zsh/bash/fish/pwsh/nu — an unset
+  // `$SHELL` and a `ksh` login both land there — so the last arm is a neutral noun rather
+  // than an absent slot. See the note above: it names no shell and guesses at none.
   const shell = useWorkspace(
-    (s) => s.panes[paneId]?.program?.split("/").pop() ?? s.environment?.shell ?? null,
+    (s) =>
+      s.panes[paneId]?.program?.split("/").pop() ??
+      s.environment?.shell ??
+      "interactive session",
   );
+  // How Tervin reaches the session in this pane. Read from what it launched rather than
+  // from the kind of connection it was asked for, so the row cannot say `ssh` about a
+  // pane running something else.
+  const transport = useWorkspace((s) => {
+    const pane = s.panes[paneId];
+    if (!pane) return "local pty";
+    if (pane.tmuxCc) return "tmux -CC";
+    const program = pane.program?.split("/").pop();
+    if (program === "ssh") return "ssh";
+    // What `serial_launch` writes: `picocom --baud 115200 /dev/tty.usbserial` or
+    // `screen /dev/tty.usbserial 115200`. The device argument is the observation — the
+    // program alone is not, because `screen` is a multiplexer people run locally.
+    if (pane.args?.some((arg) => arg.startsWith("/dev/"))) return "serial";
+    // Marked as reaching beyond this machine by a route this row cannot name. Left as
+    // the gap it is rather than guessed into one of the two above it.
+    if (pane.remote) return "remote";
+    return "local pty";
+  });
   // A session has answered here. Cleared again when the process exits, which is why the
   // exit is asked about first below: `backendId` is gone by then, and "no session yet"
   // over a shell that has been and finished would be the wrong half of the same fact.
@@ -4702,7 +4736,17 @@ function PaneHead({
   // The right-hand end, built as a list rather than as one string with the separators
   // written into it — which is how a dangling middot gets onto a screen at first paint.
   const facts: { text: string; why?: string }[] = [];
-  if (shell) facts.push({ text: shell });
+  facts.push({ text: shell });
+  facts.push({
+    text: transport,
+    // The gap is the one arm that has to explain itself: the other four name what Tervin
+    // launched, and this one says only that it was told the session is not on this
+    // machine.
+    why:
+      transport === "remote"
+        ? "This pane reaches beyond this machine. Tervin did not launch the transport, so it cannot name it."
+        : undefined,
+  });
   facts.push(seeing);
   if (running > 0) {
     facts.push({

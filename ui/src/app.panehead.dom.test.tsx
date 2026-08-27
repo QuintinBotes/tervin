@@ -41,7 +41,7 @@ import {
 } from "./app.harness";
 import * as api from "./lib/api";
 import { keymapFor } from "./lib/keymap";
-import { keyContextFor, useWorkspace } from "./lib/store";
+import { keyContextFor, useWorkspace, type Pane } from "./lib/store";
 import { buildSnapshot, parseSnapshot, planRestore } from "./lib/session";
 import { paneUsesAltScreen } from "./components/TerminalPane";
 
@@ -400,5 +400,71 @@ describe("naming a pane", () => {
     // And the program's own title is not in the file at all, which is the contrast the
     // name is being saved against.
     expect(JSON.stringify(snapshot)).not.toContain("~/proj");
+  });
+});
+
+describe("how the header says Tervin reaches this pane", () => {
+  /** Put one pane's fields where `PaneHead` reads them, without spawning anything. */
+  async function pane(over: Partial<Pane>): Promise<string> {
+    const paneId = await openWorkspace();
+    await act(async () => {
+      useWorkspace.setState((s) => ({
+        panes: { ...s.panes, [paneId]: { ...s.panes[paneId]!, ...over } },
+      }));
+    });
+    return paneId;
+  }
+
+  it("names_a_local_pseudo_terminal_as_the_thing_tervin_opened_here", async () => {
+    await openWorkspace();
+    await waitFor(() => expect(reads()).toContain("local pty"));
+  });
+
+  it("names_ssh_tmux_and_serial_from_what_was_launched_rather_than_from_the_kind_asked_for", async () => {
+    // Every arm is an observation about the process Tervin started. `screen` is the case
+    // that makes the distinction worth drawing: it is a multiplexer people run locally,
+    // so the program alone says nothing and the `/dev/` argument is the evidence.
+    await pane({ program: "/usr/bin/ssh", args: ["build-server"] });
+    await waitFor(() => expect(reads()).toContain("ssh"));
+
+    await pane({ program: "/usr/bin/screen", args: ["/dev/tty.usbserial", "115200"] });
+    await waitFor(() => expect(reads()).toContain("serial"));
+
+    await pane({ program: undefined, args: undefined, tmuxCc: { connectionId: "c1" } });
+    await waitFor(() => expect(reads()).toContain("tmux -CC"));
+  });
+
+  it("says_remote_and_why_rather_than_guessing_which_route_it_took", async () => {
+    // The honest gap. A pane the connection layer marked as reaching beyond this machine
+    // by a route the row cannot name: neither `ssh` nor `serial` would be an observation,
+    // and one of them would be wrong about the other.
+    await pane({ program: "/opt/thing/bridge", args: [], remote: true });
+    await waitFor(() => expect(reads()).toContain("remote"));
+
+    const group = heads()[0]!.querySelector('[data-testid="pane-head-facts"]')!;
+    const slot = [...group.children].find((span) => span.textContent?.includes("remote"))!;
+    expect(slot.getAttribute("title")).toContain("cannot name it");
+  });
+
+  it("names_no_shell_rather_than_dropping_the_slot_when_the_host_knows_none", async () => {
+    // `Shell::from_env` answers null for an unset `$SHELL` and for anything outside the
+    // five shells it knows, so this is ordinary rather than a moment during startup — a
+    // machine whose login shell is `ksh` had this slot missing for good. The replacement
+    // names no shell and guesses at none.
+    await openWorkspace();
+    await act(async () => {
+      useWorkspace.setState((s) => ({
+        environment: { ...s.environment!, shell: null },
+        panes: Object.fromEntries(
+          Object.entries(s.panes).map(([id, p]) => [id, { ...p, program: undefined }]),
+        ),
+      }));
+    });
+
+    await waitFor(() => expect(reads()).toContain("interactive session"));
+    // And the row still opens on a word rather than on the middot that separates the
+    // slot after it, which is what an absent first fact left behind.
+    const group = heads()[0]!.querySelector('[data-testid="pane-head-facts"]')!;
+    expect(group.children[0]!.textContent).toBe("interactive session");
   });
 });
