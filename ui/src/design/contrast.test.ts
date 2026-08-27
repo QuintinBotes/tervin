@@ -17,7 +17,7 @@
  *
  * The third is the palette on the well, and it is **re-measured per pair** rather than
  * carried over. That is the whole change: a palette had one background and now has two,
- * `#101014` under Graphite and `#0A0A0C` under Paper, neither of which the palette owns.
+ * `#0F0E13` under Graphite and `#0A0A0C` under Paper, neither of which the palette owns.
  * The old floors (12.20 for `ink`, 4.51 for `muted`, 2.90 named for nocturne's
  * `brightBlack`) were measured against backgrounds that no longer exist, so they are
  * replaced by the table below rather than adjusted toward it — and the table has since

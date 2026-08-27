@@ -278,15 +278,23 @@ describe("the spacing scale spec 20.7 moved", () => {
 describe("the one elevation and the one scrim", () => {
   it("raises an overlay at Paper Chrome's value and nothing else at all", () => {
     // `0 22px 56px rgba(0, 0, 0, 0.55)` was authored when there was one chrome and it
-    // was dark. Over half-opaque black reads as a lift on `#141514` and as a grey halo
-    // the size of the dialog on Paper's `#F2EFE8`, because the page under the overlay
-    // is lighter than the shadow by far more than the shadow is dark.
+    // was dark. Over half-opaque black reads as a lift on a near-black page and as a
+    // grey halo the size of the dialog on a light one, because the page under the
+    // overlay is lighter than the shadow by far more than the shadow is dark.
     //
-    // `rgb(20, 21, 20)` is not a near-black picked to look right: it is Paper's well,
-    // the darkest colour either chrome paints, and the same ink `.overlay-scrim` is
-    // drawn from — so one overlay casts one material at two alphas rather than two
-    // greys that happen to sit together. `design/geometry.test.ts` measures that
-    // relationship against the chromes; this pins the value.
+    // `rgb(4, 4, 6)` is not a near-black picked to look right: it sits below the
+    // alt-screen well, which is the darkest colour either chrome paints, and it is the
+    // same ink `.overlay-scrim` is drawn from — so one overlay casts one material at two
+    // alphas rather than two greys that happen to sit together.
+    // `design/geometry.test.ts` measures that relationship against the chromes; this
+    // pins the value.
+    //
+    // This paragraph said `rgb(20, 21, 20)` and called it "Paper's well, the darkest
+    // colour either chrome paints", which was three wrong things in one clause: it is
+    // not the value the assertion below pins, Paper's well is `#0A0A0C`, and since the
+    // second well arrived the darkest colour either chrome paints is
+    // `--tervin-well-alt`. The comment survived two specs that moved every value in it,
+    // which is what a hex written beside a number nobody checks does.
     expect(resolve("--shadow-overlay")).toBe("0 24px 60px rgba(4, 4, 6, 0.28)");
     expect(property(".overlay-surface", "box-shadow")).toBe("var(--shadow-overlay)");
   });
