@@ -155,36 +155,63 @@ describe("the file explorer's marks", () => {
     }
   });
 
-  it("keeps the open control in the row rather than in a column of its own", async () => {
+  it("keeps the row's second control in the row rather than in a column of its own", async () => {
     // It is drawn on every file row — `visibility` holds its space so a name does not
     // reflow under the pointer — and `.tree-row-action` is what hides it until the row
     // is hovered, focused into, or selected. The hiding is CSS, which jsdom does not
     // apply; that half is `design/components.test.ts`.
+    //
+    // The control it names changed and the geometry did not: this used to be the Open
+    // button, and after the click and the second control swapped roles it is the one
+    // that types the path. What is asserted is the row's shape, which is why the
+    // assertion survived the swap unaltered but for the id.
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
     for (const name of ["README.md", "main.rs"]) {
-      const open = row(name).querySelector('[data-testid="explorer-open-file"]');
-      expect(open, `${name} has no Open control`).not.toBeNull();
-      expect(open!.classList.contains("tree-row-action")).toBe(true);
+      const control = row(name).querySelector('[data-testid="explorer-type-path"]');
+      expect(control, `${name} has no path control`).not.toBeNull();
+      expect(control!.classList.contains("tree-row-action")).toBe(true);
     }
     // A directory has none: clicking it expands it, which is the row's own action and
     // not a second one. An absent control is not a hidden control — there is nothing
-    // here for it to do.
-    expect(row("src").querySelector('[data-testid="explorer-open-file"]')).toBeNull();
+    // here for it to do, and a directory path is not what anyone reaches for here.
+    expect(row("src").querySelector('[data-testid="explorer-type-path"]')).toBeNull();
   });
 
-  it("says which of the two renderings a file will get before it is pressed", async () => {
-    // The control does one of two things and the tooltip is where a reader finds out
-    // which, because the label cannot be two words at once. A markdown file is
-    // *rendered*; everything else is shown as the characters it holds, and promising a
-    // rendering of a `.rs` file would be a claim Tervin then failed to keep.
+  it("says what the second control will do to the file it names before it is pressed", async () => {
+    // The tooltip names the file and states the guarantee, because the label has room
+    // for neither. "Nothing runs" is the picker rule, and it lives on this control now
+    // rather than on the click: the promise moved with the behaviour instead of being
+    // left standing over a press that stopped keeping it.
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
     const title = (name: string) =>
-      row(name).querySelector('[data-testid="explorer-open-file"]')!.getAttribute("title")!;
-    expect(title("README.md")).toBe("Render README.md in a panel");
-    expect(title("main.rs")).toBe("Show main.rs in a panel, as its own text");
+      row(name).querySelector('[data-testid="explorer-type-path"]')!.getAttribute("title")!;
+    expect(title("README.md")).toBe(
+      "Type the path to README.md at the focused pane's prompt. Nothing runs.",
+    );
+    expect(title("main.rs")).toBe(
+      "Type the path to main.rs at the focused pane's prompt. Nothing runs.",
+    );
+  });
+
+  it("says on Agents that the path control will take the reader to the pane", async () => {
+    // The one thing `where` decides about a row. The tree is drawn on both surfaces from
+    // this component, and on Agents the pane being typed into is not on screen — a
+    // control that wrote a line somewhere the reader cannot see would be the silent
+    // write this whole slice removed from the click.
+    render(<FileExplorer where="agents" />);
+    await screen.findByText("README.md");
+
+    expect(
+      row("README.md")
+        .querySelector('[data-testid="explorer-type-path"]')!
+        .getAttribute("title")!,
+    ).toBe(
+      "Go to the terminal and type the path to README.md at the focused pane's prompt. " +
+        "Nothing runs.",
+    );
   });
 });

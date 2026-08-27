@@ -613,28 +613,51 @@ describe("the explorer's one-click contract, after the second route arrived", ()
     vi.spyOn(api, "fsListDir").mockResolvedValue([entry("main.rs"), entry("README.md")]);
   });
 
-  it("still types the path when a non-markdown row is clicked, and opens nothing", async () => {
+  it("opens a non-markdown row when it is clicked, and types nothing", async () => {
     render(<FileExplorer />);
     const row = await screen.findByText("main.rs");
 
     fireEvent.click(row);
-    expect(writeToPane).toHaveBeenCalledWith("pane_1", "/repo/main.rs");
-    // The invariant the widening had to survive: a row that inserted a path yesterday
-    // does not open a panel today, whatever kind of file it names.
-    expect(useWorkspace.getState().markdownFile).toBeNull();
+    // The contract this slice reverses, asserted in its new direction and on the kind of
+    // file that makes it worth reversing: a `.rs` is what a reader clicks a file tree to
+    // look at, and it used to be the one thing a click could not do with it.
+    expect(useWorkspace.getState().markdownFile).toBe("/repo/main.rs");
+    expect(writeToPane).not.toHaveBeenCalled();
   });
 
-  it("opens the file from its own control, and types nothing", async () => {
+  it("types the path from its own control, and opens nothing", async () => {
     render(<FileExplorer />);
     await screen.findByText("main.rs");
 
-    const open = screen
-      .getAllByTestId("explorer-open-file")
+    const control = screen
+      .getAllByTestId("explorer-type-path")
       .find((c) => c.getAttribute("title")!.includes("main.rs"))!;
-    fireEvent.click(open);
+    fireEvent.click(control);
 
-    expect(useWorkspace.getState().markdownFile).toBe("/repo/main.rs");
-    expect(writeToPane).not.toHaveBeenCalled();
+    expect(writeToPane).toHaveBeenCalledWith("pane_1", "/repo/main.rs");
+    expect(useWorkspace.getState().markdownFile).toBeNull();
+  });
+
+  it("brings the reader to the pane it wrote the path into", async () => {
+    // The tree is drawn on Agents as well as on the terminal, and the viewer's own
+    // refusal offers the same control from an overlay over any surface — so both callers
+    // can be pressed from somewhere the panes are not on screen. A line at a prompt
+    // nobody is looking at is the silent write this whole change removed from the click.
+    //
+    // Only on success, which `app.agentssurface.dom.test.tsx` holds the other half of:
+    // where no shell can be reached, the refusal is read on the surface it happened on.
+    useWorkspace.getState().setSurface("agents");
+    render(<FileExplorer where="agents" />);
+    await screen.findByText("main.rs");
+
+    fireEvent.click(
+      screen
+        .getAllByTestId("explorer-type-path")
+        .find((c) => c.getAttribute("title")!.includes("main.rs"))!,
+    );
+
+    expect(writeToPane).toHaveBeenCalledWith("pane_1", "/repo/main.rs");
+    expect(useWorkspace.getState().surface).toBe("terminal");
   });
 
   it("tells the reader both things its footer now has to say", async () => {
@@ -642,11 +665,15 @@ describe("the explorer's one-click contract, after the second route arrived", ()
     await screen.findByText("main.rs");
 
     const footer = container.textContent!;
-    // The half people rely on, unchanged and still stated in the same words.
-    expect(footer).toContain(
-      "A click types the shell-quoted path into the focused pane and runs nothing.",
-    );
-    // And the half that is new, naming both renderings rather than promising one.
+    // What a click does, naming both renderings rather than promising one — a `.rs` is
+    // shown as its own text and saying "rendered" about it would be a claim Tervin then
+    // failed to keep.
+    expect(footer).toContain("A click opens the file in a panel");
     expect(footer).toContain("markdown rendered, anything else as its own text");
+    // And the guarantee, which moved with the behaviour rather than being deleted with
+    // it: the footer still says a path is typed and nothing runs, about the control that
+    // now does the typing.
+    expect(footer).toContain("types the shell-quoted path");
+    expect(footer).toContain("runs nothing");
   });
 });

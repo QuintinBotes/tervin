@@ -536,46 +536,55 @@ describe("the file explorer's route into the viewer", () => {
     });
   });
 
-  it("offers Open on every file, not only on the ones it renders", async () => {
+  it("offers the path control on every file, not only on the ones it renders", async () => {
+    // The claim is unchanged and the control it is about has swapped places with the
+    // click: whether Tervin can *show* a file is the host's answer, established by
+    // reading, so neither control may be withheld on a guess from an extension.
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    const controls = screen.getAllByTestId("explorer-open-file");
+    const controls = screen.getAllByTestId("explorer-type-path");
     expect(controls.map((c) => c.getAttribute("title"))).toEqual([
-      "Render README.md in a panel",
-      "Show Cargo.toml in a panel, as its own text",
+      "Type the path to README.md at the focused pane's prompt. Nothing runs.",
+      "Type the path to Cargo.toml at the focused pane's prompt. Nothing runs.",
     ]);
   });
 
-  it("opens the document when Open is pressed, and types nothing", async () => {
+  it("types the path when the path control is pressed, and opens nothing", async () => {
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    fireEvent.click(screen.getAllByTestId("explorer-open-file")[0]!);
-    expect(useWorkspace.getState().markdownFile).toBe("/repo/README.md");
-    // Instead of the row's own action, not as well as it: a path arriving in the
-    // command somebody is writing is the thing this control must not cause.
-    expect(writeToPane).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByTestId("explorer-type-path")[0]!);
+    expect(writeToPane).toHaveBeenCalledWith("pane_1", "/repo/README.md");
+    // Instead of the row's own action, not as well as it. The two swapped roles and the
+    // separation is what did not change: one press does one thing.
+    expect(useWorkspace.getState().markdownFile).toBeNull();
   });
 
-  it("types nothing either when Open is reached with the keyboard", async () => {
+  it("opens nothing either when the path control is reached with the keyboard", async () => {
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
-    // Return on the button fires a keydown that bubbles to the row. Unstopped, the
-    // row's handler runs too, and the path lands in the pane underneath.
-    fireEvent.keyDown(screen.getAllByTestId("explorer-open-file")[0]!, { key: "Enter" });
-    expect(writeToPane).not.toHaveBeenCalled();
+    // Return on the button fires a keydown that bubbles to the row. Unstopped, the row's
+    // handler runs too — so pressing the path control with the keyboard would open the
+    // file behind the path it typed. The `stopPropagation` on the button is what this
+    // asserts, and it is asserted the same way round as before the two swapped roles:
+    // the *row's* action must not have run. jsdom does not synthesise a click from a
+    // keydown, so what the button itself does on Return is the browser's and not
+    // observable here.
+    fireEvent.keyDown(screen.getAllByTestId("explorer-type-path")[0]!, { key: "Enter" });
+    expect(useWorkspace.getState().markdownFile).toBeNull();
   });
 
-  it("still types the path when the row itself is clicked", async () => {
+  it("opens the file when the row itself is clicked, and writes to no pane", async () => {
     render(<FileExplorer />);
     const row = await screen.findByText("README.md");
 
     fireEvent.click(row);
-    // The invariant this slice must not break: a row that inserted a path yesterday
-    // does not open a panel today.
-    expect(writeToPane).toHaveBeenCalledWith("pane_1", "/repo/README.md");
-    expect(useWorkspace.getState().markdownFile).toBeNull();
+    // The contract this slice reverses, asserted in its new direction: the press with
+    // the larger target is the press with the smaller consequence, and nothing reaches a
+    // shell from it.
+    expect(useWorkspace.getState().markdownFile).toBe("/repo/README.md");
+    expect(writeToPane).not.toHaveBeenCalled();
   });
 });

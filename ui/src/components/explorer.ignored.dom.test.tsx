@@ -108,17 +108,29 @@ describe("what the explorer does with entries git ignores", () => {
     expect(screen.queryByText("secret.env")).toBeNull();
   });
 
-  it("selecting_a_file_fills_the_pane_and_does_not_run", async () => {
+  it("typing_a_path_quotes_it_and_does_not_run", async () => {
+    // Renamed rather than kept: this read `selecting_a_file_fills_the_pane_and_does_not_run`
+    // and a click no longer writes to a pane at all, so the old name asserted the reverse
+    // of the behaviour. Every claim it was protecting is here — the quoting, the absence
+    // of a carriage return, the count — moved onto the control that does the writing.
     render(<FileExplorer />);
     await screen.findByText("README.md");
 
+    const typePath = (name: string) =>
+      fireEvent.click(
+        screen
+          .getByText(name)
+          .closest(".tree-row")!
+          .querySelector('[data-testid="explorer-type-path"]')!,
+      );
+
     // A path that needs no quoting arrives bare.
-    fireEvent.click(screen.getByText("README.md"));
+    typePath("README.md");
     expect(writeToPane).toHaveBeenCalledWith("pane_1", "/repo/README.md");
 
     // One with a space arrives quoted, as one argument — pasted raw it becomes two,
     // and the command fails looking like the file is missing.
-    fireEvent.click(screen.getByText("my notes.txt"));
+    typePath("my notes.txt");
     expect(writeToPane).toHaveBeenCalledWith("pane_1", "'/repo/my notes.txt'");
 
     // The picker rule on the wire itself: nothing the explorer writes ends a line, so
@@ -128,5 +140,16 @@ describe("what the explorer does with entries git ignores", () => {
     for (const [, written] of writeToPane.mock.calls) {
       expect(written).not.toMatch(/[\r\n]/);
     }
+  });
+
+  it("writes_to_no_pane_when_a_row_is_clicked", async () => {
+    // The other half of the swap, on the file the tree was keeping quiet as much as on
+    // the one it was not: a click opens, and the shell hears nothing about it.
+    render(<FileExplorer />);
+    await screen.findByText("README.md");
+
+    fireEvent.click(screen.getByText("README.md"));
+    expect(useWorkspace.getState().markdownFile).toBe("/repo/README.md");
+    expect(writeToPane).not.toHaveBeenCalled();
   });
 });

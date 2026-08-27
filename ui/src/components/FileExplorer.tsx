@@ -8,34 +8,59 @@
  *
  * ## What clicking does
  *
- * A file **inserts its path into the focused pane**. Tervin is a terminal: the useful
- * thing to do with a path is put it in a command you are writing, and that is what a
- * click has always done here.
+ * A file **opens**, in the panel, where it can be read and edited. That is the answer to
+ * "what does clicking a file do" in every tool anyone has used, and this panel spent its
+ * life giving a different one.
  *
- * That is still true of every file, including the ones the panel can now open and edit.
- * Every file gains a second control, labelled, beside the row — never instead of the
- * click, because a row that inserted a path yesterday and opens a panel today is a row
- * that types nothing into the command somebody was in the middle of writing. The panel
- * gaining an editor is exactly why the two have to stay separate: a click that opened a
- * writable box would be a click whose worst outcome had changed without the row saying
- * anything.
+ * It used to type the file's shell-quoted path into the focused pane, and the argument
+ * for that was a real one: Tervin is a terminal, and the useful thing to do with a path
+ * is put it in a command you are writing. What settled it against was the report — *"in
+ * terminal DO NOT ADD THE FILE WHEN CLICKING ON IT"* — and the fact that the panel had
+ * since gained an editor. A row whose primary press writes into a command somebody is
+ * halfway through typing is a row whose most likely outcome is one they have to undo,
+ * and it was the *only* thing a click could do, on a tree whose whole subject is files
+ * you want to look at.
+ *
+ * ## The path is still reachable, and it has to be
+ *
+ * Every file keeps a second control, labelled `Type path`, which does what the click used
+ * to. It is not a convenience: it is the only route to a file the panel **refuses** —
+ * over the size cap, or not UTF-8 — so a click that opened files with no way left to
+ * insert a path would leave exactly those files unreachable from here. It writes without
+ * a carriage return, nothing runs, and where no pane can be reached it says so in words
+ * rather than failing quietly.
+ *
+ * The two controls swapped roles rather than one replacing the other, and that is what
+ * keeps the row honest: the press with the larger target is now the press with the
+ * smaller consequence. Opening a panel is undone by closing it; typing into a prompt is
+ * undone by finding the prompt and deleting a line you did not write.
  *
  * ## Why the second control is a control
  *
  * The obvious alternatives both take the click back, which is the one thing this row may
- * not do. A double-click begins with a single click, so it would type the path on the
- * way past — twice, since both presses of the pair fire — and the footer's promise would
- * survive by accident rather than by design. Return on the row is the keyboard twin of
- * the click and dispatches the same handler, so binding it here would break the same
- * contract from the other side. What is left is a second affordance that is visibly a
- * second affordance: labelled `Open`, beside the name, reached by pointer or by Tab, and
- * with `.tree-row-action` holding its space so no name reflows under a moving cursor.
+ * not do. A double-click begins with a single click, so it would fire the row's own
+ * handler on the way past — twice, since both presses of the pair fire. Return on the
+ * row is the keyboard twin of the click and dispatches the same handler, so binding it
+ * here would collapse the same two acts from the other side. What is left is a second
+ * affordance that is visibly a second affordance: labelled, beside the name, reached by
+ * pointer or by Tab, and with `.tree-row-action` holding its space so no name reflows
+ * under a moving cursor.
  *
- * It is never disabled and never withheld. Whether Tervin can show a file is the host's
+ * Neither is ever disabled or withheld. Whether Tervin can show a file is the host's
  * answer rather than this panel's — `fs_read_text` establishes the size and the encoding
  * by reading — so greying a row out here would be a guess from an extension, and the
  * guess is wrong for the `.log` that is plain text and the `.txt` that is a gigabyte.
- * Pressing it always gets an answer, and a refusal naming its reason is one.
+ * Pressing always gets an answer, and a refusal naming its reason is one.
+ *
+ * ## Drawn on two surfaces
+ *
+ * The terminal keeps its explorer and Agents gains one, from this component rather than
+ * from a second written to match. `where` is the whole difference and it decides two
+ * things: which `data-testid` the column carries — both surfaces are in the DOM at once,
+ * because unmounting the terminal would close its shells — and whether `Type path` has to
+ * say that it will take you to the pane it types into. From Agents that pane is off
+ * screen, and a control that wrote a line somewhere the reader cannot see would be
+ * exactly the silent write this panel just stopped making.
  *
  * ## What it deliberately does not do
  *
@@ -48,7 +73,6 @@
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
-import { isMarkdownPath } from "./FileView";
 import { Shortcut } from "./Shortcut";
 import { writeToPane } from "./TerminalPane";
 
@@ -57,7 +81,10 @@ interface Node {
   depth: number;
 }
 
-export function FileExplorer() {
+/** Which surface this tree is drawn on. See "Drawn on two surfaces" above. */
+export type ExplorerSurface = "terminal" | "agents";
+
+export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface } = {}) {
   const s = useWorkspace();
   const showHidden = s.appearance.explorerShowHidden;
   const showIgnored = s.appearance.explorerShowIgnored;
@@ -129,13 +156,13 @@ export function FileExplorer() {
 
   function toggle(entry: api.DirEntry) {
     if (!entry.is_dir) {
-      // Insert the path rather than opening it: this is a terminal, and the useful
-      // thing to do with a path is put it in the command being written.
-      if (!typePathAtPrompt(entry.path)) return;
-      // Selected after the write, not before. The footer forty pixels below claims the
-      // path was typed; a row that marks itself over a write that never happened is the
-      // interface agreeing with a claim nothing carried out.
+      // Open it. Nothing is written to any pane on this path — that is `Type path`,
+      // beside the name, and the swap between the two is what this file's header is
+      // about. Marked unconditionally, unlike the write this replaced: opening always
+      // gets an answer, and where the panel refuses the file it says why inside itself
+      // rather than leaving the row to have claimed something that did not happen.
       setSelected(entry.path);
+      s.setMarkdownFile(entry.path);
       return;
     }
     setExpanded((prev) => {
@@ -347,33 +374,38 @@ export function FileExplorer() {
                 </span>
               )}
               {!entry.is_dir && (
-                // Labelled, because "Open" and "clicking the row" now do two
-                // different things and neither should be guessed at. On every file
-                // rather than on the markdown ones: the reasoning is in this file's
-                // header, and the short form is that an extension is not evidence
-                // about whether a file can be read.
+                // Labelled, because this and clicking the row do two different things
+                // and neither should be guessed at. On every file rather than on the
+                // ones the panel would refuse: this panel cannot tell which those are
+                // — that is the host's answer, established by reading — so withholding
+                // it would be a guess from an extension, and the guess is wrong for the
+                // `.log` that is plain text and the `.txt` that is a gigabyte.
                 <button
                   className="btn btn-xs btn-ghost tree-row-action"
-                  data-testid="explorer-open-file"
+                  data-testid="explorer-type-path"
                   title={
-                    isMarkdownPath(entry.path)
-                      ? `Render ${entry.name} in a panel`
-                      : `Show ${entry.name} in a panel, as its own text`
+                    where === "agents"
+                      ? `Go to the terminal and type the path to ${entry.name} at the ` +
+                        `focused pane's prompt. Nothing runs.`
+                      : `Type the path to ${entry.name} at the focused pane's prompt. ` +
+                        `Nothing runs.`
                   }
                   onClick={(e) => {
-                    // The row's own handler inserts the path; this control is
-                    // instead of that, not as well as it.
+                    // The row's own handler opens the file; this control is instead of
+                    // that, not as well as it.
                     e.stopPropagation();
-                    setSelected(entry.path);
-                    s.setMarkdownFile(entry.path);
+                    // Selected only after the write, unlike the row's open. The tooltip
+                    // and the footer claim a path was typed, and a row that marks itself
+                    // over a write that never happened is the interface agreeing with a
+                    // claim nothing carried out.
+                    if (typePathAtPrompt(entry.path)) setSelected(entry.path);
                   }}
                   // And the same for the keyboard, which is the half that is easy to
                   // miss: Return on this button also fires a keydown that bubbles to
-                  // the row, so without this it would open the document *and* type
-                  // the path into the pane underneath.
+                  // the row, so without this it would type the path *and* open the file.
                   onKeyDown={(e) => e.stopPropagation()}
                 >
-                  Open
+                  Type path
                 </button>
               )}
               {loading.has(entry.path) && <span className="meta">…</span>}
@@ -392,33 +424,39 @@ export function FileExplorer() {
           textWrap: "pretty",
         }}
       >
-        {/* Says what a click does, because "inserts the path" is not the guess most
-            people would make — and says the half that matters more: nothing runs. The
-            two clauses are the picker rule stated where the picking happens.
+        {/* Says what a click does, because the two controls on a row do two different
+            things and the larger target is the one nobody reads a label for. The order
+            is the order of consequence: opening a panel is undone by closing it, and a
+            line typed at a prompt is undone by finding the prompt.
+
+            The first sentence names both renderings rather than only the one a reader is
+            most likely to meet. "Shows the file" would be true of a markdown document and
+            set the wrong expectation about it; "renders" would be wrong about the other
+            thirty file types in a repository. Its last clause is hedged on purpose:
+            whether a file can be written is the host's answer and this panel has not
+            asked it, so "where Tervin can write it" is the honest form — promising an
+            editor from a row that has only seen a filename would be a capability claimed
+            on the strength of an extension.
 
             "shell-quoted" is not jargon dressing. A path with a space in it arrives
             wrapped in single quotes, which is visible in the line at the prompt, and a
-            reader who was not told would reasonably take it for the explorer mangling
-            the name. `quoteForShell` is the code, and this is the sentence for it.
+            reader who was not told would reasonably take it for the explorer mangling the
+            name. `quoteForShell` is the code, and this is the sentence for it.
 
-            The second sentence names both renderings rather than only the one a reader
-            is most likely to press first. "Shows the file" would be true of a markdown
-            document and would set the wrong expectation about it; "renders" would be
-            wrong about the other thirty file types in a repository.
+            "and runs nothing" survives the swap and had to. It is the picker rule stated
+            where the picking happens, and it is now attached to the control that does the
+            writing rather than to the click that no longer does — which is the whole
+            edit: the promise moved with the behaviour instead of being left standing over
+            a press that stopped keeping it.
 
-            The third clause is hedged on purpose. Whether a file can be written is the
-            host's answer and this panel has not asked it — the same reason `Open` is
-            never greyed out here — so "where Tervin can write it" is the honest form.
-            Promising an editor from a row that has only seen a filename would be a
-            capability claimed on the strength of an extension.
-
-            Nothing here is cuttable and only the joins tightened, which is the answer to
-            the sweep this footer was read in: every clause is what one of the two
-            controls does to a shell or to a file, and a footer that stopped short of one
-            of them would leave a press whose worst outcome is not written down. */}
-        A click types the shell-quoted path into the focused pane and runs nothing. Open
-        shows it in a panel instead: markdown rendered, anything else as its own text,
-        editable where Tervin can write it.
+            Drawn from `where` on the Agents surface, where the pane is not on screen. A
+            control that wrote a line somewhere the reader cannot see would be the silent
+            write this panel exists to have stopped making. */}
+        A click opens the file in a panel: markdown rendered, anything else as its own
+        text, editable where Tervin can write it. <strong>Type path</strong> beside the
+        name types the shell-quoted path{" "}
+        {where === "agents" ? "at the terminal's focused pane and takes you there" : "into the focused pane"},
+        and runs nothing.
       </div>
     </div>
   );
@@ -552,6 +590,14 @@ function basename(path: string): string {
  *
  * Nothing runs. No carriage return is appended here or anywhere on this path; the line
  * sits at the prompt to be read, edited or abandoned.
+ *
+ * **It brings the reader to the pane.** Both callers can be pressed from somewhere the
+ * panes are not on screen — the explorer is drawn on Agents as well as on the terminal,
+ * and the viewer's refusal is an overlay over any surface — and a line typed at a prompt
+ * nobody is looking at is the silent write this whole path exists to avoid. The switch is
+ * here rather than at each call site for the reason the two sentences below are: one
+ * implementation, so the way out of a refused file cannot behave differently from the way
+ * a path is inserted.
  */
 export function typePathAtPrompt(path: string): boolean {
   const s = useWorkspace.getState();
@@ -565,6 +611,9 @@ export function typePathAtPrompt(path: string): boolean {
     );
     return false;
   }
+  // After the write and only on success, so a surface switch never stands in for one
+  // that did not happen: the notices above are read on the surface the reader is on.
+  if (s.surface !== "terminal") s.setSurface("terminal");
   return true;
 }
 

@@ -27,10 +27,10 @@
  * 22's screenshots; what is checked here is the tree those pixels are drawn from.
  */
 
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { act, cleanup } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
-import type * as api from "./lib/api";
+import * as api from "./lib/api";
 import { useWorkspace, type ThreadView } from "./lib/store";
 
 function thread(over: Partial<ThreadView> = {}): ThreadView {
@@ -222,5 +222,95 @@ describe("the Agents surface, in one column", () => {
     expect(surface().querySelector(".surface-title")?.textContent).toBe(
       "1 of 2 agents needs you",
     );
+  });
+});
+
+describe("the file tree on the Agents surface", () => {
+  /** A repository root with one file in it, listed by the real component. */
+  const LISTING = [
+    {
+      name: "main.rs",
+      path: "/repo/main.rs",
+      is_dir: false,
+      hidden: false,
+      ignored: false,
+      symlink: false,
+    },
+  ];
+
+  it("draws_its_own_column_beside_the_agents_rather_than_the_terminals", async () => {
+    // Both are in the document at once, and that is not an accident to be tidied away:
+    // the terminal surface is hidden rather than unmounted, because unmounting a
+    // `TerminalPane` closes its PTY. So the two columns need distinguishable ids, and a
+    // query for one of them must not silently answer with the other.
+    vi.spyOn(api, "fsListDir").mockResolvedValue(LISTING as api.DirEntry[]);
+    await open();
+    await act(async () => {
+      useWorkspace.getState().setAppearance({ explorerVisible: true });
+    });
+
+    const mine = document.querySelector('[data-testid="explorer-column-agents"]');
+    expect(mine, "the Agents surface drew no file tree").not.toBeNull();
+    expect(surface().contains(mine!)).toBe(true);
+    // And the terminal's is still there, hidden, holding its shells.
+    expect(document.querySelector('[data-testid="explorer-column"]')).not.toBeNull();
+    expect(surface().contains(document.querySelector('[data-testid="explorer-column"]')!)).toBe(
+      false,
+    );
+  });
+
+  it("opens_a_file_on_a_click_and_writes_to_no_pane_from_here_either", async () => {
+    // The whole point of the tree being on this surface: a reader following an agent's
+    // diff can look at the file it changed without leaving the agents. What it must not
+    // do is type into a shell that is not on screen — which is the silent write the
+    // terminal's own tree stopped making, and it would be worse here.
+    vi.spyOn(api, "fsListDir").mockResolvedValue(LISTING as api.DirEntry[]);
+    await open();
+    await act(async () => {
+      useWorkspace.getState().setAppearance({ explorerVisible: true });
+    });
+
+    const column = document.querySelector('[data-testid="explorer-column-agents"]')!;
+    await waitFor(() => expect(column.textContent).toContain("main.rs"));
+    await act(async () => {
+      fireEvent.click([...column.querySelectorAll(".tree-row")].find((r) =>
+        r.textContent?.includes("main.rs"),
+      )!);
+    });
+
+    expect(useWorkspace.getState().markdownFile).toBe("/repo/main.rs");
+    // Still on Agents: opening a file is not a reason to move somebody off the surface
+    // they were reading.
+    expect(useWorkspace.getState().surface).toBe("agents");
+  });
+
+  it("refuses_in_words_and_stays_put_when_there_is_no_shell_to_type_at", async () => {
+    // The pane in this lane has no reachable shell, which makes it the right place to
+    // hold the refusal: `Type path` says so rather than failing quietly, and the surface
+    // switch it would otherwise make does **not** happen — the switch is after the write
+    // and only on success, so the sentence is read where the reader already is rather
+    // than on a surface they were moved to for nothing.
+    //
+    // `fileview.dom.test.tsx` holds the other side, where the write succeeds.
+    vi.spyOn(api, "fsListDir").mockResolvedValue(LISTING as api.DirEntry[]);
+    // Named rather than left to `resetWorkspace`, which does not clear it: a file opened
+    // by the test above would still be open here, and "nothing opened" would then be a
+    // claim about the wrong press.
+    await open({ markdownFile: null });
+    await act(async () => {
+      useWorkspace.getState().setAppearance({ explorerVisible: true });
+    });
+
+    const column = document.querySelector('[data-testid="explorer-column-agents"]')!;
+    await waitFor(() => expect(column.textContent).toContain("main.rs"));
+    await act(async () => {
+      fireEvent.click(column.querySelector('[data-testid="explorer-type-path"]')!);
+    });
+
+    expect(useWorkspace.getState().notices).toContainEqual(
+      "The focused pane has no shell this window can reach, so nothing was typed.",
+    );
+    expect(useWorkspace.getState().surface).toBe("agents");
+    expect(useWorkspace.getState().markdownFile).toBeNull();
   });
 });

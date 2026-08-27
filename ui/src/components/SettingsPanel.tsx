@@ -1326,14 +1326,16 @@ function AppearanceSection() {
             ))}
         </div>
         <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
-          {/* Says what a click does, because "inserts the path" is not the guess most
-              people would make of a file tree — and says that it runs nothing, which is
-              the safety property rather than the description. Word for word the sentence
-              `FileExplorer.tsx` draws in its own footer, deliberately: two wordings of
-              one guarantee is two guarantees to keep in step. What went was the reason a
-              terminal does it that way, which the reader is already in a terminal for. */}
-          Clicking a file types the shell-quoted path into the focused pane and runs
-          nothing.
+          {/* Says what a click does, and says the half a reader of a *settings* row
+              cannot see from here: that the path is still reachable, from a control the
+              row beside the name carries. The safety property travels with that control
+              rather than with the click, which is the whole of what changed — a click
+              used to type the path, and the promise that nothing ran had to move with the
+              behaviour instead of being left standing over a press that stopped keeping
+              it. One wording per guarantee is the rule; this is the same guarantee as
+              `FileExplorer.tsx`'s footer, said about the same control. */}
+          Clicking a file opens it in a panel. <strong>Type path</strong> beside the name
+          types the shell-quoted path into the focused pane and runs nothing.
         </div>
       </Field>
 

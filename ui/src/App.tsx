@@ -114,7 +114,7 @@ import { DebugSurface } from "./components/DebugSurface";
 import { TasksSurface } from "./components/TasksSurface";
 import { HistorySurface } from "./components/HistorySurface";
 import { LedgerSurface } from "./components/LedgerSurface";
-import { FileExplorer } from "./components/FileExplorer";
+import { FileExplorer, type ExplorerSurface } from "./components/FileExplorer";
 import { beginAxisDrag } from "./lib/drag";
 import { ConnectionsPanel } from "./components/ConnectionsPanel";
 import { SavedCommands } from "./components/SavedCommands";
@@ -1348,13 +1348,13 @@ function TerminalSurface({ visible }: { visible: boolean }) {
     <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
       {explorerSide === "left" ? (
         <>
-          <ExplorerColumn />
+          <ExplorerColumn where="terminal" />
           {withTabs}
         </>
       ) : (
         <>
           {withTabs}
-          <ExplorerColumn />
+          <ExplorerColumn where="terminal" />
         </>
       )}
     </div>
@@ -1366,8 +1366,14 @@ function TerminalSurface({ visible }: { visible: boolean }) {
  *
  * Width is persisted with the same value the two-column surfaces use, so the layout
  * does not jump when switching between them.
+ *
+ * `where` is passed straight through to `FileExplorer` and is not a style: the terminal
+ * surface is never unmounted — doing so closes its shells — so with the explorer on and
+ * Agents in front, **both** columns are in the document at once. A shared `data-testid`
+ * would make every query for one of them ambiguous, and a test that silently picked the
+ * hidden column would be a test about nothing.
  */
-function ExplorerColumn() {
+function ExplorerColumn({ where }: { where: ExplorerSurface }) {
   const s = useWorkspace();
   const width = Math.max(180, Math.min(s.listColumnWidth, 520));
   const onLeft = s.appearance.explorerSide === "left";
@@ -1386,7 +1392,7 @@ function ExplorerColumn() {
     <>
       {!onLeft && handle}
       <div
-        data-testid="explorer-column"
+        data-testid={where === "agents" ? "explorer-column-agents" : "explorer-column"}
         style={{
           width,
           flex: "none",
@@ -1396,7 +1402,7 @@ function ExplorerColumn() {
           borderLeft: onLeft ? undefined : "1px solid var(--tervin-line)",
         }}
       >
-        <FileExplorer />
+        <FileExplorer where={where} />
       </div>
       {onLeft && handle}
     </>
@@ -1543,7 +1549,7 @@ function AgentsSurface() {
   const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
   const timeline = thread != null && closed !== thread.id;
 
-  return (
+  const body = (
     // `grow` and the two `min-*: 0` are the shape every surface here is a flex child of
     // `<main>` with: without them the column sizes to its content and the scroller inside
     // has nothing to clip against.
@@ -1608,6 +1614,33 @@ function AgentsSurface() {
             <BackgroundWork />
           </div>
           <ThreadPanel zone="composer" />
+        </>
+      )}
+    </div>
+  );
+
+  if (!s.appearance.explorerVisible) return body;
+
+  // The same tree, on the surface where an agent's work is read. It was the terminal's
+  // alone, and the reason it belongs here as well is what a click on a file now does:
+  // it opens the file, so a reader following an agent's diff no longer has to leave the
+  // agents to look at what was changed.
+  //
+  // One preference for both, not two. `explorerVisible` and `explorerSide` are answers to
+  // "do I want a file tree, and which side" rather than to "on which surface", and ⇧⌘E
+  // means the same thing wherever it is pressed. A second flag would be a second thing to
+  // find in Settings and a second state to be wrong about.
+  return (
+    <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
+      {s.appearance.explorerSide === "left" ? (
+        <>
+          <ExplorerColumn where="agents" />
+          {body}
+        </>
+      ) : (
+        <>
+          {body}
+          <ExplorerColumn where="agents" />
         </>
       )}
     </div>

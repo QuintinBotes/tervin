@@ -213,8 +213,12 @@ draws those rows in the muted ink, and the choice persists. The verdict is git's
 matcher asked about each child by name, rooted at the repository, which is what makes
 `target/` exclude `target/debug` the way git does rather than the way a pattern read by
 something else would. Anything the matcher cannot read is answered "not ignored" instead
-of guessed at. Clicking a file types its shell-quoted path into the focused pane and runs
-nothing, which is the picker rule unchanged.
+of guessed at. Clicking a file opens it in a panel — rendered if it is markdown, its own
+text otherwise, editable where Tervin can write it. **Type path** beside the name types
+the shell-quoted path into the focused pane and runs nothing, which is the picker rule
+unchanged and is the only route left to a file the panel refuses. The tree is drawn on the
+terminal and on Agents, from one component, so a diff and the file it changed are readable
+without leaving the agent.
 
 What each zone shows is derived rather than written down when something is inserted. One
 function answers what a Thread is doing and whether Tervin can actually stop it, so the
