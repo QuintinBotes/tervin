@@ -189,6 +189,54 @@ order is forced: npm will not accept a trusted publisher for a package that does
 exist, so the first publish is a hand one and every publish after it comes from the
 workflow.
 
+### Signing and notarising, once the certificate exists
+
+`.github/workflows/release.yml` carries the whole path and no credential to run it with, so
+supplying these six secrets is the only remaining step. Until then every release is the
+unsigned build, and the workflow says so in the log rather than leaving it to be discovered
+at launch.
+
+Each half is all or nothing. Three set out of three signs; none out of three builds unsigned;
+anything between stops the release, because a mistyped secret name must not be
+indistinguishable from a decision to ship unsigned.
+
+```sh
+# The Developer ID Application certificate, exported from Keychain Access as a .p12 with
+# its private key. `security find-identity -v -p codesigning` prints the identity string.
+base64 -i DeveloperID.p12 | gh secret set APPLE_CERTIFICATE --repo QuintinBotes/tervin
+gh secret set APPLE_CERTIFICATE_PASSWORD --repo QuintinBotes/tervin
+gh secret set APPLE_SIGNING_IDENTITY --repo QuintinBotes/tervin
+
+# An App Store Connect API key with the Developer role, from Users and Access → Integrations.
+# Apple lets you download the .p8 once. APPLE_API_KEY is the ten-character key id and
+# APPLE_API_ISSUER the issuer UUID, both printed on that page beside the download.
+gh secret set APPLE_API_KEY --repo QuintinBotes/tervin
+gh secret set APPLE_API_ISSUER --repo QuintinBotes/tervin
+gh secret set APPLE_API_KEY_P8 --repo QuintinBotes/tervin < AuthKey_XXXXXXXXXX.p8
+```
+
+A key rather than an app-specific password: it is revocable on its own, carries only the role
+it was issued with, and is not the credential to the Apple ID that owns the program. The
+workflow writes the `.p8` into `$RUNNER_TEMP` at mode 0600 and deletes it in a step that runs
+`if: always()`, so a failed build does not leave it behind.
+
+Then check the release rather than the log, because the two commands below are what Gatekeeper
+itself consults and the release page is written from their answers:
+
+```sh
+spctl -a -vvv -t install /Applications/Tervin.app
+xcrun stapler validate Tervin-macos-universal.dmg
+```
+
+The first should say `accepted` and `source=Notarized Developer ID`; `source=Developer ID`
+without the first word means the build is signed and Apple never saw it. The second should
+say the validate action worked, and it is a separate fact — a notarised bundle can sit inside
+a disk image that never got the ticket stapled to it, and a browser reads the disk image.
+
+Expect the first notarised release to be slow. Apple's initial review of a new app can take
+hours; later submissions are usually minutes, and this job inherits GitHub's six-hour ceiling
+either way.
+
 ### The digests, recorded against the artefact each was taken over
 
 Three 64-character strings that differ nowhere a reader's eye stops, and the way a wrong
