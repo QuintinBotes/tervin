@@ -36,6 +36,7 @@ import {
   runningInPanes,
   runningTasks,
   tabDisplayTitle,
+  tabFullTitle,
   threadsAwaitingPlan,
   pendingDecisions,
   threadsNeedingUser,
@@ -2524,6 +2525,11 @@ export function TabStrip({
         // The same one-slot argument, for a program's OSC 9;4 progress.
         const progress = panes.map((id) => s.panes[id]?.progress).find(Boolean);
         const shown = tabDisplayTitle(tab, s.panes);
+        // What the program actually wrote, before the path was cut to its last segment.
+        // The strip shows the segment because sixty characters of `user@host:~/…` is the
+        // same sixty characters on every tab; the whole of it is still one hover away,
+        // and equal to `shown` whenever nothing was cut.
+        const full = tabFullTitle(tab, s.panes);
 
         // The field replaces the tab rather than sitting inside it. A `<button>` may
         // not contain interactive content — the same rule the ✕ below is a `<span>`
@@ -2801,8 +2807,11 @@ export function TabStrip({
             <span
               className="truncate"
               // Named in full on hover, because the strip truncates and a pinned name is
-              // one someone chose.
-              title={tab.titlePinned ? `${shown} · renamed` : shown}
+              // one someone chose. `full` rather than `shown` is the other half of the
+              // shortening: the tab reads `tervin` and the hover still says which
+              // `~/Projects/tervin` that is, which is the only thing lost by cutting the
+              // path — and the only reason cutting it is safe.
+              title={tab.titlePinned ? `${shown} · renamed` : full}
             >
               {shown}
             </span>

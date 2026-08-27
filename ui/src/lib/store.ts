@@ -440,6 +440,42 @@ export interface Tab {
 }
 
 /**
+ * The part of a program's own title that is worth putting on a tab.
+ *
+ * Every shell this product has met writes OSC 0 at each prompt, and what it writes is a
+ * path: zsh's stock `%n@%m:%~` produces
+ * `quintinbotes@Quintins-MacBook-Pro:~/Projects/tervin`, bash's `\u@\h:\w` the same
+ * shape, and both of them are sixty characters of which the last eight are the only ones
+ * that differ between two tabs. A strip of those truncates to `quintinbotes@Quintins…`
+ * on every tab, which is a row of identical labels.
+ *
+ * So a title **that is a path** is shortened to its last segment and nothing else is
+ * touched. That distinction is the whole of the rule: `vim`, `less` and every program
+ * that names itself rather than its directory keep what they wrote, because the reason
+ * this exists is that a path's identifying end is at the far end, and a name's is not.
+ *
+ * Shape rather than guesswork, which is why the tests are the shapes and not examples.
+ * A `user@host:` prefix is dropped only when a path follows it; after that the remainder
+ * has to *begin* `/` or `~/`, or be `/` or `~` entire. `~ is home` is therefore left
+ * alone where `~/is/home` is not — a sentence that opens with a tilde is a sentence.
+ *
+ * Nothing is stored. This is a display decision and `Pane.oscTitle` still holds what the
+ * program said, which is what the tab's tooltip goes on showing.
+ */
+export function shortTabTitle(title: string): string {
+  // The prefix is dropped only as part of a match that also finds a path, so a title
+  // that merely contains an `@` — `deploy@staging` — falls through to the return below.
+  const path = title.replace(/^[^\s/:]+@[^\s/:]+:(?=[/~])/, "");
+  if (path === "~" || path === "/") return path;
+  if (!path.startsWith("~/") && !path.startsWith("/")) return title;
+  // `filter(Boolean)` for a trailing slash, which `%~` does not write and a hand-set
+  // title does. An empty result cannot reach here — the two roots returned above are
+  // the only paths with no segment in them.
+  const segments = path.split("/").filter(Boolean);
+  return segments[segments.length - 1] ?? title;
+}
+
+/**
  * What a tab is called on screen.
  *
  * Three sources, in the order they win. A pinned name is the user's and outranks
@@ -448,8 +484,24 @@ export interface Tab {
  * independently and a tab that showed whichever spoke last would flicker between them.
  * Failing both, the tab's own name, which is what a pane that has never named itself
  * leaves it with.
+ *
+ * The pane's title arrives through `shortTabTitle`, which takes the last segment of a
+ * path and leaves everything else as the program wrote it. `tabFullTitle` below is the
+ * unshortened form, for the tooltip.
  */
 export function tabDisplayTitle(tab: Tab, panes: Record<string, Pane>): string {
+  const full = tabFullTitle(tab, panes);
+  if (tab.titlePinned) return full;
+  return shortTabTitle(full);
+}
+
+/**
+ * The same title before it was shortened, which is what hovering a tab shows.
+ *
+ * A pinned name is returned unchanged by both functions, so a tooltip built from this
+ * never claims there is more to a name than the tab is already showing.
+ */
+export function tabFullTitle(tab: Tab, panes: Record<string, Pane>): string {
   if (tab.titlePinned) return tab.title;
   const active = tab.activePaneId ? panes[tab.activePaneId] : undefined;
   return active?.oscTitle ?? tab.title;

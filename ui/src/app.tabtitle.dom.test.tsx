@@ -165,8 +165,34 @@ describe("a title the program in the pane sets", () => {
 
     // And it keeps following: the shell rewrites the title at the next prompt, and the
     // tab going back to what the shell says is the whole of the unpinned behaviour.
+    //
+    // `proj` and not `~/proj`, because what the shell says at a prompt is a path and a
+    // tab wears its last segment — the strip is otherwise a row of identical
+    // `user@host:~/…` labels. `store.tabtitle.test.ts` holds the shapes; what is being
+    // tested here is that the tab still follows.
     await emit("pane://title", { paneId: FIRST_BACKEND, title: "~/proj" });
-    expect(stripTitles(container)).toEqual(["~/proj"]);
+    expect(stripTitles(container)).toEqual(["proj"]);
+  });
+
+  it("wears_the_directory_and_names_the_whole_path_on_hover", async () => {
+    // The report this shortening answers, in the form it arrived: zsh's stock
+    // `%n@%m:%~`, which every tab in a strip would otherwise wear the first forty
+    // characters of. Nothing is stored differently — the tooltip reads the pane's
+    // `oscTitle` back out whole, which is the only thing cutting the path loses.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await emit("pane://title", {
+      paneId: FIRST_BACKEND,
+      title: "quintinbotes@Quintins-MacBook-Pro:~/Projects/tervin",
+    });
+    expect(stripTitles(container)).toEqual(["tervin"]);
+
+    const label = tabAt(container, 0).querySelector(".truncate");
+    expect(label?.getAttribute("title")).toBe(
+      "quintinbotes@Quintins-MacBook-Pro:~/Projects/tervin",
+    );
   });
 
   it("goes_back_to_the_tabs_own_name_when_the_program_clears_it", async () => {
