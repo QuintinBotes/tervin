@@ -850,6 +850,365 @@ export const STRINGS = {
     "A route that does not resolve is not the same fact as one that does.",
   "debug.diagnostic.route.none":
     "The parser reported no file for this one, so there is no path to resolve.",
+
+  /* ------------------------------------------------------------------ first run */
+
+  "onboarding.title": "Set up Tervin",
+  "onboarding.count": "{done} of {total} done",
+  "onboarding.skip": "Skip setup",
+  "onboarding.skip.why":
+    "Leave setup. It will not open again; Settings → Appearance can run it.",
+  "onboarding.done": "Start working",
+  "onboarding.done.why": "Close setup. Anything left undone is reachable from Settings.",
+
+  "onboarding.importScope":
+    "What Tervin found on this machine, with a box beside each thing it can bring across.",
+  "onboarding.nothingChangedYet":
+    "Nothing has been changed yet. Uncheck anything you would rather keep separate — nothing is written until you press Apply and continue.",
+  "onboarding.notCarriedAcross":
+    "Your shell, your prompt and your SSH hosts are read from their own files whenever they are used, so there is nothing to copy.",
+  "onboarding.privacy":
+    "Tervin sends nothing you did not attach — not your scrollback, not your files, not your environment. An agent turn carries the prompt you typed and what you chose to put with it, and nothing else.",
+  "onboarding.privacyEnumerated":
+    "Tervin opens a network connection in four places, all listed in SECURITY.md: a model endpoint you configured, which is an address on this machine unless you changed it; an SSH host when you open a saved connection, told one thing — that the pane is Tervin; that host again when you ask whether it is reachable, which sends nothing; and GitHub's releases API when you ask for an update check, which ships off and asks nothing until you turn it on in Settings. An agent you run is a separate program and talks to its own provider. A test fails when a fifth place appears.",
+
+  "onboarding.row.shell": "Shell integration",
+  "onboarding.row.project": "Project",
+  "onboarding.row.agents": "Agents on this machine",
+  "onboarding.row.import": "Bring your setup across",
+
+  // The state word beside a row's name. "not read" and "none found" are two entries and
+  // not one wording twice: a survey that has not answered is not evidence of an empty
+  // machine, and a row that collapsed them would be claiming the second from the first.
+  "onboarding.word.reading": "reading this machine",
+  "onboarding.word.notRead": "not read",
+  "onboarding.word.installed": "installed",
+  "onboarding.word.notInstalled": "not installed",
+  "onboarding.word.open": "open",
+  "onboarding.word.agentsFound": "{n} found",
+  "onboarding.word.noneConfirmed": "none confirmed",
+  "onboarding.word.noneFound": "none found",
+  "onboarding.word.applied": "applied",
+  "onboarding.word.nothingTicked": "nothing was ticked",
+  "onboarding.word.toBringAcross": "{n} to bring across",
+  "onboarding.word.nothingToBring": "nothing found to bring across",
+
+  "onboarding.survey.running":
+    "Looking at this machine: Tervin runs a program per agent it knows about to ask whether that agent is installed.",
+  "onboarding.survey.failed":
+    "Tervin could not look at this machine: {reason}. Nothing was found and nothing is claimed — this is not the same as a machine with nothing on it.",
+  "onboarding.survey.retry": "Look again",
+  "onboarding.survey.empty":
+    "Tervin found none of the things it knows how to bring across: no agent installs, no SSH configuration, no VS Code, no terminal with a palette in a file. That is what it looked for, not everything that is here.",
+
+  "onboarding.shell.unknown":
+    "Tervin could not read which shell you run, so it has nothing to say about the hook. Settings → Shell integration lists every shell it knows about.",
+  "onboarding.shell.unread":
+    "Tervin could not read whether its hook is installed for {shell}, so it is not offering to install one. Settings → Shell integration shows the file and the exact line before anything is written.",
+  "onboarding.shell.destination": "Tervin writes this file. Nothing you own is edited: {line}",
+  "onboarding.shell.install": "Install",
+  "onboarding.shell.installing": "Installing…",
+  "onboarding.shell.install.vendor":
+    "Write Tervin's hook into {shell}'s own autoload directory. Nothing you own is edited.",
+  "onboarding.shell.install.rc":
+    "Append Tervin's hook to your startup file. Tervin backs the file up first.",
+  "onboarding.shell.blocks":
+    "Every command becomes a Block: its exact text, exit status, duration and working directory.",
+  "onboarding.shell.blocks.vendor":
+    "Optional. Every command becomes a Block: its exact text, exit status, duration and working directory. This shell loads whole files from its own autoload directory, so nothing you own is edited.",
+  "onboarding.shell.blocks.rc":
+    "Optional. Every command becomes a Block: its exact text, exit status, duration and working directory. One fenced line is appended and the file is backed up first.",
+  "onboarding.shell.failed": "The hook was not installed: {reason}.",
+  "onboarding.shell.failed.vendor": "Nothing of yours was edited either way.",
+  "onboarding.shell.failed.rc": "Your startup file is as it was.",
+
+  "onboarding.project.unknown":
+    "Tervin could not read which directory it opened. The command palette opens one, under Open a different project.",
+  "onboarding.project.truncated":
+    "The walk stopped at its limit, so the index holds part of this tree rather than all of it.",
+  "onboarding.project.note":
+    "A different one: the command palette, under Open a different project.",
+
+  "onboarding.agents.none":
+    "Tervin found no agent it knows how to run. It works as a terminal without one; Settings → Agents is where an install it could not see is pointed at.",
+  "onboarding.agents.note":
+    "Tervin does not install agents; it runs the ones already on this machine, at the tier each supports.",
+
+  "onboarding.apply": "Apply and continue",
+  "onboarding.applying": "Applying…",
+  "onboarding.apply.why": "Apply the ticked items.",
+  "onboarding.apply.busy": "Writing the items you left ticked.",
+  "onboarding.apply.failed":
+    "Nothing was applied: {reason}. This machine is exactly as it was.",
+  "onboarding.applied.none": "Nothing was applied, because nothing was left ticked.",
+  "onboarding.applied.header":
+    "What was changed, and where. Everything else Tervin found is still where it was.",
+  // A path is drawn after this one in `mono`, so the sentence stops here rather than
+  // carrying a `{path}` — the same split as the two VS Code entries below, and the same
+  // limit: a language whose word order puts the destination first has to move the span
+  // with the words, which a flat catalogue cannot express on its own.
+  "onboarding.applied.wrote": "Written to",
+
+  "onboarding.disclosure.note":
+    "Tervin explains at the {level} level. Settings → Appearance is where that changes.",
+
+  "onboarding.font.label": "Terminal font",
+  "onboarding.palette.label": "{name} palette",
+  "onboarding.section.prompt": "Prompt",
+  "onboarding.section.profiles": "Agent installs",
+  "onboarding.section.profiles.note":
+    "Kept apart, one profile each, so an account cannot answer for the other.",
+  "onboarding.section.ssh": "SSH hosts",
+  "onboarding.section.ssh.note":
+    "Read from the configuration file when you open a connection, and not contacted. There is nothing to bring across — Tervin uses the file itself.",
+  "onboarding.section.sessions": "Sessions you can attach to",
+  "onboarding.section.vscode": "VS Code",
+  "onboarding.section.palettes": "Terminal colours",
+  "onboarding.section.folders": "Folders you have worked in",
+  "onboarding.section.folders.note":
+    "Read from the project list an agent keeps beside its own configuration. Accepting one adds it to the jump list and opens nothing.",
+  "onboarding.vscode.tabWidth":
+    "Tab width is {n} in VS Code. Tervin has no tab-width setting to put it in: a terminal's tab stops belong to the programs running in it.",
+  "onboarding.vscode.keybindings.lead": "Custom keybindings read from",
+  "onboarding.vscode.keybindings.tail": "Nothing has been mapped onto Tervin's keyboard.",
+
+  /* ------------------------------------------------------------------ the palette */
+
+  "palette.label": "Command palette",
+  "palette.placeholder": "Actions, layouts, agents, workflows, history, aliases…",
+  "palette.results": "Results",
+  "palette.detach": "Detach this pane to its own window",
+  "palette.detach.reason": "Refused — Tervin builds a single window.",
+  "palette.detach.sentence":
+    "Refused: Tervin builds a single window, so there is nowhere for a detached pane to go. Detach pane to new tab — ⌥⌘T — moves it into a tab of this one.",
+  "palette.workflows": "Workflows: committed sequences of commands",
+  "palette.notebooks": "Notebooks: committed prose and commands",
+  "palette.pasteHistory": "Paste history: copied and pasted in Tervin",
+  "palette.broadcast.start": "Broadcast input to every pane in this tab",
+  "palette.broadcast.stop": "Stop broadcasting input",
+  "palette.fill.noPane": "There is no focused pane to put “{text}” in.",
+  "palette.fill.noShell":
+    "The focused pane has no shell this window can reach, so “{text}” was not sent.",
+
+  /* ------------------------------------------------------------------ search everywhere */
+
+  "search.label": "Search everywhere",
+  "search.placeholder": "Search scrollback, Blocks, prompts, files and commits",
+  "search.kind.scrollback": "Scrollback",
+  "search.kind.scrollback.hint": "What the open panes are holding right now",
+  "search.kind.blocks": "Blocks",
+  "search.kind.blocks.hint": "Commands you have run, with their output and exit codes",
+  "search.kind.prompts": "Prompts",
+  "search.kind.prompts.hint": "What you asked agents, and what they answered",
+  "search.kind.files": "Files",
+  "search.kind.files.hint": "Paths in the open project's index",
+  "search.kind.commits": "Commits",
+  "search.kind.commits.hint": "This repository's recent history",
+
+  "search.filter.failed": "Failed",
+  "search.filter.failed.hint": "Only Blocks that exited non-zero",
+  "search.filter.errors": "Errors",
+  "search.filter.errors.hint":
+    "Only Blocks whose output held at least one error, including ones that still exited zero",
+  "search.filter.thisProject": "This project",
+  "search.filter.thisProject.hint":
+    "Only results recorded in {project}, the project that is currently open",
+  "search.filter.branch": "Branch",
+  "search.filter.branch.all": "Any branch",
+  "search.filter.branch.hint":
+    "The branch checked out when the command ran. Branches come from what was recorded, so one that has since been deleted is still here.",
+  "search.filter.agent": "Agent",
+  "search.filter.agent.all": "Any agent",
+  "search.filter.agent.hint":
+    "Only what one agent's Threads produced. A command typed in a plain pane has no Thread and is not here.",
+  "search.filter.host": "Host",
+  "search.filter.host.all": "Any host",
+  "search.filter.host.hint":
+    "Only commands recorded on one machine. A Block's host is what OSC 7 last reported in its pane.",
+  "search.filter.tag": "Tag",
+  "search.filter.tag.all": "Any tag",
+  "search.filter.tag.hint": "Only Blocks carrying one tag",
+  "search.filter.within": "Within",
+  "search.filter.within.hint":
+    "How far back to look. Blocks and prompts are filtered by when they were recorded; a commit by when it was made.",
+
+  "search.scrollback.heading": "Scrollback across panes",
+  "search.scrollback.none":
+    "No pane has a terminal yet, so there is no scrollback to search. A tab that has never been on screen has not started a shell.",
+  "search.scrollback.closed": "That pane has closed, so its scrollback is no longer there.",
+  "search.scrollback.find": "{chord} searches the pane in front of you and all of it.",
+  "search.scrollback.findUnbound":
+    "Find in terminal searches the pane in front of you and all of it.",
+  "search.prompt.noThread": "This was recorded without a Thread, so there is none to open.",
+
+  /* ------------------------------------------------------------------ the key sheet */
+
+  "keys.label": "Keyboard reference",
+  "keys.title": "Keys",
+  "keys.filter": "Filter by action or keys",
+  "keys.filter.label": "Filter keyboard shortcuts",
+  "keys.line": "Where nothing answers a keystroke, the row says why.",
+  "keys.notBound": "Not bound",
+  "keys.unbound":
+    "Unbound in Settings, under Keyboard. Reset the row there to take the default back.",
+  "keys.unreadable":
+    "Stored with keys this build cannot read. Settings, under Keyboard, lists it.",
+  "keys.footer":
+    "The chords in force for you, defaults included. A chord Tervin does not answer reaches the program in the pane untouched.",
+  "keys.settings": "Open Settings",
+  "keys.close": "Close",
+
+  /* ------------------------------------------------------------------ the file panel */
+
+  "explorer.label": "Files",
+  "explorer.root.none": "No directory",
+  "explorer.dotfiles.show": "Dotfiles",
+  "explorer.dotfiles.hide": "Hide dotfiles",
+  "explorer.dotfiles.show.why": "Show dot-files",
+  "explorer.dotfiles.hide.why": "Hide dot-files",
+  "explorer.ignored.show": "Ignored",
+  "explorer.ignored.hide": "Hide ignored",
+  "explorer.ignored.show.why": "Show gitignored entries",
+  "explorer.ignored.hide.why": "Hide gitignored entries",
+  "explorer.ignored.mark": "ignored",
+  "explorer.refresh": "Refresh",
+  "explorer.refresh.why": "Re-read this directory from disk",
+  "explorer.refresh.notice":
+    "Refresh dropped the cache. There is no file watching and no auto-reveal.",
+  "explorer.reading": "Reading…",
+  "explorer.symlink": "{path} (symlink)",
+
+  "explorer.typePath": "Type path",
+  "explorer.typePath.why": "Type the path to {name} at the focused pane's prompt. Nothing runs.",
+  "explorer.typePath.why.agents":
+    "Go to the terminal and type the path to {name} at the focused pane's prompt. Nothing runs.",
+  "explorer.typePath.noPane": "No pane is focused, so there is nowhere to type the path.",
+  "explorer.typePath.noShell":
+    "The focused pane has no shell this window can reach, so nothing was typed.",
+
+  // The footer is two sentences with the control's own name drawn in `<strong>` between
+  // them, so it is two entries and the label is a third. Splitting a sentence is the thing
+  // a flat catalogue is worst at and it is done here on purpose: the alternative is a
+  // `{control}` placeholder that arrives as plain text, and the name of the control a
+  // reader is being sent to find is the one word in the sentence that has to look like
+  // the button.
+  "explorer.footer.click":
+    "A click opens the file in a panel: markdown rendered, anything else as its own text, editable where Tervin can write it.",
+  "explorer.footer.writes":
+    "types the shell-quoted path into the focused pane, and runs nothing.",
+  "explorer.footer.writes.agents":
+    "types the shell-quoted path at the terminal's focused pane and takes you there, and runs nothing.",
+
+  /* ------------------------------------------------------------------ the file viewer */
+
+  "viewer.document": "Document",
+  "viewer.file": "File",
+  "viewer.bytes": " · {n} bytes",
+  "viewer.back": "Back",
+  "viewer.close": "Close",
+  "viewer.reading": "Reading…",
+  "viewer.mode.label": "How this file is shown",
+  "viewer.mode.edit": "Edit",
+  "viewer.mode.edit.why": "The characters in the file, in a box you can type in",
+  "viewer.mode.preview": "Preview",
+  "viewer.mode.preview.why": "The document those characters make, including your unsaved edit",
+  "viewer.discard.ask": "Discard this edit? Tervin cannot bring it back.",
+  "viewer.discard.confirm": "Discard",
+  "viewer.discard.cancel": "Keep it",
+  "viewer.discard": "Discard the edit",
+  "viewer.discard.why": "Throws this edit away; you will be asked to confirm",
+  "viewer.state.edited": "This edit is not in the file yet.",
+  "viewer.state.saved": "The file matches what is on screen.",
+  "viewer.save": "Save",
+  "viewer.saving": "Saving…",
+  "viewer.save.why": "Write this back to {path}, replacing what is there",
+  "viewer.save.nothing": "Nothing has been changed yet",
+  "viewer.editable.label": "{name}, editable",
+  "viewer.refused.typePath": "Type the path at the prompt",
+  "viewer.refused.typePath.why": "Types {path} at the focused pane's prompt and runs nothing",
+
+  "viewer.footer.editor":
+    "Nothing is written until you press Save, and an edit you have not saved is kept while you look at other files and while this panel is closed — it comes back when the file does. Nothing is coloured by language: which language a file is in would be a guess from its name, and Tervin does not colour a guess.",
+  "viewer.footer.rendered.edit": "your unsaved edit",
+  "viewer.footer.rendered.file": "the file's own text",
+  "viewer.footer.rendered":
+    "Rendered from {from}. HTML in a document is shown as written rather than drawn, images are named rather than fetched, and a link opens through Tervin — in your browser, in your editor, or here — never in this window.",
+  "viewer.footer.plain":
+    "Nothing is coloured by language: which language a file is in would be a guess from its name, and Tervin does not colour a guess.",
+  "viewer.footer.noEditor":
+    " There is no editor here: writing to this file was not possible, and the reason is above.",
+  "viewer.noNewline": "No newline at end of file.",
+
+  "viewer.link.external": "Opens {url} in your browser",
+  "viewer.link.here": "Opens {path} here",
+  "viewer.link.default": "Opens {path} with your default application",
+  "viewer.link.anchor": "Moves to that place in this document",
+  "viewer.link.noOpener": "{url} could not be opened: this build has no opener.",
+
+
+  /* ------------------------------------------------------------------ Review */
+
+  "review.title": "{n, plural, one {# changed file} other {# changed files}}",
+  "review.scope.all": "All",
+  "review.scope.all.why":
+    "Everything uncommitted: what the index holds and what it does not, together.",
+  "review.scope.unstaged": "Unstaged",
+  "review.scope.unstaged.why": "Only what the index does not hold yet.",
+  "review.scope.staged": "Staged",
+  "review.scope.staged.why": "Only what the index holds, against HEAD.",
+  // The scope chips are one word each because three have to fit across a 236px column.
+  // This is the same fact in full, drawn under the file it describes.
+  "review.scopeWord.staged": "Staged",
+  "review.scopeWord.unstaged": "Unstaged",
+  "review.scopeWord.uncommitted": "Uncommitted",
+
+  "review.view.unified": "Unified",
+  "review.view.sideBySide": "Side by side",
+  "review.refresh": "Refresh",
+  "review.refresh.busy": "Refreshing",
+
+  "review.checkout.label": "Which copy of the repo",
+  "review.checkout.why":
+    "Which checkout to review: your project directory, or the copy an agent is editing",
+  "review.checkout.project": "Your project directory",
+  "review.checkout.changed": " · {n} changed",
+
+  "review.notice.noChangeInScope":
+    "{path} has no change in this scope. Review is showing what does.",
+  "review.notice.worktreeGone":
+    "That agent's own copy of the repo is no longer open. Review is showing the project directory.",
+
+  "review.changedBy": "changed by {who}",
+  "review.changedBy.none": "no agent reported changing it",
+  "review.markReviewed": "Mark reviewed",
+  "review.markReviewed.why":
+    "Marks this file read through. Tervin does not record it: leaving Review forgets the mark.",
+  "review.reviewed": "Reviewed",
+
+  "review.empty.worktree":
+    "No uncommitted changes in {branch}. Work that agent has committed to the branch is not shown here.",
+  "review.empty.agentsHaveChanges":
+    "No uncommitted changes in your project directory. {n, plural, one {# agent has changes in its own copy of the repo} other {# agents have changes in copies of the repo of their own}} — choose one above to review them. Tervin never commits on your behalf.",
+  "review.empty.project":
+    "No uncommitted changes in your project directory. An agent edits its own copy of the repo unless it was started with the project directory shared, so its changes appear here only when that copy is chosen above. Tervin never commits on your behalf.",
+
+  "review.hunk.stage": "Stage hunk",
+  "review.hunk.stage.why": "Stage only this hunk",
+  "review.hunk.unstage": "Unstage hunk",
+  "review.hunk.unstage.why":
+    "Take only this hunk back out of the index. The working tree keeps it.",
+  "review.hunk.revert": "Revert hunk",
+  "review.hunk.revert.why": "Reverting edits the working tree; you will be asked to confirm",
+  "review.hunk.revert.confirm":
+    "Discard these lines from the working tree? Tervin cannot bring them back.",
+  "review.hunk.revert.do": "Revert",
+  "review.hunk.revert.cancel": "Cancel",
+
+  "review.attribution.noMerge": "Tervin does not merge these.",
+  "review.attribution.fileLevel":
+    "Attribution is file-level: the events name the file that changed, not the lines.",
+  "review.attribution.fileLevel.overlap":
+    "Attribution is file-level: the events name the file that changed, not the lines, so this is the same file and not necessarily the same region.",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */
@@ -1032,6 +1391,88 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "thread.event.observed",
   "thread.observed.chip.why",
   "thread.observed.line",
+  // First run: the two claims about what this dialog and this product send, the three
+  // refusals a survey can end in, and every sentence naming what an install writes.
+  // `privacy` and `privacyEnumerated` are the load-bearing pair — the second is the four
+  // exceptions to the first, and an enumeration that lost a member would make the first
+  // one false rather than shorter.
+  "onboarding.nothingChangedYet",
+  "onboarding.notCarriedAcross",
+  "onboarding.privacy",
+  "onboarding.privacyEnumerated",
+  "onboarding.survey.failed",
+  "onboarding.survey.empty",
+  "onboarding.shell.unknown",
+  "onboarding.shell.unread",
+  "onboarding.shell.destination",
+  "onboarding.shell.install.vendor",
+  "onboarding.shell.install.rc",
+  "onboarding.shell.blocks.vendor",
+  "onboarding.shell.blocks.rc",
+  "onboarding.shell.failed.vendor",
+  "onboarding.shell.failed.rc",
+  "onboarding.project.truncated",
+  "onboarding.agents.note",
+  "onboarding.apply.failed",
+  "onboarding.section.ssh.note",
+  "onboarding.section.folders.note",
+  "onboarding.vscode.tabWidth",
+  "onboarding.vscode.keybindings.tail",
+  // The palette's one refusal, and the two ways a row can fail to reach a shell.
+  "palette.detach.reason",
+  "palette.detach.sentence",
+  "palette.fill.noPane",
+  "palette.fill.noShell",
+  // Search: four filters whose second clause says what the answer on screen does not
+  // cover, and the two absences a row can meet when it is pressed.
+  "search.filter.errors.hint",
+  "search.filter.branch.hint",
+  "search.filter.agent.hint",
+  "search.filter.host.hint",
+  "search.filter.within.hint",
+  "search.scrollback.none",
+  "search.scrollback.closed",
+  "search.prompt.noThread",
+  // The key sheet: why a row has no chord, and the invariant that an unanswered chord
+  // reaches the program in the pane. A footer that lost the second sentence would leave
+  // a reader thinking Tervin swallows every key it is not bound to.
+  "keys.unbound",
+  "keys.unreadable",
+  "keys.footer",
+  // The file panel: what Refresh does not do, what Type path writes, and the two panes
+  // it can fail to reach.
+  "explorer.refresh.notice",
+  "explorer.typePath.why",
+  "explorer.typePath.why.agents",
+  "explorer.typePath.noPane",
+  "explorer.typePath.noShell",
+  "explorer.footer.click",
+  "explorer.footer.writes",
+  "explorer.footer.writes.agents",
+  // The viewer: when a write happens, that an unsaved edit cannot be recovered, and the
+  // three footers. "Nothing is coloured by language" is a refusal with its reason
+  // attached — a translation that kept only the first half would read as "not yet".
+  "viewer.discard.ask",
+  "viewer.save.why",
+  "viewer.refused.typePath.why",
+  "viewer.footer.editor",
+  "viewer.footer.rendered",
+  "viewer.footer.plain",
+  "viewer.footer.noEditor",
+  // Review: what a mark does not write, what a revert cannot undo, what a stage leaves
+  // behind, and the two halves of an empty list that keep it from reading as "the agent
+  // changed nothing". Every one of them is the sentence a shorter version drops.
+  "review.markReviewed.why",
+  "review.hunk.unstage.why",
+  "review.hunk.revert.confirm",
+  "review.hunk.revert.why",
+  "review.empty.worktree",
+  "review.empty.agentsHaveChanges",
+  "review.empty.project",
+  "review.attribution.fileLevel",
+  "review.attribution.fileLevel.overlap",
+  "review.changedBy.none",
+  "review.notice.worktreeGone",
 ]);
 
 /** Whether a translation of this string may be shortened. See `UNSHORTENABLE`. */

@@ -73,6 +73,7 @@ import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { FilterChip, SurfaceHeader } from "./Surface";
+import { t } from "../lib/strings";
 
 /**
  * How many leftover checkouts are listed by path before the rest become a count.
@@ -102,11 +103,11 @@ const LISTED_LEFTOVERS = 6;
 const SCOPES: readonly { mode: api.DiffMode; label: string; why: string }[] = [
   {
     mode: "working_tree",
-    label: "All",
-    why: "Everything uncommitted: what the index holds and what it does not, together.",
+    label: t("review.scope.all"),
+    why: t("review.scope.all.why"),
   },
-  { mode: "unstaged", label: "Unstaged", why: "Only what the index does not hold yet." },
-  { mode: "staged", label: "Staged", why: "Only what the index holds, against HEAD." },
+  { mode: "unstaged", label: t("review.scope.unstaged"), why: t("review.scope.unstaged.why") },
+  { mode: "staged", label: t("review.scope.staged"), why: t("review.scope.staged.why") },
 ];
 
 /**
@@ -201,9 +202,7 @@ export function ReviewPanel({ narrow = false }: { narrow?: boolean }) {
           // Said rather than substituted. Two ordinary causes — the change was committed
           // or reverted while the user was elsewhere, and a scope that does not contain
           // it — and the sentence covers both without picking one.
-          s.pushNotice(
-            `${current} has no change in this scope. Review is showing what does.`,
-          );
+          s.pushNotice(t("review.notice.noChangeInScope", { path: current }));
         }
       }
       setDiffs(next);
@@ -258,9 +257,7 @@ export function ReviewPanel({ narrow = false }: { narrow?: boolean }) {
   useEffect(() => {
     if (!root || worktrees === null || chosen) return;
     setRoot(null);
-    s.pushNotice(
-      "That agent's own copy of the repo is no longer open. Review is showing the project directory.",
-    );
+    s.pushNotice(t("review.notice.worktreeGone"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [root, worktrees, chosen]);
 
@@ -329,7 +326,7 @@ export function ReviewPanel({ narrow = false }: { narrow?: boolean }) {
           is already showing which one that is.
         */}
         <button className="btn btn-ghost" onClick={() => s.setDiffSideBySide(!side)}>
-          {side ? "Unified" : "Side by side"}
+          {side ? t("review.view.unified") : t("review.view.sideBySide")}
         </button>
         {/* The ellipsis keeps the button from changing width mid-read, and it is the
             whole of what the control says while a read is in flight — which leaves a
@@ -337,11 +334,11 @@ export function ReviewPanel({ narrow = false }: { narrow?: boolean }) {
             separately so the glyph can stay. */}
         <button
           className="btn btn-ghost"
-          aria-label={loading ? "Refreshing" : "Refresh"}
+          aria-label={loading ? t("review.refresh.busy") : t("review.refresh")}
           onClick={() => void load()}
           disabled={loading}
         >
-          {loading ? "…" : "Refresh"}
+          {loading ? "…" : t("review.refresh")}
         </button>
       </div>
 
@@ -360,19 +357,19 @@ export function ReviewPanel({ narrow = false }: { narrow?: boolean }) {
             s.setReviewFile(null);
             setReviewed({});
           }}
-          aria-label="Which copy of the repo"
+          aria-label={t("review.checkout.label")}
           // `review-tree` is this picker and not the changed-file column, which is
           // `review-files` and wears `.review-tree`. Two names one letter apart, kept
           // because both are what their thing is called: a checkout is a *tree* to git,
           // and the tree in the layout is a list of files.
           data-testid="review-tree"
-          title="Which checkout to review: your project directory, or the copy an agent is editing"
+          title={t("review.checkout.why")}
         >
-          <option value="">Your project directory</option>
+          <option value="">{t("review.checkout.project")}</option>
           {readable.map((w) => (
             <option key={w.path} value={w.path} title={w.path}>
               {w.branch}
-              {w.uncommitted !== null && ` · ${w.uncommitted} changed`}
+              {w.uncommitted !== null && t("review.checkout.changed", { n: w.uncommitted })}
             </option>
           ))}
         </select>
@@ -488,7 +485,7 @@ export function ReviewPanel({ narrow = false }: { narrow?: boolean }) {
  * cannot act on.
  */
 function changedFilesTitle(count: number): string {
-  return `${count} changed file${count === 1 ? "" : "s"}`;
+  return t("review.title", { n: count });
 }
 
 /**
@@ -516,7 +513,9 @@ function surfaceLine(chosen: api.KeptWorktree | null): string {
 function changedBy(attribution: api.PathAttribution[] | null, path: string): string | null {
   if (attribution === null) return null;
   const claim = attribution.find((a) => a.path === path);
-  return claim ? `changed by ${claim.author.runtime_name}` : "no agent reported changing it";
+  return claim
+    ? t("review.changedBy", { who: claim.author.runtime_name })
+    : t("review.changedBy.none");
 }
 
 /**
@@ -760,7 +759,7 @@ function DiffPanel({
             // the store and no row for it in the settings database, so the mark lives as
             // long as this visit does — said here rather than left to be discovered,
             // which is the honesty rule at the scale of one control.
-            title="Marks this file read through. Tervin does not record it: leaving Review forgets the mark."
+            title={t("review.markReviewed.why")}
             style={
               reviewed
                 ? { borderColor: "var(--tervin-green)", color: "var(--tervin-green)" }
@@ -769,7 +768,7 @@ function DiffPanel({
           >
             {reviewed ? (
               <>
-                Reviewed{" "}
+                {t("review.reviewed")}{" "}
                 {/* Alone in its span, which is how `design/glyphs.test.ts` records this
                     character: the bundled faces do not carry it, so it falls back to a
                     system face and a fallback inside a word would set two typefaces in
@@ -777,7 +776,7 @@ function DiffPanel({
                 <span aria-hidden="true">✓</span>
               </>
             ) : (
-              "Mark reviewed"
+              t("review.markReviewed")
             )}
           </button>
         </div>
@@ -847,25 +846,14 @@ function emptyStateFor(chosen: api.KeptWorktree | null, readable: api.KeptWorktr
     // The caveat stays and the introduction goes: the header a few pixels up already says
     // this is the agent's own copy, and what a reader cannot see is that the branch may
     // hold committed work this list is silent about.
-    return (
-      `No uncommitted changes in ${chosen.branch}. Work that agent has committed to the ` +
-      `branch is not shown here.`
-    );
+    return t("review.empty.worktree", { branch: chosen.branch });
   }
 
   const changed = readable.filter((w) => (w.uncommitted ?? 0) > 0).length;
   if (changed > 0) {
-    return (
-      `No uncommitted changes in your project directory. ${changed} agent` +
-      `${changed === 1 ? " has changes in its own copy of the repo" : "s have changes in copies of the repo of their own"} — choose ` +
-      `one above to review them. Tervin never commits on your behalf.`
-    );
+    return t("review.empty.agentsHaveChanges", { n: changed });
   }
-  return (
-    "No uncommitted changes in your project directory. An agent edits its own copy of the " +
-    "repo unless it was started with the project directory shared, so its changes appear " +
-    "here only when that copy is chosen above. Tervin never commits on your behalf."
-  );
+  return t("review.empty.project");
 }
 
 /**
@@ -1012,13 +1000,13 @@ function Attribution({ mode, claim }: { mode: api.DiffMode; claim: api.PathAttri
                   <span className="mono">{shortThread(other.thread_id)}</span>.{" "}
                 </span>
               ))}
-              Tervin does not merge these.
+              {t("review.attribution.noMerge")}
             </div>
           )}
           <div className="meta">
-            Attribution is file-level: the events name the file that changed, not the
-            lines
-            {claim.also.length > 0 ? ", so this is the same file and not necessarily the same region." : "."}
+            {claim.also.length > 0
+              ? t("review.attribution.fileLevel.overlap")
+              : t("review.attribution.fileLevel")}
           </div>
         </>
       ) : (
@@ -1049,11 +1037,11 @@ function Attribution({ mode, claim }: { mode: api.DiffMode; claim: api.PathAttri
 function scopeWord(mode: api.DiffMode): string {
   switch (mode) {
     case "staged":
-      return "Staged";
+      return t("review.scopeWord.staged");
     case "unstaged":
-      return "Unstaged";
+      return t("review.scopeWord.unstaged");
     default:
-      return "Uncommitted";
+      return t("review.scopeWord.uncommitted");
   }
 }
 
@@ -1159,17 +1147,17 @@ function HunkView({
           <button
             className="btn btn-ghost"
             onClick={() => void apply("unstage")}
-            title="Take only this hunk back out of the index. The working tree keeps it."
+            title={t("review.hunk.unstage.why")}
           >
-            Unstage hunk
+            {t("review.hunk.unstage")}
           </button>
         ) : (
           <button
             className="btn btn-ghost"
             onClick={() => void apply("stage")}
-            title="Stage only this hunk"
+            title={t("review.hunk.stage.why")}
           >
-            Stage hunk
+            {t("review.hunk.stage")}
           </button>
         )}
         {confirming ? (
@@ -1180,23 +1168,21 @@ function HunkView({
                 question without saying that is asking about a reversible edit. DESIGN.md's
                 Copy table gives the wording for exactly this case. Kept to one line at the
                 meta rung so the confirming row does not gain a second. */}
-            <span className="tone-amber">
-              Discard these lines from the working tree? Tervin cannot bring them back.
-            </span>
+            <span className="tone-amber">{t("review.hunk.revert.confirm")}</span>
             <button className="btn btn-danger" onClick={() => void apply("revert")}>
-              Revert
+              {t("review.hunk.revert.do")}
             </button>
             <button className="btn btn-ghost" onClick={() => setConfirming(false)}>
-              Cancel
+              {t("review.hunk.revert.cancel")}
             </button>
           </>
         ) : (
           <button
             className="btn btn-ghost tone-red"
             onClick={() => setConfirming(true)}
-            title="Reverting edits the working tree; you will be asked to confirm"
+            title={t("review.hunk.revert.why")}
           >
-            Revert hunk
+            {t("review.hunk.revert")}
           </button>
         )}
       </div>
