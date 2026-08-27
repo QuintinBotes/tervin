@@ -143,13 +143,64 @@ const MEASURE = "74ch";
  */
 const DRAFTS = new Map<string, string>();
 
+/**
+ * What each open file is called on its tab.
+ *
+ * The file's own name, and the directory above it as well where that name is not enough.
+ * Two tabs both reading `mod.rs` are two tabs that say nothing, and this repository is
+ * full of the case: ten crates, each with a `lib.rs`, and a `src/` under every one of
+ * them. The parent is what tells them apart at the cost of one word.
+ *
+ * It is deliberately not the shortest unique suffix of the path, which is the clever
+ * answer and is wrong here for two reasons: `crates/tervin-app/src/lib.rs` against
+ * `crates/git-service/src/lib.rs` needs three segments to disambiguate and produces a tab
+ * nobody can read at a glance, and the labels then change length as unrelated files are
+ * opened and closed. One extra segment, applied to every colliding name at once so they
+ * stay the same shape, and the whole path is in the `title` for the case this does not
+ * settle.
+ *
+ * Returned positionally rather than as a map, because two entries can be the same string
+ * even after this: `a/src/lib.rs` and `b/a/src/lib.rs` both come back as `src/lib.rs`.
+ * That is a tab strip that has done what it can and a `title` that still separates them,
+ * and it is a better answer than a label that grows without bound.
+ */
+export function openFileLabels(paths: string[]): string[] {
+  const names = paths.map(basename);
+  const seen = new Map<string, number>();
+  for (const name of names) seen.set(name, (seen.get(name) ?? 0) + 1);
+  return paths.map((path, i) => {
+    const name = names[i]!;
+    if ((seen.get(name) ?? 0) < 2) return name;
+    const parent = basename(path.slice(0, path.length - name.length - 1));
+    return parent === "" ? name : `${parent}/${name}`;
+  });
+}
+
 /** Which of a markdown file's two renderings is on screen. */
 type Mode = "edit" | "preview";
 
 export function MarkdownView() {
   const s = useWorkspace();
   const path = s.markdownFile;
-  const [file, setFile] = useState<api.TextFile | null>(null);
+  /**
+   * The host's answer, and the path it was an answer *to*.
+   *
+   * The pair, rather than the answer alone, and the second half is not bookkeeping. React
+   * renders once with the new `path` before the effect below has run, so a component
+   * holding only the file would spend that frame drawing the previous file's characters
+   * under the new file's name — in an editor, which is worse than it sounds: a keystroke
+   * landing in that frame is typed against a buffer nobody asked for, and `edit` writes
+   * it into `DRAFTS` under whichever path is current by then. Openings are now fast
+   * enough for that frame to be one frame, and a tab strip made them frequent.
+   *
+   * With the requested path beside it the question "is this answer about the file on
+   * screen" has an answer that does not depend on when an effect ran, and `file` below is
+   * null through the whole of the read rather than through the part of it after the
+   * effect. `file.path` cannot do this job: it is the *resolved* path, after symlinks,
+   * which is deliberately not always the path that was asked for.
+   */
+  const [read, setRead] = useState<{ requested: string; file: api.TextFile } | null>(null);
+  const file = read !== null && read.requested === path ? read.file : null;
   const [refusal, setRefusal] = useState<string | null>(null);
   /** Documents opened from a link in another one, so Back means something. */
   const [history, setHistory] = useState<string[]>([]);
@@ -166,7 +217,7 @@ export function MarkdownView() {
   useEffect(() => {
     if (path === null) return;
     let current = true;
-    setFile(null);
+    setRead(null);
     setRefusal(null);
     // An armed destructive control must not survive the file it was armed over. Two
     // presses in the same place would otherwise discard an edit to a file nobody had
@@ -183,9 +234,9 @@ export function MarkdownView() {
 
     api
       .fsReadText(path)
-      .then((read) => {
+      .then((answer) => {
         if (!current) return;
-        setFile(read);
+        setRead({ requested: path, file: answer });
         // A new document starts at its own top, not where the last one was left.
         scroller.current?.scrollTo({ top: 0 });
       })
@@ -279,7 +330,7 @@ export function MarkdownView() {
         // on disk — by this panel's own write.
         DRAFTS.delete(path);
         setDraft(null);
-        setFile({ ...file, path: written.path, bytes: written.bytes, text });
+        setRead({ requested: path, file: { ...file, path: written.path, bytes: written.bytes, text } });
         s.pushNotice(
           `Saved ${written.bytes.toLocaleString()} bytes to ${written.path}.`,
         );
@@ -312,6 +363,7 @@ export function MarkdownView() {
   // panel's and the parse is the editor's, and both have to be answering about the same
   // file — `modeFor` is a pure function of the path, so the two calls cannot disagree.
   const language = modeFor(path);
+  const labels = openFileLabels(s.openFiles);
   const nothingToShow =
     file !== null && showing === "reading" && (rendered ? blocks.length === 0 : text === "");
 
@@ -349,9 +401,64 @@ export function MarkdownView() {
               there is no confirmation here and the label does not change — a control
               that sometimes asks is one people learn to dismiss. */}
           <button className="btn btn-xs btn-ghost" data-testid="markdown-close" onClick={close}>
-            {t("viewer.close")}
+            {t("viewer.closeAll", { n: s.openFiles.length })}
           </button>
         </div>
+
+        {/* The tabs, and only where there is more than one. A single tab is a second
+            label for the file the header already names, and a strip that appears the
+            moment a second file is opened is a strip whose existence means something.
+
+            `.nav-item` rather than a shape of its own: this is one-of-many navigation
+            with a 2px accent edge on the current one, which is what that class is and
+            what `accent.test.ts` has already enumerated the edge as. The pair
+            `aria-selected` and `aria-current` is `SettingsPanel`'s rail verbatim, and its
+            comment is the reason — `aria-selected` is what the edge is drawn from and
+            what a test reads, and it is dropped by assistive technology on a button, so
+            `aria-current` is the half that is announced. */}
+        {s.openFiles.length > 1 && (
+          <nav
+            className="panel-header"
+            data-testid="file-tabs"
+            aria-label={t("viewer.tabs.label")}
+            // The strip scrolls rather than wrapping or shrinking its labels: a second
+            // row of tabs would move the file under it every time one opened, and a
+            // truncated name in a strip whose whole job is telling two files apart is
+            // the one thing it may not do.
+            style={{ overflowX: "auto", gap: 0 }}
+          >
+            {s.openFiles.map((open, i) => (
+              <span key={open} className="row" style={{ gap: 0, flex: "0 0 auto" }}>
+                <button
+                  className="nav-item"
+                  data-testid="file-tab"
+                  aria-selected={open === path}
+                  aria-current={open === path ? "page" : undefined}
+                  title={open}
+                  onClick={() => s.setMarkdownFile(open)}
+                >
+                  {labels[i]}
+                </button>
+                {/* Every tab wears its cross, unlike the window's tab strip, which shows
+                    one on hover and on the selected tab. Two differences decide it: this
+                    strip is short, so a row of crosses is two or three rather than twenty;
+                    and closing a file here throws nothing away — the edit is in `DRAFTS`
+                    and the file is on disk — where closing a window tab kills the shells
+                    in it. A cross that costs nothing does not need to be hidden until you
+                    have found it. */}
+                <button
+                  className="btn btn-xs btn-ghost"
+                  data-testid="file-tab-close"
+                  aria-label={t("viewer.tabs.close", { name: labels[i]! })}
+                  title={t("viewer.tabs.close", { name: labels[i]! })}
+                  onClick={() => s.closeFile(open)}
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+          </nav>
+        )}
 
         {/* The editing row, and it exists only once the host has answered: before that
             there is no file, no writability and nothing true to put in it. A second

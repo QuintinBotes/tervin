@@ -1976,7 +1976,7 @@ interface WorkspaceState {
   /** Which notebook that panel should open on, or null for its list. As above. */
   notebookFocus: string | null;
   /**
-   * The file the viewer is showing, or null when it is not open.
+   * The file the panel is **showing**, or null when the panel is not open.
    *
    * Any readable file in the project, not only a document: `MarkdownView` renders the
    * markdown ones and draws the rest as their own text. The field kept the older name
@@ -1985,12 +1985,32 @@ interface WorkspaceState {
    * in a diff about opening files, and a name is cheaper to explain than a rename is to
    * review. What it holds is a path.
    *
-   * A path rather than a flag, because the panel is about one file and the route in
-   * names it — the file explorer's Open control, a plan's proposed document, a notebook.
-   * Kept here so that opening a second document from a link inside the first is one
-   * state change rather than a panel that remounts itself.
+   * It used to be the whole answer, and it is now half of one: this is the *selection*
+   * and {@link WorkspaceState.openFiles} is the set. Both meanings it already had
+   * survive — null still means the panel is closed, which is what `overlayOpen` and
+   * `App`'s mount both read, and a non-null path is still the one file on screen.
    */
   markdownFile: string | null;
+  /**
+   * Every file the panel has open, in the order they were opened.
+   *
+   * An array rather than a `Set`, because the order is the tab order and a set has none.
+   * It holds `markdownFile` whenever that is non-null, and it is empty exactly when the
+   * panel is closed — {@link WorkspaceState.setMarkdownFile} keeps both halves of that
+   * true, so no code has to check for the states where they disagree.
+   *
+   * **Closing the panel clears it, and that is a decision rather than an oversight.** A
+   * set that outlived the panel would be a list of "open" files with nothing on screen —
+   * and the host watches what is open, so it would then be polling files nobody is
+   * looking at, which is the narrowness `crates/tervin-app/src/open_files.rs` exists to
+   * keep. Nothing is lost by it: an unsaved edit lives in `MarkdownView`'s `DRAFTS`, keyed
+   * by path, and comes back with the file whenever it is opened again.
+   *
+   * Nothing bounds it here. What bounds it is a person opening files one at a time, and
+   * the host refuses a watch past its own limit with a sentence rather than growing
+   * silently.
+   */
+  openFiles: string[];
   /** The command-history overlay. */
   commandHistoryOpen: boolean;
   /** The directory jump overlay. */
@@ -2833,7 +2853,25 @@ interface WorkspaceActions {
   setWorkflowsOpen: (open: boolean, focus?: string | null) => void;
   /** The same, for notebooks: open the panel, optionally on one named document. */
   setNotebooksOpen: (open: boolean, focus?: string | null) => void;
+  /**
+   * Open a file in the panel and show it, or close the panel with `null`.
+   *
+   * One call for both because every caller already had one: the explorer's Open, a
+   * plan's proposed document, a notebook, and a link inside another document all say
+   * *put this on screen*, and none of them should have to know whether it is already in
+   * the set. A path that is already open is selected rather than added twice, so
+   * following a link back to a file leaves the tabs where they were.
+   */
   setMarkdownFile: (path: string | null) => void;
+  /**
+   * Close one file, leaving the others open.
+   *
+   * The selection moves to the neighbour on the left, or to the right where the closed
+   * file was first — the same rule a browser and a terminal both use, and the one that
+   * keeps a press of the same close control walking through the tabs rather than
+   * jumping. Closing the last one closes the panel.
+   */
+  closeFile: (path: string) => void;
   setCommandHistory: (open: boolean) => void;
   setDirectoryJump: (open: boolean) => void;
   setPasteHistory: (open: boolean) => void;
@@ -4562,6 +4600,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
   notebooksOpen: false,
   notebookFocus: null,
   markdownFile: null,
+  openFiles: [],
   commandHistoryOpen: false,
   directoryJumpOpen: false,
   pasteHistoryOpen: false,
@@ -4904,7 +4943,27 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
     set({ workflowsOpen, workflowFocus: workflowsOpen ? focus : null }),
   setNotebooksOpen: (notebooksOpen, focus = null) =>
     set({ notebooksOpen, notebookFocus: notebooksOpen ? focus : null }),
-  setMarkdownFile: (markdownFile) => set({ markdownFile }),
+  setMarkdownFile: (path) =>
+    set((state) => {
+      // Closing takes the set with it, for the reason `openFiles` carries: an open file
+      // nobody is looking at is a file the host would go on watching.
+      if (path === null) return { markdownFile: null, openFiles: [] };
+      return {
+        markdownFile: path,
+        openFiles: state.openFiles.includes(path) ? state.openFiles : [...state.openFiles, path],
+      };
+    }),
+  closeFile: (path) =>
+    set((state) => {
+      const at = state.openFiles.indexOf(path);
+      if (at === -1) return {};
+      const openFiles = state.openFiles.filter((p) => p !== path);
+      if (openFiles.length === 0) return { markdownFile: null, openFiles };
+      // Only the selection moves, and only when the file that closed was the selected
+      // one: closing a tab that is not on screen must not change what is.
+      if (state.markdownFile !== path) return { openFiles };
+      return { markdownFile: openFiles[Math.max(0, at - 1)]!, openFiles };
+    }),
   setCommandHistory: (commandHistoryOpen) => set({ commandHistoryOpen }),
   setDirectoryJump: (directoryJumpOpen) => set({ directoryJumpOpen }),
   setPasteHistory: (pasteHistoryOpen) => set({ pasteHistoryOpen }),

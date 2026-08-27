@@ -55,7 +55,7 @@
  * `overlay` for every keystroke aimed at this panel and `resolveBinding` falls back from
  * any context to `global`. {@link editorChords} reports what this file actually installs,
  * read back off the extension rather than written out by hand, and
- * `editor.keys.test.ts` fails if any of it collides. Three consequences are worth
+ * `editor.dom.test.tsx` fails if any of it collides. Three consequences are worth
  * stating rather than discovering:
  *
  * - **⌘F is the terminal's find and stays the terminal's.** Find and replace here is
@@ -393,7 +393,7 @@ const THEME = EditorView.theme({
  * CodeMirror key names this editor refuses, because `keymap.ts` claims them.
  *
  * Written as CodeMirror spells them so the filter below is a set lookup rather than a
- * translation, and checked against the app's real bindings by `editor.keys.test.ts` —
+ * translation, and checked against the app's real bindings by `editor.dom.test.tsx` —
  * which reads `DEFAULT_BINDINGS` rather than this list, so a chord added to the app
  * later turns that test red here instead of quietly losing an editor binding.
  *
@@ -661,9 +661,14 @@ export function CodeEditor({ path, text, label, onChange }: CodeEditorProps) {
     <div
       ref={host}
       data-testid="file-editor"
-      // The mode as a fact on the element rather than only as a label beside it, so a
-      // test asks what this file is being parsed as instead of reading the sentence that
-      // says so. `none` is an answer, and it is the one the panel prints in words.
+      // Which file this editor is holding, and what it is parsing it as. Both are facts
+      // on the element rather than only sentences beside it, so a test asks the editor
+      // instead of reading the panel's prose — and `data-path` in particular is what lets
+      // one distinguish this editor from the one that was here a moment ago, which is
+      // otherwise indistinguishable and is the difference between a test that waits for
+      // the right thing and one that passes on the previous file. `none` is an answer,
+      // and it is the one the panel prints in words.
+      data-path={path}
       data-mode={modeFor(path)?.id ?? "none"}
       style={{ height: "100%" }}
     />
