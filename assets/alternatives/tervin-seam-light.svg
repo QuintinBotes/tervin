@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t d">
+  <title id="t">Tervin Seam mark, light</title>
+  <desc id="d">Two tapered halves around the line where they meet</desc>
+  <rect width="128" height="128" rx="28" fill="#FFFFFF"/>
+<path d="M39 22h20v84H39l11-42z" fill="#12121A"/>
+  <path d="M89 22H69v84h20L78 64z" fill="#3B3B48"/>
+  <rect x="61" y="22" width="6" height="84" fill="#4C58D0" opacity=".55"/>
+  <rect x="61" y="50" width="6" height="28" fill="#4C58D0"/>
+</svg>

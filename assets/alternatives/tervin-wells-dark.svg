@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t d">
+  <title id="t">Tervin Wells mark, dark</title>
+  <desc id="d">A surface with a darker one nested inside it</desc>
+  <rect width="128" height="128" rx="28" fill="#0D0D10"/>
+<rect x="22" y="26" width="84" height="76" rx="10" fill="none" stroke="#C6C6CE" stroke-width="5"/>
+  <rect x="38" y="46" width="52" height="40" rx="6" fill="#6E7BFF"/>
+  <rect x="22" y="26" width="84" height="14" rx="10" fill="#C6C6CE" opacity=".35"/>
+</svg>

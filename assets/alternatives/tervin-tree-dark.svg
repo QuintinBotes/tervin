@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t d">
+  <title id="t">Tervin Tree mark, dark</title>
+  <desc id="d">A split whose right half is split again, one focused</desc>
+  <rect width="128" height="128" rx="28" fill="#0D0D10"/>
+<rect x="22" y="26" width="84" height="76" rx="8" fill="none" stroke="#C6C6CE" stroke-width="5"/>
+  <rect x="26" y="30" width="32" height="68" rx="5" fill="#6E7BFF"/>
+  <rect x="66" y="26" width="5" height="76" fill="#C6C6CE"/>
+  <rect x="71" y="61" width="35" height="5" fill="#C6C6CE"/>
+</svg>

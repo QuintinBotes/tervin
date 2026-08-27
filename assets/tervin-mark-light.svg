@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t d">
-  <title id="t">Tervin mark on a light surface</title>
-  <desc id="d">Graphite halves around a muted teal seam</desc>
-  <path d="M39 22h20v84H39l11-42z" fill="#232624"/>
-  <path d="M89 22H69v84h20L78 64z" fill="#4A504D"/>
-  <path d="M61 22h6v84h-6z" fill="#68AEA5"/>
-  <path d="M61 56h6v16h-6z" fill="#4E8F87"/>
+  <title id="t">Tervin mark, light</title>
+  <desc id="d">A prompt chevron and the block caret after it</desc>
+  <rect width="128" height="128" rx="24" fill="#FFFFFF"/>
+  <path d="M38 38 L66 64 L38 90" fill="none" stroke="#12121A" stroke-width="13"
+        stroke-linecap="square" stroke-linejoin="miter"/>
+  <rect x="76" y="76" width="20" height="14" fill="#4C58D0"/>
 </svg>
