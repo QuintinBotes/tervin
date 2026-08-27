@@ -518,6 +518,18 @@ const SITES: Site[] = [
   },
 
   {
+    file: "components/FileCompare.tsx",
+    says: null,
+    kind: "unavailable",
+    because:
+      "`diffLines`'s own sentence about two versions it would not line up, printed " +
+      "verbatim the way the host's refusals are. It names both sizes, says both versions " +
+      "are below unaligned, and says nothing has been written either way — which is the " +
+      "reassurance that matters on a screen holding somebody's unsaved edit. Restating " +
+      "it here would be a second copy of a sentence that has to stay exact.",
+  },
+
+  {
     file: "components/KeyReference.tsx",
     says: "This lists Tervin's own bindings",
     kind: "no-match",
@@ -889,6 +901,7 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
       "which is legible, and the two nothings that need a sentence are `MarkdownView`'s: " +
       "a file it refused to read, and a file with no characters that cannot be written.",
   },
+  "components/FileCompare.tsx": { lists: true },
   "components/ConnectionsPanel.tsx": { lists: true },
   "components/ContextInspector.tsx": { lists: true },
   "components/DebugSurface.tsx": { lists: true },

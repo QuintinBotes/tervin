@@ -76,10 +76,12 @@
  *
  * ## What it costs, measured, and why it is not split out
  *
- * The editor and its eight grammars are in the main chunk. `pnpm build` on the commit
- * before this one produced a 1,526.42 kB entry (409.34 kB gzipped); with this it is
- * 2,140.32 kB (625.37 kB gzipped) — **+613.90 kB, or +216.03 kB over the wire that is
- * never sent over a wire**. Most of it is the Lezer parsers, which are tables.
+ * The editor and its eight grammars are in the main chunk. Measured across the commit
+ * that added them: the entry went from 1,526.42 kB (409.34 kB gzipped) to 2,140.32 kB
+ * (625.37 kB gzipped) — **+613.90 kB, or +216.03 kB over a wire it is never sent over**.
+ * Most of it is the Lezer parsers, which are tables. Those two figures are that commit's
+ * and not a running total; the entry has grown since for reasons that have nothing to do
+ * with this file.
  *
  * `React.lazy` would move all of it behind the first press of Open, and it is six lines.
  * It is deliberately not done here, and the reason is that the number above is the wrong
@@ -105,7 +107,7 @@
  */
 
 import { useEffect, useRef } from "react";
-import { EditorState, type Extension } from "@codemirror/state";
+import { Annotation, EditorState, type Extension } from "@codemirror/state";
 import {
   EditorView,
   highlightActiveLine,
@@ -542,6 +544,18 @@ export function indentFromText(text: string): string {
  */
 const TAB_STOP = 8;
 
+/**
+ * Marks a change this component made rather than one the reader typed.
+ *
+ * The update listener cannot tell them apart otherwise, and the difference matters twice:
+ * `onChange` writes a draft, so a programmatic replace would file the disk's version as
+ * the reader's unsaved edit; and the panel treats any keystroke as the reader acting on
+ * what is in front of them, so it would take its own "this file was reloaded" line down
+ * in the same frame it put it up. That second one is not hypothetical — it is what
+ * `filewatch.dom.test.tsx` caught.
+ */
+const APPLIED_BY_THE_PANEL = Annotation.define<boolean>();
+
 export interface CodeEditorProps {
   /** Decides the mode, and identifies the buffer: a new path is a new editor. */
   path: string;
@@ -611,6 +625,9 @@ export function CodeEditor({ path, text, label, onChange }: CodeEditorProps) {
         keymap.of(EDITOR_KEYMAP),
         EditorView.updateListener.of((update) => {
           if (!update.docChanged) return;
+          // A replacement this component dispatched is not the reader typing, and
+          // reporting it as such is how a reload becomes an unsaved edit.
+          if (update.transactions.some((tr) => tr.annotation(APPLIED_BY_THE_PANEL))) return;
           const next = update.state.doc.toString();
           mirrored.current = next;
           notify.current(next);
@@ -636,16 +653,47 @@ export function CodeEditor({ path, text, label, onChange }: CodeEditorProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
 
-  // An outside edit — Discard, a reload after the file changed on disk — replaces the
-  // document. Guarded on the mirror rather than on the document, so a keystroke that has
-  // already been reported up and handed back down is not dispatched a second time.
+  /**
+   * An outside edit replaces the document, and the reader stays where they were.
+   *
+   * Two things do this: *Discard the edit*, and a reload after an agent rewrote the file
+   * underneath. The second is the one that decides the behaviour — somebody reading line
+   * 900 of a file an agent has just touched should be looking at line 900 afterwards, not
+   * at the top and not at the end.
+   *
+   * **The line number is kept, not the character offset.** They are the same thing only
+   * when nothing above the cursor changed, and the case this is for is exactly the case
+   * where something did: ten lines inserted at the top move every offset by a few hundred
+   * characters and leave the line numbering intact from the reader's point of view.
+   * Clamped, because the file may have got shorter.
+   *
+   * The scroll position is put back by hand afterwards. A dispatch that replaces the whole
+   * document re-measures the viewport, and CodeMirror has no reason to preserve a scroll
+   * offset across a change that touched every line.
+   *
+   * Guarded on the mirror rather than on the document, so a keystroke that has already
+   * been reported up and handed back down is not dispatched a second time — that would
+   * move the cursor on every character typed.
+   */
   useEffect(() => {
     const current = view.current;
     if (!current || text === mirrored.current) return;
     mirrored.current = text;
+
+    const was = current.state.doc.lineAt(current.state.selection.main.head);
+    const column = current.state.selection.main.head - was.from;
+    const top = current.scrollDOM.scrollTop;
+
+    const next = EditorState.create({ doc: text });
+    const line = next.doc.line(Math.min(was.number, next.doc.lines));
+    const at = Math.min(line.from + column, line.to);
+
     current.dispatch({
       changes: { from: 0, to: current.state.doc.length, insert: text },
+      selection: { anchor: at },
+      annotations: APPLIED_BY_THE_PANEL.of(true),
     });
+    current.scrollDOM.scrollTop = top;
   }, [text]);
 
   // The accessible name, set on the element rather than through the facet it was

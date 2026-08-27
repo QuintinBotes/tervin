@@ -1248,6 +1248,12 @@ describe("two things this pass found and did not build, recorded so they are not
       "App.tsx",
       "App.tsx",
       "components/ContextInspector.tsx",
+      // The file panel's Compare toggle, and it is the deliberate kind: "Compare" against
+      // "Back to the file", which is not a word that changed but a different sentence
+      // about where the reader is. It is also the only control on this list whose pressed
+      // state is unmissable without any mark at all — pressing it replaces the body of
+      // the panel with two columns.
+      "components/MarkdownView.tsx",
       "components/ReviewPanel.tsx",
     ]);
   });

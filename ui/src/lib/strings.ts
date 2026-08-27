@@ -1151,6 +1151,30 @@ export const STRINGS = {
   "viewer.closeAll": "{n, plural, one {Close} other {Close all #}}",
   "viewer.tabs.label": "Files open in this panel",
   "viewer.tabs.close": "Close {name}",
+
+  "viewer.changed.reloaded": "This file changed on disk and the panel reloaded it.",
+  "viewer.changed.gone": "This file is no longer on disk. Your edit is still here.",
+  "viewer.changed.conflict": "This file changed on disk while you were editing it.",
+  "viewer.changed.counts":
+    "{added, plural, one {# line} other {# lines}} added and {removed, plural, one {# removed} other {# removed}} on disk.",
+  "viewer.changed.reading": "Reading the version on disk…",
+  "viewer.changed.others":
+    "{n, plural, one {# other open file has changed on disk} other {# other open files have changed on disk}}: {names}.",
+  "viewer.changed.notWatched":
+    "Tervin is not watching this file, so it cannot tell you if it changes: {reason} A save still compares the whole file and still refuses to write over somebody else's edit.",
+  "viewer.keepMine": "Keep mine",
+  "viewer.keepMine.why":
+    "Keeps your edit and makes the version on disk what a save would replace. Nothing is written until you press Save.",
+  "viewer.takeTheirs": "Take theirs",
+  "viewer.takeTheirs.why": "Replaces your edit with the version on disk; you will be asked to confirm",
+  "viewer.takeTheirs.ask": "Take the version on disk? Your edit goes, and Tervin cannot bring it back.",
+  "viewer.takeTheirs.confirm": "Take theirs",
+  "viewer.takeTheirs.cancel": "Keep mine",
+  "viewer.compare": "Compare",
+  "viewer.compare.close": "Back to the file",
+  "viewer.compare.why": "Shows your edit and the version on disk side by side. Neither is written.",
+  "viewer.compare.mine": "Your edit",
+  "viewer.compare.theirs": "On disk",
   "viewer.reading": "Reading…",
   "viewer.mode.label": "How this file is shown",
   "viewer.mode.edit": "Edit",
