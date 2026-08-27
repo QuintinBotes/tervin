@@ -443,6 +443,11 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
             reader who was not told would reasonably take it for the explorer mangling the
             name. `quoteForShell` is the code, and this is the sentence for it.
 
+            "beside the name" is gone from the second sentence. It located a control that
+            is on every file row on screen, which is the one kind of clause a reader stops
+            needing after the first visit; the sentence's claims — which path, where it
+            goes, and that nothing runs — are untouched.
+
             "and runs nothing" survives the swap and had to. It is the picker rule stated
             where the picking happens, and it is now attached to the control that does the
             writing rather than to the click that no longer does — which is the whole
@@ -453,8 +458,8 @@ export function FileExplorer({ where = "terminal" }: { where?: ExplorerSurface }
             control that wrote a line somewhere the reader cannot see would be the silent
             write this panel exists to have stopped making. */}
         A click opens the file in a panel: markdown rendered, anything else as its own
-        text, editable where Tervin can write it. <strong>Type path</strong> beside the
-        name types the shell-quoted path{" "}
+        text, editable where Tervin can write it. <strong>Type path</strong> types the
+        shell-quoted path{" "}
         {where === "agents" ? "at the terminal's focused pane and takes you there" : "into the focused pane"},
         and runs nothing.
       </div>

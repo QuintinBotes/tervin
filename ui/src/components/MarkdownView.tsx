@@ -601,14 +601,21 @@ export function MarkdownView() {
               The old footer ended "This panel reads and never writes", which was the
               whole truth about it and is not any more. What replaces it is not a
               capability claimed louder but the same claim made exactly: an edit sits
-              here until Save is pressed, and nothing else on this path writes. */}
+              here until Save is pressed, and nothing else on this path writes.
+
+              Two arms opened by naming what the reader is looking at — "The file's own
+              characters, in a box", "The file's own characters, with its own line
+              numbers beside them" — and both openings are gone. A box of characters and
+              a column of numbered lines are the two things on this screen that need no
+              caption. What each arm keeps is what the screen cannot show: when a write
+              happens, and that nothing here is coloured. */}
           {showing === "editor" ? (
             <>
-              The file's own characters, in a box. Nothing is written until you press
-              Save, and an edit you have not saved is kept while you look at other files
-              and while this panel is closed — it comes back when the file does. Nothing
-              is coloured by language: which language a file is in would be a guess from
-              its name, and Tervin does not colour a guess.
+              Nothing is written until you press Save, and an edit you have not saved is
+              kept while you look at other files and while this panel is closed — it comes
+              back when the file does. Nothing is coloured by language: which language a
+              file is in would be a guess from its name, and Tervin does not colour a
+              guess.
             </>
           ) : rendered ? (
             <>
@@ -619,9 +626,8 @@ export function MarkdownView() {
             </>
           ) : (
             <>
-              The file's own characters, with its own line numbers beside them. Nothing
-              is coloured by language: which language a file is in would be a guess from
-              its name, and Tervin does not colour a guess.
+              Nothing is coloured by language: which language a file is in would be a
+              guess from its name, and Tervin does not colour a guess.
               {/* Only once the host has answered. During a read, and under a refusal,
                   "there is no editor" would be a claim about a file nobody has looked
                   at yet — and the refusal already has the panel's whole attention. */}

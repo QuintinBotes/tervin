@@ -87,13 +87,19 @@ const TITLE = "Set up Tervin";
  * **Four words of this changed and the claim did not.** It opened "The next step lists",
  * which was true of the wizard and became false the moment the four steps became four
  * rows with no order between them: a sentence pointing at a step, in a dialog with no
- * steps, sends a reader looking for a screen that is not coming. Everything the sentence
- * *claims* — what is listed, that each thing has a box, and that nothing is changed
- * until the list has been read — is what it always was.
+ * steps, sends a reader looking for a screen that is not coming.
+ *
+ * Its second sentence — "Nothing here is changed until you have been through that list"
+ * — is gone, and it is the one cut on this screen worth arguing about. It was the consent
+ * claim, and the consent claim is still made: {@link NOTHING_CHANGED_YET} is the next
+ * line under this one wherever there are boxes to tick, and it says the same thing with
+ * the control that ends it named. Two sentences making one promise is the shape that
+ * lets a reader skip both. Where this line is drawn *without* that one — a survey that
+ * has not come back — there is nothing on screen to tick and no Apply to press, so there
+ * is no consent to take yet.
  */
 export const IMPORT_SCOPE =
-  "What Tervin found on this machine, with a box beside each thing it can bring " +
-  "across. Nothing here is changed until you have been through that list.";
+  "What Tervin found on this machine, with a box beside each thing it can bring across.";
 
 /**
  * The mockup's consent line, with the moment it stops being true named.
@@ -132,11 +138,15 @@ export const NOTHING_CHANGED_YET =
  * lower was one machine described twice. The shell and the prompt keep their clause
  * here because neither has a row of its own: the Prompt section draws what it found and
  * has nothing to say about why there is no box beside it.
+ *
+ * "Some of what Tervin found stays where it is" opened it and no longer does. It was a
+ * heading for the sentence behind it, and the sentence behind it names the three things
+ * and says what happens to them — which is the same claim, arrived at with the evidence
+ * attached rather than announced first.
  */
 export const NOT_CARRIED_ACROSS =
-  "Some of what Tervin found stays where it is. Your shell, your prompt and your SSH " +
-  "hosts are read from their own files whenever they are used, so there is nothing to " +
-  "copy.";
+  "Your shell, your prompt and your SSH hosts are read from their own files whenever " +
+  "they are used, so there is nothing to copy.";
 
 /**
  * The claim about the network, in the form a test proves.
@@ -158,11 +168,18 @@ export const NOT_CARRIED_ACROSS =
  *
  * The exceptions are not left implicit: {@link PRIVACY_ENUMERATED} names all four at
  * the foot of the dialog, where the mockup's closing line was meant to go.
+ *
+ * Three sentences became two and no fact left. The middle one said that the scrollback,
+ * the files and the environment stay here *unless you attach them yourself*, which is
+ * the first sentence's own condition read back — so the three nouns moved into the
+ * first, where they are what "you did not attach" is about, and the clause that repeated
+ * the condition went. Shortening this any further would take out one of the three, and
+ * a privacy line that named two of them would be read as a list.
  */
 export const PRIVACY_LINE =
-  "Tervin sends nothing you did not attach. Your scrollback, your files and your " +
-  "environment stay on this machine unless you attach them yourself — an agent turn " +
-  "carries the prompt you typed and what you chose to put with it, and nothing else.";
+  "Tervin sends nothing you did not attach — not your scrollback, not your files, not " +
+  "your environment. An agent turn carries the prompt you typed and what you chose to " +
+  "put with it, and nothing else.";
 
 /**
  * Where Tervin's own process reaches the network, at the foot of the dialog.
@@ -856,13 +873,17 @@ function ShellRow({ input }: { input: SetupInput }) {
       </div>
       {/* "Optional" already says Tervin works without it, so the sentence that said so
           is gone from both arms. What each arm keeps is the last clause, which is the
-          one thing the Install button beside it will do to a file somebody owns. */}
+          one thing the Install button beside it will do to a file somebody owns.
+
+          "carrying" became a colon and "With it," went. Neither carried a fact: the
+          first is the list's own punctuation and the second is what "Optional" in front
+          of it already means. */}
       <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
         {status.installed
-          ? "Every command becomes a Block carrying its exact text, exit status, duration and working directory."
+          ? "Every command becomes a Block: its exact text, exit status, duration and working directory."
           : status.mechanism === "vendor_autoload"
-            ? "Optional. With it, every command becomes a Block carrying its exact text, exit status, duration and working directory. This shell loads whole files from its own autoload directory, so nothing you own is edited."
-            : "Optional. With it, every command becomes a Block carrying its exact text, exit status, duration and working directory. One fenced line is appended and the file is backed up first."}
+            ? "Optional. Every command becomes a Block: its exact text, exit status, duration and working directory. This shell loads whole files from its own autoload directory, so nothing you own is edited."
+            : "Optional. Every command becomes a Block: its exact text, exit status, duration and working directory. One fenced line is appended and the file is backed up first."}
       </div>
       {failed && (
         <div className="meta tone-amber" data-testid="onboarding-shell-failed" style={{ textWrap: "pretty" }}>
@@ -1024,9 +1045,11 @@ function ImportRow({
   return (
     <div className="col" style={{ gap: "var(--sp-4)" }}>
       {applyError && (
+        // The reason and what is true of the machine after it. What went is "and the
+        // list below is still a list of offers", which described what the reader can
+        // see under this sentence.
         <div className="tone-amber" data-testid="onboarding-apply-failed" style={{ textWrap: "pretty" }}>
-          Nothing was applied: {applyError}. This machine is exactly as it was, and the
-          list below is still a list of offers.
+          Nothing was applied: {applyError}. This machine is exactly as it was.
         </div>
       )}
       <SurveyFindings
@@ -1049,10 +1072,14 @@ function ImportRow({
             // explains nothing is the defect this codebase's own indication table
             // exists to catch.
             disabled={applying}
+            // "This is the first thing in setup that changes anything" is gone from the
+            // idle arm, and it is not a fact this screen has lost: `NOTHING_CHANGED_YET`
+            // says it three lines above, on screen, naming this button by its label. A
+            // tooltip is the wrong home for a consent claim anyway — it is not reached by
+            // keyboard or by touch — and a second copy of one is how the on-screen
+            // original comes to look optional.
             title={
-              applying
-                ? "Writing the items you left ticked."
-                : "Apply the ticked items. This is the first thing in setup that changes anything."
+              applying ? "Writing the items you left ticked." : "Apply the ticked items."
             }
             onClick={onApply}
           >
@@ -1073,9 +1100,13 @@ function ImportRow({
 function AppliedSummary({ items }: { items: api.AppliedItem[] }) {
   if (items.length === 0) {
     return (
+      // "This machine is exactly as it was" is gone from this arm and kept in the
+      // failure one. Here it is the first sentence over again — nothing was applied
+      // *because nothing was asked for* is already the whole state of the machine. After
+      // a failure it is not: a write that threw could have half happened, and that it
+      // did not is a fact the reader has no other way to get.
       <div className="meta" data-testid="onboarding-applied-none" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
-        Nothing was applied, because nothing was left ticked. This machine is exactly as
-        it was.
+        Nothing was applied, because nothing was left ticked.
       </div>
     );
   }
