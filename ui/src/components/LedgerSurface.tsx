@@ -450,6 +450,29 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
     [s],
   );
 
+  /**
+   * Follow a run to the Thread that produced it.
+   *
+   * The crossing this surface was missing. A row already carries `thread_id` — it is
+   * what `run_row` hands a script over the control socket, and it was in the window's
+   * own data the whole time — and the reader had to go to the Deck and find the Thread
+   * by title, which is guessing from a name to reach a record the row was pointing at.
+   *
+   * `revealThread` and not a `setSurface`, because the way back is the half that makes a
+   * crossing cheap: the store records the surface, the Thread, the tab and the pane, and
+   * one press undoes all four. A Thread the store cannot answer for leaves the surface
+   * where it is and says so — retention prunes, and a ledger row outlives what it names.
+   */
+  const followToThread = useCallback(
+    (run: SealedRun) => {
+      if (!run.thread_id) return;
+      void s.revealThread(run.thread_id, t("ledger.back")).then((reached) => {
+        if (!reached) s.pushNotice(t("ledger.thread.gone"));
+      });
+    },
+    [s],
+  );
+
   if (unread) {
     return (
       <div
@@ -755,6 +778,31 @@ export function LedgerSurface({ narrow }: { narrow?: boolean }) {
                       <span className="label dim" style={{ flex: "none" }}>
                         {who.role}
                       </span>
+                    )}
+                    {/* The way out of this surface, and it is in the `who` column because
+                        that is the column asking the question it answers: a row saying an
+                        agent ran this is a row whose next question is *which* agent
+                        session, and the Thread is the record of that.
+
+                        Drawn only where `thread_id` is set, rather than disabled
+                        everywhere else — a person's own command has no Thread and never
+                        will, so a greyed control on that row would offer a route that
+                        does not exist rather than one that is unavailable. `stopPropagation`
+                        because the row itself fills the command at a prompt, and a click
+                        meant for the Thread must not type a command instead. */}
+                    {run.thread_id && (
+                      <button
+                        className="btn btn-xs btn-ghost"
+                        data-testid="ledger-open-thread"
+                        style={{ flex: "none" }}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          followToThread(run);
+                        }}
+                        title={t("ledger.thread.why")}
+                      >
+                        {t("ledger.thread.open")}
+                      </button>
                     )}
                   </span>
                   <Cell

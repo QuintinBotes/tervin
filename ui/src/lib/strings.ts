@@ -348,6 +348,13 @@ export const STRINGS = {
   "ledger.count.paged":
     "{shown} of {loaded} shown · newest first · the newest {limit}, as far as this list reaches",
 
+  "ledger.thread.open": "Thread",
+  "ledger.thread.why":
+    "Open Tervin's record of the agent session this run came out of: its prompts, what it changed, and what was refused.",
+  "ledger.thread.gone":
+    "That Thread is no longer in this workspace. Retention prunes agent history, and a ledger row outlives what it names.",
+  "ledger.back": "Back to the Ledger",
+
   "ledger.seal.check": "Check the seal",
   "ledger.seal.checking": "Checking…",
   "ledger.seal.export": "Export the ledger",
@@ -1640,6 +1647,9 @@ export const STRINGS = {
 
   "plan.rendered": "Read it rendered",
   "plan.rendered.why": "Read it laid out, in Tervin's markdown view",
+  "plan.pane": "The pane it runs in",
+  "plan.pane.why":
+    "Show the pane this Thread is working in, and offer the way back here. Tervin records the pane per Thread and not per step, so this is the whole plan's pane rather than one step's.",
   "plan.takeSteps": "{n, plural, one {Take out its # step} other {Take out its # steps}}",
   "plan.takeSteps.why":
     "{n, plural, one {Turn the # numbered item into a step} other {Turn the # numbered items into steps}} you can reorder and skip. They become your revision, not the agent's plan.",

@@ -39,6 +39,7 @@ import { deckGroup, threadStatus } from "../lib/threadstate";
 import { Shortcut } from "./Shortcut";
 import { RunRow, SurfaceHeader } from "./Surface";
 import { applyStepsToMarkdown, stepsFromMarkdown } from "../lib/plansteps";
+import { containsPane } from "../lib/panes";
 import { t } from "../lib/strings";
 
 interface Step {
@@ -333,6 +334,22 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
     (thread ? s.agents?.launch_options[thread.runtimeId]?.modes : undefined)?.find(
       (mode) => mode.value === "plan",
     ) ?? null;
+
+  /**
+   * Whether this Thread's pane is still one this window holds.
+   *
+   * `windowPaneId` and not `paneId`, which is the trap the Thread panel's own route fell
+   * into and documents: `pane_id` is the id `pty_spawn` issued for the session, the tab
+   * trees hold the ids `makePane` issued in this window, and a walk for the first finds
+   * nothing for ever. Asked here rather than taken from `revealThreadPane`'s answer for
+   * that function's stated reason — this is whether to *offer* the crossing, and the
+   * store's is whether to perform it.
+   */
+  const planePaneId = thread?.windowPaneId ?? null;
+  const paneReachable = Boolean(
+    planePaneId &&
+      s.tabs.some((candidate) => candidate.root && containsPane(candidate.root, planePaneId)),
+  );
 
   const [steps, setSteps] = useState<Step[]>([]);
   /**
@@ -1063,6 +1080,30 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
           title={t("plan.rendered.why")}
         >
           {t("plan.rendered")}
+        </button>
+      )}
+      {/* The crossing to where the work is actually happening.
+
+          Offered for the Thread and never for a step, and that is a claim about the data
+          rather than a layout choice: Tervin records which pane a Thread is running in
+          and records nothing at all about which pane a *step* ran in — steps are a
+          proposal, and nothing ever marks one as the thing currently executing. A control
+          on each row would attribute a pane to a step on the strength of the step being
+          on screen, which is the interface inventing an attribution the record does not
+          hold.
+
+          Drawn only where that pane is still in this window, for `revealThreadPane`'s own
+          reason: a Thread read back from the database, or one whose pane has been closed,
+          has no destination, and a control that went nowhere would be worse than its
+          absence. */}
+      {paneReachable && (
+        <button
+          className="btn btn-xs"
+          data-testid="plan-open-pane"
+          onClick={() => s.revealThreadPane(thread.id)}
+          title={t("plan.pane.why")}
+        >
+          {t("plan.pane")}
         </button>
       )}
       {/* Taking the steps out, offered only where the plan numbered its work. This is the

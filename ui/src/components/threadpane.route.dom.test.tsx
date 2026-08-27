@@ -254,3 +254,59 @@ describe("crossing from the pane to its Thread", () => {
     expect(useWorkspace.getState().surface).toBe("terminal");
   });
 });
+
+/**
+ * The third crossing, which starts from a row that holds an id and nothing else.
+ *
+ * The Ledger and Review both name a Thread by identifier and neither holds the Thread, so
+ * neither could offer a route until this one existed — the reader went to the Deck and
+ * found it by title, which is guessing from a name to reach a record the row was pointing
+ * at. It is asynchronous where the other two are not, because a ledger row outlives the
+ * session that wrote it and the timeline has to come back from the store first.
+ */
+describe("crossing to a Thread from a surface that only holds its id", () => {
+  it("reads_the_thread_out_of_the_store_and_leaves_the_way_back", async () => {
+    await mountApp();
+    // Somewhere that is not the Agents surface, so the crossing has something to undo.
+    await act(async () => {
+      useWorkspace.getState().setSurface("ledger");
+    });
+
+    // The store is the only source: this Thread was never observed in this window, which
+    // is exactly the case the other two crossings cannot serve.
+    vi.spyOn(api, "threadEvents").mockResolvedValue([]);
+    let reached = false;
+    await act(async () => {
+      reached = await useWorkspace.getState().revealThread("thr_stored", "Back to the Ledger");
+    });
+
+    expect(reached).toBe(true);
+    const s = useWorkspace.getState();
+    expect(s.surface).toBe("agents");
+    expect(s.activeThreadId).toBe("thr_stored");
+    // The place recorded is where the press happened and not where it landed — the load
+    // sets `activeThreadId` on its way through, so a place captured afterwards would send
+    // the reader back to where they already are.
+    expect(s.returnPlace?.surface).toBe("ledger");
+    expect(s.returnPlace?.threadId).toBeNull();
+    expect(s.returnPlace?.label).toBe("Back to the Ledger");
+  });
+
+  it("a_thread_the_store_will_not_answer_for_leaves_the_surface_where_it_is", async () => {
+    await mountApp();
+    await act(async () => {
+      useWorkspace.getState().setSurface("ledger");
+    });
+    vi.spyOn(api, "threadEvents").mockRejectedValue(new Error("pruned"));
+
+    let reached = true;
+    await act(async () => {
+      reached = await useWorkspace.getState().revealThread("thr_pruned", "Back to the Ledger");
+    });
+
+    expect(reached).toBe(false);
+    const s = useWorkspace.getState();
+    expect(s.surface).toBe("ledger");
+    expect(s.returnPlace).toBeNull();
+  });
+});

@@ -3676,8 +3676,33 @@ interface WorkspaceActions {
    */
   revealPaneThread: (paneId: string) => boolean;
   /**
-   * Go back to where {@link WorkspaceActions.revealThreadPane} or
-   * {@link WorkspaceActions.revealPaneThread} was pressed.
+   * Open a Thread from a surface that only holds its id, remembering where from.
+   *
+   * The third crossing, and the one that made the other two into a pattern rather than a
+   * pair. A Ledger row carries `thread_id` and a Review file carries the Thread that
+   * changed it, and until this existed both were an identifier printed beside a row with
+   * no way to follow it — the reader had to go to the Deck and find the Thread by title,
+   * which is the "the tabs do not know about each other" complaint in its smallest form.
+   *
+   * Asynchronous where the other two are not, and that is the whole difference between
+   * them: `revealThreadPane` crosses between two things this window already holds, and
+   * this one starts from a row that names a Thread the window may never have seen — a
+   * ledger outlives the session that wrote it. So the timeline is read from the event
+   * store first, and only a Thread that came back is crossed to.
+   *
+   * `label` is what the way back will say, written by the caller because only the caller
+   * knows what the reader is standing on: "Back to the Ledger" is true of a run and of a
+   * refusal, and the surface it names is the thing being returned to.
+   *
+   * False when the Thread cannot be opened — forgotten, pruned by retention, or a store
+   * that would not answer. The caller draws its control disabled with the reason rather
+   * than a button that goes nowhere, exactly as the other two do.
+   */
+  revealThread: (threadId: string, label: string) => Promise<boolean>;
+  /**
+   * Go back to where {@link WorkspaceActions.revealThreadPane},
+   * {@link WorkspaceActions.revealPaneThread} or
+   * {@link WorkspaceActions.revealThread} was pressed.
    *
    * Restores the surface, the Thread that was open, and the tab and pane that were
    * focused — all four, because losing any one of them is what made the crossing cost
@@ -7329,6 +7354,39 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions>((set, get)
         // itself, and it is the name on the tab the user is going back to.
         label: `Back to ${state.panes[paneId]?.oscTitle || state.panes[paneId]?.title || "the pane"}`,
       },
+    }));
+    return true;
+  },
+
+  revealThread: async (threadId, label) => {
+    // Read before the load, and it has to be: `openStoredThread` sets `activeThreadId`
+    // as a side effect of arriving, so a place captured afterwards would record the
+    // destination as the origin and the way back would return you to where you are.
+    const from = get();
+    const place: ReturnPlace = {
+      surface: from.surface,
+      threadId: from.activeThreadId,
+      tabId: from.activeTabId,
+      paneId: from.tabs.find((t) => t.id === from.activeTabId)?.activePaneId ?? null,
+      label,
+    };
+
+    try {
+      await get().openStoredThread(threadId);
+    } catch {
+      // A Thread the store will not answer for is not a destination, and the surface
+      // does not move. Retention prunes events and `forgetThread` removes them
+      // outright, so a ledger row naming a Thread that is gone is ordinary rather than
+      // exceptional — and arriving at an empty timeline under that Thread's name would
+      // be the window claiming to show something it has nothing for.
+      return false;
+    }
+    if (!get().threads[threadId]) return false;
+
+    set((state) => ({
+      ...surfaceMove(state, "agents"),
+      activeThreadId: threadId,
+      returnPlace: place,
     }));
     return true;
   },

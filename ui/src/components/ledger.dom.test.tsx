@@ -37,6 +37,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { LedgerSurface } from "./LedgerSurface";
+import { useWorkspace } from "../lib/store";
 
 function row(over: Partial<api.SealedRun> = {}): api.SealedRun {
   return {
@@ -751,5 +752,74 @@ describe("The Ledger surface", () => {
     expect(first!.getAttribute("title")).toMatch(/Nothing runs until you press Return/);
     expect(second!.tagName).toBe("DIV");
     expect(second!.getAttribute("title")).toBeNull();
+  });
+
+  it("offers_the_thread_only_on_a_row_that_names_one", async () => {
+    // A person's own command has no Thread and never will, so the absent control is the
+    // honest answer rather than a disabled one — a greyed button would offer a route that
+    // does not exist rather than one that is unavailable.
+    const container = await show([
+      row({ id: "mine", seq: 1 }),
+      row({
+        id: "agents",
+        actor: { kind: "agent", runtime_id: "codex" },
+        thread_id: "thr_7",
+        seq: 2,
+      }),
+    ]);
+    const [mine, agents] = rows(container);
+    expect(mine!.querySelector('[data-testid="ledger-open-thread"]')).toBeNull();
+    expect(agents!.querySelector('[data-testid="ledger-open-thread"]')).not.toBeNull();
+  });
+
+  it("crosses_to_the_thread_without_typing_the_command_the_row_would_fill", async () => {
+    // The row itself fills its command at a prompt, and the crossing sits inside it. A
+    // click that did both would type a command nobody asked for on the way to reading a
+    // record — the picker rule broken by a stray bubble.
+    const reveal = vi
+      .spyOn(useWorkspace.getState(), "revealThread")
+      .mockResolvedValue(true);
+    const container = await show([
+      row({
+        id: "agents",
+        actor: { kind: "agent", runtime_id: "codex" },
+        intent: "git status",
+        thread_id: "thr_7",
+      }),
+    ]);
+    const before = useWorkspace.getState().surface;
+    await act(async () => {
+      fireEvent.click(
+        rows(container)[0]!.querySelector('[data-testid="ledger-open-thread"]')!,
+      );
+    });
+    expect(reveal).toHaveBeenCalledWith("thr_7", "Back to the Ledger");
+    // The row's own action did not also fire: `fill` moves to the terminal surface, and
+    // the surface is where it was.
+    expect(useWorkspace.getState().surface).toBe(before);
+  });
+
+  it("says_a_thread_is_gone_rather_than_moving_to_an_empty_one", async () => {
+    // Retention prunes agent history and `forgetThread` removes it outright, so a ledger
+    // row outliving what it names is ordinary. Arriving at an empty timeline under that
+    // Thread's name would be the window claiming to show something it has nothing for.
+    vi.spyOn(useWorkspace.getState(), "revealThread").mockResolvedValue(false);
+    const notices: string[] = [];
+    vi.spyOn(useWorkspace.getState(), "pushNotice").mockImplementation((text: string) => {
+      notices.push(text);
+    });
+    const container = await show([
+      row({
+        actor: { kind: "agent", runtime_id: "codex" },
+        thread_id: "thr_gone",
+      }),
+    ]);
+    await act(async () => {
+      fireEvent.click(
+        rows(container)[0]!.querySelector('[data-testid="ledger-open-thread"]')!,
+      );
+    });
+    await waitFor(() => expect(notices).toHaveLength(1));
+    expect(notices[0]).toMatch(/no longer in this workspace/);
   });
 });
