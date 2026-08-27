@@ -52,6 +52,7 @@ import {
 } from "./lib/store";
 import { applyChrome, findChrome } from "./design/themes";
 import { disclosureRailLabel, disclosureRailTitle } from "./lib/disclosure";
+import { t } from "./lib/strings";
 import { threadStatus, tierLabel, tierRung } from "./lib/threadstate";
 import { lineFromEvent } from "./lib/logfeed";
 import { listPanes, serialise as serialisePaneTree } from "./lib/panes";
@@ -694,9 +695,7 @@ export default function App() {
       // matching thousands of lines a second, so a notice naming the count would be a
       // new sentence per chunk and the rail would carry the flood instead of the pane.
       api.on<api.TriggersSuppressed>(api.TRIGGERS_SUPPRESSED_EVENT, () => {
-        store().pushNotice(
-          "A trigger is matching output faster than Tervin reports matches. Some matches were not shown.",
-        );
+        store().pushNotice(t("app.trigger.suppressed"));
       }),
       // The OS light/dark setting moved. Tauri's own event rather than one of Tervin's,
       // emitted per window from the platform's appearance notification — and it only
@@ -1106,7 +1105,7 @@ function TabCloseDialog({ pending }: { pending: TabClose }) {
       className="overlay-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label="Confirm closing a tab"
+      aria-label={t("app.tabClose.label")}
       onClick={dismiss}
       style={{ display: "grid", placeItems: "center", padding: "var(--sp-9)" }}
     >
@@ -1130,9 +1129,7 @@ function TabCloseDialog({ pending }: { pending: TabClose }) {
           {pending.running.length > 0 && (
             <>
               <p className="meta" style={{ margin: 0, textWrap: "pretty" }}>
-                {pending.running.length === 1
-                  ? "One command started in this tab and has not finished:"
-                  : `${pending.running.length} commands started in this tab and have not finished:`}
+                {t("app.tabClose.running", { n: pending.running.length })}
               </p>
               <pre
                 className="mono selectable"
@@ -1190,7 +1187,7 @@ function TabCloseDialog({ pending }: { pending: TabClose }) {
             borderTop: "1px solid var(--tervin-line)",
           }}
         >
-          <span className="meta grow">Closing the tab ends its shells.</span>
+          <span className="meta grow">{t("app.tabClose.ends")}</span>
           {/* Focus starts on Cancel, as it does for a path outside the project: the
               dialog is here because closing may cost something, and the answer that
               costs it must not be one Return away. */}
@@ -1768,7 +1765,7 @@ function ColumnHandle({
       className="handle-col"
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize columns"
+      aria-label={t("app.resize.label")}
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === "ArrowLeft") onNudge(-16);
@@ -1871,7 +1868,7 @@ function badgeFor(
   if (surface === "plan" && counts.awaitingPlan > 0) {
     return {
       count: counts.awaitingPlan,
-      title: "A plan is waiting for your decision",
+      title: t("app.badge.plan"),
       reads: `${counts.awaitingPlan} waiting for your decision`,
     };
   }
@@ -1908,7 +1905,7 @@ function badgeFor(
   if (surface === "debug" && counts.logErrors > 0) {
     return {
       count: counts.logErrors,
-      title: "Errors logged since you last opened Debug",
+      title: t("app.badge.debug"),
       reads: `${counts.logErrors} error${counts.logErrors === 1 ? "" : "s"} logged since you last opened Debug`,
     };
   }
@@ -2178,7 +2175,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
           className="chip-waiting"
           data-testid="waiting-chip"
           onClick={() => s.setSurface("agents")}
-          title="Opens the Agents surface, where they are listed."
+          title={t("app.waiting.title")}
         >
           {/* The dot is the redesign's and does not pulse. A pulsing dot is what the
               template draws here and a looping animation is one of `docs/DESIGN.md`'s
@@ -2201,7 +2198,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
           className="ctl"
           data-testid="agent-profile-button"
           onClick={() => setProfileOpen(!profileOpen)}
-          title={withChord(keymap, "Agent profile", "agent.profile")}
+          title={withChord(keymap, t("app.profile.label"), "agent.profile")}
         >
           <span className={`dot ${profile?.sensitive ? "dot-amber" : "dot-teal"}`} />
           {/* Which runtime, then which profile, in the design's two-part chip. The
@@ -2235,7 +2232,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
             // claiming keys that are not implemented is the interface equivalent of a
             // capability claimed on configuration.
             role="group"
-            aria-label="Agent profile"
+            aria-label={t("app.profile.label")}
             // Focusable so the menu can hold the keyboard when a chord opened it; never
             // in the tab order, so Tab still walks the profiles rather than stopping here.
             tabIndex={-1}
@@ -2254,7 +2251,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
                 borderBottom: "1px solid var(--tervin-line)",
               }}
             >
-              <span className="label grow">Agent profile</span>
+              <span className="label grow">{t("app.profile.label")}</span>
               {profileChord && <kbd>{profileChord}</kbd>}
             </div>
             {/* `profileRows` and not the list itself, because `agents.toml` can hold two
@@ -2315,7 +2312,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
               );
             })}
             <div className="row" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
-              <span className="meta grow">New Threads use this profile</span>
+              <span className="meta grow">{t("app.profile.default")}</span>
               <button
                 className="btn btn-xs"
                 onClick={() => {
@@ -2659,7 +2656,7 @@ export function TabStrip({
                 // The only place the two rules can be stated: a tab strip has no room
                 // for a hint, and a rename that pinned with no way back would be a
                 // control that cannot be undone.
-                title="Return to rename, Escape to cancel. An empty name goes back to following the pane's own title."
+                title={t("app.tabRename.help")}
                 onChange={(e) => setRenaming({ tabId: tab.id, value: e.target.value })}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
@@ -2892,7 +2889,7 @@ export function TabStrip({
               style={{ width: 5, height: 5, flex: "0 0 5px" }}
               title={
                 anyBell
-                  ? "A pane in this tab rang the bell"
+                  ? t("app.tabBell")
                   : running.length > 1
                     ? `${running.length} commands still running, oldest: ${running[0]!.command}`
                     : running.length === 1
@@ -2926,7 +2923,7 @@ export function TabStrip({
             {tab.titlePinned && (
               <span
                 className="dim"
-                title="This name was typed, so no program in the tab may change it."
+                title={t("app.tabTitle.typed")}
                 style={{ flex: "none", fontSize: "var(--text-chip)" }}
               >
                 pinned
@@ -3545,7 +3542,7 @@ function KeyHintBar({ keymap }: { keymap: Keymap }) {
       <button
         className="btn btn-xs"
         data-testid="key-hints-hide"
-        title="Hide the keyboard hints. Settings, under Appearance, brings them back."
+        title={t("app.keyHints.hide")}
         onClick={() => useWorkspace.getState().setAppearance({ keyHints: false })}
       >
         Hide
@@ -3870,9 +3867,7 @@ export function StatusRail() {
     waiting > 0 ? `${waiting} waiting` : null,
     // Only when it says something the count beside it does not. One agent with one
     // question is one fact told twice, and a rail is one line.
-    decisions > 0 && decisions !== waiting
-      ? `${decisions} ${decisions === 1 ? "decision" : "decisions"}`
-      : null,
+    decisions > 0 && decisions !== waiting ? t("app.rail.decisions", { n: decisions }) : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -3951,7 +3946,7 @@ export function StatusRail() {
       // elapsed seconds, a token count, a branch — and a rail that announced each one
       // would talk over everything else in the workspace. What is worth announcing from
       // here is the waiting count, and the bar above says that once.
-      aria-label="Workspace status"
+      aria-label={t("app.rail.label")}
       style={{
         height: "var(--statusrail-h)",
         flex: "none",
@@ -4009,10 +4004,10 @@ export function StatusRail() {
           data-testid="rail-host"
           title={
             connection === "disconnected"
-              ? "The session on this host ended. Reconnect in the pane starts a new one."
+              ? t("app.remote.ended")
               : connection === "connecting"
-                ? "Tervin has asked for a session on this host and has not been answered."
-                : "This pane runs on another machine."
+                ? t("app.remote.pending")
+                : t("app.remote.other")
           }
         >
           {pane.title}
@@ -4106,7 +4101,7 @@ export function StatusRail() {
           // The surface by name rather than by chord: a chord written into a sentence
           // keeps its shape after the binding moves, and this one is not read from the
           // keymap.
-          title="Threads working, and Threads stopped waiting on you. The Agents surface lists them."
+          title={t("app.rail.agents")}
         >
           {agents}
         </span>
@@ -4124,8 +4119,8 @@ export function StatusRail() {
           className="truncate tabular"
           data-testid="rail-tasks"
           title={[
-            ...tasks.map((t) => t.title),
-            "Background work Tervin started. The Deck lists it, including what has finished.",
+            ...tasks.map((task) => task.title),
+            t("app.rail.tasks"),
           ].join("\n")}
         >
           {taskPhrase}
@@ -4166,7 +4161,7 @@ export function StatusRail() {
           <span
             className="truncate"
             data-testid="rail-mode"
-            title="The mode this session reports being in. It listed no description for it."
+            title={t("app.rail.mode")}
           >
             {modeId}
           </span>
@@ -4281,7 +4276,10 @@ function RailThreadLink() {
         data-testid="rail-return"
         style={{ flex: "none" }}
         onClick={() => s.returnFromReveal()}
-        title="Goes back to the surface, the Thread and the pane that were in front of you before you came here."
+        // "the surface, the Thread and the pane you came from" rather than "that were
+        // in front of you before you came here": the three things restored are the claim,
+        // and the clause after them was saying "before" twice.
+        title={t("app.rail.back")}
       >
         {s.returnPlace.label}
       </button>
@@ -4448,7 +4446,7 @@ function clipboardTargetNote(selection: string): string | null {
  */
 function clipboardHostCaveat(host: string): string | null {
   if (host !== "local") return null;
-  return "No host was reported for this pane. An ssh session whose far side has no shell integration reports none either, so it counts as this machine.";
+  return t("app.remote.noHost");
 }
 
 /**
@@ -4805,7 +4803,7 @@ export function dispatchAction(
         s.removePane(pane);
         return "done";
       }
-      if (!performable) s.pushNotice("No pane is focused, so there is none to close.");
+      if (!performable) s.pushNotice(t("app.notice.noPaneToClose"));
       return "held";
     // The tab and everything in it, which ⌘W above cannot express: it removes one pane,
     // and a tab with panes left keeps them. Held even when there is no tab to close,
@@ -4815,7 +4813,7 @@ export function dispatchAction(
         requestCloseTab(s.activeTabId);
         return "done";
       }
-      if (!performable) s.pushNotice("No tab is open, so there is none to close.");
+      if (!performable) s.pushNotice(t("app.notice.noTabToClose"));
       return "held";
     // The tab moves and the selection stays on it, so pressing ⌘⌥→ three times moves one
     // tab three places. Acting on the tab at the new index instead would move a different
@@ -4874,8 +4872,8 @@ export function dispatchAction(
         if (!performable) {
           s.pushNotice(
             pane === null
-              ? "No pane is focused, so there is nowhere to send the text."
-              : "The focused pane has no shell this window can reach, so nothing was sent.",
+              ? t("app.notice.noPaneForText")
+              : t("app.notice.noShellForText"),
           );
         }
         return "held";
@@ -5136,7 +5134,7 @@ export function dispatchAction(
       // more now that this is a palette row as well as a chord: a row that could be
       // pressed and change nothing is the silent disabled control `docs/DESIGN.md`
       // rejects, and pressing one is deliberate in a way a stray chord is not.
-      else s.pushNotice("No Thread is selected, so there is no turn to interrupt.");
+      else s.pushNotice(t("app.notice.noThreadToInterrupt"));
       return "done";
     // `agent.approve` is deliberately absent, and `ACTION_STATUS` carries the sentence
     // a row shows instead of a chord. It switched surface here — under an approval
@@ -5169,11 +5167,11 @@ export function dispatchAction(
     // and a row is pressed deliberately in a way a stray chord is not.
     case "terminal.clear":
       if (pane) clearPane(pane);
-      else s.pushNotice("No pane is focused, so there is no terminal to clear.");
+      else s.pushNotice(t("app.notice.noPaneToClear"));
       return "done";
     case "terminal.selectAll":
       if (pane) selectAllInPane(pane);
-      else s.pushNotice("No pane is focused, so there is no terminal to select in.");
+      else s.pushNotice(t("app.notice.noPaneToSelect"));
       return "done";
     // Movement between recorded command starts, not a scroll of a fixed distance.
     // These used to move ten lines, which is navigation only for as long as no command
@@ -5189,7 +5187,7 @@ export function dispatchAction(
         // The third reason there is nothing to move between, said beside the two the
         // pane itself raises below. Left silent, this was the one case where the answer
         // came from having no pane at all and the surface said nothing about it.
-        s.pushNotice("No pane is focused, so there are no command boundaries to move between.");
+        s.pushNotice(t("app.notice.noPaneForBlocks"));
         return "done";
       }
       const outcome = goToBlock(pane, action === "block.next");
@@ -5198,9 +5196,7 @@ export function dispatchAction(
         // started — so `pushNotice` recognises it and the answer stays at one entry.
         s.pushNotice(outcome.reason);
       } else if (outcome.kind === "no-marks") {
-        s.pushNotice(
-          "No command boundaries have been recorded in this pane yet, so there is nothing to move between.",
-        );
+        s.pushNotice(t("app.notice.noBlockBoundaries"));
       }
       // `at-end` says nothing: the first or last command is already on screen.
       return "done";

@@ -43,6 +43,7 @@ import {
   useWorkspace,
   type ThreadView,
 } from "../lib/store";
+import { t } from "../lib/strings";
 import { borderForKind, threadStatus, tierRung, type ThreadStatus } from "../lib/threadstate";
 import { Shortcut } from "./Shortcut";
 
@@ -88,7 +89,7 @@ export function ContextInspector() {
   return (
     <aside
       data-testid="context-inspector"
-      aria-label="Context inspector"
+      aria-label={t("inspector.label")}
       className="col"
       style={{
         // Fixed: this column does not compete with the canvas for width. `minWidth` as
@@ -165,7 +166,7 @@ function ThreadCard({
           says who is working; the sentence under it says on what.
         */}
         <span className="truncate grow" style={{ minWidth: 0 }}>
-          {thread ? agentName(s, thread) : "No Thread"}
+          {thread ? agentName(s, thread) : t("inspector.noThread")}
         </span>
         {thread && (
           <button
@@ -179,17 +180,17 @@ function ThreadCard({
             title={
               s.inspectorPin === thread.id
                 ? heldByRequest
-                  ? "Follow the focused Thread again. The question moved here keeps this Thread in view until it is answered."
-                  : "Follow the focused Thread again"
+                  ? t("inspector.pin.unpinHeld")
+                  : t("inspector.pin.unpin")
                 : heldByRequest
-                  ? "Keep this Thread in the inspector after the question moved here is answered"
-                  : "Keep this Thread in the inspector while the focus moves"
+                  ? t("inspector.pin.pinHeld")
+                  : t("inspector.pin.pin")
             }
             onClick={() =>
               s.setInspectorPin(s.inspectorPin === thread.id ? null : thread.id)
             }
           >
-            {s.inspectorPin === thread.id ? "Unpin" : "Pin"}
+            {s.inspectorPin === thread.id ? t("inspector.pin.on") : t("inspector.pin.off")}
           </button>
         )}
         {/* A pinned inspector is still closable, which is what "never permanent"
@@ -205,11 +206,11 @@ function ThreadCard({
           // one that is not about a tab is the one that sounds ambiguous. The label
           // opens with the visible word, which is WCAG 2.5.3's requirement and also what
           // lets "click Close" mean the same thing to both kinds of user.
-          aria-label="Close the inspector"
-          title="Close the inspector"
+          aria-label={t("inspector.close")}
+          title={t("inspector.close")}
           onClick={() => s.setInspectorOpen(false)}
         >
-          Close
+          {t("inspector.close.label")}
         </button>
       </div>
 
@@ -220,7 +221,7 @@ function ThreadCard({
               {/* Unknown rather than assumed: capabilities arrive when the session
                   reports them, and a tier printed before then would be a claim about
                   what an agent can do, made from nothing. */}
-              {thread.capabilities ? tierRung(thread.capabilities.tier) : "Tier unknown"}
+              {thread.capabilities ? tierRung(thread.capabilities.tier) : t("inspector.tierUnknown")}
               {" · "}
               {/* Four characters is enough to tell two Threads apart by eye in a panel
                   that shows one at a time; the whole id is the title. */}
@@ -303,7 +304,7 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
             so a low-risk request takes the base chip rather than being given a colour
             it does not mean. */}
         <span className={tone === "muted" ? "chip" : `chip chip-${tone}`}>
-          {request.risk.level} risk
+          {t("inspector.risk", { level: request.risk.level })}
         </span>
         {/* The honesty rule at its smallest: an observation is never drawn as a gate,
             and the word is expandable rather than being two syllables nobody can ask
@@ -311,9 +312,9 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
         {!request.interceptable && (
           <span
             className="chip"
-            title="Tervin classified and recorded this action, and can stop the whole Thread, but choosing Deny here does not prevent this particular action."
+            title={t("inspector.observed.why")}
           >
-            observed
+            {t("inspector.observed")}
           </span>
         )}
       </div>
@@ -342,9 +343,9 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
           className="btn btn-xs btn-danger"
           data-testid="inspector-deny"
           disabled={busy}
-          onClick={() => void resolve({ outcome: "deny", reason: "Denied by the user." })}
+          onClick={() => void resolve({ outcome: "deny", reason: t("inspector.deny.reason") })}
         >
-          Deny
+          {t("inspector.deny")}
         </button>
         <button
           className="btn btn-xs btn-primary"
@@ -352,7 +353,7 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
           disabled={busy}
           onClick={() => void resolve({ outcome: "approve", scope: { scope: "once" } })}
         >
-          {request.interceptable ? "Approve once" : "Acknowledge"}
+          {request.interceptable ? t("inspector.approve") : t("inspector.acknowledge")}
         </button>
         {/* The same sentence the approval sheet shows for the same window, because it
             is the same decision taking the same round trip. Both controls above go
@@ -360,17 +361,27 @@ function PermissionCard({ request }: { request: api.ApprovalRequest }) {
             moment a gate is being answered reads as a card that has stopped working. */}
         {busy && (
           <span className="meta" data-testid="inspector-deciding">
-            Recording your decision…
+            {t("inspector.deciding")}
           </span>
         )}
         <span className="grow" />
         <button
           className="btn btn-xs btn-ghost"
           data-testid="inspector-full-request"
-          title="The approval sheet: the risk detail, the side effects, an editable command, and the wider scopes"
+          // The four things the sheet holds used to be listed here — the risk detail,
+          // the side effects, an editable command, the wider scopes. Two of them are the
+          // reason to press this from a card that offers only deny and approve-once, and
+          // the other two are what any approval sheet has. The tooltip names the two that
+          // are missing from this card and stops.
+          // The four things the sheet holds used to be listed here — the risk detail,
+          // the side effects, an editable command, the wider scopes. Two of them are the
+          // reason to press this from a card that offers only deny and approve-once, and
+          // the other two are what any approval sheet has. The tooltip names the two that
+          // are missing from this card and stops.
+          title={t("inspector.allDecisions.why")}
           onClick={() => s.deferApproval(null)}
         >
-          All decisions
+          {t("inspector.allDecisions")}
         </button>
       </div>
     </div>
@@ -398,7 +409,7 @@ function ActivityCard({ thread }: { thread: ThreadView | null }) {
         gap: "var(--sp-2)",
       }}
     >
-      <div className="label">Activity</div>
+      <div className="label">{t("inspector.activity")}</div>
 
       <div style={{ flex: "1 1 auto", overflow: "auto", minHeight: 0 }}>
         {events.length === 0 ? (
@@ -483,13 +494,13 @@ function ChangedFiles({ gitStatus }: { gitStatus: api.RepoStatus | null }) {
         borderTop: "1px solid var(--tervin-line)",
       }}
     >
-      <div className="label">Changed files</div>
+      <div className="label">{t("inspector.changedFiles")}</div>
       {!gitStatus ? (
         // Two cases Tervin cannot tell apart — not a repository, and a call that
         // failed — so it says what it has rather than picking one.
-        <div className="meta">No git status.</div>
+        <div className="meta">{t("inspector.noGitStatus")}</div>
       ) : files.length === 0 ? (
-        <div className="meta">No uncommitted changes.</div>
+        <div className="meta">{t("inspector.noChanges")}</div>
       ) : (
         <>
           {files.slice(0, FOOTER_FILES).map((file) => {
@@ -514,8 +525,8 @@ function ChangedFiles({ gitStatus }: { gitStatus: api.RepoStatus | null }) {
               data-testid="inspector-changed-file"
               title={
                 directory
-                  ? `Everything untracked under ${file.path}, in Review`
-                  : `Open ${file.path} in Review`
+                  ? t("inspector.openDirectory", { path: file.path })
+                  : t("inspector.openFile", { path: file.path })
               }
               onClick={() => {
                 s.setReviewFile(directory ? null : file.path);
@@ -544,9 +555,9 @@ function ChangedFiles({ gitStatus }: { gitStatus: api.RepoStatus | null }) {
               data-testid="inspector-all-files"
               style={{ textAlign: "left" }}
               onClick={() => s.setSurface("review")}
-              title="Every changed file, with its diff"
+              title={t("inspector.allFiles")}
             >
-              {files.length - FOOTER_FILES} more in Review
+              {t("inspector.moreFiles", { n: files.length - FOOTER_FILES })}
             </button>
           )}
         </>
@@ -581,27 +592,29 @@ function agentName(s: ReturnType<typeof useWorkspace.getState>, thread: ThreadVi
 function settledSentence(thread: ThreadView, status: ThreadStatus): string {
   switch (thread.state) {
     case "waiting_for_permission":
-      return "Waiting for permission. Tervin has no request for this Thread, so the question is not one this panel can show.";
+      return t("inspector.state.waitingForPermission");
     case "awaiting_input":
-      return "The agent asked a question. The composer on the Agents surface is where it is answered.";
+      return t("inspector.state.awaitingInput");
     case "review_required":
-      return "Finished and waiting on a review of what it changed.";
+      return t("inspector.state.reviewRequired");
     case "completed":
-      return "Finished. Nothing is waiting on you.";
+      return t("inspector.state.completed");
     case "failed":
-      return "Failed. The timeline on the Agents surface carries the reason.";
+      return t("inspector.state.failed");
     case "interrupted":
-      return "Stopped. Nothing is waiting on you.";
+      return t("inspector.state.interrupted");
     case "disconnected":
-      return "The session ended. Nothing is waiting on you.";
+      return t("inspector.state.disconnected");
     case "unknown":
-      return "Tervin has not heard from this Thread.";
+      return t("inspector.state.unknown");
     case "idle":
-      return "Idle. Nothing is waiting on you.";
+      return t("inspector.state.idle");
     default:
       // `running` and `starting`, and anything a newer runtime adds: the derived label
       // is the honest answer, and it is one this file did not have to be taught.
-      return `${status.label.charAt(0).toUpperCase()}${status.label.slice(1)}. Nothing is waiting on you.`;
+      return t("inspector.state.derived", {
+        label: `${status.label.charAt(0).toUpperCase()}${status.label.slice(1)}`,
+      });
   }
 }
 
