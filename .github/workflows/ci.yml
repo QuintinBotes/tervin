@@ -171,6 +171,108 @@ jobs:
         # that would catch a dependency quietly repointed at a git URL.
         run: cargo deny check
 
+  linux:
+    # **A different question from the `rust` job above, not a second opinion on it.**
+    #
+    # That job's comment is right and is not weakened by this one: the PTY tests drive
+    # the real `vim` and `less` that ship with macOS, and running them on Linux would be
+    # testing a different terminal. So this job does not claim to exercise Tervin on
+    # Linux, and nothing in the product may read it as though it did.
+    #
+    # What it does answer is the question `tervin_core::platform` was built to ask and
+    # could not: **does this tree still compile away from macOS, and do the tests that
+    # are not about macOS pass there?** Until now nothing checked it. `objc2` and its
+    # five siblings sit under `[target.'cfg(target_os = "macos")'.dependencies]` and the
+    # four `cfg(target_os = "macos")` sites outside `macos.rs` are hand-written, which
+    # means the whole Linux arm of this codebase was maintained by eye. A `cfg` that
+    # stops compiling is a silent break on every platform nobody builds.
+    #
+    # That is a real observation and a weaker one than "supported". `Platform::exercised`
+    # stays false for Linux and `support_on` keeps saying so; a green run here moves the
+    # claim from "not built" to "builds, and the platform-independent suite passes", and
+    # not one word further. Whoever wants to say more than that needs a machine.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
+        with:
+          toolchain: stable
+          components: clippy
+
+      # A cache key of its own. Sharing the macOS job's would mean two targets writing
+      # one cache, and the restore would be a coin toss between two incompatible
+      # `target/` directories.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: linux
+
+      - name: The GTK stack Tauri needs on Linux
+        # macOS gets WebKit from the system and needs nothing installed. Linux does not:
+        # `tauri` pulls `webkit2gtk` through `wry`, and without the `-dev` packages the
+        # build fails in `pkg-config` long before any Rust is compiled — which reads as
+        # a broken workflow rather than as a missing dependency.
+        #
+        # `webkit2gtk-4.1` and not `4.0`: Tauri v2 moved to the 4.1 ABI, and Ubuntu 24.04
+        # ships only 4.1. These are the same libraries `cargo audit` already reports
+        # sixteen unmaintained warnings against, named in SECURITY.md — this job is the
+        # first thing in CI that actually links them.
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Somewhere for the context macro to point
+        # Same shim and the same reason as the macOS job: `tauri::generate_context!()`
+        # embeds `frontendDist`, which is gitignored, and the macro panics on a fresh
+        # checkout. This job does not look at the frontend either.
+        run: |
+          mkdir -p ui-dist
+          printf '<!doctype html><title>not the frontend</title>' > ui-dist/index.html
+
+      - name: Clippy
+        # Warnings are failures here for the same reason they are on macOS. This is also
+        # the step that catches the failure this job exists for: a `cfg(target_os)` arm
+        # that has gone stale does not fail to run, it fails to compile, and it does it
+        # only on the platform nobody builds.
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Tests
+        # `--no-fail-fast` for the reason SECURITY.md records: without it `cargo test`
+        # stops at the first failing binary and reports a smaller suite rather than an
+        # interrupted one, which is indistinguishable from a suite that legitimately ran
+        # fewer tests. That distinction is the whole subject of the step below.
+        shell: bash
+        run: cargo test --workspace --no-fail-fast
+
+      # **No test-count floor on this job, and that is deliberate rather than an
+      # omission.** `docs/test-counts.json` records a floor measured on a machine with
+      # bash, fish, nu and zsh installed; shell-integration tests return early when the
+      # shell they need is absent, and the PTY tests return early without `vim`. A
+      # runner with a different set legitimately reports a smaller total, so checking the
+      # macOS floor here would fail for a reason that is not a defect — and relaxing the
+      # floor to whatever the weakest machine can run would delete the check on macOS
+      # too. If a Linux floor is ever wanted it needs recording from a run of this job,
+      # as its own number.
+
+      - name: What this run did and did not observe
+        # The honesty rule, as a step. A green tick on a job named "linux" is read as
+        # "Linux works", and this is the one place that can say what it actually means
+        # before somebody believes the tick. It runs last so the sentence sits at the
+        # bottom of a passing log rather than in the middle of a failing one.
+        run: |
+          echo "This job observed: the workspace compiles on $(uname -s) $(uname -m),"
+          echo "clippy is clean, and the workspace suite passes."
+          echo
+          echo "It did NOT observe Tervin running on Linux. No window was opened, no PTY"
+          echo "was driven against a Linux vim, and no shell integration was installed."
+          echo "Platform::exercised is still false for Linux and the capability surface"
+          echo "still says so. Do not upgrade that claim from this log."
+
   ui:
     runs-on: ubuntu-latest
     steps:
