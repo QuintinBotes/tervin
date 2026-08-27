@@ -284,19 +284,51 @@ fn local_hostname() -> Option<&'static str> {
         .get_or_init(|| {
             #[cfg(unix)]
             {
-                let mut buf = [0i8; 256];
-                // SAFETY: `gethostname` writes at most `len` bytes into the buffer,
+                // `libc::c_char` and not `i8`, which is what this said and what made it
+                // a macOS-only line. `c_char` is signed on macOS and on x86_64 Linux and
+                // **unsigned on aarch64 Linux**, so a hardcoded `i8` compiles on the two
+                // platforms anybody was building and fails on the third. It is written as
+                // the alias so the compiler picks per target rather than the author
+                // picking once.
+                //
+                // Worth recording how this was found, because it says something about
+                // where the gap was: an x86_64 Linux CI runner would have compiled it
+                // happily. It took building on aarch64 Linux — the same architecture as
+                // the Macs this is developed on, which is the coincidence that makes it
+                // easy to miss — for the mismatch to appear at all.
+                // Annotated rather than cast. `[0 as libc::c_char; 256]` also compiles,
+                // and on aarch64 Linux — where `c_char` is `u8` — clippy calls that an
+                // `unnecessary_cast` and `-D warnings` fails the build on it. The literal
+                // needs no cast at all once the array's type is stated.
+                let mut buf: [libc::c_char; 256] = [0; 256];
+                // `len() - 1`, so the last byte stays the NUL the zero-initialiser put
+                // there whatever `gethostname` wrote. POSIX leaves it unspecified whether
+                // a truncated name is terminated at all, so reserving the byte is what
+                // makes "this buffer holds a C string" true rather than usually true.
+                //
+                // SAFETY: `gethostname` writes at most `len - 1` bytes into the buffer,
                 // which is owned here and outlives the call.
-                let ok = unsafe { libc::gethostname(buf.as_mut_ptr(), buf.len()) } == 0;
+                let ok = unsafe { libc::gethostname(buf.as_mut_ptr(), buf.len() - 1) } == 0;
                 if !ok {
                     return None;
                 }
-                let bytes: Vec<u8> = buf
-                    .iter()
-                    .take_while(|c| **c != 0)
-                    .map(|c| *c as u8)
-                    .collect();
-                let name = String::from_utf8(bytes).ok()?;
+                // Read as a C string rather than walking the array and casting each
+                // element, and the reason is the same signedness the comment above is
+                // about — pointed at the other half of the problem. `*c as u8` is a
+                // *necessary* cast where `c_char` is `i8` and an `unnecessary_cast` where
+                // it is `u8`, so under `-D warnings` there is no single cast that
+                // compiles on macOS, x86_64 Linux and aarch64 Linux at once. A `#[allow]`
+                // would silence the lint on all three and hide a real one later. Taking
+                // the bytes through `CStr` removes the cast instead of arguing about it:
+                // `to_bytes()` is `&[u8]` on every target, and the NUL search this used to
+                // hand-roll with `take_while` is what `CStr` is.
+                //
+                // SAFETY: `buf` is NUL-terminated by the reserved byte above, and it
+                // outlives the borrow, which ends at the `to_owned` below.
+                let name = unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) }
+                    .to_str()
+                    .ok()?
+                    .to_owned();
                 // `foo.local` and `foo` are the same machine, and the shells differ
                 // on which they report.
                 Some(name.split('.').next().unwrap_or(&name).to_string())

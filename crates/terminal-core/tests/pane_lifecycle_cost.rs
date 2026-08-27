@@ -68,21 +68,41 @@ fn rss_kb() -> u64 {
         .unwrap_or(0)
 }
 
-/// Threads in this process. `ps -M` prints one header line and one line per thread.
+/// Threads in this process.
+///
+/// Two implementations, because there is no portable way to ask and the wrong answer
+/// here is silent. `ps -M` is BSD's "print threads" and is what macOS provides; on Linux
+/// `-M` means the SELinux security context instead, so the same command returns one line
+/// per *process* and this counted 0 extra threads for a pane that had started three. The
+/// assertion then failed on a true statement about the wrong number.
+///
+/// Linux has the better answer anyway: `/proc/self/task` holds one directory per thread,
+/// which needs no subprocess and cannot be confused with anything.
 fn threads() -> usize {
-    let out = Command::new("ps")
-        .args(["-M", "-p", &me().to_string()])
-        .output()
-        .expect("ps -M");
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .count()
-        .saturating_sub(1)
+    #[cfg(target_os = "linux")]
+    {
+        // `me()` is this process, and `/proc/self` is the same thing without a lookup.
+        std::fs::read_dir("/proc/self/task")
+            .map(|d| d.count())
+            .unwrap_or(0)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let out = Command::new("ps")
+            .args(["-M", "-p", &me().to_string()])
+            .output()
+            .expect("ps -M");
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .count()
+            .saturating_sub(1)
+    }
 }
 
-/// Open descriptors. `/dev/fd` on macOS lists the *calling* process's own table, so
-/// this needs no privilege and no `lsof`. The `read_dir` handle itself is one of them,
-/// which is why every figure below is a difference rather than an absolute.
+/// Open descriptors. `/dev/fd` lists the *calling* process's own table on macOS, and is
+/// a symlink to `/proc/self/fd` on Linux, which is the same thing — so this needs no
+/// privilege and no `lsof` on either. The `read_dir` handle itself is one of them, which
+/// is why every figure below is a difference rather than an absolute.
 fn open_fds() -> usize {
     std::fs::read_dir("/dev/fd").map(|d| d.count()).unwrap_or(0)
 }

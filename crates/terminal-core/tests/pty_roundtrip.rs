@@ -76,8 +76,36 @@ fn output_arrives_in_order_across_several_commands() {
     );
 }
 
+/// Whether a shell this file drives is on the machine, and a line saying so if not.
+///
+/// The testing standard's rule: "Tests that need an absent binary return early rather
+/// than failing. A contributor without `vim` installed should not see a red suite."
+/// These two tests drive a real `zsh` because the bug they are about is a real line
+/// editor calling `tcsetattr` with `TCSAFLUSH` — a stub shell would not reproduce it —
+/// and until this existed the harness panicked with "could not open a pty" on any
+/// machine without one. A stock Ubuntu container is such a machine, and that is a
+/// contributor's laptop as easily as it is CI.
+///
+/// The skip is announced rather than silent. An absent shell means the claim below went
+/// unchecked, and a test that quietly passes without checking anything is the failure
+/// this whole file exists to catch, one level up.
+fn shell_present(program: &str) -> bool {
+    let found = std::process::Command::new("/usr/bin/env")
+        .args(["sh", "-c", &format!("command -v {program}")])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !found {
+        eprintln!("no {program} on this machine; the input-gate claims were not exercised");
+    }
+    found
+}
+
 #[test]
 fn input_written_the_instant_a_pane_opens_is_not_eaten() {
+    if !shell_present("zsh") {
+        return;
+    }
     // The bug the input gate exists for, and the one a sleep only hid. A shell's
     // line editor calls `tcsetattr` with `TCSAFLUSH` as it starts, which discards
     // input already queued — so writing a moment too early does not arrive late, it
@@ -110,6 +138,9 @@ fn input_written_the_instant_a_pane_opens_is_not_eaten() {
 
 #[test]
 fn a_multi_line_write_before_the_gate_opens_runs_every_line_in_order() {
+    if !shell_present("zsh") {
+        return;
+    }
     // The test above proves one line survives the window the input gate exists for.
     // A paste is the case that window was never asked about: it is a single `write`
     // carrying a whole body, and it is exactly what a restored session or an agent

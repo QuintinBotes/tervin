@@ -28,9 +28,17 @@
 //! rather than file names: without the module, `cargo test -p tervin-app --
 //! macos_capabilities` reports a cheerful green run of zero tests.
 
+//! **Every assertion here names the platform rather than reading the host's.** `status_on`
+//! was already split out from `macos_status` so the not-a-Mac answer could be exercised on
+//! a Mac; the seventeen call sites below used the host-reading form, which was invisible
+//! for as long as the only host was a Mac. Building on Linux for the first time turned
+//! fifteen of these red — they were asserting macOS rows against a `MacosStatus` that had
+//! correctly answered "this build is running on Linux".
+//!
+//! Naming the platform is better than gating the file behind `cfg(target_os = "macos")`:
+//! it keeps the macOS section under test everywhere, which is what the split was for.
 use tervin_app::macos::{
-    dock, macos_status, notify, status_on, MacosRow, MacosStatus, Platform, DOCK_MENU_TOOLKIT,
-    TAO_APP_DELEGATE,
+    dock, notify, status_on, MacosRow, MacosStatus, Platform, DOCK_MENU_TOOLKIT, TAO_APP_DELEGATE,
 };
 use tervin_core::CapabilityLevel;
 
@@ -69,7 +77,10 @@ mod macos_capabilities {
     /// an observation — so a claim about "every row" has to hold for both or it is a
     /// claim about one of them.
     fn both_readings() -> [MacosStatus; 2] {
-        [macos_status(Some("dark")), macos_status(None)]
+        [
+            status_on(Platform::Macos, Some("dark")),
+            status_on(Platform::Macos, None),
+        ]
     }
 
     #[test]
@@ -119,7 +130,7 @@ mod macos_capabilities {
 
     #[test]
     fn the_time_sensitive_row_names_code_signing_as_what_it_would_take() {
-        let status = macos_status(Some("dark"));
+        let status = status_on(Platform::Macos, Some("dark"));
         let level = &row(&status, "notify_time_sensitive").level;
         let CapabilityLevel::Unsupported { reason } = level else {
             panic!("Time Sensitive is not a stated absence: {level:?}");
@@ -140,7 +151,7 @@ mod macos_capabilities {
 
     #[test]
     fn the_focus_filter_row_names_code_signing_as_what_it_would_take() {
-        let status = macos_status(Some("dark"));
+        let status = status_on(Platform::Macos, Some("dark"));
         let level = &row(&status, "notify_focus_filter").level;
         let CapabilityLevel::Unsupported { reason } = level else {
             panic!("Focus filter is not a stated absence: {level:?}");
@@ -159,7 +170,7 @@ mod macos_capabilities {
     fn following_the_system_appearance_is_supported_only_once_the_window_has_answered() {
         // The one row in the section that is observed rather than declared, and the
         // reason the whole table takes an argument. Answered:
-        let observed = macos_status(Some("dark"));
+        let observed = status_on(Platform::Macos, Some("dark"));
         let answered = row(&observed, "system_appearance");
         assert_eq!(answered.level, CapabilityLevel::Supported);
         assert!(
@@ -171,7 +182,7 @@ mod macos_capabilities {
         // Not answered. A host that cannot report its appearance cannot be followed, and
         // claiming otherwise would be the upgrade-on-configuration this codebase refuses:
         // the feature is written either way, and only one of these is a capability.
-        let silent = macos_status(None);
+        let silent = status_on(Platform::Macos, None);
         let unanswered = row(&silent, "system_appearance");
         let CapabilityLevel::Unsupported { reason } = &unanswered.level else {
             panic!(
@@ -191,7 +202,7 @@ mod macos_capabilities {
     fn no_two_rows_share_an_id() {
         // The id is the row's key in the UI and its test id. Two rows sharing one is a
         // React list that drops a row and a test that asserts about the wrong one.
-        let status = macos_status(Some("light"));
+        let status = status_on(Platform::Macos, Some("light"));
         let mut seen = std::collections::BTreeSet::new();
         for row in rows(&status) {
             assert!(seen.insert(row.id), "two rows share the id `{}`", row.id);
@@ -218,7 +229,7 @@ mod macos_capabilities {
         // The number is deliberately not `assert!(>= 19)`. A floor would pass while the
         // section grew a row that answers nothing in the mockup, which is the fake
         // feature parity this table exists instead of.
-        let status = macos_status(Some("dark"));
+        let status = status_on(Platform::Macos, Some("dark"));
         let rows = rows(&status);
         assert_eq!(
             rows.len(),
@@ -256,7 +267,7 @@ mod macos_capabilities {
         // denominator, and every source that could supply one refuses to. The reason has
         // to say that, or the row reads as a to-do somebody will helpfully close by
         // dividing by something.
-        let status = macos_status(Some("dark"));
+        let status = status_on(Platform::Macos, Some("dark"));
         let level = &row(&status, "dock_progress").level;
         let CapabilityLevel::Unsupported { reason } = level else {
             panic!("Dock progress is not a stated absence: {level:?}");
@@ -283,7 +294,7 @@ mod macos_capabilities {
         // Dock tile belongs to a running application and `cargo test` builds a binary —
         // so the row may not be `Supported`, for exactly the reason the notification
         // rows may not be.
-        let status = macos_status(Some("dark"));
+        let status = status_on(Platform::Macos, Some("dark"));
         let badge = row(&status, "dock_badge");
         let CapabilityLevel::Partial { note } = &badge.level else {
             panic!(
@@ -354,7 +365,7 @@ mod macos_capabilities {
         // asks the *application delegate* for a Dock menu, and that object belongs to
         // tao. A reason that does not name it leaves the reader to rediscover which of
         // four crates owns the thing.
-        let reason = dock_menu_reason(&macos_status(Some("dark")));
+        let reason = dock_menu_reason(&status_on(Platform::Macos, Some("dark")));
         assert!(
             reason.contains("applicationDockMenu:"),
             "the reason does not name the delegate method a Dock menu is: {reason}"
@@ -383,7 +394,7 @@ mod macos_capabilities {
         // reach it — and they would arrive at a menu with nothing to put in it, because
         // all three items are actions only the workspace window carries out and nothing
         // in that window listens for a request to.
-        let reason = dock_menu_reason(&macos_status(Some("dark")));
+        let reason = dock_menu_reason(&status_on(Platform::Macos, Some("dark")));
         for item in ["project", "tab", "profile"] {
             assert!(
                 reason.contains(item),
@@ -428,7 +439,7 @@ mod macos_capabilities {
             );
         }
 
-        let reason = dock_menu_reason(&macos_status(Some("dark")));
+        let reason = dock_menu_reason(&status_on(Platform::Macos, Some("dark")));
         for (name, version) in DOCK_MENU_TOOLKIT {
             assert!(
                 reason.contains(&format!("{name} {version}")),
@@ -498,7 +509,7 @@ mod macos_capabilities {
             return;
         }
 
-        let status = macos_status(Some("dark"));
+        let status = status_on(Platform::Macos, Some("dark"));
         for row in notification_rows(&status) {
             assert!(
                 !row.level.is_usable(),
@@ -522,7 +533,7 @@ mod macos_capabilities {
             id: None,
         });
 
-        let status = macos_status(Some("dark"));
+        let status = status_on(Platform::Macos, Some("dark"));
         for row in notification_rows(&status) {
             match delivered {
                 // Nothing was posted, which is the case in every binary `cargo test`
@@ -620,7 +631,7 @@ mod macos_capabilities {
         let security = repo_file("SECURITY.md");
         let documented =
             security.contains("A password typed at a prompt reaches nothing that persists");
-        let note = secure_input_note(&macos_status(Some("dark")));
+        let note = secure_input_note(&status_on(Platform::Macos, Some("dark")));
 
         assert!(
             documented,
@@ -661,7 +672,7 @@ mod macos_capabilities {
         // answer, so the false half was the one that costs something.
         let panel = repo_file("ui/src/components/SettingsPanel.tsx");
         let appearance_claims_names = panel.contains("carries roles and names");
-        let note = accessibility_note(&macos_status(Some("dark")));
+        let note = accessibility_note(&status_on(Platform::Macos, Some("dark")));
 
         assert!(
             appearance_claims_names,
@@ -796,7 +807,7 @@ mod macos_capabilities {
         // And on this machine the rows are there, which is the other half of the same
         // claim: the section is empty because of the platform, not because it is empty.
         assert_eq!(
-            macos_status(Some("dark")).on_macos,
+            status_on(Platform::Macos, Some("dark")).on_macos,
             cfg!(target_os = "macos")
         );
     }

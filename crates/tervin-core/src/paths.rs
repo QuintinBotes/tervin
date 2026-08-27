@@ -335,9 +335,25 @@ mod tests {
     /// What `AppState::new` sees under a home the E2E harness made with `mkdtemp`:
     /// `data_dir()` is the throwaway home plus `Library/Application Support/tervin`.
     /// Returns the scratch root too, because that is what has to be removed after.
+    /// A scratch home whose data directory is *guaranteed* past the bind limit.
+    ///
+    /// The suffix is padded rather than inherited from the host's temp directory, and
+    /// that is the fix for a real failure rather than defensive dressing. This used to be
+    /// `scratch().join("Library/Application Support/tervin")` and relied on macOS handing
+    /// out a long `TMPDIR` — `/var/folders/xy/…/T/` is about 50 characters. Linux hands
+    /// out `/tmp`, the same fixture came to 89 characters, and the assertion that it was
+    /// "long enough to matter" failed on a test whose whole subject is a path being too
+    /// long. A fixture that depends on the host for the property under test is not a
+    /// fixture.
+    ///
+    /// 120 with room to spare: `sun_path` is 104 bytes on macOS and 108 on Linux, and
+    /// the socket name is appended after this.
     fn deep_data_dir() -> (PathBuf, PathBuf) {
         let home = scratch();
-        let data = home.join("Library/Application Support/tervin");
+        let mut data = home.join("Library/Application Support/tervin");
+        while data.as_os_str().len() <= 120 {
+            data = data.join("deeper");
+        }
         (home, data)
     }
 

@@ -22,8 +22,14 @@
 use tervin_app::macos::notify::{
     describe_duration, post, should_notify_approval, should_notify_long_command,
     should_notify_thread_end, Delivery, Notification, NotificationPrefs, LONG_COMMAND_MS,
-    NO_BUNDLE,
 };
+// Gated, because the one test that reads it is. `NO_BUNDLE` is the *macOS* reason for
+// declining delivery, and the last test below asserts it only inside its macOS arm —
+// the non-macOS arm asserts a different reason, which is the whole point that arm is
+// making. Imported unconditionally it resolves fine on Linux and is simply unused, and
+// `-D warnings` fails the build on that rather than on anything about notifications.
+#[cfg(target_os = "macos")]
+use tervin_app::macos::notify::NO_BUNDLE;
 use tervin_core::ThreadState;
 
 mod notification_policy {
@@ -218,12 +224,40 @@ mod notification_policy {
             id: None,
         });
 
-        assert_eq!(delivery, Delivery::NotAttempted(NO_BUNDLE));
-        // And the reason is one a reader learns something from, which is the same
-        // standard `tests/macos_capabilities.rs` holds every stated absence to.
+        // **The claim is "nothing was posted, and the reason is legible", and that is
+        // true on every platform — but the reason is not the same one.** This asserted
+        // `NO_BUNDLE` unconditionally, which was correct for as long as the only host was
+        // a Mac and went red the first time the suite was built on Linux, where `post`'s
+        // non-macOS arm answers "Notification Center is macOS only". Both are honest
+        // `NotAttempted`s with a reason, and asserting only the macOS one made a portable
+        // claim look like a macOS one.
+        let Delivery::NotAttempted(reason) = delivery else {
+            panic!("a process with no bundle posted a notification: {delivery:?}");
+        };
         assert!(
-            NO_BUNDLE.contains("Tervin.app"),
-            "the reason does not say where delivery does happen: {NO_BUNDLE}"
+            !reason.trim().is_empty(),
+            "delivery was declined with no reason, which is the one thing the honesty \
+             rule does not allow"
         );
+
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(reason, NO_BUNDLE);
+            // And the reason is one a reader learns something from, which is the same
+            // standard `tests/macos_capabilities.rs` holds every stated absence to.
+            assert!(
+                NO_BUNDLE.contains("Tervin.app"),
+                "the reason does not say where delivery does happen: {NO_BUNDLE}"
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            // Not "not supported": the rule is that an absence says what the reader
+            // should understand instead, and this arm names the platform boundary.
+            assert!(
+                reason.contains("macOS"),
+                "the non-macOS reason does not say why nothing was posted: {reason}"
+            );
+        }
     }
 }

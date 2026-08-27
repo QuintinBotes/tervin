@@ -2814,6 +2814,15 @@ pub mod services {
          Tervin.app only.";
 
     /// Why a provider set from the wrong thread would not be set at all.
+    ///
+    /// Gated, where `NO_BUNDLE` above is not, and the asymmetry is the difference between
+    /// the two strings rather than an oversight. `NO_BUNDLE` is the answer the
+    /// non-macOS arm of `platform::install` gives, so it is read on every platform;
+    /// this one is only ever returned from inside the macOS submodule, so off macOS it
+    /// is a constant nothing can reach and `-D warnings` fails the build on it.
+    ///
+    /// Found by building on Linux for the first time, which is what that CI job is for.
+    #[cfg(target_os = "macos")]
     const NOT_MAIN_THREAD: &str =
         "`NSApplication` is main-thread-only, so the services provider was not set. \
          Tervin installs it from `setup`, which runs on the main thread.";

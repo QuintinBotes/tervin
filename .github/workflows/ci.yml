@@ -226,6 +226,18 @@ jobs:
             librsvg2-dev \
             patchelf
 
+      - name: The programs the terminal tests actually drive
+        # Without these the PTY tests return early and this job reports a smaller suite
+        # that looks identical to a passing one — the exact failure `--no-fail-fast` and
+        # the count check exist against, arriving through a different door. The macOS job
+        # gets all three from the system; a container has none of them.
+        #
+        # `zsh` is what the input-gate tests drive, because the bug they are about is a
+        # real line editor calling `tcsetattr` with `TCSAFLUSH` and a stub shell does not
+        # reproduce it. `vim` and `less` are the alternate-screen tests' subjects for the
+        # same reason.
+        run: sudo apt-get install --no-install-recommends -y zsh vim less
+
       - name: Somewhere for the context macro to point
         # Same shim and the same reason as the macOS job: `tauri::generate_context!()`
         # embeds `frontendDist`, which is gitignored, and the macro panics on a fresh
@@ -258,6 +270,15 @@ jobs:
       # floor to whatever the weakest machine can run would delete the check on macOS
       # too. If a Linux floor is ever wanted it needs recording from a run of this job,
       # as its own number.
+
+      - name: Confirm the terminal tests actually ran
+        # The same guard the macOS job carries, and it matters more here: every one of
+        # these skips when its binary is missing, so an image that stopped shipping one
+        # would quietly shrink the suite rather than fail.
+        run: |
+          for tool in zsh vim less; do
+            command -v "$tool" >/dev/null || { echo "::error::$tool is missing, so its tests were skipped"; exit 1; }
+          done
 
       - name: What this run did and did not observe
         # The honesty rule, as a step. A green tick on a job named "linux" is read as
