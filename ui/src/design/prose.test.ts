@@ -511,7 +511,7 @@ function clauses(): { file: string; at: string; label: string; prop: string; tex
  * `CapabilityLevel::unsupported("")` has in the Rust: the type gives the field and does
  * not check it, and a test walks every one and fails on a blank. Same here.
  *
- * Each of these nine also carries its argument in a comment at its own call site, written
+ * Each of these six also carries its argument in a comment at its own call site, written
  * by the sweep that trimmed the rest. This list is the second copy on purpose: a reason
  * beside the string is what a reader of that file meets, and a reason here is what stops
  * the tenth arriving without one.
@@ -550,27 +550,9 @@ const LONG_ON_PURPOSE: {
   },
   {
     file: "components/SettingsPanel.tsx",
-    label: "Add a model endpoint",
-    category: "safety",
-    why: "The capability boundary is the clause that cannot go: a row headed model, in a product full of agents that run things, has to say that this one answers questions and cannot run commands or edit files.",
-  },
-  {
-    file: "components/SettingsPanel.tsx",
     label: "Window opacity and background blur · not offered",
     category: "refusal",
     why: "Three facts and every one of them is the refusal rather than an explanation of it: what the feature needs, why this build cannot carry it, and why the easy stand-in is not offered instead. A refusal that stated only the first would read as a gap.",
-  },
-  {
-    file: "components/SettingsPanel.tsx",
-    label: "Signature",
-    category: "refusal",
-    why: "A refusal's reason, and the load-bearing half is the last clause: a checksum defends the wire and the mirror and nothing else. A row that named the substitute without the limit would be selling a checksum as a signature.",
-  },
-  {
-    file: "components/Triggers.tsx",
-    label: "Your triggers",
-    category: "safety",
-    why: "A regular expression matched against every pane's output reads as something that acts, and the sentence that says matching itself runs nothing and sends nothing is what makes the rest of the section safe to read. What a match does is the per-trigger answer below it.",
   },
   {
     file: "components/Triggers.tsx",

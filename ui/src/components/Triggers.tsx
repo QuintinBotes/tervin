@@ -254,7 +254,13 @@ export function Triggers() {
     <div className="col" style={{ gap: "var(--sp-5)" }}>
       <Field
         label="Your triggers"
-        hint="A regular expression over the output of every open pane, matched one line at a time with escape sequences already off. Matching itself runs nothing and sends nothing: what a match does is chosen per trigger below, and a trigger that asks for none of it matches in silence."
+        // The safety claim is the whole of what this row is for: a regular expression run
+        // over every pane's output reads as something that acts, and it does not. Two
+        // clauses went and neither was that. "With escape sequences already off" is on
+        // the Pattern field itself, where somebody writing one needs it and where it
+        // says what `^` and `$` then mean; "a trigger that asks for none of it matches in
+        // silence" is stated over the boxes that decide it, one field down.
+        hint="A regular expression over the output of every open pane, matched one line at a time. Matching itself runs nothing and sends nothing: what a match does is chosen per trigger below."
       >
         {set.unreadable && (
           <div className="tone-amber" data-testid="trigger-unreadable" style={{ textWrap: "pretty" }}>
@@ -535,9 +541,9 @@ function TriggerEditor({
 
       <label className="col" style={{ gap: "var(--sp-0)" }}>
         <span className="meta">
-          Sample output — paste what a pane printed. Nothing is attached to anything: the
-          pattern is compiled and this text is scanned by the engine a pane runs, with no
-          pane, no file and no process behind it.
+          Sample output — paste what a pane printed. Nothing is attached to anything: this
+          text is scanned by the engine a pane runs, with no pane, no file and no process
+          behind it.
         </span>
         <textarea
           className="mono"
@@ -554,10 +560,12 @@ function TriggerEditor({
       <TestResult probe={answer} sample={sample} />
 
       <div className="col" style={{ gap: "var(--sp-3)" }}>
+        {/* Silence is a legitimate thing to want and a confusing thing to arrive at by
+            accident, which is why the state is stated rather than prevented — an
+            argument for saying it, not a second sentence a reader needs. */}
         <span className="meta">
           What a match does, chosen here. A trigger that asks for none of it matches in
-          silence, which is a legitimate thing to want and a confusing thing to arrive at
-          by accident.
+          silence.
         </span>
 
         <div className="col" style={{ gap: "var(--sp-0)" }}>
@@ -570,11 +578,12 @@ function TriggerEditor({
             />
             <span>Say so in the notice rail</span>
           </label>
+          {/* The worked case went and the behaviour stayed: a pattern that fires on every
+              warning of a build would otherwise leave a row per warning above the pane
+              that printed them, which is why the rail counts on one line instead. */}
           <span className="meta" style={{ maxWidth: "68ch" }}>
-            One line naming this trigger and the line it matched. A trigger that goes on
-            matching keeps the same line and counts on it rather than adding one per
-            matched line — a pattern that fires on every warning of a build would
-            otherwise leave a row per warning, above the pane that printed them.
+            One line naming this trigger and the line it matched, counted up rather than
+            repeated while it goes on matching.
           </span>
         </div>
 
@@ -588,11 +597,14 @@ function TriggerEditor({
             />
             <span>Note the match on the Block</span>
           </label>
+          {/* The note is worded so that typing this trigger's name into History finds the
+              run, which is a property of the note rather than of the box being ticked.
+              What could not go is the limit: matching happens everywhere and this action
+              does not, and a row that did not say so would claim it did. */}
           <span className="meta" style={{ maxWidth: "68ch" }}>
-            Writes the matched line onto the Block the command ran in, worded so that
-            typing this trigger's name into History finds the run. It needs a Block: a
-            pane with no shell integration, and any pane opened straight onto another
-            machine, is matched and has nothing to write a note on.
+            Writes the matched line onto the Block the command ran in. It needs a Block: a
+            pane with no shell integration, or one opened straight onto another machine, is
+            matched and has nothing to write a note on.
           </span>
           {noBlocksAnywhere && (
             <span className="meta tone-amber" data-testid="trigger-anchor-warning">
@@ -613,9 +625,12 @@ function TriggerEditor({
             />
             <span>Run a command</span>
           </label>
+          {/* It waits because until the command finishes the pane belongs to that command
+              and not to a prompt — the reason for the wait, which the wait itself is what
+              a reader has to know. Every other clause here is a bound on what gets run
+              and stays whole. */}
           <span className="meta" style={{ maxWidth: "68ch" }}>
-            Waits for the command the match happened in to finish, because until it does
-            the pane belongs to that command and not to a prompt. Then put to Tervin Rules
+            Waits for the command the match happened in to finish. Then put to Tervin Rules
             as an unattended actor, and typed at the prompt only if a rule or a person
             allows it. A trigger already running something does not start it again, and a
             match in a pane that reports no command boundaries is refused by name.
@@ -650,10 +665,11 @@ function TriggerEditor({
             />
             <span>Start a Thread about the match</span>
           </label>
+          {/* It waits because the output it attaches does not exist until the command
+              ends. That is the reason for the wait rather than a fact about the Thread. */}
           <span className="meta" style={{ maxWidth: "68ch" }}>
-            Waits for the command the match happened in to finish, because the output it
-            attaches does not exist until then, and starts one Thread with your prompt and
-            that command's output attached.
+            Waits for the command the match happened in to finish, then starts one Thread
+            with your prompt and that command's output attached.
           </span>
           {thread?.action === "start_thread" && (
             <>
@@ -678,11 +694,13 @@ function TriggerEditor({
                 />
                 <span>Attach the output of the command that matched</span>
               </label>
+              {/* Why the refusal is total rather than a smaller version of the same
+                  action: a prompt with no failure in it is a different and much smaller
+                  thing wearing the same name. The refusal is the half that has to be on
+                  screen, beside the consent it belongs to. */}
               <span className="meta" style={{ maxWidth: "68ch" }}>
                 The only thing on this page that sends anything off this machine, and the
-                only consent there is for it. Without it no Thread is started at all: a
-                prompt with no failure in it is a different and much smaller thing wearing
-                the same name.
+                only consent there is for it. Without it no Thread is started at all.
               </span>
             </>
           )}

@@ -467,12 +467,16 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         {/* A machine with no shell on it is not a state anybody expects to see, which is
             exactly why the band under this heading was empty rather than explained: the
             scan returning nothing looks identical to the scan not having run. Rescan is
-            the control, and it is at the foot of this panel. */}
+            the control, and it is at the foot of this panel.
+
+            Both halves an empty state owes and no third: what is absent, and the way out.
+            What went is the consequence — the panes Tervin does open are failing for the
+            same reason — which is a diagnosis of something happening elsewhere on screen
+            rather than a thing to do about this list. */}
         {c.shells.length === 0 && (
           <div className="empty-row" data-testid="connections-shells-empty">
             No shell was found on this machine. <strong>Rescan</strong> below looks again;
-            if it still finds none, Tervin has nothing to open a pane with and the panes
-            it does open will be failing for the same reason.
+            if it still finds none, Tervin has nothing to open a pane with.
           </div>
         )}
       </Group>

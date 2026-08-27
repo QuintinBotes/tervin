@@ -2745,13 +2745,20 @@ function ShellSection() {
       <Field
         label="Pane supervisor"
         // Five sentences down to two, and everything kept is an invariant rather than a
-        // description of one. What a daemon buys, how a restore replays, the line each
-        // pane draws above it, and `tervin daemon status` are all things the panes and
-        // the CLI say for themselves at the moment they mean something. What could not
-        // go: that Tervin never starts a daemon, that the restore is decided per pane on
-        // that pane's own evidence, and that a pane whose supervisor went is never
-        // reported as exited. The last is the one a trim would take first and the one a
-        // pane saying a build ended when it did not is the cost of losing.
+        // description of one. What a restore replays, the line each pane draws above it,
+        // and `tervin daemon status` are all things the panes and the CLI say for
+        // themselves at the moment they mean something. What could not go: that a daemon
+        // is what keeps panes alive past a window that crashes, that Tervin never starts
+        // one, that the restore is decided per pane on that pane's own evidence, and that
+        // a pane whose supervisor went is never reported as exited. The last is the one a
+        // trim takes first and the one a pane saying a build ended when it did not is the
+        // cost of losing.
+        //
+        // The 2026-08 sweep tried to take the first of those and put it back: what a
+        // daemon *buys* is the half a reader weighs against starting one by hand, and
+        // `states_both_what_a_daemon_survives_and_what_it_does_not` names it as one of
+        // two halves that travel together. Fewer characters is not a reason to leave a
+        // row saying only what Tervin will not do.
         hint="Which process owns the pseudo-terminals behind your panes: this window, unless a daemon is already listening when Tervin starts — Tervin never starts one itself. A daemon keeps panes running past a window that crashes, each pane says on its own evidence whether its session came back, and a pane whose daemon went is never reported as exited, because nothing observed it exit."
       >
         {/* A list of one, and framed like the rest: this row draws the same dot and the
@@ -4455,8 +4462,12 @@ function AddLocalModel() {
       // The capability boundary is the clause that cannot go: a row headed "model" in a
       // product full of agents that run things has to say that this one does not. What
       // an address Tervin does not look at might be — a different port, another machine,
-      // a proxy — is the reader's own situation rather than something to be told.
-      hint="Anything speaking the OpenAI dialect; loopback defaults are already probed, so add an address Tervin does not look at. A model answers questions and carries context between agents — it cannot run commands or edit files. `/v1` is added if you leave it off."
+      // a proxy — is the reader's own situation rather than something to be told. The
+      // `/v1` clause moved to the paragraph under the form, beside the other two facts
+      // about what these three fields do with what is typed in them; it is behaviour of
+      // the address field rather than a bound on what an endpoint can do, and keeping it
+      // here is what put this row on the exemption list.
+      hint="Anything speaking the OpenAI dialect, at an address Tervin does not already probe. A model answers questions and carries context between agents — it cannot run commands or edit files."
     >
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <input
@@ -4500,11 +4511,11 @@ function AddLocalModel() {
           is why the row under Discovered runtimes names the variable rather than leaving
           the reader to guess — which is what this now says instead of explaining. */}
       <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
-        The name and address are written to agents.toml, so the endpoint is still here
-        after a restart. The third field is the name of an environment variable, not a
-        key: its value is read from the environment Tervin was launched in and is never
-        written to disk. If it is not set there, the endpoint&rsquo;s row under Discovered
-        runtimes says so and names it.
+        The name and address are written to agents.toml — with <code>/v1</code> added if
+        you leave it off — so the endpoint is still here after a restart. The third field
+        is the name of an environment variable, not a key: its value is read from the
+        environment Tervin was launched in and is never written to disk. If it is not set
+        there, the endpoint&rsquo;s row under Discovered runtimes says so and names it.
       </div>
       {result && (
         <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
@@ -5213,7 +5224,9 @@ function AboutSection() {
         // of that is written down. The caveat in the last clause is the load-bearing half
         // — a checksum defends the wire and the mirror and nothing else — and a row that
         // stated the substitute without it would be selling a checksum as a signature.
-        why="A Developer ID costs $99 a year on an open-source project, so every release publishes a checksum and the install routes refuse a download that does not match. SECURITY.md says what that defends and what it does not."
+        // "on an open-source project" went and the cost stayed: the $99 is the fact, and
+        // who is paying it is an argument the row does not have to make.
+        why="A Developer ID costs $99 a year, so every release publishes a checksum and the install routes refuse a download that does not match. SECURITY.md says what that defends and what it does not."
         refused="Unsigned by decision. The checksum is doing the job a signature would."
       />
       <Field label="Keyboard" hint="The chords in force; the Keyboard section has every action and is where they are changed.">

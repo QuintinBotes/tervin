@@ -246,11 +246,13 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           <div className="title">
             {editing ? `Editing ${base.name}` : `New palette from ${base.name}`}
           </div>
+          {/* "Every colour is a hex value" is what the eighteen fields below show, and
+              "so a prompt framework follows this palette" is one instance of the clause
+              before it. The boundary is the half that stays: a palette does not reach the
+              background, and both chromes put the same dark well under it. */}
           <div className="meta" style={{ maxWidth: "68ch" }}>
-            Every colour is a hex value. These are what programs draw themselves with, so
-            a prompt framework follows this palette. The background behind them is the
-            chrome's — Paper and Graphite both put the same dark well under it, and a
-            palette cannot change that.
+            These are what programs draw themselves with. The background behind them is the
+            chrome's, and a palette cannot change it.
           </div>
         </div>
         <div className="grow" />
@@ -330,10 +332,11 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
             <option value="dark">A dark background</option>
             <option value="light">A light background</option>
           </select>
+          {/* The measurements below are what say by how much, which is the report's own
+              job rather than something this field has to promise. */}
           <span className="meta">
-            Says what these hues were chosen against. The well is dark under both
-            chromes, so a palette drawn for a light page reads low here — the
-            measurements below are what say by how much.
+            Says what these hues were chosen against. The well is dark under both chromes,
+            so a palette drawn for a light page reads low here.
           </span>
         </label>
       </div>
@@ -355,7 +358,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
 
       <ColourGroup
         title="Terminal palette"
-        hint="The sixteen ANSI colours. Programs pick a slot, not a colour, so these decide what ls, git and a prompt framework look like."
+        hint="Programs pick a slot, not a colour, so these sixteen decide what ls, git and a prompt framework look like."
         keys={ANSI_REQUIRED}
         values={draft.ansi}
         labels={null}
