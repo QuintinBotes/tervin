@@ -37,6 +37,7 @@ import { useWorkspace } from "../lib/store";
 import { BlocksPanel, formatBytes, formatDuration, toneForStatus } from "./BlocksPanel";
 import { PromptHistory } from "./PromptHistory";
 import { TwoColumn } from "../App";
+import { t } from "../lib/strings";
 
 /**
  * Two kinds of history, which are genuinely different things.
@@ -141,7 +142,7 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
     return (
       <TwoColumn
         narrow={narrow}
-        listLabel="Prompts"
+        listLabel={t("history.list.prompts")}
         leftWidth={s.listColumnWidth}
         onResize={s.setListColumnWidth}
         left={
@@ -160,7 +161,7 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
   return (
     <TwoColumn
       narrow={narrow}
-      listLabel="History"
+      listLabel={t("history.list.commands")}
       leftWidth={s.listColumnWidth}
       onResize={s.setListColumnWidth}
       left={
@@ -187,12 +188,12 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
               {[
                 s.blocks.length === 0
                   ? query.trim() || failuresOnly || bookmarkedOnly || thisProject || tag || host
-                    ? "No matches"
+                    ? t("history.count.noMatches")
                     : runningCount === 0
-                      ? "Nothing captured yet"
+                      ? t("history.count.nothingCaptured")
                       : null
-                  : `${s.blocks.length} block${s.blocks.length === 1 ? "" : "s"}`,
-                runningCount > 0 ? `${runningCount} running` : null,
+                  : t("history.count.blocks", { n: s.blocks.length }),
+                runningCount > 0 ? t("history.count.running", { n: runningCount }) : null,
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -212,26 +213,26 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
             <Filter
               on={failuresOnly}
               onToggle={() => setFailuresOnly((v) => !v)}
-              label="Failed"
-              hint="Only commands that exited non-zero or produced errors"
+              label={t("history.filter.failed")}
+              hint={t("history.filter.failed.hint")}
             />
             <Filter
               on={bookmarkedOnly}
               onToggle={() => setBookmarkedOnly((v) => !v)}
-              label="Bookmarked"
-              hint="The commands you kept on purpose"
+              label={t("history.filter.bookmarked")}
+              hint={t("history.filter.bookmarked.hint")}
             />
             <Filter
               on={thisProject}
               onToggle={() => setThisProject((v) => !v)}
-              label="This project"
-              hint="Only commands run in the project that is currently open"
+              label={t("history.filter.thisProject")}
+              hint={t("history.filter.thisProject.hint")}
             />
             {tags.slice(0, 6).map((name) => (
               <button
                 key={name}
                 className="chip"
-                title={`Show only blocks tagged ${name}`}
+                title={t("history.filter.tag", { name })}
                 aria-pressed={tag === name}
                 onClick={() => setTag((current) => (current === name ? null : name))}
                 style={{
@@ -248,8 +249,12 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
             {hosts.length > 1 && (
               <select
                 value={host ?? ""}
-                aria-label="Host"
-                title="Only commands recorded on one machine. A Block's host is what OSC 7 last reported in its pane; a Block that never had one is listed as unknown in the column and cannot be selected here."
+                aria-label={t("history.filter.host")}
+                // The middle clause went: how a Block gets its host is the mechanism, it
+                // is written out at the top of this file, and a reader choosing a machine
+                // cannot act on it. What is left is the two halves they can — what the
+                // control narrows to, and the one value it will not offer.
+                title={t("history.filter.host.hint")}
                 onChange={(e) => setHost(e.target.value || null)}
                 style={{
                   // Sized to the filter buttons beside it rather than to the form
@@ -263,7 +268,7 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
                   color: host ? "var(--tervin-accent)" : undefined,
                 }}
               >
-                <option value="">All hosts</option>
+                <option value="">{t("history.filter.host.all")}</option>
                 {hosts.map((name) => (
                   <option key={name} value={name}>
                     {name}
@@ -277,8 +282,8 @@ export function HistorySurface({ narrow }: { narrow: boolean }) {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search commands, output and notes"
-              aria-label="Search history"
+              placeholder={t("history.search.placeholder")}
+              aria-label={t("history.search.label")}
               style={{ width: "100%" }}
               spellCheck={false}
             />
@@ -352,20 +357,20 @@ function HistoryDetail() {
                 reader the number belongs to the word beside it, and the column test in
                 `design/` measures every key this product draws against the one width. */}
             <dl className="fact-list">
-              <Stat label="Blocks" value={String(total)} />
+              <Stat label={t("history.stat.blocks")} value={String(total)} />
               <Stat
-                label="Failures"
+                label={t("history.stat.failures")}
                 value={String(failed)}
                 tone={failed > 0 ? "amber" : undefined}
               />
-              <Stat label="With test results" value={String(withTests)} />
-              <Stat label="Output stored" value={formatBytes(bytes)} />
+              <Stat label={t("history.stat.withTests")} value={String(withTests)} />
+              <Stat label={t("history.stat.outputStored")} value={formatBytes(bytes)} />
               {truncated > 0 && (
                 <Stat
-                  label="Truncated"
+                  label={t("history.stat.truncated")}
                   value={String(truncated)}
                   tone="amber"
-                  hint="Output exceeded the inline limit and spilled to disk. Expanding a row fetches the whole thing."
+                  hint={t("history.stat.truncated.hint")}
                 />
               )}
             </dl>
@@ -408,8 +413,7 @@ function HistoryDetail() {
               {/* Notes are the one thing here that was never printed, which is why they
                   are named separately from the two that were. */}
               <div style={{ marginTop: "var(--sp-2)" }}>
-                Notes are searched too. Open a Block and write one, and the words you chose
-                find it later even when nothing in the output contains them.
+                {t("history.notes")}
               </div>
             </div>
           </>
@@ -439,8 +443,8 @@ function ViewSwitch({
     >
       {(
         [
-          ["commands", "Commands", "Every command you ran, searchable by its output"],
-          ["prompts", "Prompts", "Everything you asked an agent, and what it answered"],
+          ["commands", t("history.view.commands"), t("history.view.commands.hint")],
+          ["prompts", t("history.view.prompts"), t("history.view.prompts.hint")],
         ] as const
       ).map(([id, label, hint]) => (
         <button

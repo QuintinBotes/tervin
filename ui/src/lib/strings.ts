@@ -48,6 +48,16 @@
  * draws them. Moving one here without moving its pattern turns a check into a check of
  * nothing. Move both or move neither.
  *
+ * Two more are found that way and are worth naming, because both fail *silently* rather
+ * than loudly. A **`SurfaceHeader`'s `line=`** is measured by `prose.test.ts` against the
+ * two-line budget, read as the literal at the call site — so `line={t("…")}` is a
+ * twenty-character key measured where a sentence should have been, and the surface passes
+ * a budget nothing applied to it. A **`.label`**'s text is measured by
+ * `columns.test.ts` against the width of the narrowest header the product draws, by
+ * reading the literal out of the element; a label behind a key is one the scan does not
+ * see, and the floor on how many it finds is the only thing standing between that and a
+ * measurement of nothing.
+ *
  * **Anything a runtime supplies.** An agent's name for itself, a refusal's `reason` off
  * the wire, a parser's message with its line and column: those are data, and a catalogue
  * entry standing in for one would be this repository writing words it did not observe.
@@ -275,9 +285,15 @@ export const STRINGS = {
   "keymap.tabGoto.refusal": "The argument is a tab position: a whole number, counted from 1.",
   "keymap.hotkey.modifierOnly":
     "That is a modifier on its own, which is the start of a chord and not one.",
+  "keymap.hotkey.noModifier":
+    "A global hotkey with no modifier is held by the operating system for every application, so the key would stop reaching whatever you are typing in. {advice}",
+  "keymap.hotkey.unnameable":
+    "Tervin cannot name that key to the operating system. Use a letter, a digit, a function key, an arrow, or a punctuation key.",
   "keymap.advice.apple": "Add Command, Control, or Option.",
+  "keymap.advice.other": "Add Control or Alt.",
   "keymap.terminal.tab": "Tab completes a word in zsh and fish.",
   "keymap.terminal.escape": "Escape is a keystroke vim and readline depend on.",
+  "keymap.terminal.enter": "Enter runs the command.",
   "keymap.terminal.backspace": "Backspace edits the command line.",
 
   /* ------------------------------------------------------------------ disclosure */
@@ -362,6 +378,48 @@ export const STRINGS = {
   "ledger.nomatch.way":
     "{n, plural, one {The one row this window loaded is not it.} other {None of the # rows this window loaded is it.}}",
   "ledger.nomatch.clear": "Clear the search and filters",
+
+  /* ------------------------------------------------------------------ History */
+
+  "history.list.commands": "History",
+  "history.list.prompts": "Prompts",
+  // "No matches" before "Nothing captured yet": `blocks` is the answer to the last query
+  // rather than the archive, and a filter matching nothing once made a machine holding a
+  // year of history report that it had never captured a command.
+  "history.count.noMatches": "No matches",
+  "history.count.nothingCaptured": "Nothing captured yet",
+  "history.count.blocks": "{n, plural, one {# block} other {# blocks}}",
+  "history.count.running": "{n} running",
+
+  "history.filter.failed": "Failed",
+  "history.filter.failed.hint": "Only commands that exited non-zero or produced errors",
+  "history.filter.bookmarked": "Bookmarked",
+  "history.filter.bookmarked.hint": "The commands you kept on purpose",
+  "history.filter.thisProject": "This project",
+  "history.filter.thisProject.hint": "Only commands run in the project that is currently open",
+  "history.filter.tag": "Show only blocks tagged {name}",
+  "history.filter.host": "Host",
+  "history.filter.host.hint":
+    "Only commands recorded on one machine. A Block whose host was never reported is listed as unknown and cannot be chosen here.",
+  "history.filter.host.all": "All hosts",
+
+  "history.search.placeholder": "Search commands, output and notes",
+  "history.search.label": "Search history",
+
+  "history.stat.blocks": "Blocks",
+  "history.stat.failures": "Failures",
+  "history.stat.withTests": "With test results",
+  "history.stat.outputStored": "Output stored",
+  "history.stat.truncated": "Truncated",
+  "history.stat.truncated.hint":
+    "Output exceeded the inline limit and spilled to disk. Expanding a row fetches the whole thing.",
+  "history.notes":
+    "Notes are searched too. Open a Block and write one, and the words you chose find it later even when nothing in the output contains them.",
+
+  "history.view.commands": "Commands",
+  "history.view.commands.hint": "Every command you ran, searchable by its output",
+  "history.view.prompts": "Prompts",
+  "history.view.prompts.hint": "Everything you asked an agent, and what it answered",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */
@@ -455,6 +513,10 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "ledger.row.does",
   "ledger.fill.noPane",
   "ledger.fill.noShell",
+  // History: the one machine a filter cannot be pointed at. Without the second clause a
+  // Block whose host was never reported reads as a Block from a machine you could pick.
+  "history.filter.host.hint",
+  "history.stat.truncated.hint",
 ]);
 
 /** Whether a translation of this string may be shortened. See `UNSHORTENABLE`. */
