@@ -725,6 +725,13 @@ is the whole list:
 - **Gate decisions and refusals.** Every `permission.requested`, `granted` and `denied`,
   with the action, the risk, the authority that decided, and whether Tervin could
   actually have intercepted it.
+- **Whether Tervin was holding a gate at all.** `read-thread` answers a `gate` object
+  beside the Thread: `enforceable` is `true` where Tervin held the most recent permission
+  request and could have stopped it, `false` where it saw the request and could not, and
+  **`null` where nothing has asked** — which is an absence of evidence rather than an
+  absence of a gate, and says so in its own sentence. It is read off what the arbiter
+  recorded and never off an adapter's capability table, so it is the honesty rule at the
+  level of one Thread: what was observed, not what a runtime is expected to support.
 - **Paths and diffs Tervin already computed.** Which files a Thread changed and by how
   many lines, and a patch it proposed. Paths, not bodies.
 

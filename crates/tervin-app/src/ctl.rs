@@ -685,6 +685,11 @@ fn read_thread(deps: &CtlDeps, thread_id: &str) -> Value {
     json!({
         "ok": true,
         "thread": crate::disclosure::thread_row(&thread, plans.contains(thread.id.as_str())),
+        // Beside the Thread rather than inside it, because it is a fact about the
+        // *timeline* and `thread_row` is built from the Thread record — putting it there
+        // would give `list-threads` a field it has no evidence for and would answer
+        // `null` for every row, which reads as "no gate" rather than "not asked".
+        "gate": crate::disclosure::gate_evidence(&events),
         "events": rows,
         "capped": rows_capped(rows.len(), crate::disclosure::MOST_EVENTS),
     })

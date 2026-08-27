@@ -746,6 +746,61 @@ pub fn plan_view(disclosure: &Disclosure, events: &[TervinEvent]) -> Option<Valu
     Some(view)
 }
 
+/// Whether Tervin was actually holding a gate on this Thread, from what it observed.
+///
+/// The field a reader outside has to have before it acts on anything else here, and the
+/// one this whole surface would be dishonest without. Tervin genuinely gates a runtime
+/// routed through it; for a runtime that acts on its own, Tervin can watch and interrupt
+/// but not pre-empt, and a caller that could not tell those apart would report Tervin as
+/// having stopped something it only saw go past.
+///
+/// **An observation and never a configuration.** It is read off the Thread's own
+/// `permission.requested` events, where the arbiter recorded what was true of the request
+/// it was answering — not from the adapter's capability table, which says what a runtime
+/// is *expected* to support. A capability becomes `Supported` when something has been
+/// observed working, and this is that rule at the level of one Thread: a Thread nothing
+/// has ever asked permission for has proven nothing either way, and the answer is `null`
+/// with the sentence saying so rather than an optimistic `true`.
+///
+/// The *most recent* request rather than all of them, because it is the only one that can
+/// be spoken about in the present tense: permission mode changes mid-Thread, and a Thread
+/// that was gated an hour ago and is not now would otherwise report a gate it no longer
+/// has. `requests` carries the count so a reader can see how thin the evidence is.
+///
+/// In `read-thread` and deliberately not in `list-threads`: this needs a Thread's events,
+/// and answering it for two hundred rows is two hundred timeline reads for a column.
+pub fn gate_evidence(events: &[TervinEvent]) -> Value {
+    let mut requests = 0usize;
+    let mut newest: Option<bool> = None;
+    for event in events {
+        if let EventPayload::PermissionRequested { interceptable, .. } = &event.payload {
+            requests += 1;
+            // Later events overwrite earlier ones: `thread_events` is in insertion order,
+            // so the last one seen is the most recent one.
+            newest = Some(*interceptable);
+        }
+    }
+    let note = match newest {
+        Some(true) => {
+            "Tervin held the most recent permission request on this Thread and could have \
+             stopped it."
+        }
+        Some(false) => {
+            "Tervin saw the most recent permission request on this Thread and could not have \
+             stopped it. It is recorded, not approved."
+        }
+        None => {
+            "Nothing has asked this Thread for permission, so nothing here says whether Tervin \
+             could stop it. This is an absence of evidence rather than an absence of a gate."
+        }
+    };
+    json!({
+        "enforceable": newest,
+        "requests_observed": requests,
+        "note": note,
+    })
+}
+
 /// Which of these Threads ever proposed a plan, asked once for the whole list.
 ///
 /// Here rather than at each call site because both readers want it and neither should be

@@ -1448,6 +1448,95 @@ fn the_read_surface_serves_what_a_thread_did_and_withholds_what_was_said_in_it()
 }
 
 #[test]
+fn a_thread_says_whether_tervin_could_have_stopped_it_and_never_guesses() {
+    let _lock = one_at_a_time();
+    let ws = Workspace::open();
+
+    // Three Threads, three states of the evidence, and the point is that they are three
+    // different answers rather than two. A runtime Tervin cannot pre-empt and a runtime
+    // nothing has asked about are not the same fact, and a caller that read them the same
+    // way would report a gate Tervin does not have.
+    let held = record_thread(&ws, "claude-code", "Claude Code", "Held before it ran");
+    let watched = record_thread(&ws, "codex", "Codex", "Watched going past");
+    let untested = record_thread(&ws, "aider", "Aider", "Nothing asked yet");
+
+    for (thread_id, runtime, interceptable) in
+        [(&held, "claude-code", true), (&watched, "codex", false)]
+    {
+        record_event(
+            &ws,
+            thread_id,
+            runtime,
+            "asked to run a command",
+            tervin_core::EventPayload::PermissionRequested {
+                request_id: tervin_core::RequestId::new(),
+                action: "rm -rf build".to_string(),
+                risk: tervin_core::RiskAssessment::benign(),
+                interceptable,
+            },
+        );
+    }
+
+    let mut client = ws.serve();
+
+    let gate = |id: &tervin_core::ThreadId, client: &mut Client| -> Value {
+        client.call(json!({ "verb": "read-thread", "thread_id": id.as_str() }))["gate"].clone()
+    };
+
+    let real = gate(&held, &mut client);
+    assert_eq!(real["enforceable"], json!(true), "{real}");
+    assert_eq!(real["requests_observed"], json!(1), "{real}");
+    assert!(
+        real["note"]
+            .as_str()
+            .is_some_and(|n| n.contains("could have stopped")),
+        "{real}"
+    );
+
+    let seen = gate(&watched, &mut client);
+    assert_eq!(seen["enforceable"], json!(false), "{seen}");
+    // The sentence the whole product turns on, in the words the Ledger uses for it.
+    assert!(
+        seen["note"]
+            .as_str()
+            .is_some_and(|n| n.contains("recorded, not approved")),
+        "{seen}"
+    );
+
+    // And the third answer, which is neither: `null` with a sentence saying the evidence
+    // is absent rather than the gate. A `false` here would claim Tervin had watched
+    // something go past that nothing ever asked about.
+    let nothing = gate(&untested, &mut client);
+    assert_eq!(nothing["enforceable"], Value::Null, "{nothing}");
+    assert_eq!(nothing["requests_observed"], json!(0), "{nothing}");
+    assert!(
+        nothing["note"]
+            .as_str()
+            .is_some_and(|n| n.contains("absence of evidence")),
+        "{nothing}"
+    );
+
+    // Read off the newest request and not off all of them: permission mode changes
+    // mid-Thread, and a Thread that was gated an hour ago and is not now would otherwise
+    // go on reporting a gate it no longer has.
+    record_event(
+        &ws,
+        &held,
+        "claude-code",
+        "asked again, with nothing holding it",
+        tervin_core::EventPayload::PermissionRequested {
+            request_id: tervin_core::RequestId::new(),
+            action: "rm -rf build".to_string(),
+            risk: tervin_core::RiskAssessment::benign(),
+            interceptable: false,
+        },
+    );
+    let now = gate(&held, &mut client);
+    assert_eq!(now["enforceable"], json!(false), "{now}");
+    assert_eq!(now["requests_observed"], json!(2), "{now}");
+}
+
+#[test]
 fn the_prompt_text_arrives_only_after_the_setting_that_serves_it_is_turned_on() {
     let _lock = one_at_a_time();
     let ws = Workspace::open();
