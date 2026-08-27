@@ -28,6 +28,7 @@ pub mod commands;
 pub mod config_watch;
 pub mod connection_profiles;
 pub mod ctl;
+pub mod disclosure;
 pub mod hotkey;
 pub mod ledger;
 pub mod macos;

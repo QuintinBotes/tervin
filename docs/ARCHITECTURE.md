@@ -1688,7 +1688,8 @@ making it: there is no code in it that writes a file.
 ## The CLI surface is one table, and the binary documents itself
 
 `tervin-app/src/cli.rs` holds every word the binary answers before the app starts —
-`daemon start|status|stop`, `ctl list-panes|send-text|read-block|open-tab`, `man`,
+`daemon start|status|stop`, `ctl list-panes|send-text|read-block|open-tab|list-threads|
+read-thread|read-plan|list-runs|disclosure`, `man`,
 `completions zsh|bash|fish` — as one table of constants, and everything that speaks
 about that surface is a function of it: the usage text a refusal prints, the roff
 `tervin man` emits, and the completion scripts for the three shells. This is the
@@ -1715,6 +1716,33 @@ was already at the prompt, and the record names something that never ran. An app
 rather than left pending, because the caller is a script that will not be there when a
 person answers. `tests/external_control.rs` drives all of it, client included, over the
 real socket against real `/bin/sh` PTYs.
+
+Five more verbs on the same socket — `list-threads`, `read-thread`, `read-plan`,
+`list-runs` and `disclosure` — **answer and never act**, and they are ungated for the
+reason `read-block` is: nothing reaches a pane, and a process that can connect to a 0600
+socket inside a 0700 directory can open the database file itself. Reading is free and
+acting is gated, and the reason the two can be treated so differently is that a verb
+which cannot act cannot be denied — so making it safe is a question about *which fields
+leave* rather than about policy.
+
+`tervin-app/src/disclosure.rs` is where that question is answered, once. Both readers
+outside this process go through it: the control socket, and `mcp_server.rs`, which used
+to build its own ledger row and now calls `disclosure::run_row`. Two builders for one row
+is the `SURFACES` defect pointed at egress — the copies drift, and the drift is a field
+that leaves the machine because nobody was looking at both at once. What the module
+serves is **structured state**: a Thread and the state it reached, a plan's steps, ledger
+rows, gate decisions, refusals, and the diffs Tervin had already computed. What it does
+not serve is contents — no scrollback, no file contents, no environment. Every payload is
+projected onto its fields by a `match` rather than serialised, so a variant added to
+`EventPayload` fails to compile until somebody decides what of it may leave.
+
+Widening is a setting rather than a patch, and the table has two kinds of row. Three
+entries — prompt text, agent messages, the body of a plan document — have a stored key
+and are off. The other three have no code path at all and report themselves as **not
+built** rather than as off, because CLAUDE.md refuses all three outright and a switch
+that appeared to enable one would be a control claiming a capability the product has
+deliberately declined. `tervin ctl disclosure` prints the whole table, which is what lets
+a script tell "there was none" from "you are not shown that".
 
 The manual and the completions are *emitted* by the binary rather than shipped as
 files, because an emitted page cannot describe a build other than the one that wrote

@@ -2,8 +2,8 @@
 //!
 //! Slices 32.1a and 32.1b. Tervin can be driven by agents inside it and, until this
 //! module, by nothing outside it. This is the deliberate opening: a Unix socket in the
-//! private socket directory, speaking one JSON object per line, serving four verbs —
-//! list the panes, read a Block, put text at a prompt, ask the window for a tab. The
+//! private socket directory, speaking one JSON object per line. Four verbs act — list
+//! the panes, read a Block, put text at a prompt, ask the window for a tab — and the
 //! gate is the differentiator, not an apology: every submitted command passes the same
 //! `RulesEngine` every trigger passes, as its own actor, and lands in the same audit
 //! table — which is what none of the terminals that expose forty ungated verbs can
@@ -12,6 +12,24 @@
 //! Both ends live here: the server, and at the bottom the `tervin ctl` client the
 //! manual page documents — one file, so the wire has one home and the constants that
 //! spell the verbs are the ones both ends use.
+//!
+//! ## Reading and acting are two different questions
+//!
+//! Five more verbs answer and never act: `list-threads`, `read-thread`, `read-plan`,
+//! `list-runs` and `disclosure`. They are ungated for the reason [`read_block`] is —
+//! nothing reaches a pane, and a process that can connect to a 0600 socket in a 0700
+//! directory can read the database file itself — so the thing that bounds them is not
+//! the gate but [`crate::disclosure`], which is the one place deciding what a reader
+//! outside is shown at all.
+//!
+//! That split is the whole design of the read surface. **Reading is free and acting is
+//! gated**, and the reason they can be treated so differently is that reading is bounded
+//! by *what is served* rather than by *what is decided*: a verb that cannot act cannot be
+//! denied, so making it safe is a question about fields rather than about policy. What is
+//! served is structured state — a Thread, a plan's steps, a ledger row, a refusal — and
+//! never the contents: no scrollback, no file contents, no environment. `disclosure` is
+//! that table, answered on request, so a script is told what it is not being shown rather
+//! than reading a short answer as a complete one.
 //!
 //! ## One switch, two transports
 //!
@@ -283,6 +301,18 @@ enum Request {
         #[serde(default)]
         tool: Option<String>,
     },
+    ListThreads,
+    ReadThread {
+        thread_id: String,
+    },
+    ReadPlan {
+        thread_id: String,
+    },
+    ListRuns {
+        #[serde(default)]
+        thread_id: Option<String>,
+    },
+    Disclosure,
 }
 
 /// What is served: how the socket is reported, and the running listener's handles.
@@ -554,7 +584,162 @@ fn handle(request: Request, deps: &CtlDeps) -> Value {
         Request::OpenTab { cwd, tool } => {
             open_tab(deps, cwd.as_deref(), tool.as_deref().unwrap_or(""))
         }
+        Request::ListThreads => list_threads(deps),
+        Request::ReadThread { thread_id } => read_thread(deps, &thread_id),
+        Request::ReadPlan { thread_id } => read_plan(deps, &thread_id),
+        Request::ListRuns { thread_id } => list_runs(deps, thread_id.as_deref()),
+        Request::Disclosure => {
+            let disclosure = crate::disclosure::Disclosure::from_store(&deps.store);
+            let mut reply = disclosure.report();
+            reply["ok"] = json!(true);
+            reply
+        }
     }
+}
+
+// ------------------------------------------------------------------- the read surface
+//
+// Five verbs that answer and never act, so none of them is put to Tervin Rules: there
+// is no command to classify, nothing reaches a pane, and a decision would be a decision
+// about a question. They are ungated for `read_block`'s reason — the rows are on disk
+// under this user, and anything that can connect to a 0600 socket in a 0700 directory
+// can read the database file itself — and bounded instead by `crate::disclosure`, which
+// is the single place deciding what a reader outside is shown at all.
+//
+// No audit rows either, and that is the same asymmetry `evaluate_action` draws: the
+// audit table records actions and decisions, and a read is neither. A row per question
+// would bury the rows that say what ran under rows that say what was asked.
+
+/// Most Threads one `list-threads` may return.
+///
+/// The same order as `commands::threads_recent` hands the Deck, and for the same reason:
+/// it is more than anybody works through in one sitting and small enough that the read
+/// is not felt. A caller wanting a particular Thread has its id and `read-thread`.
+const MOST_THREADS: usize = 200;
+
+/// Most ledger rows one `list-runs` may return.
+///
+/// `mcp_server::MOST_ROWS` is a hundred because that answer goes into a model's context;
+/// this one goes through `jq` on the caller's own machine, so the ceiling is the store's
+/// own page size rather than a context budget. Bounded all the same — a ledger is
+/// unbounded in length, and an unbounded answer on a line-framed socket is a reply
+/// nothing can stream.
+const MOST_RUNS: usize = 500;
+
+/// How many rows `list-runs` reads before filtering to one Thread.
+///
+/// Read wide and then narrowed, for `mcp_server`'s reason: a Thread whose runs are older
+/// than the newest five hundred would otherwise answer empty, which reads as "that
+/// Thread ran nothing". Still bounded, and the reply says when it hit the ceiling so a
+/// short answer is never mistaken for a complete one.
+const RUNS_SCANNED_FOR_A_THREAD: usize = 5_000;
+
+fn list_threads(deps: &CtlDeps) -> Value {
+    let threads = match deps.store.list_threads(MOST_THREADS) {
+        Ok(threads) => threads,
+        // Said rather than swallowed, for the reason `mcp_server` gives: a caller told
+        // "no Threads" when the database would not open would conclude none had run.
+        Err(e) => return error(format!("Tervin could not read its Threads: {e}.")),
+    };
+    let plans = crate::disclosure::plans_among(&deps.store, &threads);
+    let rows: Vec<Value> = threads
+        .iter()
+        .map(|thread| crate::disclosure::thread_row(thread, plans.contains(thread.id.as_str())))
+        .collect();
+    json!({ "ok": true, "threads": rows, "capped": rows_capped(rows.len(), MOST_THREADS) })
+}
+
+/// Whether an answer stopped because it reached its ceiling rather than its end.
+///
+/// A boolean rather than a total, because a total is a claim about how much there is and
+/// none of these reads counts that. `false` is "this is all of it"; `true` is "there may
+/// be more", which is the strongest honest form.
+fn rows_capped(returned: usize, ceiling: usize) -> bool {
+    returned >= ceiling
+}
+
+fn read_thread(deps: &CtlDeps, thread_id: &str) -> Value {
+    let id = tervin_core::ThreadId::from_external(thread_id);
+    let thread = match deps.store.get_thread(&id) {
+        Ok(Some(thread)) => thread,
+        Ok(None) => return error(format!("No Thread {thread_id} in this workspace.")),
+        Err(e) => return error(format!("Thread {thread_id} could not be read: {e}.")),
+    };
+    let events = match deps
+        .store
+        .thread_events(&id, crate::disclosure::MOST_EVENTS)
+    {
+        Ok(events) => events,
+        Err(e) => {
+            return error(format!(
+                "Thread {thread_id}'s timeline could not be read: {e}."
+            ))
+        }
+    };
+    let disclosure = crate::disclosure::Disclosure::from_store(&deps.store);
+    let plans = crate::disclosure::plans_among(&deps.store, std::slice::from_ref(&thread));
+    let rows: Vec<Value> = events
+        .iter()
+        .map(|event| crate::disclosure::event_row(&disclosure, event))
+        .collect();
+    json!({
+        "ok": true,
+        "thread": crate::disclosure::thread_row(&thread, plans.contains(thread.id.as_str())),
+        "events": rows,
+        "capped": rows_capped(rows.len(), crate::disclosure::MOST_EVENTS),
+    })
+}
+
+/// A Thread's newest plan, or that it has none.
+///
+/// `plan: null` rather than a refusal for a Thread that proposed none: the Thread was
+/// found and the question was answered, and an error there would make "this agent has
+/// not planned anything" indistinguishable from "you gave me an id that does not exist".
+fn read_plan(deps: &CtlDeps, thread_id: &str) -> Value {
+    let id = tervin_core::ThreadId::from_external(thread_id);
+    match deps.store.get_thread(&id) {
+        Ok(Some(_)) => {}
+        Ok(None) => return error(format!("No Thread {thread_id} in this workspace.")),
+        Err(e) => return error(format!("Thread {thread_id} could not be read: {e}.")),
+    }
+    let events = match deps
+        .store
+        .thread_events(&id, crate::disclosure::MOST_EVENTS)
+    {
+        Ok(events) => events,
+        Err(e) => {
+            return error(format!(
+                "Thread {thread_id}'s timeline could not be read: {e}."
+            ))
+        }
+    };
+    let disclosure = crate::disclosure::Disclosure::from_store(&deps.store);
+    match crate::disclosure::plan_view(&disclosure, &events) {
+        Some(plan) => json!({ "ok": true, "thread_id": thread_id, "plan": plan }),
+        None => json!({ "ok": true, "thread_id": thread_id, "plan": Value::Null }),
+    }
+}
+
+fn list_runs(deps: &CtlDeps, thread_id: Option<&str>) -> Value {
+    let read = match thread_id {
+        Some(_) => RUNS_SCANNED_FOR_A_THREAD,
+        None => MOST_RUNS,
+    };
+    let rows = match deps.store.recent_runs(read) {
+        Ok(rows) => rows,
+        Err(e) => return error(format!("Tervin could not read its ledger: {e}.")),
+    };
+    let scanned = rows.len();
+    let runs: Vec<Value> = rows
+        .iter()
+        .filter(|sealed| match thread_id {
+            Some(wanted) => sealed.run.thread_id.as_ref().map(|t| t.as_str()) == Some(wanted),
+            None => true,
+        })
+        .take(MOST_RUNS)
+        .map(crate::disclosure::run_row)
+        .collect();
+    json!({ "ok": true, "runs": runs, "capped": rows_capped(scanned, read) })
 }
 
 /// Read-only, so ungated: the Block is already on disk under this user, and a reader
@@ -910,6 +1095,41 @@ pub fn run_subcommand(args: &[String]) -> Option<i32> {
                 crate::cli::VERB_OPEN_TAB
             )));
         }
+        Some(crate::cli::VERB_LIST_THREADS) if rest.len() == 1 => {
+            json!({ "verb": crate::cli::VERB_LIST_THREADS })
+        }
+        Some(crate::cli::VERB_LIST_THREADS) => {
+            return Some(refused(&format!(
+                "`{}` takes nothing after it",
+                crate::cli::VERB_LIST_THREADS
+            )));
+        }
+        Some(crate::cli::VERB_DISCLOSURE) if rest.len() == 1 => {
+            json!({ "verb": crate::cli::VERB_DISCLOSURE })
+        }
+        Some(crate::cli::VERB_DISCLOSURE) => {
+            return Some(refused(&format!(
+                "`{}` takes nothing after it",
+                crate::cli::VERB_DISCLOSURE
+            )));
+        }
+        // Both take exactly one Thread id, and both refuse with the same sentence in
+        // their own name — one arm rather than two copies, because the only thing that
+        // differs is the word the parser matched, and it is already in hand.
+        Some(verb @ (crate::cli::VERB_READ_THREAD | crate::cli::VERB_READ_PLAN)) => {
+            if rest.len() == 2 {
+                json!({ "verb": verb, "thread_id": rest[1] })
+            } else {
+                return Some(refused(&format!(
+                    "`{verb}` takes one Thread id and nothing else; the ids come from `{}`",
+                    crate::cli::VERB_LIST_THREADS
+                )));
+            }
+        }
+        Some(crate::cli::VERB_LIST_RUNS) => match list_runs_request(&rest[1..]) {
+            Ok(request) => request,
+            Err(problem) => return Some(refused(&problem)),
+        },
         _ => {
             eprintln!("{}", crate::cli::ctl_usage());
             return Some(crate::cli::EXIT_USAGE);
@@ -983,6 +1203,38 @@ fn send_text_request(rest: &[String]) -> Result<Value, String> {
         "submit": submit,
         "tool": CLI_TOOL,
     }))
+}
+
+/// What `ctl list-runs`'s remaining words ask for.
+///
+/// Shaped like [`send_text_request`] and refusing anything unaccounted for by name, for
+/// the same reason: a skipped word here is a filter somebody meant to apply, and a
+/// filter silently dropped answers with the whole ledger under the impression it is one
+/// Thread's.
+fn list_runs_request(rest: &[String]) -> Result<Value, String> {
+    let mut thread: Option<&str> = None;
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if word == crate::cli::THREAD_FLAG {
+            thread = Some(words.next().ok_or_else(|| {
+                format!(
+                    "{} needs a Thread id after it, exactly as `{}` prints one",
+                    crate::cli::THREAD_FLAG,
+                    crate::cli::VERB_LIST_THREADS
+                )
+            })?);
+        } else {
+            return Err(format!(
+                "`{word}` is not something `{}` takes",
+                crate::cli::VERB_LIST_RUNS
+            ));
+        }
+    }
+    let mut request = json!({ "verb": crate::cli::VERB_LIST_RUNS });
+    if let Some(thread) = thread {
+        request["thread_id"] = json!(thread);
+    }
+    Ok(request)
 }
 
 /// One request over the socket, and the exit code its answer earns.

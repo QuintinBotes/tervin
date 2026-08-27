@@ -43,7 +43,10 @@
 //! That is a fact about the machine's history rather than its contents, and it is the
 //! thing an agent cannot get any other way. The command line is the one field that is
 //! arguably content, which is why the whole surface is **off until the user turns it on**
-//! and why every row is built field by field rather than serialised — see [`row_for`].
+//! and why every row is built field by field rather than serialised — see
+//! [`crate::disclosure::run_row`], which is where that row is built and is now shared
+//! with the control socket, so the two surfaces cannot come to disagree about what a
+//! ledger row contains.
 //! Adding a field to what leaves here has to be a deliberate act, because the next field
 //! somebody adds to a ledger row will not be chosen with an agent's context in mind.
 //!
@@ -56,7 +59,7 @@
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
-use block_engine::run::{Actor, Gate, Outcome, Run, SealedRun};
+use block_engine::run::{Actor, Gate, Outcome, Run};
 use block_engine::Store;
 
 /// The protocol version this server speaks.
@@ -140,32 +143,6 @@ fn went_wrong(run: &Run) -> bool {
     !matches!(run.outcome, Outcome::Ok)
 }
 
-/// One ledger row as the protocol hands it over.
-///
-/// Built field by field rather than by serialising [`SealedRun`], and that is the
-/// egress rule in code: a `#[derive(Serialize)]` would send whatever the struct grows
-/// next, and the next field somebody adds to a ledger row will not be chosen with an
-/// agent's context in mind. Adding a field here is a deliberate act.
-fn row_for(sealed: &SealedRun) -> Value {
-    let run = &sealed.run;
-    json!({
-        "seq": sealed.seq,
-        "intent": run.intent,
-        "actor": { "kind": run.actor.kind(), "name": run.actor.name() },
-        "cwd": run.cwd,
-        "branch": run.branch,
-        "started_at": run.started_at.to_rfc3339(),
-        "ended_at": run.ended_at.to_rfc3339(),
-        "exit_code": run.exit_code,
-        "outcome": run.outcome.as_str(),
-        "gate": run.gate.as_str(),
-        // Spelled out rather than left for the client to infer from `gate`. "Was anything
-        // really stopping this" is the one thing an agent must not get wrong about
-        // Tervin, and a client that had to know the vocabulary would eventually guess.
-        "was_enforceable": run.gate.was_enforceable(),
-    })
-}
-
 /// What a `tools/call` produced: content for the client, and a line for the ledger.
 pub struct Answer {
     /// The JSON-RPC `result` payload.
@@ -205,7 +182,7 @@ pub fn call_tool(store: &Store, name: &str, arguments: &Value) -> Answer {
                 .iter()
                 .filter(|s| !failed_only || went_wrong(&s.run))
                 .take(limit)
-                .map(row_for)
+                .map(crate::disclosure::run_row)
                 .collect();
 
             let note = if asked > MOST_ROWS {

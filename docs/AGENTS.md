@@ -657,9 +657,13 @@ shortcut tempting.
 
 ## Driving Tervin from outside
 
-`tervin ctl` is the scripting surface: four verbs over a local socket that a running
+`tervin ctl` is the scripting surface: nine verbs over a local socket that a running
 Tervin serves only while Settings → Bridge → External control is on. It is off by
 default, and off means there is no socket — not a socket that answers no.
+
+Any CLI speaks it. Claude Code, Codex and a shell script you wrote this afternoon reach
+the same verbs and get the same answers; no runtime has a path of its own, and nothing
+here asks who is calling except to write the self-reported name into the audit row.
 
 ```sh
 tervin ctl list-panes
@@ -667,7 +671,19 @@ tervin ctl read-block <block-id>
 tervin ctl send-text --pane <pane-id> "cargo test --workspace"
 tervin ctl send-text --pane <pane-id> --submit "cargo test --workspace"
 tervin ctl open-tab [<directory>]
+
+tervin ctl list-threads
+tervin ctl read-thread <thread-id>
+tervin ctl read-plan <thread-id>
+tervin ctl list-runs [--thread <thread-id>]
+tervin ctl disclosure
 ```
+
+The break in that list is the surface's one structural decision: **reading is free and
+acting is gated.** The four above it reach a pane or a window, so `--submit` goes through
+Tervin Rules and the rest are held to the picker rule. The five below it answer and never
+act — there is no command to classify and nothing to deny — so what bounds them is not
+the gate but what they are allowed to contain.
 
 Each success prints the server's one JSON line on stdout; a refusal goes to stderr
 with exit 1, and no socket at all is exit 3 with a sentence saying how to turn it on.
@@ -692,3 +708,49 @@ on the contract that anything reaching the socket may do anything; Tervin's cont
 is that an outside command is evaluated, attributable and audited exactly like a
 trigger's. If the gate is in your way, the honest fix is a rule that allows the
 command — written down, reviewable, in the audit trail — not a wider socket.
+
+### What a CLI can see, and what it cannot
+
+`list-threads`, `read-thread`, `read-plan` and `list-runs` hand over **structured
+state** — facts *about* the work rather than the work's contents. Concretely, and this
+is the whole list:
+
+- **Thread state.** Which runtime is driving it and at which tier, what state it reached
+  and the words the window uses for that state, where it is working, which branch and
+  worktree, which pane, its permission mode, its counts and its cost.
+- **Plan steps.** Each step's description, the files it expects to touch, and whether a
+  plan was approved and by whose authority.
+- **Run records.** The ledger: what ran, who asked, how it ended, and — spelled out
+  rather than left to be inferred — whether anything was really stopping it.
+- **Gate decisions and refusals.** Every `permission.requested`, `granted` and `denied`,
+  with the action, the risk, the authority that decided, and whether Tervin could
+  actually have intercepted it.
+- **Paths and diffs Tervin already computed.** Which files a Thread changed and by how
+  many lines, and a patch it proposed. Paths, not bodies.
+
+What it cannot see, and will not be able to see by configuring anything:
+
+- **Pane scrollback and command output.** `command.output` events report which stream and
+  which Block, and never the bytes. The Block is `read-block`'s business, and that is a
+  separate verb somebody has to ask for by id.
+- **File contents.** A `file.read` says which file and how many lines. It never says what
+  was in it.
+- **The environment.** Nothing on this surface reports an environment variable.
+
+Three narrower things are withheld by default and **can** be widened, once, deliberately,
+by somebody at the machine: the text of your prompts, the agent's own messages, and the
+body of a plan document as opposed to its steps. Until then they arrive as an object
+saying `withheld`, how many characters were withheld, and the setting that would serve
+them — because a script needs to tell "there was nothing there" from "you are not shown
+that".
+
+`tervin ctl disclosure` prints all of this back at you: what the surface serves, which
+widenings are on, which are off, and which are **not built** — a different word on
+purpose. Command output, file contents and environment have no code path and no setting;
+reporting them as "off" would be a switch claiming a capability Tervin has declined.
+
+One field is worth naming because it sits on the line. A Thread's **title** is served,
+and Tervin derives a title from the opening words of the first prompt. It is a field of
+the Thread row and it is the only human-readable handle for choosing between six Threads
+in one project — without it `list-threads` answers with six identifiers. The full prompt
+is still behind the switch.

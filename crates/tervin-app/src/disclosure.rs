@@ -1,0 +1,757 @@
+//! The one place that decides what a reader outside this window may see.
+//!
+//! Two surfaces already hand Tervin's own record to something outside the process —
+//! [`crate::mcp_server`] to an agent over stdio, [`crate::ctl`] to a script over a
+//! socket — and a third will exist the moment anybody wants one. Each was free to
+//! decide for itself what a row contains, which is the shape of defect the surface list
+//! and the crate map are both built against: two answers to one question drift, and the
+//! drift here is a field that leaves the machine because nobody was looking at both
+//! copies at once.
+//!
+//! So the row builders live here, once, and the two surfaces call them. Adding a field
+//! to what leaves Tervin is now a diff in one file, which is what makes it a deliberate
+//! act rather than an accident of whichever surface was being extended that week.
+//!
+//! ## The floor, and why it is where it is
+//!
+//! CLAUDE.md: *never add a code path that sends anything the user did not attach — no
+//! scrollback, no file contents, no environment — and this holds for local endpoints
+//! too, because they feel safe, which is what makes the temptation real.*
+//!
+//! What is served is therefore **structured state**: what a Thread is, what state it
+//! reached, which runtime is driving it, the steps of a plan it proposed, the runs it
+//! left in the ledger, and the gate decisions and refusals recorded against it. Those
+//! are facts *about* work rather than the work's contents, and they are the things a
+//! reader outside cannot get any other way.
+//!
+//! What is not served is the contents: what a command printed, what a file holds, what
+//! a pane's scrollback carries, what environment anything runs in. Not switchable, not
+//! configurable, not present — [`Wider::NOT_BUILT`] says so in words, because a switch
+//! that did nothing would be the honesty rule failing in its own configuration table.
+//!
+//! ## The one field that is arguably content, and why it is here
+//!
+//! `Thread::task_title` is derived from the first prompt, so a title can carry the
+//! opening words of something the user typed. It is served anyway, and said plainly in
+//! `docs/AGENTS.md` rather than left to be discovered: it is a field of the Thread row,
+//! it is the only human-readable handle a reader has for choosing between six Threads
+//! in one project, and without it `list-threads` answers with six UUIDs. The full text
+//! of prompts and of agent messages is a different question and is behind
+//! [`Wider::PromptText`] and [`Wider::AgentMessages`], both off.
+//!
+//! ## Widening is a setting, not a patch
+//!
+//! [`Wider`] is the table of everything a reader could be shown beyond the floor. Three
+//! entries have a switch and are off; three have no code path at all and report
+//! themselves as not built. A caller can ask for the table — `tervin ctl disclosure` —
+//! so a script is told what it is not being shown and why, rather than reading a short
+//! answer as a complete one.
+
+use std::collections::HashSet;
+
+use block_engine::run::SealedRun;
+use block_engine::Store;
+use serde::Serialize;
+use serde_json::{json, Value};
+use tervin_core::thread::Thread;
+use tervin_core::{EventPayload, Link, TervinEvent, ThreadId};
+
+/// One thing Tervin could hand outside beyond the structured floor.
+///
+/// A table rather than six loose booleans, so the surface that reports what a reader is
+/// not being shown reads the same list the code that decides consults. The three with a
+/// key are switches; the three without are entries whose whole content is the sentence
+/// saying Tervin will not do this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Wider {
+    /// The words of a prompt, as the user typed them.
+    PromptText,
+    /// What the agent said back, its reasoning included.
+    AgentMessages,
+    /// The body of a plan document, as opposed to its steps.
+    PlanDocument,
+    /// What a command printed.
+    CommandOutput,
+    /// The contents of files an agent read or changed.
+    FileContents,
+    /// The environment a pane or a Thread runs in.
+    Environment,
+}
+
+impl Wider {
+    /// Everything a reader could be shown beyond the floor, switchable or not.
+    pub const ALL: &'static [Wider] = &[
+        Wider::PromptText,
+        Wider::AgentMessages,
+        Wider::PlanDocument,
+        Wider::CommandOutput,
+        Wider::FileContents,
+        Wider::Environment,
+    ];
+
+    /// The three with no code path behind them, in this build or any planned one.
+    ///
+    /// Separate from "off" because they are a different fact and a reader acts on them
+    /// differently: an off switch is something to turn on, and this is something to stop
+    /// waiting for. CLAUDE.md forbids all three in absolute terms, so a setting that
+    /// appeared to enable one would be a control claiming a capability the product has
+    /// deliberately refused — which is the honesty rule broken in the one table whose
+    /// whole job is to state what is and is not served.
+    pub const NOT_BUILT: &'static [Wider] = &[
+        Wider::CommandOutput,
+        Wider::FileContents,
+        Wider::Environment,
+    ];
+
+    /// The stored setting that turns this on, or `None` where there is nothing to turn.
+    pub fn key(&self) -> Option<&'static str> {
+        match self {
+            Self::PromptText => Some("disclosure.prompt_text"),
+            Self::AgentMessages => Some("disclosure.agent_messages"),
+            Self::PlanDocument => Some("disclosure.plan_document"),
+            Self::CommandOutput | Self::FileContents | Self::Environment => None,
+        }
+    }
+
+    /// What turning this on would send, written for the person deciding.
+    pub fn sends(&self) -> &'static str {
+        match self {
+            Self::PromptText => "The full text of every prompt in a Thread, as you typed it.",
+            Self::AgentMessages => {
+                "Everything the agent said back, including the reasoning it marked as such."
+            }
+            Self::PlanDocument => {
+                "The body of a plan the agent wrote to a file, rather than only its steps."
+            }
+            Self::CommandOutput => "What commands printed, which is the pane's scrollback.",
+            Self::FileContents => "The contents of files, rather than their paths.",
+            Self::Environment => "The environment variables a pane or a Thread runs under.",
+        }
+    }
+
+    /// How this entry reports itself: `on`, `off`, or that it does not exist.
+    fn state(&self, disclosure: &Disclosure) -> &'static str {
+        if Self::NOT_BUILT.contains(self) {
+            // Not "off". See `NOT_BUILT`.
+            "not built"
+        } else if disclosure.allows(*self) {
+            "on"
+        } else {
+            "off"
+        }
+    }
+}
+
+/// What this workspace has been told to hand outside, beyond the floor.
+///
+/// Read once per request rather than cached, because it is three key–value reads against
+/// a database this process already holds open and because a cached copy would go on
+/// serving a widening after the user had switched it off. The floor is not represented
+/// here at all: it is not a setting, so there is nothing to read.
+#[derive(Debug, Clone, Default)]
+pub struct Disclosure {
+    wider: HashSet<&'static str>,
+}
+
+impl Disclosure {
+    /// The floor and nothing else — what a fresh profile discloses, and what every test
+    /// that has not deliberately widened anything is asserting against.
+    pub fn floor() -> Self {
+        Self::default()
+    }
+
+    /// What this workspace's settings say.
+    ///
+    /// A read that fails answers "not widened", for [`crate::ctl::is_enabled`]'s reason:
+    /// a surface that widened because the database could not be read would be failing in
+    /// the direction that costs something.
+    pub fn from_store(store: &Store) -> Self {
+        let mut wider = HashSet::new();
+        for entry in Wider::ALL {
+            if Wider::NOT_BUILT.contains(entry) {
+                continue;
+            }
+            let Some(key) = entry.key() else { continue };
+            if store.kv_get(key).ok().flatten().as_deref() == Some("on") {
+                wider.insert(key);
+            }
+        }
+        Self { wider }
+    }
+
+    /// Whether one widening is on. Always false for a [`Wider::NOT_BUILT`] entry, whatever
+    /// a stored row says — the row is not read for those, so nothing can be written that
+    /// turns one on.
+    pub fn allows(&self, entry: Wider) -> bool {
+        match entry.key() {
+            Some(key) => self.wider.contains(key),
+            None => false,
+        }
+    }
+
+    /// The table as a reader outside is told it: every entry, its state, and what it
+    /// would send.
+    ///
+    /// Answered whether or not anything is widened, because the useful half is the
+    /// negative one — a script that asked for a Thread and got no prompt text needs to
+    /// be able to tell "there was none" from "you are not shown that".
+    pub fn report(&self) -> Value {
+        let widenings: Vec<Value> = Wider::ALL
+            .iter()
+            .map(|entry| {
+                let mut row = json!({
+                    "name": entry,
+                    "state": entry.state(self),
+                    "sends": entry.sends(),
+                });
+                if let Some(key) = entry.key() {
+                    row["setting"] = json!(key);
+                }
+                row
+            })
+            .collect();
+        json!({
+            "serves": SERVES,
+            "widenings": widenings,
+        })
+    }
+}
+
+/// What the floor is, in the words a reader outside is given.
+///
+/// A fixed list rather than a sentence assembled from the row builders: the builders
+/// know their fields and not what the fields amount to, and this is the claim a person
+/// reading a script's output has to be able to check the answers against.
+const SERVES: &[&str] = &[
+    "Thread state: which runtime, what state it reached, where it is working.",
+    "Plan steps, and whether a plan was approved.",
+    "Run records from the ledger: what ran, how it ended, whether a gate was real.",
+    "Gate decisions and refusals, with the actor that asked.",
+    "Paths of files a Thread changed, and diffs Tervin had already computed.",
+];
+
+/// Most events one `read-thread` may return.
+///
+/// A Thread's timeline is unbounded — a long session is tens of thousands of events —
+/// and this surface is read by a process that will put the answer in a model's context
+/// or through `jq`. Five hundred is the newest few hours of a busy Thread and is two
+/// orders of magnitude below what a full stream costs to serialise. The answer says when
+/// it was capped, so a short read is never mistaken for a short Thread.
+pub const MOST_EVENTS: usize = 500;
+
+/// One Thread, as a reader outside sees it.
+///
+/// Field by field rather than `serde_json::to_value(thread)`, for [`run_row`]'s reason:
+/// the next field somebody adds to `tervin_core::thread::Thread` will not be chosen with
+/// an outside reader in mind, and a serialised struct would carry it out on the day it
+/// landed.
+pub fn thread_row(thread: &Thread, has_plan: bool) -> Value {
+    json!({
+        "id": thread.id.as_str(),
+        "runtime": {
+            "id": thread.agent.runtime_id,
+            "name": thread.agent.display_name,
+            // How much of this runtime Tervin can see, which is the field a reader has
+            // to have before it believes any of the others. A Tier 3 runtime's state is
+            // inferred from a pane; a Tier 1 runtime's is reported.
+            "tier": thread.agent.tier,
+            "model": thread.agent.model,
+        },
+        "state": thread.state,
+        // The words the interface uses, so a script's output and the window agree about
+        // what a Thread is doing rather than agreeing only about the enum.
+        "state_label": thread.state.label(),
+        "needs_you": thread.state.needs_user(),
+        "finished": thread.state.is_terminal(),
+        "title": thread.task_title,
+        "cwd": thread.cwd,
+        "branch": thread.git_branch,
+        "worktree": thread.worktree,
+        "pane_id": thread.pane_id.as_ref().map(|p| p.as_str()),
+        "permission_mode": thread.permission_mode,
+        "has_plan": has_plan,
+        "counts": {
+            "events": thread.counts.events,
+            "blocks": thread.counts.blocks,
+            "files_changed": thread.counts.files_changed,
+            "diagnostics": thread.counts.diagnostics,
+            "tests": thread.counts.tests,
+            "pending_approvals": thread.counts.pending_approvals,
+        },
+        "created_at": thread.created_at.to_rfc3339(),
+        "updated_at": thread.updated_at.to_rfc3339(),
+    })
+}
+
+/// One ledger row, as a reader outside sees it.
+///
+/// Moved here from `mcp_server` when the control socket became a second reader of the
+/// same rows. `thread_id` and `block_id` are new with the move and are identifiers
+/// rather than content: they are what lets a reader follow a run back to the Thread that
+/// produced it and the Block that holds its output — the same crossing the window offers
+/// from the Ledger surface — and neither of them says anything about what ran that
+/// `intent` does not already say.
+pub fn run_row(sealed: &SealedRun) -> Value {
+    let run = &sealed.run;
+    let mut row = json!({
+        "seq": sealed.seq,
+        "intent": run.intent,
+        "actor": { "kind": run.actor.kind(), "name": run.actor.name() },
+        "cwd": run.cwd,
+        "branch": run.branch,
+        "started_at": run.started_at.to_rfc3339(),
+        "ended_at": run.ended_at.to_rfc3339(),
+        "exit_code": run.exit_code,
+        "outcome": run.outcome.as_str(),
+        "gate": run.gate.as_str(),
+        // Spelled out rather than left for the client to infer from `gate`. "Was anything
+        // really stopping this" is the one thing an agent must not get wrong about
+        // Tervin, and a client that had to know the vocabulary would eventually guess.
+        "was_enforceable": run.gate.was_enforceable(),
+    });
+    if let Some(thread_id) = &run.thread_id {
+        row["thread_id"] = json!(thread_id.as_str());
+    }
+    if let Some(block_id) = &run.block_id {
+        row["block_id"] = json!(block_id.as_str());
+    }
+    row
+}
+
+/// One event of a Thread's timeline, as a reader outside sees it.
+///
+/// The largest decision in this module, and it is a `match` rather than a serialisation
+/// for exactly that reason. Every payload is projected by hand onto the fields that are
+/// *about* the work — which tool, which file, which exit code, which verdict — and the
+/// two payloads whose whole content is text are projected onto their length and their
+/// absence. A reader is told the text was withheld and which setting would serve it,
+/// rather than being handed a row that looks like it had nothing in it.
+///
+/// A payload this build does not have an arm for cannot occur: the match is exhaustive
+/// and adding a variant to `EventPayload` fails to compile here, which is the point. A
+/// new event's fields are then somebody's deliberate choice rather than a default.
+pub fn event_row(disclosure: &Disclosure, event: &TervinEvent) -> Value {
+    let mut row = json!({
+        "id": event.id.as_str(),
+        "ts": event.ts.to_rfc3339(),
+        "kind": event.kind(),
+    });
+    let links: Vec<Value> = event.links.iter().filter_map(link_row).collect();
+    if !links.is_empty() {
+        row["links"] = json!(links);
+    }
+    if let Some(detail) = payload_row(disclosure, &event.payload) {
+        row["detail"] = detail;
+    }
+    row
+}
+
+/// A typed cross-reference, as a reader outside sees it.
+///
+/// The link vocabulary is how the window crosses from a timeline row to the thing it
+/// describes, and handing it out is what lets a script make the same crossing: a
+/// `block_id` here is the argument to `read-block`. `Link::File` carries a path and
+/// never a body, which is the whole reason it can be served at all.
+fn link_row(link: &Link) -> Option<Value> {
+    Some(match link {
+        Link::Block { block_id } => json!({ "target": "block", "block_id": block_id.as_str() }),
+        Link::Pane { pane_id } => json!({ "target": "pane", "pane_id": pane_id.as_str() }),
+        Link::File { path, line } => json!({ "target": "file", "path": path, "line": line }),
+        Link::DiffHunk { path, hunk_index } => {
+            json!({ "target": "diff_hunk", "path": path, "hunk_index": hunk_index })
+        }
+        Link::Diagnostic { diagnostic_id } => {
+            json!({ "target": "diagnostic", "diagnostic_id": diagnostic_id.as_str() })
+        }
+        Link::Artifact { artifact_id } => {
+            json!({ "target": "artifact", "artifact_id": artifact_id.as_str() })
+        }
+        Link::Test { suite, case } => json!({ "target": "test", "suite": suite, "case": case }),
+        Link::Commit { sha } => json!({ "target": "commit", "sha": sha }),
+        // The one link that is not about this machine, and the one a reader outside must
+        // not be handed: a URL an agent produced is somewhere for a caller to go, and a
+        // caller that fetched it would be Tervin causing a request nobody chose. The
+        // link is reported as present and its destination is not.
+        Link::Url { .. } => json!({ "target": "url", "withheld": true }),
+    })
+}
+
+/// What a withheld text says about itself.
+///
+/// Its length and the setting that would serve it, and never a prefix: a first line is
+/// still the text, and "a bit of it" is the shape every leak in this class has.
+fn withheld(text: &str, entry: Wider) -> Value {
+    json!({
+        "withheld": entry,
+        "chars": text.chars().count(),
+        "setting": entry.key(),
+    })
+}
+
+fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value> {
+    Some(match payload {
+        EventPayload::ThreadStarted { tier, .. } => json!({ "tier": tier }),
+
+        EventPayload::UserPrompted { text } => {
+            if disclosure.allows(Wider::PromptText) {
+                json!({ "text": text })
+            } else {
+                withheld(text, Wider::PromptText)
+            }
+        }
+
+        // The description of an attachment rather than the attachment: "3 blocks",
+        // "diff of src/x.rs". What was attached is content and is not here; that
+        // something was is a fact about the turn and is.
+        EventPayload::ContextAttached { kinds, .. } => json!({ "kinds": kinds }),
+
+        EventPayload::AgentMessage {
+            text, is_reasoning, ..
+        } => {
+            let mut row = if disclosure.allows(Wider::AgentMessages) {
+                json!({ "text": text })
+            } else {
+                withheld(text, Wider::AgentMessages)
+            };
+            row["is_reasoning"] = json!(is_reasoning);
+            row
+        }
+
+        EventPayload::ReasoningProgress {
+            estimated_tokens, ..
+        } => json!({ "estimated_tokens": estimated_tokens }),
+
+        // The steps, which the boundary names as readable, and never `raw_text` unless
+        // the plan document has been widened — the document is a file's contents, and a
+        // file's contents are the floor's other side.
+        EventPayload::PlanProposed { steps, raw_text } => {
+            let mut row = json!({
+                "steps": steps.iter().map(|step| json!({
+                    "description": step.description,
+                    "touches": step.touches,
+                })).collect::<Vec<_>>(),
+            });
+            match (raw_text, disclosure.allows(Wider::PlanDocument)) {
+                (Some(text), true) => row["document"] = json!(text),
+                (Some(text), false) => row["document"] = withheld(text, Wider::PlanDocument),
+                (None, _) => {}
+            }
+            row
+        }
+
+        EventPayload::PlanApproved { authority } => json!({ "authority": authority }),
+
+        EventPayload::ToolRequested {
+            tool_use_id,
+            tool_name,
+            ..
+        } => json!({ "tool_use_id": tool_use_id, "tool": tool_name }),
+
+        // `output_summary` is the adapter's own one-line rendering and is deliberately
+        // absent: for a shell tool it is the head of what the command printed, which is
+        // the scrollback arriving under another name.
+        EventPayload::ToolCompleted {
+            tool_use_id,
+            tool_name,
+            is_error,
+            duration_ms,
+            ..
+        } => json!({
+            "tool_use_id": tool_use_id,
+            "tool": tool_name,
+            "is_error": is_error,
+            "duration_ms": duration_ms,
+        }),
+
+        EventPayload::SubagentProgress {
+            tool_use_id,
+            subagent_type,
+            tool_uses,
+            elapsed_ms,
+            ..
+        }
+        | EventPayload::SubagentFinished {
+            tool_use_id,
+            subagent_type,
+            tool_uses,
+            elapsed_ms,
+            ..
+        } => json!({
+            "tool_use_id": tool_use_id,
+            "subagent": subagent_type,
+            "tool_uses": tool_uses,
+            "elapsed_ms": elapsed_ms,
+        }),
+
+        EventPayload::CommandProposed { command, cwd, risk } => json!({
+            "command": command,
+            "cwd": cwd,
+            "risk": risk_row(risk),
+        }),
+
+        EventPayload::CommandStarted { command, block_id } => json!({
+            "command": command,
+            "block_id": block_id.as_ref().map(|b| b.as_str()),
+        }),
+
+        // The one payload with no readable projection at all: an excerpt of output is
+        // output. That an agent's command printed something is already carried by
+        // `command.completed`, and the bytes are on the Block.
+        EventPayload::CommandOutput {
+            stream, block_id, ..
+        } => json!({
+            "stream": stream,
+            "block_id": block_id.as_ref().map(|b| b.as_str()),
+            "withheld": Wider::CommandOutput,
+        }),
+
+        EventPayload::CommandCompleted {
+            command,
+            exit_code,
+            duration_ms,
+            exit_code_reported,
+            block_id,
+        } => json!({
+            "command": command,
+            // Only where a runtime actually reported one. A derived 0/1 presented as an
+            // exit status is the defect the field exists to prevent, one reader along.
+            "exit_code": exit_code_reported.then_some(exit_code),
+            "exit_code_reported": exit_code_reported,
+            "duration_ms": duration_ms,
+            "block_id": block_id.as_ref().map(|b| b.as_str()),
+        }),
+
+        EventPayload::FileRead { path, lines } => json!({ "path": path, "lines": lines }),
+
+        EventPayload::FileChanged { change } => json!({ "file": change_row(change) }),
+
+        // The diff Tervin already computed, which the boundary names as readable: it is a
+        // patch the agent proposed and Tervin recorded, not a file read off disk. Served
+        // with the paths so a reader can tell what it covers before deciding to read it.
+        EventPayload::PatchProposed {
+            files,
+            unified_diff,
+        } => json!({
+            "files": files.iter().map(change_row).collect::<Vec<_>>(),
+            "unified_diff": unified_diff,
+        }),
+
+        EventPayload::PatchApplied { files, authority } => json!({
+            "files": files.iter().map(change_row).collect::<Vec<_>>(),
+            "authority": authority,
+        }),
+
+        EventPayload::GitChanged {
+            branch,
+            dirty,
+            changed_files,
+            external_commits,
+        } => json!({
+            "branch": branch,
+            "dirty": dirty,
+            "changed_files": changed_files,
+            "external_commits": external_commits,
+        }),
+
+        EventPayload::TestStarted { suite, block_id } => json!({
+            "suite": suite,
+            "block_id": block_id.as_ref().map(|b| b.as_str()),
+        }),
+
+        EventPayload::TestCompleted {
+            suite,
+            outcome,
+            passed,
+            failed,
+            skipped,
+            duration_ms,
+            block_id,
+        } => json!({
+            "suite": suite,
+            "outcome": outcome,
+            "passed": passed,
+            "failed": failed,
+            "skipped": skipped,
+            "duration_ms": duration_ms,
+            "block_id": block_id.as_ref().map(|b| b.as_str()),
+        }),
+
+        EventPayload::DiagnosticDetected {
+            severity,
+            message,
+            path,
+            line,
+            source,
+            ..
+        } => json!({
+            "severity": severity,
+            // The compiler's own sentence, which is a fact about the code and not a copy
+            // of it. It is what a reader asking "what went wrong" came for.
+            "message": message,
+            "path": path,
+            "line": line,
+            "source": source,
+        }),
+
+        // The three that answer "what was refused and by whom", which is the question the
+        // whole read surface was asked. `interceptable` is served on all three because a
+        // reader that cannot tell a gate from an observation would report the wrong thing
+        // about the one product claim that must never be wrong.
+        EventPayload::PermissionRequested {
+            request_id,
+            action,
+            risk,
+            interceptable,
+        } => json!({
+            "request_id": request_id.as_str(),
+            "action": action,
+            "risk": risk_row(risk),
+            "interceptable": interceptable,
+        }),
+
+        EventPayload::PermissionGranted {
+            request_id,
+            action,
+            authority,
+            scope,
+        } => json!({
+            "request_id": request_id.as_ref().map(|r| r.as_str()),
+            "action": action,
+            "authority": authority,
+            "scope": scope,
+        }),
+
+        EventPayload::PermissionDenied {
+            request_id,
+            action,
+            authority,
+            reason,
+        } => json!({
+            "request_id": request_id.as_ref().map(|r| r.as_str()),
+            "action": action,
+            "authority": authority,
+            "reason": reason,
+        }),
+
+        EventPayload::ArtifactCreated { path, byte_len, .. } => {
+            json!({ "path": path, "byte_len": byte_len })
+        }
+
+        EventPayload::CostUpdated { snapshot } => json!({ "cost": snapshot }),
+
+        // The result line a runtime writes when a Thread ends is the agent's own words,
+        // so it is an agent message under a different name and is held to the same
+        // switch. The duration and the cost are not.
+        EventPayload::ThreadCompleted {
+            result,
+            duration_ms,
+            cost,
+        } => {
+            let mut row = json!({ "duration_ms": duration_ms, "cost": cost });
+            match (result, disclosure.allows(Wider::AgentMessages)) {
+                (Some(text), true) => row["result"] = json!(text),
+                (Some(text), false) => row["result"] = withheld(text, Wider::AgentMessages),
+                (None, _) => {}
+            }
+            row
+        }
+
+        // Served in full, and it is the one place a failure's words are. A Thread that
+        // died is the thing a reader outside is most likely to be asking about, and the
+        // reason is Tervin's or the transport's rather than the conversation's.
+        EventPayload::ThreadFailed {
+            reason,
+            recoverable,
+        } => json!({ "reason": reason, "recoverable": recoverable }),
+
+        EventPayload::ThreadState { state } => json!({ "state": state }),
+
+        // Kept rather than dropped, exactly as the timeline keeps it: an event Tervin
+        // could not classify is a hole in the record, and a reader told nothing about it
+        // would read the timeline as complete.
+        EventPayload::RuntimeUnclassified { source_type } => json!({ "source_type": source_type }),
+    })
+}
+
+/// A file change, as a reader outside sees it: which file, how it changed, how much.
+///
+/// `FileChange` carries no body — the line counts are what Tervin computed — so this is
+/// a projection for the same reason as everything else here rather than because anything
+/// had to be taken out.
+fn change_row(change: &tervin_core::events::FileChange) -> Value {
+    json!({
+        "path": change.path,
+        "kind": change.kind,
+        "added": change.added_lines,
+        "removed": change.removed_lines,
+    })
+}
+
+/// A risk assessment, as a reader outside sees it.
+///
+/// `enforceable` is served with the level rather than under it, because the two are
+/// separate questions and a reader that took a level for a gate would report Tervin as
+/// having stopped something it only watched.
+fn risk_row(risk: &tervin_core::RiskAssessment) -> Value {
+    json!({
+        "level": risk.level,
+        "categories": risk.categories,
+        "reasons": risk.reasons,
+        "enforceable": risk.enforceable,
+    })
+}
+
+/// A Thread's plan, as a reader outside sees it.
+///
+/// Reconstructed from the events rather than read from the plan file, which is the same
+/// reconstruction the Plan surface does and for the same reason: the events are what
+/// Tervin observed, and the file is a file. The newest `plan.proposed` wins — the stream
+/// is append-only and a revised plan is a new event rather than an edit — and a
+/// `plan.approved` counts only if it came after the plan it would be approving.
+///
+/// `None` where the Thread proposed no plan. That is an answer rather than an absence,
+/// and the caller says so.
+pub fn plan_view(disclosure: &Disclosure, events: &[TervinEvent]) -> Option<Value> {
+    let (at, proposed) = events.iter().rev().find_map(|event| match &event.payload {
+        EventPayload::PlanProposed { .. } => Some((event.ts, &event.payload)),
+        _ => None,
+    })?;
+    let approved = events
+        .iter()
+        .rev()
+        .take_while(|event| event.ts >= at)
+        .find_map(|event| match &event.payload {
+            EventPayload::PlanApproved { authority } => Some(authority),
+            _ => None,
+        });
+
+    let mut view = json!({ "proposed_at": at.to_rfc3339() });
+    if let Some(detail) = payload_row(disclosure, proposed) {
+        // Merged rather than nested, so `steps` sits where a caller reading the verb's
+        // name would look for it rather than one level down under the event that carried
+        // it.
+        if let Some(fields) = detail.as_object() {
+            for (name, value) in fields {
+                view[name] = value.clone();
+            }
+        }
+    }
+    // Present either way, because "no plan step has an approval" and "this plan was
+    // approved" are both answers and an absent key is neither.
+    view["approved"] = match approved {
+        Some(authority) => json!({ "authority": authority }),
+        None => Value::Null,
+    };
+    Some(view)
+}
+
+/// Which of these Threads ever proposed a plan, asked once for the whole list.
+///
+/// Here rather than at each call site because both readers want it and neither should be
+/// the one that remembers to ask: a `has_plan` that is false because nobody looked is a
+/// field claiming an absence it never checked.
+pub fn plans_among(store: &Store, threads: &[Thread]) -> HashSet<String> {
+    let ids: Vec<ThreadId> = threads.iter().map(|t| t.id.clone()).collect();
+    store.threads_with_plans(&ids).unwrap_or_default()
+}
