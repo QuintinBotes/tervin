@@ -632,20 +632,81 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
   const storedCount = threads.filter((th) => th.storedOnly).length;
 
-  // The controls that are about the list as a whole rather than about one row. Drawn as
-  // one row and only where it has something in it: a bar that is always present and
-  // usually empty is furniture, which is what the filter box's own threshold is about one
-  // control down.
-  //
-  // "composer is ready" left this row with the redesign, and it is a deletion rather than
-  // a move. It said, at the top of a list in a narrow column, that the box in the *other*
-  // column would start a Thread rather than continue one. The surface is one column now
-  // and the composer is directly under this list, where its own Send button already reads
-  // "Start Thread" — a sentence in the list restating what the button says is furniture
-  // between the reader and the rows.
-  const controls = storedCount > 0 && (
+  /**
+   * The filter box, drawn only where it has something to do.
+   *
+   * Two rows do not need narrowing and a control that would change nothing is one this
+   * design system calls furniture. The threshold is five, which is about where the list
+   * stops fitting the eye in one pass.
+   *
+   * The second arm is not symmetry: the query keeps filtering whether or not the box is
+   * on screen. Filter to one stored row, press Forget, and the list drops below five —
+   * the box disappeared, `shown` was empty, and the empty sentence under it named a
+   * **Clear** button that was no longer drawn. A way out that is not on screen is the
+   * same defect as no way out. So while there is a query the box stays, however short
+   * the list it is narrowing has become.
+   */
+  const filtering = threads.length >= 5 || query !== "";
+
+  /**
+   * The one bar above the list: what narrows it, and what clears it.
+   *
+   * **Two rows became one, and the two conditions that drew them are unchanged.** The
+   * filter box had a row and Forget all had a row, each appearing on its own threshold —
+   * five Threads for the first, one stored Thread for the second — so a workspace with
+   * both, which is the ordinary one after a week, opened the Deck with two full-width
+   * bands before the first agent. They are the same kind of thing: neither is about a
+   * row, both are about the list as a whole, and the reader who is looking for an agent
+   * has to pass both to reach one. One band, with the box taking the width and the
+   * clearing control at the trailing edge.
+   *
+   * Nothing became conditional on anything new. Where only one of the two has something
+   * to do the band holds only that one, and a spacer takes the place of the box so the
+   * control stays on the edge it is always on rather than sliding to the left whenever
+   * the list is short.
+   *
+   * "composer is ready" left this row with the redesign, and it is a deletion rather than
+   * a move. It said, at the top of a list in a narrow column, that the box in the *other*
+   * column would start a Thread rather than continue one. The surface is one column now
+   * and the composer is directly under this list, where its own Send button already reads
+   * "Start Thread" — a sentence in the list restating what the button says is furniture
+   * between the reader and the rows.
+   */
+  const listBar = (filtering || storedCount > 0) && (
     <div className="row" style={{ padding: "var(--sp-2) var(--sp-3)", gap: "var(--sp-2)" }}>
-      <div className="grow" />
+      {filtering ? (
+        <>
+          <input
+            className="input grow"
+            data-testid="deck-filter"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder={t("deck.filter.placeholder")}
+            aria-label={t("deck.filter.label")}
+            spellCheck={false}
+          />
+          {query !== "" && (
+            <>
+              <span className="meta" data-testid="deck-filter-count">
+                {t("deck.filter.count", { shown: shown.length, total: threads.length })}
+              </span>
+              {/* A real control rather than "delete what you typed", because the empty
+                  sentence below has to be able to name a way out and a placeholder is not
+                  one. Drawn only while there is a query to clear. */}
+              <button
+                className="btn btn-xs btn-ghost"
+                data-testid="deck-filter-clear"
+                onClick={() => setFilter("")}
+                title={t("deck.filter.clear.why")}
+              >
+                {t("deck.filter.clear")}
+              </button>
+            </>
+          )}
+        </>
+      ) : (
+        <div className="grow" />
+      )}
       {/* Clearing the history, which is a different thing from ending a Thread and is
           why it sits here rather than on a row: it covers every Thread this project has
           run, it cannot be undone, and what it does *not* touch is worth saying — a
@@ -682,52 +743,6 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
             {t("deck.forgetAll")}
           </button>
         ))}
-    </div>
-  );
-
-  /**
-   * The filter box, drawn only where it has something to do.
-   *
-   * Two rows do not need narrowing and a control that would change nothing is one this
-   * design system calls furniture. The threshold is five, which is about where the list
-   * stops fitting the eye in one pass.
-   *
-   * The second arm is not symmetry: the query keeps filtering whether or not the box is
-   * on screen. Filter to one stored row, press Forget, and the list drops below five —
-   * the box disappeared, `shown` was empty, and the empty sentence under it named a
-   * **Clear** button that was no longer drawn. A way out that is not on screen is the
-   * same defect as no way out. So while there is a query the box stays, however short
-   * the list it is narrowing has become.
-   */
-  const filterBox = (threads.length >= 5 || query !== "") && (
-    <div className="row" style={{ padding: "var(--sp-2) var(--sp-3)", gap: "var(--sp-2)" }}>
-      <input
-        className="input grow"
-        data-testid="deck-filter"
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-        placeholder={t("deck.filter.placeholder")}
-        aria-label={t("deck.filter.label")}
-        spellCheck={false}
-      />
-      {query !== "" && (
-        <>
-          <span className="meta" data-testid="deck-filter-count">
-            {t("deck.filter.count", { shown: shown.length, total: threads.length })}
-          </span>
-          {/* A real control rather than "delete what you typed", because the empty
-              sentence below has to be able to name a way out and a placeholder is not
-              one. Drawn only while there is a query to clear. */}
-          <button
-            className="btn btn-xs btn-ghost"
-            data-testid="deck-filter-clear"
-            onClick={() => setFilter("")}
-            title={t("deck.filter.clear.why")}
-          >
-            {t("deck.filter.clear")}
-          </button>
-        </>
-      )}
     </div>
   );
 
@@ -793,8 +808,7 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
         overflow: "hidden",
       }}
     >
-      {filterBox}
-      {controls}
+      {listBar}
       {emptyThreads}
       {/* A query that matches nothing is said out loud rather than left as a blank
           column, which reads identically to a workspace that has no Threads — and this
@@ -1218,10 +1232,20 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                   Thread's events are right here, and a row read back from disk has
                   `hasPlan` from the event store because its events are not loaded. A
                   Thread with no plan gets no link, because a route to an empty surface
-                  is the control this product spends its time removing. */}
+                  is the control this product spends its time removing.
+
+                  `tree-row-action` like the two beside it, which it was not. The three
+                  controls a Deck row can carry followed two different rules: Rename and
+                  Forget waited for the row to be hovered or focused, and Plan was drawn
+                  permanently — so a list of a dozen agents that had each proposed a plan
+                  was a column of a dozen buttons standing in the lane the eye runs down
+                  to compare states. The reveal is `visibility`, so the width is reserved
+                  whether or not the button is on screen and nothing reflows under the
+                  pointer; what changes is how much of the row is drawn while it is being
+                  scanned rather than used. */}
               {(row.hasPlan || row.events.some((e) => e.payload.type === "plan.proposed")) && (
                 <button
-                  className="btn btn-xs btn-ghost"
+                  className="btn btn-xs btn-ghost tree-row-action"
                   style={{ flex: "none" }}
                   data-testid="deck-open-plan"
                   title={t("deck.plan.why")}
