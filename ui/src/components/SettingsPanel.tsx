@@ -3616,6 +3616,14 @@ function AgentsSection() {
                     {tierRung(agents.tiers[p.runtime_id]!)}
                   </span>
                 )}
+                {/* The word, because the `title` on the refused radio is the weakest of
+                    the three indications `docs/INDICATION.md` §5 allows and on a disabled
+                    control may be none at all: a browser does not dispatch pointer events
+                    to one, so the reader who needs the sentence is the reader who cannot
+                    open it. Two words in the quiet ink and not a chip — a config problem
+                    is not a state colour, and this is the same treatment the top bar's
+                    menu gives the same row. */}
+                {shadowed && <span className="meta">duplicate id</span>}
                 {p.sensitive && <span className="chip tone-amber">shared account</span>}
               </div>
             ))}

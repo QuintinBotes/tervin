@@ -138,6 +138,20 @@ describe("two agent profiles saved under one id", () => {
     expect(second!.title).toContain(PROFILES_PATH);
   });
 
+  it("says_it_in_a_word_and_not_only_in_a_tooltip_the_reader_cannot_open", async () => {
+    // `docs/INDICATION.md` §5's own caveat, at the one control it bites hardest on: a
+    // browser dispatches no pointer events to a disabled element, so the `title` above
+    // is unreachable for exactly the reader who needs it — and a radio has no label of
+    // its own to change the way a button's does. The word is on the row.
+    const view = await agentsSection();
+    const rows = [...view.container.querySelectorAll<HTMLElement>(".field-list > .row")];
+
+    expect(rows[1]!.textContent).toContain("duplicate id");
+    // And only on the row that is refused: a marker on both would say the file has two
+    // problems where it has one.
+    expect(rows[0]!.textContent).not.toContain("duplicate id");
+  });
+
   it("checks_only_the_row_the_default_actually_resolves_to", async () => {
     const view = await agentsSection();
 
