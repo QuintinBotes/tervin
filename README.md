@@ -167,9 +167,11 @@ has one to give — and none where it does not, which is most commands. No level
 safety confirmation, and there is no fourth level that does: `bypassPermissions` under
 another name is still `bypassPermissions`.
 
-## Eight surfaces, on ⌘1 to ⌘8
+## Seven surfaces, on ⌘1 to ⌘8
 
-Terminal, Agents, Ledger, Review, Plan, Tasks, Debug and History. The top bar, the command
+Terminal, Agents, Ledger, Review, Plan, Debug and History. Tasks is out of the dock
+for now, and its chord is unbound rather than renumbered, so the two below it do not
+move twice. The top bar, the command
 palette and the three layout modes read one list rather than three, so a surface cannot be
 in the navigation and missing from a search.
 
@@ -357,7 +359,7 @@ stores — reads as sRGB with a note saying so, and generic RGB, catalog colours
 translucent colours are each refused by name rather than quietly misread. *Generate from
 an image…* quantizes a picture by hue role and then raises lightness until every slot a
 program can pick clears the contrast bar on both chromes' wells; the well itself stays
-chrome-owned and darkest, untouched by the generator.
+chrome-owned, untouched by the generator.
 
 **Scrollback is a Settings row, and both of its bounds are reasoned.** A floor of 1,000
 rows, because one verbose command already prints hundreds and a buffer smaller than that
@@ -812,10 +814,13 @@ landed:** the formula on `main` and in the v1.0.2 tag runs `pnpm install
 repaired route has not itself been run end to end, which is why the table below says so
 rather than calling it verified.
 
-The cask is prebuilt and faster, but **Homebrew quarantines cask downloads itself**, so macOS
-will ask you to approve it once. Either approve it in System Settings, Privacy & Security, or
-install with `brew install --cask --no-quarantine tervin` if you would rather make that
-decision up front. Tervin does not make it for you.
+The cask is prebuilt and faster, and **it no longer has a way out of the dialog.** Homebrew
+quarantines what it downloads, and the flag that used to opt out of that — `--no-quarantine` —
+was removed in Homebrew 6: it now exits with `invalid option: --no-quarantine`, verified
+against 6.0.20 on 2026-08-27. This documentation recommended that flag until then, so if you
+read it earlier and it failed, that was this page being wrong rather than your machine. The
+approval in System Settings, Privacy & Security is now the only way through on this route, and
+the formula and the `curl` installer avoid it entirely.
 
 > **The cask is a fallback, and it has an expiry date.** Homebrew stops shipping unsigned
 > casks on **1 September 2026**. Tervin is unsigned by decision — a Developer ID costs $99
@@ -838,7 +843,7 @@ Ordered best to worst:
 | `npx tervin` | Nothing — the package is not on the registry | — | No — the bundle is cached, and `npx tervin --where` prints where | **Not published yet**, so this command does not work today. Needs Node 20+. The checksum travels inside the package rather than being fetched, and a version that carried none would refuse to install rather than download unverified. |
 | `brew install --formula tervin` | **v1.0.2**, compiled from that tag's source | **No** | **Yes** — the formula writes a `bin/tervin` shim | Compiles locally; run as a route 2026-08-19 against v0.1.0, which built in 7 minutes once Homebrew had installed Rust, Node and pnpm. Homebrew 6 refuses the tap until `brew trust quintinbotes/tervin`, observed again on 2026-08-24. The `npm ci` failure that broke this route for the whole of v0.1.0 is fixed in the formula this tag carries; the repaired route has not itself been run. |
 | Build from source | Your checkout | **No** | No — `target/release/tervin`, beside the bundle | Same reason. |
-| `brew install --cask tervin` | **v1.0.2** | Yes, once | No — a cask ships the `.app` and this one declares no `binary` | Homebrew quarantines cask downloads. **Use `--no-quarantine`**: the dialog's highlighted button is *Move to Bin*, and on macOS 26.6.2 the plain install was watched putting the bundle in the Trash while `brew list --cask` still called it installed. |
+| `brew install --cask tervin` | **v1.0.2** | Yes, once | No — a cask ships the `.app` and this one declares no `binary` | Homebrew quarantines cask downloads and **`--no-quarantine` is gone** — removed in Homebrew 6, `invalid option` against 6.0.20 on 2026-08-27. The dialog's highlighted button is *Move to Bin*, and on macOS 26.6.2 the plain install was watched putting the bundle in the Trash while `brew list --cask` still called it installed. Approve in System Settings, or take the formula. |
 | `.dmg` from a browser | **v1.0.2** | Yes, once | No — you drag the bundle across and nothing else happens | The worst route, and only there because people expect it. A browser sets quarantine, so macOS shows the unidentified-developer wall. Use one of the rows above instead. |
 
 **Tervin will not be signed with an Apple Developer ID.** $99 a year to remove a one-time

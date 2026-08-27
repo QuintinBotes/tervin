@@ -77,10 +77,17 @@ cask "tervin" do
       This build is unsigned, and macOS will refuse to open it. The dialog says Apple
       cannot verify it, and its highlighted button is "Move to Bin" — which deletes it.
 
-      Install without the quarantine flag instead:
+      There is no flag for this any more. `--no-quarantine` was removed in Homebrew 6
+      and now exits with "invalid option: --no-quarantine" — verified against 6.0.20 on
+      2026-08-27. So this route cannot avoid the dialog: Homebrew quarantines what it
+      downloads, and a cask is a download.
 
-        brew uninstall --cask tervin
-        brew install --cask --no-quarantine tervin
+      Use the route that downloads nothing through a quarantining program:
+
+        brew install --formula tervin
+
+      It compiles locally, so there is nothing to approve, and it is the only Homebrew
+      route that puts `tervin` on your PATH.
 
       If you have already met the dialog, the app is in your Trash. Put it back and clear
       the flag by hand:
