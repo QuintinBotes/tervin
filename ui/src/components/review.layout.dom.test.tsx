@@ -19,6 +19,25 @@
  * "the tree is 236 device-independent pixels wide" is a screenshot's claim and spec 22
  * owns it. `getComputedStyle` here reports the declaration a rule won with, which is
  * what makes "the width comes from the token" checkable and "the width is 236" not.
+ *
+ * **This file was carried as flaky and the flake was not found.** It was reported as
+ * failing under parallel load and passing alone, attributed to font-measurement timing.
+ * Chased on 2026-08-27 against this tree and not reproduced once: green alone; green in
+ * both full 261-file runs, which is the real parallel load and spends 465s of test time
+ * across 3684 tests; green in six concurrent processes of its own. Two mechanisms were
+ * tested rather than argued about, and both are ruled out. It is not the test budget —
+ * the slowest assertion here measures 66ms against `vite.config.ts`'s 30s `testTimeout`,
+ * three orders of magnitude of headroom. It is not an async settling window either,
+ * which is the one that budget does *not* cover: `@testing-library`'s `waitFor` keeps a
+ * separate 1000ms default, and forcing `asyncUtilTimeout: 1` still passes all seventeen,
+ * because `render`'s own `act` drains the mocked calls before the first poll.
+ *
+ * So nothing is skipped and nothing retries here, because a skip would be a claim about
+ * load that the runs above contradict and a retry is how a check starts lying. What was
+ * fixed is the one real order-dependence in the file, at the `--font-mono` loop below.
+ * The report predates the redesign, which rewrote this file wholesale (+220/−16); the
+ * most likely reading is that the flake left with the code it was in. If it returns,
+ * this paragraph is the list of what has already been eliminated.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -432,13 +451,24 @@ describe("the unified diff under every mono face the picker offers", () => {
     // face, so the eight faces that cannot be measured here render the markup that was
     // measured. Layout is spec 22's, not jsdom's.
     const renderings: Array<{ face: string; html: string }> = [];
-    for (const face of offeredMonoFaces()) {
-      document.documentElement.style.setProperty("--font-mono", face);
-      const view = await review(false);
-      renderings.push({ face, html: view.getByTestId("diff-unified").innerHTML });
-      cleanup();
+    try {
+      for (const face of offeredMonoFaces()) {
+        document.documentElement.style.setProperty("--font-mono", face);
+        const view = await review(false);
+        renderings.push({ face, html: view.getByTestId("diff-unified").innerHTML });
+        cleanup();
+      }
+    } finally {
+      // The one property this loop set, cleared on the way out however it leaves.
+      // `removeAttribute("style")` was both wider and later than it needed to be: wider
+      // because it clears the whole inline style rather than the custom property, and
+      // later because it sat after the comparison below — so a failed comparison left
+      // the last face in force for every test declared after this one, and the failure
+      // a reader then chased was the second one rather than the first. Nothing in this
+      // file reads `--font-mono` today, which is exactly why the leak would be found by
+      // whoever adds the test that does.
+      document.documentElement.style.removeProperty("--font-mono");
     }
-    document.documentElement.removeAttribute("style");
 
     const first = renderings[0]!;
     for (const other of renderings.slice(1)) {
