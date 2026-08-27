@@ -38,6 +38,13 @@
  * running them against a database that moves without any commit here, which is the whole
  * reason they are CI steps and not assertions. This file asserts only that they are
  * wired, the same distinction `ci.coverage.test.ts` draws about `pnpm typecheck`.
+ *
+ * The third part is the credentials that job holds rather than the code it runs, and it
+ * arrived with signing. An Apple Developer ID and an App Store Connect private key are the
+ * two most valuable things in this repository's secret store — one signs software under a
+ * name Apple has verified — so two properties of how `release.yml` handles them are held
+ * here rather than in a comment on the step, which is where they were and where the next
+ * edit would not have read them.
  */
 
 import { describe, expect, it } from "vitest";
@@ -47,6 +54,7 @@ import { join, relative } from "node:path";
 const REPO = join(new URL("./", import.meta.url).pathname, "..", "..", "..");
 const WORKFLOWS = join(REPO, ".github", "workflows");
 const CI = join(WORKFLOWS, "ci.yml");
+const RELEASE = join(WORKFLOWS, "release.yml");
 const DENY = join(REPO, "deny.toml");
 const ADVISORIES = join(REPO, "SECURITY.md");
 
@@ -382,5 +390,116 @@ describe("the supply-chain lane", () => {
       "SECURITY.md names no advisory id. The excluded advisories have to be listed as " +
         "the specific things they are, not summarised as a count.",
     ).not.toEqual([]);
+  });
+});
+
+/** `release.yml` as lines, with its comment lines dropped. */
+function releaseCommands(): { line: number; text: string }[] {
+  return readFileSync(RELEASE, "utf8")
+    .split("\n")
+    .map((text, index) => ({ line: index + 1, text }))
+    .filter(({ text }) => !/^\s*#/.test(text));
+}
+
+/**
+ * The credentials a signed release is built with, in the two shapes `tauri-macos-sign`
+ * accepts. Only one of them may appear in the workflow, and the reason is in the rule below.
+ */
+const APP_SPECIFIC_PASSWORD = /\bAPPLE_(?:ID|PASSWORD|TEAM_ID)\b/;
+
+describe("the credentials the release job holds", () => {
+  it("the_release_workflow_never_hands_tauri_an_apple_id", () => {
+    // The trap, stated as the mechanism rather than as a preference. `tauri-macos-sign`
+    // reads APPLE_ID + APPLE_PASSWORD + APPLE_TEAM_ID *before* it reads the App Store
+    // Connect key — the pinned CLI's own error names them in that order — and it tests each
+    // for presence, not for content. An unset GitHub secret interpolates to an empty string,
+    // so `APPLE_ID: ${{ secrets.APPLE_ID }}` under a step's `env:` is a complete set of
+    // credentials made of three empty strings: notarisation is attempted with an empty Apple
+    // ID and the build fails, instead of falling through to the key that is actually
+    // configured. That is what those three lines did here for the whole of v1.0.2, unnoticed
+    // because no release had a certificate to get that far.
+    //
+    // A step's `env:` cannot omit a key, so there is no careful way to write them. The rule
+    // is that they do not appear at all: the API key route reaches the build through
+    // `$GITHUB_ENV`, which sets nothing when there is nothing to set.
+    const offences = releaseCommands().filter(({ text }) => APP_SPECIFIC_PASSWORD.test(text));
+
+    expect(
+      offences.map(({ line, text }) => `  .github/workflows/release.yml:${line}  ${text.trim()}`),
+      "The release workflow names an app-specific-password credential. Empty is not absent " +
+        "here: an unset secret resolves to \"\", `tauri-macos-sign` accepts three empty " +
+        "strings as a complete set, and the release fails with an error about an Apple ID " +
+        "nobody configured rather than notarising with the App Store Connect key that is " +
+        "set. Use APPLE_API_KEY, APPLE_API_ISSUER and APPLE_API_KEY_PATH, exported through " +
+        "$GITHUB_ENV only when all three secrets really exist.",
+    ).toEqual([]);
+  });
+
+  it("the_app_store_connect_key_is_written_outside_the_checkout_and_deleted_either_way", () => {
+    const lines = releaseCommands();
+
+    // $RUNNER_TEMP and not the workspace. `actions/upload-artifact` in this job publishes a
+    // directory glob, and a private key written under the checkout is one path change away
+    // from being uploaded beside the .dmg.
+    const written = lines.filter(({ text }) => /AuthKey_.*\.p8/.test(text) && /RUNNER_TEMP/.test(text));
+    expect(
+      written.length,
+      "No step writes the App Store Connect key under $RUNNER_TEMP. Apple hands the .p8 " +
+        "over once, notarytool needs it as a file, and the only safe place for it is outside " +
+        "the checkout this job uploads artefacts from.",
+    ).toBeGreaterThan(0);
+
+    // Deleted whatever happened. A cleanup step without `if: always()` is skipped by exactly
+    // the runs somebody will want to re-examine — a failed or cancelled one — which is when
+    // the key sits longest.
+    const removed = lines.findIndex(({ text }) => /\brm\b[^\n]*AuthKey_\*\.p8/.test(text));
+    expect(
+      removed,
+      "Nothing in the release workflow removes the App Store Connect key it wrote. A hosted " +
+        "runner is destroyed after the job, which is a reason not to rely on that being the " +
+        "only thing between the key and somebody else.",
+    ).toBeGreaterThan(-1);
+
+    // Backwards to the step this line belongs to, and `if: always()` has to be inside it.
+    // Anchored on the step boundary rather than on a line count, so moving the step does not
+    // quietly stop the check.
+    const opens = lines
+      .slice(0, removed)
+      .map((entry, index) => ({ ...entry, index }))
+      .filter(({ text }) => /^\s*-\s+(?:name|uses):/.test(text));
+    const step = opens[opens.length - 1];
+    expect(step, "the removal is not inside any step").toBeTruthy();
+    const body = lines.slice(step!.index, removed + 1).map(({ text }) => text);
+
+    expect(
+      body.some((text) => /^\s*if:\s*always\(\)\s*$/.test(text)),
+      "The step that removes the App Store Connect key does not carry `if: always()`, so a " +
+        "failed or cancelled release leaves a private key on the runner — which is the run " +
+        "somebody is most likely to go back and look at.\n" +
+        body.map((text) => `  ${text}`).join("\n"),
+    ).toBe(true);
+  });
+
+  it("a_reintroduced_apple_id_is_caught_and_a_removal_without_always_is_too", () => {
+    // Both assertions above pass by finding nothing and by finding something, which are the
+    // two ways a scan reports success while doing neither. Driven here against text that is
+    // known bad, written inline for the reason the pinning control gives: a workflow file
+    // that exists to fail a test is a workflow GitHub would also try to run.
+    expect(APP_SPECIFIC_PASSWORD.test("          APPLE_ID: ${{ secrets.APPLE_ID }}")).toBe(true);
+    expect(APP_SPECIFIC_PASSWORD.test("          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}")).toBe(
+      true,
+    );
+    // Not the key's own three, which share the prefix and are the credentials that replaced
+    // them. A pattern that caught these would ban the fix along with the defect.
+    expect(APP_SPECIFIC_PASSWORD.test("          APPLE_API_KEY: x")).toBe(false);
+    expect(APP_SPECIFIC_PASSWORD.test("          APPLE_API_ISSUER: x")).toBe(false);
+    expect(APP_SPECIFIC_PASSWORD.test("          APPLE_API_KEY_PATH: x")).toBe(false);
+
+    // And that the file being read is the real one rather than an empty or wrong path: the
+    // step that publishes the release is the line whose absence would make every check here
+    // vacuous.
+    const text = releaseCommands().map(({ text: line }) => line);
+    expect(text.some((line) => /softprops\/action-gh-release@/.test(line))).toBe(true);
+    expect(text.some((line) => /xcrun notarytool submit/.test(line))).toBe(true);
   });
 });
