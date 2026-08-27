@@ -254,7 +254,7 @@ export function Triggers() {
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
       <Field
-        label="Your triggers"
+        label={t("triggers.label.yourTriggers")}
         // The safety claim is the whole of what this row is for: a regular expression run
         // over every pane's output reads as something that acts, and it does not. Two
         // clauses went and neither was that. "With escape sequences already off" is on
@@ -509,7 +509,7 @@ function TriggerEditor({
         <input
           value={trigger.name}
           data-testid="trigger-name"
-          aria-label="Trigger name"
+          aria-label={t("triggers.field.triggerName")}
           onChange={(e) => onChange({ name: e.target.value })}
         />
       </label>
@@ -524,7 +524,7 @@ function TriggerEditor({
           className="mono"
           value={trigger.pattern}
           data-testid="trigger-pattern"
-          aria-label="Pattern"
+          aria-label={t("triggers.field.pattern")}
           spellCheck={false}
           onChange={(e) => onChange({ pattern: e.target.value })}
         />
@@ -551,9 +551,9 @@ function TriggerEditor({
           rows={5}
           value={sample}
           data-testid="trigger-sample"
-          aria-label="Sample output"
+          aria-label={t("triggers.field.sampleOutput")}
           spellCheck={false}
-          placeholder="error[E0308]: mismatched types"
+          placeholder={t("triggers.placeholder.sample")}
           onChange={(e) => setSample(e.target.value)}
         />
       </label>
@@ -641,9 +641,9 @@ function TriggerEditor({
               className="mono"
               value={runs.command}
               data-testid="trigger-run-command"
-              aria-label="Command to run"
+              aria-label={t("triggers.field.commandToRun")}
               spellCheck={false}
-              placeholder="cargo check --message-format short"
+              placeholder={t("triggers.placeholder.command")}
               onChange={(e) => setAction("run", { action: "run", command: e.target.value })}
             />
           )}
@@ -678,8 +678,8 @@ function TriggerEditor({
                 rows={2}
                 value={thread.prompt}
                 data-testid="trigger-thread-prompt"
-                aria-label="Prompt for the Thread"
-                placeholder="This build failed. Find out why."
+                aria-label={t("triggers.field.promptForTheThread")}
+                placeholder={t("triggers.placeholder.prompt")}
                 onChange={(e) =>
                   setAction("start_thread", { ...thread, prompt: e.target.value })
                 }
@@ -804,7 +804,7 @@ function ProjectTriggers({
 }) {
   return (
     <Field
-      label="This project's own triggers"
+      label={t("triggers.label.thisProjectSOwn")}
       hint={t("triggers.project.hint")}
     >
       <div className="field-list">
@@ -865,7 +865,7 @@ function ProjectTriggerRow({
           {describeTriggerActions(trigger)}
         </span>
         {!trigger.enabled && (
-          <span className="chip" title="The committed file switched this trigger off.">
+          <span className="chip" title={t("triggers.title.offInFile")}>
             off in the file
           </span>
         )}

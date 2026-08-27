@@ -353,7 +353,7 @@ export function SettingsPanel() {
       className="overlay-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label="Settings"
+      aria-label={t("settings.field.settings")}
       data-testid="settings-dialog"
       tabIndex={-1}
       onClick={() => s.setSettings(false)}
@@ -500,7 +500,7 @@ function ChromeChoice() {
 
   return (
     <Field
-      label="Chrome"
+      label={t("settings.label.chrome")}
       hint={t("settings.chrome.hint")}
     >
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
@@ -571,7 +571,7 @@ function ChromeChoice() {
           <Toggle
             checked={a.themeSync}
             onChange={(themeSync) => s.setAppearance({ themeSync })}
-            label="Follow the system light/dark setting"
+            label={t("settings.label.followTheSystemLight")}
             testId="theme-sync"
             // What was actually observed, named. `null` is startup and nothing else: the
             // system is read once before the first paint, so this settles immediately.
@@ -682,7 +682,7 @@ function AppearanceSection() {
           it — "that is the Rules section, and it is a separate question" restated the
           clause before it for a reader who can see Tervin Rules two rows down the rail. */}
       <Field
-        label="How much Tervin explains"
+        label={t("settings.label.howMuchTervinExplains")}
         hint={t("settings.disclosure.hint")}
       >
         <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
@@ -743,7 +743,7 @@ function AppearanceSection() {
           rows are the first thing the dialog itself shows, and the fact a reader needs
           before pressing this is which control writes. */}
       <Field
-        label="First-run setup"
+        label={t("settings.label.firstRunSetup")}
         hint={t("settings.onboarding.hint")}
       >
         <div>
@@ -763,7 +763,7 @@ function AppearanceSection() {
       <ChromeChoice />
 
       <Field
-        label="Terminal palette"
+        label={t("settings.label.terminalPalette")}
         hint={`${PALETTES.length} full 16-colour terminal palettes ship, plus any you write. The chrome above does not change them.`}
       >
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(196px, 1fr))", gap: "var(--sp-2)" }}>
@@ -881,7 +881,7 @@ function AppearanceSection() {
       </Field>
 
       <Field
-        label="Terminal font"
+        label={t("settings.label.terminalFont")}
         // The second sentence — "that is a missing font, not a broken prompt" — is the
         // specimen's job, one control down: it names the four glyphs to look at and what
         // boxes there mean, which is the same diagnosis made checkable instead of stated.
@@ -896,7 +896,7 @@ function AppearanceSection() {
           // and "combobox" with no name at all. Each now carries the visible word plus
           // the noun it belongs to, which is WCAG 2.5.3 satisfied and a rotor entry a
           // person can act on.
-          aria-label="Terminal font"
+          aria-label={t("settings.field.terminalFont")}
           onChange={(e) => s.setAppearance({ fontFamily: e.target.value })}
           style={{ width: "100%" }}
           spellCheck={false}
@@ -977,7 +977,7 @@ function AppearanceSection() {
             min={9}
             max={24}
             value={a.fontSize}
-            aria-label="Terminal font size"
+            aria-label={t("settings.field.terminalFontSize")}
             onChange={(e) => s.setAppearance({ fontSize: Number(e.target.value) })}
           />
         </Field>
@@ -988,14 +988,14 @@ function AppearanceSection() {
             max={2}
             step={0.05}
             value={a.lineHeight}
-            aria-label="Terminal line height"
+            aria-label={t("settings.field.terminalLineHeight")}
             onChange={(e) => s.setAppearance({ lineHeight: Number(e.target.value) })}
           />
         </Field>
-        <Field label="Cursor">
+        <Field label={t("settings.label.cursor")}>
           <select
             value={a.cursorStyle}
-            aria-label="Cursor style"
+            aria-label={t("settings.field.cursorStyle")}
             onChange={(e) => s.setAppearance({ cursorStyle: e.target.value as typeof a.cursorStyle })}
           >
             <option value="block">Block</option>
@@ -1027,7 +1027,7 @@ function AppearanceSection() {
           step={0.05}
           value={a.inactivePaneDim}
           data-testid="inactive-pane-dim"
-          aria-label="Dim inactive panes"
+          aria-label={t("settings.field.dimInactivePanes")}
           onChange={(e) => s.setAppearance({ inactivePaneDim: Number(e.target.value) })}
         />
       </Field>
@@ -1059,7 +1059,7 @@ function AppearanceSection() {
           and `settings.translucency.dom.test.tsx` reads it there. */}
       <SettingRow
         testId="window-translucency"
-        label="Window opacity and background blur · not offered"
+        label={t("settings.label.translucency")}
         // Three facts, one sentence, and every one of them is the refusal rather than an
         // explanation of it: what is needed, why this build cannot carry it, and why the
         // easy stand-in is not offered instead. The App Store warning and the frosted
@@ -1074,17 +1074,17 @@ function AppearanceSection() {
         <Toggle
           checked={a.cursorBlink}
           onChange={(cursorBlink) => s.setAppearance({ cursorBlink })}
-          label="Blinking cursor"
+          label={t("settings.label.blinkingCursor")}
         />
         <Toggle
           checked={a.copyOnSelect}
           onChange={(copyOnSelect) => s.setAppearance({ copyOnSelect })}
-          label="Copy on select"
+          label={t("settings.label.copyOnSelect")}
         />
         <Toggle
           checked={a.scrollOnInput}
           onChange={(scrollOnInput) => s.setAppearance({ scrollOnInput })}
-          label="Jump to the bottom when you type"
+          label={t("settings.label.jumpToTheBottom")}
           // The clause that had to survive is the second one: this switch says nothing
           // about output, and a pane you have scrolled up stays where you put it whichever
           // way it is set. What went with the rest is where that is visible — the strip on
@@ -1095,13 +1095,13 @@ function AppearanceSection() {
         <Toggle
           checked={a.visualBell}
           onChange={(visualBell) => s.setAppearance({ visualBell })}
-          label="Visual bell"
+          label={t("settings.label.visualBell")}
           hint={t("settings.visualBell.hint")}
         />
         <Toggle
           checked={a.audibleBell}
           onChange={(audibleBell) => s.setAppearance({ audibleBell })}
-          label="Audible bell"
+          label={t("settings.label.audibleBell")}
           // Off by default because a shell rings on every ambiguous completion, which is
           // the argument for the default rather than something the row has to say.
           hint={t("settings.audibleBell.hint")}
@@ -1109,7 +1109,7 @@ function AppearanceSection() {
         <Toggle
           checked={a.keyHints}
           onChange={(keyHints) => s.setAppearance({ keyHints })}
-          label="Keyboard hint bar"
+          label={t("settings.label.keyboardHintBar")}
           // "It lists what fits and says how many it left out" is the half that stays: a
           // bar claiming to name the bindings in force, while silently dropping the ones
           // past the edge, would be the honesty rule broken in a row about keyboards. The
@@ -1141,13 +1141,13 @@ function AppearanceSection() {
           step={SCROLLBACK_STEP}
           value={a.scrollback}
           data-testid="scrollback-lines"
-          aria-label="Scrollback lines per pane"
+          aria-label={t("settings.field.scrollbackLinesPerPane")}
           onChange={(e) => s.setAppearance({ scrollback: Number(e.target.value) })}
         />
       </Field>
 
       <Field
-        label="Ligatures in the interface"
+        label={t("settings.label.ligaturesInTheInterface")}
         // The clause that stays is the one about what this switch cannot reach: xterm
         // draws the grid a cell at a time and does no ligature shaping, so a row named
         // "Ligatures" that did not say where it stops would be promising the terminal.
@@ -1193,7 +1193,7 @@ function AppearanceSection() {
           to say how the restore will go, because that is settled pane by pane at the
           next launch. See `restoreClaim`. */}
       <Field
-        label="Reopen last session"
+        label={t("settings.label.reopenLastSession")}
         // Chained through `supervisor` as well as `environment`: this reads a value that
         // crossed IPC, and the weaker claim is the right answer to a shape that did not
         // carry one — the same reason `null` means the window's wording below.
@@ -1216,7 +1216,7 @@ function AppearanceSection() {
       </Field>
 
       <Field
-        label="Paste history"
+        label={t("settings.label.pasteHistory")}
         // Four sentences down to two, and both of the two are claims rather than
         // explanation: where this is kept and when it goes, and the boundary — Tervin
         // cannot read the system clipboard's history, so a row that only said "paste
@@ -1250,7 +1250,7 @@ function AppearanceSection() {
           imply it covers both. The motion line below carries no control on purpose —
           macOS owns that setting, and a second switch here could disagree with it. */}
       <Field
-        label="Accessibility"
+        label={t("settings.label.accessibility")}
         hint={t("settings.accessibility.hint")}
       >
         <Toggle
@@ -1274,7 +1274,7 @@ function AppearanceSection() {
       </Field>
 
       <Field
-        label="Layout"
+        label={t("settings.label.layout")}
         // All four sides are offered rather than top and bottom because a vertical strip
         // is the only arrangement that stays readable at twenty tabs — the argument for
         // the choices, which the four buttons under this make without needing it said.
@@ -1321,7 +1321,7 @@ function AppearanceSection() {
           <Toggle
             checked={a.explorerVisible}
             onChange={(explorerVisible) => s.setAppearance({ explorerVisible })}
-            label="Show"
+            label={t("settings.label.show")}
           />
           {a.explorerVisible &&
             (["left", "right"] as const).map((side) => (
@@ -1349,7 +1349,7 @@ function AppearanceSection() {
       </Field>
 
       <Field
-        label="Prompt editing"
+        label={t("settings.label.promptEditing")}
         // The scope is the claim: a row offering vim bindings, in a product whose panes
         // run the real vim, has to say which of the two it is setting. Why plain ⏎ is a
         // newline — a prompt is usually several lines — is the argument for the default
@@ -1421,7 +1421,7 @@ function RendererField() {
 
   return (
     <Field
-      label="Terminal renderer"
+      label={t("settings.label.terminalRenderer")}
       // How the ladder works — a GPU driver can take the web content process down
       // without raising anything JavaScript can catch, so the attempt is recorded before
       // the renderer starts and a record still there at the next launch steps Tervin
@@ -1687,7 +1687,7 @@ function GlobalHotkeyField() {
 
   return (
     <Field
-      label="Global hotkey"
+      label={t("settings.label.globalHotkey")}
       // Unset until you set one, and the reason is a comment now: a hotkey chosen on
       // your behalf takes the chord from whatever already had it without asking, which
       // argues for the default rather than telling a reader anything about pressing
@@ -2009,7 +2009,7 @@ function CustomBindingsField() {
 
   return (
     <Field
-      label="Your bindings"
+      label={t("settings.label.yourBindings")}
       // What a sequence does while it is half-pressed — the first chord held and shown
       // on the status rail, Escape letting go of it, a second key that completes nothing
       // going to the program — is behaviour the status rail states as it happens, which
@@ -2068,7 +2068,7 @@ function CustomBindingsField() {
           <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
             <select
               data-testid="keybinding-custom-action"
-              aria-label="Action"
+              aria-label={t("settings.field.action")}
               value={action}
               onChange={(e) => {
                 setAction(e.target.value);
@@ -2092,7 +2092,7 @@ function CustomBindingsField() {
             {parameterized && (
               <input
                 data-testid="keybinding-custom-arg"
-                aria-label="Argument"
+                aria-label={t("settings.field.argument")}
                 value={arg}
                 onChange={(e) => setArg(e.target.value)}
                 spellCheck={false}
@@ -2101,7 +2101,7 @@ function CustomBindingsField() {
             )}
             <select
               data-testid="keybinding-custom-when"
-              aria-label="Scope"
+              aria-label={t("settings.field.scope")}
               value={when}
               onChange={(e) => {
                 setWhen(e.target.value as KeyContext);
@@ -2500,7 +2500,7 @@ function KeysSection() {
 
       {orphans.length > 0 && (
         <Field
-          label="Changes to actions that are gone"
+          label={t("settings.label.orphanBindings")}
           // They are here rather than discarded on upgrade because a chord you chose
           // disappearing without a word is a decision made for you — the reason this
           // field exists at all, which the field's own presence is the evidence for.
@@ -2653,7 +2653,7 @@ function ShellSection() {
     <div className="col" style={{ gap: "var(--sp-5)" }}>
       <SectionHead id="shell" />
       <Field
-        label="Shell integration"
+        label={t("settings.label.shellIntegration")}
         // The write claim stays whole — one fenced line, backed up first — because it is
         // the fact somebody is deciding on. The nushell exception left it: that shell
         // loads whole files from its own autoload directory, so nothing the user owns is
@@ -2752,7 +2752,7 @@ function ShellSection() {
           a connection that has ended. The reason replaces it and the dot stops being
           green. */}
       <Field
-        label="Pane supervisor"
+        label={t("settings.label.paneSupervisor")}
         // Five sentences down to two, and everything kept is an invariant rather than a
         // description of one. What a restore replays, the line each pane draws above it,
         // and `tervin daemon status` are all things the panes and the CLI say for
@@ -2807,7 +2807,7 @@ function ShellSection() {
       <RemoteHostsField />
 
       <Field
-        label="Aliases and functions"
+        label={t("settings.label.aliasesAndFunctions")}
         // The worked example — `deploy='kubectl apply --context prod'` is harmless until
         // it is expanded — is the argument for reading them at all, and the table under
         // this row is that argument made concrete in the reader's own aliases. What has
@@ -2882,7 +2882,7 @@ function ShellSection() {
           this row exists as a row: completion normally asks the user's shell, and this
           is the one thing in it that runs their programs. */}
       <Field
-        label="Flag completion from --help"
+        label={t("settings.label.flagCompletionFromHelp")}
         // The third sentence — "Tervin does not do that unless you turn it on" — restated
         // the second in the other direction. One statement of the cost is the row's whole
         // job; the bounds under the switch are what the cost is bounded by.
@@ -2891,7 +2891,7 @@ function ShellSection() {
         <Toggle
           checked={helpParsing}
           onChange={(on) => void setHelpParsingTo(on)}
-          label="Run the command with --help when the shell offers nothing"
+          label={t("settings.label.runHelp")}
         />
         <div className="meta" style={{ maxWidth: "68ch", marginTop: "var(--sp-1)" }}>
           {/* Every clause here is a bound on what turning the switch on lets Tervin run,
@@ -2949,7 +2949,7 @@ function RemoteHostsField() {
 
   return (
     <Field
-      label="Destinations you have answered about"
+      label={t("settings.label.remoteHosts")}
       // The two claims out of four sentences: what the offer shows before it sends, and
       // where this list came from. The provenance one is the honesty rule in a row —
       // every entry looks like a report about a machine and is a record of an answer —
@@ -3008,7 +3008,7 @@ function RemoteHostsField() {
                   <button
                     className="btn btn-xs"
                     data-testid={`remote-host-forget-${answer.target}`}
-                    title="Ask again the next time a pane's prompt goes there"
+                    title={t("settings.title.askAgain")}
                     onClick={() => s.forgetRemoteIntegrationHost(answer.kind, answer.target)}
                   >
                     Forget
@@ -3290,7 +3290,7 @@ function TerminalProfilesSection() {
     <div className="col" style={{ gap: "var(--sp-5)" }}>
       <SectionHead id="terminals" />
       <Field
-        label="Terminal profiles"
+        label={t("settings.label.terminalProfiles")}
         // The middle sentence — that these are not the agent profiles two sections down,
         // which decide which account runs — is why the rail says "Terminal profiles" in
         // full and never "Profiles". The name is the disambiguation; saying it again
@@ -3431,7 +3431,7 @@ function TerminalProfilesSection() {
               <input
                 value={draft.program}
                 data-testid="terminal-profile-program"
-                placeholder="your login shell"
+                placeholder={t("settings.placeholder.yourLoginShell")}
                 onChange={(e) => setDraft({ ...draft, program: e.target.value })}
                 spellCheck={false}
                 className="mono"
@@ -3453,7 +3453,7 @@ function TerminalProfilesSection() {
               <input
                 value={draft.cwd}
                 data-testid="terminal-profile-cwd"
-                placeholder="~/work"
+                placeholder={t("settings.placeholder.work")}
                 onChange={(e) => setDraft({ ...draft, cwd: e.target.value })}
                 spellCheck={false}
                 className="mono"
@@ -3499,7 +3499,7 @@ function TerminalProfilesSection() {
                 <input
                   value={draft.fontFamily}
                   data-testid="terminal-profile-font"
-                  placeholder="workspace font"
+                  placeholder={t("settings.placeholder.workspaceFont")}
                   onChange={(e) => setDraft({ ...draft, fontFamily: e.target.value })}
                   spellCheck={false}
                 />
@@ -3512,7 +3512,7 @@ function TerminalProfilesSection() {
                   max={24}
                   value={draft.fontSize}
                   data-testid="terminal-profile-size"
-                  placeholder="workspace"
+                  placeholder={t("settings.placeholder.workspace")}
                   style={{ width: 96 }}
                   onChange={(e) => setDraft({ ...draft, fontSize: e.target.value })}
                 />
@@ -3553,7 +3553,7 @@ function AgentsSection() {
     <div className="col" style={{ gap: "var(--sp-5)" }}>
       <SectionHead id="agents" />
       <Field
-        label="What this project already tells agents"
+        label={t("settings.label.projectInstructions")}
         // The worked case for the right-hand column — the same CLAUDE.md is in force for
         // Claude Code and ignored by Codex, so an undifferentiated list would let a
         // reader believe a file is governing an agent that has never seen it — is why
@@ -3565,7 +3565,7 @@ function AgentsSection() {
       </Field>
 
       <Field
-        label="Agent profiles"
+        label={t("settings.label.agentProfiles")}
         // Why aliases cannot be used — Tervin launches agents as direct child processes,
         // so their environment is set explicitly rather than inherited from a shell — is
         // the mechanism the two facts after it follow from. Both facts stay: the limit,
@@ -3671,7 +3671,7 @@ function AgentsSection() {
 
       {(discovery?.import_candidates.length ?? 0) > 0 && (
         <Field
-          label="Found on this machine"
+          label={t("settings.label.foundOnThisMachine")}
           // "Nothing is adopted automatically" is the claim; what adopting one then
           // decides is what the Add profile button beside each row does.
           hint={t("settings.foundAgents.hint")}
@@ -3711,7 +3711,7 @@ function AgentsSection() {
 
       <AddLocalModel />
 
-      <Field label="Discovered runtimes" hint={t("settings.discoveredRuntimes.hint")}>
+      <Field label={t("settings.label.discoveredRuntimes")} hint={t("settings.discoveredRuntimes.hint")}>
         {/* Said rather than shown as an empty list: "nothing installed" and "not
             finished looking" are different answers, and only one of them is news. */}
         {discovery === null && (
@@ -3763,7 +3763,7 @@ function AgentsSection() {
                   {/* The one capability worth calling out in a list: whether a "Deny"
                       here actually stops anything. */}
                   {d.capabilities.native_permission_bridge.level === "supported" && (
-                    <span className="chip tone-green" title="This runtime asks Tervin before acting, so Tervin Rules decide.">
+                    <span className="chip tone-green" title={t("settings.title.tervinGates")}>
                       Tervin gates
                     </span>
                   )}
@@ -3800,7 +3800,7 @@ function AgentsSection() {
           capability exists and is out of reach, which is the opposite of what is true. */}
       <SettingRow
         testId="bypass-permissions-refused"
-        label="bypassPermissions"
+        label={t("settings.label.bypasspermissions")}
         // Three enforcement facts and no reasoning: what Tervin takes out, that it says
         // so, and that setting it another way is refused. "Under every spelling" keeps
         // `bypass-permissions` and `bypass_all` on screen, because a refusal naming one
@@ -3865,7 +3865,7 @@ function BridgeSection() {
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
       <SectionHead id="bridge" />
-      <Field label="What this tab reports">
+      <Field label={t("settings.label.whatThisTabReports")}>
         {/* The pinned two-column list from spec 20.9, at the one width the component
             declares. Two standing statements rather than counts, because a count of
             something absent is exactly what the rest of this tab refuses to draw. */}
@@ -3891,7 +3891,7 @@ function BridgeSection() {
       <McpServer />
 
       <Field
-        label="Adapters"
+        label={t("settings.label.adapters")}
         // Which lists hold the observations is answered by the lists themselves, two
         // rows down and labelled. What this row cannot lose is the word "declares" made
         // explicit: every other number on this tab is something that happened, and this
@@ -3941,7 +3941,7 @@ function BridgeSection() {
       </Field>
 
       <Field
-        label="MCP servers"
+        label={t("settings.label.mcpServers")}
         // That a session reporting none is absent rather than drawn as zero is one of
         // the two standing statements at the head of this tab, which is where it covers
         // every list below it rather than only this one.
@@ -4031,7 +4031,7 @@ function BridgeSection() {
           one has been asked. */}
       {env?.completion && (
         <Field
-          label="Completion"
+          label={t("settings.label.completion")}
           // That this is said once here rather than each time the completion menu opens
           // is the argument for the field's existence, which the field's existence makes.
           hint={t("settings.completion.hint")}
@@ -4124,7 +4124,7 @@ function McpServer() {
 
   return (
     <Field
-      label="MCP server"
+      label={t("settings.label.mcpServer")}
       // A consent surface, so it is trimmed by wording and never by fact. Two sentences
       // went and neither was one: the breakdown of what an agent can ask for — the
       // command or the refusal, who asked, how it ended, what was stopping it — which
@@ -4145,7 +4145,7 @@ function McpServer() {
           <Toggle
             checked={on}
             onChange={(next) => void set(next)}
-            label="Serve the Ledger over MCP"
+            label={t("settings.label.serveTheLedgerOver")}
             testId="mcp-server-toggle"
           />
           {on && (
@@ -4191,7 +4191,7 @@ function ExternalControl() {
 
   return (
     <Field
-      label="External control"
+      label={t("settings.label.externalControl")}
       // The longest string in this panel and it stays long, because every clause in it is
       // a disclosure rather than an explanation: this is the sentence somebody reads
       // before ticking a box that opens a socket. What a trim could take was the wording
@@ -4217,7 +4217,7 @@ function ExternalControl() {
           <Toggle
             checked={status.enabled}
             onChange={(v) => void setEnabled(v)}
-            label="Allow external control"
+            label={t("settings.label.allowExternalControl")}
             testId="ctl-toggle"
           />
           {status.listening && status.socket && (
@@ -4295,7 +4295,7 @@ function UnclassifiedRuntimes() {
 
   return (
     <Field
-      label="Messages Tervin could not classify"
+      label={t("settings.label.unclassified")}
       // What a growing number usually means — that runtime changed its output format —
       // is a diagnosis, and the Show message button hands over the evidence to make it
       // with. The two facts that stay are the ones the honesty rule turns on: nothing was
@@ -4467,7 +4467,7 @@ function AddLocalModel() {
 
   return (
     <Field
-      label="Add a model endpoint"
+      label={t("settings.label.addAModelEndpoint")}
       // The capability boundary is the clause that cannot go: a row headed "model" in a
       // product full of agents that run things has to say that this one does not. What
       // an address Tervin does not look at might be — a different port, another machine,
@@ -4481,14 +4481,14 @@ function AddLocalModel() {
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <input
           style={{ width: NAME_COLUMN }}
-          placeholder="Name"
+          placeholder={t("settings.placeholder.name")}
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <input
           className="mono grow"
           style={{ minWidth: 200 }}
-          placeholder="http://127.0.0.1:1234"
+          placeholder={t("settings.placeholder.endpointUrl")}
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           spellCheck={false}
@@ -4499,8 +4499,8 @@ function AddLocalModel() {
         <input
           className="mono"
           style={{ width: 180 }}
-          placeholder="OPENAI_API_KEY"
-          aria-label="Key variable name (optional)"
+          placeholder={t("settings.placeholder.keyVariable")}
+          aria-label={t("settings.field.keyVariable")}
           value={keyEnv}
           onChange={(e) => setKeyEnv(e.target.value)}
           spellCheck={false}
@@ -4580,7 +4580,7 @@ function AddAcpAgent() {
 
   return (
     <Field
-      label="Add an ACP agent"
+      label={t("settings.label.addAnAcpAgent")}
       // The gate is the claim and it is the strong kind — the agent asks Tervin before it
       // acts, so a refusal here can be stopped rather than only observed. The examples
       // went because the command field's own placeholder is one, and the sentence about
@@ -4591,7 +4591,7 @@ function AddAcpAgent() {
         <input
           style={{ width: NAME_COLUMN }}
           data-testid="add-acp-name"
-          placeholder="Name"
+          placeholder={t("settings.placeholder.name")}
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
@@ -4599,7 +4599,7 @@ function AddAcpAgent() {
           className="mono grow"
           data-testid="add-acp-command"
           style={{ minWidth: 220 }}
-          placeholder="gemini --experimental-acp"
+          placeholder={t("settings.placeholder.acpCommand")}
           value={command}
           onChange={(e) => setCommand(e.target.value)}
           onKeyDown={(e) => {
@@ -4662,7 +4662,7 @@ function RulesSection() {
     <div className="col" style={{ gap: "var(--sp-5)" }}>
       <SectionHead id="rules" />
       <Field
-        label="Clipboard writes from programs"
+        label={t("settings.label.clipboardWritesFromPrograms")}
         // Three of these four sentences are things a trim must not touch: the refusal —
         // there is no Allow, and why — the narrower answer that replaces it, and the
         // caveat on how the host is identified at all. Only the second was reworded, and
@@ -4716,7 +4716,7 @@ function RulesSection() {
       </Field>
 
       <Field
-        label="Policy rules"
+        label={t("settings.label.policyRules")}
         hint={t("settings.policyRules.hint")}
       >
         {unread.rules && (
@@ -4743,7 +4743,7 @@ function RulesSection() {
         )}
       </Field>
 
-      <Field label="Audit log" hint={t("settings.auditLog.hint")}>
+      <Field label={t("settings.label.auditLog")} hint={t("settings.auditLog.hint")}>
         <div className="field-log" style={{ maxHeight: 260 }}>
           {unread.audit ? (
             // Deliberately not the empty state. "Nothing recorded yet" is a claim about
@@ -5199,7 +5199,7 @@ function AboutSection() {
           `crates/tervin-app/tests/nothing_leaves_this_machine.rs` is what holds it: it
           enumerates every outbound call in the Rust crates and asserts a real turn's body
           is exactly the prompt and its attachments. */}
-      <Field label="Local-first" hint={t("settings.localFirst.hint")}>
+      <Field label={t("settings.label.localFirst")} hint={t("settings.localFirst.hint")}>
         <div className="meta col" style={{ gap: "var(--sp-0)" }}>
           <span>Workspace database, Blocks, events, and audit log are stored locally.</span>
           <span>No telemetry. No cloud sync. No account.</span>
@@ -5227,7 +5227,7 @@ function AboutSection() {
           carry and the document must not lose. */}
       <SettingRow
         testId="signature-refused"
-        label="Signature"
+        label={t("settings.label.signature")}
         // A refusal's reason, so what it loses is words and not facts: what is published
         // instead, that the install routes enforce it, and the pointer to where the limit
         // of that is written down. The caveat in the last clause is the load-bearing half
@@ -5238,7 +5238,7 @@ function AboutSection() {
         why={t("settings.signature.why")}
         refused={t("settings.signature.refused")}
       />
-      <Field label="Keyboard" hint={t("settings.aboutKeyboard.hint")}>
+      <Field label={t("settings.label.keyboard")} hint={t("settings.aboutKeyboard.hint")}>
         <div className="meta" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px var(--sp-3)" }}>
           {ABOUT_SHORTCUTS.map((id) => {
             const binding = keymap.all().find((b) => b.id === id);
@@ -5318,13 +5318,13 @@ function UpdatesField() {
 
   return (
     <Field
-      label="Updates"
+      label={t("settings.label.updates")}
       hint={t("settings.updates.hint")}
     >
       <Toggle
         checked={consented}
         onChange={(on) => void setConsentTo(on)}
-        label="Allow update checks"
+        label={t("settings.label.allowUpdateChecks")}
         hint={t("settings.updateConsent.hint")}
         testId="about-updates-consent"
       />

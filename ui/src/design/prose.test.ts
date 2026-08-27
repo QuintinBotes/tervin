@@ -523,8 +523,19 @@ function clauses(): { file: string; at: string; label: string; prop: string; tex
       // The row's own name, for the failure message and for the exemption key. Written
       // `label` on three of the four shapes and `title` on `ColourGroup`, and it always
       // precedes the clause, so the nearest one behind is the row's.
-      const before = [...text.slice(0, found.index).matchAll(/\b(?:label|title)="((?:[^"\\]|\\.)*)"/g)].pop();
-      const label = before ? before[1]! : "(unlabelled)";
+      //
+      // Both forms, because the labels are catalogue keys now and the clauses are too.
+      // Reading only the literal form would not fail: it would walk further back and find
+      // whichever row still spelled its label out, so every exemption would be keyed to
+      // the wrong row and the four assertions below would be measuring one row while
+      // naming another. The two alternatives are one pattern rather than two passes so
+      // "the nearest one behind" stays true of both.
+      const before = [
+        ...text
+          .slice(0, found.index)
+          .matchAll(/\b(?:label|title)=(?:"((?:[^"\\]|\\.)*)"|\{t\("([^"]+)"\)\})/g),
+      ].pop();
+      const label = before ? resolved(before[1] ?? before[2]!) : "(unlabelled)";
       for (const clause of spoken(expr).map(resolved)) {
         out.push({ file, at: at(file, text, start), label, prop: found[1]!, text: clause });
       }

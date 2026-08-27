@@ -374,7 +374,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
       {division}
       {arrangements}
       <Group
-        label="Saved connections"
+        label={t("connections.label.savedConnections")}
         hint={t("connections.saved.hint")}
       >
         {savedError && (
@@ -412,7 +412,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
               <>
                 <button
                   className="btn btn-xs btn-ghost"
-                  title="Change this connection's name"
+                  title={t("connections.title.rename")}
                   disabled={busy}
                   onClick={() =>
                     void startNaming(entry.profile.kind, entry.profile.label, entry.profile.id)
@@ -422,7 +422,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                 </button>
                 <button
                   className="btn btn-xs btn-ghost"
-                  title="Forget this saved connection. The host itself is untouched."
+                  title={t("connections.title.forgetConnection")}
                   disabled={busy}
                   onClick={() => void forget(entry.profile.id)}
                 >
@@ -449,7 +449,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
       </Group>
 
       <Group
-        label="Shells"
+        label={t("connections.label.shells")}
         hint={t("connections.shells.hint")}
       >
         {c.shells.map((shell) => (
@@ -483,7 +483,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
       </Group>
 
       <Group
-        label="SSH hosts"
+        label={t("connections.label.sshHosts")}
         // One sentence in both states now. The empty branch used to read "No hosts found
         // in ~/.ssh/config" — a heading reporting a list's emptiness, above a band with
         // nothing in it, which left the group saying the same thing twice once the list
@@ -539,7 +539,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                         and used to arrive through the button this one sat inside. */}
                     <button
                       className="btn btn-xs btn-ghost"
-                      title="Check whether this host answers on its SSH port"
+                      title={t("connections.title.check")}
                       disabled={busy || checking === host.alias}
                       onClick={() => void check(host.alias)}
                     >
@@ -589,7 +589,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         c.tmux_control_mode?.level === "unsupported" ||
         c.zellij?.level === "unsupported") && (
         <Group
-          label="tmux and zellij"
+          label={t("connections.label.tmuxAndZellij")}
           hint={t("connections.multiplexers.hint")}
         >
           {/* The scope of "Attach as tabs", in the backend's own words and shown in
@@ -646,7 +646,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                         <button
                           className="btn btn-xs btn-ghost"
                           data-testid={`tmux-cc-attach-${session.name}`}
-                          title="Attach in control mode: a tab per tmux window, a split per pane. The note above says what that covers."
+                          title={t("connections.title.attachAsTabs")}
                           disabled={busy}
                           onClick={() => void attachAsTabs(session.name)}
                         >
@@ -657,7 +657,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                       <button
                         className="btn btn-xs btn-ghost"
                         data-testid={`tmux-cc-detach-${session.name}`}
-                        title="Detach this window's control-mode connection. The session and everything in it keeps running under tmux."
+                        title={t("connections.title.detach")}
                         disabled={busy}
                         onClick={() =>
                           void api
@@ -702,7 +702,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
       )}
 
       {c.wsl.length > 0 && (
-        <Group label="WSL" hint={t("connections.wsl.hint")}>
+        <Group label={t("connections.label.wsl")} hint={t("connections.wsl.hint")}>
           {c.wsl.map((distro) => (
             <Row
               key={distro.name}
@@ -843,7 +843,7 @@ function LaunchConfigurations({
 
   return (
     <Group
-      label="Launch configurations"
+      label={t("connections.label.launchConfigurations")}
       hint={t("connections.layouts.hint")}
     >
       {layouts?.unreadable.map((problem) => (
@@ -975,12 +975,12 @@ function ArrangementRow({
         <span className="truncate grow" style={{ fontSize: "var(--text-control)" }}>
           {config.name}
         </span>
-        <button className="btn btn-xs" title="Open this arrangement beside what is already open" onClick={onOpen}>
+        <button className="btn btn-xs" title={t("connections.title.launchArrangement")} onClick={onOpen}>
           Launch
         </button>
         <button
           className="btn btn-xs btn-ghost"
-          title="Forget this arrangement. Nothing open is affected."
+          title={t("connections.title.forgetArrangement")}
           onClick={onForget}
         >
           forget
@@ -1030,8 +1030,8 @@ function ArrangementEditor({
     >
       <div className="row" style={{ gap: "var(--sp-3)" }}>
         <input
-          aria-label="Arrangement name"
-          placeholder="Name"
+          aria-label={t("connections.field.arrangementName")}
+          placeholder={t("connections.placeholder.name")}
           value={naming.name}
           autoFocus
           onChange={(e) => onChange({ ...naming, name: e.target.value })}
@@ -1057,7 +1057,7 @@ function ArrangementEditor({
           </span>
           <input
             aria-label={`Command for ${pane.title}`}
-            placeholder="Command to type here (optional)"
+            placeholder={t("connections.placeholder.commandToTypeHere")}
             value={naming.commands[pane.id] ?? ""}
             onChange={(e) =>
               onChange({ ...naming, commands: { ...naming.commands, [pane.id]: e.target.value } })
@@ -1101,10 +1101,10 @@ function SerialGroup({
   const [baud, setBaud] = useState(115200);
 
   return (
-    <Group label="Serial" hint={t("connections.serial.hint")}>
+    <Group label={t("connections.label.serial")} hint={t("connections.serial.hint")}>
       <div className="row" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
         <span className="meta">Baud</span>
-        <select value={baud} onChange={(e) => setBaud(Number(e.target.value))} aria-label="Baud rate">
+        <select value={baud} onChange={(e) => setBaud(Number(e.target.value))} aria-label={t("connections.field.baudRate")}>
           {[9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600].map((rate) => (
             <option key={rate} value={rate}>
               {rate}
@@ -1214,7 +1214,7 @@ function Row({
       {onName && (
         <button
           className="btn btn-xs btn-ghost"
-          title="Give this connection a name of your own, kept by Tervin"
+          title={t("connections.title.name")}
           disabled={disabled}
           onClick={onName}
         >
@@ -1259,8 +1259,8 @@ function NameEditor({
     >
       <div className="row" style={{ gap: "var(--sp-3)" }}>
         <input
-          aria-label="Connection name"
-          placeholder="Name"
+          aria-label={t("connections.field.connectionName")}
+          placeholder={t("connections.placeholder.name")}
           value={naming.label}
           autoFocus
           onChange={(e) => onChange({ ...naming, label: e.target.value })}
@@ -1282,7 +1282,7 @@ function NameEditor({
         <div className="row" style={{ gap: "var(--sp-3)" }}>
           <span className="meta">Starts in</span>
           <input
-            aria-label="Working directory"
+            aria-label={t("connections.field.workingDirectory")}
             value={naming.cwd}
             onChange={(e) => onChange({ ...naming, cwd: e.target.value })}
             style={{ flex: 1, minWidth: 0 }}
@@ -1471,7 +1471,7 @@ function ReachabilityChip({
       return (
         <span
           className="chip tone-green tabular"
-          title="Time to establish a TCP connection to the SSH port — not SSH round-trip time, which SSH does not report"
+          title={t("connections.title.connectTime")}
         >
           {state.connect_ms} ms to connect
         </span>
@@ -1479,7 +1479,7 @@ function ReachabilityChip({
     case "refused":
       // Meaningfully different from silence: something answered.
       return (
-        <span className="chip tone-amber" title="The host answered but nothing is listening on that port">
+        <span className="chip tone-amber" title={t("connections.title.refused")}>
           refused
         </span>
       );
@@ -1487,14 +1487,14 @@ function ReachabilityChip({
       return (
         <span
           className="chip tone-amber"
-          title="Nothing answered. Firewalled, asleep or gone — indistinguishable from here"
+          title={t("connections.title.noAnswer")}
         >
           no answer
         </span>
       );
     case "unresolved":
       return (
-        <span className="chip tone-red" title="The hostname did not resolve">
+        <span className="chip tone-red" title={t("connections.title.unresolved")}>
           unknown name
         </span>
       );

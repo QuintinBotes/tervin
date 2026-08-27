@@ -1611,6 +1611,7 @@ export const STRINGS = {
 
   /* ------------------------------------------------------------------ the Tasks surface */
 
+  "tasks.title": "Committed to this repo",
   "tasks.couldNotRead": "Could not be read",
   "tasks.sequences.dir": ".tervin/workflows/",
   "tasks.sequences.reading": "Reading .tervin/…",
@@ -2010,6 +2011,22 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "connections.saved.hint",
   "connections.shells.hint",
   "connections.layouts.hint",
+  // Tooltips that are caveats. A control's `title` is the weakest indication
+  // `docs/INDICATION.md` allows and these four are carrying a limit in it anyway: what a
+  // measurement is not, what an absence cannot be told apart from, and what forgetting or
+  // detaching leaves running. A shortened one is a promise the control does not keep.
+  "connections.title.connectTime",
+  "connections.title.noAnswer",
+  "connections.title.refused",
+  "connections.title.forgetConnection",
+  "connections.title.forgetArrangement",
+  "connections.title.detach",
+  "triggers.title.offInFile",
+  "settings.title.tervinGates",
+  "settings.title.askAgain",
+  // The one label that carries a verdict. "· not offered" is the refusal, in the row's
+  // name, and `settings.translucency.dom.test.tsx` reads it there.
+  "settings.label.translucency",
   // The Plan surface: what a save overwrites, what a handoff has not yet sent, and what
   // taking the steps out produces. Each is the clause that keeps a control from reading
   // as more, or less, final than it is.

@@ -358,7 +358,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
       <ContrastReport palette={palette} />
 
       <ColourGroup
-        title="Terminal palette"
+        title={t("palette.title.terminalPalette")}
         hint={t("palette.ansi.hint")}
         keys={ANSI_REQUIRED}
         values={draft.ansi}
@@ -367,7 +367,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
       />
 
       <ColourGroup
-        title="Text and cursor"
+        title={t("palette.title.textAndCursor")}
         hint={t("palette.text.hint")}
         keys={PALETTE_REQUIRED}
         values={draft.text}
@@ -774,7 +774,7 @@ function ColourGroup({
                   data-testid={`theme-colour-${key}`}
                   aria-label={key}
                   spellCheck={false}
-                  placeholder="#rrggbb"
+                  placeholder={t("palette.placeholder.hex")}
                   onChange={(e) => onChange(key, e.target.value)}
                   style={{ fontFamily: "var(--font-mono)", width: "100%" }}
                 />
