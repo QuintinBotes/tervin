@@ -133,6 +133,60 @@ export interface ProcessSample {
    */
   command: string;
   kib: number;
+  /**
+   * `phys_footprint`, in KiB, from `vmmap --summary`, or null where it could not be read.
+   *
+   * **Here because the RSS row beside it is not comparable across these terminals, and
+   * publishing one number implied it was.** RSS counts resident pages of every mapped
+   * shared library, so the dyld shared cache and the WebKit frameworks are charged to
+   * each process that maps them. Tervin is four processes — the host and three WebKit
+   * XPC services — and Terminal.app is one, so summing RSS charges Tervin up to four
+   * times for pages Terminal.app is charged for once. Measured on the host that produced
+   * these artefacts, an idle Tervin reads 92.3 MiB by `ps` and 29.5 MiB by footprint,
+   * with `vmmap` naming 548 MiB of that resident set as shared `__TEXT` and the process's
+   * own dirty pages as 11.4 MiB.
+   *
+   * Null rather than a guess when `vmmap` fails, and it does fail: it needs the process
+   * to still be alive and, for a process this harness did not start, the right
+   * privileges. A missing footprint is visible as a missing number, never as a zero
+   * folded into a total — the same rule the absent-pid case above already follows.
+   *
+   * **Neither column is "the true number".** `phys_footprint` is not RSS minus shared
+   * pages: it counts compressed and IOKit memory RSS does not, and on this machine a
+   * WebContent process reads *higher* by footprint than by RSS while the Rust host reads
+   * three times lower. They answer different questions and the artefact carries both so
+   * that a reader can see the difference rather than inherit whichever one was picked.
+   */
+  footprint_kib: number | null;
+}
+
+/**
+ * `phys_footprint` for one pid, in KiB, or null when it could not be read.
+ *
+ * `vmmap --summary` rather than `footprint -p`: both work, and `vmmap` prints one decimal
+ * place where `footprint` rounds to whole megabytes, which matters at the ~7 MiB the
+ * Networking helper costs.
+ */
+export function physFootprintKib(pid: number): number | null {
+  let raw: string;
+  try {
+    raw = execFileSync("/usr/bin/vmmap", ["--summary", String(pid)], {
+      encoding: "utf8",
+      // A process that is paging heavily can take a while to walk, and a sample that
+      // hangs the harness is worse than a sample it does not have.
+      timeout: 10_000,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return null;
+  }
+  // "Physical footprint:         29.5M" — the suffix is M or G depending on size.
+  const found = /^Physical footprint:\s+([\d.]+)([KMG])/m.exec(raw);
+  if (!found) return null;
+  const value = Number(found[1]);
+  if (!Number.isFinite(value)) return null;
+  const scale = found[2] === "G" ? 1024 * 1024 : found[2] === "M" ? 1024 : 1;
+  return Math.round(value * scale);
 }
 
 /**
@@ -159,10 +213,12 @@ export function residentProcesses(pids: number[]): ProcessSample[] {
   for (const line of raw.split("\n")) {
     const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
     if (!match) continue;
+    const pid = Number(match[1]);
     samples.push({
-      pid: Number(match[1]),
+      pid,
       command: path.basename(match[3]!.trim()),
       kib: Number(match[2]),
+      footprint_kib: physFootprintKib(pid),
     });
   }
   return samples;

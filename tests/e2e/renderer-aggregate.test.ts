@@ -58,8 +58,8 @@ function launch(overrides: Partial<TervinMeasurement>): TervinMeasurement {
     idle_rss_kib: 200_000,
     loaded_rss_kib: 400_000,
     processes: 4,
-    idle_processes: [{ pid: 1, command: "tervin", kib: 100_000 }],
-    loaded_processes: [{ pid: 1, command: "tervin", kib: 150_000 }],
+    idle_processes: [{ pid: 1, command: "tervin", kib: 100_000, footprint_kib: null }],
+    loaded_processes: [{ pid: 1, command: "tervin", kib: 150_000, footprint_kib: null }],
     ...overrides,
   };
 }
@@ -128,11 +128,11 @@ describe("the medians the published table quotes", () => {
     // Two WebContent helpers in one launch are one role's cost, and averaging them
     // against another launch's single helper would understate that launch.
     const twoHelpers: ProcessSample[] = [
-      { pid: 10, command: "com.apple.WebKit.WebContent", kib: 50_000 },
-      { pid: 11, command: "com.apple.WebKit.WebContent", kib: 30_000 },
+      { pid: 10, command: "com.apple.WebKit.WebContent", kib: 50_000, footprint_kib: null },
+      { pid: 11, command: "com.apple.WebKit.WebContent", kib: 30_000, footprint_kib: null },
     ];
     const oneHelper: ProcessSample[] = [
-      { pid: 12, command: "com.apple.WebKit.WebContent", kib: 60_000 },
+      { pid: 12, command: "com.apple.WebKit.WebContent", kib: 60_000, footprint_kib: null },
     ];
     const aggregate = aggregateTervin([
       launch({ loaded_processes: twoHelpers }),
@@ -146,7 +146,7 @@ describe("the medians the published table quotes", () => {
 
   it("says how many launches a process appeared in, so a late helper cannot read as constant", () => {
     const aggregate = aggregateTervin([
-      launch({ idle_processes: [], loaded_processes: [{ pid: 9, command: "com.apple.WebKit.GPU", kib: 40_000 }] }),
+      launch({ idle_processes: [], loaded_processes: [{ pid: 9, command: "com.apple.WebKit.GPU", kib: 40_000, footprint_kib: null }] }),
       launch({ idle_processes: [], loaded_processes: [] }),
     ]);
     const gpu = aggregate.per_process.find((row) => row.command === "com.apple.WebKit.GPU");

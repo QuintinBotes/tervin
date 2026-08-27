@@ -194,6 +194,44 @@ rss_of() {
   echo "$total"
 }
 
+# The same window's physical footprint, in KiB, summed the same way.
+#
+# **Beside `rss_of` rather than instead of it, because neither is the true number.**
+# RSS counts resident pages of every mapped shared library, so the dyld shared cache and
+# the WebKit frameworks are charged to each process that maps them: Tervin is four
+# processes and Terminal.app is one, so a summed-RSS comparison charges Tervin up to four
+# times for pages Terminal.app is charged for once. Measured on the host that produced
+# these artefacts, an idle Tervin host reads 92.3 MiB by `ps` and 29.5 MiB by footprint,
+# with `vmmap` naming 548 MiB of that resident set as shared `__TEXT` and the process's
+# own dirty pages as 11.4 MiB.
+#
+# `phys_footprint` is not "RSS minus shared pages" and must not be read as a correction:
+# it counts compressed and IOKit memory RSS does not, and on this machine a WebContent
+# process reads higher by footprint than by RSS while the Rust host reads three times
+# lower. Two columns, so a reader sees the disagreement instead of inheriting whichever
+# one somebody picked.
+#
+# A pid `vmmap` cannot walk contributes nothing and is not an error: it needs the process
+# alive and, for one this script did not start, the right privileges. That makes an
+# unreadable process a smaller total rather than a failed run, which is why the total is
+# published next to the RSS one rather than on its own.
+footprint_of() {
+  local pids="$1" total=0 line value unit kib
+  for pid in $pids; do
+    line="$(vmmap --summary "$pid" 2>/dev/null | grep -m1 '^Physical footprint:')" || continue
+    [[ -z "$line" ]] && continue
+    value="$(echo "$line" | sed -E 's/^Physical footprint:[[:space:]]+([0-9.]+).*/\1/')"
+    unit="$(echo "$line" | sed -E 's/^Physical footprint:[[:space:]]+[0-9.]+([KMG]).*/\1/')"
+    case "$unit" in
+      G) kib="$(awk -v v="$value" 'BEGIN {printf "%.0f", v*1024*1024}')" ;;
+      M) kib="$(awk -v v="$value" 'BEGIN {printf "%.0f", v*1024}')" ;;
+      *) kib="$(awk -v v="$value" 'BEGIN {printf "%.0f", v}')" ;;
+    esac
+    total=$((total + kib))
+  done
+  echo "$total"
+}
+
 # Process ids matching a pattern, one per line, sorted. Used before and after a launch
 # so that only what this script started is sampled and only what this script started is
 # stopped — a user's own already-running window is neither measured nor killed.
@@ -242,6 +280,7 @@ measure_terminal() {
   after="$(pids_matching "$pattern")"
   new_pids="$(comm -13 <(echo "$before") <(echo "$after") | tr '\n' ' ')"
   local idle_rss; idle_rss="$(rss_of "$new_pids")"
+  local idle_fp; idle_fp="$(footprint_of "$new_pids")"
 
   waited=0
   while [[ ! -f "$dir/$slug.done" ]] && (( waited < ROUND_TIMEOUT )); do sleep 1; waited=$((waited + 1)); done
@@ -256,6 +295,7 @@ measure_terminal() {
   # their texture atlases are not in RSS — stated in the table rather than corrected
   # for, because correcting for it would mean inventing a number.
   local loaded_rss; loaded_rss="$(rss_of "$new_pids")"
+  local loaded_fp; loaded_fp="$(footprint_of "$new_pids")"
   local elapsed; elapsed="$(tr '\n' ' ' < "$dir/$slug.elapsed")"
   local med; med="$(echo "$elapsed" | median)" || {
     stop_pids "$new_pids"
@@ -265,7 +305,7 @@ measure_terminal() {
 
   stop_pids "$new_pids"
   local mib; mib="$(awk -v b="$CORPUS_BYTES" -v s="$med" 'BEGIN {printf "%.1f", b / s / 1048576}')"
-  record "$name" "$note" measured "$med" "$mib" "$idle_rss" "$loaded_rss" "$elapsed" "$new_pids"
+  record "$name" "$note" measured "$med" "$mib" "$idle_rss" "$loaded_rss" "$elapsed" "$new_pids" "$idle_fp" "$loaded_fp"
 }
 
 stop_pids() {
@@ -287,13 +327,21 @@ record() {
     return
   fi
   local med="$4" mib="$5" idle="$6" loaded="$7" all="$8" pids="$9"
-  printf '%-14s %8s s   %8s MiB/s   idle %6s MiB   loaded %6s MiB\n' \
+  local idle_fp="${10:-0}" loaded_fp="${11:-0}"
+  local nproc; nproc="$(echo "$pids" | wc -w | tr -d ' ')"
+  # Both columns on the line, and the process count with them. `idle 271 MiB` across four
+  # processes and across one are different claims, and the footprint column is what lets a
+  # reader see how much of the RSS figure is shared library text counted once per process.
+  printf '%-14s %8s s   %8s MiB/s   idle %6s/%-6s MiB   loaded %6s/%-6s MiB   %s proc\n' \
     "$name" "$med" "$mib" \
     "$(awk -v k="$idle" 'BEGIN {printf "%.0f", k/1024}')" \
-    "$(awk -v k="$loaded" 'BEGIN {printf "%.0f", k/1024}')"
-  printf '  {"terminal": "%s", "kind": "%s", "status": "measured", "median_seconds": %s, "mib_per_second": %s, "idle_rss_kib": %s, "loaded_rss_kib": %s, "rounds": "%s", "processes": %s},\n' \
-    "$name" "$note" "$med" "$mib" "$idle" "$loaded" "${all% }" \
-    "$(echo "$pids" | wc -w | tr -d ' ')" >> "$results_json.parts"
+    "$(awk -v k="$idle_fp" 'BEGIN {printf "%.0f", k/1024}')" \
+    "$(awk -v k="$loaded" 'BEGIN {printf "%.0f", k/1024}')" \
+    "$(awk -v k="$loaded_fp" 'BEGIN {printf "%.0f", k/1024}')" \
+    "$nproc"
+  printf '  {"terminal": "%s", "kind": "%s", "status": "measured", "median_seconds": %s, "mib_per_second": %s, "idle_rss_kib": %s, "loaded_rss_kib": %s, "idle_footprint_kib": %s, "loaded_footprint_kib": %s, "rounds": "%s", "processes": %s},\n' \
+    "$name" "$note" "$med" "$mib" "$idle" "$loaded" "$idle_fp" "$loaded_fp" "${all% }" \
+    "$nproc" >> "$results_json.parts"
 }
 
 finish_json() {

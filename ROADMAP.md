@@ -370,7 +370,7 @@ is the interval, and no sample can be faster than it.
 **So the single biggest lever on Tervin's input latency is its own flush interval, and a
 renderer swap does not touch it.** A libghostty embed would replace the half that has not
 been measured while leaving 6ms of the half that has. That does not make the rendering
-work wrong — font quality and memory are real, and the memory gap is real too, 462 MiB
+work wrong — font quality is real, and the memory gap looked real too, 462 MiB
 against Terminal.app's 198 — but it means the workstream cannot start with the renderer.
 
 What the numbers do not cover, stated because it is the larger half: keypress to glyph
@@ -404,13 +404,76 @@ Next in this workstream, in order:
    opened no surface, which was true when it was written and is not the same claim.
 4. Only then evaluate a GPU canvas, against a gap that has been sized.
 
+### What the memory number turned out to be
+
+**The 462 MiB is substantially an artefact of the instrument, and the like-for-like gap
+is much smaller than the artefact says.** This is the same shape as the latency finding
+one section up: a number that everyone had been reasoning from, taken with the wrong
+tool.
+
+`scripts/renderer-comparison.sh` and `tests/e2e/renderer-comparison.ts` both sampled
+`ps -o rss=` and summed it across a window's processes. RSS counts *resident pages of
+every mapped shared library*, so the dyld shared cache and the WebKit frameworks are
+charged to each process that maps them. **Tervin is four processes — the host and three
+WebKit XPC services — and Terminal.app is one.** The comparison therefore charged Tervin
+up to four times for pages Terminal.app was charged for once.
+
+Measured on the machine that produced the artefacts, an idle Tervin host:
+
+    ps -o rss=                 92.3 MiB
+    vmmap Physical footprint   29.5 MiB
+    vmmap dirty (private)      11.4 MiB
+    vmmap __TEXT resident     548.4 MiB   ← shared framework code, every Cocoa process
+
+A separate decomposition, by malloc zone, puts **10.5 MiB of live heap across all seven
+zones**, of which the typed zone names 5.36 MiB as CFString / NSDictionary / ObjC class
+metadata / ICU — leaving **5.15 MiB as an upper bound on everything Rust holds**, and
+libsqlite3 and libicu are inside that bound too. There is no 122 MiB of Rust retention to
+find, and the per-subsystem audit agrees: every buffer in `terminal-core`, `block-engine`
+and `file-index` is per-pane or per-thread and is zero with no panes.
+
+**`phys_footprint` is not the true number either, and the fix does not pretend it is.**
+It is not "RSS minus shared pages": it counts compressed and IOKit memory RSS does not,
+and on this machine a WebContent process reads *higher* by footprint than by RSS while
+the Rust host reads three times lower. So the harness publishes **both columns and the
+process count**, and the reader sees the disagreement instead of inheriting whichever one
+somebody picked. Correcting the instrument narrows the gap by an amount that cannot be
+named until both terminals are re-measured with it.
+
+**Two more caveats on the old row, both of which make it less comparable still.**
+Terminal.app's 198 MiB is a single sample (n=1) from 2026-08-17; Tervin's 462 is a
+five-launch median from 08-19. And the "idle" sample is not an idle app — it is taken
+after a scratch pane is open and a shell has drawn a prompt, with the React tree mounted
+and xterm's canvases live, so it was never the "empty webview" figure it was read as.
+
+**What is actually addressable is a few MiB, not seventy-seven.** A bare
+Swift + WKWebView harness decomposes the webview: 27.6 MiB is a blank WebContent process
+before any page, 21.8 MiB is the 1.4 MB JS bundle (16x its own size), and 42.5 MiB is the
+mounted React tree with one xterm and its two 2272x1100 canvases — of which one 2D
+cursor-layer backing store is 9.53 MiB, and that canvas belongs to xterm.js rather than to
+anything in `ui/src`. Deferring the 35 conditionally-rendered surface and overlay modules
+projects 3.6 MiB, which is **below this instrument's own 8.1 MiB idle noise floor** and is
+therefore not worth the first-open latency it costs.
+
+The remaining honest question is problem A, the +177 MiB the webview gains on load. The
+retained scrollback accounts for only 21-23 MiB of it — `(rows + 10,000) x cols x 12
+bytes` for one pane — so dividing the delta by the cells that survive gives 227 bytes per
+retained cell against xterm's actual 12. Most of that delta is transient: xterm's
+`WriteBuffer` carries a 50,000,000-byte discard watermark and keeps up to 50 already-parsed
+chunks alive, and the PTY reader feeds an unbounded channel in 64 KiB units. **Sizing it
+needs a sample taken after the terminal settles, and RSS cannot make that distinction** —
+a second sample that comes back equal is as consistent with "drained, pages still
+resident" as with "still retained". That is the next measurement, and it is not taken here.
+
 ### W8 — Rendering, as originally planned
 
 Measured position today (`artifacts/renderer-comparison/aggregate.json`): Tervin
 sustains **90.8 MiB/s** against Terminal.app's **42.0**. Throughput is not the gap.
 Two real ones:
 
-- **Memory**: 462 MiB loaded vs Terminal.app's 198 MiB, of which
+- **Memory**: 462 MiB loaded vs Terminal.app's 198 MiB — **and that comparison does not
+  hold, which is the second thing this workstream measured rather than assumed.** See
+  "What the memory number turned out to be" below. Of the 462, of which
   `WebKit.WebContent` is 279 MiB.
 - **Input latency**: *unmeasured*. This is the number reviewers actually ding,
   and Ghostty/kitty/Alacritty are all recorded as `"status": "unmeasured"` in
