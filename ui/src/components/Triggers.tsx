@@ -61,6 +61,7 @@
 import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import {
   describeTriggerActions,
   projectHold,
@@ -260,7 +261,7 @@ export function Triggers() {
         // the Pattern field itself, where somebody writing one needs it and where it
         // says what `^` and `$` then mean; "a trigger that asks for none of it matches in
         // silence" is stated over the boxes that decide it, one field down.
-        hint="A regular expression over the output of every open pane, matched one line at a time. Matching itself runs nothing and sends nothing: what a match does is chosen per trigger below."
+        hint={t("triggers.own.hint")}
       >
         {set.unreadable && (
           <div className="tone-amber" data-testid="trigger-unreadable" style={{ textWrap: "pretty" }}>
@@ -501,7 +502,7 @@ function TriggerEditor({
   return (
     <Field
       label={`Editing “${trigger.name}”`}
-      hint="Nothing here is in force until the set is saved."
+      hint={t("triggers.editing.hint")}
     >
       <label className="col" style={{ gap: "var(--sp-0)" }}>
         <span className="meta">Name</span>
@@ -804,7 +805,7 @@ function ProjectTriggers({
   return (
     <Field
       label="This project's own triggers"
-      hint="Committed to the repository in .tervin/triggers.toml and read from it. Tervin does not write .tervin/, so they are listed here and changed there. They match this project's output already, because matching runs nothing; what waits for the answer about that directory is the command a trigger runs and the Thread it starts."
+      hint={t("triggers.project.hint")}
     >
       <div className="field-list">
         {triggers.length === 0 ? (

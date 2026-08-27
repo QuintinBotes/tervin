@@ -34,6 +34,7 @@ import { useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import * as api from "../lib/api";
 import { activeChromeId, describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import {
   ANSI_REQUIRED,
   CHROMES,
@@ -358,7 +359,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
 
       <ColourGroup
         title="Terminal palette"
-        hint="Programs pick a slot, not a colour, so these sixteen decide what ls, git and a prompt framework look like."
+        hint={t("palette.ansi.hint")}
         keys={ANSI_REQUIRED}
         values={draft.ansi}
         labels={null}
@@ -367,7 +368,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
 
       <ColourGroup
         title="Text and cursor"
-        hint="What the well is read through when a program names no colour at all."
+        hint={t("palette.text.hint")}
         keys={PALETTE_REQUIRED}
         values={draft.text}
         labels={PALETTE_ROLES}

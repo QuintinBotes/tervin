@@ -39,6 +39,7 @@ import { deckGroup, threadStatus } from "../lib/threadstate";
 import { Shortcut } from "./Shortcut";
 import { RunRow, SurfaceHeader } from "./Surface";
 import { applyStepsToMarkdown, stepsFromMarkdown } from "../lib/plansteps";
+import { t } from "../lib/strings";
 
 interface Step {
   /** Index in the plan as the agent stated it. */
@@ -603,7 +604,9 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
   );
 
   const revision = proposed
-    ? `proposed ${new Date(proposed.at).toLocaleTimeString([], { hour12: false })}`
+    ? t("plan.revision", {
+        at: new Date(proposed.at).toLocaleTimeString([], { hour12: false }),
+      })
     : "";
 
   /**
@@ -619,7 +622,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
     proposed?.by ??
     s.agents?.profiles.find((p) => p.id === thread?.profileId)?.name ??
     thread?.runtimeId ??
-    "The agent";
+    t("plan.proposedBy.fallback");
 
   // **Above every early return, because this is a hook.**
   //
@@ -749,7 +752,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                 mechanism behind both halves and is a sentence a reader skips: what they
                 can act on is that starting a new Thread is the only route. */}
             This runtime supports plan mode, but only a Thread <strong>started</strong> in
-            it proposes a plan. Switching mode now will not produce one.
+            it proposes a plan.
             {/* Offered only where the composer really draws the control — see
                 `planLaunchMode`. Written out here rather than shared with the arm
                 below, because `empty.dom.test.tsx` reads the routes an empty state
@@ -824,8 +827,8 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
       disabled={savingPlan || planText === baseText}
       title={
         planText === baseText
-          ? "Nothing has been changed yet"
-          : `Write this back to ${proposed.path}, replacing what the agent wrote`
+          ? t("plan.save.unchanged")
+          : t("plan.save.why", { path: proposed.path })
       }
       onClick={() => {
         setSavingPlan(true);
@@ -838,13 +841,13 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
             // file that already matches.
             setFileText(planText);
             setDraft(null);
-            s.pushNotice(`Plan saved to ${written}.`);
+            s.pushNotice(t("plan.save.done", { path: written }));
           })
           .catch((e) => s.pushNotice(describeError(e)))
           .finally(() => setSavingPlan(false));
       }}
     >
-      {savingPlan ? "Saving…" : "Save to the file"}
+      {savingPlan ? t("plan.save.busy") : t("plan.save")}
     </button>
   ) : null;
 
@@ -859,9 +862,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
    */
   const saveState = proposed?.path ? (
     <span className="meta truncate">
-      {planText === baseText
-        ? "The file matches this plan."
-        : "This plan is not in the file yet."}
+      {planText === baseText ? t("plan.save.matches") : t("plan.save.notYet")}
     </span>
   ) : null;
 
@@ -996,16 +997,16 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
     ? // Not "kept as a record", which was read as "and that is all you can do with it".
       // The Thread is gone and the plan is not: it is a document, and a new Thread can be
       // given it. Reported as "I still want to go back to a plan and execute it later".
-      "This Thread has ended, so nothing can be sent back to it. The plan can still be run — edit it here and start a new Thread with it."
+      t("plan.guidance.ended")
     : awaitingDecision
       ? documentPlan
-        ? "The agent is waiting. Approve it, or edit the plan above and send the revision back."
-        : "The agent is waiting. Approve, revise the steps, or hand off from the Thread header."
+        ? t("plan.guidance.waiting.document")
+        : t("plan.guidance.waiting.steps")
       : working
-        ? "The agent has moved on from this plan and is working. Nothing to approve."
+        ? t("plan.guidance.working")
         : documentPlan
-          ? "The agent has stopped and nothing here is gated. Edit the plan above and send the revision back as a prompt."
-          : "The agent has stopped and nothing here is gated. Revising the steps sends them back as a prompt.";
+          ? t("plan.guidance.idle.document")
+          : t("plan.guidance.idle.steps");
 
   // The same value the Deck row, the Thread header and the status rail draw. A plan
   // is read while a decision is pending, so a stale chip here would be a stale answer
@@ -1059,9 +1060,9 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
           className="btn btn-xs"
           data-testid="plan-open-rendered"
           onClick={() => s.setMarkdownFile(proposed.path!)}
-          title="Read it laid out, in Tervin's markdown view"
+          title={t("plan.rendered.why")}
         >
-          Read it rendered
+          {t("plan.rendered")}
         </button>
       )}
       {/* Taking the steps out, offered only where the plan numbered its work. This is the
@@ -1073,9 +1074,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
         <button
           className="btn btn-xs"
           data-testid="plan-take-steps"
-          title={`Turn the ${availableSteps.length} numbered item${
-            availableSteps.length === 1 ? "" : "s"
-          } into steps you can reorder and skip. They become your revision, not the agent's plan.`}
+          title={t("plan.takeSteps.why", { n: availableSteps.length })}
           onClick={() => {
             setSteps(
               availableSteps.map((description, index) => ({
@@ -1088,8 +1087,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
             setTookSteps(true);
           }}
         >
-          Take out its {availableSteps.length} step
-          {availableSteps.length === 1 ? "" : "s"}
+          {t("plan.takeSteps", { n: availableSteps.length })}
         </button>
       )}
       {/* Writing the revision back to the agent's own file.
@@ -1111,13 +1109,13 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
         <button
           className="btn btn-xs"
           data-testid="plan-back-to-document"
-          title="Go back to the plan as a document, with every reorder already in it"
+          title={t("plan.backToDocument.why")}
           onClick={() => {
             setSteps([]);
             setTookSteps(false);
           }}
         >
-          Edit the document
+          {t("plan.backToDocument")}
         </button>
       )}
       {saveState}
@@ -1130,7 +1128,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
           only copy — *Save to the file*'s own title names the path it will write. */}
       {!narrow && proposed.path && (
         <span className="meta truncate selectable" title={proposed.path}>
-          On disk at <span className="mono">{proposed.path}</span>
+          {t("plan.onDisk")} <span className="mono">{proposed.path}</span>
         </span>
       )}
     </div>
@@ -1164,7 +1162,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
           title={status.note ?? undefined}
         >
           {status.label}
-          {!status.enforceable && " · observed"}
+          {!status.enforceable && t("plan.state.observedSuffix")}
         </span>
         <span className="meta tabular">{revision}</span>
         {planControls}
@@ -1210,8 +1208,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                 the source is what was written — is the argument behind *Read it rendered*
                 one row up rather than a second sentence here. */}
             <span className="meta" style={{ flex: "none" }}>
-              A document rather than a list of steps: nothing here to reorder or skip, and
-              the markdown below is as the agent wrote it.
+              {t("plan.document.note")}
             </span>
             {/* The document, editable. It was a `<pre>`, which is the right shape for
                 something you may only read and the wrong one for a plan you are about to
@@ -1245,7 +1242,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
             options are never selected announces a control that answers nothing. The label
             is the one `TwoColumn` used to supply. */}
         {steps.length > 0 && (
-          <div role="list" aria-label="Steps" style={{ flex: "none", minWidth: 0 }}>
+          <div role="list" aria-label={t("plan.steps.label")} style={{ flex: "none", minWidth: 0 }}>
             {steps.map((step, i) => (
               <div
                 key={`${step.index}-${i}`}
@@ -1354,7 +1351,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                       <span
                         className={step.skipped ? "run-word tone-ink2" : "run-word tone-muted"}
                       >
-                        {step.skipped ? "skipped" : "included"}
+                        {step.skipped ? t("plan.step.skipped") : t("plan.step.included")}
                       </span>
                       <button
                         className="btn btn-xs btn-ghost"
@@ -1367,7 +1364,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                           );
                         }}
                       >
-                        {step.skipped ? "Include" : "Skip"}
+                        {step.skipped ? t("plan.step.include") : t("plan.step.skip")}
                       </button>
                     </span>
                   </div>
@@ -1431,7 +1428,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
             has no steps at all, and one step cannot be reordered against nothing. */}
         {steps.length > 1 && (
           <div className="meta" style={{ flex: "none", padding: `0 ${ROW_TEXT_INSET}` }}>
-            Drag a step to reorder.
+            {t("plan.dragHint")}
           </div>
         )}
 
@@ -1457,7 +1454,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
         {tookSteps && planText && (
           <div className="col" style={{ flex: "none", gap: "var(--sp-2)", minWidth: 0 }}>
             <div className="label">
-              {planText === baseText ? "As the agent wrote it" : "The plan as it stands"}
+              {planText === baseText ? t("plan.document.asWritten") : t("plan.document.asStands")}
             </div>
             <textarea
               className="mono selectable"
@@ -1511,7 +1508,7 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
                   the block is already marked by being the last thing on the surface,
                   under its own rule, with the state word on every row inside it. */}
               <span className="label">refused</span>
-              <span className="meta dim">and it stays on the record</span>
+              <span className="meta dim">{t("plan.refused.staysOnRecord")}</span>
             </div>
             {/* What follows from a refusal, said once for the group rather than once per
                 row: it is the same two facts about every one of them, and repeated under
@@ -1601,11 +1598,11 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
               onClick={() => void approve()}
               title={
                 awaitingDecision
-                  ? "Tell the agent to go ahead with this plan"
-                  : "The agent is not waiting on a decision right now"
+                  ? t("plan.approve.why")
+                  : t("plan.approve.notWaiting")
               }
             >
-              {busy ? "Sending…" : "Approve and continue"}
+              {busy ? t("plan.sending") : t("plan.approve")}
             </button>
             <button
               className="btn"
@@ -1613,11 +1610,11 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
               onClick={() => void sendRevision()}
               title={
                 edited
-                  ? "Send the reordered plan back to the agent"
-                  : "Reorder, edit or skip a step first"
+                  ? t("plan.sendRevision.why")
+                  : t("plan.sendRevision.nothingEdited")
               }
             >
-              {busy ? "Sending…" : "Send revised plan"}
+              {busy ? t("plan.sending") : t("plan.sendRevision")}
             </button>
           </>
         )}
@@ -1635,20 +1632,17 @@ export function PlanSurface({ narrow }: { narrow: boolean }) {
           className="btn"
           data-testid="plan-to-new-thread"
           disabled={busy || !planForNewThread.trim()}
-          title="Put this plan in the composer as a new Thread's prompt. Nothing is sent until you press Send."
+          title={t("plan.newThread.why")}
           onClick={() => {
             s.prepareHandoff(planForNewThread);
             s.setSurface("agents");
             // The safety property and where the text went. The three steps it used to
             // walk through — read it, pick an agent, then send — are the composer the
             // reader is now looking at.
-            s.pushNotice(
-              "The plan is in the composer, which now starts a new Thread. Nothing has " +
-                "been sent yet.",
-            );
+            s.pushNotice(t("plan.newThread.done"));
           }}
         >
-          Run it in a new Thread
+          {t("plan.newThread")}
         </button>
         {/* The reason the two controls above can or cannot act, and it has to be readable
             without a hover.

@@ -46,6 +46,7 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { STRINGS } from "../lib/strings";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -55,6 +56,44 @@ function source(name: string): string {
 }
 
 const BASE_CSS = source("design/base.css");
+
+/**
+ * A string a call site holds, or the sentence the catalogue holds under it.
+ *
+ * The settings surfaces write their clauses as `hint={t("settings.clipboard.hint")}`, so
+ * what a scan of the source finds at the prop is a key of about twenty characters. Every
+ * budget in this file would pass on every row, for ever, and the panel would be reported
+ * as clean while carrying whatever the catalogue said — the exact failure the scanner at
+ * the top of this file throws rather than skips for. So a key is resolved to its sentence
+ * before anything is counted, and `a_key_at_a_call_site_is_measured_as_its_sentence`
+ * below asserts the resolution actually happens rather than quietly matching nothing.
+ *
+ * Anything that is not a key is itself: a literal at the call site, a `…` standing in for
+ * an interpolation, and the discriminant words `spoken` returns out of a ternary all go
+ * through unchanged.
+ */
+function resolved(text: string): string {
+  return text in STRINGS ? STRINGS[text as keyof typeof STRINGS] : text;
+}
+
+/**
+ * A file's text with every catalogue sentence it names appended.
+ *
+ * `NOT_TO_BE_TRIMMED` finds its passages by searching the file that draws them, which is
+ * right — a passage moved to another surface is a passage that has to be argued about
+ * again. A passage moved into the *catalogue* has not moved surface, so the search runs
+ * over the file plus the sentences behind the keys that file uses. A pattern that matched
+ * a line-wrapped literal still matches: the catalogue's value is one line, and `\s+` in
+ * those patterns matches a single space.
+ */
+function spokenSource(name: string): string {
+  const text = source(name);
+  const said = [...text.matchAll(/\bt\("([^"]+)"/g)]
+    .map((m) => m[1]!)
+    .filter((key): key is keyof typeof STRINGS => key in STRINGS)
+    .map((key) => STRINGS[key]);
+  return said.length === 0 ? text : `${text}\n${said.join("\n")}`;
+}
 
 /** `file:line` for an index, so a failure names where to look. */
 function at(name: string, text: string, index: number): string {
@@ -310,7 +349,7 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
       if (!equals) throw new Error(`${file} draws a SurfaceHeader with no line`);
       const start = opening.index + equals.index + equals[0].length;
       const { expr } = attributeValue(text, start);
-      const said = spoken(expr);
+      const said = spoken(expr).map(resolved);
       if (said.length > 0) {
         for (const line of said) out.push({ file, at: at(file, text, start), line });
         continue;
@@ -340,7 +379,7 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
       // and it can hide nothing, because a single word is inside both budgets by
       // definition. Tightening the pattern instead would mean a regex per call site that
       // has to be re-derived every time the expression is reformatted.
-      const found = spoken(block[0]).filter((line) => line.includes(" "));
+      const found = spoken(block[0]).map(resolved).filter((line) => line.includes(" "));
       expect(found.length, `${file}: COMPUTED found a block with no lines in it`).toBeGreaterThan(0);
       for (const line of found) {
         out.push({ file, at: at(file, text, block.index), line });
@@ -486,7 +525,7 @@ function clauses(): { file: string; at: string; label: string; prop: string; tex
       // precedes the clause, so the nearest one behind is the row's.
       const before = [...text.slice(0, found.index).matchAll(/\b(?:label|title)="((?:[^"\\]|\\.)*)"/g)].pop();
       const label = before ? before[1]! : "(unlabelled)";
-      for (const clause of spoken(expr)) {
+      for (const clause of spoken(expr).map(resolved)) {
         out.push({ file, at: at(file, text, start), label, prop: found[1]!, text: clause });
       }
     }
@@ -582,6 +621,38 @@ describe("what a settings row may say beside its control", () => {
         "than that the panel lost its explanations.",
     ).toBeGreaterThan(40);
     expect([...new Set(found.map((c) => c.file))].sort()).toEqual([...ROW_FILES].sort());
+  });
+
+  it("a_key_at_a_call_site_is_measured_as_its_sentence", () => {
+    // The half of the resolution that cannot be left to the budgets. Every clause in
+    // these four files is `hint={t("…")}` now, and a `resolved` that stopped resolving —
+    // a renamed catalogue, a changed import, a key spelled two ways — would hand the
+    // budget a twenty-character key for every row and pass, silently, for ever. So the
+    // count of clauses that came back longer than what the scan found at the prop is
+    // asserted directly: it is 61 on the tree this was written against, and a floor well
+    // under that catches a resolver that collapsed without freezing the panel's shape.
+    //
+    // Asserted against `STRINGS` by lookup rather than by a count of `t(` in the source,
+    // because those are two different failures: a key at a call site that is not in the
+    // catalogue is a `t()` that would throw at runtime, and TypeScript already refuses
+    // it. What is checked here is that this file is reading the same catalogue.
+    const keys = ROW_FILES.flatMap((file) =>
+      [...source(file).matchAll(/\b(?:hint|why|refused)=\{t\("([^"]+)"\)\}/g)].map((m) => m[1]!),
+    );
+    const missing = keys.filter((key) => !(key in STRINGS));
+
+    expect(
+      missing,
+      "A settings row names a catalogue key that is not in STRINGS. The budget below " +
+        "would measure the key rather than the sentence and report the row as clean.",
+    ).toEqual([]);
+    expect(
+      keys.length,
+      "Almost no settings clause resolves through the catalogue any more. Either the " +
+        "clauses went back to literals — which is a decision, not a slip, and this " +
+        "assertion is where it gets argued — or `resolved` has stopped finding them and " +
+        "every budget in this file is passing on a twenty-character key.",
+    ).toBeGreaterThan(40);
   });
 
   it("keeps every clause inside three lines of the measure the row sets", () => {
@@ -720,7 +791,9 @@ describe("the passages a budget may not reach", () => {
         missing.push(`${entry.file} — an entry with no reason beside it`);
         continue;
       }
-      if (!entry.find.test(source(entry.file))) missing.push(`${entry.file} — ${entry.why}`);
+      if (!entry.find.test(spokenSource(entry.file))) {
+        missing.push(`${entry.file} — ${entry.why}`);
+      }
     }
 
     expect(

@@ -42,6 +42,7 @@ import * as api from "../lib/api";
 import { fromWorkspace, unavailableProfiles, type LaunchConfiguration } from "../lib/layouts";
 import type { SavedPane } from "../lib/session";
 import { describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { paneGrid } from "./TerminalPane";
 import { Shortcut } from "./Shortcut";
 
@@ -374,7 +375,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
       {arrangements}
       <Group
         label="Saved connections"
-        hint="Your own names for the connections you use. The name is Tervin's — naming a host here does not change ~/.ssh/config, and nothing secret is stored."
+        hint={t("connections.saved.hint")}
       >
         {savedError && (
           <div className="meta tone-amber" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
@@ -449,7 +450,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
 
       <Group
         label="Shells"
-        hint="Your installed shells. Tervin runs them as login shells, so your prompt, aliases and plugins are untouched."
+        hint={t("connections.shells.hint")}
       >
         {c.shells.map((shell) => (
           <Row
@@ -589,7 +590,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         c.zellij?.level === "unsupported") && (
         <Group
           label="tmux and zellij"
-          hint="Existing sessions. Attaching reuses the session rather than starting a new one."
+          hint={t("connections.multiplexers.hint")}
         >
           {/* The scope of "Attach as tabs", in the backend's own words and shown in
               full: the note is what the tests exercised, and summarising it into a
@@ -701,7 +702,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
       )}
 
       {c.wsl.length > 0 && (
-        <Group label="WSL" hint="Windows Subsystem for Linux distributions.">
+        <Group label="WSL" hint={t("connections.wsl.hint")}>
           {c.wsl.map((distro) => (
             <Row
               key={distro.name}
@@ -843,7 +844,7 @@ function LaunchConfigurations({
   return (
     <Group
       label="Launch configurations"
-      hint="Named pane arrangements you can open again. A command saved with a pane is typed at that pane's prompt when it opens — pressing Return is yours."
+      hint={t("connections.layouts.hint")}
     >
       {layouts?.unreadable.map((problem) => (
         <div key={problem} className="meta tone-amber" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
@@ -1100,7 +1101,7 @@ function SerialGroup({
   const [baud, setBaud] = useState(115200);
 
   return (
-    <Group label="Serial" hint="Devices for embedded work.">
+    <Group label="Serial" hint={t("connections.serial.hint")}>
       <div className="row" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
         <span className="meta">Baud</span>
         <select value={baud} onChange={(e) => setBaud(Number(e.target.value))} aria-label="Baud rate">

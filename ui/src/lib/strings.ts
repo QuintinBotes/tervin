@@ -61,6 +61,13 @@
  * **Anything a runtime supplies.** An agent's name for itself, a refusal's `reason` off
  * the wire, a parser's message with its line and column: those are data, and a catalogue
  * entry standing in for one would be this repository writing words it did not observe.
+ *
+ * **Text sent to an agent.** `PlanSurface` puts "Approved. Go ahead with this plan." on
+ * the wire as a turn, and "Revised plan. Please follow this order:" in front of a list.
+ * Those are read by a runtime rather than by the person at the keyboard, and the
+ * runtime's language is not the reader's — so translating one would change what an agent
+ * was told, which is a decision about the product and not about its copy. They stay at
+ * their call sites, where the code around them says what they are.
  */
 
 /**
@@ -638,6 +645,9 @@ export const STRINGS = {
   "thread.profile.shadowedTag": " — a second profile under this id",
   "thread.profile.sensitive": "This profile uses a work or shared account",
   "thread.profile.badge": "{badge} account",
+  // The word a profile wears when it declares itself sensitive and names no badge of
+  // its own. A default rather than a label: what usually stands here is the config's.
+  "thread.profile.badge.shared": "shared",
   "thread.profile.none": "No agent profile configured",
 
   "thread.share": "Share the project directory",
@@ -1032,6 +1042,19 @@ export const STRINGS = {
   "search.filter.within.hint":
     "How far back to look. Blocks and prompts are filtered by when they were recorded; a commit by when it was made.",
 
+  "search.row.search": "Search",
+  "search.row.narrow": "Narrow",
+  "search.kind.suffix": "{hint}. With nothing chosen, every kind is searched.",
+  // The hand-rolled plural this catalogue exists for, in its original form:
+  // `${panes} pane${panes === 1 ? "" : "s"} searched`. Three bounds and no reasoning
+  // between them — the argument for the per-pane cap is at the constant that sets it.
+  "search.scrollback.bound":
+    "{panes, plural, one {# pane searched} other {# panes searched}}: the most recent {lines} lines of each, and at most {rows} matching lines per pane. A tab you have not opened has no terminal to search. {find}",
+  // The second hand-rolled plural: `set.length > 0 ? "are" : "is"`, counted off the
+  // number of filters named in `{named}` rather than off a separate flag.
+  "search.scrollback.filtered":
+    "Not searched, because a pane holds text and nothing about where it came from — no branch, no machine, no exit status, no agent. {named} {n, plural, one {is} other {are}} set. Clear it to search the open panes again.",
+
   "search.scrollback.heading": "Scrollback across panes",
   "search.scrollback.none":
     "No pane has a terminal yet, so there is no scrollback to search. A tab that has never been on screen has not started a shell.",
@@ -1209,6 +1232,224 @@ export const STRINGS = {
     "Attribution is file-level: the events name the file that changed, not the lines.",
   "review.attribution.fileLevel.overlap":
     "Attribution is file-level: the events name the file that changed, not the lines, so this is the same file and not necessarily the same region.",
+
+  /* ------------------------------------------------------------------ settings
+   *
+   * The eleven section lines, and the one clause every settings row carries beside its
+   * control. These are the strings `design/prose.test.ts` budgets — a surface line at
+   * 152 characters, a row's clause at 204 — so they arrive here with that check taught
+   * to resolve a key back to its sentence before it measures. A catalogue that made the
+   * budget measure `settings.clipboard.hint` instead of the four sentences behind it
+   * would be the "check of nothing" this file's header warns about, one prop over.
+   *
+   * `settings.*` covers the panel, `triggers.*` the trigger editor inside it,
+   * `connections.*` the Hosts tab, and `palette.*` the theme editor Appearance opens in
+   * place of itself. Four files, one area each, because that is how a reader names them.
+   */
+
+  "settings.section.appearance":
+    "How much Tervin explains itself, and what it looks like doing it.",
+  "settings.section.keys":
+    "The chord in force for every action, and the ones the terminal keeps for itself.",
+  "settings.section.shell":
+    "The hook that turns what you type into Blocks, and which shells here carry it.",
+  "settings.section.terminals":
+    "A saved way to open a terminal: a shell, an SSH host, tmux, zellij, a serial port.",
+  "settings.section.agents":
+    "Found on this machine at launch rather than configured by hand, and anything speaking ACP can be added without a release.",
+  "settings.section.bridge":
+    "What crosses between Tervin and a runtime, and what each adapter says it cannot carry.",
+  "settings.section.hosts":
+    "The SSH connections Tervin has been told about, edited here and switched from ⌘K.",
+  "settings.section.triggers":
+    "What starts without being typed — and every one of them still goes through Tervin Rules.",
+  "settings.section.rules":
+    "How risk is classified, what the policy answers, and the append-only record of both.",
+  "settings.section.macos": "What Tervin does natively on this machine, and what it does not.",
+  "settings.section.about":
+    "What this build is, where it keeps your data, and the four places it reaches the network.",
+  "settings.updateConsent.hint":
+    "Off, nothing is sent; on, pressing Check now sends one request naming only Tervin and its version.",
+  "settings.updates.hint":
+    "A check asks GitHub's releases API for the latest version and compares it against this build. Nothing is ever downloaded for you — the answer is a sentence and the command to run.",
+  "settings.aboutKeyboard.hint":
+    "The chords in force; the Keyboard section has every action and is where they are changed.",
+  "settings.signature.refused":
+    "Unsigned by decision. The checksum is doing the job a signature would.",
+  "settings.signature.why":
+    "A Developer ID costs $99 a year, so every release publishes a checksum and the install routes refuse a download that does not match. SECURITY.md says what that defends and what it does not.",
+  "settings.localFirst.hint":
+    "Tervin sends nothing you did not attach: a turn carries the prompt you typed and what you chose to put with it.",
+  "settings.auditLog.hint":
+    "Append-only. Records what was requested, what was decided, by whom, and what ran.",
+  "settings.policyRules.hint":
+    "Tervin owns approvals, whichever agent is acting. An approval is keyed to the exact action: approving `rm -rf build` never approves `rm -rf /`.",
+  "settings.clipboard.hint":
+    "A program in a pane can ask for the system clipboard with OSC 52, and over SSH that program is on another machine. Ask names the host and the first line in the notice rail. There is deliberately no Allow here — a blanket answer would cover every pane and every host at once; an always-allow is answered about one named machine, below. The host is whatever the shell reported through OSC 7, so an ssh session with no shell integration on the far side is remembered as this machine rather than as itself.",
+  "settings.acpAgent.hint":
+    "Any agent speaking the Agent Client Protocol gets a real permission gate here, because it asks Tervin before it acts. Give the command that starts it in ACP mode.",
+  "settings.modelEndpoint.hint":
+    "Anything speaking the OpenAI dialect, at an address Tervin does not already probe. A model answers questions and carries context between agents — it cannot run commands or edit files.",
+  "settings.unclassified.hint":
+    "Anything a runtime sent that no adapter could model is kept rather than dropped and counted here — the stored message is what Tervin saw, not what it made of it.",
+  "settings.externalControl.hint":
+    "Off by default. On, Tervin serves a local socket for the tervin ctl command — list panes, read a Block, put text at a prompt, ask for a tab — and answers the two AppleScript verbs the built app declares, new tab and run workflow; off, there is no socket and both verbs refuse in words naming this switch. Text put at a prompt does not run. A command sent with --submit passes Tervin Rules as its own external actor, is refused rather than left waiting if it would need an approval, and lands in the audit log either way. The dictionary's three read-only properties — pane count, project root, version — answer either way and cannot act. Anything running as your user can reach the socket while it is on.",
+  "settings.mcpServer.hint":
+    "Off by default. On, an agent running `tervin mcp` can read what has run on this machine and check that the ledger's seals still agree. It is read-only: no tool here does anything, so there is nothing to approve and no route from a client to a shell. It sends no command output, no file contents and no environment, and every answer is recorded in the Ledger as an external tool, never as you.",
+  "settings.completion.hint": "What Tervin could not ask your shell for.",
+  "settings.mcpSessions.hint":
+    "Servers a session reported while it was running, with the status it reported. Not read from mcp.json: a server configured and never started is not on the bridge.",
+  "settings.adapters.hint":
+    "One row per runtime, and the MCP support its adapter declares — a claim by the adapter rather than an observation.",
+  "settings.bypass.refused":
+    "Deliberately absent. A one-click way to disable every check cannot be reconciled with telling you your actions are reviewable.",
+  "settings.bypass.why":
+    "Tervin removes it from any agent's mode list, says so in that session, and refuses it by name under every spelling — bypass-permissions and bypass_all alike.",
+  "settings.discoveredRuntimes.hint":
+    "Every agent Tervin recognises, whether or not it has a deep adapter.",
+  "settings.foundAgents.hint":
+    "Read from your shell aliases and config directories, and nothing is adopted automatically.",
+  "settings.agentProfiles.hint":
+    "One profile per install or account, and it fully determines which account runs: shell aliases do not apply, and an ambient CLAUDE_CONFIG_DIR is cleared, never inherited.",
+  "settings.projectInstructions.hint":
+    "Instruction files this repository already carries, with whether the runtime you pick will obey each one.",
+  "settings.terminalProfileForm.hint":
+    "Leave the program empty to use your login shell; arguments need a program to pass them to.",
+  "settings.terminalProfiles.hint":
+    "One profile per named terminal — program, arguments, directory, environment and appearance; a theme set here paints that pane only and leaves the window chrome alone.",
+  "settings.remoteHosts.hint":
+    "Where Tervin's hook does not reach, the pane offers to install it and shows the exact text first. Nothing here was contacted to build this list: it is what you answered, not what those machines report.",
+  "settings.helpCompletion.hint":
+    "Parse --help for commands your shell has no completions for. Off by default, because it runs the program to read its flags.",
+  "settings.aliases.hint":
+    "Read from your shell so an alias is expanded before its risk is classified, and you see what will actually run.",
+  "settings.supervisor.hint":
+    "Which process owns the pseudo-terminals behind your panes: this window, unless a daemon is already listening when Tervin starts — Tervin never starts one itself. A daemon keeps panes running past a window that crashes, each pane says on its own evidence whether its session came back, and a pane whose daemon went is never reported as exited, because nothing observed it exit.",
+  "settings.shellIntegration.hint":
+    "Optional: with it, every command becomes a Block carrying its exact text, exit status, duration and working directory. Tervin appends one fenced line and backs the file up first.",
+  "settings.orphanBindings.hint":
+    "Actions this version of Tervin does not have: none of them binds anything now, and removing one changes only what is stored.",
+  "settings.customBindings.hint":
+    "An action on a chord or a two-chord sequence; fall-through is offered only for actions that can answer whether anything happened.",
+  "settings.hotkey.hint":
+    "One chord, held by the operating system, that brings Tervin forward and puts it away again.",
+  "settings.renderer.hint":
+    "WebGL is what holds a streaming build log at frame rate; canvas and DOM are slower and equally correct.",
+  "settings.promptEditing.hint":
+    "The composer only; a terminal pane always gets every keystroke untouched. ⌘⏎ sends in every mode, plain ⏎ is a newline.",
+  "settings.layout.hint": "Where the tab strip and the file explorer live.",
+  "settings.screenReader.hint":
+    "The lines the terminal draws are mirrored into a live region a screen reader can read; it covers the grid only.",
+  "settings.accessibility.hint":
+    "The workspace chrome carries roles and names, and the waiting count is a live region; the terminal grid is read a different way, which is the switch below.",
+  "settings.ligatures.toggle": "Renders => and != as single glyphs, where the font provides them.",
+  "settings.ligatures.hint":
+    "Tervin's own monospaced text; it does not reach the terminal grid, which stays unligated whatever this says.",
+  "settings.keyHints.hint":
+    "A row above the status rail naming the bindings in force, which lists what fits and says how many it left out.",
+  "settings.audibleBell.hint": "Plays a short tone at your system output volume.",
+  "settings.visualBell.hint":
+    "Marks the pane border for a moment, and the tab when it rang in a pane you are not in.",
+  "settings.scrollOnInput.hint":
+    "A keystroke returns the viewport to the live end; output never drags the view along.",
+  "settings.translucency.refused":
+    "Refused, not missing — it needs a compile-time switch this build does not carry.",
+  "settings.translucency.why":
+    "Both need a transparent window, which on macOS is a private API Tauri compiles in build-wide behind macOSPrivateApi — and the stand-in, fading the terminal inside an opaque window, would show Tervin's own background rather than the desktop.",
+  "settings.terminalFont.hint":
+    "powerlevel10k and starship glyphs need a Nerd Font; without one, prompts show boxes.",
+  "settings.onboarding.hint":
+    "Nothing is written until you press Apply and continue, and then only what you left ticked.",
+  "settings.disclosure.hint":
+    "No level removes a safety confirmation or changes what an agent is allowed to do.",
+  "settings.chrome.hint":
+    "The same layout and type on a different token set — the well stays dark under both, so the colours a program prints do not move.",
+  "triggers.project.hint":
+    "Committed to the repository in .tervin/triggers.toml and read from it. Tervin does not write .tervin/, so they are listed here and changed there. They match this project's output already, because matching runs nothing; what waits for the answer about that directory is the command a trigger runs and the Thread it starts.",
+  "triggers.editing.hint": "Nothing here is in force until the set is saved.",
+  "triggers.own.hint":
+    "A regular expression over the output of every open pane, matched one line at a time. Matching itself runs nothing and sends nothing: what a match does is chosen per trigger below.",
+  "connections.serial.hint": "Devices for embedded work.",
+  "connections.layouts.hint":
+    "Named pane arrangements you can open again. A command saved with a pane is typed at that pane's prompt when it opens — pressing Return is yours.",
+  "connections.wsl.hint": "Windows Subsystem for Linux distributions.",
+  "connections.multiplexers.hint":
+    "Existing sessions. Attaching reuses the session rather than starting a new one.",
+  "connections.shells.hint":
+    "Your installed shells. Tervin runs them as login shells, so your prompt, aliases and plugins are untouched.",
+  "connections.saved.hint":
+    "Your own names for the connections you use. The name is Tervin's — naming a host here does not change ~/.ssh/config, and nothing secret is stored.",
+  "palette.text.hint": "What the well is read through when a program names no colour at all.",
+  "palette.ansi.hint":
+    "Programs pick a slot, not a colour, so these sixteen decide what ls, git and a prompt framework look like.",
+
+  /* ------------------------------------------------------------------ the Plan surface */
+
+  "plan.revision": "proposed {at}",
+  // The last resort in a provenance line, reached by a Thread read back from disk into a
+  // workspace whose agent list has not loaded. An empty name there is worse than a dull one.
+  "plan.proposedBy.fallback": "The agent",
+
+  "plan.save": "Save to the file",
+  "plan.save.busy": "Saving…",
+  "plan.save.why": "Write this back to {path}, replacing what the agent wrote",
+  "plan.save.unchanged": "Nothing has been changed yet",
+  "plan.save.done": "Plan saved to {path}.",
+  "plan.save.matches": "The file matches this plan.",
+  "plan.save.notYet": "This plan is not in the file yet.",
+
+  "plan.rendered": "Read it rendered",
+  "plan.rendered.why": "Read it laid out, in Tervin's markdown view",
+  "plan.takeSteps": "{n, plural, one {Take out its # step} other {Take out its # steps}}",
+  "plan.takeSteps.why":
+    "{n, plural, one {Turn the # numbered item into a step} other {Turn the # numbered items into steps}} you can reorder and skip. They become your revision, not the agent's plan.",
+  "plan.backToDocument": "Edit the document",
+  "plan.backToDocument.why": "Go back to the plan as a document, with every reorder already in it",
+  "plan.onDisk": "On disk at",
+
+  "plan.document.note":
+    "A document rather than a list of steps: nothing here to reorder or skip, and the markdown below is as the agent wrote it.",
+  "plan.document.asWritten": "As the agent wrote it",
+  "plan.document.asStands": "The plan as it stands",
+
+  "plan.steps.label": "Steps",
+  // The chip appends this to the status word beside it. A second copy of `observed`,
+  // and deliberately its own entry: the separator is part of what a translation orders,
+  // and composing one at the call site would put that decision back in TypeScript.
+  "plan.state.observedSuffix": " · observed",
+  "plan.step.skipped": "skipped",
+  "plan.step.included": "included",
+  "plan.step.skip": "Skip",
+  "plan.step.include": "Include",
+  "plan.dragHint": "Drag a step to reorder.",
+  "plan.refused.staysOnRecord": "and it stays on the record",
+
+  // Why the two controls below the plan can or cannot act. Every arm names a control on
+  // this screen rather than a round trip through the file.
+  "plan.guidance.ended":
+    "This Thread has ended, so nothing can be sent back to it. The plan can still be run — edit it here and start a new Thread with it.",
+  "plan.guidance.waiting.document":
+    "The agent is waiting. Approve it, or edit the plan above and send the revision back.",
+  "plan.guidance.waiting.steps":
+    "The agent is waiting. Approve, revise the steps, or hand off from the Thread header.",
+  "plan.guidance.working": "The agent has moved on from this plan and is working. Nothing to approve.",
+  "plan.guidance.idle.document":
+    "The agent has stopped and nothing here is gated. Edit the plan above and send the revision back as a prompt.",
+  "plan.guidance.idle.steps":
+    "The agent has stopped and nothing here is gated. Revising the steps sends them back as a prompt.",
+
+  "plan.sending": "Sending…",
+  "plan.approve": "Approve and continue",
+  "plan.approve.why": "Tell the agent to go ahead with this plan",
+  "plan.approve.notWaiting": "The agent is not waiting on a decision right now",
+  "plan.sendRevision": "Send revised plan",
+  "plan.sendRevision.why": "Send the reordered plan back to the agent",
+  "plan.sendRevision.nothingEdited": "Reorder, edit or skip a step first",
+  "plan.newThread": "Run it in a new Thread",
+  "plan.newThread.why":
+    "Put this plan in the composer as a new Thread's prompt. Nothing is sent until you press Send.",
+  "plan.newThread.done":
+    "The plan is in the composer, which now starts a new Thread. Nothing has been sent yet.",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */
@@ -1430,6 +1671,8 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "search.filter.agent.hint",
   "search.filter.host.hint",
   "search.filter.within.hint",
+  "search.scrollback.bound",
+  "search.scrollback.filtered",
   "search.scrollback.none",
   "search.scrollback.closed",
   "search.prompt.noThread",
@@ -1473,6 +1716,71 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "review.attribution.fileLevel.overlap",
   "review.changedBy.none",
   "review.notice.worktreeGone",
+  // Settings' three refusals. Each is a decision written where the control would be, and
+  // the half a shorter sentence takes first is the one that separates "will not" from
+  // "cannot": the compile-time switch, the spellings the mode is refused under, and what
+  // a checksum does not defend.
+  "settings.translucency.why",
+  "settings.translucency.refused",
+  "settings.bypass.why",
+  "settings.bypass.refused",
+  "settings.signature.why",
+  "settings.signature.refused",
+  // The four consent surfaces, where every clause is a bound on what turning the switch
+  // on exposes. A translation that summarised one would be narrowing what was promised
+  // rather than tightening how it was said.
+  "settings.externalControl.hint",
+  "settings.mcpServer.hint",
+  "settings.clipboard.hint",
+  "settings.helpCompletion.hint",
+  // Caveats: an answer on screen that must not read as more than it is. A claim by an
+  // adapter rather than an observation, a list of what a session reported rather than of
+  // what is configured, what was kept rather than understood, what was answered rather
+  // than asked of a machine, and the pane that is never reported as exited.
+  "settings.adapters.hint",
+  "settings.mcpSessions.hint",
+  "settings.unclassified.hint",
+  "settings.remoteHosts.hint",
+  "settings.supervisor.hint",
+  "settings.orphanBindings.hint",
+  // Scope: where a setting stops. Each of these names a reach the row would otherwise be
+  // read as having — the terminal grid, the composer, the window chrome, a model that
+  // does not run commands.
+  "settings.ligatures.hint",
+  "settings.screenReader.hint",
+  "settings.promptEditing.hint",
+  "settings.terminalProfiles.hint",
+  "settings.modelEndpoint.hint",
+  "settings.acpAgent.hint",
+  // What a control writes, sends or keeps, and the two rows that say nothing is sent
+  // until you say so.
+  "settings.shellIntegration.hint",
+  "settings.agentProfiles.hint",
+  "settings.localFirst.hint",
+  "settings.updates.hint",
+  "settings.updateConsent.hint",
+  "settings.disclosure.hint",
+  "settings.keyHints.hint",
+  "settings.policyRules.hint",
+  "settings.auditLog.hint",
+  // Triggers: matching runs nothing and sends nothing, and what the answer about a
+  // committed directory does and does not cover.
+  "triggers.own.hint",
+  "triggers.project.hint",
+  // Connections: nothing secret is stored, a login shell is left alone, and a saved
+  // command is typed rather than run.
+  "connections.saved.hint",
+  "connections.shells.hint",
+  "connections.layouts.hint",
+  // The Plan surface: what a save overwrites, what a handoff has not yet sent, and what
+  // taking the steps out produces. Each is the clause that keeps a control from reading
+  // as more, or less, final than it is.
+  "plan.save.why",
+  "plan.takeSteps.why",
+  "plan.newThread.why",
+  "plan.newThread.done",
+  "plan.guidance.ended",
+  "plan.document.note",
 ]);
 
 /** Whether a translation of this string may be shortened. See `UNSHORTENABLE`. */
