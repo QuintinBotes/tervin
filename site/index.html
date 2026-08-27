@@ -306,9 +306,12 @@ sets no quarantine flag at all, which is why it is listed first.</p>
 </table>
 </div>
 
-<p><strong>Tervin will not be signed with an Apple Developer ID.</strong> $99 a year to
-remove a one-time dialog from the two least-recommended routes is not a good trade for an
-open-source project. The two routes that avoid the dialog entirely are the ones above.</p>
+<p><strong>Tervin is not signed with an Apple Developer ID.</strong> Every build any route
+above hands you is the unsigned one, which is why the two routes that avoid the dialog
+entirely are the ones listed first. That it never would be was the position until
+2026-08-27: Homebrew stops shipping unsigned casks on 1 September 2026, so the developer
+program is being paid for and the release workflow can sign and notarise. No certificate
+exists yet, so nothing on this page has changed except the reason.</p>
 
 <h3>Building it yourself</h3>
 <p>Rust 1.82 or newer and Node 20 or newer. <code>pnpm</code>, not <code>npm</code> — the

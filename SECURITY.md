@@ -4,13 +4,14 @@
 > has been used in anger: this threat model has been tested against the suite and against
 > nothing else. Two specifics worth stating plainly:
 >
-> - **Release builds are unsigned and unnotarised, deliberately and permanently.** A Developer
->   ID costs $99 a year and this is an open-source project. So **the checksum is the only thing
->   vouching for a binary**, which makes verifying it against `SHA256SUMS.txt` not a formality
->   but the actual security boundary. The installer script and the npm package both verify it
->   and refuse to install without it; a manual download is on you. The full reasoning, and
->   what this does *not* protect you from, is in
->   [Why unsigned](#why-unsigned-is-a-decision-not-a-gap) below.
+> - **Every release build so far is unsigned and unnotarised.** So **the checksum is the only
+>   thing vouching for a binary**, which makes verifying it against `SHA256SUMS.txt` not a
+>   formality but the actual security boundary. The installer script and the npm package both
+>   verify it and refuse to install without it; a manual download is on you. That was a
+>   decision and is no longer one: the release workflow gained a signing and notarisation path
+>   on 2026-08-27, and it stays inert until the secrets exist, which they do not yet. Nothing
+>   about a build you can download today has changed. What a signature would and would not
+>   have added is in [Why unsigned](#why-unsigned-was-a-decision-and-what-changed) below.
 > - **No third party has reviewed any of this.** The permission model is documented
 >   carefully and its limits are stated, but documented carefully is not the same as
 >   audited.
@@ -836,10 +837,21 @@ from the one actor with nobody at the keyboard. No rule Tervin ships is an `Allo
 no part of the interface writes one, so reaching this needed a rule added over IPC — it
 was a hole in the model rather than in a default install, and it is closed either way.
 
-## Why unsigned is a decision, not a gap
+## Why unsigned was a decision, and what changed
 
-Tervin will not be code-signed or notarised. This is a choice, so here is the reasoning
-rather than an apology.
+**The decision was reversed on 2026-08-27, and no artefact has moved yet.** For the whole of
+v0.1.0 through v1.0.2 this section said Tervin would never be code-signed or notarised, and
+the reasoning below is why. What changed is not the reasoning — every sentence in it still
+describes what a signature buys — but the price of the alternative: the Homebrew cask stops
+working on 1 September 2026 for want of one, and "the checksum is the boundary" only holds
+while somebody can be persuaded to check it. So the developer program is being paid for, the
+release workflow gained a signing and notarisation path that is inert without its secrets, and
+the certificate does not exist yet. **Everything you can download today is unsigned**, and
+this section is still what describes it.
+
+Read the rest as the argument that was made rather than as the state of the product. The
+paragraphs describing the checksum are current; the ones saying signing will not happen are
+the record of a decision that has been taken back.
 
 **What signing would actually buy.** `com.apple.quarantine` is set by the **downloading
 application**, not by the kernel. Verified with `xattr` on real downloads: a browser sets it,
@@ -854,7 +866,15 @@ as the worst way to install this.
 open-source project that is a recurring bill and a single point of failure, and it buys a
 polish improvement on the route nobody is asked to use.
 
-**What replaces it.** The checksum, and it is stronger than people assume. Every release
+**What tipped it.** Two things the argument above did not account for. Homebrew stops shipping
+unsigned casks on **1 September 2026**, so the route was not going to be a worse route, it was
+going to stop existing. And the second half — "verify the checksum instead" — is a boundary
+made of somebody choosing to run one more command. The people who skip it are exactly the
+people a signature protects, so a defence that only works for careful readers is not the
+defence it was being counted as.
+
+**What replaces it until a signed release exists.** The checksum, and it is stronger than
+people assume. Every release
 publishes `SHA256SUMS.txt`, the installer verifies against it and **refuses to install
 without it** rather than warning and continuing, and the checksums are produced in the same
 CI run as the artefacts, in the public log. Verify any download:
@@ -868,8 +888,9 @@ Apple has verified, and a checksum does not. If this repository or its releases 
 compromised, an attacker could publish a matching checksum, exactly as they could obtain a
 Developer ID. What the checksum does defend is the wire and the mirror: a corrupted or
 substituted download between GitHub and your disk. That is the realistic threat for a
-project this size, and it is covered. Signing would add a third-party identity check, and
-that is a real thing to be missing. It is being skipped knowingly, not overlooked.
+project this size, and it is covered. Signing adds a third-party identity check, and that is
+a real thing to be missing. It was being skipped knowingly, and it is now missing because the
+certificate has not arrived rather than because anybody chose it.
 
 **What it decides elsewhere: there is no Keychain.** Keychain item ACLs bind to the
 application's code signature. Unsigned, with an ad-hoc signature that changes on every
@@ -883,6 +904,12 @@ yourself is kept as you left it, which is an entry in [Known gaps](#known-gaps) 
 SSH passphrases stay refused for a different reason — `ssh-agent` with
 `--apple-use-keychain` already owns them natively, and a second copy would only be a
 second thing worth stealing.
+
+A Developer ID removes the objection in the first sentence of that paragraph and nothing else
+about it. A stable signature is what Keychain ACLs need, so "the item becomes unreadable after
+a rebuild" stops being the answer once a signed release ships — but no other reason to hold a
+secret has appeared, nothing has been designed, and this document will not describe a Keychain
+Tervin does not write to. The paragraph stands as written until something replaces it.
 
 **Never do this**, and nothing Tervin ships will ever tell you to:
 

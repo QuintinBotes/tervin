@@ -758,8 +758,9 @@ brew install --formula tervin
 is not offered here until it works.
 
 These open with **no Gatekeeper dialog at all**, and that is not luck. Tervin is not signed
-with an Apple Developer ID, because that costs $99 a year and this is an open-source project.
-It turns out not to matter for most routes, for a reason worth understanding:
+with an Apple Developer ID — every release so far has shipped without one, and the certificate
+that would change it does not exist yet. It turns out not to matter for most routes, for a
+reason worth understanding:
 
 macOS applies the `com.apple.quarantine` attribute in the **downloading application**, not in
 the kernel. A browser sets it. `curl` and Node do not. So the identical bytes fetched by the
@@ -837,12 +838,14 @@ approval in System Settings, Privacy & Security is now the only way through on t
 the formula and the `curl` installer avoid it entirely.
 
 > **The cask is a fallback, and it has an expiry date.** Homebrew stops shipping unsigned
-> casks on **1 September 2026**. Tervin is unsigned by decision — a Developer ID costs $99
-> a year — so after that date this route is expected to stop working, and the formula and
-> the `curl` installer are the ones that keep going: one compiles locally and the other is
-> fetched by `curl`, and neither is quarantined by anything. If you are choosing a route
-> today, choose one of those two. This paragraph is removed by whichever comes first: a
-> Developer ID, or the date passing and the route breaking as expected.
+> casks on **1 September 2026**, and Tervin is unsigned — so after that date this route is
+> expected to stop working, and the formula and the `curl` installer are the ones that keep
+> going: one compiles locally and the other is fetched by `curl`, and neither is quarantined
+> by anything. If you are choosing a route today, choose one of those two. That deadline is
+> half of what reversed the decision not to buy a Developer ID; the release workflow can sign
+> and notarise as of 2026-08-27 and has no certificate to do it with, so nothing here has
+> moved yet. This paragraph is removed by whichever comes first: a signed release, or the
+> date passing and the route breaking as expected.
 
 One repository rather than two, so the packaging is reviewed in the same pull request
 as the code it packages.
@@ -860,12 +863,19 @@ Ordered best to worst:
 | `brew install --cask tervin` | **v1.0.2** | Yes, once | No — a cask ships the `.app` and this one declares no `binary` | Homebrew quarantines cask downloads and **`--no-quarantine` is gone** — removed in Homebrew 6, `invalid option` against 6.0.20 on 2026-08-27. The dialog's highlighted button is *Move to Bin*, and on macOS 26.6.2 the plain install was watched putting the bundle in the Trash while `brew list --cask` still called it installed. Approve in System Settings, or take the formula. |
 | `.dmg` from a browser | **v1.0.2** | Yes, once | No — you drag the bundle across and nothing else happens | The worst route, and only there because people expect it. A browser sets quarantine, so macOS shows the unidentified-developer wall. Use one of the rows above instead. |
 
-**Tervin will not be signed with an Apple Developer ID.** $99 a year to remove a one-time
-dialog from the two least-recommended rows is not a good trade for an open-source project, and
-four of the six routes above have no dialog at all. That is not luck: macOS applies
+**Tervin is not signed with an Apple Developer ID, and every download above is the unsigned
+build.** Four of the six routes have no dialog at all, which is not luck: macOS applies
 `com.apple.quarantine` in the *downloading application* rather than in the kernel, so `curl`
 and Node never set it. The release tooling reports plainly that a build is unsigned rather
-than leaving you to discover it at launch.
+than leaving you to discover it at launch, and it now reports the other two answers with the
+same care — a run reads `signed` and `notarised` back off the artefact, so a release page
+cannot claim a signature the file does not carry.
+
+That the project would never buy one was the position until 2026-08-27. The cask's
+1 September 2026 deadline and the fact that "verify the checksum instead" only defends the
+people who run the extra command are what changed it. The certificate has not arrived, so this
+paragraph describes the state and not a plan: when a signed release exists, the rows above
+gain `spctl -a -vvv -t install` as the check to run and this paragraph goes.
 
 So verify what you downloaded, because that checksum is doing the job a signature would:
 
@@ -879,7 +889,8 @@ correctly on an unsigned application, and it is not something Tervin should quie
 your behalf.
 
 What a checksum does not give you that a signature would is stated plainly in
-[SECURITY.md](SECURITY.md#why-unsigned-is-a-decision-not-a-gap), rather than left implied.
+[SECURITY.md](SECURITY.md#why-unsigned-was-a-decision-and-what-changed), rather than left
+implied.
 
 **One route hands you the `tervin` command, and it is the Homebrew formula.** The
 documentation uses it bare — `tervin daemon start` above — and `brew install --formula

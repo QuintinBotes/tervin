@@ -1438,9 +1438,9 @@ realistic threat to it.
 **Tamper-evident, not signed, and the distinction is load-bearing.** An intact result means
 the file has not been edited by something that did not know how. It proves nothing against a
 determined local attacker, because that attacker can recompute the whole chain. Signing would
-need somewhere to keep a key and there is nowhere honest to put one in an application that is
-deliberately unsigned — `SECURITY.md` carries why it is unsigned. Nothing in Tervin may
-describe an export from the ledger as signed until that changes.
+need somewhere to keep a key and there is nowhere honest to put one in an application that
+ships unsigned — `SECURITY.md` carries why it does. Nothing in Tervin may describe an export
+from the ledger as signed until that changes.
 
 The gate on a command Run is read back out of the `audit` table, where the arbiter already
 wrote it, rather than kept in a second place that could disagree with the first. When no
