@@ -1923,6 +1923,37 @@ function badgeFor(
 }
 
 /**
+ * Whether the focused pane is somewhere the project's git status describes.
+ *
+ * `gitStatus` is the *project's*: `git_status` confines the directory it is asked about
+ * to the project root, which is a boundary spec 13 put there and not one to widen for a
+ * label. So the status is about a repository that is still open while the pane may have
+ * walked out of it — `cd ~`, and zone 1 went on naming a branch and a changed count over
+ * a shell in a directory git has never heard of. Saying nothing is the answer rather than
+ * asking git about the pane's own directory: Tervin would have to reach outside the
+ * project to find out, and "no branch shown" is a true statement about what the bar knows.
+ *
+ * **One derivation, because two zones now read it.** It was written inside `TopBar`, and
+ * the status rail's branch slot had no equivalent — which is how the same branch name
+ * came to be drawn in both bands at once while the rail's own comment claimed it said
+ * "what the identity does not". A second copy of this predicate in the rail would be two
+ * answers to one question in one window, which is the defect being removed rather than a
+ * way of removing it.
+ *
+ * Typed off the store rather than against a hand-written shape: `WorkspaceState` is not
+ * exported, and a structural parameter listing the four fields would be a third place
+ * that has to be told when one of them changes.
+ */
+function focusedPaneIsInProject(s: ReturnType<typeof useWorkspace.getState>): boolean {
+  const paneId = s.tabs.find((x) => x.id === s.activeTabId)?.activePaneId ?? null;
+  const paneCwd = paneId ? (s.panes[paneId]?.cwd ?? null) : null;
+  const projectRoot = s.environment?.project_root ?? null;
+  return (
+    !paneCwd || !projectRoot || paneCwd === projectRoot || paneCwd.startsWith(projectRoot + "/")
+  );
+}
+
+/**
  * Zone 1, and what the redesign took out of it.
  *
  * This bar used to hold the surface navigation, and losing it is the reason everything
@@ -1959,12 +1990,7 @@ function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount: number
   // Saying nothing is the answer rather than asking git about the pane's own directory:
   // Tervin would have to reach outside the project to find out, and "no branch shown"
   // is a true statement about what this bar knows.
-  const paneId = s.tabs.find((x) => x.id === s.activeTabId)?.activePaneId ?? null;
-  const paneCwd = paneId ? (s.panes[paneId]?.cwd ?? null) : null;
-  const projectRoot = s.environment?.project_root ?? null;
-  const paneInProject =
-    !paneCwd || !projectRoot || paneCwd === projectRoot || paneCwd.startsWith(projectRoot + "/");
-  const git = paneInProject ? s.gitStatus : null;
+  const git = focusedPaneIsInProject(s) ? s.gitStatus : null;
   const profile = s.agents?.profiles.find((p) => p.id === s.activeProfileId);
   // The adapter's own id — `claude-code`, `acp`, `codex` — and not a prettier name,
   // because there is no table of prettier names to read and inventing one here would be
@@ -3652,6 +3678,31 @@ function formatTokens(n: number): string {
  * the one word that says a rebase is half-finished. Sentences rather than the glyphs the
  * slot draws: `↑` and `↓` are a convention this tooltip is the only explanation of.
  */
+/**
+ * Whether the rail's branch slot has anything zone 1 is not already saying.
+ *
+ * Three answers, and each is a fact the identity button in zone 1 has no room for or no
+ * business drawing:
+ *
+ * - **Ahead or behind.** The identity says which branch; it never says how it stands
+ *   against its upstream.
+ * - **An operation in progress.** A half-finished rebase or merge is the one git state
+ *   worth interrupting a reader for, and it is the reason this slot's tooltip exists.
+ * - **A focused pane outside the project.** Zone 1 deliberately says nothing about a
+ *   branch it cannot honestly attach to the directory in front of you, so the rail is
+ *   the only place the project's branch is named at all — and it is still true, because
+ *   the status is about the project rather than about the pane.
+ *
+ * A separate predicate rather than a condition written into the markup, because it is
+ * the whole of the division between two zones that read one value. Written where a
+ * reader looking at either zone can find it.
+ */
+function railGitHasNews(git: api.RepoStatus, paneInProject: boolean): boolean {
+  return (
+    git.ahead > 0 || git.behind > 0 || git.operation_in_progress != null || !paneInProject
+  );
+}
+
 function gitRailTitle(git: api.RepoStatus): string {
   return [
     git.detached ? "Detached HEAD." : `On branch ${git.branch ?? "no branch"}.`,
@@ -4075,8 +4126,23 @@ export function StatusRail() {
           asks for is in the identity button in zone 1, where it has been since 11.4,
           and a second copy of it 700 pixels below would be the duplication this spec
           exists to remove. What is here is what the identity does not say: whether this
-          branch is ahead or behind, and whether a rebase or a merge is mid-flight. */}
-      {s.gitStatus && (
+          branch is ahead or behind, and whether a rebase or a merge is mid-flight.
+
+          **That was the intent and not the behaviour**, because the slot was drawn
+          whenever there was a status at all — so on the ordinary branch, clean and level
+          with its upstream, the rail spent a permanent slot on the branch name that zone 1
+          was already showing. The same name in both bands, at once, in every surface. The
+          division is kept by drawing the slot only when it has something the identity
+          cannot carry: an upstream it is not level with, an operation caught mid-flight,
+          or a focused pane that has walked out of the project, which is exactly when zone 1
+          goes quiet and this becomes the only place the branch is named.
+
+          The branch stays in the slot's own text when it is drawn, and is not reduced to a
+          bare `↑2`: `main ↑2` is one readable fact and the arrows on their own are a
+          convention with nothing beside them to attach to. Two renderings of one fact is
+          what is being removed, and this is not one — when the rail has news, saying which
+          branch the news is about is the news. */}
+      {s.gitStatus && railGitHasNews(s.gitStatus, focusedPaneIsInProject(s)) && (
         <span
           className="truncate tabular"
           data-testid="rail-git"

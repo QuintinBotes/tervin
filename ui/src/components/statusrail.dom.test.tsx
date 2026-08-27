@@ -347,6 +347,67 @@ describe("the status rail", () => {
     expect(el.textContent).not.toContain("1 changed");
   });
 
+  it("says nothing about a branch that is clean, level, and named in zone 1 already", () => {
+    // The half the division was missing. The dirty count was moved out of here and the
+    // branch *name* was not, so on the ordinary branch — level with its upstream, no
+    // rebase half-finished — the rail spent a permanent slot saying what the identity
+    // button was saying at the same moment, in every surface. The slot appears when it
+    // has something zone 1 cannot carry, and this is the case where it has nothing.
+    useWorkspace.setState({
+      environment: environment(),
+      panes: { pane_1: pane() },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+      gitStatus: {
+        root: "/Users/dev/proj",
+        branch: "main",
+        head_sha: "3f2ad19",
+        detached: false,
+        upstream: "origin/main",
+        ahead: 0,
+        behind: 0,
+        files: [],
+        dirty: false,
+        operation_in_progress: null,
+      },
+    });
+    const el = rail();
+
+    expect(slot(el, "rail-git")).toBeNull();
+    // Absent rather than emptied: a slot drawn with nothing in it is a gap in a line
+    // read left to right, and the neighbours would sit either side of it for ever.
+    expect(el.querySelector('[data-testid="rail-git"]')).toBeNull();
+    expect(el.textContent).not.toContain("main");
+  });
+
+  it("names the branch once the focused pane has walked out of the project", () => {
+    // The other arm, and the reason the slot is conditional rather than deleted. Zone 1
+    // deliberately says nothing about a branch it cannot attach to the directory in
+    // front of you — `cd ~` and the identity goes quiet — so this becomes the only place
+    // the project's branch is named, and it is still a true thing to say, because the
+    // status is about the project rather than about the pane.
+    useWorkspace.setState({
+      environment: environment(),
+      panes: { pane_1: pane({ cwd: "/Users/dev" }) },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+      gitStatus: {
+        root: "/Users/dev/proj",
+        branch: "main",
+        head_sha: "3f2ad19",
+        detached: false,
+        upstream: "origin/main",
+        ahead: 0,
+        behind: 0,
+        files: [],
+        dirty: false,
+        operation_in_progress: null,
+      },
+    });
+
+    expect(slot(rail(), "rail-git")).toBe("main");
+  });
+
   it("counts the agents running and the agents waiting, and drops the half that is zero", () => {
     useWorkspace.setState({
       threads: {
