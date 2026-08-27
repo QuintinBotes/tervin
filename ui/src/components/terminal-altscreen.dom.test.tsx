@@ -230,4 +230,35 @@ describe("a program taking the grid, and what the workspace says about it", () =
       document.querySelector('[data-testid="recording-note"]')?.getAttribute("title"),
     ).toContain("Nothing on the far side has sent a prompt mark.");
   });
+
+  it("shouts_the_two_refusals_and_says_the_resting_state_under_its_breath", async () => {
+    // The screenshot this answers had `RECORDING EVERY LINE` as the largest signal in
+    // zone 3, beside a tab name truncated to make room for it — the loudest text in the
+    // row was the state that is true essentially always. Uppercase and tracking now mark
+    // a capability being withdrawn, which is the only thing in this note worth finding.
+    const paneId = await openWorkspace();
+    const mark = () => document.querySelector<HTMLElement>('[data-testid="recording-note"]')!;
+
+    const resting = mark();
+    expect(resting.textContent).toBe("recording every line");
+    expect(resting.style.textTransform).toBe("none");
+    expect(resting.style.letterSpacing).toBe("");
+    expect(resting.style.color).toBe("var(--tervin-dim)");
+    // The words are not hedged and the state is not removed — only its weight moved.
+    expect(resting.getAttribute("data-refusing")).toBeNull();
+
+    await grid(paneId, CLAIMS_THE_GRID, true);
+
+    const refusing = mark();
+    expect(refusing.textContent).toBe("a program owns the grid — not recording");
+    expect(refusing.style.textTransform).toBe("uppercase");
+    // `0.08em`: CSSOM normalises the leading zero the source omits.
+    expect(refusing.style.letterSpacing).toBe("0.08em");
+    expect(refusing.style.color).toBe("var(--tervin-muted)");
+    expect(refusing.getAttribute("data-refusing")).toBe("true");
+
+    // And the size does not move with the state. A caption that grew when a program took
+    // the grid would shove the tab beside it every time somebody opened `less`.
+    expect(resting.style.fontSize).toBe(refusing.style.fontSize);
+  });
 });

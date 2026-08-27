@@ -3044,6 +3044,25 @@ export function TabStrip({
  *
  * Nothing at all when there is no focused pane. A note about what is being recorded, over
  * no pane, would be a claim about a shell that does not exist.
+ *
+ * ## Why the resting state is drawn quieter than the other two
+ *
+ * All three were set in uppercase mono with `.08em` of tracking, which is the loudest
+ * treatment in this row — and the state it was loudest in is the one that is true
+ * essentially always. `RECORDING EVERY LINE` was the largest signal in zone 3 and said
+ * the least: it is *nothing is wrong*, shouted, next to a tab whose name had been
+ * truncated to make room for it.
+ *
+ * So the case and the tracking are now the mark, and they mark a refusal. The two
+ * sentences that say Tervin is **not** recording keep the treatment they had, because
+ * each is a capability being withdrawn and that is the whole reason this note exists.
+ * The resting one keeps its words — the state is not removed and the claim is not
+ * hedged — and gives up the shout: lower case, no tracking, `--tervin-dim`.
+ *
+ * A weight told by case alone is a state told by styling, which `DESIGN.md` refuses
+ * everywhere it is the *only* carrier. It is not the only carrier here: all three
+ * sentences are words, and a reader who cannot tell the treatments apart reads exactly
+ * the same three claims. What the case adds is which one to look at first.
  */
 function RecordingNote() {
   const s = useWorkspace();
@@ -3053,6 +3072,11 @@ function RecordingNote() {
   const noBlocks = paneId ? (s.panes[paneId]?.noBlocksReason ?? null) : null;
 
   if (paneId === null) return null;
+
+  // A capability is being withdrawn, rather than held. The two are one boolean because
+  // they are treated as one thing everywhere below — the ink, the case and the tracking
+  // all say "read this", and the resting state says none of them.
+  const refusing = altScreen || Boolean(noBlocks);
 
   const note = altScreen
     ? running
@@ -3066,6 +3090,7 @@ function RecordingNote() {
     <span
       data-testid="recording-note"
       className="truncate"
+      data-refusing={refusing || undefined}
       // The pane's own sentence, in full, for the one state that has more to say than a
       // tab row has room for. `noBlocksReason` is written by the backend and is a
       // sentence rather than a code, so it is shown as one rather than re-worded here.
@@ -3076,17 +3101,21 @@ function RecordingNote() {
         // The strip stands its tabs on its lower edge and this is not a tab; centred, it
         // reads as a caption on the row rather than as something resting on the well.
         alignSelf: "center",
-        // Uppercase mono at the micro rung: this is a caption on the row rather than
-        // something in it, and it is the quietest text in the zone for the same reason
-        // `ZoneHint` beside it is — a tab label at the other end has to win.
+        // Mono at the micro rung in every state: this is machine vocabulary and a caption
+        // on the row rather than something in it, and a size that changed with the state
+        // would move the tab beside it every time a program took the grid.
         fontFamily: "var(--font-mono)",
         fontSize: "var(--text-chip)",
-        textTransform: "uppercase",
-        letterSpacing: ".08em",
+        // Case and tracking are the mark, and what they mark is a refusal. All three
+        // states wore this, which made the loudest text in zone 3 the one that is true
+        // essentially always — `RECORDING EVERY LINE` beside a tab name truncated to make
+        // room for it. The resting state keeps its words and gives up the shout.
+        textTransform: refusing ? "uppercase" : "none",
+        letterSpacing: refusing ? ".08em" : undefined,
         // Muted rather than dim while a refusal is up, and dim while it is not: the two
         // states that say Tervin is *not* recording are the ones worth reading, and the
         // resting one is a caption nobody needs to find.
-        color: altScreen || noBlocks ? "var(--tervin-muted)" : "var(--tervin-dim)",
+        color: refusing ? "var(--tervin-muted)" : "var(--tervin-dim)",
         whiteSpace: "nowrap",
       }}
     >
