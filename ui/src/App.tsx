@@ -1231,6 +1231,7 @@ function TabCloseDialog({ pending }: { pending: TabClose }) {
  */
 function TerminalSurface({ visible }: { visible: boolean }) {
   const s = useWorkspace();
+  const keymap = useKeymap();
   const { tabBarPosition, explorerVisible, explorerSide } = s.appearance;
   const tabsVertical = tabBarPosition === "left" || tabBarPosition === "right";
   const activeTab = s.tabs.find((t) => t.id === s.activeTabId);
@@ -1301,6 +1302,20 @@ function TerminalSurface({ visible }: { visible: boolean }) {
     </div>
   );
 
+  // The panes and the line under them, which is one subject and moves as one. Written as
+  // a stack of its own so the four tab positions below have a single thing to arrange:
+  // the hint belongs to the terminal rather than to the strip, and with the strip at the
+  // bottom it still has to sit above it and under the panes.
+  const well = (
+    <div
+      className="col grow"
+      style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}
+    >
+      {panes}
+      <FrameHint keymap={keymap} />
+    </div>
+  );
+
   // One layout for all four tab positions: the strip and the panes go in a row or a
   // column, in one order or the other. A branch per side would drift out of step.
   const withTabs = (
@@ -1311,11 +1326,11 @@ function TerminalSurface({ visible }: { visible: boolean }) {
       {tabBarPosition === "top" || tabBarPosition === "left" ? (
         <>
           <TabStrip />
-          {panes}
+          {well}
         </>
       ) : (
         <>
-          {panes}
+          {well}
           <TabStrip />
         </>
       )}
@@ -2958,10 +2973,6 @@ export function TabStrip({
 
       <div className="grow" />
 
-      {/* Text, and only in the horizontal strip: a 168px vertical strip has no room for
-          it, which is the same reason the three ghost buttons this replaced were hidden
-          there. */}
-      {!vertical && <ZoneHint keymap={keymap} />}
       {!vertical && (
         <button
           // Outlined rather than ghost, and that is a fix as much as a restyle. Nothing
@@ -3097,22 +3108,38 @@ function RecordingNote() {
 const ZONE_HINT_ACTIONS = ["pane.split.right", "inspector.toggle"];
 
 /**
- * The right-hand end of the tab row: what to press, in the zone it acts on.
+ * The line at the foot of the terminal: what to press, in the zone it acts on.
  *
  * This replaced three ghost buttons — Split right, Split down and Zoom. The row is zone
- * 3's chrome and the well below it is the subject, so a row of controls at its end
- * competes with the thing the eye is meant to land on; and a button and a hint saying
- * the same word forty pixels apart is worse than either alone. Nothing became
- * unreachable: all three keep their chords, and all three are in the command palette
- * with the chord printed beside them. What is gone is the accent the Zoom control took
- * while a pane was zoomed — a zoomed pane fills its tab and the tab still counts the
- * panes it is hiding, so the state is still legible, but it is one signal fewer and
- * saying so is cheaper than discovering it.
+ * 3's chrome and the well is the subject, so a row of controls at its end competes with
+ * the thing the eye is meant to land on; and a button and a hint saying the same word
+ * forty pixels apart is worse than either alone. Nothing became unreachable: all three
+ * keep their chords, and all three are in the command palette with the chord printed
+ * beside them. What is gone is the accent the Zoom control took while a pane was zoomed —
+ * a zoomed pane fills its tab and the tab still counts the panes it is hiding, so the
+ * state is still legible, but it is one signal fewer and saying so is cheaper than
+ * discovering it.
+ *
+ * **It was drawn inside the tab strip and that was the mistake.** The argument above is
+ * about *buttons* and it is still right; where it went wrong is that the replacement went
+ * into the same row as the tab labels, where a sentence and a name compete and the
+ * sentence wins on width. A screenshot settles it: with the explorer open the strip held
+ * `⌘B Toggle cor` beside a tab reading `quintinbot…`, which is two truncations to teach
+ * one key. At the foot of the frame the sentence has a row of its own, sits under the
+ * thing it describes rather than beside the thing it does not, and the tabs get their
+ * width back. The teaching is unchanged — chord and label, both, read from the binding in
+ * force — because a bare `⌘D` teaches nobody what ⌘D does.
  *
  * An action with no chord is dropped rather than named without one: this is a sentence
- * about which key to press, so an entry with no key is not a shorter version of it.
+ * about which key to press, so an entry with no key is not a shorter version of it. With
+ * both unbound the row does not draw, which is why it is `flex: none` in the stack rather
+ * than a reserved height — an empty bar under the terminal is a rule with nothing above
+ * it to rule off.
+ *
+ * `data-testid` is still `zone-hint`. It names which zone the hint belongs to and that
+ * has not changed; renaming it would only cost every test that reads it its history.
  */
-function ZoneHint({ keymap }: { keymap: Keymap }) {
+function FrameHint({ keymap }: { keymap: Keymap }) {
   const bindings = keymap.all();
   const hints = ZONE_HINT_ACTIONS.map((id) => {
     const keys = keymap.keysFor(id);
@@ -3123,38 +3150,13 @@ function ZoneHint({ keymap }: { keymap: Keymap }) {
   if (hints.length === 0) return null;
 
   return (
-    <div
-      className="row"
-      data-testid="zone-hint"
-      style={{
-        // The first thing in this row to give way, and the only one that may. The strip
-        // now ends with the explorer toggle and the recording note, and the note is a
-        // claim about what Tervin is doing with the pane's output — which outranks a
-        // reminder of which key splits a pane. `flex: none` here put three rigid items in
-        // a row that has to hold a tab list at 720px; `0 1 auto` with the overflow hidden
-        // lets this one shrink to nothing while the two beside it stay whole. The rule
-        // `DESIGN.md` states one zone up applies here: neither bar may wrap, and what
-        // gives way gives way by eliding.
-        flex: "0 1 auto",
-        minWidth: 0,
-        overflow: "hidden",
-        gap: "var(--sp-2)",
-        // Centred in the strip, like everything in the row that is not a tab. The tabs
-        // stand on the strip's lower edge because the well begins there.
-        alignSelf: "center",
-        // Dim, not muted: it is the least urgent text in the zone and it must not
-        // compete with a tab label at the other end of the same row.
-        color: "var(--tervin-dim)",
-        fontSize: "var(--text-meta)",
-        whiteSpace: "nowrap",
-      }}
-    >
+    <div className="frame-hint" data-testid="zone-hint">
       {hints.map((hint, i) => (
         <span key={hint.id} data-hint={hint.id}>
           {i > 0 && <span aria-hidden="true">· </span>}
           {/* `kbd` carries `--font-keycap`, which is the one stack that has ⌘ ⇧ ⌥ ⌃ in
-              the same face as the letter beside them. The strip's own `--font-mono` is
-              the user's terminal face and may have none of them. */}
+              the same face as the letter beside them. The terminal's own `--font-mono` is
+              the user's face and may have none of them. */}
           <kbd>{hint.keys}</kbd> {hint.label}
         </span>
       ))}

@@ -626,11 +626,19 @@ describe("zone 3, the terminal canvas", () => {
 
     // And everything in the row that is not a tab is centred instead, because it has no
     // join to make: a control resting on the same line reads as one more tab.
-    for (const testid of ["tabstrip-files", "zone-hint", "recording-note"]) {
+    //
+    // Two entries rather than three. The keyboard hint left this row for the foot of the
+    // terminal — a sentence beside a tab label competes with it and wins on width, which
+    // is how the strip came to read `⌘B Toggle cor` next to `quintinbot…`. It is asserted
+    // where it now lives, one describe down.
+    for (const testid of ["tabstrip-files", "recording-note"]) {
       const el = document.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
       expect(el, `${testid} is gone from the tab row`).not.toBeNull();
       expect({ testid, align: el!.style.alignSelf }).toEqual({ testid, align: "center" });
     }
+    // The hint is not in the strip at all, which is the half of the move that matters:
+    // put back, it takes the width the tab labels needed.
+    expect(strip.querySelector('[data-testid="zone-hint"]')).toBeNull();
   });
 
   it("says_on_the_tab_that_a_name_was_typed_rather_than_only_in_its_tooltip", async () => {
@@ -875,11 +883,11 @@ describe("zone 3's other column, the file explorer", () => {
   });
 });
 
-describe("the tab row's keyboard hint", () => {
+describe("the terminal's keyboard hint", () => {
   /** The hint, read as the pairs it is drawn as. */
   function hints(): { id: string; chord: string; label: string }[] {
     const row = document.querySelector('[data-testid="zone-hint"]');
-    if (!row) throw new Error("the tab row drew no keyboard hint");
+    if (!row) throw new Error("zone 3 drew no keyboard hint");
     return Array.from(row.querySelectorAll<HTMLElement>("[data-hint]")).map((entry) => ({
       id: entry.getAttribute("data-hint")!,
       chord: entry.querySelector("kbd")?.textContent ?? "",
@@ -922,5 +930,22 @@ describe("the tab row's keyboard hint", () => {
     await mountApp();
 
     expect(hints().map((hint) => hint.id)).toEqual(["inspector.toggle"]);
+  });
+
+  it("sits_under_the_panes_rather_than_in_the_row_holding_the_tab_labels", async () => {
+    await mountApp();
+
+    const hint = document.querySelector<HTMLElement>('[data-testid="zone-hint"]')!;
+    // Not in the strip, and after the panes in document order — which is what "the foot
+    // of the terminal" means in a column. The two are asserted separately because a hint
+    // that had merely left the strip could have landed above the panes, where it would
+    // push the terminal down instead of resting under it.
+    expect(hint.closest('[role="tablist"]')).toBeNull();
+    const panes = document.querySelector<HTMLElement>('[data-pane]')!;
+    expect(panes.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Drawn from the stylesheet rather than from inline styles, so the well's own
+    // material is what it is painted in — `frame-hint` in `base.css` carries the ground,
+    // the hairline and the ink, and every one of them is a `--tervin-well-*` token.
+    expect(hint.className).toBe("frame-hint");
   });
 });

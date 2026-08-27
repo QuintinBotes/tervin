@@ -3171,6 +3171,19 @@ kbd {
  * Inside the frame and below the panes, in the well's own material for the reason every
  * mark on the well is: the well does not move when the chrome does, so a chrome ink here
  * would be near-black on near-black the moment somebody switches to Paper.
+ *
+ * **What it carries is the tab row's keyboard hint, moved.** The hint was drawn inline in
+ * the strip, at the far end of a row whose other job is holding the tab labels — so
+ * `⌘D Split right · ⌘B Toggle context inspector` competed with the names of the things it
+ * was teaching about, and with the explorer open the strip truncated it to
+ * `⌘B Toggle cor`. The argument for teaching the keys there was sound and is unchanged;
+ * only the placement was wrong, and at the foot of the frame the sentence has a row of
+ * its own and nothing to fight.
+ *
+ * No `font-family` on purpose, so the row inherits the interface face. This is prose with
+ * key caps in it rather than machine text: `--font-mono` is the *terminal's* face and is
+ * overwritten from the appearance setting, and `kbd` inside carries `--font-keycap`,
+ * which is the one stack with ⌘ ⇧ ⌥ ⌃ in the same face as the letter beside them.
  */
 .frame-hint {
   display: flex;
@@ -3183,9 +3196,12 @@ kbd {
   background: var(--tervin-well);
   border-top: 1px solid var(--tervin-well-hairline);
   color: var(--tervin-well-ink-2);
-  font-family: var(--tervin-font-mono, monospace);
   font-size: var(--text-meta);
   white-space: nowrap;
+  /* One line, whatever the width, and what gives way gives way by eliding. `DESIGN.md`
+     forbids either bar wrapping: a row that grew a second line would push the terminal
+     up while somebody was reading it. */
+  overflow: hidden;
   /* Clicks belong to the terminal above it. A hint that swallowed a click at the edge
      of the well would take a selection drag away from the pane it started in. */
   pointer-events: none;
