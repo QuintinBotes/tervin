@@ -50,6 +50,14 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "macOS": {
+      "hardenedRuntime": true,
+      "dmg": {
+        "windowSize": { "width": 660, "height": 400 },
+        "appPosition": { "x": 180, "y": 170 },
+        "applicationFolderPosition": { "x": 480, "y": 170 }
+      }
+    },
     "category": "DeveloperTool",
     "shortDescription": "The agent-native terminal workspace.",
     "longDescription": "Tervin is a fast, terminal-first development workspace for shells, coding agents, Git state, diffs, tests, logs, tasks, and reviewable permissions."

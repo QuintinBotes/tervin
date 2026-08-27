@@ -28,7 +28,12 @@ jobs:
       # Tauri decides this name, so it is read rather than composed. The Homebrew cask
       # needs the exact published asset name, and an earlier version guessed it wrongly.
       dmg_name: ${{ steps.checksums.outputs.dmg_name }}
+      # Three facts, not one. A build can be signed and unseen by Apple, and a notarised
+      # bundle can sit inside a disk image that never got the ticket stapled to it — each of
+      # those is a different thing to tell somebody, so none of them is folded into another.
       signed: ${{ steps.signing.outputs.signed }}
+      notarised: ${{ steps.signing.outputs.notarised }}
+      stapled: ${{ steps.signing.outputs.stapled }}
 
     steps:
       # Every `uses:` in this file names a commit, not a tag — and this is the file where
@@ -132,7 +137,7 @@ jobs:
           fi
           echo "no WebDriver plugin in the default dependency graph"
 
-      - name: Decide whether to sign
+      - name: Decide whether to sign and notarise
         # `certcheck`, not `sign`, because the step below is `signing` and two ids that
         # differ by one letter is how the wrong one gets referenced later.
         id: certcheck
@@ -149,18 +154,150 @@ jobs:
         #
         # So the variables are exported only when there is really a certificate. With no
         # secrets, nothing is set and Tauri does not attempt to codesign at all.
+        #
+        # The notarisation half has the same trap with a sharper edge, and the pinned CLI's
+        # own strings are where that was read rather than guessed. `tauri-macos-sign` tries
+        # `APPLE_ID` + `APPLE_PASSWORD` + `APPLE_TEAM_ID` **first** and only falls through to
+        # `APPLE_API_KEY` + `APPLE_API_ISSUER` + `APPLE_API_KEY_PATH`; its error when neither
+        # set is complete reads "no APPLE_ID & APPLE_PASSWORD & APPLE_TEAM_ID or APPLE_API_KEY
+        # & APPLE_API_ISSUER & APPLE_API_KEY_PATH environment variables found". It tests for
+        # presence, not for content, so three empty strings are a complete set: an
+        # `APPLE_ID: ${{ ... }}` that resolves to "" does not fall through to the API key, it
+        # submits with an empty Apple ID and fails the build. A step's `env:` cannot omit a
+        # key, so the three the API route needs go through `$GITHUB_ENV`, which sets nothing
+        # when there is nothing to set.
+        #
+        # An App Store Connect key rather than an app-specific password, and not only because
+        # the password route needs the whole Apple ID: a key is revocable on its own, carries
+        # only the role it was issued with, and can be replaced without touching the account
+        # that owns the developer program.
         env:
-          CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
         run: |
-          if [ -n "${CERT:-}" ]; then
-            echo "signing=1" >> "$GITHUB_OUTPUT"
-            echo "A signing certificate is present; the bundle will be signed."
-          else
-            echo "signing=0" >> "$GITHUB_OUTPUT"
-            echo "No signing certificate. Building unsigned, which is the intended default:"
-            echo "  macOS applies quarantine in the downloading application, so the curl"
-            echo "  installer and npx open with no Gatekeeper dialog regardless."
+          set -euo pipefail
+
+          # Indirect expansion, so a secret's value is never re-parsed as shell, and `-n` on
+          # the value itself is the whole test: present-but-empty has to read as absent.
+          set_of() {
+            local count=0
+            for name in "$@"; do
+              local value="${!name-}"
+              [ -n "$value" ] && count=$((count + 1))
+            done
+            echo "$count"
+          }
+          absent_of() {
+            local names=""
+            for name in "$@"; do
+              local value="${!name-}"
+              [ -z "$value" ] && names="${names} ${name}"
+            done
+            echo "${names# }"
+          }
+
+          CERT_VARS="APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY"
+          KEY_VARS="APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_P8"
+
+          # Half a set is a misconfiguration and not a decision, so it stops the run rather
+          # than falling back. A mistyped secret name would otherwise produce a release that
+          # is indistinguishable from one nobody meant to sign — which is the failure this
+          # whole area exists to prevent, one level up from the artefact.
+          case "$(set_of $CERT_VARS)" in
+            3)
+              SIGNING=1
+              echo "signing=1" >> "$GITHUB_OUTPUT"
+              echo "A Developer ID certificate is present; the bundle will be signed."
+              ;;
+            0)
+              SIGNING=0
+              echo "signing=0" >> "$GITHUB_OUTPUT"
+              echo "No signing certificate. Building unsigned, which is what every release so"
+              echo "far has been:"
+              echo "  macOS applies quarantine in the downloading application, so the curl"
+              echo "  installer and npx open with no Gatekeeper dialog regardless."
+              ;;
+            *)
+              echo "::error::the Developer ID secrets are half set — missing $(absent_of $CERT_VARS). All three are needed to sign, and a partial set is not treated as a decision to ship unsigned: fix the names or remove the rest."
+              exit 1
+              ;;
+          esac
+
+          case "$(set_of $KEY_VARS)" in
+            3) NOTARISING=1 ;;
+            0) NOTARISING=0 ;;
+            *)
+              echo "::error::the App Store Connect secrets are half set — missing $(absent_of $KEY_VARS). APPLE_API_KEY is the ten-character key id, APPLE_API_ISSUER the issuer UUID, and APPLE_API_KEY_P8 the AuthKey_<id>.p8 file itself."
+              exit 1
+              ;;
+          esac
+
+          if [ "$NOTARISING" = "1" ] && [ "$SIGNING" != "1" ]; then
+            echo "::error::App Store Connect credentials are set and no Developer ID certificate is. Apple does not notarise an ad-hoc signed bundle, so this pair cannot be half-configured: add the certificate, or remove the three API key secrets."
+            exit 1
           fi
+
+          if [ "$NOTARISING" != "1" ]; then
+            echo "notarising=0" >> "$GITHUB_OUTPUT"
+            echo "No App Store Connect API key. Nothing is submitted to Apple, and nothing in"
+            echo "this run may describe the result as notarised."
+            exit 0
+          fi
+
+          # A newline in either of these would inject arbitrary variables into the file
+          # $GITHUB_ENV is parsed from. Both are short opaque identifiers, so anything
+          # unprintable in one is a paste accident rather than a value.
+          case "${APPLE_API_KEY}${APPLE_API_ISSUER}" in
+            *[![:print:]]*)
+              echo "::error::APPLE_API_KEY or APPLE_API_ISSUER contains a newline or a control character. Set each to the identifier alone."
+              exit 1
+              ;;
+          esac
+
+          # $RUNNER_TEMP, and removed by the last step of this job, which runs `if: always()`
+          # so a failed build does not leave a private key behind. `umask` before the file
+          # exists rather than `chmod` after it: it must never be readable by anything else,
+          # not even for the width of one syscall.
+          KEY_FILE="${RUNNER_TEMP}/AuthKey_${APPLE_API_KEY}.p8"
+          (umask 077; : > "$KEY_FILE")
+
+          # `gh secret set APPLE_API_KEY_P8 < AuthKey_XXXXXXXXXX.p8` stores the file as it is,
+          # and a base64 of it is what anyone who set APPLE_CERTIFICATE first will reach for.
+          # Both are accepted and told apart by the PEM armour, because guessing wrong here
+          # costs a release rather than a retry.
+          case "$APPLE_API_KEY_P8" in
+            -----BEGIN*)
+              printf '%s\n' "$APPLE_API_KEY_P8" >> "$KEY_FILE"
+              ;;
+            *)
+              if ! printf '%s' "$APPLE_API_KEY_P8" | base64 -d >> "$KEY_FILE" 2>/dev/null; then
+                echo "::error::APPLE_API_KEY_P8 begins with neither PEM armour nor valid base64, so there is nothing to decode. Set it to the AuthKey_<id>.p8 App Store Connect hands you once, or to a base64 of that file."
+                exit 1
+              fi
+              ;;
+          esac
+
+          # Read back as a key rather than checked for a shape. An unreadable .p8 otherwise
+          # surfaces as a notarisation failure much later, phrased as a problem with the
+          # submission rather than with the credential. `-noout` so nothing is printed.
+          if ! openssl pkey -in "$KEY_FILE" -noout 2>/dev/null; then
+            echo "::error::APPLE_API_KEY_P8 did not decode to a private key. Set it to the contents of the AuthKey_<id>.p8 App Store Connect hands you once, or to a base64 of that file."
+            exit 1
+          fi
+
+          {
+            echo "APPLE_API_KEY=${APPLE_API_KEY}"
+            echo "APPLE_API_ISSUER=${APPLE_API_ISSUER}"
+            echo "APPLE_API_KEY_PATH=${KEY_FILE}"
+          } >> "$GITHUB_ENV"
+          echo "notarising=1" >> "$GITHUB_OUTPUT"
+          echo "An App Store Connect key is present; the bundle will be submitted to Apple."
+          echo "The first notarisation of a new app can take hours on Apple's side; later ones"
+          echo "are usually minutes. This job inherits GitHub's six-hour ceiling either way."
 
       - name: Build (unsigned)
         if: steps.certcheck.outputs.signing != '1'
@@ -169,13 +306,20 @@ jobs:
 
       - name: Build (signed)
         if: steps.certcheck.outputs.signing == '1'
+        # `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` were here and are deliberately
+        # gone. Unset secrets resolve to "", `tauri-macos-sign` reads that trio before the
+        # API key one and tests it for presence rather than for content, so three empty
+        # strings read as a complete set of app-specific-password credentials: it would have
+        # submitted with an empty Apple ID and failed the build instead of falling through to
+        # the key. Nothing was lost by removing them — no release ever set them.
+        #
+        # The three the API key route needs are not here either. They are in the environment
+        # already, put there by the step above through `$GITHUB_ENV` and only when all three
+        # secrets really exist, for the same reason.
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: pnpm exec tauri build --target universal-apple-darwin --bundles app,dmg
 
       - name: Ad-hoc sign the bundle
@@ -222,17 +366,106 @@ jobs:
           codesign --verify --strict --verbose=2 "$APP"
           codesign -dv --verbose=2 "$APP" 2>&1 | sed -n '1,8p'
 
+      - name: Notarise and staple the disk image
+        if: steps.certcheck.outputs.notarising == '1'
+        # `tauri build` notarises and staples the **.app**, then builds the .dmg around it.
+        # It does not submit the disk image, so without this step the bundle inside carries a
+        # ticket and the thing a browser downloads does not — and Gatekeeper reads the .dmg
+        # first. `xcrun stapler validate` on the image is the check that would have caught
+        # that, and it is the check the release notes below quote.
+        #
+        # Apple's own tools rather than the bundler's, because this runs after the build:
+        # `tauri build` creates a temporary keychain for the certificate and deletes it on
+        # the way out, so there is no identity left to sign anything with here. The image
+        # does not need one — notarisation is about the signatures on the executables inside
+        # it, which are already Developer ID.
+        #
+        # Not observed end to end. No certificate exists for this project yet, so what is
+        # written here comes from the pinned CLI's own strings and from Apple's documented
+        # flags; the first real tag is what turns it into an observation.
+        run: |
+          set -euo pipefail
+          cd target/universal-apple-darwin/release/bundle/dmg
+          DMG="$(ls *.dmg | head -1)"
+          # Exported, because the `node -p` below reads it out of the environment rather than
+          # taking a path this file interpolates into its source.
+          export OUT="${RUNNER_TEMP}/notarize.json"
+
+          # 45 minutes. Apple's first review of a new app can take hours, but by the time
+          # this runs the bundle inside has already been through that during `tauri build`,
+          # and a disk image wrapping an accepted bundle is the minutes-long path. Long
+          # enough that a slow day is not a red release, short enough to fail with this
+          # message rather than by hitting GitHub's six-hour ceiling with no explanation.
+          #
+          # stdout only, so `--output-format json` stays parseable and notarytool's own
+          # progress goes to the log where it is readable.
+          set +e
+          xcrun notarytool submit "$DMG" \
+            --key "$APPLE_API_KEY_PATH" \
+            --key-id "$APPLE_API_KEY" \
+            --issuer "$APPLE_API_ISSUER" \
+            --wait --timeout 45m --output-format json > "$OUT"
+          submitted=$?
+          set -e
+          cat "$OUT" || true
+
+          if [ "$submitted" -ne 0 ]; then
+            echo "::error::xcrun notarytool submit exited ${submitted}. The credentials or the connection failed before Apple reached a verdict, so nothing about this build is notarised."
+            exit 1
+          fi
+
+          STATUS="$(node -p 'require(process.env.OUT).status ?? "unknown"')"
+          ID="$(node -p 'require(process.env.OUT).id ?? ""')"
+          if [ "$STATUS" != "Accepted" ]; then
+            # The verdict alone says nothing actionable; the log names the executable and the
+            # reason. Fetched rather than left to be looked up by hand, because the id is in
+            # this output and nowhere else.
+            if [ -n "$ID" ]; then
+              xcrun notarytool log "$ID" \
+                --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" || true
+            fi
+            echo "::error::Apple returned ${STATUS} for ${DMG}. The log above names what was rejected."
+            exit 1
+          fi
+
+          xcrun stapler staple "$DMG"
+          xcrun stapler validate "$DMG"
+
       - name: Signing status
         id: signing
+        # Every value this step writes is read back off the artefact rather than inferred
+        # from which secrets were set. That is the whole point of the step: a run that
+        # believed it had notarised something would put that in the release notes, and a page
+        # claiming a ticket that is not there is worse than one admitting there is none.
         run: |
+          set -euo pipefail
           APP="target/universal-apple-darwin/release/bundle/macos/Tervin.app"
+          DMG="$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)"
+
           if codesign -dv --verbose=2 "$APP" 2>&1 | grep -q "Authority=Developer ID"; then
             echo "signed=true" >> "$GITHUB_OUTPUT"
-            spctl -a -vvv -t install "$APP" 2>&1 || \
-              echo "::warning::signed but not notarised, so a browser download will still be warned about"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::no Developer ID, which is intended. The .app in the tarball is ad-hoc signed — enough to bind its Info.plist and give it a stable identity for TCC, and nothing at all for Gatekeeper. A browser download of the .dmg and a Homebrew cask install still hit Gatekeeper; the curl installer, npx, and the source formula do not, because macOS applies quarantine in the downloading application."
+            echo "::warning::no Developer ID. The .app in the tarball is ad-hoc signed — enough to bind its Info.plist and give it a stable identity for TCC, and nothing at all for Gatekeeper. A browser download of the .dmg and a Homebrew cask install still hit Gatekeeper; the curl installer, npx, and the source formula do not, because macOS applies quarantine in the downloading application."
+          fi
+
+          # `-t install` on an app bundle is what Apple's own notarisation guide uses, and
+          # "source=Notarized Developer ID" is Gatekeeper's answer rather than a description
+          # of one. Anything else — including a signed build Apple never saw — is not it.
+          ASSESSED="$(spctl -a -vvv -t install "$APP" 2>&1 || true)"
+          echo "$ASSESSED"
+          if grep -q "source=Notarized Developer ID" <<<"$ASSESSED"; then
+            echo "notarised=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "notarised=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          # The ticket on the disk image is a separate fact from the ticket on the bundle
+          # inside it, and a browser reads this one. Reported separately for that reason.
+          if xcrun stapler validate "$DMG" 2>&1; then
+            echo "stapled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "stapled=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Tarball for the npm and curl routes
@@ -247,25 +480,42 @@ jobs:
       - name: Checksums
         id: checksums
         run: |
+          set -euo pipefail
           V="${{ steps.version.outputs.version }}"
           cd target/universal-apple-darwin/release/bundle/dmg
-          shasum -a 256 *.dmg *.tar.gz > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
-          TARBALL="Tervin-${V}-macos-universal.tar.gz"
-          DMG="$(ls *.dmg | head -1)"
-          echo "tarball_name=${TARBALL}" >> "$GITHUB_OUTPUT"
-          echo "tarball_sha=$(shasum -a 256 "$TARBALL" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "dmg_sha=$(shasum -a 256 "$DMG" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "dmg_name=${DMG}" >> "$GITHUB_OUTPUT"
 
           # The build is universal, so exactly one DMG is expected. Two would mean the
-          # bundler changed and the `head -1` above silently picked one of them.
+          # bundler changed and a `head -1` somewhere silently picked one of them. Checked
+          # before the copies below rather than after, because those deliberately make a
+          # second .dmg and would make this unanswerable.
           COUNT="$(ls *.dmg | wc -l | tr -d ' ')"
           if [ "$COUNT" != "1" ]; then
             echo "::error::expected one universal .dmg, found ${COUNT}. The cask assumes one."
             exit 1
           fi
+
+          TARBALL="Tervin-${V}-macos-universal.tar.gz"
+          DMG="$(ls *.dmg | head -1)"
+
+          # A second name for each artefact, carrying no version, so that
+          # releases/latest/download/<name> resolves — GitHub composes that URL from the
+          # asset's name, so a name with the version in it can only ever be linked to per
+          # release. A copy rather than a rename: the cask, the npm manifest and the
+          # installer all name the versioned asset, and `SHA256SUMS.txt` has to keep
+          # describing the file each of them asks for.
+          cp "$DMG" "Tervin-macos-universal.dmg"
+          cp "$TARBALL" "Tervin-macos-universal.tar.gz"
+
+          # After the copies, so every asset published is in the manifest under the name it
+          # is published as. `install.sh` greps this file for the name it downloaded, so a
+          # download by either name verifies against a line that describes that name.
+          shasum -a 256 *.dmg *.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+          echo "tarball_name=${TARBALL}" >> "$GITHUB_OUTPUT"
+          echo "tarball_sha=$(shasum -a 256 "$TARBALL" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "dmg_sha=$(shasum -a 256 "$DMG" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "dmg_name=${DMG}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -273,61 +523,150 @@ jobs:
           path: target/universal-apple-darwin/release/bundle/dmg/*
           retention-days: 7
 
+      - name: Release notes
+        if: github.ref_type == 'tag'
+        id: notes
+        # Composed here rather than written inline under `body:`, because the paragraph about
+        # signing has to be the one the artefact earned. Inline, it was a fixed sentence
+        # saying Tervin is unsigned and always will be, printed whatever the run produced —
+        # so the first signed release would have shipped a page denying its own signature,
+        # and a run whose notarisation quietly did not happen would have shipped one claiming
+        # it did. The three values below are read off the .app and the .dmg by the step above.
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          NOTARISED: ${{ steps.signing.outputs.notarised }}
+          STAPLED: ${{ steps.signing.outputs.stapled }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          NOTES="${RUNNER_TEMP}/release-notes.md"
+
+          cat > "$NOTES" <<EOF
+          ## Install
+
+          \`\`\`sh
+          curl -fsSL https://raw.githubusercontent.com/${REPO}/main/packaging/install.sh | sh
+          \`\`\`
+
+          The npm route is not offered here. \`packaging/npm/\` is written and reviewable,
+          and the package is published after this release rather than with it — a page
+          offering the npm command before that lands sends a reader to a 404 that looks
+          like a route. The project README says which routes work as of today.
+
+          Building from source is unquarantined too. The \`trust\` line is Homebrew 6's own
+          gate on third-party taps — older Homebrew does not have the subcommand and never
+          gated the install:
+
+          \`\`\`sh
+          brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
+          brew trust quintinbotes/tervin
+          brew install --formula tervin
+          \`\`\`
+
+          Every asset is published twice: once under its version, and once under a name with
+          no version in it, so a page can link to the current build without being edited on
+          each release.
+
+          \`\`\`
+          https://github.com/${REPO}/releases/latest/download/Tervin-macos-universal.dmg
+          https://github.com/${REPO}/releases/latest/download/Tervin-macos-universal.tar.gz
+          \`\`\`
+
+          ## What this build is signed with
+          EOF
+
+          # Three states rather than two. "Signed" and "notarised" are different claims, and a
+          # signed build Apple has not seen still shows the unidentified-developer wall — so
+          # the middle case has to exist and has to say which half is missing.
+          if [ "$SIGNED" = "true" ] && [ "$NOTARISED" = "true" ]; then
+            cat >> "$NOTES" <<EOF
+
+          **Signed with a Developer ID and notarised by Apple.** Gatekeeper's own answer for
+          the bundle in this release is \`source=Notarized Developer ID\`. Neither command
+          below takes this page's word for that:
+
+          \`\`\`sh
+          spctl -a -vvv -t install /Applications/Tervin.app
+          xcrun stapler validate Tervin-macos-universal.dmg
+          \`\`\`
+          EOF
+            if [ "$STAPLED" != "true" ]; then
+              cat >> "$NOTES" <<EOF
+
+          The second one will fail, and it is this release that is wrong rather than your
+          machine. The bundle is notarised; the disk image around it was not stapled in this
+          run, so Gatekeeper has to ask Apple about it and a machine that is offline sees the
+          wall anyway.
+          EOF
+            fi
+          elif [ "$SIGNED" = "true" ]; then
+            cat >> "$NOTES" <<EOF
+
+          **Signed with a Developer ID, and not notarised.** Apple never saw this build, so a
+          browser download still shows the unidentified-developer wall. That is a gap in this
+          release rather than a property of the route: use the \`curl\` installer or the
+          formula, and verify the checksum below.
+          EOF
+          else
+            cat >> "$NOTES" <<EOF
+
+          **Not signed with an Apple Developer ID.** The bundle carries an ad-hoc signature,
+          which binds its \`Info.plist\` and gives it a stable identity for the permissions
+          macOS remembers, and does nothing at all for Gatekeeper. So the checksum is the only
+          thing vouching for this binary, which makes verifying it the actual check rather
+          than a formality.
+          EOF
+          fi
+
+          cat >> "$NOTES" <<EOF
+
+          **No Gatekeeper prompt on the recommended routes**, signed or not. macOS applies
+          quarantine in the *downloading application*, and \`curl\` does not set it. The
+          \`.dmg\` **is** quarantined if you download it in a browser.
+
+          \`\`\`sh
+          shasum -a 256 -c SHA256SUMS.txt
+          \`\`\`
+
+          The installer script fetches \`SHA256SUMS.txt\` from this release and refuses to
+          install without it. The npm package does not: its checksums travel inside the
+          published tarball, because fetching them from the same host as the artefact would
+          verify nothing, and npm is the channel being trusted there instead.
+
+          Do **not** run \`xattr -d com.apple.quarantine\`. If a route you chose warns, use
+          right-click then Open once, or use one of the routes above that never warns.
+          EOF
+
+          echo "path=${NOTES}" >> "$GITHUB_OUTPUT"
+          cat "$NOTES"
+
       - name: GitHub release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
           generate_release_notes: true
-          body: |
-            ## Install
-
-            ```sh
-            curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/packaging/install.sh | sh
-            ```
-
-            The npm route is not offered here. `packaging/npm/` is written and reviewable,
-            and the package is published after this release rather than with it — a page
-            offering `npx tervin` before that lands sends a reader to a 404 that looks
-            like a route. The project README says which routes work as of today.
-
-            **No Gatekeeper prompt.** macOS applies quarantine in the *downloading
-            application*, and `curl` does not set it. The `.dmg` below **is** quarantined
-            if you download it in a browser, and needs approving in System Settings, which
-            is why it is the least recommended option.
-
-            Tervin is not signed with an Apple Developer ID and will not be, so the
-            checksum is the only thing vouching for a binary. The installer script fetches
-            `SHA256SUMS.txt` from this release and refuses to install without it. The npm
-            package does not: its checksums travel inside the published tarball, because
-            fetching them from the same host as the artefact would verify nothing, and npm
-            is the channel being trusted there instead.
-
-            Building from source is also unquarantined. The `trust` line is Homebrew 6's
-            own gate on third-party taps — older Homebrew does not have the subcommand
-            and never gated the install:
-
-            ```sh
-            brew tap quintinbotes/tervin https://github.com/QuintinBotes/tervin
-            brew trust quintinbotes/tervin
-            brew install --formula tervin
-            ```
-
-            **Signed with a Developer ID:** `${{ steps.signing.outputs.signed }}`, and for
-            Tervin that is expected to say `false`. Signing is deliberately not done
-            ([why](https://github.com/QuintinBotes/tervin/blob/main/SECURITY.md#why-unsigned-is-a-decision-not-a-gap)),
-            so verifying the checksum is the actual check, not a formality:
-
-            ```sh
-            shasum -a 256 -c SHA256SUMS.txt
-            ```
-
-            Do **not** run `xattr -d com.apple.quarantine`. If a route you chose warns,
-            use right-click then Open once, or use one of the routes above that never warns.
+          body_path: ${{ steps.notes.outputs.path }}
           files: |
             target/universal-apple-darwin/release/bundle/dmg/*.dmg
             target/universal-apple-darwin/release/bundle/dmg/*.tar.gz
             target/universal-apple-darwin/release/bundle/dmg/SHA256SUMS.txt
             packaging/install.sh
+
+      - name: Remove the App Store Connect key
+        # `always()`, and last, so the key is gone whether the build succeeded, failed or was
+        # cancelled — a step that only runs on the happy path leaves the private key on disk
+        # in exactly the runs somebody will want to re-examine.
+        #
+        # A hosted runner is destroyed after the job, so this is not the only thing standing
+        # between the key and someone else; it is the part that does not depend on believing
+        # that. The glob rather than $APPLE_API_KEY_PATH, because a run that failed inside the
+        # step that writes the file never got as far as exporting the path.
+        #
+        # `rm` and not an overwrite: APFS copy-on-write makes "write zeroes over it" a claim
+        # about a block that may no longer be the file's, which is the kind of reassurance
+        # this project does not print.
+        if: always()
+        run: rm -f "${RUNNER_TEMP}"/AuthKey_*.p8
 
   npm:
     # After the release, because the installer downloads from it. Publishing a package
