@@ -670,8 +670,17 @@ mod macos_capabilities {
         // chrome had had no roles-and-labels pass while Appearance said it carries roles
         // and names — and a screen-reader user is exactly the reader who acts on the
         // answer, so the false half was the one that costs something.
+        //
+        // Two files rather than one, because Appearance's words moved: the string
+        // catalogue pass took every sentence out of the panel and left `t("…")` keys
+        // behind, so a scan of the component alone stopped finding a claim that is still
+        // on screen and reported drift that had not happened. Where the sentence is
+        // stored is not what this test is about — that Appearance and the macOS row make
+        // one claim is — so both places Appearance's words can live are read.
         let panel = repo_file("ui/src/components/SettingsPanel.tsx");
-        let appearance_claims_names = panel.contains("carries roles and names");
+        let catalogue = repo_file("ui/src/lib/strings.ts");
+        let appearance_claims_names = panel.contains("carries roles and names")
+            || catalogue.contains("carries roles and names");
         let note = accessibility_note(&status_on(Platform::Macos, Some("dark")));
 
         assert!(
