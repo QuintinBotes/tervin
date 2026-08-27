@@ -787,6 +787,47 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         },
       });
     }
+    // Renaming the tab that is in front, which until now had exactly one route and it
+    // was a double-click nothing named. Two doors were added at once and this is the
+    // second: the strip's own context menu is the one a pointer finds, and this is the
+    // one a search finds — the palette is where somebody who does not know a feature
+    // exists goes looking for it, so a capability that is only a gesture is a capability
+    // that is only discovered by accident.
+    //
+    // The active tab, and not one row per tab. Renaming a tab you are not looking at is a
+    // name typed against a label you cannot see, and the strip's own menu already reaches
+    // any tab the pointer can.
+    const activeTab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (activeTab) {
+      out.push({
+        id: "tab.rename",
+        label: "Rename tab",
+        category: "Tab",
+        // What it is called now, so the row says which tab it lands on without a second
+        // sentence — the strip may be off screen behind another surface.
+        hint: tabDisplayTitle(activeTab, s.panes),
+        // Empty for the reason the zellij row's is: a row carrying an `ask` is answered
+        // rather than run, and there is nothing this could do without the name.
+        run: () => {},
+        ask: {
+          // The last sentence is the way out of a pin, and it names the *other* route on
+          // purpose: `answerAsk` refuses an empty answer, so this box cannot be the
+          // undo — and a prompt that offered one here would be describing a keystroke
+          // that does nothing. A control with no undo is one people stop using, so the
+          // undo has to be written down; it just has to be written down truthfully.
+          prompt:
+            "This tab takes the name and keeps it, whatever the program in it calls " +
+            "itself. Return renames it; Escape closes without renaming. To give the " +
+            "name back to the pane, rename the tab in the strip and leave the field " +
+            "empty — this box sends nothing while it is empty.",
+          placeholder: "New name for this tab",
+          answered: (name) => {
+            s.setSurface("terminal");
+            s.renameTab(activeTab.id, name);
+          },
+        },
+      });
+    }
     // Layout modes, which are surfaces with zone 4 arranged: a row here is the whole of
     // what a mode is. They sit beside the Surface rows rather than replacing them because
     // they are not the same request — "Go to Review" leaves the inspector however the

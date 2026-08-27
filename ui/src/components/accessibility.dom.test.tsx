@@ -543,6 +543,22 @@ describe("what a screen reader can reach in an overlay", () => {
       () => useWorkspace.setState({ markdownFile: "README.md" }),
     ],
     [
+      "TabMenu",
+      "the tab menu",
+      // The one row here opened by a gesture rather than by a flag, because that is what
+      // it is: a right-click on a tab, which is the visible route to a rename that used
+      // to have only an unnamed double-click. Dispatched as a real bubbling event so it
+      // reaches React's own listener at the root, rather than by reaching into the
+      // strip's local state, which nothing outside it can do.
+      () => {
+        const tab = document.querySelector<HTMLElement>('[role="tab"]');
+        if (!tab) throw new Error("the workspace drew no tab to open a menu on");
+        tab.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 40 }),
+        );
+      },
+    ],
+    [
       "CompletionMenu",
       "the completion menu",
       () =>

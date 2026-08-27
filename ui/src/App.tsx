@@ -2412,10 +2412,28 @@ export function TabStrip({
   // in the store because it is not workspace state: an abandoned rename should leave no
   // trace, and nothing outside this strip can act on a half-typed name.
   const [renaming, setRenaming] = useState<{ tabId: string; value: string } | null>(null);
+  // Which tab was right-clicked, and where. Local for the same reason: a menu is a
+  // gesture in progress, not something the workspace has a state about.
+  const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
   // Escape has to un-commit a rename that blur is about to commit, and blur fires after
   // the state update that removes the input. A ref, because the blur handler reads it in
   // the same tick and a state write would not be visible yet.
   const abandoned = useRef(false);
+
+  // The menu closes on the next click anywhere and on a resize, which is `ContextMenu`'s
+  // arrangement in `TerminalPane` and is here for the same reason: a menu positioned in
+  // viewport coordinates is wrong the moment the window it was measured against changes
+  // size, and a click outside it is how every menu on this platform is dismissed.
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    window.addEventListener("click", close);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("resize", close);
+    };
+  }, [menu]);
 
   /** Take what was typed, or discard it. */
   function endRename(commit: boolean): void {
@@ -2423,6 +2441,19 @@ export function TabStrip({
     setRenaming(null);
     if (!current || !commit) return;
     s.renameTab(current.tabId, current.value);
+  }
+
+  /**
+   * Open the rename field on one tab, seeded with what that tab currently reads.
+   *
+   * One function for both routes rather than two call sites that happen to agree. The
+   * double-click has worked since tabs could be renamed at all and nothing said so; the
+   * menu is the sentence that says so, and a menu that opened a *different* rename would
+   * be a second behaviour to keep in step.
+   */
+  function beginRename(tabId: string, seed: string): void {
+    abandoned.current = false;
+    setRenaming({ tabId, value: seed });
   }
 
   // A strip with nothing in it draws nothing — except where the trailing entry is the
@@ -2698,11 +2729,22 @@ export function TabStrip({
             // The single click underneath still runs, and should: double-clicking a
             // background tab moves to it and then renames it, which is the order the
             // two things want to happen in anyway.
-            onDoubleClick={() => {
-              abandoned.current = false;
-              // Seeded with what the tab currently reads, so renaming a tab that is
-              // wearing its pane's title starts from that title rather than from blank.
-              setRenaming({ tabId: tab.id, value: shown });
+            //
+            // Seeded with what the tab currently reads, so renaming a tab that is
+            // wearing its pane's title starts from that title rather than from blank.
+            onDoubleClick={() => beginRename(tab.id, shown)}
+            // The gesture nobody had to be told about, made findable. Renaming has
+            // worked by double-click since tabs could be renamed at all and there was
+            // no route to it anyone could see — a feature that ships and is never
+            // discovered is the shape of thing the honesty rule is about from the other
+            // side. The double-click stays; this is a second door to the same field.
+            onContextMenu={(e) => {
+              e.preventDefault();
+              // The `click` listener that closes the menu is on `window` and fires on
+              // the way back up from this press on some platforms. Stopping here means
+              // the menu is not opened and closed by one gesture.
+              e.stopPropagation();
+              setMenu({ tabId: tab.id, x: e.clientX, y: e.clientY });
             }}
             onMouseEnter={() => setHovered(tab.id)}
             onMouseLeave={() => setHovered((id) => (id === tab.id ? null : id))}
@@ -3017,6 +3059,116 @@ export function TabStrip({
         </button>
       )}
       {!vertical && <RecordingNote />}
+
+      {menu && (
+        <TabMenu
+          x={menu.x}
+          y={menu.y}
+          onRename={() => {
+            const target = s.tabs.find((t) => t.id === menu.tabId);
+            // Gone between the right-click and the press: the tab it named closed, or a
+            // restore replaced the workspace. Nothing to rename and nothing to say.
+            if (target) beginRename(menu.tabId, tabDisplayTitle(target, s.panes));
+            setMenu(null);
+          }}
+          onClose={() => {
+            requestCloseTab(menu.tabId);
+            setMenu(null);
+          }}
+          onDismiss={() => setMenu(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * The menu a right-click on a tab opens.
+ *
+ * It exists for one reason: **renaming a tab already worked and nothing said so.** The
+ * gesture is a double-click, it has been there since tabs could be renamed at all, and a
+ * capability nobody can find is worth what an absent one is. The double-click is
+ * unchanged — this is a second door onto the same field, not a replacement for a gesture
+ * people who know it are already using.
+ *
+ * Two rows, and the second is not filler. Closing is what the other pointer gesture on a
+ * tab does, so a menu that offered a rename and not a close would be a menu that has to
+ * be dismissed before the commoner action is reachable; and both go through the same
+ * functions the strip's own controls do — `requestCloseTab`, so a tab with something
+ * running still asks, and `beginRename`, so there is exactly one rename in the file.
+ *
+ * `overlayOpen()` is deliberately not involved. This does not take the keyboard: it is a
+ * pointer gesture that ends in a press or a dismissal, unhandled keys go on reaching the
+ * terminal throughout, and `ContextMenu` in `TerminalPane` is the same decision made for
+ * the same reason one layer down. What *does* take the keyboard is the rename field this
+ * opens, which is an `<input>` and holds it by being focused.
+ */
+function TabMenu({
+  x,
+  y,
+  onRename,
+  onClose,
+  onDismiss,
+}: {
+  x: number;
+  y: number;
+  onRename: () => void;
+  onClose: () => void;
+  onDismiss: () => void;
+}) {
+  const items = [
+    { label: "Rename tab", run: onRename },
+    { label: "Close tab", run: onClose },
+  ];
+
+  return (
+    <div
+      className="overlay-surface"
+      role="menu"
+      data-testid="tab-menu"
+      // The `window` listener that dismisses this is what makes a click anywhere else
+      // close it; a click *inside* has already been answered by the row it landed on.
+      onClick={(e) => e.stopPropagation()}
+      // Escape, because a menu opened by the pointer still has to be leavable by the
+      // keyboard. It does not bubble: `overlay.close` answers Escape on `window` in
+      // capture and there is no overlay for it to close here.
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.stopPropagation();
+        onDismiss();
+      }}
+      style={{
+        position: "fixed",
+        // Nudged inside the viewport so a menu opened on the last tab in a full strip
+        // stays reachable. The same arithmetic as `ContextMenu`, against this menu's own
+        // width and its two rows.
+        left: Math.min(x, window.innerWidth - 180),
+        top: Math.min(y, window.innerHeight - items.length * 26 - 16),
+        minWidth: 160,
+        padding: "var(--sp-1) 0",
+        zIndex: 300,
+      }}
+    >
+      {items.map((item) => (
+        <button
+          key={item.label}
+          role="menuitem"
+          onClick={item.run}
+          className="row truncate"
+          style={{
+            width: "100%",
+            // The shell rung, read rather than written: a menu item is a control and
+            // spec 20.9 pins the set it may be one of.
+            height: "var(--h-26)",
+            padding: "0 var(--sp-6)",
+            fontSize: "var(--text-control)",
+            color: "var(--tervin-ink)",
+            textAlign: "left",
+          }}
+        >
+          {item.label}
+        </button>
+      ))}
     </div>
   );
 }

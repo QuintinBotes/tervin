@@ -327,6 +327,66 @@ describe("a name someone typed", () => {
   });
 });
 
+describe("finding the rename at all", () => {
+  it("opens_the_same_field_from_a_right_click_as_from_a_double_click", async () => {
+    // The defect this answers is not a broken rename — the rename worked. It is that the
+    // only route to it was a double-click nothing named, which for everybody who had not
+    // been told is a capability the product does not have.
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await act(async () => {
+      fireEvent.contextMenu(tabAt(container, 0), { clientX: 40, clientY: 40 });
+    });
+    const menu = document.querySelector('[data-testid="tab-menu"]');
+    if (!menu) throw new Error("right-clicking a tab opened no menu");
+    const rename = [...menu.querySelectorAll("button")].find(
+      (b) => b.textContent === "Rename tab",
+    );
+    if (!rename) throw new Error("the tab menu offers no rename");
+
+    await act(async () => {
+      fireEvent.click(rename);
+    });
+
+    // The same field, and seeded the same way — with what the tab currently reads, so a
+    // tab wearing its pane's title starts from that title rather than from blank.
+    const field = renameField(container);
+    if (!field) throw new Error("the menu's rename opened no field");
+    expect(field.value).toBe("Shell");
+    await act(async () => {
+      fireEvent.change(field, { target: { value: "deploy" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+    });
+    expect(stripTitles(container)).toEqual(["deploy"]);
+    // And it pins, exactly as the double-click's does: one rename in the file, reached
+    // two ways.
+    expect(useWorkspace.getState().tabs[0]!.titlePinned).toBe(true);
+    // The menu is gone once it has been answered.
+    expect(document.querySelector('[data-testid="tab-menu"]')).toBeNull();
+  });
+
+  it("leaves_the_menu_without_renaming_when_it_is_dismissed", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady(1);
+
+    await act(async () => {
+      fireEvent.contextMenu(tabAt(container, 0), { clientX: 40, clientY: 40 });
+    });
+    expect(document.querySelector('[data-testid="tab-menu"]')).not.toBeNull();
+
+    // A click anywhere else, which is how every menu on this platform is dismissed.
+    await act(async () => {
+      window.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(document.querySelector('[data-testid="tab-menu"]')).toBeNull();
+    expect(renameField(container)).toBeNull();
+    expect(useWorkspace.getState().tabs[0]!.titlePinned).toBe(false);
+  });
+});
+
 describe("a pinned name after a restart", () => {
   it("comes_back_pinned_from_a_saved_session", async () => {
     // The claim the pin is for: quit, relaunch, and the tab is still called what it was

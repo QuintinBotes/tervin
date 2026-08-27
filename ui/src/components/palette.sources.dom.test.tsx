@@ -221,11 +221,14 @@ describe("the palette sources that read state the workspace already holds", () =
       hint: "1 pane",
     });
 
-    // The tab in front is not offered: it is where the user is standing, and it is the
-    // one row in the palette that could change nothing.
+    // The tab in front is not offered *as a switch*: it is where the user is standing,
+    // and a row that moved to it could change nothing. The one row it does get is the
+    // rename, which is the opposite case — the tab in front is the only one it can act
+    // on, and until it existed the sole route to a rename was a double-click nothing
+    // named.
     search(view, "");
     const tabRows = paletteRows(view).filter((row) => row.category === "Tab");
-    expect(tabRows.map((row) => row.label)).toEqual([onTheStrip]);
+    expect(tabRows.map((row) => row.label)).toEqual([onTheStrip, "Rename tab"]);
 
     // Somewhere else first, because the strip lives on the terminal surface: a tab
     // activated from Review would be a selection nobody can see.
@@ -234,6 +237,45 @@ describe("the palette sources that read state the workspace already holds", () =
     fireEvent.click(view.getAllByTestId("palette-result")[0]!);
 
     expect(useWorkspace.getState().activeTabId).toBe("t2");
+    expect(markedSurface()).toBe("Terminal");
+  });
+
+  it("the_tab_in_front_can_be_renamed_from_the_palette_and_the_prompt_is_true", async () => {
+    // The second door onto a rename that had exactly one, and it was a double-click
+    // nothing named. This is the door a search finds — which is the point: the palette
+    // is where somebody who does not know a feature exists goes looking for it.
+    const view = await mountApp();
+
+    search(view, "rename tab");
+    const row = rowLabelled(view, "Rename tab");
+    expect(row.category).toBe("Tab");
+    // Named by what it is called now, because the strip may be behind another surface.
+    expect(row.hint).toBe("Shell");
+
+    fireEvent.click(view.getAllByTestId("palette-result")[0]!);
+
+    // The palette stays open with the question in it: there is nowhere else to type a
+    // name, and a second overlay would take the keyboard from the one that has it.
+    expect(useWorkspace.getState().paletteOpen).toBe(true);
+    const asking = view.getByTestId("palette-ask");
+    // The prompt names the *other* route out of a pin rather than offering one here,
+    // and that is the honest form: `answerAsk` refuses an empty answer, so a prompt
+    // promising that Return with an empty box unpins the tab would be describing a
+    // keystroke that does nothing.
+    expect(asking.textContent).toContain("rename the tab in the strip");
+    fireEvent.keyDown(view.getByTestId("palette-input"), { key: "Enter" });
+    expect(useWorkspace.getState().tabs[0]!.titlePinned).toBe(false);
+
+    const input = view.getByTestId("palette-input");
+    fireEvent.change(input, { target: { value: "deploy" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    // Through `renameTab`, which is what the strip's own field calls: the name is taken
+    // and pinned, so no program in the tab may change it back.
+    await waitFor(() => expect(useWorkspace.getState().tabs[0]!.title).toBe("deploy"));
+    expect(useWorkspace.getState().tabs[0]!.titlePinned).toBe(true);
+    expect(useWorkspace.getState().paletteOpen).toBe(false);
+    // And on the surface the strip is on, so the rename lands somewhere it can be read.
     expect(markedSurface()).toBe("Terminal");
   });
 
