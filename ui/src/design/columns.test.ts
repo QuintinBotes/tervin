@@ -631,7 +631,7 @@ describe("the Deck's columns", () => {
     // the working directory, so it is matched as a list containing the runtime rather
     // than as one expression — the whole line clips and the whole line is in the tooltip.
     const runtime =
-      /className="meta dim truncate"\s*\n\s*data-testid="deck-thread-runtime"\s*\n\s*title=\{\[\s*\n\s*profile\?\.name \?\? t\.runtimeId,/.test(
+      /className="meta dim truncate"\s*\n\s*data-testid="deck-thread-runtime"\s*\n\s*title=\{\[\s*\n\s*profile\?\.name \?\? row\.runtimeId,/.test(
         source,
       );
     expect(
@@ -644,8 +644,12 @@ describe("the Deck's columns", () => {
     // The title. `col grow` and not a width: a Thread's title is a sentence, and the two
     // fixed columns it used to be squeezed into are what left every one of them reading
     // "Preserve the scroll regi…" with a fifth of the row empty.
+    // The `title` is matched as "an expression naming the row's own title" rather than
+    // as one written form of it: the string moved into the catalogue, so the attribute is
+    // a `t(…)` call now and the sentence it draws is `deck.title.why`. What is being
+    // asserted is unchanged — the column clips, and the whole title is in the tooltip.
     const title =
-      /<span className="col grow"[\s\S]{0,1200}?className="truncate"\s*\n\s*title=\{`\$\{t\.title\}/.test(
+      /<span className="col grow"[\s\S]{0,1200}?className="truncate"\s*\n\s*title=\{[^\n]*row\.title/.test(
         source,
       );
     expect(

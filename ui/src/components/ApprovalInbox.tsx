@@ -62,6 +62,7 @@
 
 import { leavesTheWorktree, REACH_LABEL, riskTone, type ApprovalRequest } from "../lib/api";
 import { answerStillReaches, pendingDecisions, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { Shortcut } from "./Shortcut";
 
 /**
@@ -187,7 +188,7 @@ export function ApprovalInbox() {
     // the header's waiting pill both draw nothing at zero.
     <section
       className="col"
-      aria-label="Decisions waiting on you"
+      aria-label={t("inbox.label")}
       data-testid="approval-inbox"
       style={{
         flex: "none",
@@ -220,7 +221,7 @@ export function ApprovalInbox() {
           background: "color-mix(in srgb, var(--tervin-accent) 9%, transparent)",
         }}
       >
-        <span className="label tone-teal">needs your answer</span>
+        <span className="label tone-teal">{t("inbox.kicker")}</span>
         {/* The count, and it is deliberately here rather than only in the surface title
             above. The title counts *agents* — the number the dock badge and the header
             pill carry — and this counts *decisions*, which is the whole reason this
@@ -229,15 +230,13 @@ export function ApprovalInbox() {
             the kicker and the note, and this is the one thing added to it. */}
         {waiting.length > 0 && (
           <h2 className="meta" style={{ margin: 0 }} data-testid="approval-inbox-count">
-            {waiting.length === 1
-              ? "1 decision waiting on you"
-              : `${waiting.length} decisions waiting on you`}
+            {t("inbox.count", { n: waiting.length })}
           </h2>
         )}
         <span className="grow" />
         {/* Said out loud because the order is not the one a queue usually has. A reader
             who cannot predict where the next row lands stops trusting the list. */}
-        <span className="meta truncate">ordered by what they reach</span>
+        <span className="meta truncate">{t("inbox.order")}</span>
       </div>
 
       {waiting.length === 0 ? (
@@ -279,7 +278,7 @@ export function ApprovalInbox() {
                   <span className="truncate">
                     {whoAsked(request.actor, profiles)}
                   </span>
-                  {held && <span className="meta dim">held {held}</span>}
+                  {held && <span className="meta dim">{t("inbox.held", { age: held })}</span>}
                   {/* The gate word, and the one place on this row where the colour is
                       load-bearing rather than decorative: green is a gate that holds and
                       the accent is a question you can answer but not enforce. The word
@@ -291,12 +290,10 @@ export function ApprovalInbox() {
                     className={`label ${stoppable ? "tone-green" : "tone-teal"}`}
                     data-testid="approval-inbox-gate"
                     title={
-                      stoppable
-                        ? "Tervin is holding this action and will not run it until you answer."
-                        : "Tervin saw this action and cannot hold it. Your answer is recorded against it."
+                      stoppable ? t("inbox.gate.stoppable.why") : t("inbox.gate.unstoppable.why")
                     }
                   >
-                    {stoppable ? "can be stopped" : "cannot be stopped"}
+                    {stoppable ? t("gate.stoppable") : t("gate.unstoppable")}
                   </span>
                   {/* `riskTone`, not the level itself: `tone-high` and `tone-critical`
                       are in no stylesheet, so this drew every row in the default muted
@@ -335,14 +332,12 @@ export function ApprovalInbox() {
                   title={
                     reach
                       ? (request.blast?.named ?? []).map((p) => p.text).join("\n")
-                      : "blast_radius reads a command line for the paths it names. This request carries none it could read."
+                      : t("inbox.reach.none.why")
                   }
                 >
                   {reach ? (
                     <>
-                      {(request.blast?.named ?? []).length} named{" "}
-                      {(request.blast?.named ?? []).length === 1 ? "path" : "paths"}, the
-                      widest{" "}
+                      {t("inbox.reach.named", { n: (request.blast?.named ?? []).length })}{" "}
                       {/* The testid is on the phrase rather than on the line, because
                           "the reach is marked" is a claim about this span: the row
                           already carries a second thing drawn in a state colour — the
@@ -364,7 +359,7 @@ export function ApprovalInbox() {
                     </>
                   ) : (
                     <span data-testid="approval-inbox-reach-unknown">
-                      Tervin found no paths here, so where it reaches is not known.
+                      {t("inbox.reach.none")}
                     </span>
                   )}
                 </div>
@@ -376,14 +371,13 @@ export function ApprovalInbox() {
                     bother", and the answer is still recorded and still binding. */}
                 {!stoppable && (
                   <div className="meta tone-amber" data-testid="approval-inbox-observed">
-                    Tervin could not have stopped this; answering records what you decided.
+                    {t("inbox.observed")}
                   </div>
                 )}
 
                 {!reaches && (
                   <div className="meta tone-amber" data-testid="approval-inbox-too-late">
-                    The agent has stopped waiting for this one. Your answer is still
-                    recorded and still creates any grant you choose.
+                    {t("inbox.tooLate")}
                   </div>
                 )}
               </div>
@@ -403,14 +397,20 @@ export function ApprovalInbox() {
                   // went is the second route ("decide the earlier one and this row becomes
                   // the sheet's"), which is what happens anyway and is not an instruction
                   // anyone needed.
+                  //
+                  // The enabled arm opened "Open the full sheet:" and now starts at the
+                  // list. The button beside it says Detail, so the preamble was the label
+                  // read back to the reader; what it is worth saying is what the sheet
+                  // holds that the row does not. The disabled arm lost "and that is not
+                  // this one" for the same reason — the sentence has already said which
+                  // request the sheet answers, and it is not this one or the button would
+                  // not be dead.
                   title={
-                    request.id === inTheSheet
-                      ? "Open the full sheet: risk categories, side effects, every path this names, and what follows."
-                      : "The sheet answers whichever request was asked first, and that is not this one. Answer it here instead."
+                    request.id === inTheSheet ? t("inbox.detail.why") : t("inbox.detail.elsewhere")
                   }
                   onClick={() => s.deferApproval(null)}
                 >
-                  Detail
+                  {t("inbox.detail")}
                 </button>
                 {/* "Acknowledge" where a decision could not have stopped anything, which
                     is the word the sheet and the menu bar extra both use — chosen off the
@@ -428,7 +428,7 @@ export function ApprovalInbox() {
                     })
                   }
                 >
-                  {stoppable ? "Allow once" : "Acknowledge"}
+                  {stoppable ? t("approval.allowOnce") : t("approval.acknowledge")}
                 </button>
                 <button
                   className="btn btn-primary"
@@ -440,7 +440,7 @@ export function ApprovalInbox() {
                     })
                   }
                 >
-                  {stoppable ? "Don't run it" : "Record a refusal"}
+                  {stoppable ? t("approval.dontRun") : t("approval.recordRefusal")}
                 </button>
               </div>
             </div>

@@ -23,6 +23,7 @@ import {
   wideningSentence,
 } from "../lib/api";
 import { answerStillReaches, deferralTarget, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 
 /**
  * What the host answers with when a decision was not put through, and what to say.
@@ -40,25 +41,26 @@ import { answerStillReaches, deferralTarget, useWorkspace } from "../lib/store";
  * the sheet closing while the agent goes on waiting.
  *
  * Four words rather than one, because each needs something different from the reader. A
- * cancelled prompt is finished with — press Approve again. A Mac that cannot ask at all
- * needs something changed before any high-risk approval will go through, and the row in
- * Settings is where what it reported is written down. An edit was not run and nothing was
- * decided about the original either. An id the engine is not holding was answered
- * somewhere else.
+ * cancelled prompt is finished with — press the same answer again. A Mac that cannot ask
+ * at all needs something changed before any high-risk approval will go through, and the
+ * row in Settings is where what it reported is written down. An edit was not run and
+ * nothing was decided about the original either. An id the engine is not holding was
+ * answered somewhere else.
+ *
+ * "The same answer", because there is no Approve on this sheet: the three controls that
+ * grant read Allow once, Allow for this task and Allow for this workspace, and on an
+ * observed action all three read Acknowledge. Naming a control that is not drawn is the
+ * defect the disclosure further down was already fixed for.
  *
  * The host's own sentence is deliberately not shown: it comes from macOS and is about the
  * sensor, and the decision the person is in the middle of is about the action. What they
  * need here is what happened to their decision. `commands.rs` logs the rest.
  */
 const NOT_CONFIRMED: Record<string, string> = {
-  re_evaluate:
-    "The edited command was not run. Nothing was decided about the original either, and the agent is still waiting.",
-  unknown:
-    "This request is no longer pending — something else answered it. Nothing was decided here.",
-  unconfirmed:
-    "Touch ID did not confirm this, so nothing was decided. The action has not run and the request is still waiting. Press Approve again to retry.",
-  unavailable:
-    "Tervin could not ask for a fingerprint, so nothing was decided. The action has not run and the request is still waiting. Settings → macOS → Security and system says what this Mac reported, and turning off “Require a fingerprint” there answers these in the sheet again.",
+  re_evaluate: t("approval.notConfirmed.reEvaluate"),
+  unknown: t("approval.notConfirmed.unknown"),
+  unconfirmed: t("approval.notConfirmed.unconfirmed"),
+  unavailable: t("approval.notConfirmed.unavailable"),
 };
 
 /**
@@ -70,8 +72,8 @@ const NOT_CONFIRMED: Record<string, string> = {
  * together is to give them one source for the word.
  */
 const WHERE: Record<"inspector" | "queue", string> = {
-  inspector: "the inspector",
-  queue: "the queue",
+  inspector: t("approval.where.inspector"),
+  queue: t("approval.where.queue"),
 };
 
 export function ApprovalSheet() {
@@ -269,7 +271,7 @@ export function ApprovalSheet() {
               measures both, four levels cannot be told apart in one accent, and the word
               is beside the colour either way. */}
           <span className={`label tone-${tone}`} data-testid="approval-risk">
-            {risk.level} risk
+            {t("approval.risk", { level: risk.level })}
           </span>
           <span
             className="label"
@@ -278,12 +280,14 @@ export function ApprovalSheet() {
               color: request.interceptable ? "var(--tervin-green)" : "var(--tervin-accent)",
             }}
           >
-            {request.interceptable ? "can be stopped" : "cannot be stopped"}
+            {request.interceptable ? t("gate.stoppable") : t("gate.unstoppable")}
           </span>
           <div className="grow" />
           <span className="meta selectable">{request.actor}</span>
           {s.pendingApprovals.length > 1 && (
-            <span className="meta tabular">1 of {s.pendingApprovals.length}</span>
+            <span className="meta tabular">
+              {t("approval.position", { n: s.pendingApprovals.length })}
+            </span>
           )}
         </div>
 
@@ -293,15 +297,15 @@ export function ApprovalSheet() {
               the reason is that the three confirmations used to draw theirs at 14px in
               the user agent's synthetic bold. */}
           <strong id="approval-heading" className="title">
-            {request.interceptable ? "Approval required" : "Action observed"}
+            {request.interceptable
+              ? t("approval.heading.required")
+              : t("approval.heading.observed")}
           </strong>
           {/* One sentence, and which one is the whole difference the sheet exists to
               make visible. Neither is a hedge: a stoppable request really is held, and an
               observation really cannot be taken back. */}
           <div className="meta" style={{ marginTop: "var(--sp-1)", textWrap: "pretty" }}>
-            {request.interceptable
-              ? "It is held on your answer. Refusing actually refuses."
-              : "Tervin could not have stopped this, and answering does not undo it."}
+            {request.interceptable ? t("approval.held") : t("approval.observed")}
           </div>
 
           {/*
@@ -340,13 +344,13 @@ export function ApprovalSheet() {
             }}
           >
             <label className="label" htmlFor="approval-action" style={{ flex: "none" }}>
-              the line that will run
+              {t("approval.action.label")}
             </label>
             {/* "as it will run" is the claim; "nothing here is expanded, so" was the
                 working-out in front of it. What a reader has to know is what they are
                 looking at, not how it got that way. */}
             <span className="meta" style={{ textWrap: "pretty" }}>
-              as it will run — a variable shows as the variable, never its value
+              {t("approval.action.claim")}
             </span>
           </div>
           <textarea
@@ -429,7 +433,7 @@ export function ApprovalSheet() {
           </dl>
 
           {/* Why it is being asked about. */}
-          <Section title="Why you are being asked">
+          <Section title={t("approval.section.why")}>
             <div id="approval-reason" className="selectable">
               {request.reason}
             </div>
@@ -439,7 +443,7 @@ export function ApprovalSheet() {
           </Section>
 
           {risk.categories.length > 0 && (
-            <Section title="What it affects">
+            <Section title={t("approval.section.affects")}>
               <div className="row" style={{ gap: "var(--sp-1)", flexWrap: "wrap" }}>
                 {risk.categories.map((c) => (
                   <span key={c} className={`chip tone-${tone}`}>
@@ -451,7 +455,7 @@ export function ApprovalSheet() {
           )}
 
           {risk.side_effects.length > 0 && (
-            <Section title="Expected side effects">
+            <Section title={t("approval.section.sideEffects")}>
               {risk.side_effects.map((r) => (
                 <div key={r} className="meta selectable">→ {r}</div>
               ))}
@@ -476,7 +480,7 @@ export function ApprovalSheet() {
             the false precision that makes somebody stop reading.
           */}
           {blast && (blast.named.length > 0 || blast.widenings.length > 0) && (
-            <Section title="Where this is pointed">
+            <Section title={t("approval.section.pointed")}>
               {/* One sentence, above everything, and only when it is true. This is the
                   whole finding in the form somebody can act on without reading the rows
                   — and it is deliberately not drawn for a command that stayed inside the
@@ -489,7 +493,7 @@ export function ApprovalSheet() {
                       which is that this Thread was given a copy to work in and the line
                       is pointed outside it. `REACH_LABEL` in `lib/api.ts` still spells it
                       the other way on the rows below — that table is not this file's. */}
-                  This reaches outside the copy of the repo this Thread was given.
+                  {t("approval.leavesWorktree")}
                 </div>
               )}
               {blast.widenings.map((w, i) => (
@@ -551,9 +555,7 @@ export function ApprovalSheet() {
                   arithmetic in front of them — a gate that allows a few seconds, and
                   seconds that have passed — and a pointer at the Ledger that the sheet's
                   own last line already makes. */}
-              <strong>The agent has stopped waiting for this one.</strong> Answering still
-              records your decision and creates any grant you choose, but cannot stop the
-              action that was already let go.
+              <strong>{t("approval.tooLate.lead")}</strong> {t("approval.tooLate.rest")}
             </div>
           )}
 
@@ -575,10 +577,7 @@ export function ApprovalSheet() {
                     on an observed action the control beside it reads "Record a refusal",
                     so it was pointing at a control that is not on this sheet. */}
                 <div className="meta selectable">
-                  <strong>Tervin cannot stop this action.</strong> The agent's own runtime
-                  runs it and decides its own permissions. Tervin classified it and
-                  recorded it, and can stop the whole Thread — but refusing here does not
-                  stop this one. This is not a sandbox.
+                  <strong>{t("approval.cannotStop.lead")}</strong> {t("approval.cannotStop.rest")}
                 </div>
               </div>
             </div>
@@ -586,7 +585,7 @@ export function ApprovalSheet() {
 
           {risk.matched_rule && (
             <div className="meta" style={{ marginTop: "var(--sp-2)" }}>
-              Matched rule: {risk.matched_rule}
+              {t("approval.matchedRule", { rule: risk.matched_rule })}
             </div>
           )}
 
@@ -658,7 +657,7 @@ export function ApprovalSheet() {
             disabled={busy}
             onClick={() => void resolve({ outcome: "deny", reason: "Denied by the user." })}
           >
-            {request.interceptable ? "Don't run it" : "Record a refusal"}
+            {request.interceptable ? t("approval.dontRun") : t("approval.recordRefusal")}
           </button>
 
           {/*
@@ -687,10 +686,14 @@ export function ApprovalSheet() {
               // against a button that hands the request to the queue instead.
               data-testid={moveTo === "queue" ? "approval-to-queue" : "approval-to-inspector"}
               disabled={busy}
+              // "instead of here" is gone from the first arm. The sentence is written on
+              // the sheet it is talking about, so "here" was the one word in it a reader
+              // already had; what the sentence is for is that nothing has been decided and
+              // the action is still held.
               title={
                 request.interceptable
-                  ? `Nothing is decided. The request stays pending and the action stays blocked; you answer it in ${WHERE[moveTo]} instead of here.`
-                  : `Nothing is decided. The request stays pending and moves to ${WHERE[moveTo]} — Tervin could not have stopped this action either way.`
+                  ? t("approval.defer.held", { where: WHERE[moveTo] })
+                  : t("approval.defer.observed", { where: WHERE[moveTo] })
               }
               onClick={() => {
                 // Two writes for the inspector, and deliberately not a third. The
@@ -709,7 +712,7 @@ export function ApprovalSheet() {
                 s.deferApproval(requestId);
               }}
             >
-              Answer in {WHERE[moveTo]}
+              {t("approval.defer.label", { where: WHERE[moveTo] })}
             </button>
           )}
 
@@ -726,7 +729,7 @@ export function ApprovalSheet() {
             // because six controls go dead at once while it shows and this is the only
             // thing that says why.
             <span className="meta" role="status" data-testid="approval-deciding">
-              Recording your decision…
+              {t("approval.deciding")}
             </span>
           )}
 
@@ -741,10 +744,10 @@ export function ApprovalSheet() {
               // loops — and an agent's runtime cannot be handed a different command at all,
               // so the host answers `re_evaluate` and wakes nothing. `NOT_CONFIRMED` says
               // that after the fact; this says it while there is still a choice.
-              title="The edited line is re-checked against Tervin Rules. A workflow or notebook step then runs it. An agent's own runtime has no way to be handed a different command, and the sheet will say the edit was not run."
+              title={t("approval.edit.why")}
               onClick={() => void resolve({ outcome: "edit_and_run", command: edited })}
             >
-              Run edited command
+              {t("approval.edit.label")}
             </button>
           ) : (
             <>
@@ -759,7 +762,7 @@ export function ApprovalSheet() {
                 disabled={busy}
                 onClick={() => void resolve({ outcome: "approve", scope: { scope: "once" } })}
               >
-                {request.interceptable ? "Allow once" : "Acknowledge"}
+                {request.interceptable ? t("approval.allowOnce") : t("approval.acknowledge")}
               </button>
               {request.available_scopes.some((sc) => sc.scope === "task") && (
                 <button
@@ -770,14 +773,16 @@ export function ApprovalSheet() {
                     void resolve({ outcome: "approve", scope });
                   }}
                 >
-                  {request.interceptable ? "Allow for this task" : "Acknowledge for this task"}
+                  {request.interceptable
+                    ? t("approval.allowTask")
+                    : t("approval.acknowledgeTask")}
                 </button>
               )}
               <button
                 className="btn btn-lg"
                 data-testid="approval-approve-workspace"
                 disabled={busy}
-                title="Applies to this exact action only, not to similar ones"
+                title={t("approval.workspace.why")}
                 onClick={() => void resolve({ outcome: "approve", scope: { scope: "workspace" } })}
               >
                 {/* The widest grant on the sheet, and the last of the three to branch on
@@ -785,8 +790,8 @@ export function ApprovalSheet() {
                     already said it cannot block is the untruth this file exists to
                     refuse, written on the button that repeats it. */}
                 {request.interceptable
-                  ? "Allow for this workspace"
-                  : "Acknowledge for this workspace"}
+                  ? t("approval.allowWorkspace")
+                  : t("approval.acknowledgeWorkspace")}
               </button>
             </>
           )}

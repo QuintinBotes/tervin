@@ -91,6 +91,17 @@ describe("the formatter", () => {
     expect(t("app.rail.decisions")).toBe("{n, plural, one {# decision} other {# decisions}}");
   });
 
+  it("counts two plurals in one sentence off two different numbers", () => {
+    // The form no ternary could have carried, and the reason the Deck's heading is in
+    // here at all: the noun agrees with how many agents there are and the verb with how
+    // many of them are waiting, so a language where those two agree differently has
+    // somewhere to say so. `${n} agent${plural} need${waiting === 1 ? "s" : ""} you` was
+    // English grammar compiled into two ternaries over two different counts.
+    expect(t("deck.heading.waiting", { waiting: 1, total: 1 })).toBe("1 of 1 agent needs you");
+    expect(t("deck.heading.waiting", { waiting: 1, total: 2 })).toBe("1 of 2 agents needs you");
+    expect(t("deck.heading.waiting", { waiting: 2, total: 4 })).toBe("2 of 4 agents need you");
+  });
+
   it("counts the plural off the same value it prints", () => {
     // A string rather than a number, because a count arriving from a length or a reduce
     // is one and a count arriving from the wire may not be.

@@ -34,6 +34,7 @@ import type * as api from "../lib/api";
 import { pendingDecisions, useKeymap, useWorkspace, type ThreadView } from "../lib/store";
 import { deckGroup, threadStatus, type DeckGroup, type Tone } from "../lib/threadstate";
 import { placementNote } from "../lib/placement";
+import { t } from "../lib/strings";
 import { Shortcut } from "./Shortcut";
 import { SurfaceHeader } from "./Surface";
 import { abbreviatePath } from "./ThreadPanel";
@@ -52,11 +53,11 @@ import { abbreviatePath } from "./ThreadPanel";
  * knows a Tier 3 agent is doing nothing when what it knows is that it cannot tell.
  */
 const GROUPS: { id: DeckGroup; heading: string }[] = [
-  { id: "waiting", heading: "Waiting on you" },
-  { id: "working", heading: "Working" },
-  { id: "failed", heading: "Failed" },
-  { id: "done", heading: "Done" },
-  { id: "idle", heading: "Idle or unknown" },
+  { id: "waiting", heading: t("deck.group.waiting") },
+  { id: "working", heading: t("deck.group.working") },
+  { id: "failed", heading: t("deck.group.failed") },
+  { id: "done", heading: t("deck.group.done") },
+  { id: "idle", heading: t("deck.group.idle") },
 ];
 
 /**
@@ -305,7 +306,7 @@ export function BackgroundWork() {
    * Running only while something actually is: a section of finished rows has no timer at
    * all. This is a clock and not an animation.
    */
-  const running = tasks.some((t) => t.state === "running");
+  const running = tasks.some((task) => task.state === "running");
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return;
@@ -324,7 +325,7 @@ export function BackgroundWork() {
       // Named, because this is now a region of the surface rather than the tail of the
       // Deck's list, and the rotor is how somebody finds it. The name is the sentence
       // the heading cannot be: "Background" alone would read as a Thread group.
-      aria-label="What Tervin is doing itself"
+      aria-label={t("deck.background.label")}
       style={{
         flex: "none",
         border: "1px solid var(--tervin-hairline)",
@@ -351,7 +352,7 @@ export function BackgroundWork() {
           role="heading"
           aria-level={GROUP_HEADING_LEVEL}
         >
-          Background · {tasks.length}
+          {t("deck.background.heading", { n: tasks.length })}
         </span>
         {/* The sentence that keeps this section out of the agent list in words as well as
             in layout. Nothing here is an agent and nothing here can be answered, and a
@@ -360,9 +361,7 @@ export function BackgroundWork() {
             Background and the region is named "What Tervin is doing itself", so it was a
             third rendering of what two things above it already say. What is left is the
             half a reader cannot get anywhere else. */}
-        <span className="meta truncate">
-          None of it is an agent and none of it is waiting on you.
-        </span>
+        <span className="meta truncate">{t("deck.background.line")}</span>
       </div>
       {tasks.map((task) => {
         // A state from a host newer than this build is drawn muted rather than given a
@@ -456,16 +455,19 @@ export function agentsHeading(
   threads: ThreadView[],
   threadsLoaded: "pending" | "loaded" | "failed",
 ): string {
-  const waiting = threads.filter((t) => deckGroup(t.state) === "waiting").length;
+  const waiting = threads.filter((th) => deckGroup(th.state) === "waiting").length;
   if (threads.length === 0) {
-    if (threadsLoaded === "pending") return "Reading what this project has run";
-    if (threadsLoaded === "failed") return "What this project has run could not be read";
-    return "No agents yet";
+    if (threadsLoaded === "pending") return t("deck.heading.reading");
+    if (threadsLoaded === "failed") return t("deck.heading.unread");
+    return t("deck.heading.none");
   }
-  const plural = threads.length === 1 ? "" : "s";
+  // Two plurals in one sentence and neither counts the same thing: the noun agrees with
+  // how many agents there are, the verb with how many of them are waiting. The ternaries
+  // this replaces could not have been translated into a language where those two agree
+  // differently, which is the whole argument for a catalogue holding the form.
   return waiting > 0
-    ? `${waiting} of ${threads.length} agent${plural} need${waiting === 1 ? "s" : ""} you`
-    : `${threads.length} agent${plural}, none waiting on you`;
+    ? t("deck.heading.waiting", { waiting, total: threads.length })
+    : t("deck.heading.calm", { n: threads.length });
 }
 
 /**
@@ -538,11 +540,11 @@ export function AgentsHeader({ trailing }: { trailing?: React.ReactNode }) {
         }}
         title={
           newThreadChord
-            ? `Start a Thread, leaving any running one to carry on (${newThreadChord})`
-            : "Start a Thread, leaving any running one to carry on"
+            ? t("deck.newThread.whyChord", { chord: newThreadChord })
+            : t("deck.newThread.why")
         }
       >
-        New Thread
+        {t("deck.newThread")}
       </button>
     </div>
   );
@@ -568,8 +570,8 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
   // waiting on an answer — so a Deck of finished rows has no timer at all: this is a
   // clock and not an animation, and a finished row's age stops mattering the moment it
   // finishes.
-  const anyLive = threads.some((t) => {
-    const group = deckGroup(t.state);
+  const anyLive = threads.some((th) => {
+    const group = deckGroup(th.state);
     return group === "working" || group === "waiting";
   });
   const [now, setNow] = useState(() => Date.now());
@@ -597,16 +599,16 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
    */
   const [filter, setFilter] = useState("");
   const query = filter.trim().toLowerCase();
-  const matches = (t: (typeof threads)[number]): boolean =>
+  const matches = (th: (typeof threads)[number]): boolean =>
     query === "" ||
-    [t.title, t.runtimeId, t.info?.metadata?.cwd].some((field) =>
+    [th.title, th.runtimeId, th.info?.metadata?.cwd].some((field) =>
       (field ?? "").toLowerCase().includes(query),
     );
 
   const shown = threads.filter(matches);
   const groups = GROUPS.map((group) => ({
     ...group,
-    rows: shown.filter((t) => deckGroup(t.state) === group.id),
+    rows: shown.filter((th) => deckGroup(th.state) === group.id),
   })).filter((group) => group.rows.length > 0);
 
   /**
@@ -628,7 +630,7 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
    * two answers to "what is this called".
    */
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
-  const storedCount = threads.filter((t) => t.storedOnly).length;
+  const storedCount = threads.filter((th) => th.storedOnly).length;
 
   // The controls that are about the list as a whole rather than about one row. Drawn as
   // one row and only where it has something in it: a bar that is always present and
@@ -654,8 +656,7 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
         (clearing ? (
           <>
             <span className="tone-amber meta">
-              Forget {storedCount} recorded Thread{storedCount === 1 ? "" : "s"}? Their
-              timelines go; the Blocks they produced stay.
+              {t("deck.forgetAll.confirm", { n: storedCount })}
             </span>
             <button
               className="btn btn-xs btn-danger"
@@ -665,10 +666,10 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                 void s.forgetAllThreads();
               }}
             >
-              Forget them
+              {t("deck.forgetAll.do")}
             </button>
             <button className="btn btn-xs btn-ghost" onClick={() => setClearing(false)}>
-              Cancel
+              {t("deck.forgetAll.cancel")}
             </button>
           </>
         ) : (
@@ -676,9 +677,9 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
             className="btn btn-xs btn-ghost"
             data-testid="deck-forget-all"
             onClick={() => setClearing(true)}
-            title="Forget every recorded Thread. Blocks are not touched."
+            title={t("deck.forgetAll.why")}
           >
-            Clear history
+            {t("deck.forgetAll")}
           </button>
         ))}
     </div>
@@ -705,14 +706,14 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
         data-testid="deck-filter"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
-        placeholder="Filter by title, runtime or directory"
-        aria-label="Filter Threads"
+        placeholder={t("deck.filter.placeholder")}
+        aria-label={t("deck.filter.label")}
         spellCheck={false}
       />
       {query !== "" && (
         <>
           <span className="meta" data-testid="deck-filter-count">
-            {shown.length} of {threads.length}
+            {t("deck.filter.count", { shown: shown.length, total: threads.length })}
           </span>
           {/* A real control rather than "delete what you typed", because the empty
               sentence below has to be able to name a way out and a placeholder is not
@@ -721,9 +722,9 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
             className="btn btn-xs btn-ghost"
             data-testid="deck-filter-clear"
             onClick={() => setFilter("")}
-            title="Show every Thread again"
+            title={t("deck.filter.clear.why")}
           >
-            Clear
+            {t("deck.filter.clear")}
           </button>
         </>
       )}
@@ -830,7 +831,7 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
               role="heading"
               aria-level={GROUP_HEADING_LEVEL}
             >
-              {group.heading} · {group.rows.length}
+              {t("deck.group.heading", { heading: group.heading, n: group.rows.length })}
             </span>
             {/* **Decisions, beside the Thread count and never replacing it**, and the
                 two are different questions with different answers. This heading counts
@@ -858,27 +859,26 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                 // every pending approval including ones with `thread_id: null`. One waiting
                 // Thread holding no request plus one loose request from a trigger gives
                 // equal totals and "One decision each" over a Thread that has none.
-                title={`${decisions} ${decisions === 1 ? "decision" : "decisions"} across ${
-                  group.rows.length
-                } waiting Thread${
-                  group.rows.length === 1 ? "" : "s"
-                }, including any that belong to no Thread`}
+                title={t("deck.decisions.why", {
+                  decisions,
+                  threads: group.rows.length,
+                })}
               >
-                {decisions} {decisions === 1 ? "decision" : "decisions"}
+                {t("deck.decisions", { n: decisions })}
               </span>
             )}
           </div>
-          {group.rows.map((t) => {
-            const last = [...t.events].reverse().find((e) => e.payload.type !== "thread.state");
-            const profile = s.agents?.profiles.find((p) => p.id === t.profileId);
+          {group.rows.map((row) => {
+            const last = [...row.events].reverse().find((e) => e.payload.type !== "thread.state");
+            const profile = s.agents?.profiles.find((p) => p.id === row.profileId);
             // Derived per row, per render. The Deck is the surface most likely to be
             // looking at a Thread nobody has selected, which is exactly where a state
             // written down at insert time would go quietly stale.
-            const status = threadStatus(t, s.pendingApprovals);
+            const status = threadStatus(row, s.pendingApprovals);
             // What Tervin did with this Thread, against what the runtime says it is
             // doing. Null for a Thread this Tervin did not start, and the row then
             // says nothing about a checkout rather than assuming the default held.
-            const placement = placementNote(t.placement, t.info?.metadata?.cwd);
+            const placement = placementNote(row.placement, row.info?.metadata?.cwd);
             /**
              * How long this row has been in the state beside it, on the Deck's one clock.
              *
@@ -905,9 +905,9 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
              * nothing is an empty row of leading under every fresh Thread.
              */
             const age = (() => {
-              const group = deckGroup(t.state);
+              const group = deckGroup(row.state);
               if (group !== "working" && group !== "waiting") return null;
-              const at = t.events[t.events.length - 1]?.ts;
+              const at = row.events[row.events.length - 1]?.ts;
               const ms = at ? Date.parse(at) : NaN;
               if (!Number.isFinite(ms)) return null;
               return formatElapsed(now - ms);
@@ -918,13 +918,13 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
             // They differ whenever Tervin is holding a request it can answer for a session
             // it does not otherwise gate.
             const providerGated =
-              t.info?.permissions != null && !t.info.permissions.tervin_can_intercept;
-            const summary = t.interruptedByRestart ? null : (last?.summary ?? null);
+              row.info?.permissions != null && !row.info.permissions.tervin_can_intercept;
+            const summary = row.interruptedByRestart ? null : (last?.summary ?? null);
             const thirdLine =
-              age !== null || summary !== null || t.interruptedByRestart != null || providerGated;
+              age !== null || summary !== null || row.interruptedByRestart != null || providerGated;
             return (
               <div
-                key={t.id}
+                key={row.id}
                 className="row deck-row"
                 style={{
                   width: "100%",
@@ -952,15 +952,15 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                   nothing else on the row moves. The old title stays drawn beside it,
                   which is what a reader renaming a row wants to see — the name being
                   replaced, next to its replacement. */}
-              {renaming?.id === t.id && (
+              {renaming?.id === row.id && (
                 <input
                   className="input"
                   data-testid="deck-rename-input"
                   autoFocus
                   value={renaming.value}
-                  onChange={(e) => setRenaming({ id: t.id, value: e.target.value })}
+                  onChange={(e) => setRenaming({ id: row.id, value: e.target.value })}
                   onBlur={() => {
-                    if (renaming.value.trim()) void s.renameThread(t.id, renaming.value);
+                    if (renaming.value.trim()) void s.renameThread(row.id, renaming.value);
                     setRenaming(null);
                   }}
                   onKeyDown={(e) => {
@@ -976,7 +976,7 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                     // this is a text field inside a list that answers keys.
                     e.stopPropagation();
                   }}
-                  aria-label={`Rename ${t.title}`}
+                  aria-label={t("deck.rename.label", { title: row.title })}
                   spellCheck={false}
                   style={{ width: TITLE_COLUMN, flex: "none" }}
                 />
@@ -989,8 +989,8 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                   // stream — which is the true one, where the stored column is only what
                   // was last written to it. Opening a Thread is therefore also how its
                   // status corrects itself.
-                  if (t.storedOnly) void s.openStoredThread(t.id);
-                  else s.setActiveThread(t.id);
+                  if (row.storedOnly) void s.openStoredThread(row.id);
+                  else s.setActiveThread(row.id);
                   s.setSurface("agents");
                   // And show it. The surface has one column now, so a Thread's timeline
                   // takes the place of this list rather than standing beside it —
@@ -998,7 +998,7 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                   // does. Selecting and showing are two acts here and not one: the
                   // composer under the list sends to whichever agent is selected, so
                   // closing the timeline must not deselect the agent you are replying to.
-                  onOpen?.(t.id);
+                  onOpen?.(row.id);
                 }}
                 style={{
                   // Not `width: 100%`. The row used to be the whole of a Deck entry, so
@@ -1021,7 +1021,7 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                   gap: "var(--sp-2)",
                   textAlign: "left",
                   background:
-                    t.id === s.activeThreadId ? "var(--tervin-raised)" : "transparent",
+                    row.id === s.activeThreadId ? "var(--tervin-raised)" : "transparent",
                 }}
               >
                 <span className={`dot dot-${status.tone}`} />
@@ -1040,13 +1040,13 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                       reason written above the row. */}
                   <span
                     className="truncate"
-                    title={`${t.title}\nDouble-click to rename`}
+                    title={t("deck.title.why", { title: row.title })}
                     onDoubleClick={(e) => {
                       e.stopPropagation();
-                      setRenaming({ id: t.id, value: t.title });
+                      setRenaming({ id: row.id, value: row.title });
                     }}
                   >
-                    {t.title}
+                    {row.title}
                   </span>
                   {/* Who is running it and where, on one line under the title.
                       `Claude Code · tervin/pty-reflow` is the whole of what a reader needs
@@ -1065,19 +1065,19 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                     className="meta dim truncate"
                     data-testid="deck-thread-runtime"
                     title={[
-                      profile?.name ?? t.runtimeId,
-                      t.info?.metadata?.cwd,
+                      profile?.name ?? row.runtimeId,
+                      row.info?.metadata?.cwd,
                       placement?.claim,
                     ]
                       .filter(Boolean)
                       .join("\n")}
                   >
-                    {profile?.name ?? t.runtimeId}
-                    {(placement || t.info?.metadata?.cwd) && " · "}
+                    {profile?.name ?? row.runtimeId}
+                    {(placement || row.info?.metadata?.cwd) && " · "}
                     {placement && placement.marker}
-                    {placement && t.info?.metadata?.cwd && " · "}
-                    {t.info?.metadata?.cwd && (
-                      <span className="mono">{abbreviatePath(t.info.metadata.cwd)}</span>
+                    {placement && row.info?.metadata?.cwd && " · "}
+                    {row.info?.metadata?.cwd && (
+                      <span className="mono">{abbreviatePath(row.info.metadata.cwd)}</span>
                     )}
                   </span>
                   {/* What it last did, and how long ago — the one line on the row that is
@@ -1094,7 +1094,7 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                           className="meta dim tabular"
                           style={{ flex: "none" }}
                           data-testid="deck-thread-age"
-                          title="Since this Thread's last event"
+                          title={t("deck.age.why")}
                         >
                           {age}
                         </span>
@@ -1112,23 +1112,20 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                           Same rule `pane://supervisor-lost` gets right for a pane: a window
                           that cannot reach something says so rather than drawing an empty
                           screen. */}
-                      {t.interruptedByRestart && (
+                      {row.interruptedByRestart && (
                         <span
                           className="meta truncate grow"
                           data-testid="deck-thread-interrupted"
-                          title={
-                            `This Thread did not survive the restart. The agent ran as a ` +
-                            `child of the window that closed, so nothing was left to ` +
-                            `re-attach to. It was ` +
-                            `${t.interruptedByRestart.wasDoing.replace(/_/g, " ")}` +
-                            (t.interruptedByRestart.cwd
-                              ? ` in ${t.interruptedByRestart.cwd}`
-                              : "") +
-                            `.`
-                          }
+                          title={t("deck.interrupted.why", {
+                            doing: row.interruptedByRestart.wasDoing.replace(/_/g, " "),
+                            where: row.interruptedByRestart.cwd
+                              ? t("deck.interrupted.in", { cwd: row.interruptedByRestart.cwd })
+                              : "",
+                          })}
                         >
-                          did not survive the restart · was{" "}
-                          {t.interruptedByRestart.wasDoing.replace(/_/g, " ")}
+                          {t("deck.interrupted", {
+                            doing: row.interruptedByRestart.wasDoing.replace(/_/g, " "),
+                          })}
                         </span>
                       )}
                       {summary !== null && (
@@ -1136,13 +1133,13 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                           {summary}
                         </span>
                       )}
-                      {providerGated && t.info?.permissions && (
+                      {providerGated && row.info?.permissions && (
                         <span
                           className="chip meta"
                           style={{ flex: "none" }}
-                          title={t.info.permissions.explanation}
+                          title={row.info.permissions.explanation}
                         >
-                          provider-gated
+                          {t("deck.providerGated")}
                         </span>
                       )}
                     </span>
@@ -1186,11 +1183,10 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                   style={{ width: GATE_COLUMN, flex: "none", textAlign: "right" }}
                   data-testid="deck-thread-gate"
                   title={
-                    status.note ??
-                    "Tervin holds this Thread's actions and waits for an answer before they run."
+                    status.note ?? t("deck.gate.why")
                   }
                 >
-                  {status.enforceable ? "can be stopped" : "cannot be stopped"}
+                  {status.enforceable ? t("gate.stoppable") : t("gate.unstoppable")}
                 </span>
                 {/* What it has been observed costing. A figure only where a runtime sent
                     a `cost.updated` snapshot that priced the work; a phrase, and never
@@ -1200,17 +1196,15 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                   style={{ width: COST_COLUMN, flex: "none", textAlign: "right" }}
                   data-testid="deck-thread-cost"
                   title={
-                    observedCost(t)
-                      ? "What this runtime has reported spending so far."
+                    observedCost(row)
+                      ? t("deck.cost.why")
                       : // Both reasons stay, because between them they are why the cell
                         // is not a number and neither is a fault: a runtime that prices
                         // nothing, and a row whose events are still on disk.
-                        "No cost snapshot has arrived. A runtime that does not price its " +
-                        "turns sends none, and a stored Thread has no events until it is " +
-                        "opened."
+                        t("deck.cost.none.why")
                   }
                 >
-                  {observedCost(t) ?? "not reported"}
+                  {observedCost(row) ?? t("deck.cost.none")}
                 </span>
               </button>
               {/* Forgetting one Thread, offered only on a row that is *only* a record.
@@ -1225,50 +1219,50 @@ export function AgentDeck({ onOpen }: { onOpen?: (threadId: string) => void }) {
                   `hasPlan` from the event store because its events are not loaded. A
                   Thread with no plan gets no link, because a route to an empty surface
                   is the control this product spends its time removing. */}
-              {(t.hasPlan || t.events.some((e) => e.payload.type === "plan.proposed")) && (
+              {(row.hasPlan || row.events.some((e) => e.payload.type === "plan.proposed")) && (
                 <button
                   className="btn btn-xs btn-ghost"
                   style={{ flex: "none" }}
                   data-testid="deck-open-plan"
-                  title="Open this Thread's plan"
+                  title={t("deck.plan.why")}
                   onClick={() => {
                     // The events have to be there for the Plan surface to find the
                     // proposal, and a stored row has none until it is opened.
-                    if (t.storedOnly) void s.openStoredThread(t.id);
-                    else s.setActiveThread(t.id);
+                    if (row.storedOnly) void s.openStoredThread(row.id);
+                    else s.setActiveThread(row.id);
                     s.setSurface("plan");
                   }}
                 >
-                  Plan
+                  {t("deck.plan")}
                 </button>
               )}
               {/* The same action the title's double-click carries, reachable without a
                   pointer. `tree-row-action` keeps it out of the row until the row is
                   hovered, focused or selected, so it costs no width in a list that is
                   read by scanning. */}
-              {renaming?.id !== t.id && (
+              {renaming?.id !== row.id && (
                 <button
                   className="btn btn-xs btn-ghost tree-row-action"
                   style={{ flex: "none" }}
                   data-testid="deck-rename-thread"
-                  title={`Give "${t.title}" a name of your own`}
+                  title={t("deck.rename.why", { title: row.title })}
                   onClick={(e) => {
                     e.stopPropagation();
-                    setRenaming({ id: t.id, value: t.title });
+                    setRenaming({ id: row.id, value: row.title });
                   }}
                 >
-                  Rename
+                  {t("deck.rename")}
                 </button>
               )}
-              {t.storedOnly && (
+              {row.storedOnly && (
                 <button
                   className="btn btn-xs btn-ghost tree-row-action"
                   style={{ flex: "none" }}
                   data-testid="deck-forget-thread"
-                  title={`Forget "${t.title}" — its timeline goes, the Blocks it produced stay`}
-                  onClick={() => void s.forgetThread(t.id)}
+                  title={t("deck.forget.why", { title: row.title })}
+                  onClick={() => void s.forgetThread(row.id)}
                 >
-                  Forget
+                  {t("deck.forget")}
                 </button>
               )}
               </div>
