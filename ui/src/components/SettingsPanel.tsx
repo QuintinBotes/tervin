@@ -51,6 +51,10 @@ import { CHROMES, PALETTES, findChrome, findPalette, paletteExists } from "../de
 import type { TerminalPalette } from "../design/themes";
 import { weakestPair } from "../design/contrast";
 import { PaletteEditor } from "./ThemeEditor";
+// Taken from where the composer's picker and the top bar's menu already get it. Three
+// lists are drawn over one array of profiles, and a third copy of the duplicate-id rule
+// is how one of them falls behind the other two.
+import { profileRows, shadowedProfileNote } from "./ThreadPanel";
 import {
   ACTION_STATUS,
   DEFAULT_BINDINGS,
@@ -3553,23 +3557,42 @@ function AgentsSection() {
       >
         {(agents?.profiles ?? []).length > 0 && (
           <div className="field-list">
-            {agents!.profiles.map((p) => (
+            {/* `profileRows` and not the list itself, for the reason written where it is
+                defined: `agents.toml` is hand-editable and watched, so it can arrive with
+                `[[profile]]` twice under one id, and a key that is only the id makes React
+                draw one of the two rows and silently drop the other. This is the panel
+                that names the file and says an edit that does not parse is reported — the
+                one place a user comes to when their profiles are wrong — so it is the
+                last place that may hide a row.
+
+                The radio is the half that is this panel's alone. Two of them under one
+                `name` with the same `checked` is a group with two selected members, and
+                pressing the second would save a default that resolves back to the first:
+                the setting would read as applied and nothing would have changed. */}
+            {profileRows(agents!.profiles).map(({ profile: p, key, shadowed }) => (
               <div
-                key={p.id}
+                key={key}
                 className="row"
                 style={{ padding: "var(--sp-2)", gap: "var(--sp-2)" }}
               >
                 <input
                   type="radio"
                   name="default-profile"
-                  checked={agents?.default_profile === p.id}
+                  disabled={shadowed}
+                  // Never the checked one: the default resolves to the first profile under
+                  // this id, which is the row above.
+                  checked={!shadowed && agents?.default_profile === p.id}
                   onChange={() =>
                     void api
                       .agentsSaveProfiles(agents?.profiles ?? [], p.id)
                       .then(() => s.refreshAgents())
                       .catch((e) => s.pushNotice(describeError(e)))
                   }
-                  title="Use as the default"
+                  title={
+                    shadowed
+                      ? shadowedProfileNote(p.id, agents?.profiles_path)
+                      : "Use as the default"
+                  }
                 />
                 {/* Truncated with the whole name in a `title`, because a profile is
                     named by whoever wrote `agents.toml`: no width is safe, and without
