@@ -26,14 +26,17 @@ you about what they are doing.
 > closed and stayed closed, and the one-release lag that followed it is closed too: this
 > tree builds 1.0.2 and every route hands you 1.0.2.
 >
-> **The `curl` route was run end to end** against the v0.1.0 release: it fetched the
-> tarball, matched the checksum the release publishes, and extracted the bundle. **The
-> formula was run as a route on 2026-08-19** — `brew tap` from GitHub, `brew trust`,
-> `brew install --formula` — and compiled the tag in 7 minutes. Both of those observations
-> are against v0.1.0's artefacts and the mechanism has not changed, but neither has been
-> re-run against v1.0.0, v1.0.1 or v1.0.2, and the cask has never been run as a route at all. The tap was
+> **The formula route was run end to end against v1.0.2 on 2026-08-27** — `brew install
+> --formula tervin` from the tap, compiling the tag in 4 minutes 15 seconds, landing
+> `/opt/homebrew/bin/tervin`, and answering `tervin daemon status` through it. That is the
+> only route observed against this release, and the row in the table below says what else
+> the run watched. **The `curl` route was run end to end** against the v0.1.0 release: it
+> fetched the tarball, matched the checksum the release publishes, and extracted the
+> bundle — an observation against v0.1.0's artefacts that has not been re-run since, though
+> the mechanism has not changed. The cask has never been run as a route at all. The tap was
 > added from GitHub on 2026-08-24 and Homebrew 6 refused both until `brew trust`, which is
-> the behaviour documented below and the only part of that route observed on this release.
+> the behaviour documented below; the 2026-08-27 run inherited that trust rather than
+> re-observing the refusal.
 >
 > **`npx tervin` does not work yet, and not because anything is broken.** The package is
 > not on the registry. npm will not accept a trusted publisher for a package that does not
@@ -797,22 +800,33 @@ install was never gated in the first place.
 Prefer the formula: it builds locally, so nothing is quarantined and there is nothing to
 approve. Homebrew pulls in the toolchain it needs — Rust, Node and pnpm, about 2.4GB of it
 with llvm — and then runs `pnpm install --frozen-lockfile` against `pnpm-lock.yaml`, the
-lockfile this repository actually ships. When the route was run, the build itself took
-7 minutes by Homebrew's own summary; the toolchain download is the slower half.
+lockfile this repository actually ships. When the route was last run, the build itself took
+4 minutes 15 seconds by Homebrew's own summary; the toolchain download is the slower half.
 
-**This route was run as a route on 2026-08-19, and what it proved cuts both ways.** The
-formula as this tree carries it builds: run through Homebrew from a tap pointed at this
-checkout, pnpm honoured the pinned `packageManager`, the v0.1.0 tag compiled, and the
-bundle and its `bin/tervin` shim landed in the prefix — a build that is `arm64` only,
-because a local compile is the host's architecture rather than the release's universal
-pair. What that run also watched was the public install failing: the formula `main` served at
-the time opened with `npm ci`, which installs only from a `package-lock.json` or an
-`npm-shrinkwrap.json` and exits `EUSAGE` when it finds neither — and no tagged tree carries
-either. It failed there, after installing the whole toolchain. **That repair has since
-landed:** the formula on `main` and in the v1.0.2 tag runs `pnpm install
---frozen-lockfile`, so the line that broke this route for the whole of v0.1.0 is gone. The
-repaired route has not itself been run end to end, which is why the table below says so
-rather than calling it verified.
+**The repaired route has now been run end to end, on 2026-08-27, against v1.0.2.** That is
+the observation this page had been missing since the repair landed, and it is worth stating
+what the run watched rather than only that it exited zero: `brew install --formula tervin`
+poured node 26.7.0, pnpm 11.24.0, rust 1.98.0 and llvm@22 as bottles, then ran `pnpm install
+--frozen-lockfile` and `pnpm exec tauri build --bundles app` and finished in 4 minutes 15
+seconds, 4 minutes 41 seconds counting the pours. `/opt/homebrew/bin/tervin` landed and
+answered: `tervin daemon status` printed the socket path and *daemon not running*, and
+`tervin man` and `tervin completions zsh` rendered from the built binary. The bundle carries
+no `com.apple.quarantine`, and Homebrew linked the shim, the man page and the three
+completion scripts and put nothing in `/Applications`. `brew test tervin` passes.
+
+**What that run did not re-observe is `brew trust`.** The tap had been trusted on
+2026-08-24 and this run did not clear it, so it saw `Already trusted tap` rather than the
+refusal — Homebrew 6 policing untrusted taps is visible in the same log for two other taps
+on this machine, which is evidence for the gate and not a re-observation of it. The command
+stays in the sequence above for that reason.
+
+**The failure this replaced was real, and it is worth keeping.** Run as a route on
+2026-08-19, the formula `main` served at the time opened with `npm ci`, which installs only
+from a `package-lock.json` or an `npm-shrinkwrap.json` and exits `EUSAGE` when it finds
+neither — and no tagged tree carries either, because the lockfile this repository ships is
+`pnpm-lock.yaml`. It failed there, after installing the whole toolchain, which is what made
+a broken route look like a slow one. A local compile is `arm64` only either way, because it
+is the host's architecture rather than the release's universal pair.
 
 The cask is prebuilt and faster, and **it no longer has a way out of the dialog.** Homebrew
 quarantines what it downloads, and the flag that used to opt out of that — `--no-quarantine` —
@@ -841,7 +855,7 @@ Ordered best to worst:
 | --- | --- | --- | --- | --- |
 | `curl … install.sh \| sh` | **v1.0.2** | **No** | No — the installer prints the in-bundle path it used | Verifies the published checksum and refuses to install without it. Needs nothing but `curl`. Run end to end against v0.1.0's artefacts on 2026-08-18; not re-run against this release. |
 | `npx tervin` | Nothing — the package is not on the registry | — | No — the bundle is cached, and `npx tervin --where` prints where | **Not published yet**, so this command does not work today. Needs Node 20+. The checksum travels inside the package rather than being fetched, and a version that carried none would refuse to install rather than download unverified. |
-| `brew install --formula tervin` | **v1.0.2**, compiled from that tag's source | **No** | **Yes** — the formula writes a `bin/tervin` shim | Compiles locally; run as a route 2026-08-19 against v0.1.0, which built in 7 minutes once Homebrew had installed Rust, Node and pnpm. Homebrew 6 refuses the tap until `brew trust quintinbotes/tervin`, observed again on 2026-08-24. The `npm ci` failure that broke this route for the whole of v0.1.0 is fixed in the formula this tag carries; the repaired route has not itself been run. |
+| `brew install --formula tervin` | **v1.0.2**, compiled from that tag's source | **No** | **Yes** — the formula writes a `bin/tervin` shim | Compiles locally. **Run end to end against v1.0.2 on 2026-08-27** against Homebrew 6.0.20: the repaired `pnpm install --frozen-lockfile` ran, `tauri build` produced the bundle, and Homebrew's summary said 4 minutes 15 seconds — 4 minutes 41 seconds counting the toolchain, which poured as bottles rather than compiling. `/opt/homebrew/bin/tervin` landed; `tervin daemon status` answered from it, and `tervin man` and `tervin completions zsh` rendered. The bundle carries no `com.apple.quarantine`, and nothing was added to `/Applications`. `brew test tervin` passes. The `brew trust` step was already granted from 2026-08-24 and this run did not clear it, so it re-observed nothing about whether Homebrew 6 still refuses an untrusted tap. |
 | Build from source | Your checkout | **No** | No — `target/release/tervin`, beside the bundle | Same reason. |
 | `brew install --cask tervin` | **v1.0.2** | Yes, once | No — a cask ships the `.app` and this one declares no `binary` | Homebrew quarantines cask downloads and **`--no-quarantine` is gone** — removed in Homebrew 6, `invalid option` against 6.0.20 on 2026-08-27. The dialog's highlighted button is *Move to Bin*, and on macOS 26.6.2 the plain install was watched putting the bundle in the Trash while `brew list --cask` still called it installed. Approve in System Settings, or take the formula. |
 | `.dmg` from a browser | **v1.0.2** | Yes, once | No — you drag the bundle across and nothing else happens | The worst route, and only there because people expect it. A browser sets quarantine, so macOS shows the unidentified-developer wall. Use one of the rows above instead. |
