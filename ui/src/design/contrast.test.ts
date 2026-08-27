@@ -40,6 +40,8 @@ import {
   PALETTES,
   applyChrome,
   findChrome,
+  wellFor,
+  type BufferKind,
   type ChromeTheme,
   type TerminalPalette,
 } from "./themes";
@@ -230,23 +232,42 @@ describe("the palettes, measured against both wells", () => {
     expect(Object.keys(SLOT_FLOORS).sort()).toEqual(PALETTES.map((p) => p.id).sort());
   });
 
-  it("the_default_text_of_every_palette_clears_AAA_on_both_wells", () => {
+  it("the_default_text_of_every_palette_clears_AAA_on_every_ground_a_chrome_paints", () => {
     // The claim the four light palettes could not make before 20.4 re-picked their
     // foreground: `tervin-light` used to read its terminal in `#1B1D1C`, which on the
     // well is 1.1:1 — a palette you cannot see anything in. Nocturne on the *Graphite*
     // well is now the narrowest that ships at 12.20 — it was the Paper one before the
     // wells swapped which is lighter — and it is still comfortably AAA.
+    //
+    // **Four grounds rather than two, and the two that arrived are the point.** This used
+    // to walk the chromes and measure `contrastGroups`, which reads `tokens.well` — so the
+    // alt-screen well, a ground the product paints on every `vim`, was measured by nothing
+    // at all. It passes comfortably today because both alt wells are darker than both
+    // ordinary ones, and a claim that passes for a reason nobody checked is a claim that
+    // stops holding the day the reason changes. It is the *polarity* of a ground that
+    // decides whether a palette can be read on it, and `wellFor` is the one function that
+    // says which ground a pane is on, so this walks its answers rather than one token.
+    //
+    // This is also the assertion that prices the white well `docs/DESIGN.md` still owes
+    // the light chrome: on `#FFFFFF` every one of the fifteen lands between 1.00 and
+    // 1.58:1. The block at the foot of this file has the fifteen numbers.
+    const BUFFERS: BufferKind[] = ["normal", "alternate"];
     let narrowest = Infinity;
     for (const palette of PALETTES) {
       for (const chrome of CHROMES) {
-        const text = contrastGroups(palette, chrome).text;
-        expect(
-          text.ratio,
-          `${palette.id} on the ${chrome.id} well: default text at ${text.ratio.toFixed(2)}:1`,
-        ).toBeGreaterThanOrEqual(WCAG.aaa);
-        narrowest = Math.min(narrowest, text.ratio);
+        for (const buffer of BUFFERS) {
+          const well = wellFor(chrome, buffer);
+          const ratio = contrastRatio(palette.foreground, well);
+          expect(
+            ratio,
+            `${palette.id} on the ${chrome.id} ${buffer} well ${well}: default text at ` +
+              `${ratio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(WCAG.aaa);
+          narrowest = Math.min(narrowest, ratio);
+        }
       }
     }
+    // Still Graphite's ordinary well, which is the lightest of the four grounds.
     expect(narrowest).toBeCloseTo(12.2, 1);
   });
 
@@ -387,6 +408,166 @@ describe("the palettes, measured against both wells", () => {
         `${chrome.id} does not sort the light-drawn palettes to the bottom`,
       ).toEqual(["light", "light", "light", "light"]);
     }
+  });
+});
+
+/**
+ * What the white well would cost, priced instead of estimated.
+ *
+ * The redesign gives Paper an ordinary well of `#FFFFFF` with a near-black card above it,
+ * and the product has not taken it. Both `themes.ts` and `docs/DESIGN.md` said why in a
+ * sentence — it *"inverts every one of the fifteen palettes' sixteen light-on-dark slots"*
+ * and *"needs all 240 re-picked against white"* — and that sentence was an estimate with
+ * no measurement under it, which is the shape of claim the rest of this file exists to
+ * refuse. So the table below is the measurement, and it says something narrower and worse
+ * than the estimate did.
+ *
+ * **Worse: it is not the sixteen slots that stop the change, it is the foreground.** Every
+ * palette that ships lands between 1.00 and 1.58:1 on white — including the four drawn for
+ * a light page, whose foreground spec 20.4 replaced with a light neutral precisely because
+ * the only well was dark. `tervin-contrast` is the exact 1.00, because its foreground *is*
+ * `#FFFFFF`: the palette named for legibility is the one that would render an empty
+ * rectangle. There is no threshold to argue about here and nothing marginal — the terminal
+ * is off.
+ *
+ * **Narrower: nothing needs 240 colours re-picked, and the four that could move are two
+ * fields each.** The sixteen hues of the four light-drawn palettes clear AA large on white
+ * at 3.06–3.32:1, where on the dark well they are the four worst that ship; and the dark
+ * ink each of them was drawn with is still in the tree as its own `brightWhite`, measuring
+ * 13.24–15.31:1 on white. The eleven drawn for a dark page are the ones that cannot follow,
+ * and not because they were picked badly: a colour at 7:1 on white must sit below 0.086
+ * relative luminance and a colour at 7:1 on `#0F0E13` must sit above 0.347, so **no single
+ * palette can be read on a white well and a near-black one at once.** That is arithmetic
+ * rather than taste, and it is why a white ordinary well cannot be a property of the chrome
+ * alone: the ground a pane paints would have to follow the palette's own `drawnFor`, which
+ * is a decision about who owns the well and not a colour anybody can re-pick.
+ *
+ * Kept as a test rather than as a paragraph because the paragraph is what went stale. Each
+ * number below moves when a palette moves, so the price of the change is re-quoted by the
+ * suite instead of by whoever last remembered to.
+ */
+describe("the white well the design specifies, priced", () => {
+  /**
+   * The redesign's `--paper`, and the ground the whole block is measured against.
+   *
+   * Written out rather than read off `findChrome("paper").tokens.panel`, which holds the
+   * same six digits today. The equality is a coincidence of two decisions — the lightest
+   * panel a light chrome paints, and the well the design asks for — and a table that
+   * derived one from the other would silently re-price this change the day a panel moved.
+   */
+  const WHITE = "#FFFFFF";
+
+  /** Default text, and the weakest of the fifteen slots a program picks, on white. */
+  const ON_WHITE: Record<string, { text: number; weakestSlot: number }> = {
+    "tervin-dark": { text: 1.45, weakestSlot: 1.06 },
+    "tervin-light": { text: 1.21, weakestSlot: 3.06 },
+    "tervin-contrast": { text: 1.0, weakestSlot: 1.0 },
+    "graphite-mono": { text: 1.27, weakestSlot: 1.13 },
+    slate: { text: 1.29, weakestSlot: 1.14 },
+    ember: { text: 1.29, weakestSlot: 1.14 },
+    moss: { text: 1.28, weakestSlot: 1.12 },
+    "ink-blue": { text: 1.32, weakestSlot: 1.15 },
+    parchment: { text: 1.23, weakestSlot: 3.32 },
+    porcelain: { text: 1.21, weakestSlot: 3.12 },
+    nocturne: { text: 1.58, weakestSlot: 1.3 },
+    sandstone: { text: 1.28, weakestSlot: 3.32 },
+    carbon: { text: 1.34, weakestSlot: 1.15 },
+    "solar-dim": { text: 1.33, weakestSlot: 1.17 },
+    monochrome: { text: 1.25, weakestSlot: 1.1 },
+  };
+
+  /** The weakest of the fifteen slots a program can pick, ignoring `black`, on a ground. */
+  function weakestSlotOn(p: TerminalPalette, ground: string): number {
+    const slots = Object.entries(p.ansi).filter(([name]) => name !== "black");
+    return Math.min(...slots.map(([, hex]) => contrastRatio(hex, ground)));
+  }
+
+  it("every_palette_the_product_ships_is_priced_in_the_table_above", () => {
+    expect(Object.keys(ON_WHITE).sort()).toEqual(PALETTES.map((p) => p.id).sort());
+  });
+
+  for (const palette of PALETTES) {
+    it(`${palette.id.replace(/-/g, "_")}_measures_what_the_table_says_on_a_white_well`, () => {
+      const priced = ON_WHITE[palette.id]!;
+      expect(contrastRatio(palette.foreground, WHITE)).toBeCloseTo(priced.text, 1);
+      expect(weakestSlotOn(palette, WHITE)).toBeCloseTo(priced.weakestSlot, 1);
+    });
+  }
+
+  it("not_one_palette_that_ships_has_readable_default_text_on_a_white_well", () => {
+    // The finding, stated as the thing that fails rather than as a range. AA is the floor
+    // 1.4.3 sets for body text and nothing on Tervin's type scale is large text, so this
+    // is the plainest bar there is — and every palette is under a third of it.
+    for (const palette of PALETTES) {
+      const ratio = contrastRatio(palette.foreground, WHITE);
+      expect(
+        ratio,
+        `${palette.id} would read at ${ratio.toFixed(2)}:1 on a white well`,
+      ).toBeLessThan(WCAG.aa);
+    }
+    const spread = PALETTES.map((p) => contrastRatio(p.foreground, WHITE));
+    expect(Math.min(...spread)).toBeCloseTo(1.0, 2);
+    expect(Math.max(...spread)).toBeCloseTo(1.58, 2);
+
+    // The one worth naming on its own: `tervin-contrast`'s foreground is `#FFFFFF`, so on
+    // a white well the palette the picker ranks first for legibility is the identity pair.
+    const contrast = PALETTES.find((p) => p.id === "tervin-contrast")!;
+    expect(contrast.foreground.toUpperCase()).toBe(WHITE);
+  });
+
+  it("only_the_four_drawn_for_a_light_page_keep_their_sixteen_hues_on_white", () => {
+    // The half of the change that would work, and the half that would not, from the same
+    // measurement. On the dark well these four are the four the picker sorts to the bottom;
+    // on white they are the only four whose slots a program could pick from.
+    for (const palette of PALETTES) {
+      const weakest = weakestSlotOn(palette, WHITE);
+      if (palette.drawnFor === "light") {
+        expect(weakest, `${palette.id} on white`).toBeGreaterThanOrEqual(WCAG.aaLarge);
+      } else {
+        // Not "below AA large" but a long way below it: eleven palettes whose weakest
+        // slot on white is under 1.31 are eleven palettes with no slot to fix.
+        expect(weakest, `${palette.id} on white`).toBeLessThan(1.31);
+      }
+    }
+  });
+
+  it("the_dark_ink_those_four_would_need_is_still_in_each_of_them_as_brightWhite", () => {
+    // What makes the scoped version of this change small, and it is the fact the "240
+    // colours" estimate hid. Spec 20.4 replaced these four palettes' foreground with a
+    // light neutral so their terminal was not black-on-black; it did not touch the sixteen,
+    // and for a palette drawn for a light page `brightWhite` *is* the ink it was drawn
+    // with. So a white well under Paper needs one field restored per palette, not sixteen
+    // re-picked — and the value to restore it to is already in the file.
+    const light = PALETTES.filter((p) => p.drawnFor === "light");
+    expect(light).toHaveLength(4);
+    for (const palette of light) {
+      const ratio = contrastRatio(palette.ansi.brightWhite, WHITE);
+      expect(ratio, `${palette.id}: brightWhite ${palette.ansi.brightWhite} on white`)
+        .toBeGreaterThanOrEqual(WCAG.aaa);
+      // And it is genuinely a near-black rather than a pale slot that happens to pass:
+      // the four measure 13.24, 14.29, 15.28 and 15.31 against white.
+      expect(ratio).toBeGreaterThan(13);
+    }
+  });
+
+  it("no_palette_could_serve_a_white_well_and_a_near_black_one_at_once", () => {
+    // The arithmetic the block's docblock states, exercised rather than asserted in prose.
+    // AAA against white puts a ceiling on a foreground's luminance; AAA against Graphite's
+    // ordinary well puts a floor on it; the floor is above the ceiling, so the set of
+    // colours satisfying both is empty and no amount of re-picking reaches it.
+    //
+    // The two bounds come out of the ratio definition itself — `(L+0.05)/(l+0.05) >= 7`
+    // — rather than being typed in, so they follow `WCAG.aaa` and the well if either moves.
+    const white = relativeLuminance(WHITE);
+    const well = relativeLuminance(findChrome("graphite").tokens.well);
+    const ceilingOnWhite = (white + 0.05) / WCAG.aaa - 0.05;
+    const floorOnTheWell = WCAG.aaa * (well + 0.05) - 0.05;
+    expect(ceilingOnWhite).toBeLessThan(floorOnTheWell);
+
+    // Which is why this is a question about who owns the well and not about colour: a
+    // pane on a white ground has to be drawn from a palette that was drawn for one, and
+    // `drawnFor` is the field that already says which. Every shipped palette declares it.
+    expect(new Set(PALETTES.map((p) => p.drawnFor))).toEqual(new Set(["dark", "light"]));
   });
 });
 

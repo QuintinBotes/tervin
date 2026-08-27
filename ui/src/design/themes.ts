@@ -483,15 +483,35 @@ export const CHROMES: ChromeTheme[] = [
       // this. Under Graphite the two are the same value, so only Paper takes the deep one.
       grn: "#137A40",
       red: "#A4504C",
-      // Unmoved, and that is a deferral rather than a decision. The redesign makes Paper's
-      // well **white** — `--paper: #ffffff`, with `--dark: #101015` above it — which
-      // inverts every one of the fifteen palettes' sixteen light-on-dark slots and needs
-      // all 240 re-picked against white before anything can be said about whether output
-      // is still readable. That is a piece of work in its own right and it is not this
-      // one; shipping half of it would leave the light chrome failing its own contrast
-      // floor, which is worse than a light chrome that has not moved. `#0A0A0C` is the
-      // redesign's `--sunk` and stays below `WELL_INTERIOR.wellRaised`, so the six pinned
-      // interior colours are legible on it exactly as before.
+      // Unmoved, and it is now a measured refusal rather than a deferral. The redesign
+      // makes Paper's well **white** — `--paper: #ffffff`, with `--dark: #101015` above
+      // it — and this comment used to say that costs "all 240 [palette colours] re-picked
+      // against white". That was an estimate with nothing under it, and
+      // `contrast.test.ts`'s "the white well the design specifies, priced" is the
+      // measurement it needed. Two things it says that the estimate did not:
+      //
+      // **It is the foreground and not the sixteen.** Every palette that ships reads
+      // between 1.00 and 1.58:1 on white — `tervin-contrast` is the exact 1.00, because
+      // its foreground *is* `#FFFFFF` — so a white well here does not degrade the light
+      // chrome, it turns the terminal off in all fifteen. There is no threshold to argue
+      // over and nothing marginal about it.
+      //
+      // **And no colour anybody could pick would fix it.** AAA on white puts a ceiling on
+      // a foreground's luminance and AAA on a near-black well puts a floor above that
+      // ceiling, so one palette cannot serve both grounds. The white well is therefore not
+      // a value this token can hold: it is a question about who owns the well, because the
+      // ground a pane paints would have to follow the palette's own `drawnFor` rather than
+      // the chrome. Answering it here would make `well` mean two things.
+      //
+      // What the measurement also found, and it is the encouraging half: the four palettes
+      // marked `drawnFor: "light"` already carry everything a white well needs. Their
+      // sixteen hues clear AA large on it at 3.06–3.32:1, where on this well they are the
+      // four worst that ship, and the dark ink each was drawn with is still in the file as
+      // its own `brightWhite` at 13.24–15.31:1. Four foregrounds restored, not 240 colours
+      // re-picked.
+      //
+      // `#0A0A0C` is the redesign's `--sunk` and stays below `WELL_INTERIOR.wellRaised`, so
+      // the six pinned interior colours are legible on it exactly as before.
       well: "#0A0A0C",
       // The same floor Graphite uses, because Paper's well is still a dark one, so the
       // two wells here are one step apart where the redesign has them a full inversion

@@ -121,14 +121,37 @@ names which surfaces are below it under each chrome, so that either moving is a
 decision somebody makes rather than a drift.
 
 **The two wells are one step apart under Paper and a real step apart under Graphite.**
-The design makes Paper's ordinary well *white*, with a near-black card as its
-alt-screen well above it, which inverts all sixteen light-on-dark slots in fifteen
-palettes. That is a piece of
-work in its own right and it has not been done; shipping half of it would leave the
-light chrome under its own contrast floor. So Paper keeps a dark well and takes the same
-`#050506` floor, which makes its alt-screen switch a single step rather than an
-inversion. Said here because it is the one place the product is knowingly quieter than
-the design.
+The design makes Paper's ordinary well *white*, with a near-black card as its alt-screen
+well above it. Paper keeps a dark well and takes the same `#050506` floor, which makes
+its alt-screen switch a single step rather than an inversion, and this is the one place
+the product is knowingly quieter than the design.
+
+**That used to be a deferral and is now a refusal, because it was measured.** This
+paragraph said the white well "inverts all sixteen light-on-dark slots in fifteen
+palettes" and was a piece of work nobody had done. The work has now been priced —
+`contrast.test.ts`'s *the white well the design specifies, priced* carries a number for
+every palette — and the price is not what the sentence assumed. It is not the sixteen
+slots that stop it: it is the **foreground**, the colour a well is read through. On
+`#FFFFFF` all fifteen palettes land between 1.00 and 1.58:1, and the 1.00 is
+`tervin-contrast`, whose foreground *is* `#FFFFFF`. A white well here would not make the
+light chrome worse; it would render an empty rectangle in every palette that ships.
+
+**And it cannot be fixed by picking better colours, which is why it is not a colour
+decision.** 7:1 against white puts a ceiling on a foreground's luminance and 7:1 against
+`#0F0E13` puts a floor above that ceiling, so no palette can be read on a white well and
+a near-black one at once. A white ordinary well therefore cannot be a property of the
+chrome alone: the ground a pane paints would have to follow the palette's own `drawnFor`,
+which is a change to *who owns the well* rather than to what colour it is, and the split
+that made the well chrome-owned is the thing it would reopen.
+
+The measurement carries an encouraging half, and it is the shape of the work if that
+question is ever answered yes. The four palettes marked `drawnFor: "light"` already hold
+everything a white well wants: their sixteen hues clear AA large on it at 3.06–3.32:1 —
+on the dark well they are the four the picker sorts to the bottom — and the dark ink each
+was drawn with is still in the file as its own `brightWhite`, at 13.24–15.31:1 against
+white. Four foregrounds restored, eleven palettes stated as exceptions, and a
+well-interior set for a light ground, since the six pinned below are near-white ink and a
+bar on a white well needs the opposite.
 
 And **`--tervin-well-line` equals the well under Paper on purpose** — a lighter rim
 around a dark slab on a light page reads as a bevel, and Paper Chrome has no bevels.
