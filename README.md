@@ -38,10 +38,14 @@ you about what they are doing.
 > the behaviour documented below; the 2026-08-27 run inherited that trust rather than
 > re-observing the refusal.
 >
-> **`npx tervin` does not work yet, and not because anything is broken.** The package is
-> not on the registry. npm will not accept a trusted publisher for a package that does not
-> exist, so the first publish is a hand one and it has not been made. Use `curl` or
-> Homebrew until this line says otherwise.
+> **`npx tervin` does not work yet, and not because anything is broken.** The packages are
+> built and checked on every release run — one thin binary per platform, the architecture
+> read out of its Mach-O header, the executable bit read back out of the tarball, the whole
+> thing packed twice to prove it is reproducible — and nothing has been published, because
+> npm will not accept a trusted publisher for a package that does not exist and so the first
+> publish has to be a hand one. `npm/README.md` is the three steps that remain. When it does
+> work it will hand you the command line and not the window, for the reason the route table
+> gives. Use `curl` or Homebrew until this line says otherwise.
 >
 > **Nothing here has been used in anger.** The test suite is substantial and the awkward
 > paths are covered deliberately, but a test suite is not a user. Expect to find things
@@ -758,8 +762,11 @@ brew trust quintinbotes/tervin
 brew install --formula tervin
 ```
 
-`npx tervin` is written and reviewable but the package is not on the registry yet, so it
-is not offered here until it works.
+`npx tervin` is built and verified on every release run but the package is not on the
+registry yet, so it is not offered here until it works. It is a different thing from the
+two routes above in any case: it delivers the `tervin` command line and no application
+bundle, which means no window. `npm/README.md` says why that is the honest shape for a
+route that ships one executable, and what is left to publish it.
 
 These open with **no Gatekeeper dialog at all**, and that is not luck. Tervin is not signed
 with an Apple Developer ID — every release so far has shipped without one, and the certificate
@@ -778,9 +785,9 @@ Neither route ever strips quarantine on your behalf. Doing that is how people le
 away a warning that matters, and it is unnecessary here because nothing was quarantined.
 
 The installer script takes `--version`, `--prefix` and `--uninstall`, and never uses
-`sudo`. Once the npm package is published, `npx tervin --install` will copy the bundle
-into `/Applications`, `--where` will print the cached bundle, and `--clean` will remove
-it.
+`sudo`. The npm route has no equivalent of any of them and will not gain one: it installs
+one executable rather than a bundle, so there is nothing to copy into `/Applications`,
+nothing cached to print the path of, and nothing downloaded to clear.
 
 ### Homebrew
 
@@ -861,7 +868,7 @@ Ordered best to worst:
 | Route | Delivers | Gatekeeper prompt? | `tervin` on `PATH`? | Notes |
 | --- | --- | --- | --- | --- |
 | `curl … install.sh \| sh` | **v1.0.2** | **No** | No — the installer prints the in-bundle path it used | Verifies the published checksum and refuses to install without it. Needs nothing but `curl`. Run end to end against v0.1.0's artefacts on 2026-08-18; not re-run against this release. |
-| `npx tervin` | Nothing — the package is not on the registry | — | No — the bundle is cached, and `npx tervin --where` prints where | **Not published yet**, so this command does not work today. Needs Node 20+. The checksum travels inside the package rather than being fetched, and a version that carried none would refuse to install rather than download unverified. |
+| `npx tervin` | Nothing — the package is not on the registry | — | No — `npx` leaves nothing behind, and what the package holds is the command line rather than a bundle | **Not published yet**, so this command does not work today. Needs Node 20+. What it will deliver is the CLI and not the window: one thin binary per platform, each in its own package carrying the `os` and `cpu` npm resolves it by, with nothing downloaded and no install script. So no `Info.plist` for macOS to remember a permission against, no `tervin://` and no Touch ID — the shim refuses to open a window rather than opening one that cannot do those things. |
 | `brew install --formula tervin` | **v1.0.2**, compiled from that tag's source | **No** | **Yes** — the formula writes a `bin/tervin` shim | Compiles locally. **Run end to end against v1.0.2 on 2026-08-27** against Homebrew 6.0.20: the repaired `pnpm install --frozen-lockfile` ran, `tauri build` produced the bundle, and Homebrew's summary said 4 minutes 15 seconds — 4 minutes 41 seconds counting the toolchain, which poured as bottles rather than compiling. `/opt/homebrew/bin/tervin` landed; `tervin daemon status` answered from it, and `tervin man` and `tervin completions zsh` rendered. The bundle carries no `com.apple.quarantine`, and nothing was added to `/Applications`. `brew test tervin` passes. The `brew trust` step was already granted from 2026-08-24 and this run did not clear it, so it re-observed nothing about whether Homebrew 6 still refuses an untrusted tap. |
 | Build from source | Your checkout | **No** | No — `target/release/tervin`, beside the bundle | Same reason. |
 | `brew install --cask tervin` | **v1.0.2** | Yes, once | No — a cask ships the `.app` and this one declares no `binary` | Homebrew quarantines cask downloads and **`--no-quarantine` is gone** — removed in Homebrew 6, `invalid option` against 6.0.20 on 2026-08-27. The dialog's highlighted button is *Move to Bin*, and on macOS 26.6.2 the plain install was watched putting the bundle in the Trash while `brew list --cask` still called it installed. Approve in System Settings, or take the formula. |
