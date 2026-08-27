@@ -103,6 +103,7 @@ import {
 // asserting that no bar is drawn from it. A second pair here would be a second opinion
 // about what `indeterminate` may be shown as.
 import { progressLabel, progressTitle } from "./BlocksPanel";
+import { t } from "../lib/strings";
 import { PathLabel } from "./ReviewPanel";
 import { Shortcut } from "./Shortcut";
 import { FilterChip, SurfaceHeader } from "./Surface";
@@ -140,17 +141,16 @@ const SEVERITIES: readonly api.Severity[] = ["error", "warning", "info", "hint"]
  * the sentence is there for the reader who hovers.
  */
 const SOURCE_LABEL: Record<LogSource, string> = {
-  thread: "thread",
-  adapter: "adapter",
-  pty: "pty",
+  thread: t("debug.source.thread"),
+  adapter: t("debug.source.adapter"),
+  pty: t("debug.source.pty"),
 };
 
 /** What each source is, for the reader deciding whether it is the one they want. */
 const SOURCE_HINT: Record<LogSource, string> = {
-  thread:
-    "Only the agent event stream, including the events Tervin recorded and could not read",
-  adapter: "Only what an adapter reported about itself",
-  pty: "Only panes starting and stopping",
+  thread: t("debug.source.thread.hint"),
+  adapter: t("debug.source.adapter.hint"),
+  pty: t("debug.source.pty.hint"),
 };
 
 /**
@@ -364,7 +364,7 @@ export function DebugSurface() {
               different bound from the ring's is not a thing this file can write. */}
           <SurfaceHeader
             kicker="debug"
-            title="Live event feed"
+            title={t("debug.title")}
             line={
               `The last ${MAX_LOG_LINES.toLocaleString()} lines this window has seen, ` +
               `held in memory — the events themselves are on disk.`
@@ -482,9 +482,9 @@ export function DebugSurface() {
               <button
                 className="btn"
                 onClick={jumpToBottom}
-                aria-label={`Jump to bottom, ${describeBehind(behind)}`}
+                aria-label={t("debug.jump.label", { behind: describeBehind(behind) })}
               >
-                Jump to bottom
+                {t("debug.jump")}
               </button>
             </div>
           )}
@@ -539,9 +539,9 @@ function Chips({
       style={{ flex: "none", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}
     >
       <FilterChip
-        label="All"
+        label={t("debug.filter.all")}
         selected={nothingExcluded}
-        why="Every line, whatever its severity and wherever it came from. Clears the match field with them."
+        why={t("debug.filter.all.why")}
         onSelect={() => {
           onChange(NO_LOG_FILTER);
           onType("");
@@ -552,10 +552,7 @@ function Chips({
           key={severity}
           label={severity}
           selected={filter.severity === severity}
-          why={
-            `Only ${severity} lines. Severity is matched exactly rather than as a ` +
-            `floor, so this hides the other three.`
-          }
+          why={t("debug.filter.severity.why", { severity })}
           onSelect={() =>
             onChange({ ...filter, severity: filter.severity === severity ? null : severity })
           }
@@ -571,7 +568,7 @@ function Chips({
             key={source}
             label={SOURCE_LABEL[source]}
             selected={filter.source === source}
-            why={`${SOURCE_HINT[source]}. Only sources that have produced a line are offered.`}
+            why={t("debug.filter.source.why", { hint: SOURCE_HINT[source] })}
             onSelect={() =>
               onChange({ ...filter, source: filter.source === source ? null : source })
             }
@@ -616,12 +613,12 @@ function MatchStrip({
           the same pixels, and it is gone at exactly the moment somebody would want to
           check what they are matching against. */}
       <span className="meta" style={{ flex: "none" }} aria-hidden="true">
-        Match
+        {t("debug.match")}
       </span>
       <input
         value={typed}
         onChange={(e) => onType(e.target.value)}
-        aria-label="Match text"
+        aria-label={t("debug.match.label")}
         spellCheck={false}
         autoComplete="off"
         style={{
@@ -633,8 +630,8 @@ function MatchStrip({
         }}
       />
       <span className="meta tabular truncate grow" data-testid="debug-counts">
-        {shown} {shown === 1 ? "line" : "lines"}
-        {hidden > 0 ? ` · ${hidden} hidden by filter` : ""}
+        {t("debug.counts", { n: shown })}
+        {hidden > 0 ? t("debug.counts.hidden", { n: hidden }) : ""}
       </span>
     </div>
   );
@@ -753,7 +750,7 @@ function Line({ line }: { line: LogLine }) {
     <div
       className="row"
       data-testid="debug-row"
-      title={`${line.at} · ${line.source} · ${line.text}`}
+      title={t("debug.line.title", { at: line.at, source: line.source, text: line.text })}
       style={{
         // 12px between the three cells, which is the redesign's gap and wide enough that
         // a timestamp and an uppercase event name read as two columns rather than as one
@@ -796,7 +793,7 @@ function Line({ line }: { line: LogLine }) {
           // What was kept, and that nothing here opens it. Where it is kept — the event
           // store on disk — is a fact about the mechanism, and the Bridge tab is the
           // thing that reads one back.
-          title="Tervin kept this event's body rather than guessing at it; nothing on this surface opens one."
+          title={t("debug.line.rawKept.why")}
         >
           raw kept
         </span>
@@ -1132,7 +1129,7 @@ function DiagnosticsDock() {
             state. */}
         {rows.length > 0 && (
           <span className="meta dim" style={{ flex: "none" }}>
-            grouped by severity
+            {t("debug.dock.groupedBySeverity")}
           </span>
         )}
         {/* Absent rather than empty when nothing reported anything: the sentence the
@@ -1150,14 +1147,14 @@ function DiagnosticsDock() {
             style={{ flex: "0 1 auto" }}
             // The whole claim, because the number on its own invites the one Tervin
             // cannot make. Nothing here asks the system what is listening.
-            title={
-              `Ports these commands printed, read out of their output. Tervin has not ` +
-              `asked the system what is listening on them now.`
-            }
+            title={t("debug.dock.ports.why")}
           >
             {ports.length > LISTED_PORTS
-              ? `ports ${ports.slice(0, LISTED_PORTS).join(" · ")} · ${ports.length - LISTED_PORTS} more`
-              : `ports ${ports.join(" · ")}`}
+              ? t("debug.dock.ports.more", {
+                  ports: ports.slice(0, LISTED_PORTS).join(" · "),
+                  rest: ports.length - LISTED_PORTS,
+                })
+              : t("debug.dock.ports", { ports: ports.join(" · ") })}
           </span>
         )}
       </div>
@@ -1242,10 +1239,9 @@ function DiagnosticsDock() {
  * silently — which is the rule the feed one zone up already follows.
  */
 function describeScope(read: number, reporting: number): string {
-  const commands = read === 1 ? "command" : "commands";
   return read < reporting
-    ? `read from ${read} of ${reporting} ${commands} that reported one`
-    : `read from ${read} ${commands}`;
+    ? t("debug.dock.scope.capped", { n: read, reporting })
+    : t("debug.dock.scope", { n: read });
 }
 
 /**
@@ -1279,8 +1275,8 @@ function GroupHeader({
       onClick={onToggle}
       title={
         open
-          ? `Hide the ${count === 1 ? word.one : word.many}`
-          : `Show the ${count === 1 ? word.one : word.many}`
+          ? t("debug.dock.group.hide", { what: count === 1 ? word.one : word.many })
+          : t("debug.dock.group.show", { what: count === 1 ? word.one : word.many })
       }
       style={{
         // Tighter than a diagnostic row: this is a heading over rows rather than one of
@@ -1378,7 +1374,7 @@ function DiagnosticLine({
             style={{ flex: "0 1 auto", width: "auto" }}
             // What it does and what it does not. Review is a diff surface: it selects a
             // file, and there is nothing in this product that opens one at a line.
-            title={`Open ${d.path} in Review. Review shows the file's diff, not line ${d.line ?? "—"}.`}
+            title={t("debug.diagnostic.open", { path: d.path!, line: d.line ?? "—" })}
             onClick={() => onOpen(d.path!)}
           >
             <PathLabel path={d.path!} />
@@ -1412,7 +1408,7 @@ function DiagnosticLine({
               color: "inherit",
               font: "inherit",
             }}
-            title={`${where} — Tervin has not seen this path on disk, so there is nowhere to send you.`}
+            title={t("debug.diagnostic.noRoute", { where })}
           >
             <PathLabel path={d.path!} />
             {at !== "" && (
@@ -1429,7 +1425,7 @@ function DiagnosticLine({
         onClick={onSelect}
         // The command is on the row rather than in a column of its own: at this width a
         // sixth field would take the message, which is the half being read.
-        title={`${d.message} — from ${row.block.command}`}
+        title={t("debug.diagnostic.from", { message: d.message, command: row.block.command })}
         style={{
           background: "transparent",
           border: "none",
@@ -1455,10 +1451,10 @@ function DiagnosticLine({
         style={{ flex: "none" }}
         title={
           route === "opens"
-            ? "The parser saw this file on disk when the command finished."
+            ? t("debug.diagnostic.route.opens")
             : route === "dead"
-              ? "A route that does not resolve is not the same fact as one that does."
-              : "The parser reported no file for this one, so there is no path to resolve."
+              ? t("debug.diagnostic.route.dead")
+              : t("debug.diagnostic.route.none")
         }
       >
         {ROUTE_WORD[route]}

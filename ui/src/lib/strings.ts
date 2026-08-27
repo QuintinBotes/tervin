@@ -90,7 +90,7 @@ export const STRINGS = {
   "app.keyHints.hide": "Hide the keyboard hints. Settings, under Appearance, brings them back.",
   "app.badge.plan": "A plan is waiting for your decision",
   "app.badge.debug": "Errors logged since you last opened Debug",
-  "app.waiting.title": "Opens the Agents surface, where they are listed.",
+  "app.waiting.title": "Opens the Agents surface.",
   "app.trigger.suppressed":
     "A trigger is matching output faster than Tervin reports matches. Some matches were not shown.",
 
@@ -274,9 +274,9 @@ export const STRINGS = {
   "keymap.none.agentMode":
     "Nothing dispatches it, and there is no agent mode to cycle: a Thread runs under an agent profile, which ⇧⌘P opens.",
   "keymap.component.composerSend":
-    "Handled by the Thread composer itself, which reads the keystroke directly; rebinding here does not move it. ⌘⏎ and ⌃⏎ both send.",
+    "Handled by the Thread composer itself; rebinding here does not move it. ⌘⏎ and ⌃⏎ both send.",
   "keymap.component.composerRoute":
-    "Handled by the Thread composer itself, which reads the keystroke directly; rebinding here does not move it. ⌘I and ⌃I both flip the route, and the Agent | Terminal control on the composer is the same switch as a click.",
+    "Handled by the Thread composer itself; rebinding here does not move it. ⌘I and ⌃I both flip the route, and the Agent | Terminal control on the composer is the same switch as a click.",
 
   "keymap.sendText.empty": "There is nothing to send. Write the text, escapes included.",
   "keymap.sendText.controlChar":
@@ -420,6 +420,436 @@ export const STRINGS = {
   "history.view.commands.hint": "Every command you ran, searchable by its output",
   "history.view.prompts": "Prompts",
   "history.view.prompts.hint": "Everything you asked an agent, and what it answered",
+
+  /* ------------------------------------------------------------------ the gate word
+   *
+   * One pair of keys for three surfaces. The Deck's rows, the queue on Agents and the
+   * approval sheet all say whether Tervin could actually have stopped the thing they are
+   * about, in the same two words and in the same two colours — and `components.test.ts`
+   * records that the colour only reinforces the word. Three keys would be three chances
+   * for one of them to be re-worded alone, which is how a vocabulary ends up half
+   * migrated. The marker beside it, `· observed`, is drawn by six files and stays at its
+   * call sites until all six can move in one commit.
+   */
+  "gate.stoppable": "can be stopped",
+  "gate.unstoppable": "cannot be stopped",
+
+  /* ------------------------------------------------------------------ the queue */
+
+  "inbox.label": "Decisions waiting on you",
+  "inbox.kicker": "needs your answer",
+  "inbox.count":
+    "{n, plural, one {# decision waiting on you} other {# decisions waiting on you}}",
+  "inbox.order": "ordered by what they reach",
+  "inbox.held": "held {age}",
+  "inbox.gate.stoppable.why":
+    "Tervin is holding this action and will not run it until you answer.",
+  "inbox.gate.unstoppable.why":
+    "Tervin saw this action and cannot hold it. Your answer is recorded against it.",
+  "inbox.reach.named":
+    "{n, plural, one {# named path, the widest} other {# named paths, the widest}}",
+  "inbox.reach.none": "Tervin found no paths here, so where it reaches is not known.",
+  "inbox.reach.none.why":
+    "blast_radius reads a command line for the paths it names. This request carries none it could read.",
+  "inbox.observed": "Tervin could not have stopped this; answering records what you decided.",
+  "inbox.tooLate":
+    "The agent has stopped waiting for this one. Your answer is still recorded and still creates any grant you choose.",
+  "inbox.detail": "Detail",
+  "inbox.detail.why": "Risk categories, side effects, every path this names, and what follows.",
+  "inbox.detail.elsewhere":
+    "The sheet answers whichever request was asked first, not this one. Answer it here instead.",
+
+  /* ------------------------------------------------------------------ the approval sheet
+   *
+   * The one surface where more words can be right, because it is where somebody decides
+   * whether a command runs. What was trimmed is the scaffolding around the four facts — a
+   * preamble naming the control the sentence is written on, a clause pointing at the sheet
+   * the reader is looking at — and never a fact. Four passages are deliberately absent
+   * from here: the footer, the "Afterwards" fact and `reachSentence`'s four arms are
+   * asserted by path in `prose.test.ts`, and moving one without moving its pattern turns a
+   * check into a check of nothing.
+   */
+
+  "approval.notConfirmed.reEvaluate":
+    "The edited command was not run. Nothing was decided about the original either, and the agent is still waiting.",
+  "approval.notConfirmed.unknown":
+    "This request is no longer pending — something else answered it. Nothing was decided here.",
+  // "Press the same answer again", not "Press Approve again": there is no Approve on this
+  // sheet. The three controls that grant read "Allow once", "Allow for this task" and
+  // "Allow for this workspace", and on an observed action all three read "Acknowledge" —
+  // so the old sentence sent a reader looking for a button that is not there. The same
+  // defect the disclosure below it was already fixed for, where it named a "Deny" that is
+  // drawn as "Record a refusal".
+  "approval.notConfirmed.unconfirmed":
+    "Touch ID did not confirm this, so nothing was decided. The action has not run and the request is still waiting. Press the same answer again to retry.",
+  "approval.notConfirmed.unavailable":
+    "Tervin could not ask for a fingerprint, so nothing was decided. The action has not run and the request is still waiting. Settings → macOS → Security and system says what this Mac reported, and turning off “Require a fingerprint” there answers these in the sheet again.",
+
+  "approval.where.inspector": "the inspector",
+  "approval.where.queue": "the queue",
+  "approval.risk": "{level} risk",
+  "approval.position": "1 of {n}",
+  "approval.heading.required": "Approval required",
+  "approval.heading.observed": "Action observed",
+  "approval.held": "It is held on your answer. Refusing actually refuses.",
+  "approval.observed": "Tervin could not have stopped this, and answering does not undo it.",
+  "approval.action.label": "the line that will run",
+  "approval.action.claim": "as it will run — a variable shows as the variable, never its value",
+  "approval.section.why": "Why you are being asked",
+  "approval.section.affects": "What it affects",
+  "approval.section.sideEffects": "Expected side effects",
+  "approval.section.pointed": "Where this is pointed",
+  "approval.leavesWorktree": "This reaches outside the copy of the repo this Thread was given.",
+  "approval.tooLate.lead": "The agent has stopped waiting for this one.",
+  "approval.tooLate.rest":
+    "Answering still records your decision and creates any grant you choose, but cannot stop the action that was already let go.",
+  "approval.cannotStop.lead": "Tervin cannot stop this action.",
+  "approval.cannotStop.rest":
+    "The agent's own runtime runs it and decides its own permissions. Tervin classified it and recorded it, and can stop the whole Thread — but refusing here does not stop this one. This is not a sandbox.",
+  "approval.matchedRule": "Matched rule: {rule}",
+  "approval.deciding": "Recording your decision…",
+  // "instead of here" went: the sheet the sentence is written on is the here it named.
+  "approval.defer.held":
+    "Nothing is decided. The request stays pending and the action stays blocked; you answer it in {where}.",
+  "approval.defer.observed":
+    "Nothing is decided. The request stays pending and moves to {where} — Tervin could not have stopped this action either way.",
+  "approval.defer.label": "Answer in {where}",
+  "approval.edit.why":
+    "The edited line is re-checked against Tervin Rules. A workflow or notebook step then runs it. An agent's own runtime has no way to be handed a different command, and the sheet will say the edit was not run.",
+  "approval.edit.label": "Run edited command",
+  "approval.allowOnce": "Allow once",
+  "approval.acknowledge": "Acknowledge",
+  "approval.allowTask": "Allow for this task",
+  "approval.acknowledgeTask": "Acknowledge for this task",
+  "approval.allowWorkspace": "Allow for this workspace",
+  "approval.acknowledgeWorkspace": "Acknowledge for this workspace",
+  "approval.workspace.why": "Applies to this exact action only, not to similar ones",
+  "approval.dontRun": "Don't run it",
+  "approval.recordRefusal": "Record a refusal",
+
+  /* ------------------------------------------------------------------ the Deck */
+
+  "deck.group.waiting": "Waiting on you",
+  "deck.group.working": "Working",
+  "deck.group.failed": "Failed",
+  "deck.group.done": "Done",
+  "deck.group.idle": "Idle or unknown",
+  "deck.group.heading": "{heading} · {n}",
+  "deck.background.label": "What Tervin is doing itself",
+  "deck.background.heading": "Background · {n}",
+  "deck.background.line": "None of it is an agent and none of it is waiting on you.",
+
+  // Three sentences at zero, because "none", "not read yet" and "could not be read" are
+  // three different claims and only the first is news.
+  "deck.heading.reading": "Reading what this project has run",
+  "deck.heading.unread": "What this project has run could not be read",
+  "deck.heading.none": "No agents yet",
+  // Two plurals in one sentence, which is the whole reason a catalogue holds a form
+  // rather than a ternary: the noun counts the agents and the verb counts the ones
+  // waiting, and no ternary over `length === 1` can express a language where those two
+  // agree differently.
+  "deck.heading.waiting":
+    "{waiting} of {total, plural, one {# agent} other {# agents}} {waiting, plural, one {needs} other {need}} you",
+  "deck.heading.calm":
+    "{n, plural, one {# agent, none waiting on you} other {# agents, none waiting on you}}",
+
+  "deck.newThread": "New Thread",
+  "deck.newThread.why": "Start a Thread, leaving any running one to carry on",
+  "deck.newThread.whyChord": "Start a Thread, leaving any running one to carry on ({chord})",
+
+  "deck.forgetAll": "Clear history",
+  "deck.forgetAll.why": "Forget every recorded Thread. Blocks are not touched.",
+  "deck.forgetAll.confirm":
+    "{n, plural, one {Forget # recorded Thread? Its timeline goes; the Blocks it produced stay.} other {Forget # recorded Threads? Their timelines go; the Blocks they produced stay.}}",
+  "deck.forgetAll.do": "Forget them",
+  "deck.forgetAll.cancel": "Cancel",
+
+  "deck.filter.placeholder": "Filter by title, runtime or directory",
+  "deck.filter.label": "Filter Threads",
+  "deck.filter.count": "{shown} of {total}",
+  "deck.filter.clear": "Clear",
+  "deck.filter.clear.why": "Show every Thread again",
+
+  "deck.decisions": "{n, plural, one {# decision} other {# decisions}}",
+  "deck.decisions.why":
+    "{decisions, plural, one {# decision} other {# decisions}} across {threads, plural, one {# waiting Thread} other {# waiting Threads}}, including any that belong to no Thread",
+
+  "deck.rename": "Rename",
+  "deck.rename.label": "Rename {title}",
+  "deck.rename.why": "Give “{title}” a name of your own",
+  "deck.title.why": "{title}\nDouble-click to rename",
+  "deck.age.why": "Since this Thread's last event",
+  "deck.interrupted": "did not survive the restart · was {doing}",
+  "deck.interrupted.why":
+    "This Thread did not survive the restart. The agent ran as a child of the window that closed, so nothing was left to re-attach to. It was {doing}{where}.",
+  "deck.interrupted.in": " in {cwd}",
+  "deck.providerGated": "provider-gated",
+  "deck.gate.why": "Tervin holds this Thread's actions and waits for an answer before they run.",
+  "deck.cost.why": "What this runtime has reported spending so far.",
+  "deck.cost.none": "not reported",
+  "deck.cost.none.why":
+    "No cost snapshot has arrived. A runtime that does not price its turns sends none, and a stored Thread has no events until it is opened.",
+  "deck.plan": "Plan",
+  "deck.plan.why": "Open this Thread's plan",
+  "deck.forget": "Forget",
+  "deck.forget.why": "Forget “{title}” — its timeline goes, the Blocks it produced stay",
+
+  /* ------------------------------------------------------------------ the Thread panel */
+
+  "thread.profile.shadowed":
+    "Two profiles are saved under the id \"{id}\", and everything that resolves a profile takes the first one — so this row cannot be selected or started. Give one of them a different id.",
+  "thread.profile.shadowedIn":
+    "Two profiles are saved under the id \"{id}\", and everything that resolves a profile takes the first one — so this row cannot be selected or started. Give one of them a different id in {path}.",
+
+  "thread.fill.multiline":
+    "The text is several lines, and a pane runs every line a newline ends — so nothing was filled and nothing ran. A pane takes one command; anything with a line break in it, a briefing included, goes to an agent instead — ⌘I switches the route back.",
+  "thread.fill.noPane": "No pane is focused, so there is nowhere to fill.",
+  "thread.fill.noShell":
+    "The focused pane has no shell this window can reach, so nothing was filled.",
+
+  "thread.turnLimit.unstated":
+    "This runtime reports a turn already in flight. It did not say why a second is refused.",
+  "thread.turnLimit.held":
+    "{reason} Tervin holds your next prompt and sends it when this turn ends.",
+
+  // The Agents end of a crossing the status rail draws the other end of. Its own key
+  // rather than the rail's, because a translator meets the two in two surfaces — and the
+  // sentence they share is short enough that a single key would be the only thing holding
+  // them together, which is not the kind of coupling a catalogue is for.
+  "thread.return.why": "Goes back to the surface, the Thread and the pane you came from.",
+  "thread.interrupt": "Interrupt",
+  "thread.interrupt.why":
+    "Stop the turn in flight. The session stays open and can be given another prompt.",
+  "thread.interrupt.failed": "The turn was not interrupted, so it is still running: {reason}",
+  "thread.none": "No Thread running",
+  "thread.timeline.label": "Thread timeline",
+  "thread.perms.tervin": "Tervin Rules gate this Thread",
+  "thread.perms.provider": "Provider-native approvals",
+
+  "thread.route.label": "Send to",
+  "thread.route.agent": "Agent",
+  "thread.route.terminal": "Terminal",
+  "thread.route.agent.why": "Send the text to the agent as a prompt. ⌘I flips the route.",
+  "thread.route.terminal.why":
+    "Types the text at the focused pane's prompt. Nothing runs until you press Return there. ⌘I flips the route.",
+
+  "thread.profile.label": "Agent profile",
+  "thread.profile.why": "Which agent and account to use",
+  "thread.profile.shadowedTag": " — a second profile under this id",
+  "thread.profile.sensitive": "This profile uses a work or shared account",
+  "thread.profile.badge": "{badge} account",
+  "thread.profile.none": "No agent profile configured",
+
+  "thread.share": "Share the project directory",
+  "thread.share.why":
+    "A Thread gets a git worktree of its own by default, which is what keeps two agents out of each other's files. Sharing gives it the directory you are working in: the one reason to is work in progress that is not committed, and is therefore in no worktree.",
+  "thread.appliesToNext": " Applies to the next Thread, not the one running.",
+
+  "thread.vim.why": "Escape for normal mode, i to insert",
+  "thread.vim.normal": "NORMAL",
+  "thread.vim.insert": "INSERT",
+
+  "thread.reasoning.show": "Show reasoning",
+  "thread.reasoning.hide": "Hide reasoning",
+  "thread.reasoning.why": "Reasoning is kept collapsed by default",
+  "thread.reasoning.measured":
+    "No reasoning text in this Thread yet. A count of it has arrived, and is shown above the composer while a turn is running.",
+  "thread.reasoning.absent":
+    "No reasoning in this Thread — neither the text nor a count of it has arrived.",
+  "thread.reasoning.meter": "Reasoning · ",
+  "thread.reasoning.tokens": "~{n} tokens",
+
+  "thread.composer.terminal":
+    "Write one line. ⌘⏎ types it at the pane's prompt; nothing runs until you press Return there.",
+  "thread.composer.reply": "Reply to the agent…  @ attaches a file",
+  "thread.composer.start": "Describe a task. @ attaches a file, ⌘⏎ sends.",
+  "thread.composer.label": "Prompt",
+  "thread.attachments.clear": "Clear",
+
+  "thread.held":
+    "{n, plural, one {Held by Tervin. Sent when this turn ends.} other {Held by Tervin. Sent in order, one per turn, starting when this turn ends. # waiting.}}",
+  "thread.held.attachments": "{n, plural, one {# attachment} other {# attachments}}",
+  "thread.held.cancel": "Cancel",
+  "thread.held.cancel.why": "Drop this prompt. Nothing was sent, so nothing is interrupted.",
+
+  "thread.send.type": "Type into the pane",
+  "thread.send.working": "Working…",
+  "thread.send.hold": "Hold",
+  "thread.send.send": "Send",
+  "thread.send.start": "Start Thread",
+
+  "thread.model.label": "Model",
+  "thread.model.why": "Which model a Thread starts with.{scope}",
+  "thread.effort.label": "Effort",
+  "thread.effort.why": "How much reasoning to spend.{scope}",
+  "thread.startMode.label": "Start mode",
+  "thread.startMode.why": "Which mode a Thread starts in.{scope}",
+  "thread.startMode.default": "Start mode: default",
+  "thread.nextThread": "next Thread",
+  "thread.nextThread.why": "These apply when the next Thread starts",
+
+  "thread.cwd.pinned.why": "Pinned. The next Thread starts here.",
+  "thread.cwd.following.why": "Following the focused pane. Click to type a different directory.",
+  "thread.cwd.pinnedPrefix": "pinned · ",
+  "thread.cwd.unpin": "unpin",
+  "thread.cwd.unpin.why": "Go back to following the focused pane",
+  "thread.cwd.label": "Directory for the next Thread",
+
+  "thread.destination.running": "This prompt goes to the Thread working in {cwd}.",
+  "thread.destination.runningUnknown":
+    "This prompt goes to the running Thread, which has not reported which directory it is working in.",
+  "thread.destination.projectRoot":
+    "The next Thread is pointed at the project root. Tervin has not read which directory that is yet.",
+  "thread.destination.shared":
+    "The next Thread is pointed at {cwd} and edits that directory itself.",
+  "thread.destination.own":
+    "The next Thread is pointed at {cwd}. Whether it edits that directory or its own copy is said when it starts.",
+
+  "thread.subagent.noun": "subagent",
+  "thread.subagent.tools": "{n, plural, one {# tool} other {# tools}}",
+  "thread.subagent.tokens": "{n, plural, one {# token} other {# tokens}}",
+  "thread.subagent.tokensK": "{n}k tokens",
+  "thread.subagent.stats": "{tools} · {tokens} · {seconds}s",
+
+  "thread.mode.label": "Mode",
+  "thread.mode.unnamed": "Mode",
+  "thread.mode.busy": "Waiting for the agent to accept the new mode.",
+  "thread.mode.noProcess":
+    "There is no running process to set a mode on. The picker beside this one sets the mode the next Thread starts in.",
+  "thread.mode.why": "How this agent handles permissions",
+  "thread.mode.inert": "no running process to set it on",
+  "thread.mode.refused": "{modes} not offered",
+  "thread.mode.refused.why":
+    "Tervin does not offer a mode that turns every permission check off at once, because a product that tells you your actions are reviewable cannot also hand you one click that stops reviewing them.",
+
+  "thread.end": "End Thread",
+  "thread.end.why": "Shut this session down and decide what happens to its worktree",
+  "thread.end.confirm": "End it? Uncommitted work in its worktree is kept.",
+  "thread.end.ending": "Ending…",
+  "thread.end.cancel": "Cancel",
+
+  "thread.worktree.none": "Thread ended. It had no worktree of its own, so nothing was removed.",
+  "thread.worktree.removed":
+    "Thread ended. Its worktree was clean, so {path} and the branch {branch} are gone.",
+  "thread.worktree.branchKept":
+    "Thread ended. {path} was removed; the branch {branch} was kept because git would not delete it ({reason}).",
+  "thread.worktree.kept":
+    "Thread ended. Its worktree {path} was kept whole on branch {branch}: {reason}",
+  "thread.worktree.keptDirty":
+    "Thread ended. Its worktree {path} was kept whole on branch {branch} with {n, plural, one {# uncommitted file} other {# uncommitted files}}: {reason}",
+
+  "thread.refusedBy.rules": "stopped by Tervin Rules",
+  "thread.refusedBy.runtime": "refused by the runtime that was working on it",
+  "thread.refusedBy.unattributed": "stopped by a gate the briefing did not name",
+
+  "thread.briefing.chip": "briefing",
+  "thread.briefing.chip.why":
+    "The text below is a briefing built from another Thread's record. Nothing has been shared yet.",
+  "thread.briefing.source": "From “{title}” · {origin}",
+  "thread.briefing.source.why": "Taken from the Thread “{title}”, which was running under {origin}.",
+  "thread.briefing.hop": ", which had it from {who}",
+  "thread.briefing.edited": "edited",
+  "thread.briefing.edited.why":
+    "The briefing has been changed since it was prepared. Everything this strip says is about the record it was built from, which has not changed.",
+  "thread.briefing.summary":
+    "It {summary}, copied from that Thread's own record rather than summarised. Nothing has been shared yet.",
+  "thread.briefing.refusals":
+    "{n, plural, one {One action was stopped, and it travels with the briefing:} other {# actions were stopped, and they travel with the briefing:}}",
+  "thread.briefing.refusalTo": ", to {who} before this Thread",
+  "thread.briefing.undrawn": "{n} more, listed in the briefing below.",
+  "thread.briefing.notPredictive":
+    "None of this says the next agent will be stopped as well; the briefing asks it not to retry them without asking you.",
+  "thread.briefing.omissions": "Left out: {list}.",
+  "thread.briefing.carried":
+    " {n, plural, one {One refusal} other {# refusals}} in it came from {who}, before this Thread — the record moved with the work.",
+  "thread.briefing.carriedAgents": "{n} agents that held it earlier",
+
+  "thread.handoff": "Hand off",
+  "thread.handoff.preparing": "Preparing…",
+  "thread.handoff.why":
+    "Copy this Thread's record into the composer as a briefing for another agent. Nothing is sent.",
+  "thread.handoff.notice":
+    "A briefing for the next agent is in the composer below — it {summary}, copied from this Thread's own record rather than summarised.{carried} The composer now starts a new Thread rather than continuing this one. Nothing has been shared yet.",
+
+  "thread.hook.failed": "failed (exit {code})",
+  "thread.hook.failedWith": "failed (exit {code}): {message}",
+  "thread.hook.times": "{n} times",
+  "thread.hook.ran": "{n} of your hooks ran",
+  "thread.hook.blocked": "{n} blocked an action",
+
+  "thread.diagnostics.undrawn":
+    "{n, plural, one {# more problem reported by this runtime.} other {# more problems reported by this runtime.}}",
+  "thread.diagnostics.quiet":
+    "{n, plural, one {# other line from this runtime} other {# other lines from this runtime}}",
+
+  "thread.capability.label": "{name}: {level}",
+  "thread.capability.labelNote": "{name}: {level}. {note}",
+
+  "thread.event.repeated": "This happened {n} times in a row. The timestamp shown is the first.",
+  "thread.event.risk.why": "Why this was flagged",
+  "thread.event.observed": "Tervin observed this action but could not prevent it.",
+
+  "thread.attachment.selection": "selection · {n} chars",
+  "thread.attachment.block": "block · {command}",
+
+  "thread.observed.chip": "in a pane",
+  "thread.observed.chip.why": "Tervin did not start this session",
+  "thread.observed.line":
+    "{agent} is running in a terminal pane. Tervin records what happens but cannot send a prompt or answer a permission request for a session it did not start. Type in the pane itself.",
+  "thread.observed.show": "Show the pane",
+  "thread.observed.show.why":
+    "Focuses that pane and shows the terminal. The rail there offers the way back to this Thread.",
+
+  /* ------------------------------------------------------------------ Debug */
+
+  "debug.title": "Live event feed",
+  "debug.jump": "Jump to bottom",
+  "debug.jump.label": "Jump to bottom, {behind}",
+  "debug.match": "Match",
+  "debug.match.label": "Match text",
+  "debug.counts": "{n, plural, one {# line} other {# lines}}",
+  "debug.counts.hidden": " · {n} hidden by filter",
+
+  "debug.source.thread": "thread",
+  "debug.source.thread.hint":
+    "Only the agent event stream, including the events Tervin recorded and could not read",
+  "debug.source.adapter": "adapter",
+  "debug.source.adapter.hint": "Only what an adapter reported about itself",
+  "debug.source.pty": "pty",
+  "debug.source.pty.hint": "Only panes starting and stopping",
+
+  "debug.filter.all": "All",
+  "debug.filter.all.why":
+    "Every line, whatever its severity and wherever it came from. Clears the match field with them.",
+  "debug.filter.severity.why":
+    "Only {severity} lines. Severity is matched exactly rather than as a floor, so this hides the other three.",
+  "debug.filter.source.why": "{hint}. Only sources that have produced a line are offered.",
+
+  "debug.line.title": "{at} · {source} · {text}",
+  "debug.line.rawKept.why":
+    "Tervin kept this event's body rather than guessing at it; nothing on this surface opens one.",
+
+  "debug.dock.groupedBySeverity": "grouped by severity",
+  "debug.dock.ports": "ports {ports}",
+  "debug.dock.ports.more": "ports {ports} · {rest} more",
+  "debug.dock.ports.why":
+    "Ports these commands printed, read out of their output. Tervin has not asked the system what is listening on them now.",
+  "debug.dock.scope": "read from {n, plural, one {# command} other {# commands}}",
+  "debug.dock.scope.capped":
+    "read from {n} of {reporting} {n, plural, one {command} other {commands}} that reported one",
+  "debug.dock.group.show": "Show the {what}",
+  "debug.dock.group.hide": "Hide the {what}",
+
+  "debug.diagnostic.open":
+    "Open {path} in Review. Review shows the file's diff, not line {line}.",
+  "debug.diagnostic.noRoute":
+    "{where} — Tervin has not seen this path on disk, so there is nowhere to send you.",
+  "debug.diagnostic.from": "{message} — from {command}",
+  "debug.diagnostic.route.opens": "The parser saw this file on disk when the command finished.",
+  "debug.diagnostic.route.dead":
+    "A route that does not resolve is not the same fact as one that does.",
+  "debug.diagnostic.route.none":
+    "The parser reported no file for this one, so there is no path to resolve.",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */
@@ -517,6 +947,91 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   // Block whose host was never reported reads as a Block from a machine you could pick.
   "history.filter.host.hint",
   "history.stat.truncated.hint",
+  // Debug: four caveats on what a number, a filter, a route or a kept body means. Each
+  // second clause is the one a shorter sentence takes, and each is the difference
+  // between a reading and a claim Tervin did not make.
+  "debug.filter.severity.why",
+  "debug.line.rawKept.why",
+  "debug.dock.ports.why",
+  "debug.diagnostic.open",
+  "debug.diagnostic.noRoute",
+  "debug.diagnostic.route.dead",
+  "debug.diagnostic.route.none",
+  // The queue: the gate word's two explanations, which are the honesty rule as a
+  // tooltip — one says an action is held, the other says it went past and the answer is
+  // only a record. Shortening either turns a record into a gate. The reach line beside
+  // them is an absence nothing measured, said as an absence rather than as "nothing".
+  "inbox.gate.stoppable.why",
+  "inbox.gate.unstoppable.why",
+  "inbox.reach.none",
+  "inbox.reach.none.why",
+  "inbox.observed",
+  "inbox.tooLate",
+  "inbox.detail.elsewhere",
+  // The approval sheet: four sentences saying that nothing was decided, the two arms of
+  // what a decision here is, what an edit reaches, and the disclosure that Tervin only
+  // watched. Every clause in these is a bound on what pressing a button does.
+  "approval.notConfirmed.reEvaluate",
+  "approval.notConfirmed.unknown",
+  "approval.notConfirmed.unconfirmed",
+  "approval.notConfirmed.unavailable",
+  "approval.held",
+  "approval.observed",
+  "approval.action.claim",
+  "approval.leavesWorktree",
+  "approval.tooLate.rest",
+  "approval.cannotStop.rest",
+  "approval.defer.held",
+  "approval.defer.observed",
+  "approval.edit.why",
+  "approval.workspace.why",
+  // The Deck: what a column of two words is claiming, and why a cost cell is a phrase
+  // rather than a figure. "No cost snapshot has arrived" without the two reasons after it
+  // reads as a runtime that costs nothing.
+  "deck.gate.why",
+  "deck.cost.none.why",
+  "deck.forgetAll.why",
+  "deck.forget.why",
+  "deck.interrupted.why",
+  "deck.heading.unread",
+  // The Thread panel: every refusal the composer can give, what each route writes, and
+  // the four sentences about a directory an agent is about to be pointed at.
+  "thread.profile.shadowed",
+  "thread.profile.shadowedIn",
+  "thread.fill.multiline",
+  "thread.fill.noPane",
+  "thread.fill.noShell",
+  "thread.turnLimit.unstated",
+  "thread.turnLimit.held",
+  "thread.interrupt.why",
+  "thread.interrupt.failed",
+  "thread.route.terminal.why",
+  "thread.composer.terminal",
+  "thread.share.why",
+  "thread.appliesToNext",
+  "thread.reasoning.measured",
+  "thread.reasoning.absent",
+  "thread.held.cancel.why",
+  "thread.destination.runningUnknown",
+  "thread.destination.projectRoot",
+  "thread.destination.shared",
+  "thread.destination.own",
+  "thread.mode.noProcess",
+  "thread.mode.refused.why",
+  "thread.end.confirm",
+  "thread.worktree.branchKept",
+  "thread.worktree.kept",
+  "thread.worktree.keptDirty",
+  "thread.refusedBy.unattributed",
+  "thread.briefing.chip.why",
+  "thread.briefing.edited.why",
+  "thread.briefing.summary",
+  "thread.briefing.notPredictive",
+  "thread.handoff.why",
+  "thread.handoff.notice",
+  "thread.event.observed",
+  "thread.observed.chip.why",
+  "thread.observed.line",
 ]);
 
 /** Whether a translation of this string may be shortened. See `UNSHORTENABLE`. */
