@@ -6109,9 +6109,11 @@ pub struct TextFile {
 /// this command returns across IPC, and in the buffer the editor types into — and a save
 /// re-reads the whole file to compare it byte for byte before writing. Those costs are
 /// linear and known. What is *not* measured, and is written down rather than implied, is
-/// how a file near this cap behaves in the panel's `<textarea>`, which is handed its
-/// whole value again on every keystroke. So this number is the point past which Tervin
-/// refuses; it is not a promise about how every file under it feels to edit.
+/// how a file near this cap behaves in the panel's editor, which parses it with a real
+/// grammar and re-parses on every keystroke. CodeMirror parses incrementally and only as
+/// far as the viewport, so the cost is not the file's length on each key — but nobody has
+/// timed a 4 MiB file in this panel, so this number is the point past which Tervin
+/// refuses and it is not a promise about how every file under it feels to edit.
 ///
 /// **The principle does not move with the number.** Over the cap is a refusal naming
 /// both figures and what can still be done, never a truncation — truncating in an editor

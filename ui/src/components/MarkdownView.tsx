@@ -107,6 +107,7 @@ import {
   type MdTarget,
 } from "../lib/markdown";
 import { FileView, isMarkdownPath } from "./FileView";
+import { CodeEditor, modeFor, openFind } from "./CodeEditor";
 import { typePathAtPrompt } from "./FileExplorer";
 
 /**
@@ -306,6 +307,11 @@ export function MarkdownView() {
   // legible; it is Preview over a document that parsed to no blocks, and a file with no
   // characters that cannot be edited, that would otherwise be a blank panel.
   const showing = editable && (!rendered || mode === "edit") ? "editor" : "reading";
+  // Which grammar the editor will parse this file with, or null where none does. Asked
+  // here as well as inside `CodeEditor` because the label and the footer are this
+  // panel's and the parse is the editor's, and both have to be answering about the same
+  // file — `modeFor` is a pure function of the path, so the two calls cannot disagree.
+  const language = modeFor(path);
   const nothingToShow =
     file !== null && showing === "reading" && (rendered ? blocks.length === 0 : text === "");
 
@@ -399,6 +405,27 @@ export function MarkdownView() {
               </div>
             )}
 
+            {/* What this file is being parsed as, said rather than left to be inferred
+                from whether anything on screen is coloured. A file with no mode is the
+                case this exists for: an uncoloured Dockerfile and an uncoloured `.rs`
+                that failed to load its grammar look identical, and one of those is
+                Tervin working and the other is not. The language's own name, untranslated
+                — `Rust` is `Rust` in every locale — and the sentence that says where the
+                choice came from is in the `title`. */}
+            {showing === "editor" && (
+              <span
+                className="meta"
+                data-testid="file-language"
+                title={
+                  language
+                    ? t("viewer.language.why", { name: language.name })
+                    : t("viewer.language.none.why")
+                }
+              >
+                {language ? language.name : t("viewer.language.none")}
+              </span>
+            )}
+
             {discarding ? (
               <>
                 {/* The rollback path, said because there is not one. An unwritten edit is
@@ -448,6 +475,22 @@ export function MarkdownView() {
                       file.not_writable
                     : t(edited ? "viewer.state.edited" : "viewer.state.saved")}
                 </span>
+                {/* Find and replace, as a control, because the chord that also opens it
+                    is not one the key sheet can print: ⌘F is the terminal's find and
+                    stays it, so the editor's is ⌥⌘F, which is CodeMirror's binding and
+                    not one of Tervin's. A feature reachable only by a chord nothing
+                    names is a feature nobody finds. `CodeEditor` runs the same command
+                    from both routes. */}
+                {showing === "editor" && (
+                  <button
+                    className="btn btn-xs btn-ghost"
+                    data-testid="file-find"
+                    title={t("viewer.find.why")}
+                    onClick={() => openFind(scroller.current)}
+                  >
+                    {t("viewer.find")}
+                  </button>
+                )}
                 {editable && (
                   <button
                     className="btn btn-xs"
@@ -530,46 +573,26 @@ export function MarkdownView() {
               )}
             </div>
           ) : showing === "editor" ? (
-            // The whole file in one box. No line numbers beside it, and that is the
-            // trade the numbered view is on the other side of: a gutter can only stay
-            // aligned with a textarea if both wrap identically, and two elements with
-            // different wrapping rules drift a line apart on the first long line. A file
-            // that cannot be edited gets `FileView` and its numbers; a file that can
-            // gets the characters, editable, wrapped the way the box wraps them.
-            <textarea
-              className="mono selectable"
-              data-testid="file-editor"
-              aria-label={t("viewer.editable.label", { name: basename(path) })}
-              value={text}
-              spellCheck={false}
-              onChange={(e) => edit(e.target.value)}
-              style={{
-                width: "100%",
-                // The user's own monospace size and leading, for `FileView`'s reason:
-                // somebody who set the terminal to 16px did not mean it only for the
-                // shell, and this is the same content seen whole.
-                fontSize: "var(--font-mono-size)",
-                lineHeight: "var(--font-mono-line-height)",
-                // Tall enough that a short file is not a slot and a long one is a page,
-                // and it grows no further because the panel is capped at 80vh and the
-                // box scrolls inside it. 60vh leaves the two header rows and the footer
-                // on screen at the sizes the panel is drawn at.
-                minHeight: "60vh",
-                padding: "var(--sp-4)",
-                background: "var(--tervin-bg)",
-                border: "1px solid var(--tervin-line)",
-                borderRadius: "var(--radius-md)",
-                color: "var(--tervin-ink)",
-                // No drag handle: the box is already the width of the panel and as tall
-                // as the panel allows, so resizing it can only make it smaller than the
-                // space it has.
-                resize: "none",
-                // Eight, which is what the terminal an inch to the left does with the
-                // same byte and what `FileView` draws a tab as. The same file must not
-                // change shape depending on which of the two is showing it.
-                tabSize: 8,
-              }}
-            />
+            // The editor, with its own gutter. The box this replaced was a `<textarea>`
+            // and its comment argued that a gutter cannot stay aligned with one, which
+            // was true of the arrangement it described — two elements wrapping to their
+            // own rules drift a line apart on the first long line. CodeMirror draws the
+            // numbers and the text in one layout, so a wrapped line keeps one number and
+            // the trade is gone rather than taken the other way.
+            //
+            // 60vh, which the box before this one also took, and for its reason: tall
+            // enough that a short file is not a slot and a long one is a page, and no
+            // taller because the panel is capped at 80vh and the editor scrolls inside
+            // it. The height is set here rather than in `CodeEditor`'s theme because it
+            // is a fact about this panel's geometry and not about the editor.
+            <div style={{ height: "60vh", minHeight: 0 }}>
+              <CodeEditor
+                path={path}
+                text={text}
+                label={t("viewer.editable.label", { name: basename(path) })}
+                onChange={edit}
+              />
+            </div>
           ) : rendered ? (
             <div className="col" style={{ gap: "var(--sp-6)", maxWidth: MEASURE }}>
               <MarkdownBlocks blocks={blocks} onFollow={follow} />

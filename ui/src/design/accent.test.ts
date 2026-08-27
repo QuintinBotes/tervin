@@ -182,6 +182,13 @@ describe("the accent, enumerated", () => {
     "input:focus, textarea:focus, select:focus": "1px control outline",
     // Focus, at 2px. Spec 20.12 owns the ring; this list owns its colour.
     ":focus-visible": "focus ring",
+    // The same ring on the file editor, and it is a second entry rather than a wider
+    // selector because it is drawn on a different element for a reason the sheet
+    // explains: CodeMirror puts `outline: none` on the element that takes the keyboard
+    // and a grey dotted outline on the box around it, so the rule above never reaches
+    // either. Same colour, same width, and the offset goes inward because the editor
+    // fills the panel it is in.
+    ".cm-editor.cm-focused": "focus ring",
     // The fill, and the border under it so the filled button is the same box as the
     // outlined one rather than a pixel wider.
     ".btn-primary": "fill on a control at or below 30px",

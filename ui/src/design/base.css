@@ -846,6 +846,35 @@ a:hover {
 }
 
 /*
+ * The file editor's ring, which is the product's ring moved onto the element CodeMirror
+ * makes the focus target.
+ *
+ * It is here rather than in `CodeEditor.tsx` because that is what
+ * `no_component_answers_the_focus_question_for_itself` requires, and the requirement is
+ * right: a component that answers this locally is how an exemption survives a sweep of
+ * this sheet. It is the only rule in here written against a library's class names, and
+ * it exists because CodeMirror answers the question for itself unless somebody takes it
+ * back. Its own base theme draws `outline: 1px dotted #212121` on `.cm-editor.cm-focused`
+ * — a hardcoded grey that belongs to neither chrome — and it sets `outline: none` on
+ * `.cm-content`, which is what stops the `:focus-visible` rule above from reaching the
+ * element that actually holds the keyboard.
+ *
+ * `.cm-editor.cm-focused` is (0,2,0), which is exactly CodeMirror's own specificity for
+ * the same declaration, so this wins on document order: `style-mod` inserts CodeMirror's
+ * sheet with `insertBefore(styleTag, head.firstChild)` — at the *top* of the head,
+ * deliberately, so that application styles can override it — and this sheet is below it.
+ *
+ * `-1px` rather than the `+2px` the general ring uses, and it is the focused pane
+ * marker's number for the marker's reason: the editor fills the panel it is in, so a ring
+ * two pixels outside its border would be drawn over the panel's own padding and clipped
+ * by the scroller at the top and bottom edges. Inside the border it is whole.
+ */
+.cm-editor.cm-focused {
+  outline: 2px solid var(--tervin-accent);
+  outline-offset: -1px;
+}
+
+/*
  * The same ring, in the material it is drawn on.
  *
  * `--tervin-accent` is the chrome's, and under Paper that is a dark teal measuring

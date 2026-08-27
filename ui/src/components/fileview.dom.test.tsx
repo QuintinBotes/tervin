@@ -63,6 +63,7 @@ import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { FileExplorer } from "./FileExplorer";
 import { MarkdownView } from "./MarkdownView";
+import { editorMode, editorText, typeInEditor } from "./editor.testing";
 
 /** The repository root, walked up from wherever vitest was started. */
 function repoRoot(): string {
@@ -304,9 +305,8 @@ describe("a file that is not a document", () => {
 
     // The whole file, byte for byte, in a box somebody can type in. A source file has no
     // rendering to switch to, so this is the panel's only mode for it.
-    const editor = screen.getByTestId("file-editor") as HTMLTextAreaElement;
-    expect(editor.value).toBe(readFileSync(path, "utf8"));
-    expect(editor.value.length).toBeGreaterThan(100);
+    expect(editorText()).toBe(readFileSync(path, "utf8"));
+    expect(editorText().length).toBeGreaterThan(100);
   });
 
   it("draws no mode toggle, because there is nothing to preview a Cargo.toml as", async () => {
@@ -331,16 +331,36 @@ describe("a file that is not a document", () => {
       .split("\n")
       .filter((line) => line.startsWith("#"));
     expect(hashes.length, "Cargo.toml no longer opens with a comment").toBeGreaterThan(0);
-    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toContain(hashes[0]!);
+    expect(editorText()).toContain(hashes[0]!);
   });
 
-  it("says it is a File, and says why nothing in it is coloured", async () => {
+  it("says it is a File, and names the grammar it is being parsed with", async () => {
     const { container } = await openReal(copyOfCargoToml("labelled.toml"));
 
     expect(container.querySelector(".panel-header .label")!.textContent).toBe("File");
-    // The absence is explained rather than left to be noticed. A panel that silently did
-    // not highlight reads as one that failed to.
-    expect(container.textContent).toContain("Tervin does not colour a guess");
+    // Named rather than left to be inferred from the fact that something on screen is
+    // coloured. This assertion used to be the opposite claim — that nothing is coloured,
+    // because choosing a language would be a guess from a name — and the editor changed
+    // what is true rather than what is said: the name still chooses the grammar, but it
+    // chooses from a fixed table with no fallback, and the panel prints which entry it
+    // landed on. The reader can check the answer, which is the whole difference.
+    expect(editorMode()).toBe("toml");
+    expect(screen.getByTestId("file-language").textContent).toBe("TOML");
+  });
+
+  it("says a file it has no grammar for is not coloured, rather than drawing it plain in silence", async () => {
+    // A `.gitignore` is in no entry of the table. An uncoloured file and a file whose
+    // highlighting failed look identical, and one of those is Tervin working — so the
+    // absence is a sentence rather than an absence.
+    const path = join(scratch, ".gitignore");
+    writeFileSync(path, "target/\nnode_modules/\n");
+    await openReal(path);
+
+    expect(editorMode()).toBe("none");
+    expect(screen.getByTestId("file-language").textContent).toBe("Plain text");
+    expect(screen.getByTestId("file-language").getAttribute("title")).toContain(
+      "no grammar for this kind of file",
+    );
   });
 });
 
@@ -424,7 +444,7 @@ describe("saving, against a real file on a real disk", () => {
     await openReal(path);
 
     const edited = "[package]\nname = \"after\"\nedition = \"2021\"\n";
-    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: edited } });
+    typeInEditor(edited);
     fireEvent.click(screen.getByTestId("file-save"));
 
     // Read back off disk by something that had no part in writing it. Asserting that the
@@ -447,11 +467,11 @@ describe("saving, against a real file on a real disk", () => {
     writeFileSync(path, "one\n");
     await openReal(path);
 
-    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "two\n" } });
+    typeInEditor("two\n");
     fireEvent.click(screen.getByTestId("file-save"));
     await waitFor(() => expect(readFileSync(path, "utf8")).toBe("two\n"));
 
-    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "three\n" } });
+    typeInEditor("three\n");
     fireEvent.click(screen.getByTestId("file-save"));
     await waitFor(() => expect(readFileSync(path, "utf8")).toBe("three\n"));
     expect(useWorkspace.getState().notices.join(" ")).not.toContain("changed on disk");
@@ -462,7 +482,7 @@ describe("saving, against a real file on a real disk", () => {
     writeFileSync(path, "mine\n");
     await openReal(path);
 
-    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "my edit\n" } });
+    typeInEditor("my edit\n");
     // Somebody else writes it in the meantime — an editor, a `sed -i`, an agent.
     writeFileSync(path, "theirs\n");
     fireEvent.click(screen.getByTestId("file-save"));
@@ -473,7 +493,7 @@ describe("saving, against a real file on a real disk", () => {
     // Neither half of the loss this exists to prevent happened: the other writer's file
     // is intact, and the edit is still in the box.
     expect(readFileSync(path, "utf8")).toBe("theirs\n");
-    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe("my edit\n");
+    expect(editorText()).toBe("my edit\n");
     expect(screen.getByTestId("file-state").textContent).toContain("not in the file yet");
   });
 
@@ -485,7 +505,7 @@ describe("saving, against a real file on a real disk", () => {
     writeFileSync(path, "port = 8080\n");
     await openReal(path);
 
-    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "port = 1234\n" } });
+    typeInEditor("port = 1234\n");
     writeFileSync(path, "port = 9090\n");
     expect(statSync(path).size).toBe(12);
     fireEvent.click(screen.getByTestId("file-save"));
@@ -503,14 +523,14 @@ describe("saving, against a real file on a real disk", () => {
     writeFileSync(path, "original\n");
     const { unmount } = await openReal(path);
 
-    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "in progress\n" } });
+    typeInEditor("in progress\n");
     fireEvent.click(screen.getByTestId("markdown-close"));
     unmount();
     // Nothing was written by closing. The edit is Tervin's to hold, not the file's.
     expect(readFileSync(path, "utf8")).toBe("original\n");
 
     await openReal(path);
-    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe("in progress\n");
+    expect(editorText()).toBe("in progress\n");
 
     // And it is still an edit against the file, so saving it now lands.
     fireEvent.click(screen.getByTestId("file-save"));

@@ -881,6 +881,14 @@ const SURFACES: Record<string, { lists: boolean; because?: string }> = {
   "components/CommandHistory.tsx": { lists: true },
   "components/CommandPalette.tsx": { lists: true },
   "components/CompletionMenu.tsx": { lists: true },
+  "components/CodeEditor.tsx": {
+    lists: false,
+    because:
+      "One file, editable. It renders a single element for CodeMirror to mount into and " +
+      "draws no list of its own — an empty file is an empty buffer with a cursor in it, " +
+      "which is legible, and the two nothings that need a sentence are `MarkdownView`'s: " +
+      "a file it refused to read, and a file with no characters that cannot be written.",
+  },
   "components/ConnectionsPanel.tsx": { lists: true },
   "components/ContextInspector.tsx": { lists: true },
   "components/DebugSurface.tsx": { lists: true },

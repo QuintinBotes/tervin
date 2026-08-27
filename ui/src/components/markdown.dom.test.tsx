@@ -23,6 +23,7 @@ import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { FileExplorer } from "./FileExplorer";
 import { MarkdownView, resolveAgainst } from "./MarkdownView";
+import { editorText, typeInEditor } from "./editor.testing";
 
 /**
  * The repository root, found by walking up from wherever vitest was started.
@@ -347,8 +348,7 @@ describe("the two modes a document has", () => {
     fireEvent.click(screen.getByTestId("file-mode-edit"));
 
     // The source, exactly — the `#` that became a heading is a character again.
-    const editor = screen.getByTestId("file-editor") as HTMLTextAreaElement;
-    expect(editor.value).toBe(DOC);
+    expect(editorText()).toBe(DOC);
     expect(container.querySelector("h1")).toBeNull();
   });
 
@@ -358,9 +358,7 @@ describe("the two modes a document has", () => {
     // one thing and about to write another.
     const { container } = await open("/repo/preview.md", DOC);
     fireEvent.click(screen.getByTestId("file-mode-edit"));
-    fireEvent.change(screen.getByTestId("file-editor"), {
-      target: { value: "# Rewritten\n\nAnd a second paragraph.\n" },
-    });
+    typeInEditor("# Rewritten\n\nAnd a second paragraph.\n");
     fireEvent.click(screen.getByTestId("file-mode-preview"));
 
     expect(container.querySelector("h1")!.textContent).toBe("Rewritten");
@@ -374,12 +372,12 @@ describe("the two modes a document has", () => {
     const path = "/repo/kept.md";
     const view = await open(path, DOC);
     fireEvent.click(screen.getByTestId("file-mode-edit"));
-    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "# Kept\n" } });
+    typeInEditor("# Kept\n");
 
     // Preview and back: the mode is a rendering choice, not a decision about the buffer.
     fireEvent.click(screen.getByTestId("file-mode-preview"));
     fireEvent.click(screen.getByTestId("file-mode-edit"));
-    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe("# Kept\n");
+    expect(editorText()).toBe("# Kept\n");
 
     // Closed, which unmounts the panel and everything React was holding for it, and
     // opened again from scratch. This is the press that would lose the work if the edit
@@ -396,29 +394,29 @@ describe("the two modes a document has", () => {
     // Back in Edit rather than Preview: a panel that reopened on the rendering would be
     // hiding the work it had just gone to the trouble of keeping.
     expect(screen.getByTestId("file-mode-edit").getAttribute("aria-pressed")).toBe("true");
-    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe("# Kept\n");
+    expect(editorText()).toBe("# Kept\n");
     expect(screen.getByTestId("file-state").textContent).toContain("not in the file yet");
   });
 
   it("takes two presses to discard an edit, and offers the way back out of the first", async () => {
     await open("/repo/discard.md", DOC);
     fireEvent.click(screen.getByTestId("file-mode-edit"));
-    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "# Gone?\n" } });
+    typeInEditor("# Gone?\n");
 
     fireEvent.click(screen.getByTestId("file-discard"));
     // Armed, not done: the edit is still there and the sentence says what pressing
     // through would cost.
-    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe("# Gone?\n");
+    expect(editorText()).toBe("# Gone?\n");
     expect(screen.getByTestId("file-controls").textContent).toContain(
       "Tervin cannot bring it back",
     );
 
     fireEvent.click(screen.getByTestId("file-discard-cancel"));
-    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe("# Gone?\n");
+    expect(editorText()).toBe("# Gone?\n");
 
     fireEvent.click(screen.getByTestId("file-discard"));
     fireEvent.click(screen.getByTestId("file-discard-confirm"));
-    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe(DOC);
+    expect(editorText()).toBe(DOC);
     expect(screen.queryByTestId("file-discard")).toBeNull();
   });
 
@@ -437,7 +435,7 @@ describe("the two modes a document has", () => {
     );
 
     fireEvent.click(screen.getByTestId("file-mode-edit"));
-    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "# Saved\n" } });
+    typeInEditor("# Saved\n");
     fireEvent.click(screen.getByTestId("file-save"));
 
     // The second argument is the file exactly as it was read. That is what lets the host
@@ -457,14 +455,14 @@ describe("the two modes a document has", () => {
     });
     await open("/repo/raced.md", DOC);
     fireEvent.click(screen.getByTestId("file-mode-edit"));
-    fireEvent.change(screen.getByTestId("file-editor"), { target: { value: "# Mine\n" } });
+    typeInEditor("# Mine\n");
     fireEvent.click(screen.getByTestId("file-save"));
 
     await waitFor(() =>
       expect(useWorkspace.getState().notices.at(-1)).toContain("Nothing was written"),
     );
     // The outcome this panel may not have: an edit lost to a write that did not happen.
-    expect((screen.getByTestId("file-editor") as HTMLTextAreaElement).value).toBe("# Mine\n");
+    expect(editorText()).toBe("# Mine\n");
     expect(screen.getByTestId("file-state").textContent).toContain("not in the file yet");
   });
 

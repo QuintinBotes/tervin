@@ -1170,8 +1170,16 @@ export const STRINGS = {
   "viewer.refused.typePath": "Type the path at the prompt",
   "viewer.refused.typePath.why": "Types {path} at the focused pane's prompt and runs nothing",
 
+  "viewer.find": "Find",
+  "viewer.find.why": "Find and replace in this file",
+  "viewer.language.none": "Plain text",
+  "viewer.language.none.why":
+    "Tervin has no grammar for this kind of file, so it is not coloured. The file is unchanged either way.",
+  "viewer.language.why":
+    "Parsed as {name}, chosen by this file's name. The colour is that parse and nothing else was checked.",
+
   "viewer.footer.editor":
-    "Nothing is written until you press Save, and an edit you have not saved is kept while you look at other files and while this panel is closed — it comes back when the file does. Nothing is coloured by language: which language a file is in would be a guess from its name, and Tervin does not colour a guess.",
+    "Nothing is written until you press Save, and an edit you have not saved is kept while you look at other files and while this panel is closed — it comes back when the file does. The colour is a parse: the file's name chooses one grammar from a fixed table, a name that is in no entry is not coloured at all, and nothing here checks whether the file compiles.",
   "viewer.footer.rendered.edit": "your unsaved edit",
   "viewer.footer.rendered.file": "the file's own text",
   "viewer.footer.rendered":

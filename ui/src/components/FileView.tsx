@@ -26,10 +26,14 @@
  * colour rather than to a capability row. `DESIGN.md` arrives at the same place from the
  * other end and rejects colour as decoration outright.
  *
- * A highlighter would also be a dependency, and that is the smaller argument rather than
- * the one that decides it: one already in the tree would still be guessing. What the
- * reader gets instead is the file, exactly, which is what a viewer owes them and what
- * makes the panel worth trusting against `cat` in the pane behind it.
+ * **`CodeEditor` does colour, and the difference is worth stating rather than leaving as
+ * an apparent contradiction.** It colours only what a real grammar parsed, chosen from a
+ * fixed table with no fallback, and it says on screen which entry it landed on or that it
+ * landed on none. The reader can therefore check the claim. This panel draws the files
+ * that reach it *without* a grammar in front of them — a file the host will not let
+ * Tervin write, so there is no editor over it — and for those the paragraph above is
+ * still the whole answer. Neither half guesses; one of them has something to go on and
+ * the other does not.
  */
 
 import { t } from "../lib/strings";
